@@ -675,9 +675,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let playSound: @Sendable (NotificationSound) -> Void = { sound in
             Task { @MainActor in play(sound) }
         }
+        let claudeLocator = environment.claudeLocator(runner: runner)
         let adapters = AgentAdapterSet([
             ClaudeAdapter(
-                locator: environment.claudeLocator(runner: runner),
+                locator: claudeLocator,
                 writeHookFiles: { endpoint in
                     try ThisMacHost.writeAgentFiles(
                         for: endpoint,
@@ -746,6 +747,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         // What the servers that sync connections get: the same files and Keychain as the page's.
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
+        // A move to or from this Mac checks and updates the claude its agents start, in their environment.
+        let agentEnvironment = services.environment
+        services.thisMacClaude = { path in
+            LocalClaude(locator: claudeLocator, configuredPath: path, runner: runner, environment: agentEnvironment)
+        }
         return services
     }
 

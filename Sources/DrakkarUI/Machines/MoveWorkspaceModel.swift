@@ -400,6 +400,8 @@ package final class MoveWorkspaceModel: MoveSheetModel {
 
     private func done(_ sheet: inout MoveSheet) {
         sheet.steps = steps.map(item)
+        // While the target's window asks "Run this setup?", the way on is there: the steps alone tell it.
+        let asks = progress[.setup] == .asking
         let tabs = facts.claudeTabs
         var note =
             "\(facts.workspace) moved to \(facts.to)."
@@ -408,7 +410,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 : " \(tabs) Claude tab\(tabs == 1 ? "" : "s") reopened there; each continues its conversation with "
                     + "your next message.")
         if runSetup, let setup = facts.setup, progress[.setup] == .done { note += " Setup ran: \(setup)." }
-        sheet.note = note
+        sheet.note = asks ? nil : note
         if !facts.left.isEmpty {
             sheet.warnings = []
             sheet.problem = .init(
@@ -416,8 +418,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 after: "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
             )
         }
-        // While the target's window asks "Run this setup?", the way on is there, not here.
-        let close: MoveSheet.Button.Kind = progress[.setup] == .asking ? .secondary : .primary
+        let close: MoveSheet.Button.Kind = asks ? .secondary : .primary
         sheet.buttons = [.init(title: "Close", kind: close, action: .close)]
     }
 

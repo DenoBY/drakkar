@@ -73,7 +73,7 @@ package enum MoveFailure: Error, Hashable, Sendable {
     /// The machine it moves to refused or failed a step; nothing moved.
     case target(HostError)
     /// The other machine's Claude Code is older and could not be brought up to this version: nothing moved, Retry.
-    case claudeNotUpdated(ClaudeVersion, ClaudeSetupFailure?)
+    case claudeNotUpdated(ClaudeVersion, MoveUpdateFailure)
     /// The other machine's Claude Code is not signed in.
     case claudeSignedOut
     /// The other machine lacks the room, in bytes.
@@ -97,12 +97,17 @@ package protocol MoveClaude: Sendable {
     func update(to version: ClaudeVersion) async throws(MoveUpdateFailure)
 }
 
-/// Why a machine's Claude Code was not updated: what it said, `nil` when it was not reached to the end.
+/// Why a machine's Claude Code was not updated: what it said, `nil` when it was not reached to the end or did not
+/// try.
 package struct MoveUpdateFailure: Error, Hashable, Sendable {
     package var failure: ClaudeSetupFailure?
+    /// The command that updates it there: what the user runs when Drakkar leaves the update to them (an installer of
+    /// their own, such as npm), or what failed; `nil` when the update is not one command.
+    package var command: String?
 
-    package init(_ failure: ClaudeSetupFailure?) {
+    package init(_ failure: ClaudeSetupFailure?, command: String? = nil) {
         self.failure = failure
+        self.command = command
     }
 }
 
@@ -313,7 +318,7 @@ package struct WorkspaceMove: Sendable {
             do {
                 try await targetClaude.update(to: wanted)
             } catch {
-                throw .claudeNotUpdated(wanted, error.failure)
+                throw .claudeNotUpdated(wanted, error)
             }
         }
         guard try await onTarget({ () async throws(HostError) in try await targetClaude.isSignedIn() }) else {

@@ -156,6 +156,18 @@ struct BacklogTests {
         #expect(backlog.task(1)?.link == .workspace(Self.parent))
     }
 
+    @Test("A workspace moved to another machine takes its tasks along: their link is its folder there")
+    func movedToAnotherMachine() throws {
+        var backlog = try Self.started()
+        let there = BacklogWorkspace(path: "/home/dev/projects/drakkar/.worktrees/feature", branch: "feature")
+        let changed = backlog.apply(.moved(workspace: Self.workspace.path, to: there))
+        #expect(changed)
+        #expect(backlog.task(1)?.status == .inProgress)
+        #expect(backlog.task(1)?.link == .workspace(there))
+        let again = backlog.apply(.moved(workspace: Self.workspace.path, to: there))
+        #expect(!again)
+    }
+
     @Test("Delete sends the task back to Todo; its Undo puts it in progress in the same workspace")
     func deleteAndUndo() throws {
         var backlog = try Self.started()

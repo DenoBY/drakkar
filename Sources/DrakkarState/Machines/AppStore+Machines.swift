@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 
 extension AppStore {
@@ -26,5 +28,11 @@ extension AppStore {
         guard !isActive, shown.macOS else { return }
         let banner = BannerNotification(category: category, title: title, body: body, sound: shown.sound)
         Task { [services] in await services.notifier.post(banner) }
+    }
+
+    /// This Mac's Claude Code as a move of a workspace to or from this Mac reaches it: the claude of Settings, else the
+    /// one the lookup finds; `nil` when the window has none to give.
+    package var thisMacMoveClaude: (any MoveClaude)? {
+        services.thisMacClaude?(settings.agentPaths[.claude])
     }
 }

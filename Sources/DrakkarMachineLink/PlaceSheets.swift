@@ -27,6 +27,8 @@ package final class PlaceSheets {
 
     package init(app: AppStore) {
         self.app = app
+        // A move this window runs is in the journals of both machines until it ends: the cleanup leaves it alone.
+        app.moveCleanup.excluding = { [weak self] in self?.runningMoveIDs ?? [] }
     }
 
     /// Takes the setup's last step, Add <project>…, from `machines`, whose cards show the sheet.

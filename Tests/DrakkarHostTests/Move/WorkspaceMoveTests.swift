@@ -403,7 +403,9 @@ struct WorkspaceMoveTests {
             let place = try await moving.place(on: server)
             let target = FakeClaude("2.1.300", failure: .downloadFailed("no route to host"))
             let version = try #require(ClaudeVersion("2.1.330"))
-            await #expect(throws: MoveFailure.claudeNotUpdated(version, .downloadFailed("no route to host"))) {
+            await #expect(
+                throws: MoveFailure.claudeNotUpdated(version, MoveUpdateFailure(.downloadFailed("no route to host")))
+            ) {
                 try await WorkspaceMove(
                     source: mac.client,
                     target: server.client,

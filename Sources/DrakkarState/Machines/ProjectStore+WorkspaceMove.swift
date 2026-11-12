@@ -5,13 +5,56 @@ import Foundation
 
 /// A tab of a workspace that a move closed, to open again where the workspace went.
 package struct MovedTab: Hashable, Sendable {
-    package var kind: AgentKind
-    /// The session its agent goes on with; `nil` for a shell, and for an agent without a transcript.
-    package var sessionID: String?
+    /// The title the user gave the tab, `nil` for the automatic one.
+    package var title: String?
+    /// Its panes as they were split: each pane's program, folder and the session its agent goes on with (`nil` for a
+    /// shell and for an agent without a transcript); no session of a server's, which stays where it ran.
+    package var content: PaneLayout
+    /// The workspace's folder the panes' folders were in.
+    package var workspace: URL
 
-    package init(kind: AgentKind, sessionID: String? = nil) {
-        self.kind = kind
-        self.sessionID = sessionID
+    package init(title: String? = nil, content: PaneLayout, workspace: URL) {
+        self.title = title
+        self.workspace = workspace
+        self.content = content.mapPanes { state in
+            PaneState(kind: state.kind, directory: state.directory, sessionID: state.sessionID)
+        }
+    }
+
+    /// A tab of one pane in the workspace's folder: an agent going on with `sessionID`, or a shell.
+    package init(kind: AgentKind, sessionID: String? = nil, workspace: URL) {
+        self.init(
+            content: .pane(PaneState(kind: kind, directory: workspace, sessionID: sessionID)),
+            workspace: workspace
+        )
+    }
+
+    /// The program of its first agent's pane, else of its first pane.
+    package var kind: AgentKind {
+        let panes = content.panes
+        return (panes.first { $0.kind.isAgent } ?? panes.first)?.kind ?? .shell
+    }
+
+    /// The folder a pane opens in once the workspace is at `path`: the same folder inside it.
+    func directory(of pane: PaneState, at path: URL) -> URL {
+        let old = PathKey.normalized(workspace)
+        let folder = PathKey.normalized(pane.directory)
+        guard folder.hasPrefix(old + "/") else { return path }
+        return path.appending(path: String(folder.dropFirst(old.count + 1)), directoryHint: .isDirectory)
+    }
+}
+
+extension PaneLayout {
+    /// The same split with each pane changed by `change`.
+    func mapPanes(_ change: (PaneState) -> PaneState) -> PaneLayout {
+        switch self {
+        case .pane(let state):
+            return .pane(change(state))
+        case .split(var split):
+            split.first = split.first.mapPanes(change)
+            split.second = split.second.mapPanes(change)
+            return .split(split)
+        }
     }
 }
 
@@ -67,7 +110,9 @@ extension ProjectStore {
     /// The Claude tabs of `workspace` whose session goes along, and its other sessions, which go to the history of
     /// the machine it moves to.
     package func movingSessions(of workspace: WorkspaceModel) async -> (inTabs: Int, inHistory: Int) {
-        let open = Set(tabs(for: workspace).compactMap { tab in tab.agentPane.flatMap(Self.movedSession(of:)) })
+        let open = Set(
+            tabs(for: workspace).flatMap { tab in tab.orderedPanes.compactMap(Self.movedSession(of:)) }
+        )
         let all = await services.sessions.sessions(in: [workspace.path])
         return (open.count, all.filter { !open.contains($0.id) }.count)
     }
@@ -98,30 +143,48 @@ extension ProjectStore {
 
     /// Closes the tabs of `workspace` for its move, its agents stopped with them.
     ///
-    /// - Returns: The tabs in strip order, to open again where the workspace goes.
+    /// - Returns: The tabs in strip order, split as they were, to open again where the workspace goes.
     package func closeTabsForMove(of workspace: WorkspaceModel) -> [MovedTab] {
         var moved: [MovedTab] = []
         for tab in tabs(for: workspace) {
-            let pane = tab.agentPane ?? tab.orderedPanes.first
-            guard let pane else { continue }
-            moved.append(MovedTab(kind: pane.kind, sessionID: Self.movedSession(of: pane)))
+            if let saved = tab.savedLayout {
+                moved.append(MovedTab(title: saved.title, content: saved.content, workspace: workspace.path))
+            }
             close(tab, answer: .stop)
         }
         return moved
     }
 
-    /// Opens the tabs a move closed in the workspace at `path`, in their order, the first in front: an agent goes on
-    /// with its session, a shell starts anew in the folder.
+    /// Opens the tabs a move closed in the workspace at `path`, in their order and split as they were, the first in
+    /// front: an agent goes on with its session, a shell starts anew in its folder.
     package func reopenMovedTabs(_ moved: [MovedTab], at path: URL) {
-        for (index, tab) in moved.enumerated() {
-            let start: AgentStart? =
-                switch (tab.kind.isAgent, tab.sessionID) {
-                case (true, let session?): .resume(sessionID: session)
-                case (true, nil): .new(sessionID: UUID())
-                case (false, _): nil
+        for (index, moved) in moved.enumerated() {
+            let tab = TabModel(workspacePath: path)
+            var panes: [(PaneModel, String?)] = []
+            tab.tree = PaneTree.restore(moved.content) { state in
+                let pane = PaneModel(kind: state.kind, directory: moved.directory(of: state, at: path))
+                tab.panes[pane.id] = pane
+                panes.append((pane, state.sessionID))
+                return pane.id
+            }
+            tab.focusedPaneID = tab.tree?.firstLeaf
+            tab.rename(moved.title)
+            tabs.append(tab)
+            for (pane, session) in panes {
+                guard pane.kind.isAgent else {
+                    launch(pane, start: nil)
+                    continue
                 }
-            addTab(in: path, kind: tab.kind, start: start, activating: index == 0)
+                pane.isStarting = true
+                launch(pane, start: session.map { .resume(sessionID: $0) } ?? .new(sessionID: UUID()))
+            }
+            if index == 0 { activate(tab) }
         }
+        if let last = moved.last, let workspace = workspace(at: path), !workspace.isMain {
+            workspace.lastAgent = last.kind
+            workspace.markStopped(nil)
+        }
+        app?.scheduleSave()
     }
 
     /// The workspace at `path` once this store lists it: the move made it on this machine, and the store's watch

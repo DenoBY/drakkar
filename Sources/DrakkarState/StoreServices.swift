@@ -88,6 +88,9 @@ package struct StoreServices: Sendable {
     package var serverTerminals: (any ServerTerminals)?
     /// Reads what the servers that sync connections get; `nil` syncs nothing.
     package var connectionsSource: (any ConnectionsSourceReading)?
+    /// This Mac's Claude Code as a move of a workspace reaches it, given the claude of Settings; `nil` leaves this
+    /// Mac's Claude Code out of moves, which then check only a server's.
+    package var thisMacClaude: (@Sendable (_ configuredPath: String?) -> any MoveClaude)?
 
     package init(
         git: any GitClient,

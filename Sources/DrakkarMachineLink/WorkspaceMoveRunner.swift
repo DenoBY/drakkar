@@ -35,7 +35,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private let route: Route
     private weak var places: PlaceSheets?
     /// The move's id: Retry goes on with the same one, where both journals are.
-    private let id = UUID()
+    let id = UUID()
     private var relay: MoveSheetRelay?
     private var run: Task<Void, Never>?
     /// The tabs closed for the move, until they open again on one of the machines.
@@ -104,14 +104,75 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         case .offline: machines.model.perform(.reconnect(route.to))
         case .signedOut: machines.model.perform(.signIn(route.to))
         case .noSpace:
-            // The sheet offers no other way to free room yet.
-            Self.log.notice("Open terminal on a machine of a move does nothing yet")
+            openTerminalOnTarget()
         }
     }
 
     func addOtherWays() {
         model?.onClose()
         places?.addTo(projectAt: route.tab.project.root, on: route.to)
+    }
+
+    // MARK: - Before the move
+
+    /// Reads what the move would carry from the source and the room the target has, and tells the sheet: the folders
+    /// that would stay behind, and no room as the blocker; while it lacks room, it reads the target's again until
+    /// the sheet goes or the move starts.
+    func checkRoom() async {
+        let source = HostWorkspaceMove(client: route.source.placeClient ?? route.targetClient)
+        let estimate: MoveEstimate
+        do {
+            estimate = try await source.estimate(
+                workspace: route.workspace.path,
+                copy: route.source.workspaceSettings().copy
+            )
+        } catch {
+            // The move checks the room itself once it packed; the sheet goes without the line.
+            Self.log.error("A move's estimate failed: \(MachineWords.of(error), privacy: .private)")
+            return
+        }
+        let needed = WorkspaceMove.room(for: estimate)
+        var first = true
+        while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self {
+            let free = await freeRoomOnTarget()
+            // Re-check after await: the move may have started, or the sheet gone.
+            guard let model = self.model, model.stage == .review else { return }
+            var facts = model.facts
+            if first { facts.left = estimate.left }
+            first = false
+            let lacks = free.map { $0 < needed } ?? false
+            if lacks, let free {
+                facts.blocker = .noSpace(free: Self.size(free), needed: Self.size(needed))
+            } else if case .noSpace? = facts.blocker {
+                facts.blocker = nil
+            }
+            model.update(facts)
+            guard lacks else { return }
+            try? await Task.sleep(for: PlaceSheets.roomRecheck)
+        }
+    }
+
+    /// The bytes free where the workspace would go on the target, `nil` when it does not tell.
+    private func freeRoomOnTarget() async -> Int64? {
+        let folder =
+            route.tab.placeStore(on: route.target)?.project.root.path(percentEncoded: false)
+            ?? "~/projects/\(route.tab.project.root.lastPathComponent)"
+        return try? await HostPlaces(client: route.targetClient).info(folder).freeBytes
+    }
+
+    /// Open terminal on <machine> of no room: the sheet goes, and a shell opens in the project's main checkout there.
+    private func openTerminalOnTarget() {
+        guard let app = places?.app else { return }
+        let store = route.tab.placeStore(on: route.target) ?? route.tab
+        guard let main = store.workspaces.first(where: \.isMain) else { return }
+        model?.onClose()
+        route.tab.showPlace(store)
+        app.select(route.tab)
+        store.openShell(in: main)
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     // MARK: - The move
@@ -135,8 +196,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         }
         guard let target = await targetPlace(), !cancelled, let model else { return }
         // An update of the target's Claude Code shows the version it starts from.
-        let version =
-            route.targetIsServer ? try? await HostClaudeSetup(client: route.targetClient).status().current : nil
+        let version = try? await targetClaude?.version()
         relay = MoveSheetRelay(model: model, from: route.from, to: route.to, targetVersion: version?.description)
         guard let layout = target.workspaceLayout else {
             fail(.send, reason: "\(route.to) has not read \(route.tab.project.name) yet: Retry once it shows there.")
@@ -238,9 +298,20 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         return WorkspaceMove(
             source: source,
             target: route.targetClient,
-            sourceClaude: route.sourceIsServer ? HostClaudeSetup(client: source) : nil,
-            targetClaude: route.targetIsServer ? HostClaudeSetup(client: route.targetClient) : nil
+            sourceClaude: sourceClaude,
+            targetClaude: targetClaude
         )
+    }
+
+    /// The Claude Code of the machine the workspace leaves: a server's host's, or this Mac's agents'.
+    private var sourceClaude: (any MoveClaude)? {
+        guard route.sourceIsServer else { return places?.app?.thisMacMoveClaude }
+        return route.source.placeClient.map(HostClaudeSetup.init(client:))
+    }
+
+    /// The Claude Code of the machine it goes to, which the move brings up to the source's version.
+    private var targetClaude: (any MoveClaude)? {
+        route.targetIsServer ? HostClaudeSetup(client: route.targetClient) : places?.app?.thisMacMoveClaude
     }
 
     private func report(_ progress: MoveProgress) {
@@ -265,6 +336,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         }
         if route.tab.shownStore === route.source { route.tab.showPlace(target) }
         target.reopenMovedTabs(moved, at: path)
+        // Its Backlog tasks follow it; the agent that asked for it hears from it by its id, which the move kept.
+        route.tab.noteWorkspaceMoved(from: route.workspace.path, to: path, branch: route.workspace.branch)
         guard runsSetup, let setup = model?.facts.setup else { return nil }
         model?.started(.setup)
         let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent
