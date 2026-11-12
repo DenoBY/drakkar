@@ -13,10 +13,12 @@ package protocol HostDaemonControl: Sendable {
 
     /// Lets go of the same as `handOver(to:)`, for no daemon after this one.
     ///
-    /// - Throws: `busy(.sessionsRunning)` while a session runs; `refused(.stopping)` when the daemon already
-    ///   gives way or stops.
-    func shutDown() async throws(HostError)
+    /// - Parameter endingSessions: Whether it ends its sessions and automation runs first and stays off with the
+    ///   machine's next start, as Remove machine with Stop drakkar-host; without it a running session refuses.
+    /// - Throws: `busy(.sessionsRunning)` while a session runs and `endingSessions` is false; `refused(.stopping)`
+    ///   when the daemon already gives way or stops.
+    func shutDown(endingSessions: Bool) async throws(HostError)
 
-    /// Ends the process, once the caller of `handOver(to:)` or `shutDown()` has its answer.
+    /// Ends the process, once the caller of `handOver(to:)` or `shutDown(endingSessions:)` has its answer.
     func exit() async
 }

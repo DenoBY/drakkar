@@ -314,6 +314,12 @@ package final class MachineSetupModel {
         self.step = step
     }
 
+    /// Opens the setup of a server set up before at `step`, as the links of Settings › Machines do: the steps before it
+    /// count as passed.
+    package func resume(at step: SetupStep) {
+        advance(to: step)
+    }
+
     /// Whether the step's tick shows in the list: passed, and not the one shown.
     package func isPassed(_ step: SetupStep) -> Bool {
         step < reached || (reached == .done && step != .done)

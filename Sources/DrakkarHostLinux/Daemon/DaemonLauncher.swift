@@ -51,6 +51,22 @@ enum DaemonLauncher {
         return await startUnit(systemctl: systemctl, build: build, folder: folder, logger: logger)
     }
 
+    /// Disables every build's instance of the host's systemd unit, so the host does not start with the machine again.
+    ///
+    /// For a daemon that stops for good: the one that runs in an instance ends with status 0, which systemd does not
+    /// restart.
+    ///
+    /// - Parameters:
+    ///   - folder: The host's folder, whose home has the units.
+    ///   - logger: Where what fails is told.
+    static func disableUnits(folder: HostFolder, logger: Logger) async {
+        guard let systemctl = Executables.find("systemctl") else { return }
+        let wants = unitFolder(home: folder.home) + "/default.target.wants"
+        for instance in POSIX.names(in: wants) where SystemdUnit.isInstance(instance) {
+            await run([systemctl, "--user", "disable", instance], logger: logger)
+        }
+    }
+
     /// Whether the process runs in the unit of `build`, as its cgroup, `/proc/<pid>/cgroup`, tells.
     static func runsInUnit(_ pid: Int32, build: String) -> Bool {
         guard let bytes = try? POSIX.readAll("/proc/\(pid)/cgroup"),

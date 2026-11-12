@@ -85,6 +85,9 @@ struct GitAccessTests {
         let set = try await access.setIdentity(name: "Mac User", email: "mac@example.com")
         #expect(set == GitIdentity(name: "Mac User", email: "own@example.com"))
         #expect(try await access.status().identity == set)
+        // Change… of Settings › Machines replaces what is there.
+        let changed = try await access.setIdentity(name: "Other", email: "other@example.com", replacing: true)
+        #expect(changed == GitIdentity(name: "Other", email: "other@example.com"))
         await #expect(throws: HostError.refused(.invalidIdentity)) {
             try await access.setIdentity(name: "Two\nLines", email: "a@b.c")
         }

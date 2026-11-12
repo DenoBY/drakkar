@@ -240,6 +240,80 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    /// A saved server, set up, online with its git: its key and the commits' name and email.
+    private func onlineServer() async throws -> (ServerMachines, MachineStore) {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        try await host.answer(
+            "gitAccess.status",
+            with: GitAccessStatus(
+                key: GitAccessKey(publicKey: "ssh-ed25519 AAAAsrv drakkar@dev-1"),
+                identity: GitIdentity(name: "Novak.J", email: "deno@example.com"),
+                remote: nil
+            )
+        )
+        var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        saved.signInMethod = "account"
+        let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
+        store.start()
+        #expect(await eventually { machines.model.servers.first?.health == .online })
+        return (machines, store)
+    }
+
+    @Test func theServersPanelShowsItsGitAccessAndCommitsAndTheirLinksOpenTheSetupAtGitAccess() async throws {
+        let (machines, store) = try await onlineServer()
+        #expect(await eventually { machines.model.details["dev-1"]?.commits == "Novak.J · deno@example.com" })
+        #expect(machines.model.details["dev-1"]?.git != nil)
+        machines.perform(.showKey("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .git })
+        let model = try #require(machines.setup?.model)
+        #expect(model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-1")
+        #expect(model.commitName == "Novak.J" && model.commitEmail == "deno@example.com")
+        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
+        // Change… puts what is typed in place of the server's own.
+        try await host.answer("gitAccess.identity.set", with: GitIdentity(name: "Other", email: "o@example.com"))
+        model.commitName = "Other"
+        model.commitEmail = "o@example.com"
+        model.confirm()
+        #expect(await eventually { machines.model.details["dev-1"]?.commits == "Other · o@example.com" })
+        let set = try #require(await host.params(of: "gitAccess.identity.set").last ?? nil)
+        let call = try JSONDecoder().decode(GitAccessCall.self, from: JSONEncoder().encode(set))
+        #expect(call == .identitySet(name: "Other", email: "o@example.com", replacing: true))
+        model.close()
+        machines.perform(.addProject("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .project })
+        await store.stop()
+    }
+
+    @Test func restartHostStartsAFreshDaemonThatTakesOverOverTheServersSsh() async throws {
+        let (machines, store) = try await onlineServer()
+        machines.perform(.restartHost("dev-1"))
+        let session = try #require(seen.sessions.first)
+        #expect(
+            await eventually { await session.runs.contains { $0.command.line.contains("daemon --replace --detach") } }
+        )
+        await store.stop()
+    }
+
+    @Test func removeWithStopStopsTheHostWithItsSessionsThenDeletesItsFolder() async throws {
+        let (machines, store) = try await onlineServer()
+        try await host.answer("host.shutdown", with: Empty())
+        machines.perform(.remove("dev-1", RemoveMachineChoice(stopHost: true, deleteHostFolder: true)))
+        #expect(await eventually { store.servers.isEmpty })
+        let stop = await host.params(of: "host.shutdown")
+        #expect(stop.count == 1 && stop.first??.objectValue?["endingSessions"] == .bool(true), "\(stop)")
+        let session = try #require(seen.sessions.first)
+        #expect(await session.runs.contains { $0.command.line.contains(HostCommands.removedLine) })
+        await store.stop()
+    }
+
+    @Test func removeWithoutStopLeavesTheHostAlone() async throws {
+        let (machines, store) = try await onlineServer()
+        machines.perform(.remove("dev-1", RemoveMachineChoice()))
+        #expect(await eventually { store.servers.isEmpty })
+        #expect(await host.params(of: "host.shutdown").isEmpty)
+        await store.stop()
+    }
+
     @Test func connectAddsTheServerAndOpensItsSetup() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         let list = MemoryList(MachineList(client: "mac-1"))

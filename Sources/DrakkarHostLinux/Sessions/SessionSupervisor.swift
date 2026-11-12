@@ -1,6 +1,11 @@
 import DrakkarProtocol
 import Logging
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -24,6 +29,8 @@ actor SessionSupervisor {
     /// The sessions whose sockets took the connection and did not answer the handshake in time: they run, slow or hung.
     private var unanswered: Set<SessionID> = []
     private var ended: @Sendable () async -> Void = {}
+    /// Who waits for the last session to end, by their wait.
+    private var emptyWatchers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     /// How long a session may take to answer the handshake.
     static let helloTimeout: Duration = .seconds(5)
@@ -85,6 +92,9 @@ actor SessionSupervisor {
     private func forget(_ id: SessionID) async {
         guard let session = sessions.removeValue(forKey: id) else { return }
         logger.info("Session \(id) ended.")
+        if isEmpty {
+            for watcher in emptyWatchers.values { watcher.yield() }
+        }
         removeFiles(of: id)
         // The session closes its connection a moment before its process ends, and until then its version runs; it
         // is leaving, so the wait has no limit.
@@ -108,6 +118,46 @@ actor SessionSupervisor {
         if !POSIX.removeTree(path), errno != ENOENT {
             logger.error("The files of session \(id) cannot be removed: \(SystemError("rmdir", path: path))")
         }
+    }
+
+    /// Ends every session the daemon meets, for a daemon that stops with them: SIGHUP to each program's group, as a
+    /// pane closed; what still runs after `wait`, SIGKILL to its group; a session still there after that, SIGKILL to
+    /// its own process.
+    ///
+    /// - Returns: Whether none is left; one that never answered its socket is not known to end.
+    func endAll(waiting wait: Duration) async -> Bool {
+        await refresh()
+        for signal in [TerminalSignal.hangup, .kill] {
+            if isEmpty { return true }
+            for (id, session) in sessions {
+                let params = TerminalSignalParams(sessionId: TerminalSessionID(rawValue: id.rawValue), signal: signal)
+                _ = try? await session.link.call(.terminalSignal, params)
+            }
+            if await waitUntilEmpty(within: wait) { return true }
+        }
+        for session in sessions.values {
+            logger.error("Session \(session.hello.id) did not end; killing its process \(session.hello.pid).")
+            kill(session.hello.pid, SIGKILL)
+        }
+        return await waitUntilEmpty(within: wait)
+    }
+
+    /// Waits until no session runs, up to `limit`.
+    ///
+    /// - Returns: Whether none runs.
+    private func waitUntilEmpty(within limit: Duration) async -> Bool {
+        guard !isEmpty else { return true }
+        let (ends, watcher) = AsyncStream.makeStream(of: Void.self)
+        let id = UUID()
+        emptyWatchers[id] = watcher
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            watcher.finish()
+        }
+        for await _ in ends { break }
+        timer.cancel()
+        emptyWatchers[id] = nil
+        return isEmpty
     }
 
     /// The link to a session the daemon met, `nil` for one it did not.

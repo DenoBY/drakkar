@@ -9,9 +9,27 @@ extension RPCMethod where Params == HandoverParams, Result == Empty {
     package static var handover: Self { Self("host.handover", changesState: true) }
 }
 
-extension RPCMethod where Params == Empty, Result == Empty {
-    /// Stops the daemon; refused with `busy(sessionsRunning)` while a session runs.
+extension RPCMethod where Params == HostShutdownParams, Result == Empty {
+    /// Stops the daemon; refused with `busy(sessionsRunning)` while a session runs, unless it ends them first.
     package static var shutdown: Self { Self("host.shutdown", changesState: true) }
+}
+
+/// The params of `host.shutdown`.
+package struct HostShutdownParams: Codable, Hashable, Sendable {
+    /// Whether the daemon first ends its sessions and automation runs, and stays off at the machine's next start.
+    ///
+    /// Remove machine with Stop drakkar-host asks it: the agents and shells end with the host. Without it a running
+    /// session refuses the stop.
+    package var endingSessions: Bool
+
+    package init(endingSessions: Bool = false) {
+        self.endingSessions = endingSessions
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        endingSessions = try container.decodeIfPresent(Bool.self, forKey: .endingSessions) ?? false
+    }
 }
 
 /// The params of `host.handover`.

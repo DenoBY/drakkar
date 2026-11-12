@@ -586,8 +586,8 @@ package actor HostEngine {
             }
             return
         case RPCMethod.shutdown.name:
-            stop(id, message, on: client.connection) { (daemon, _: Empty) async throws(HostError) in
-                try await daemon.shutDown()
+            stop(id, message, on: client.connection) { (daemon, params: HostShutdownParams) async throws(HostError) in
+                try await daemon.shutDown(endingSessions: params.endingSessions)
             }
             return
         default:

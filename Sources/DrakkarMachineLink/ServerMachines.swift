@@ -37,6 +37,8 @@ package struct ServerKit {
     package var notify: (AwaySummary) -> Void
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
+    /// The origins of this Mac's projects: Settings › Machines lists their hostings under a server's git access.
+    package var origins: () async -> [String] = { [] }
 
     package init(
         build: String,
@@ -80,7 +82,7 @@ package final class ServerMachines {
     /// The subscriptions to each server's notices, by its name: a trouble the host posts or drops while connected
     /// shows at once.
     private var noticeWatches: [String: Task<Void, Never>] = [:]
-    private var statuses: [String: RemoteHostClient.Status] = [:]
+    var statuses: [String: RemoteHostClient.Status] = [:]
     private var concerns: [String: MachineConcerns] = [:]
     private var facts: [String: MachineDetail] = [:]
     private var away: [Away] = []
@@ -91,6 +93,18 @@ package final class ServerMachines {
     var setup: SetupCard?
     /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
     package var onAddProject: ((_ server: String, _ project: String) -> Void)?
+    /// Logs of a server: opens a tab on it that follows the host's log; false when no window has a place there.
+    package var onOpenLogs: ((_ server: String) -> Bool)?
+    /// The projects' places open on each server, by its name, as Settings › Machines lists them.
+    package var projects: [String: [MachineProject]] = [:] {
+        didSet { if projects != oldValue { refresh() } }
+    }
+    /// What each server's git has, by its name, as last read: its key and the commits' name and email.
+    var gits: [String: GitAccessStatus] = [:]
+    /// How each server's git reaches each hosting, by the server's name and the hosting, as Check access last found.
+    var hostingAccess: [String: [String: GitHosting.Access]] = [:]
+    /// The origins of this Mac's projects, whose hostings Settings › Machines lists for git access.
+    var origins: [String] = []
 
     /// What a server did while this Mac was away.
     private struct Away {
@@ -259,6 +273,8 @@ package final class ServerMachines {
         statuses[name] = nil
         concerns[name] = nil
         facts[name] = nil
+        gits[name] = nil
+        hostingAccess[name] = nil
         await store.remove(name)
         refresh()
     }
@@ -295,7 +311,7 @@ package final class ServerMachines {
         refresh()
     }
 
-    private static func isOnline(_ status: RemoteHostClient.Status) -> Bool {
+    static func isOnline(_ status: RemoteHostClient.Status) -> Bool {
         if case .online = status { return true }
         return false
     }
@@ -325,6 +341,7 @@ package final class ServerMachines {
             troubles: MachineConcerns.troubles(of: standing?.notices ?? []),
             claude: claude
         )
+        lookAtGit(name)
         if let position = (missed ?? standing)?.position {
             store.update(name) { server in
                 server.noticeJournal = position.journal
@@ -381,6 +398,8 @@ package final class ServerMachines {
             if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
                 detail.signIn = SignInFacts(method: method, account: concerns[server.name]?.claude?.email)
             }
+            fillGit(of: server, into: &detail)
+            detail.projects = projects[server.name] ?? []
             details[server.name] = detail
         }
         model.details = details
@@ -426,11 +445,9 @@ package final class ServerMachines {
         case .setSyncInstructions(let name, let on):
             store.update(name) { $0.syncInstructions = on }
             refresh()
-        case .remove(let name, _):
-            Task { await forget(name) }
-        case .restartHost, .logs, .showKey, .checkGitAccess, .changeCommitIdentity, .addProject, .retrySync,
-            .fixSandbox:
-            Self.log.notice("Machine action not wired yet: \(String(describing: action), privacy: .private)")
+        case .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .checkGitAccess, .addProject, .fixSandbox,
+            .retrySync:
+            performInPanel(action)
         }
     }
 }

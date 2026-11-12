@@ -14,9 +14,9 @@ package enum GitAccessCall: Codable, Hashable, Sendable {
     case status(remote: String?)
     /// Makes the host's ed25519 key in its `~/.ssh` when it has none, and gives its public part: ``GitAccessKey``.
     case createKey
-    /// Gives the host's git the commits' name and email where its global config has none: ``GitIdentity``, as it
-    /// is after the call.
-    case identitySet(name: String, email: String)
+    /// Gives the host's git the commits' name and email where its global config has none, or in place of what it has
+    /// with `replacing`, as Change… of Settings › Machines: ``GitIdentity``, as it is after the call.
+    case identitySet(name: String, email: String, replacing: Bool? = nil)
 
     /// The method's name.
     package var method: String {

@@ -87,8 +87,8 @@ struct FreshHome: Sendable {
         return result
     }
 
-    /// Calls `host.shutdown` through a proxy.
-    func shutDown() async throws(HostError) {
+    /// Calls `host.shutdown` through a proxy, with its sessions when `endingSessions`.
+    func shutDown(endingSessions: Bool = false) async throws(HostError) {
         let client = client()
         defer { Task { await client.disconnect() } }
         let transport: ProcessTransport
@@ -98,7 +98,7 @@ struct FreshHome: Sendable {
             throw .offline
         }
         try await client.connect(over: transport)
-        _ = try await client.call(.shutdown, Empty())
+        _ = try await client.call(.shutdown, HostShutdownParams(endingSessions: endingSessions))
     }
 
     /// A copy of the machine's `drakkar-host` at `bin/<folder>/drakkar-host`, as a Mac installs a build there.

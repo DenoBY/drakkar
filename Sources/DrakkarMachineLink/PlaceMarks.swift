@@ -19,12 +19,40 @@ package final class PlaceMarks {
 
     /// Marks the places now, and again whenever their lists change.
     package func start() {
-        let wanted = withObservationTracking {
-            collect()
+        let (wanted, projects) = withObservationTracking {
+            (collect(), collectProjects())
         } onChange: {
             Task { @MainActor [weak self] in self?.start() }
         }
         apply(wanted)
+        machines?.projects = projects
+    }
+
+    /// The places of the open projects on each server, by its name, as Settings › Machines lists them: the project's
+    /// name, its folder there as the server spells it, `~` for its home, and its workspaces.
+    private func collectProjects() -> [String: [MachineProject]] {
+        guard let app else { return [:] }
+        var projects: [String: [MachineProject]] = [:]
+        for store in app.placeStores {
+            guard let name = app.machines.serverName(of: store.place.hostId) else { continue }
+            let home = app.machines.reached[name]?.home.path(percentEncoded: false)
+            projects[name, default: []].append(
+                MachineProject(
+                    name: store.project.name,
+                    path: Self.shown(store.place.path.path(percentEncoded: false), home: home),
+                    workspaces: store.workspaces.count { !$0.isMain }
+                )
+            )
+        }
+        return projects.mapValues { $0.sorted { $0.name < $1.name } }
+    }
+
+    /// `path` with `~` for `home`, as a server's folders are shown.
+    static func shown(_ path: String, home: String?) -> String {
+        guard var home, !home.isEmpty else { return path }
+        if home.hasSuffix("/") { home.removeLast() }
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     /// The machine of everything the places list, by name.

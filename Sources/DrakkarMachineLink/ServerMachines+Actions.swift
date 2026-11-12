@@ -1,0 +1,213 @@
+import DrakkarCore
+import DrakkarProtocol
+import DrakkarRemote
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Where a link of Settings › Machines opens the setup card of a server set up before.
+struct SetupResume {
+    var step: SetupStep
+    /// The requirement whose Fix on <machine>… asks the sudo password at once: Fix on <machine>… of Automations.
+    var fixing: ServerRequirement.Kind?
+    /// Whether every hosting's Check access runs at once: Check… of Git access.
+    var checkingAccess = false
+
+    /// Where the link of `action` opens the card: Show key, Set up git access… and Change… of Commits as at Git
+    /// access, Check… there with the checks run, Add a project… at First project, Fix on <machine>… of a missing
+    /// sandbox at Requirements with its sudo password asked.
+    init(of action: MachineAction) {
+        switch action {
+        case .checkGitAccess: self.init(step: .git, checkingAccess: true)
+        case .addProject: self.init(step: .project)
+        case .fixSandbox: self.init(step: .requirements, fixing: .sandbox)
+        default: self.init(step: .git)
+        }
+    }
+
+    init(step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false) {
+        self.step = step
+        self.fixing = fixing
+        self.checkingAccess = checkingAccess
+    }
+}
+
+extension ServerMachines {
+    /// Runs a link of a server's panel in Settings › Machines, or Remove machine.
+    func performInPanel(_ action: MachineAction) {
+        switch action {
+        case .remove(let name, let choice):
+            Task { await remove(name, choice) }
+        case .restartHost(let name):
+            restartHost(name)
+        case .logs(let name):
+            if onOpenLogs?(name) != true {
+                Self.log.notice("Logs: no window has a place on \(name, privacy: .private) to open them in")
+            }
+        case .showKey(let name), .changeCommitIdentity(let name), .checkGitAccess(let name), .addProject(let name),
+            .fixSandbox(let name):
+            continueSetup(name, resumed: SetupResume(of: action))
+        case .retrySync:
+            // The connections' sync to servers comes with the automations (phase 3): nothing is synced to retry yet.
+            Self.log.notice("Retry sync: connections are not synced to servers yet")
+        default:
+            break
+        }
+    }
+
+    /// How long a host stopped from Remove machine has to come online first, when it is not.
+    static let removeOnlineWait: Duration = .seconds(20)
+    /// How long Restart host's command may take: it starts the new daemon and returns.
+    static let restartLimit: Duration = .seconds(30)
+    /// How long the removal of the host's folder may take: it waits up to 15 s for the stopped host's processes.
+    static let removeFolderLimit: Duration = .seconds(60)
+
+    // MARK: - Restart host
+
+    /// Restart host: a fresh daemon of this build takes over from the running one by the daemons' handover, so the
+    /// agents, shells and automation runs go on; the link reconnects to it by itself.
+    func restartHost(_ name: String) {
+        guard let session = sessions[name], let remote = remotes[name], statuses[name].map(Self.isOnline) == true,
+            let command = try? RemoteCommand.hostRestart(build: kit.build)
+        else { return }
+        Task {
+            do {
+                let run = try await session.run(command, input: [], limit: Self.restartLimit)
+                if run.status != 0 {
+                    Self.log.error("Restart host of \(name, privacy: .private): \(run.errors, privacy: .private)")
+                }
+            } catch {
+                Self.log.error(
+                    "Restart host of \(name, privacy: .private): \(MachineWords.of(error), privacy: .private)"
+                )
+            }
+            // Re-check after await: the server may have been removed.
+            guard remotes[name] === remote else { return }
+            await remote.reconnectNow()
+        }
+    }
+
+    // MARK: - Remove
+
+    /// Removes the server named `name` with what Remove machine ticked.
+    ///
+    /// Its host stops with its sessions and automation runs, then its folder goes, before it leaves the list. A step
+    /// that fails is logged and the server leaves the list all the same.
+    func remove(_ name: String, _ choice: RemoveMachineChoice) async {
+        if choice.stopHost, let remote = remotes[name], let session = sessions[name] {
+            let stopped = await stopHost(name, remote: remote)
+            if stopped, choice.deleteHostFolder {
+                await deleteHostFolder(of: name, over: session)
+            }
+            // The removal's ssh is the server's own: it goes with the server.
+            if stopped { await session.close() }
+        }
+        await forget(name)
+    }
+
+    /// Stops the host of `name` with its sessions and automation runs, and hangs up at once: the daemon ends once its
+    /// caller hangs up, and the link must not start it again through its proxy.
+    ///
+    /// - Returns: Whether the host stopped.
+    private func stopHost(_ name: String, remote: RemoteHostClient) async -> Bool {
+        guard await isOnline(remote, within: Self.removeOnlineWait) else {
+            Self.log.error("Remove: \(name, privacy: .private) did not come online; its host keeps running")
+            return false
+        }
+        do {
+            _ = try await remote.client.call(.shutdown, HostShutdownParams(endingSessions: true))
+        } catch {
+            Self.log.error("Remove: the host of \(name, privacy: .private) did not stop: \(error, privacy: .private)")
+            return false
+        }
+        await remote.stop()
+        return true
+    }
+
+    /// Waits for `remote` to be online, asking it to connect now when it is not.
+    private func isOnline(_ remote: RemoteHostClient, within limit: Duration) async -> Bool {
+        if case .online = await remote.status { return true }
+        await remote.reconnectNow()
+        let statuses = await remote.statuses()
+        let watch = Task {
+            for await status in statuses {
+                if case .online = status { return true }
+            }
+            return false
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            watch.cancel()
+        }
+        defer { timer.cancel() }
+        return await watch.value
+    }
+
+    /// Deletes `~/.drakkar-host` of the server named `name` over its ssh, once nothing of the stopped host runs.
+    private func deleteHostFolder(of name: String, over session: any ServerSession) async {
+        do {
+            let run = try await session.run(HostCommands.removeFolder(), input: [], limit: Self.removeFolderLimit)
+            let lines = run.output.split(whereSeparator: \.isNewline)
+            if !lines.contains(where: { $0 == HostCommands.removedLine }) {
+                let why = lines.contains { $0 == HostCommands.busyLine } ? "the host still runs" : run.errors
+                Self.log.error("Remove: ~/.drakkar-host of \(name, privacy: .private) stays: \(why, privacy: .private)")
+            }
+        } catch {
+            Self.log.error(
+                "Remove: ~/.drakkar-host of \(name, privacy: .private) stays: \(MachineWords.of(error), privacy: .private)"
+            )
+        }
+    }
+
+    // MARK: - Git access and commits
+
+    /// Reads the server's key and the commits' name and email again, with this Mac's projects' origins.
+    func lookAtGit(_ name: String) {
+        guard let remote = remotes[name] else { return }
+        Task {
+            let status = try? await HostGitAccess(client: remote.client).status()
+            let origins = await kit.origins()
+            // Re-check after await: the server may have gone.
+            guard remotes[name] === remote else { return }
+            gits[name] = status
+            self.origins = origins
+            refresh()
+        }
+    }
+
+    /// Takes what a Check access found of a hosting from the server named `name`.
+    func noteAccess(_ name: String, _ hosting: String, _ access: GitHosting.Access) {
+        hostingAccess[name, default: [:]][hosting] = access
+        refresh()
+    }
+
+    /// Takes the commits' name and email the server named `name` has after the setup set them.
+    func noteIdentity(_ name: String, _ identity: GitIdentity) {
+        guard var status = gits[name] else {
+            lookAtGit(name)
+            return
+        }
+        status.identity = identity
+        gits[name] = status
+        refresh()
+    }
+
+    /// Puts what the server's git has into its panel: Git access while it has its key, with this Mac's projects'
+    /// hostings as Check access last found them; Commits as while it has a name and an email.
+    func fillGit(of server: SavedServer, into detail: inout MachineDetail) {
+        guard let status = gits[server.name] else { return }
+        if status.key != nil {
+            let checked = hostingAccess[server.name] ?? [:]
+            detail.git = GitFacts(
+                hostings: GitHostings.of(origins).map { hosting in
+                    var hosting = hosting
+                    hosting.access = checked[hosting.host] ?? .unchecked
+                    return hosting
+                }
+            )
+        }
+        if let name = status.identity.name, let email = status.identity.email {
+            detail.commits = "\(name) · \(email)"
+        }
+    }
+}

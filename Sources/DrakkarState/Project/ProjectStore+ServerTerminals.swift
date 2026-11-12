@@ -13,7 +13,8 @@ extension ProjectStore {
     /// - Parameters:
     ///   - pane: The pane, whose folder is on the server.
     ///   - environment: What the pane's workspace adds to the shell's variables.
-    func openServerShell(in pane: PaneModel, environment: [String: String]) {
+    ///   - program: What the session runs in place of the login shell, `nil` for the shell.
+    func openServerShell(in pane: PaneModel, environment: [String: String], program: [String]? = nil) {
         app?.endServerSessions(of: [pane])
         pane.command = nil
         guard let (_, client) = services.server, let terminals = services.serverTerminals else { return }
@@ -21,7 +22,7 @@ extension ProjectStore {
         let size = TerminalSize(grid: pane.terminalGrid)
         let params = TerminalOpenParams(
             cwd: pane.directory.path(percentEncoded: false),
-            command: nil,
+            command: program,
             environment: environment,
             size: size
         )
@@ -52,6 +53,25 @@ extension ProjectStore {
             pane.command = command
             pane.generation += 1
         }
+    }
+
+    /// Opens a tab in the place's main checkout whose session on the server runs `program`, such as the host's log for
+    /// Logs of Settings › Machines; once the program ends, Enter starts the login shell there as in any shell tab.
+    ///
+    /// - Returns: The tab; `nil` for a place on this Mac.
+    @discardableResult
+    package func openServerProgram(_ program: [String]) -> TabModel? {
+        guard isServerPlace else { return nil }
+        let tab = TabModel(workspacePath: main.path)
+        let pane = PaneModel(kind: .shell, directory: main.path)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        tabs.append(tab)
+        pane.prepareForStart()
+        pane.isStarting = false
+        pane.status = .idle
+        openServerShell(in: pane, environment: [:], program: program)
+        activate(tab)
+        return tab
     }
 
     nonisolated static func close(_ session: TerminalSessionID, on client: HostClient) {

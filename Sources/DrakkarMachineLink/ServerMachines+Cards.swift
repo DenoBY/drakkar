@@ -94,8 +94,8 @@ extension ServerMachines {
     }
 
     /// Continue setup… and Sign in again… of a server in the list: the setup opens over its ssh, the server looked
-    /// at anew.
-    func continueSetup(_ name: String) {
+    /// at anew; with `resumed`, at that step of the card, as the links of Settings › Machines open it.
+    func continueSetup(_ name: String, resumed: SetupResume? = nil) {
         guard connecting == nil, setup == nil, let session = sessions[name], let remote = remotes[name],
             let saved = store.server(named: name)
         else { return }
@@ -110,7 +110,7 @@ extension ServerMachines {
                 try await session.ensureSignedIn()
                 let check = try await kit.makeInstaller(session).check()
                 let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
-                await openSetup(server, remote: remote)
+                await openSetup(server, remote: remote, resumed: resumed)
             } catch {
                 let reason = MachineWords.of(error)
                 Self.log.error("Setup of \(name, privacy: .private) did not open: \(reason, privacy: .private)")
@@ -119,7 +119,7 @@ extension ServerMachines {
         }
     }
 
-    private func openSetup(_ server: ConnectedServer, remote: RemoteHostClient) async {
+    private func openSetup(_ server: ConnectedServer, remote: RemoteHostClient, resumed: SetupResume? = nil) async {
         let name = server.target.name
         let setter = ServerSetter(
             server: server,
@@ -155,8 +155,15 @@ extension ServerMachines {
             self?.onAddProject?(name, project)
         }
         setter.onNewWorkspace = { [weak self] in self?.closeSetup() }
+        setter.onAccessChecked = { [weak self] hosting, access in self?.noteAccess(name, hosting, access) }
+        setter.onIdentitySet = { [weak self] identity in self?.noteIdentity(name, identity) }
         let model = setter.makeModel()
         model.onClose = { [weak self] in self?.closeSetup() }
+        if let resumed {
+            await setter.resume(at: resumed.step, fixing: resumed.fixing, checkingAccess: resumed.checkingAccess)
+            // Re-check after await: a card may have opened, or the server gone.
+            guard setup == nil, connecting == nil, remotes[name] === remote else { return }
+        }
         let shown = MachineCard.setup(model)
         setup = SetupCard(name: name, setter: setter, model: model, shown: shown)
         kit.show(shown)
@@ -171,6 +178,8 @@ extension ServerMachines {
         setup = nil
         open.shown.close()
         if startingLink, let remote = remotes[open.name] { Task { await remote.start() } }
+        // Its git step may have made the key or set the commits' name and email.
+        lookAtGit(open.name)
     }
 
     /// Reads the server's Claude sign-in again, after the setup changed it.

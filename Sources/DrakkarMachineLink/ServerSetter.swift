@@ -56,6 +56,14 @@ package final class ServerSetter: MachineSetting {
     package var onAddProject: ((String) -> Void)?
     /// New workspace on <machine> of Done.
     package var onNewWorkspace: (() -> Void)?
+    /// Runs once a Check access found how the server's git reaches a hosting: Settings › Machines shows it too.
+    var onAccessChecked: ((_ hosting: String, GitHosting.Access) -> Void)?
+    /// Runs once the server's git took the commits' name and email: what it has after.
+    var onIdentitySet: ((GitIdentity) -> Void)?
+    /// Whether Continue on Git access puts the name and email typed in place of what the server's git has: true for a
+    /// setup opened from Settings › Machines, whose fields show the server's own; a first setup only fills what is
+    /// missing.
+    var replacesIdentity = false
 
     private var server: ConnectedServer
     private let remote: RemoteHostClient
@@ -396,22 +404,66 @@ package final class ServerSetter: MachineSetting {
             return
         }
         Task {
+            let access: GitHosting.Access
             do {
-                let status = try await git.status(checking: origin)
-                model?.accessChecked(hosting, GitHostings.access(status.remote))
+                access = GitHostings.access(try await git.status(checking: origin).remote)
             } catch {
-                model?.accessChecked(hosting, .denied(MachineWords.of(error)))
+                access = .denied(MachineWords.of(error))
             }
+            model?.accessChecked(hosting, access)
+            onAccessChecked?(hosting, access)
         }
     }
 
     package func setIdentity(name: String, email: String) {
+        let replacing = replacesIdentity
         Task {
             do {
-                _ = try await git.setIdentity(name: name, email: email)
+                let identity = try await git.setIdentity(name: name, email: email, replacing: replacing)
+                onIdentitySet?(identity)
             } catch {
                 Self.log.error("commit identity of a server: \(MachineWords.of(error), privacy: .private)")
             }
+        }
+    }
+
+    // MARK: - Opened from Settings › Machines
+
+    /// Opens the card of a server set up before at `step`, as the links of Settings › Machines do: the install and the
+    /// sign-in show what the server has, Git access its key and identity.
+    ///
+    /// - Parameters:
+    ///   - step: The step the card opens at.
+    ///   - fixing: The requirement whose Fix on <machine>… asks the sudo password at once, when the server lacks it.
+    ///   - checkingAccess: Whether every hosting's Check access runs at once, as Check… asks.
+    func resume(at step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false) async {
+        replacesIdentity = true
+        if step > .install {
+            let claudeVersion = try? await claude.status().current
+            model?.installItems = [
+                InstallItem("Upload drakkar-host \(build)", progress: .done),
+                InstallItem(
+                    "Start drakkar-host",
+                    detail: server.check.systemd ? "systemd user unit" : "in the background",
+                    progress: .done
+                ),
+                InstallItem(
+                    "Install Claude Code \(claudeVersion.map(String.init(describing:)) ?? "")",
+                    progress: .done
+                ),
+            ]
+        }
+        if step > .signIn, let status = try? await claude.authStatus(), status.signedIn {
+            model?.signedIn = Self.signedIn(status)
+        }
+        if step >= .git { await prepareGit() }
+        guard let model else { return }
+        model.resume(at: step)
+        if let fixing, model.requirements.contains(where: { $0.kind == fixing && $0.command != nil }) {
+            model.askToFix(fixing)
+        }
+        if checkingAccess {
+            for hosting in model.hostings { model.checkAccess(hosting.host) }
         }
     }
 

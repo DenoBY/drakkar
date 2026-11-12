@@ -182,6 +182,23 @@ extension HostSuites {
             }
         }
 
+        @Test func shutdownEndingSessionsStopsThemAndTheDaemon() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                _ = try await home.handshake()
+                let session = try await home.startSession("remove", program: machine.hostProgram)
+                #expect(try await home.isRunning(session), "\(machine)")
+                // Remove machine with Stop drakkar-host: the running session does not refuse it, it ends with the host.
+                try await home.shutDown(endingSessions: true)
+                #expect(await eventually { (try? await home.isRunning(session)) == false }, "\(machine)")
+                let daemonGone = await eventually {
+                    (try? await home.processes(of: machine.hostProgram, running: "daemon"))?.isEmpty == true
+                }
+                #expect(daemonGone, "\(machine)")
+                await home.remove()
+            }
+        }
+
         @Test func daemonThatHangsIsKilledByTheNextOne() async throws {
             for machine in try LinuxMachines.require() {
                 let home = FreshHome(on: machine)

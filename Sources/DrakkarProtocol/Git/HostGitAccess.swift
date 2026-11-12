@@ -19,9 +19,12 @@ package struct HostGitAccess: Sendable {
         try await call(.createKey, as: GitAccessKey.self)
     }
 
-    /// Gives the host's git `name` and `email` where it has none; returns what it has after.
-    package func setIdentity(name: String, email: String) async throws(HostError) -> GitIdentity {
-        try await call(.identitySet(name: name, email: email), as: GitIdentity.self)
+    /// Gives the host's git `name` and `email` where it has none, or in place of what it has when `replacing`; returns
+    /// what it has after.
+    package func setIdentity(name: String, email: String, replacing: Bool = false) async throws(HostError)
+        -> GitIdentity
+    {
+        try await call(.identitySet(name: name, email: email, replacing: replacing ? true : nil), as: GitIdentity.self)
     }
 
     private func call<Result: Codable & Sendable>(_ call: GitAccessCall, as type: Result.Type) async throws(HostError)

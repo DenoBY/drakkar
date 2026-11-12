@@ -47,6 +47,19 @@ struct MachineSetupModelTests {
         return model
     }
 
+    @Test func resumedAtGitAccessTheEarlierStepsArePassedAndContinueGoesOn() {
+        let model = model()
+        model.resume(at: .git)
+        #expect(model.step == .git)
+        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
+        #expect(model.canOpen(.requirements) && !model.canOpen(.project))
+        model.commitName = "Novak.J"
+        model.commitEmail = "deno@example.com"
+        model.confirm()
+        #expect(setting.calls == ["identity Novak.J deno@example.com"])
+        #expect(model.step == .project)
+    }
+
     @Test func aBlockingRequirementKeepsInstallOffAndWarningsDoNot() {
         #expect(!model(blocking: true).canConfirm)
         let model = model()

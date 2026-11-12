@@ -169,7 +169,7 @@ struct LiveMoveTests {
         print("live note: \(noted.trimmingCharacters(in: .whitespacesAndNewlines))")
         #expect(noted.contains(arrived.hasSuffix("/") ? String(arrived.dropLast()) : arrived))
         await mac.client.disconnect()
-        _ = try? await server.client.call(.shutdown, Empty())
+        _ = try? await server.client.call(.shutdown, HostShutdownParams())
         await server.client.disconnect()
     }
 

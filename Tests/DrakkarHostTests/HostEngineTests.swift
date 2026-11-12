@@ -64,7 +64,7 @@ struct HostEngineTests {
         await #expect(throws: HostError.refused(.notADaemon)) {
             try await client.call(.handover, HandoverParams(build: "newer"))
         }
-        await #expect(throws: HostError.refused(.notADaemon)) { try await client.call(.shutdown, Empty()) }
+        await #expect(throws: HostError.refused(.notADaemon)) { try await client.call(.shutdown, HostShutdownParams()) }
         #expect(await host.engine.connectionCount == 1)
         await client.disconnect()
     }

@@ -17,8 +17,8 @@ struct GitAccessService: CallService {
             return .value(try await access.status(remote: remote))
         case .createKey:
             return .value(try await access.createKey())
-        case .identitySet(let name, let email):
-            return .value(try await access.setIdentity(name: name, email: email))
+        case .identitySet(let name, let email, let replacing):
+            return .value(try await access.setIdentity(name: name, email: email, replacing: replacing == true))
         }
     }
 }

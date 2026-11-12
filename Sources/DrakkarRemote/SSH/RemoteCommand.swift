@@ -27,6 +27,20 @@ package struct RemoteCommand: Sendable, Hashable {
         return RemoteCommand(line: "exec \"$HOME\"/.drakkar-host/bin/\(build)/drakkar-host proxy --stdio")
     }
 
+    /// `drakkar-host daemon --replace --detach` of one build: Restart host.
+    ///
+    /// A daemon in the background takes over from the one running by the daemons' handover, so sessions and automation
+    /// runs go on. Under systemd the next proxy moves it under its unit, by another handover.
+    ///
+    /// - Parameter build: The Mac's build, whose binary is on the server.
+    /// - Returns: The command.
+    /// - Throws: `RemoteCommandError` for a build that is not a plain version string.
+    package static func hostRestart(build: String) throws(RemoteCommandError) -> RemoteCommand {
+        guard HostBuildName.isValid(build) else { throw RemoteCommandError(build: build) }
+        // `$HOME` stays outside the quotes so the remote shell expands it.
+        return RemoteCommand(line: "\"$HOME\"/.drakkar-host/bin/\(build)/drakkar-host daemon --replace --detach")
+    }
+
     /// A POSIX shell script as one line: its lines joined by `; `, each a whole statement.
     ///
     /// The script goes in single quotes through the user's login shell, and csh takes no line break inside them.

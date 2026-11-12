@@ -31,6 +31,30 @@ package final class PlaceSheets {
     package func attach(to machines: ServerMachines) {
         self.machines = machines
         machines.onAddProject = { [weak self] server, project in self?.addTo(offered: project, on: server) }
+        machines.onOpenLogs = { [weak self] server in self?.openLogs(on: server) ?? false }
+    }
+
+    /// The program of Logs: the host's log as it grows, its last lines first; `-F` follows the file the log's rotation
+    /// starts anew.
+    static let followHostLog = [
+        "/bin/sh", "-c", "exec tail -F -n 200 \"$HOME/.drakkar-host/logs/drakkar-host.log\"",
+    ]
+
+    /// Logs of Settings › Machines: a tab on the server named `server` that follows the host's log, in the place there
+    /// of the project shown, else of the first open project with one; the project's window comes to the front.
+    ///
+    /// - Returns: False when no open project has a place there.
+    private func openLogs(on server: String) -> Bool {
+        guard let app, let hostId = app.machines.server(named: server)?.hostId else { return false }
+        let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
+        let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
+        guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
+        else { return false }
+        let tab = place.tabStore
+        tab.showPlace(place)
+        app.select(tab)
+        place.openServerProgram(Self.followHostLog)
+        return true
     }
 
     /// Shows Add <project> to <server> for the project the setup offered as `name`.

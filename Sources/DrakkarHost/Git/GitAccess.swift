@@ -90,12 +90,13 @@ package actor GitAccess {
         return key
     }
 
-    /// Gives the global config the name and email where it has none; a part it has stays the user's.
-    func setIdentity(name: String, email: String) async throws(HostError) -> GitIdentity {
+    /// Gives the global config the name and email where it has none; a part it has stays the user's, unless
+    /// `replacing`, as the user changes them from Settings › Machines.
+    func setIdentity(name: String, email: String, replacing: Bool = false) async throws(HostError) -> GitIdentity {
         guard Self.isIdentityPart(name), Self.isIdentityPart(email) else { throw .refused(.invalidIdentity) }
         let current = try await identity()
         for (key, value, present) in [("user.name", name, current.name), ("user.email", email, current.email)]
-        where present == nil {
+        where present == nil || (replacing && present != value) {
             let set = try await run("git", ["config", "--global", key, value], limit: Self.localLimit, missing: .noGit)
             guard set.status == 0 else {
                 log.error("git config --global \(key) failed, exit \(set.status)", detail: set.stderrText)

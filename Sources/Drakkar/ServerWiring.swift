@@ -101,6 +101,7 @@ struct ServerWiring {
             }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
+        kit.origins = { [weak store] in await store?.projectOrigins() ?? [] }
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(

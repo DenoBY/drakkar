@@ -205,6 +205,27 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func aProgramTabOfAServersPlaceRunsItInASessionInItsMainCheckout() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { place.isPlaceLive })
+        // This Mac's own place has none.
+        #expect(project.openServerProgram(["tail", "-F", "log"]) == nil)
+
+        // Logs of Settings › Machines: the host's log in a tab of its own, the active one.
+        let tab = try #require(place.openServerProgram(["tail", "-F", "log"]))
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(await eventually { pane.command != nil })
+        #expect(place.activeTabID == tab.id)
+        #expect(server.terminals.programs.withLock { $0 } == [["tail", "-F", "log"]])
+        #expect(server.terminals.opened.withLock { $0 } == [place.main.path.path(percentEncoded: false)])
+        await server.client.disconnect()
+    }
+
     @Test func aServersAgentGoesOnAcrossARelaunchWhileItsShellsEndAtQuit() async throws {
         let server = Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)
@@ -260,9 +281,12 @@ struct PlaceStoresTests {
 final class SessionTerminals: HostTerminals, Sendable {
     /// The folders the opens asked for.
     let opened = Mutex<[String]>([])
+    /// The programs the opens asked for, `nil` for the login shell.
+    let programs = Mutex<[[String]?]>([])
     let closed = Mutex<[TerminalSessionID]>([])
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        programs.withLock { $0.append(params.command) }
         let count = opened.withLock { opened in
             opened.append(params.cwd ?? "")
             return opened.count

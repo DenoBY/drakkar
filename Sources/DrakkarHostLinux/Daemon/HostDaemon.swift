@@ -19,7 +19,8 @@ import Logging
 /// `daemon.sock` (0600) for proxies, keeps the hook endpoint and meets the sessions.
 ///
 /// - It does not end on its own while it lives: no idle timeout. It ends on SIGTERM, `host.shutdown` with no
-///   session running, or `host.handover` to a newer daemon; sessions are processes of their own and keep running.
+///   session running, or `host.handover` to a newer daemon; sessions are processes of their own and keep running. Only
+///   `host.shutdown` with `endingSessions` ends them too, and leaves the host off at the machine's next start.
 /// - A daemon that starts while another answers on the socket takes over from it when that one is of another
 ///   build, or with `--replace`; one of its own build is left alone.
 /// - Starting takes `daemon.lock`, so two daemons starting at once take turns.
@@ -51,6 +52,8 @@ package actor HostDaemon: HostDaemonControl {
 
     /// How long the daemon waits for the one it took over from to end, before it looks at what still runs.
     static let previousEndWait: Duration = .seconds(10)
+    /// How long a daemon that stops with its sessions waits for them after each signal it sends.
+    static let sessionEndWait: Duration = .seconds(5)
 
     /// Runs the daemon.
     ///
@@ -230,8 +233,20 @@ package actor HostDaemon: HostDaemonControl {
         await letGo()
     }
 
-    package func shutDown() async throws(HostError) {
+    package func shutDown(endingSessions: Bool) async throws(HostError) {
         guard !stopping else { throw .refused(.stopping) }
+        if endingSessions {
+            stopping = true
+            logger.info("Stopping on host.shutdown with its sessions.")
+            // No client starts another session meanwhile.
+            await letGo()
+            if await !sessions.endAll(waiting: Self.sessionEndWait) {
+                logger.error("A session that does not answer its socket may still run.")
+            }
+            await DaemonLauncher.disableUnits(folder: folder, logger: logger)
+            await removeSocket()
+            return
+        }
         await sessions.refresh()
         guard await sessions.isEmpty else { throw .busy(.sessionsRunning) }
         // A handover may have come in meanwhile.

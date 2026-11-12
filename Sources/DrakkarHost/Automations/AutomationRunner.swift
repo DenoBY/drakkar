@@ -162,6 +162,14 @@ package actor AutomationRunner {
         }
     }
 
+    /// Stops the runs under way as the user's Stop would, and starts no more, for a host that stops with them: each is
+    /// recorded stopped, by its own process when it has one.
+    package func stopRuns() {
+        isRetired = true
+        stopEverything(.user)
+        wake.yield()
+    }
+
     /// Waits for the runs under way, for tests and whoever owns the copy.
     package func waitForRuns() async {
         while let task = active.values.lazy.compactMap(\.task).first {
