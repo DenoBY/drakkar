@@ -102,6 +102,11 @@ package final class RemoteFolderModel {
         self.choose = choose
     }
 
+    /// The card's title: `Choose a file on <machine>` for a picker of a file, else `Open folder on a server`.
+    package var title: String {
+        picksFile ? "Choose a file on \(machine)" : "Open folder on a server"
+    }
+
     /// The button's title: `Choose` for a picker that fills a field, else `Open`.
     package var actionTitle: String {
         choose == nil ? "Open" : "Choose"
@@ -242,7 +247,7 @@ struct RemoteFolderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Open folder on a server").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            Text(model.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
                 .padding(.horizontal, DesignTokens.Space.s16)
                 .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
