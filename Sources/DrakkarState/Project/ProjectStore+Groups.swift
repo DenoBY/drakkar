@@ -444,7 +444,8 @@ extension ProjectStore {
         // Read before anything changes: what follows lists the workspace in one go, as its setup is asked right after.
         var present: [String: Bool] = [:]
         if let app { present = await groupFolders(app, of: [self] + members) }
-        let folder = created.folder.resolvingSymlinksInPath()
+        // Resolved by the workspace's machine, as git there prints worktrees.
+        let folder = created.folder
         let group = WorkspaceGroup(
             id: options.id,
             name: created.name,
@@ -612,7 +613,8 @@ extension ProjectStore {
             group.members.append(
                 WorkspaceGroup.Member(
                     project: project.path,
-                    worktree: created.workspace.path.resolvingSymlinksInPath(),
+                    // Spelled as the record's folder, which the workspace's machine resolved.
+                    worktree: WorkspaceGroup.memberFolder(of: project.path, root: group.root, in: group.folder),
                     base: base
                 )
             )

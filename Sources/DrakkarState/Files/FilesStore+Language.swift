@@ -507,10 +507,10 @@ extension FilesStore {
 
     /// The copy and relative path of an absolute file URL inside the project.
     func locate(_ url: URL) -> (copy: URL, path: String)? {
-        let path = Self.normalized(url.path(percentEncoded: false))
+        let path = normalized(url.path(percentEncoded: false))
         let copies = copies.map(\.path).sorted { $0.path.count > $1.path.count }
         for copy in copies {
-            let root = Self.normalized(copy.path(percentEncoded: false))
+            let root = normalized(copy.path(percentEncoded: false))
             if path.hasPrefix(root + "/") { return (copy, String(path.dropFirst(root.count + 1))) }
         }
         return nil

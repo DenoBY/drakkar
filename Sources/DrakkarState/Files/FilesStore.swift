@@ -242,9 +242,10 @@ package final class FilesStore {
         projectFilesChanged(events)
         let documents = tabs.map { (id: $0.id, path: $0.url.path(percentEncoded: false)) }
         let copies = Array(listings.keys)
+        let onThisMac = !isServerPlace
         // Resolving symlinks touches the disk: it runs off the main actor, once per batch.
         Task { [weak self] in
-            let affected = await Self.affected(by: events, documents: documents, copies: copies)
+            let affected = await Self.affected(by: events, documents: documents, copies: copies, onThisMac: onThisMac)
             guard let self else { return }
             // Re-check after await: tabs may have closed; only the ones still open are read.
             for document in self.tabs where affected.documents.contains(document.id) {
@@ -268,11 +269,15 @@ package final class FilesStore {
 
     /// The open files and listed copies a batch of events touches.
     @concurrent
+    ///
+    /// - Parameter onThisMac: False for a server's place, whose paths this Mac's disk does not resolve.
     nonisolated static func affected(
         by events: [FileEvent],
         documents: [(id: UUID, path: String)],
-        copies: [URL]
+        copies: [URL],
+        onThisMac: Bool = true
     ) async -> DiskChanges {
+        let normalized = { (path: String) in Self.normalized(path, onThisMac: onThisMac) }
         let rescan = events.contains { $0.flags.contains(.mustRescan) }
         let changed = events.map { (path: normalized($0.path), flags: $0.flags) }
         let paths = Set(changed.map(\.path))
@@ -323,11 +328,22 @@ package final class FilesStore {
         return parts.last == ".gitignore" || parts.contains(".git")
     }
 
-    /// Paths as FSEvents reports them: symlinks resolved, `/private` kept, no trailing `/`.
-    nonisolated static func normalized(_ path: String) -> String {
-        let resolved = URL(filePath: path).resolvingSymlinksInPath().path(percentEncoded: false)
+    /// Paths as the place's machine reports them, no trailing `/`: on this Mac as FSEvents does, symlinks resolved,
+    /// `/private` kept; on a server as written, `.` and `..` taken out: its host tells paths as it was asked of them,
+    /// and this Mac's disk knows nothing of the server's links.
+    nonisolated static func normalized(_ path: String, onThisMac: Bool) -> String {
+        let url = URL(filePath: path)
+        let resolved = (onThisMac ? url.resolvingSymlinksInPath() : url.standardizedFileURL).path(percentEncoded: false)
         return resolved.hasSuffix("/") ? String(resolved.dropLast()) : resolved
     }
+
+    /// ``normalized(_:onThisMac:)`` on the machine of the store's place.
+    func normalized(_ path: String) -> String {
+        Self.normalized(path, onThisMac: !isServerPlace)
+    }
+
+    /// True when the project's place is on a server.
+    var isServerPlace: Bool { project?.isServerPlace ?? false }
 
     func scheduleRefresh(_ copy: URL, _ change: FolderChange, names: Bool) {
         changedFolders[copy] = change.merged(with: changedFolders[copy])
@@ -581,12 +597,12 @@ package final class FilesStore {
     /// - Returns: False when the file is outside the project.
     @discardableResult
     package func open(url: URL, at place: TextReveal.Place? = nil) -> Bool {
-        let path = Self.normalized(url.path(percentEncoded: false))
+        let path = normalized(url.path(percentEncoded: false))
         let containing = copies.map(\.path).sorted { $0.path.count > $1.path.count }.first { copy in
-            path.hasPrefix(Self.normalized(copy.path(percentEncoded: false)) + "/")
+            path.hasPrefix(normalized(copy.path(percentEncoded: false)) + "/")
         }
         guard let copy = containing else { return false }
-        let relative = String(path.dropFirst(Self.normalized(copy.path(percentEncoded: false)).count + 1))
+        let relative = String(path.dropFirst(normalized(copy.path(percentEncoded: false)).count + 1))
         open(relative, in: copy, at: place)
         return true
     }
