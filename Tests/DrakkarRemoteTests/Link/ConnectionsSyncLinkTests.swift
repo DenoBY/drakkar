@@ -50,6 +50,31 @@ struct ConnectionsSyncLinkTests {
         #expect(!none.isShown)
     }
 
+    @Test func aConnectionOfAProjectNotOnAServerThatSyncsGetsALineUnderIt() {
+        let facts = SettingsConnectionsSync.facts(
+            servers: [server("dev-1", syncs: true), server("dev-2", syncs: false), server("dev-3", syncs: true)],
+            health: [:],
+            outcomes: [:],
+            leftOut: [
+                "dev-3": [LeftOutConnection(connection: "SENTRY_DSN", project: "/Users/me/Projects/backend")],
+                "dev-1": [
+                    LeftOutConnection(connection: "STRIPE_KEY", project: "/Users/me/Projects/sundial"),
+                    LeftOutConnection(connection: "MAPS_KEY", project: "/Users/me/Projects/sundial"),
+                ],
+                // Its sync is off: nothing goes there, so nothing is missing.
+                "dev-2": [LeftOutConnection(connection: "X", project: "/Users/me/Projects/x")],
+            ],
+            projectName: { $0 == "/Users/me/Projects/sundial" ? "Sundial" : URL(filePath: $0).lastPathComponent }
+        )
+        #expect(
+            facts.leftOut.map(\.line) == [
+                "Not on dev-1: MAPS_KEY belongs to Sundial, which isn't there.",
+                "Not on dev-1: STRIPE_KEY belongs to Sundial, which isn't there.",
+                "Not on dev-3: SENTRY_DSN belongs to backend, which isn't there.",
+            ]
+        )
+    }
+
     @Test func theLatestFailureShowsWithItsReason() {
         let earlier = Self.at.addingTimeInterval(-60)
         let facts = SettingsConnectionsSync.facts(

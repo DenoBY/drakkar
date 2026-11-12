@@ -316,21 +316,32 @@ private struct MachinePane: View {
         .disabled(!reachable)
     }
 
+    /// A value line; a piece with a tooltip of its own is laid out apart, so the tooltip shows only over it.
+    @ViewBuilder
     private func spans(_ line: [MachineFactRow.Span]) -> some View {
-        MachineText.spans(
-            line.map { span in
-                switch span.look {
-                case .body: .init(text: span.text, color: Theme.Color.textBody)
-                case .muted: .init(text: span.text, color: Theme.Color.textMuted)
-                case .mono: .init(text: span.text, color: Theme.Color.textMuted, font: fonts.mono)
-                case .ok: .init(text: span.text, color: Theme.Color.statusDone)
-                case .bad: .init(text: span.text, color: Theme.Color.statusError)
-                case .attention: .init(text: span.text, color: Theme.Color.statusWaiting)
+        if line.contains(where: { $0.tip != nil }) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                ForEach(Array(line.enumerated()), id: \.offset) { _, span in
+                    MachineText.spans([textSpan(span)], font: fonts.field).help(span.tip ?? "")
                 }
-            },
-            font: fonts.field
-        )
-        .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            MachineText.spans(line.map(textSpan), font: fonts.field)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func textSpan(_ span: MachineFactRow.Span) -> MachineText.Span {
+        switch span.look {
+        case .body: .init(text: span.text, color: Theme.Color.textBody)
+        case .muted: .init(text: span.text, color: Theme.Color.textMuted)
+        case .mono: .init(text: span.text, color: Theme.Color.textMuted, font: fonts.mono)
+        case .ok: .init(text: span.text, color: Theme.Color.statusDone)
+        case .bad: .init(text: span.text, color: Theme.Color.statusError)
+        case .attention: .init(text: span.text, color: Theme.Color.statusWaiting)
+        case .faint: .init(text: span.text, color: Theme.Color.textFaint)
+        case .faintMono: .init(text: span.text, color: Theme.Color.textFaint, font: fonts.mono)
+        }
     }
 
     private func syncRow(_ sync: SyncFacts) -> some View {
@@ -437,21 +448,78 @@ struct RemoveMachineView: View {
                     Text("Project folders stay: \(detail.projects.map(\.path).joined(separator: ", ")).")
                         .font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
                 }
+                stopState
             }
             .padding(.horizontal, DesignTokens.Space.s16)
             .padding(.top, MachineMetrics.bodyTop)
-            CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
-                EmptyView()
-            } buttons: {
-                MachineButton(title: "Cancel", kind: .plain) { machines.removing = nil }
-                MachineButton(title: "Remove", kind: .danger) {
-                    machines.confirmRemove(RemoveMachineChoice(stopHost: stopHost, deleteHostFolder: deleteFolder))
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-            }
+            .disabled(machines.removal == .stopping)
+            footer
         }
         .frame(width: MachineMetrics.removeWidth)
         .background(Theme.Color.surfaceChrome.color)
+    }
+
+    private var choice: RemoveMachineChoice {
+        RemoveMachineChoice(stopHost: stopHost, deleteHostFolder: deleteFolder)
+    }
+
+    /// The stop under way, or why it did not happen with Retry and Remove without stopping.
+    @ViewBuilder private var stopState: some View {
+        switch machines.removal {
+        case .stopping:
+            HStack(spacing: DesignTokens.Space.s10) {
+                Spinner()
+                Text("Stopping drakkar-host on \(name)…").font(fonts.field)
+                    .foregroundStyle(Theme.Color.textBody.color)
+            }
+        case .stopFailed(let failure):
+            ProblemBox(
+                reason: "Couldn't stop drakkar-host on \(name): \(failure.words).",
+                detail: "\(name) stays in the list. Remove without stopping leaves \(leftRunning) running there."
+            ) {
+                MachineButton(title: "Retry", kind: .primary, small: true) { machines.confirmRemove(choice) }
+                    .keyboardShortcut(.return, modifiers: [])
+                MachineButton(title: "Remove without stopping", small: true) { machines.removeWithoutStopping() }
+            }
+        case nil:
+            EmptyView()
+        }
+    }
+
+    /// What Remove without stopping leaves on the server: `drakkar-host, its 2 agents and ~/.drakkar-host`.
+    private var leftRunning: String {
+        var parts = ["drakkar-host"]
+        let agents = detail.workingAgents
+        if agents > 0 { parts.append("its \(agents) agent\(agents == 1 ? "" : "s")") }
+        if deleteFolder { parts.append("~/.drakkar-host") }
+        guard parts.count > 1 else { return parts[0] }
+        return parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+    }
+
+    @ViewBuilder private var footer: some View {
+        switch machines.removal {
+        case .stopping:
+            CardFooter(hints: []) {
+                EmptyView()
+            } buttons: {
+                MachineButton(title: "Cancel", kind: .plain, isEnabled: false) {}
+                MachineButton(title: "Remove", kind: .primary, isEnabled: false) {}
+            }
+        case .stopFailed:
+            CardFooter(hints: [KeyHint("↵", "retry"), KeyHint("Esc", "cancel")]) {
+                EmptyView()
+            } buttons: {
+                MachineButton(title: "Cancel", kind: .plain) { machines.cancelRemove() }
+            }
+        case nil:
+            CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
+                EmptyView()
+            } buttons: {
+                MachineButton(title: "Cancel", kind: .plain) { machines.cancelRemove() }
+                MachineButton(title: "Remove", kind: .danger) { machines.confirmRemove(choice) }
+                    .keyboardShortcut(.return, modifiers: .command)
+            }
+        }
     }
 
     private var intro: String {

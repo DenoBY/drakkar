@@ -101,27 +101,37 @@ package struct GitFacts: Hashable, Sendable {
     package var hostings: [GitHosting]
     /// The origin of a project there the server cannot reach.
     package var unreachableOrigin: String?
+    /// Whether the server has its key: the setup's Git access makes it.
+    package var hasKey: Bool
 
-    package init(hostings: [GitHosting] = [], unreachableOrigin: String? = nil) {
+    package init(hostings: [GitHosting] = [], unreachableOrigin: String? = nil, hasKey: Bool = true) {
         self.hostings = hostings
         self.unreachableOrigin = unreachableOrigin
+        self.hasKey = hasKey
     }
+
+    /// A server without its key yet.
+    package static let noKey = GitFacts(hasKey: false)
 }
 
 /// A project's place on a machine.
 package struct MachineProject: Hashable, Sendable {
     package var name: String
     package var path: String
-    package var workspaces: Int
+    /// Its workspaces there; `nil` for a project not open, whose list the window does not read.
+    package var workspaces: Int?
     /// The project's folder on this Mac, which Remove… names; `nil` for none.
     package var root: URL?
 
-    package init(name: String, path: String, workspaces: Int, root: URL? = nil) {
+    package init(name: String, path: String, workspaces: Int?, root: URL? = nil) {
         self.name = name
         self.path = path
         self.workspaces = workspaces
         self.root = root
     }
+
+    /// Whether the project is open in a window: one that is not shows dimmed.
+    package var isOpen: Bool { workspaces != nil }
 }
 
 /// What this Mac syncs to a server.
@@ -145,14 +155,19 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
         /// The colour and font of the piece.
         package enum Look: Hashable, Sendable {
             case body, muted, mono, ok, bad, attention
+            /// Dimmed, as a project not open; `faintMono` its folder.
+            case faint, faintMono
         }
 
         package var text: String
         package var look: Look
+        /// The tooltip of the piece alone, such as `not open` on a project's name.
+        package var tip: String?
 
-        package init(_ text: String, _ look: Look = .body) {
+        package init(_ text: String, _ look: Look = .body, tip: String? = nil) {
             self.text = text
             self.look = look
+            self.tip = tip
         }
     }
 
@@ -320,16 +335,19 @@ extension MachineSummary {
     }
 
     /// Each project's place there with Remove… after it, `drakkar ~/projects/drakkar · 2 workspaces`, and Add a
-    /// project… at the end.
+    /// project… at the end; a project not open dimmed, `not open` on its name, without its workspaces.
     private func projectsRow(_ projects: [MachineProject]) -> MachineFactRow {
         var row = MachineFactRow(
             "Projects",
             lines: projects.map { project in
+                guard let workspaces = project.workspaces else {
+                    return [.init(project.name, .faint, tip: "not open"), .init(" \(project.path)", .faintMono)]
+                }
                 let count =
-                    switch project.workspaces {
+                    switch workspaces {
                     case 0: ""
                     case 1: " · 1 workspace"
-                    default: " · \(project.workspaces) workspaces"
+                    default: " · \(workspaces) workspaces"
                     }
                 return [.init(project.name), .init(" \(project.path)\(count)", .mono)]
             },
@@ -398,6 +416,13 @@ extension MachineSummary {
     }
 
     private func gitRow(_ git: GitFacts) -> MachineFactRow {
+        guard git.hasKey else {
+            return MachineFactRow(
+                "Git access",
+                lines: [[.init("No key yet", .muted)]],
+                links: [.init("Set up git access…", .showKey(name))]
+            )
+        }
         if let origin = git.unreachableOrigin {
             return MachineFactRow(
                 "Git access",

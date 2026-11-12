@@ -335,7 +335,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 machines: machines,
                 runner: runner,
                 settings: screens.settingsModel
-            )
+            ) { [weak store] root in
+                let url = URL(filePath: root, directoryHint: .isDirectory)
+                return store?.knownProject(at: url)?.name ?? url.lastPathComponent
+            }
             connectionsSync.start()
             self.connectionsSync = connectionsSync
         }

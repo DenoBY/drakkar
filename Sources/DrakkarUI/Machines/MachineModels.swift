@@ -169,6 +169,33 @@ package enum MachineAction: Hashable, Sendable {
     case removeFrom(project: URL, machine: String)
 }
 
+/// Why Stop drakkar-host of Remove machine did not stop the host.
+package enum HostStopFailure: Hashable, Sendable {
+    /// The connection dropped before the host answered.
+    case dropped
+    /// The server did not come online within the wait, in seconds.
+    case stayedOffline(seconds: Int)
+    /// The host answered with an error, in its words.
+    case refused(String)
+
+    /// The reason after `Couldn't stop drakkar-host on <machine>: `, such as `the connection dropped`.
+    package var words: String {
+        switch self {
+        case .dropped: "the connection dropped"
+        case .stayedOffline(let seconds): "it stayed offline for \(seconds) s"
+        case .refused(let words): words
+        }
+    }
+}
+
+/// Where Remove machine stands once the user agreed to stop the host.
+package enum MachineRemoval: Hashable, Sendable {
+    /// The host is being stopped: the sheet waits.
+    case stopping
+    /// The host did not stop: the machine stays, and the sheet offers Retry and Remove without stopping.
+    case stopFailed(HostStopFailure)
+}
+
 /// What Remove machine also deletes on the server; the project folders always stay.
 package struct RemoveMachineChoice: Hashable, Sendable {
     package var stopHost: Bool
@@ -200,6 +227,8 @@ package final class MachinesModel {
     package var welcomeFilter: String?
     /// The machine whose Remove sheet is open in Settings › Machines.
     package var removing: String?
+    /// How the removal of ``removing`` goes once its host is to stop; `nil` while the sheet asks.
+    package var removal: MachineRemoval?
     /// Runs what the user asks.
     @ObservationIgnored package var perform: (MachineAction) -> Void
 
@@ -267,10 +296,43 @@ package final class MachinesModel {
         removing = name
     }
 
-    /// Removes the server Remove machine asked about, with what the user ticked.
+    /// Removes the server Remove machine asked about, with what the user ticked; Retry of a stop that failed.
+    ///
+    /// With Stop drakkar-host ticked the sheet stays up while the host stops: the machine leaves once it did
+    /// (``removed(_:)``), and stays with the reason when it did not (``stopFailed(_:_:)``).
     package func confirmRemove(_ choice: RemoveMachineChoice) {
-        guard let name = removing else { return }
-        removing = nil
+        guard let name = removing, removal != .stopping else { return }
+        if choice.stopHost {
+            removal = .stopping
+        } else {
+            removing = nil
+            removal = nil
+        }
         perform(.remove(name, choice))
+    }
+
+    /// Remove without stopping, after the host did not stop: the machine leaves, its host keeps running there.
+    package func removeWithoutStopping() {
+        confirmRemove(RemoveMachineChoice())
+    }
+
+    /// Cancel or Esc of Remove machine: nothing changes; not while the host stops.
+    package func cancelRemove() {
+        guard removal != .stopping else { return }
+        removing = nil
+        removal = nil
+    }
+
+    /// The server named `name` left the list: its sheet goes.
+    package func removed(_ name: String) {
+        guard removing == name else { return }
+        removing = nil
+        removal = nil
+    }
+
+    /// The host of the server named `name` did not stop: it stays in the list, its sheet says why.
+    package func stopFailed(_ name: String, _ failure: HostStopFailure) {
+        guard removing == name else { return }
+        removal = .stopFailed(failure)
     }
 }

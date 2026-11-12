@@ -7,7 +7,8 @@ import Foundation
 /// Weekly prices to dev-1), -where-running (the same while it runs), -where-moving (the move under way),
 /// -where-moveerr (it failed), -where-noplace (to dev-2, which lacks the project), -where-offline (Chat requests on
 /// home-server, offline), -where-nosandbox (Morning logs on dev-1 without a sandbox);
-/// settings-connections-sync (synced to dev-1, dev-2 and home-server offline), -syncfail;
+/// settings-connections-sync (synced to dev-1, dev-2 and home-server offline), -syncfail, -sync-leftout (STRIPE_KEY of
+/// sundial not on dev-1), -sync-leftout2 (and SENTRY_DSN of backend not on dev-2), -syncfail-leftout;
 /// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only), -awake-off (the
 /// switch off).
 @MainActor
@@ -33,10 +34,22 @@ enum RemoteSettingsHarness {
                 : AwakeNow(holding: true, agents: 2)
         }
         if state.hasPrefix("settings-connections-sync") {
+            let leftOut: [ConnectionsSyncFacts.LeftOut] =
+                switch state {
+                case "settings-connections-sync-leftout":
+                    [.init(machine: "dev-1", connection: "STRIPE_KEY", project: "sundial")]
+                case "settings-connections-sync-leftout2", "settings-connections-syncfail-leftout":
+                    [
+                        .init(machine: "dev-1", connection: "STRIPE_KEY", project: "sundial"),
+                        .init(machine: "dev-2", connection: "SENTRY_DSN", project: "backend"),
+                    ]
+                default: []
+                }
             model.connectionsSync = ConnectionsSyncFacts(
                 targets: [.init("dev-1"), .init("dev-2"), .init("home-server", offlineSince: "14:02")],
-                failure: state == "settings-connections-syncfail"
-                    ? .init(machine: "dev-2", reason: "connection dropped at 14:20") : nil
+                failure: state.hasPrefix("settings-connections-syncfail")
+                    ? .init(machine: "dev-2", reason: "connection dropped at 14:20") : nil,
+                leftOut: leftOut
             )
         }
         if state.hasPrefix("settings-automations-where") { model.automationMachines = automations(state, machines) }

@@ -262,16 +262,20 @@ struct CommandBox: View {
     }
 }
 
-/// A short reason with what to do, in the red box of the dialogs.
-struct ProblemBox: View {
+/// A short reason with what to do, in the red box of the dialogs; the buttons that act on it, if any, under them.
+struct ProblemBox<Actions: View>: View {
     var reason: String
     var detail: String?
+    @ViewBuilder var actions: Actions
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(reason).foregroundStyle(Theme.Color.statusError.color)
             if let detail { Text(detail).foregroundStyle(Theme.Color.textBody.color) }
+            if Actions.self != EmptyView.self {
+                HStack(spacing: DesignTokens.Space.s8) { actions }.padding(.top, DesignTokens.Space.s6)
+            }
         }
         .font(fonts.field)
         .fixedSize(horizontal: false, vertical: true)
@@ -280,6 +284,12 @@ struct ProblemBox: View {
         .padding(.horizontal, DesignTokens.Space.s10)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.statusErrorFill.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.statusError.color))
+    }
+}
+
+extension ProblemBox where Actions == EmptyView {
+    init(reason: String, detail: String? = nil) {
+        self.init(reason: reason, detail: detail) { EmptyView() }
     }
 }
 

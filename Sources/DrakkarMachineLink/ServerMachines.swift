@@ -108,7 +108,7 @@ package final class ServerMachines {
     package var onRemoveFrom: ((_ project: URL, _ server: String) -> Void)?
     /// The setup put Claude Code on the server named: its panes that did not start for want of it start again.
     package var onClaudeInstalled: ((_ server: String) -> Void)?
-    /// The projects' places open on each server, by its name, as Settings › Machines lists them.
+    /// The places of every known project on each server, open or not, by its name, as Settings › Machines lists them.
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
     }

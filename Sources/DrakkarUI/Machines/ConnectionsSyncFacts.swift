@@ -28,12 +28,34 @@ package struct ConnectionsSyncFacts: Hashable, Sendable {
         }
     }
 
+    /// A connection of a project's folder a machine does not get, as the project has no place there.
+    package struct LeftOut: Hashable, Sendable {
+        package var machine: String
+        package var connection: String
+        /// The project's name.
+        package var project: String
+
+        package init(machine: String, connection: String, project: String) {
+            self.machine = machine
+            self.connection = connection
+            self.project = project
+        }
+
+        /// `Not on dev-1: STRIPE_KEY belongs to sundial, which isn't there.`
+        package var line: String {
+            "Not on \(machine): \(connection) belongs to \(project), which isn't there."
+        }
+    }
+
     package var targets: [Target]
     package var failure: Failure?
+    /// The connections each machine does not get, in the machines' order.
+    package var leftOut: [LeftOut]
 
-    package init(targets: [Target], failure: Failure? = nil) {
+    package init(targets: [Target], failure: Failure? = nil, leftOut: [LeftOut] = []) {
         self.targets = targets
         self.failure = failure
+        self.leftOut = leftOut
     }
 
     /// The line shows while the connections go somewhere or a sync failed.
@@ -62,7 +84,7 @@ package struct ConnectionsSyncFacts: Hashable, Sendable {
 }
 
 /// The line under Settings › Connections' description: where the connections go, Manage; a failed sync in red
-/// with Retry.
+/// with Retry. Under it, muted, each connection a machine does not get as its project is not there.
 struct ConnectionsSyncLine: View {
     var sync: ConnectionsSyncFacts
     var manage: () -> Void
@@ -70,6 +92,18 @@ struct ConnectionsSyncLine: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+            line
+            ForEach(sync.leftOut, id: \.self) { leftOut in
+                Text(leftOut.line).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // Under the line's words, past the dot of a failure.
+                    .padding(.leading, sync.failure == nil ? 0 : Metrics.dotSmall + DesignTokens.Space.s6)
+            }
+        }
+    }
+
+    @ViewBuilder private var line: some View {
         if let failure = sync.failure {
             HStack(spacing: DesignTokens.Space.s6) {
                 StatusDot(style: .error, size: Metrics.dotSmall)

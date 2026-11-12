@@ -93,18 +93,24 @@ extension ServerMachines {
 
     /// Removes the server named `name` with what Remove machine ticked.
     ///
-    /// Its host stops with its sessions and automation runs, then its folder goes, before it leaves the list. A step
-    /// that fails is logged and the server leaves the list all the same.
+    /// Its host stops with its sessions and automation runs, then its folder goes, before it leaves the list. A host
+    /// that does not stop keeps the server in the list, and its sheet says why; a folder that does not go is logged,
+    /// and the server leaves the list all the same.
     func remove(_ name: String, _ choice: RemoveMachineChoice) async {
         if choice.stopHost, let remote = remotes[name], let session = sessions[name] {
-            let stopped = await stopHost(name, remote: remote)
-            if stopped, choice.deleteHostFolder {
+            if let failure = await stopHost(name, remote: remote) {
+                // Re-check after await: the server may have gone meanwhile.
+                if remotes[name] === remote { model.stopFailed(name, failure) }
+                return
+            }
+            if choice.deleteHostFolder {
                 await deleteHostFolder(of: name, over: session)
             }
             // The link left its ssh signed in for the removal: it goes with the server.
-            if stopped { await session.close() }
+            await session.close()
         }
         await forget(name)
+        model.removed(name)
     }
 
     /// Stops the host of `name` with its sessions and automation runs, and hangs up at once.
@@ -112,20 +118,27 @@ extension ServerMachines {
     /// The daemon ends once its caller hangs up, and the link must not start it again through its proxy. The ssh stays
     /// signed in, for the removal of the folder: a new sign-in may ask what no card is up to answer.
     ///
-    /// - Returns: Whether the host stopped.
-    private func stopHost(_ name: String, remote: RemoteHostClient) async -> Bool {
-        guard await isOnline(remote, within: Self.removeOnlineWait) else {
+    /// - Returns: Why the host did not stop; `nil` once it stopped.
+    private func stopHost(_ name: String, remote: RemoteHostClient) async -> HostStopFailure? {
+        let wait = Self.removeOnlineWait
+        guard await isOnline(remote, within: wait) else {
             Self.log.error("Remove: \(name, privacy: .private) did not come online; its host keeps running")
-            return false
+            return .stayedOffline(seconds: Int(wait.components.seconds))
         }
         do {
             _ = try await remote.client.call(.shutdown, HostShutdownParams(endingSessions: true))
         } catch {
             Self.log.error("Remove: the host of \(name, privacy: .private) did not stop: \(error, privacy: .private)")
-            return false
+            return Self.stopFailure(error)
         }
         await remote.stop(keepingLink: true)
-        return true
+        return nil
+    }
+
+    /// Why a shutdown call failed, as the Remove sheet says it.
+    static func stopFailure(_ error: any Error) -> HostStopFailure {
+        guard let error = error as? HostError else { return .refused(MachineWords.of(error)) }
+        return error == .offline ? .dropped : .refused(error.words)
     }
 
     /// Waits for `remote` to be online, asking it to connect now when it is not.

@@ -13,7 +13,8 @@ import os
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
 /// done>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
-/// settings-machines-<dev, home, dev2, dev3, dev4 (setup not finished), mac, empty, remove>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
+/// settings-machines-<dev, home, dev2, dev3, dev4 (setup not finished), mac, empty, remove, remove-stopping,
+/// remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
 enum MachinesHarnessFixture {
@@ -59,9 +60,16 @@ enum MachinesHarnessFixture {
         case "settings-machines-dev3": model.selected = dev3.name
         case "settings-machines-mac": model.selected = thisMac.name
         case "settings-machines-dev4": model.selected = dev4.name
-        case "settings-machines-remove":
+        case "settings-machines-remove", "settings-machines-remove-stopping", "settings-machines-remove-failed",
+            "settings-machines-remove-offline":
             model.selected = dev1.name
             model.askToRemove(dev1.name)
+            switch state {
+            case "settings-machines-remove-stopping": model.removal = .stopping
+            case "settings-machines-remove-failed": model.removal = .stopFailed(.dropped)
+            case "settings-machines-remove-offline": model.removal = .stopFailed(.stayedOffline(seconds: 20))
+            default: break
+            }
         default: model.selected = servers.isEmpty ? nil : dev1.name
         }
         return model
@@ -93,10 +101,17 @@ enum MachinesHarnessFixture {
                 workspaces: 2,
                 root: URL(filePath: "/Users/me/Projects/drakkar")
             ),
+            // Not open: dimmed, without its workspaces.
+            MachineProject(
+                name: "backend",
+                path: "~/srv/backend",
+                workspaces: nil,
+                root: URL(filePath: "/Users/me/Projects/backend")
+            ),
             MachineProject(
                 name: "sundial",
                 path: "~/srv/sundial",
-                workspaces: 0,
+                workspaces: nil,
                 root: URL(filePath: "/Users/me/Projects/sundial")
             ),
         ]
@@ -135,6 +150,7 @@ enum MachinesHarnessFixture {
         dev4.hostVersion = "0.1.0 (1842)"
         dev4.uptime = "2 hours"
         dev4.claude = ClaudeFacts(version: "2.1.96")
+        dev4.git = .noKey
         dev4.setupStep = .signIn
 
         var mac = MachineDetail()

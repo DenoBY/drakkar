@@ -12,15 +12,24 @@ package final class SettingsConnectionsSync {
     private weak var runner: ConnectionsSyncRunner?
     private weak var settings: SettingsModel?
     private var loop: ObservationLoop?
+    /// The name of the project at a root on this Mac.
+    private let projectName: (String) -> String
 
     /// - Parameters:
     ///   - machines: The servers as the screens show them.
     ///   - runner: The syncs of the connections.
     ///   - settings: The Settings window's model.
-    package init(machines: ServerMachines, runner: ConnectionsSyncRunner, settings: SettingsModel) {
+    ///   - projectName: The name of the project at a root on this Mac, as a connection left out names it.
+    package init(
+        machines: ServerMachines,
+        runner: ConnectionsSyncRunner,
+        settings: SettingsModel,
+        projectName: @escaping (String) -> String = { URL(filePath: $0).lastPathComponent }
+    ) {
         self.machines = machines
         self.runner = runner
         self.settings = settings
+        self.projectName = projectName
     }
 
     /// Tells Settings now, and again whenever a server, its consent or a sync changes.
@@ -33,7 +42,9 @@ package final class SettingsConnectionsSync {
         let facts = Self.facts(
             servers: machines.store.servers,
             health: Dictionary(machines.model.servers.map { ($0.name, $0.health) }) { first, _ in first },
-            outcomes: runner.outcomes
+            outcomes: runner.outcomes,
+            leftOut: runner.leftOut,
+            projectName: projectName
         )
         if settings?.connectionsSync != facts { settings?.connectionsSync = facts }
     }
@@ -44,16 +55,30 @@ package final class SettingsConnectionsSync {
     ///   - servers: The servers, in the list's order.
     ///   - health: How each server is, by name.
     ///   - outcomes: How the last sync to each server ended, by name.
+    ///   - leftOut: The connections each server did not get as their project is not there, by name.
+    ///   - projectName: The name of the project at a root on this Mac.
     ///   - now: The moment of the reading.
     ///   - calendar: How moments read.
-    /// - Returns: Where the connections go, and the latest failure among the servers' last syncs.
+    /// - Returns: Where the connections go, the latest failure among the servers' last syncs, and what each server
+    ///   that syncs does not get.
     static func facts(
         servers: [SavedServer],
         health: [String: MachineHealth],
         outcomes: [String: ConnectionsSyncOutcome],
+        leftOut: [String: [LeftOutConnection]] = [:],
+        projectName: (String) -> String = { URL(filePath: $0).lastPathComponent },
         now: Date = Date(),
         calendar: Calendar = .current
     ) -> ConnectionsSyncFacts {
+        let notThere = servers.filter(\.syncConnections).flatMap { server in
+            (leftOut[server.name] ?? []).sorted { $0.connection < $1.connection }.map { left in
+                ConnectionsSyncFacts.LeftOut(
+                    machine: server.name,
+                    connection: left.connection,
+                    project: projectName(left.project)
+                )
+            }
+        }
         let targets = servers.filter(\.syncConnections).map { server in
             if case .offline(let since)? = health[server.name] {
                 return ConnectionsSyncFacts.Target(server.name, offlineSince: since)
@@ -75,7 +100,8 @@ package final class SettingsConnectionsSync {
                     machine: latest.machine,
                     reason: reason(of: latest.failure, at: latest.at, now: now, calendar: calendar)
                 )
-            }
+            },
+            leftOut: notThere
         )
     }
 

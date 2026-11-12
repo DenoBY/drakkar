@@ -49,24 +49,32 @@ package final class PlaceMarks {
         return places
     }
 
-    /// The places of the open projects on each server, by its name, as Settings › Machines lists them: the project's
-    /// name, its folder there as the server spells it, `~` for its home, and its workspaces.
+    /// The places of every project Welcome knows on each server, by its name, as Settings › Machines lists them: the
+    /// project's name, its folder there as the server spells it, `~` for its home, and its workspaces while the project
+    /// is open; the open ones first, each part by name.
     private func collectProjects() -> [String: [MachineProject]] {
         guard let app else { return [:] }
         var projects: [String: [MachineProject]] = [:]
-        for store in app.placeStores {
-            guard let name = app.machines.serverName(of: store.place.hostId) else { continue }
-            let home = app.machines.reached[name]?.home.path(percentEncoded: false)
-            projects[name, default: []].append(
-                MachineProject(
-                    name: store.project.name,
-                    path: Self.shown(store.place.path.path(percentEncoded: false), home: home),
-                    workspaces: store.workspaces.count { !$0.isMain },
-                    root: store.tabStore.project.root
+        for known in app.knownProjects {
+            let open = app.project(at: known.root)
+            for place in known.places {
+                guard let name = app.machines.serverName(of: place.hostId) else { continue }
+                let home = app.machines.reached[name]?.home.path(percentEncoded: false)
+                // The window reads the workspaces of an open project's place once its server answered.
+                let store = open?.placeStores.first { $0.place == place }
+                projects[name, default: []].append(
+                    MachineProject(
+                        name: known.name,
+                        path: Self.shown(place.path.path(percentEncoded: false), home: home),
+                        workspaces: open.map { _ in store?.workspaces.count { !$0.isMain } ?? 0 },
+                        root: known.root
+                    )
                 )
-            )
+            }
         }
-        return projects.mapValues { $0.sorted { $0.name < $1.name } }
+        return projects.mapValues { list in
+            list.sorted { ($0.isOpen ? 0 : 1, $0.name) < ($1.isOpen ? 0 : 1, $1.name) }
+        }
     }
 
     /// `path` with `~` for `home`, as a server's folders are shown.

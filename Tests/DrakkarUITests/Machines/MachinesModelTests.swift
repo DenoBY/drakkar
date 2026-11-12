@@ -68,6 +68,77 @@ struct MachinesModelTests {
         #expect(RemoveMachineChoice(stopHost: true, deleteHostFolder: true).deleteHostFolder)
     }
 
+    @Test func removeWithStopWaitsForTheHostAndKeepsTheServerWhenItDidNotStop() {
+        var performed: [MachineAction] = []
+        let model = model { performed.append($0) }
+        let stop = RemoveMachineChoice(stopHost: true, deleteHostFolder: true)
+        model.askToRemove("dev-1")
+        model.confirmRemove(stop)
+        #expect(model.removing == "dev-1")
+        #expect(model.removal == .stopping)
+        // Neither Cancel nor a second Remove while it stops.
+        model.cancelRemove()
+        model.confirmRemove(stop)
+        #expect(model.removing == "dev-1")
+        #expect(performed == [.remove("dev-1", stop)])
+        model.stopFailed("dev-1", .stayedOffline(seconds: 20))
+        #expect(model.removal == .stopFailed(.stayedOffline(seconds: 20)))
+        // Retry stops again.
+        model.confirmRemove(stop)
+        #expect(model.removal == .stopping)
+        model.stopFailed("dev-1", .dropped)
+        model.removeWithoutStopping()
+        #expect(model.removing == nil)
+        #expect(model.removal == nil)
+        #expect(performed.last == .remove("dev-1", RemoveMachineChoice()))
+    }
+
+    @Test func aRemovedServerTakesItsSheetAndCancelChangesNothing() {
+        let model = model()
+        model.askToRemove("dev-1")
+        model.confirmRemove(RemoveMachineChoice(stopHost: true))
+        model.removed("home")
+        #expect(model.removing == "dev-1")
+        model.removed("dev-1")
+        #expect(model.removing == nil)
+        #expect(model.removal == nil)
+        model.askToRemove("dev-1")
+        model.cancelRemove()
+        #expect(model.removing == nil)
+    }
+
+    @Test func aStopThatFailedSaysWhy() {
+        #expect(HostStopFailure.dropped.words == "the connection dropped")
+        #expect(HostStopFailure.stayedOffline(seconds: 20).words == "it stayed offline for 20 s")
+        #expect(HostStopFailure.refused("the host refused: busy").words == "the host refused: busy")
+    }
+
+    @Test func aServerWithoutItsKeyOffersToSetUpGitAccess() {
+        var detail = MachineDetail()
+        detail.git = .noKey
+        let row = Self.dev1.rows(detail).first { $0.label == "Git access" }
+        #expect(row?.lines == [[MachineFactRow.Span("No key yet", .muted)]])
+        #expect(row?.links == [MachineFactRow.Link("Set up git access…", .showKey("dev-1"))])
+        let dev4 = MachineSummary(name: "dev-4", address: "deploy@dev-4", health: .attention(.setupUnfinished))
+        #expect(dev4.rows(detail).first { $0.label == "Git access" }?.lines[0].first?.text == "No key yet")
+    }
+
+    @Test func aProjectNotOpenIsDimmedWithoutItsWorkspacesAndCanBeRemoved() {
+        var detail = MachineDetail()
+        detail.projects = [
+            MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2, root: Self.drakkar),
+            MachineProject(name: "sundial", path: "~/srv/sundial", workspaces: nil, root: Self.kitty),
+        ]
+        let row = Self.dev1.rows(detail).first { $0.label == "Projects" }
+        #expect(
+            row?.lines[1] == [
+                MachineFactRow.Span("sundial", .faint, tip: "not open"),
+                MachineFactRow.Span(" ~/srv/sundial", .faintMono),
+            ]
+        )
+        #expect(row?.lineLinks[1] == MachineFactRow.Link("Remove…", .removeFrom(project: Self.kitty, machine: "dev-1")))
+    }
+
     @Test func anOfflineServerTellsSinceWhenAndOffersReconnect() {
         var detail = MachineDetail()
         detail.lastError = "ssh: Operation timed out."

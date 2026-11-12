@@ -21,6 +21,18 @@ package enum ConnectionsSyncOutcome: Hashable, Sendable {
     case failed(ConnectionsSyncFailure, at: Date)
 }
 
+/// A connection of a folder bound to a project that a server does not get: the project has no place there.
+package struct LeftOutConnection: Hashable, Sendable {
+    package var connection: String
+    /// The project's root on this Mac.
+    package var project: String
+
+    package init(connection: String, project: String) {
+        self.connection = connection
+        self.project = project
+    }
+}
+
 /// Brings each server's copy of this Mac's connections to what this Mac allowed: after every change of them, when the
 /// server connects, and when the user turns its Sync connections off, which erases the copy there.
 ///
@@ -31,7 +43,9 @@ package enum ConnectionsSyncOutcome: Hashable, Sendable {
 package final class ConnectionsSyncRunner {
     /// How the last sync to each server ended, by its name; none for one not synced this run yet.
     package private(set) var outcomes: [String: ConnectionsSyncOutcome] = [:]
-    /// Told after ``outcomes`` changes.
+    /// The connections each server did not get at its last sync as their project has no place there, by its name.
+    package private(set) var leftOut: [String: [LeftOutConnection]] = [:]
+    /// Told after ``outcomes`` or ``leftOut`` changes.
     @ObservationIgnored package var onChange: (() -> Void)?
 
     @ObservationIgnored private let machines: MachineStore
@@ -136,8 +150,9 @@ package final class ConnectionsSyncRunner {
             lanes[name]?.running?.cancel()
             lanes[name] = nil
         }
-        if outcomes.keys.contains(where: { !kept.contains($0) }) {
+        if outcomes.keys.contains(where: { !kept.contains($0) }) || leftOut.keys.contains(where: { !kept.contains($0) }) {
             outcomes = outcomes.filter { kept.contains($0.key) }
+            leftOut = leftOut.filter { kept.contains($0.key) }
             onChange?()
         }
         guard isStarted else { return }
@@ -198,9 +213,12 @@ package final class ConnectionsSyncRunner {
         guard let (hostId, client) = answering(name), let syncs = machines.server(named: name)?.syncConnections
         else { return }
         let target: ConnectionsSource
+        var left: [LeftOutConnection] = []
         if syncs {
             do throws(ConnectionsSourceError) {
-                target = source(for: try await source.read(asking: asking), on: hostId)
+                let allowed = try await source.read(asking: asking)
+                target = source(for: allowed, on: hostId)
+                left = leftOut(of: allowed, on: hostId)
             } catch .renaming {
                 // The rename's end changes the connections again, and that sync takes the new names.
                 return
@@ -217,6 +235,10 @@ package final class ConnectionsSyncRunner {
         guard !Task.isCancelled, answering(name)?.hostId == hostId,
             machines.server(named: name)?.syncConnections == syncs
         else { return }
+        if leftOut[name, default: []] != left {
+            leftOut[name] = left.isEmpty ? nil : left
+            onChange?()
+        }
         do throws(HostError) {
             let report = try await ConnectionsSync.bring(HostConnections(client: client), to: target)
             guard !Task.isCancelled else { return }
@@ -263,6 +285,14 @@ package final class ConnectionsSyncRunner {
         let names = Set(connections.map(\.name))
         let secrets = allowed.secrets.filter { names.contains($0.key.connection) && $0.key.isValid }
         return ConnectionsSource(connections: connections, secrets: secrets)
+    }
+
+    /// The connections of `allowed` the machine `hostId` does not get as their project has no place there.
+    private func leftOut(of allowed: AllowedConnections, on hostId: HostID) -> [LeftOutConnection] {
+        allowed.connections.compactMap { connection in
+            guard let root = connection.project, placeRoot(root, hostId) == nil else { return nil }
+            return LeftOutConnection(connection: connection.name, project: root)
+        }
     }
 
     private func note(_ outcome: ConnectionsSyncOutcome, of name: String) {

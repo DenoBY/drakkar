@@ -166,11 +166,17 @@ struct ConnectionsSyncRunnerTests {
         #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
         #expect(try await server.kept() == [Self.logs])
         #expect(try await server.holds([Self.token: "token-1"]))
+        // Settings › Connections says it is not there, and whose it is.
+        #expect(
+            runner.leftOut[server.name]
+                == [LeftOutConnection(connection: Self.landing.name, project: "/Users/me/Projects/primrose")]
+        )
 
         // The project gets a place there: the connection follows, bound to it.
         runner.placeRoot = { _, _ in "/srv/primrose" }
         runner.placesChanged(on: server.hostId)
         #expect(await eventually { runner.outcomes[server.name] == .synced(2) })
+        #expect(runner.leftOut[server.name] == nil)
         #expect(try await server.kept().contains { $0.name == Self.landing.name && $0.project == "/srv/primrose" })
         #expect(try await server.holds([Self.token: "token-1", Self.stripe: "sk_live_1"]))
     }

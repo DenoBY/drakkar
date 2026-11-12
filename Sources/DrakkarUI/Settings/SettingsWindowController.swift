@@ -90,7 +90,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         let card = MachineCard(width: MachineMetrics.removeWidth) {
             AnyView(RemoveMachineView(machines: machines, name: name))
         }
-        card.onCancel = { machines.removing = nil }
+        card.onCancel = { machines.cancelRemove() }
         removeMachine = card
         card.show(in: window)
     }
