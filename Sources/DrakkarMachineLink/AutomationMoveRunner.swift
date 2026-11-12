@@ -70,6 +70,10 @@ final class AutomationMoveRunner: AutomationMoving {
         case .signedOut: perform(.signIn(route.to))
         // An automation's move does not look at this Mac's sign-in: its runs start the agent this Mac's way.
         case .signedOutHere: break
+        case .connectionsOff:
+            // The consent saved, the connections follow by the sync's own run; the move need not wait for them.
+            perform(.setSyncConnections(route.to, true))
+            model?.unblocked()
         case .noSpace:
             // Open terminal on <machine>: the sheet goes once a shell opened there to free room in.
             guard openShell(route.to, route.project) else {

@@ -59,8 +59,16 @@ package final class AutomationMachines {
         if machine.kind == .thisMac {
             return "Runs on this Mac, also while Drakkar is closed. Needs the Mac on and you logged in."
         }
-        return "Runs on \(machine.name), also while this Mac is off. The result comes to this Inbox when Drakkar "
-            + "connects."
+        let runs =
+            machines.details[machine.name]?.noSystemd == true
+            ? Self.withoutSystemd(on: machine.name) : "Runs on \(machine.name), also while this Mac is off."
+        return runs + " The result comes to this Inbox when Drakkar connects."
+    }
+
+    /// What runs on a server without systemd: its host does not outlive a reboot or the logout, and its automations
+    /// wait for this Mac after one.
+    package static func withoutSystemd(on machine: String) -> String {
+        "Runs only while drakkar-host is up: no systemd on \(machine)."
     }
 
     /// The menu's note of a machine: `sign-in expired` in red, `offline since 14:02`; none while it is fine, or

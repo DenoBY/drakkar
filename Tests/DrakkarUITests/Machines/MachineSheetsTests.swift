@@ -233,6 +233,47 @@ struct MachineSheetsTests {
         #expect(recorder.asked == ["move"])
     }
 
+    @Test func anAutomationsMoveToAServerWithoutConnectionsWaitsForTurnOnSync() {
+        var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
+        facts.blocker = .connectionsOff
+        let recorder = Recorder()
+        let model = MoveAutomationModel(facts: facts, mover: recorder)
+        #expect(model.sheet.blocker?.text == "dev-1 doesn't get connections: sync is off.")
+        #expect(model.sheet.blocker?.link == "Turn on sync")
+        #expect(model.sheet.primary?.isEnabled == false)
+        model.press(.confirm)
+        #expect(recorder.asked.isEmpty)
+        model.press(.blockerLink)
+        #expect(recorder.asked == ["resolve"])
+        // Turned on, the move goes on by itself.
+        model.unblocked()
+        #expect(model.sheet.blocker == nil)
+        #expect(model.stage == .moving)
+        #expect(recorder.asked == ["resolve", "move"])
+    }
+
+    @Test func aServerWithoutSystemdRunsAnAutomationOnlyWhileItsHostIsUp() {
+        let thisMac = MachineSummary(name: "This Mac", address: "MacBook", kind: .thisMac)
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        var detail = MachineDetail()
+        detail.noSystemd = true
+        let machines = AutomationMachines(
+            machines: MachinesModel(thisMac: thisMac, servers: [dev1], details: ["dev-1": detail])
+        )
+        machines.places = ["morning": "dev-1"]
+        #expect(
+            machines.runsNote(of: "morning")
+                == "Runs only while drakkar-host is up: no systemd on dev-1. The result comes to this Inbox when "
+                + "Drakkar connects."
+        )
+        var facts = AutomationMoveFacts(automation: "Morning logs", from: "This Mac", to: "dev-1")
+        let usual = MoveAutomationModel(facts: facts, mover: Recorder()).sheet.intro
+        #expect(usual?.hasSuffix("On a server it runs while this Mac is off.") == true)
+        facts.targetWithoutSystemd = true
+        let intro = MoveAutomationModel(facts: facts, mover: Recorder()).sheet.intro
+        #expect(intro?.hasSuffix("confirms. Runs only while drakkar-host is up: no systemd on dev-1.") == true)
+    }
+
     @Test func addToNamesItsActionAndChecksAFolderFirst() {
         let recorder = Recorder()
         let model = AddToMachineModel(
