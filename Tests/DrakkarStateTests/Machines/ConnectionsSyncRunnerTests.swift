@@ -260,6 +260,8 @@ struct ConnectionsSyncRunnerTests {
         source.allowed = AllowedConnections(connections: [Self.logs], secrets: [Self.token: "token-1"])
         let server = try await SyncServer(adding: machines)
         let runner = runner()
+        let seen = SeenOutcomes()
+        runner.onChange = { [weak runner] in seen.outcomes.append(runner?.outcomes[server.name]) }
         runner.start()
         source.hold.holdNext()
         server.answer(machines)
@@ -268,6 +270,8 @@ struct ConnectionsSyncRunnerTests {
         machines.update(server.name) { $0.syncConnections = false }
         source.hold.release()
         #expect(await eventually { runner.outcomes[server.name] == .synced(0) && runner.isIdle })
+        // The sync that read the values ended without sending them: the one after erased nothing but kept none.
+        #expect(seen.outcomes == [.synced(0)])
         #expect(try await server.kept().isEmpty)
         #expect(try await server.secrets().isEmpty)
         #expect(source.reads.count == 1)
@@ -320,6 +324,12 @@ struct ConnectionsSyncRunnerTests {
         await machines.remove(server.name)
         #expect(runner.outcomes.isEmpty)
     }
+}
+
+/// The outcomes a runner told of, in order.
+@MainActor
+final class SeenOutcomes {
+    var outcomes: [ConnectionsSyncOutcome?] = []
 }
 
 /// Holds the debounces of a runner until the test opens it; a cancelled one goes at once.
