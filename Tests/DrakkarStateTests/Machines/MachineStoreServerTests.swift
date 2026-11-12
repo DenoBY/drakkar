@@ -77,16 +77,17 @@ struct MachineStoreServerTests {
         #expect(await link.stops == 1)
     }
 
-    @Test func aServerWhoseSetupNeverAskedSyncsNoConnections() async throws {
-        let unasked = SavedServer(name: "dev-1", address: "me@dev-1", syncConnections: true)
-        let asked = SavedServer(name: "dev-2", address: "me@dev-2", syncConnections: true, setupFinished: true)
-        let list = MemoryList(MachineList(client: "mac-1", servers: [unasked, asked]))
+    /// The list's store upgrades an older layout (``MachineList/upgraded()``); the store takes the consents as read.
+    @Test func aConsentTurnedOnBeforeTheSetupFinishedStays() async throws {
+        let unfinished = SavedServer(name: "dev-1", address: "me@dev-1", syncConnections: true)
+        let finished = SavedServer(name: "dev-2", address: "me@dev-2", syncConnections: true, setupFinished: true)
+        let list = MemoryList(MachineList(client: "mac-1", servers: [unfinished, finished]))
         let machines = store(list, made: Made())
         machines.start()
         await machines.serversLoaded()
-        #expect(machines.servers.map(\.syncConnections) == [false, true])
+        #expect(machines.servers.map(\.syncConnections) == [true, true])
         await machines.stop()
-        #expect(await list.list.servers.map(\.syncConnections) == [false, true])
+        #expect(await list.list.servers.map(\.syncConnections) == [true, true])
     }
 
     @Test func aNewListKeepsAClientIdFromTheStart() async throws {

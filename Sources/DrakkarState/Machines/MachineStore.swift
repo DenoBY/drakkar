@@ -212,12 +212,7 @@ package final class MachineStore {
             let saved = await list.load()
             guard let self, !isStopped else { return }
             clientId = saved.client
-            // A server added before its consent was off until asked kept it on unasked: only the setup gives it.
-            servers = saved.servers.map { server in
-                var server = server
-                if !server.setupFinished { server.syncConnections = false }
-                return server
-            }
+            servers = saved.servers
             for server in saved.servers {
                 let link = makeLink(server, saved.client)
                 links[server.name] = link

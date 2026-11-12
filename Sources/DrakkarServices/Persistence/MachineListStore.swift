@@ -27,8 +27,26 @@ package actor FileMachineList: MachineListStore {
         url = folder.file("machines.json")
     }
 
+    /// Reads the list; one of an older layout is first kept as it is beside it, as `machines.v<version>.json`, then
+    /// upgraded (``MachineList/upgraded()``) and written in the current layout.
     package func load() -> MachineList {
-        Self.read(url) ?? MachineList()
+        guard let list = Self.read(url) else { return MachineList() }
+        guard list.version < MachineList.currentVersion else { return list }
+        let upgraded = list.upgraded()
+        let kept = url.deletingLastPathComponent().appending(path: "machines.v\(list.version).json")
+        do throws(PersistenceError) {
+            // A copy kept before stays: it is of the list as the older Drakkar last wrote it.
+            if !FileManager.default.fileExists(atPath: kept.path(percentEncoded: false)),
+                let data = try JSONFile.read(url)
+            {
+                try JSONFile.write(data, to: kept)
+            }
+            try Self.write(upgraded, to: url)
+        } catch {
+            // The list goes on upgraded in memory; the next save writes it.
+            Self.log.error("machines.json not upgraded: \(String(describing: error), privacy: .private)")
+        }
+        return upgraded
     }
 
     /// The id this Mac goes by, its host's and its client's on the servers' hosts, the same on every launch.

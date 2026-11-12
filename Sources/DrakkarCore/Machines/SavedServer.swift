@@ -56,12 +56,44 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
 
 /// This Mac's machine list: its servers and the id it goes by on their hosts.
 package struct MachineList: Codable, Hashable, Sendable {
+    /// The layout this Drakkar writes: 2 keeps each server's consent to sync connections as the user gave it.
+    package static let currentVersion = 2
+
+    /// The layout the list was written in; 1 for a list written before it had one.
+    package var version: Int
     /// The id of this Mac as a client of the servers' hosts: the same on every launch.
     package var client: String
     package var servers: [SavedServer]
 
     package init(client: String = UUID().uuidString, servers: [SavedServer] = []) {
+        version = Self.currentVersion
         self.client = client
         self.servers = servers
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, client, servers
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        client = try container.decode(String.self, forKey: .client)
+        servers = try container.decode([SavedServer].self, forKey: .servers)
+    }
+
+    /// The list in the current layout.
+    ///
+    /// A list of layout 1 was written while a server's consent to sync connections could be on without its setup
+    /// having asked: such a consent goes off. The layout after keeps the consent as the user gave it, also one turned
+    /// on in Settings › Machines before the setup finished.
+    package func upgraded() -> MachineList {
+        guard version < 2 else { return self }
+        var list = self
+        list.version = Self.currentVersion
+        for index in list.servers.indices where !list.servers[index].setupFinished {
+            list.servers[index].syncConnections = false
+        }
+        return list
     }
 }
