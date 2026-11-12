@@ -178,8 +178,8 @@ extension FileAutomationStore {
         guard let data = try? moved.encoded(), (try? Automation.parse(data))?.projectPath == path else {
             throw .automationMove(.invalidPackage("\(path) isn't an absolute path."))
         }
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else {
+        var info = stat()
+        guard stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else {
             throw .automationMove(.invalidPackage("\(path) isn't a folder on this machine."))
         }
         return data

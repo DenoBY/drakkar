@@ -204,9 +204,7 @@ struct AgentRunTests {
         #expect(direct.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == nil)
         #expect(direct.environment["CLAUDE_CODE_PROJECT_DIR_NAME"] == nil)
         #expect(direct.environment["DRAKKAR_AGENT_ID"] == "pane-scratch")
-        var isFolder: ObjCBool = false
-        #expect(FileManager.default.fileExists(atPath: scratch.path(percentEncoded: false), isDirectory: &isFolder))
-        #expect(isFolder.boolValue)
+        #expect((try? scratch.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true)
         #expect(server.engine.workspace(ofAgent: "pane-scratch") == nil)
 
         // Its sessions lie where Claude Code names them after the folder, and the window lists them there.
