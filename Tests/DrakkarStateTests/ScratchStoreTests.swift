@@ -898,7 +898,7 @@ struct ScratchStoreTests {
         #expect(pane.statusWord == "waiting · 1 monitor")
         clock.date += 700
         #expect(await eventually { pane.status == .done })
-        #expect(!fixture.app.isAnyAgentWorking)
+        #expect(await eventually { await fixture.harness.hostAwake()?.agents == 0 })
     }
 
     @Test("A background shell found to serve is not waited for, and the turn ends")
@@ -951,7 +951,8 @@ struct ScratchStoreTests {
         #expect(place.status == .working)
         #expect(fixture.scratch.isBusy)
         #expect(fixture.app.shouldConfirmQuit)
-        #expect(fixture.app.isAnyAgentWorking)
+        // The Scratch agent works on this Mac: it keeps the Mac awake as any other there.
+        #expect(await eventually { await fixture.harness.hostAwake()?.agents == 1 })
     }
 
     // MARK: - Notices

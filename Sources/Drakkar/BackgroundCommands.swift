@@ -102,12 +102,32 @@ enum BackgroundCommands {
             settings: settings
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
+        let following = followKeepAwake(of: engine, settings: settings)
         let status = await AutomationBackgroundProgram.run(
             folder: folder,
             serve: { await runner.serve() },
             terminate: { await runner.receivedTermination() }
         )
+        following.cancel()
         return withExtendedLifetime(engine) { status }
+    }
+
+    /// Tells the copy's engine the setting Keep this Mac awake again as the user changes it, at each tick of the
+    /// scheduler: a run may last hours, and the app has no way to this copy's engine.
+    private static func followKeepAwake(
+        of engine: HostEngine,
+        settings: @escaping @Sendable () async -> Settings
+    ) -> Task<Void, Never> {
+        Task {
+            var told = await engine.awakeStatus.enabled
+            while !Task.isCancelled {
+                try? await Task.sleep(for: AutomationRunner.tickInterval)
+                let enabled = await settings().keepAwakeWhileWorking
+                guard enabled != told, !Task.isCancelled else { continue }
+                told = enabled
+                await engine.keepAwake(enabled)
+            }
+        }
     }
 
     private static func launch(

@@ -197,7 +197,8 @@ package final class AppStore {
     /// Processes of agents whose panes Drakkar closed, with the session each ran, while the registry still lists
     /// them: a pid that comes back on another session is another process.
     @ObservationIgnored var stoppedAgents: [Int32: String] = [:]
-    @ObservationIgnored let sleepKeeper: SleepKeeper
+    /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
+    @ObservationIgnored package let thisMacAwake: ThisMacAwake
     /// Deleted worktrees waiting for Undo or the purge.
     @ObservationIgnored let trash: TrashKeeper
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
@@ -257,7 +258,7 @@ package final class AppStore {
             groupLog.error("\(method, privacy: .public) failed: \(String(describing: error), privacy: .public)")
         }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
-        sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
+        thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
         trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
         flows = FlowsStore(
             store: services.flowStore,
@@ -340,6 +341,7 @@ package final class AppStore {
         machines.start()
         settings = await services.settings.load()
         settingsLoaded()
+        followAwake()
         launcher = Task { [weak self, services, flows] in
             let made = await Self.makeLauncher(services, flows: flows)
             if let made { self?.agentTokens.insert(made.token) }
@@ -369,7 +371,6 @@ package final class AppStore {
         // The projects' flows are known once their preferences are restored.
         flows.scheduleSync()
         restartFetch()
-        watchAgentsForSleep()
         tellWorkspaceWork()
         trash.startSweeping { [weak self] in
             self?.allStores.map { ($0.project.root, $0.worktreeLayout?.root) } ?? []
@@ -394,7 +395,7 @@ package final class AppStore {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
         saveTask?.cancel()
-        sleepKeeper.stop()
+        thisMacAwake.stop()
         trash.stop()
         flows.stop()
         automations.stop()

@@ -121,6 +121,30 @@ struct AwakeTests {
         await client.disconnect()
     }
 
+    @Test(
+        "An agent whose process a client tells ended in its turn, its pane still open, no longer holds the Mac",
+        arguments: [AgentTurnFact.exited(code: 1), .shellLeft, .retired]
+    )
+    func deadProcess(_ fact: AgentTurnFact) async throws {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: engine.identity.build,
+                client: ClientInfo(kind: .mac, id: "awake", name: "Awake"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await engine.connectInMemory())
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(engine, "UserPromptSubmit", agent: "pane-2", session: second)
+        #expect(hold.reason == "Drakkar: 2 agents working")
+        _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: fact))
+        #expect(await eventually { hold.reason == "Drakkar: 1 agent working" })
+        #expect(await engine.awakeStatus.agents == 1)
+        await client.disconnect()
+    }
+
     @Test("Two agents hold the Mac until the last one ends; one waiting for the user does not")
     func twoAgents() async {
         let hold = RecordingSleepHold()
@@ -290,6 +314,28 @@ struct AwakeTests {
         )
         #expect(try await power.status().holding)
     }
+
+    @Test("A client follows the status: the current one first, then each change")
+    func clientFollowsTheStatus() async throws {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, keepAwake: false)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "awake", name: "Awake"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await engine.connectInMemory())
+        defer { Task { await client.disconnect() } }
+        let power = HostPower(client: client)
+        var statuses = power.statuses().makeAsyncIterator()
+        #expect(await statuses.next() == AwakeStatus(enabled: false, canHold: true, holding: false, agents: 0, runs: 0))
+        _ = try await power.keepAwake(true)
+        #expect(await statuses.next()?.enabled == true)
+        await engine.automationRun("run-1", running: true)
+        #expect(await statuses.next() == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 0, runs: 1))
+    }
 }
 
 @Suite("The work of a machine")
@@ -322,6 +368,24 @@ struct MachineWorkTests {
         }
         work.read(event(.working(activity: nil)))
         work.forget(agent: "p")
+        #expect(!work.isBusy)
+    }
+
+    @Test("A turn's status changed without an event: working and background work count, the rest does not")
+    func followsTheTurn() {
+        var work = MachineWork()
+        work.read(event(.working(activity: nil)))
+        work.follow(.idle, of: "p")
+        #expect(!work.isBusy)
+        work.follow(.working, of: "p")
+        #expect(work.agents == 1)
+        work.follow(.waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)), of: "p")
+        #expect(work.agents == 1)
+        // Only the workspaces it created: their agents count, not this one.
+        work.follow(.waiting(agents: 0, workspaces: 2), of: "p")
+        #expect(!work.isBusy)
+        work.follow(.working, of: "p")
+        work.follow(.exited(code: 1), of: "p")
         #expect(!work.isBusy)
     }
 }

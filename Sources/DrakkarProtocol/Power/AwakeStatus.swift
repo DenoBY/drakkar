@@ -74,6 +74,38 @@ package struct HostPower: Sendable {
         try await call(.keepAwake(enabled: enabled))
     }
 
+    /// The host's ``AwakeStatus`` each time it changes, the current one first and again whenever the following
+    /// starts over; followed until the caller stops.
+    ///
+    /// - Parameter retryDelay: How long to wait before asking again for a subscription the host failed.
+    /// - Returns: The statuses, in the host's order.
+    package func statuses(retryDelay: Duration = .seconds(1)) -> AsyncStream<AwakeStatus> {
+        let client = client
+        return AsyncStream { continuation in
+            let task = Task {
+                for await delivery in client.follow([.machine], afterLag: .fromSnapshots, retryDelay: retryDelay) {
+                    if let status = Self.status(in: delivery) { continuation.yield(status) }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The status `delivery` tells, `nil` for one that tells none.
+    private static func status(in delivery: EventDelivery) -> AwakeStatus? {
+        switch delivery {
+        case .snapshot(_, let snapshots):
+            guard case .object(let fields)? = snapshots.first(where: { $0.topic == .machine })?.payload else {
+                return nil
+            }
+            return try? fields[AwakeStatus.eventKey]?.decode(AwakeStatus.self)
+        case .event(let event):
+            guard event.topic == .machine, event.key == AwakeStatus.eventKey else { return nil }
+            return try? event.payload.decode(AwakeStatus.self)
+        }
+    }
+
     private func call(_ call: PowerCall) async throws(HostError) -> AwakeStatus {
         try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
     }

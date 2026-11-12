@@ -111,7 +111,8 @@ struct BackgroundTasksTests {
         #expect(agent.pane.statusWord == "waiting · 1 shell")
         #expect(agent.pane.displayStatus.isBusy)
         #expect(agent.tab.closingInterrupts)
-        #expect(agent.harness.store.isAnyAgentWorking)
+        // It keeps this Mac awake while it waits, as its host counts it.
+        #expect(await eventually { await agent.harness.hostAwake()?.agents == 1 })
         // No hook tells of the shell's end: past the wake grace the agent still waits.
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 shell")
@@ -124,7 +125,7 @@ struct BackgroundTasksTests {
         try agent.post(Payload.stop("[]"))
         #expect(agent.pane.status == .done)
         #expect(await eventually { agent.posted == ["Finished"] })
-        #expect(!agent.harness.store.isAnyAgentWorking)
+        #expect(await eventually { await agent.harness.hostAwake()?.agents == 0 })
     }
 
     @Test("A Stop with a session cron waits for it, with no notice; it fires, and a Stop without it is one Finished")
@@ -232,7 +233,7 @@ struct BackgroundTasksTests {
         clock.date += 60
         #expect(await eventually { agent.pane.status == .done })
         #expect(await eventually { agent.posted == ["Finished"] })
-        #expect(!agent.harness.store.isAnyAgentWorking)
+        #expect(await eventually { await agent.harness.hostAwake()?.agents == 0 })
     }
 
     @Test(
@@ -358,7 +359,7 @@ struct BackgroundTasksTests {
         #expect(agent.harness.serverProbe.asked.withLock { $0.first } == 4242)
         #expect(await eventually { agent.posted == ["Finished"] })
         #expect(agent.project.unseenEvent(of: agent.tab) == .done)
-        #expect(!agent.harness.store.isAnyAgentWorking)
+        #expect(await eventually { await agent.harness.hostAwake()?.agents == 0 })
         #expect(await eventually { await !agent.checksShells() })
 
         // The server still runs at the next turn's end: done at once, with nothing left to check.

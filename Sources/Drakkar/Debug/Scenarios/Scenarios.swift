@@ -164,7 +164,7 @@ enum Scenarios {
         "Sources/DrakkarState/StoreServices.swift",
         "Sources/DrakkarServices/Claude/SandboxHomes.swift",
         "Sources/DrakkarState/App/AppStore+HookServer.swift",
-        "Sources/DrakkarState/App/SleepKeeper.swift",
+        "Sources/DrakkarState/App/ThisMacAwake.swift",
         "Sources/DrakkarState/App/SettingsEchoes.swift",
         "Sources/DrakkarState/Project/ProjectStore.swift",
         "Sources/DrakkarState/Project/ProjectStore+Git.swift",

@@ -201,7 +201,10 @@ final class AppScreensHarness {
             (state == "settings-statusline"
                 ? #"{"onStart":"welcome","claudeStatusLine":"drakkar",\#(size)}"#
                 : state.hasPrefix("settings-flows")
-                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"# : #"{"onStart":"welcome",\#(size)}"#).utf8
+                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"#
+                    : state == "settings-general-awake-off"
+                        ? #"{"onStart":"welcome","keepAwakeWhileWorking":false,\#(size)}"#
+                        : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state == "settings-statusline" {
             // The user's own statusLine, so Mine can be picked.

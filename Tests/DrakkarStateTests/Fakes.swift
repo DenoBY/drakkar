@@ -998,23 +998,6 @@ extension BannerNotification {
     }
 }
 
-/// Counts holds and releases instead of touching the Mac's power state.
-final class FakeSleepGuard: SleepGuard, Sendable {
-    private let state = Mutex((held: false, holds: 0))
-
-    var isHeld: Bool { state.withLock { $0.held } }
-    var holds: Int { state.withLock { $0.holds } }
-
-    func hold() {
-        state.withLock {
-            $0.held = true
-            $0.holds += 1
-        }
-    }
-
-    func release() { state.withLock { $0.held = false } }
-}
-
 /// Workspace file tools that find `entries` not copied and fill no agent's copy.
 struct FakeWorkspaceFiles: WorkspaceFileTools {
     var entries: [NotCopiedEntry] = []
@@ -1082,7 +1065,8 @@ struct Harness {
     let preferences = FakePreferences()
     let settings = FakeSettings()
     let files = FakeFiles()
-    let sleepGuard = FakeSleepGuard()
+    /// This Mac's hold off sleep, which this Mac's host takes while the agents work and the settings let it.
+    let sleepHold = FakeSleepHold()
     let sessions = FakeSessions()
     /// The agents' session registry this Mac's host follows.
     let registry = FakeRegistry()
@@ -1165,7 +1149,8 @@ struct Harness {
             // The host's lists are the fake repository's too, with the markers its creations wrote.
             listInventory: MarkedInventory(inventory),
             flowCommands: flowCommands,
-            flowPlugins: flowPlugins
+            flowPlugins: flowPlugins,
+            sleepHold: sleepHold
         )
         thisMac =
             transport.map { wrap in
@@ -1188,7 +1173,6 @@ struct Harness {
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
-            sleepGuard: sleepGuard,
             inventory: inventory,
             occupancy: occupancy,
             flowStore: flowStore,

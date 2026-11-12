@@ -46,6 +46,21 @@ struct MachineWork: Sendable, Hashable {
         }
     }
 
+    /// Follows the status of an agent's turn that changed without an event of it: working holds, background work
+    /// holds unless the agent waits only for the workspaces it created (their agents count), anything else does not.
+    mutating func follow(_ status: AgentStatus, of key: String) {
+        switch status {
+        case .working:
+            working.insert(key)
+            background.remove(key)
+        case .waiting where !status.waitsOnlyForWorkspaces:
+            working.remove(key)
+            background.insert(key)
+        default:
+            forget(agent: key)
+        }
+    }
+
     /// Forgets an agent that is gone, such as one whose pane closed.
     mutating func forget(agent key: String) {
         working.remove(key)

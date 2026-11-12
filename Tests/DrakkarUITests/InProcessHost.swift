@@ -21,7 +21,8 @@ extension LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let engine = HostEngine(
             identity: identity,
-            platform: DarwinPlatform(processes: processes, trash: trash),
+            // Never the Mac's power state: the windows turn Keep awake on.
+            platform: DarwinPlatform(processes: processes, trash: trash, sleepHold: NoSleepHold()),
             storage: .inMemory,
             claude: ClaudeFolders(
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
@@ -66,6 +67,12 @@ extension AutomationRunnerParts {
             log: SilentLog()
         )
     }
+}
+
+/// A hold off sleep that holds nothing: the tests never touch the Mac's power state.
+private struct NoSleepHold: SleepHold {
+    func hold(reason: String) -> Bool { true }
+    func release() {}
 }
 
 /// Connections for automations that never run: none stands, none is reached.

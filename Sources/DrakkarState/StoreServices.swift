@@ -39,8 +39,6 @@ package struct StoreServices: Sendable {
     package var playSound: @Sendable (NotificationSound) -> Void
     /// Lets an agent typed in a shell pane report to it; `nil` leaves shells as they are.
     package var shellIntegration: ShellIntegration?
-    /// Keeps the Mac awake while agents work; `nil` never holds it.
-    package var sleepGuard: (any SleepGuard)?
     /// Lists and classifies the repository's worktrees, and forgets one whose folder is gone, on its machine.
     package var inventory: any WorktreeInventory
     /// Finds what keeps worktrees busy on their machine; it walks every process of the user, so it is asked on
@@ -106,7 +104,6 @@ package struct StoreServices: Sendable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
         shellIntegration: ShellIntegration? = nil,
-        sleepGuard: (any SleepGuard)? = nil,
         inventory: any WorktreeInventory,
         occupancy: any WorktreeOccupancy,
         flowStore: (any FlowStore)? = nil,
@@ -143,7 +140,6 @@ package struct StoreServices: Sendable {
         self.environment = environment
         self.playSound = playSound
         self.shellIntegration = shellIntegration
-        self.sleepGuard = sleepGuard
         self.inventory = inventory
         self.occupancy = occupancy
         self.flowStore = flowStore

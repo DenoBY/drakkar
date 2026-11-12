@@ -47,6 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var servers: ServerWiring?
     /// The terminals of the sessions on servers in panes.
     private var serverTerminals: AttachedTerminals?
+    /// Why this Mac is kept awake now, for Settings › General.
+    private var settingsAwake: SettingsAwake?
     /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
     /// instead of ending the process, which the scenario ends itself once its report is written.
     var quitFinished: (@MainActor () -> Void)?
@@ -90,9 +92,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Before any service, terminal or language server starts: children inherit this environment.
             await ShellEnvironment.load()
             guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: false) else { return }
+            let settings = await settingsStore.load()
             // Before any window or model is built: they read the interface sizes as they are made.
-            Self.scaleInterface(fontSize: await settingsStore.load().interfaceFontSize)
-            launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: .user(folder: folder))
+            Self.scaleInterface(fontSize: settings.interfaceFontSize)
+            launch(
+                terminalApp: terminalApp,
+                settingsStore: settingsStore,
+                keepAwake: settings.keepAwakeWhileWorking,
+                environment: .user(folder: folder)
+            )
         }
     }
 
@@ -146,9 +154,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
             let environment = run.environment
             let settingsStore = FileSettingsStore(folder: environment.folder)
-            let saved = await settingsStore.load().interfaceFontSize
-            Self.scaleInterface(fontSize: run.scenario.interfaceFontSize ?? saved)
-            let app = launch(terminalApp: terminalApp, settingsStore: settingsStore, environment: environment)
+            let saved = await settingsStore.load()
+            Self.scaleInterface(fontSize: run.scenario.interfaceFontSize ?? saved.interfaceFontSize)
+            let app = launch(
+                terminalApp: terminalApp,
+                settingsStore: settingsStore,
+                keepAwake: saved.keepAwakeWhileWorking,
+                environment: environment
+            )
             await run.perform(on: ScenarioApp(delegate: self, launched: app))
         }
     }
@@ -172,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func launch(
         terminalApp: TerminalApp,
         settingsStore: FileSettingsStore,
+        keepAwake: Bool,
         environment: LaunchEnvironment
     ) -> LaunchedApp {
         let folder = environment.folder
@@ -188,6 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             claude: environment.claudeFolders,
             home: environment.home,
             languageServers: Self.languageServerSetup(locator),
+            // From the start: this Mac's agents keep it awake before the windows send the setting.
+            keepAwake: keepAwake,
             // The background program runs them; the host answers the window on their files.
             automations: MacAutomationParts.make(
                 folder: folder,
@@ -314,6 +330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             machines: machines?.model
         )
         screens.settingsModel.machines = machines?.model
+        let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
+        settingsAwake.start()
+        self.settingsAwake = settingsAwake
         coordinator.welcome?.onWorkspaceSettings = { [weak welcome, weak coordinator] root in
             Task {
                 guard let project = await welcome?.projectForSettings(root) else { return }
@@ -693,7 +712,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
-            sleepGuard: SystemSleepGuard(),
             // So are its worktrees and what keeps them busy.
             inventory: HostWorktrees(client: client),
             occupancy: HostWorktrees(client: client),
@@ -764,6 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - languageServers: Where the host finds the editors' language servers.
+    ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
     ///   - automations: The automations whose files the host serves; `nil` for none.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func makeThisMacEngine(
@@ -777,6 +796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ),
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         languageServers: LanguageServerSetup = languageServerSetup(.standard()),
+        keepAwake: Bool = false,
         automations: AutomationRunnerParts? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
@@ -798,7 +818,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.
             flowPlugins: storage.folder.map {
                 FlowPluginSetup(root: ClaudeFlowPlugin.root(in: $0), name: ClaudeFlowPlugins.folderName)
-            }
+            },
+            keepAwake: keepAwake
         )
         let host = LocalHost(
             hostId: identity.hostId,

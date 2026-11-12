@@ -8,7 +8,8 @@ import Foundation
 /// -where-moveerr (it failed), -where-noplace (to dev-2, which lacks the project), -where-offline (Chat requests on
 /// home-server, offline), -where-nosandbox (Morning logs on dev-1 without a sandbox);
 /// settings-connections-sync (synced to dev-1, dev-2 and home-server offline), -syncfail;
-/// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only).
+/// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only), -awake-off (the
+/// switch off).
 @MainActor
 enum RemoteSettingsHarness {
     private static let morning = "morning-logs"

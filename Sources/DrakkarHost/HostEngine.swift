@@ -444,8 +444,9 @@ package actor HostEngine {
     }
 
     /// Queues what a client played straight into its own store in place of an agent's hooks, as a test or a
-    /// scenario's stand-in for an agent does, after every hook queued before it: the pane's turn takes an event and the
-    /// engine keeps a status line's usage, as for a hook it read, and tells neither: the client has them already.
+    /// scenario's stand-in for an agent does, after every hook queued before it: the pane's turn and the machine's work
+    /// take an event and the engine keeps a status line's usage, as for a hook it read, and tells neither: the client
+    /// has them already.
     package nonisolated func queuePlayed(_ notice: AgentNotice) {
         _ = hookOrder.enqueue { await self.takePlayed(notice) }
     }
@@ -458,7 +459,9 @@ package actor HostEngine {
 
     private func takePlayed(_ notice: AgentNotice) {
         switch notice {
-        case .event(let event): followTurn(of: event)
+        case .event(let event):
+            followWork(of: event)
+            followTurn(of: event)
         case .usage(let agentID, let usage): turns.noteUsage(usage, of: agentID)
         case .turn: break
         }

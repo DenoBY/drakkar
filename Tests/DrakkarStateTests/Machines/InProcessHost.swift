@@ -27,6 +27,8 @@ extension LocalHost {
     ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
     ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds none.
     ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
+    ///   - sleepHold: Keeps the Mac awake while the engine's agents work; by default one that never touches the
+    ///     Mac's power state.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -42,10 +44,11 @@ extension LocalHost {
         deleteParts: DeleteParts = DeleteParts(),
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
-        automations: AutomationRunnerParts? = nil
+        automations: AutomationRunnerParts? = nil,
+        sleepHold: any SleepHold = FakeSleepHold()
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
-        let darwin = DarwinPlatform(processes: processes, trash: trash)
+        let darwin = DarwinPlatform(processes: processes, trash: trash, sleepHold: sleepHold)
         let platform: any HostPlatform =
             if terminals == nil, serverProbe == nil, watchesFolders {
                 darwin
@@ -83,6 +86,29 @@ extension LocalHost {
     }
 }
 
+/// Counts the holds of this Mac off sleep instead of touching its power state.
+final class FakeSleepHold: SleepHold {
+    private let state = Mutex<(reason: String?, holds: Int)>((nil, 0))
+
+    func hold(reason: String) -> Bool {
+        state.withLock { state in
+            if state.reason == nil { state.holds += 1 }
+            state.reason = reason
+            return true
+        }
+    }
+
+    func release() {
+        state.withLock { $0.reason = nil }
+    }
+
+    /// The reason held for, `nil` while not held.
+    var reason: String? { state.withLock { $0.reason } }
+    var isHeld: Bool { reason != nil }
+    /// How many times the hold was taken from released.
+    var holds: Int { state.withLock { $0.holds } }
+}
+
 /// The macOS platform with other terminals, another check of shells for servers, or no folder watch, in place of its
 /// own.
 private struct PartsInPlace: HostPlatform {
@@ -109,6 +135,7 @@ private struct PartsInPlace: HostPlatform {
     func excludeFromBackup(_ folder: URL) throws { try base.excludeFromBackup(folder) }
     func runningPrograms() -> Set<String>? { base.runningPrograms() }
     var removesWhatTrashRefuses: Bool { base.removesWhatTrashRefuses }
+    var sleepHold: (any SleepHold)? { base.sleepHold }
 }
 
 /// Hands a hook server's hooks to the engine of an in-process host made after the server, keeping every event the

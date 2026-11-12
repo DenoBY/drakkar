@@ -58,7 +58,7 @@ package final class SettingsModel {
     package var page: SettingsPage = .general
     /// This Mac and the servers, for Settings › Machines; without them the page is not listed.
     package var machines: MachinesModel?
-    /// Why this Mac is kept awake now, for the line under Keep this Mac awake; `nil` keeps the switch as it was.
+    /// Why this Mac is kept awake now, for the line under Keep this Mac awake; `nil` until this Mac's host told.
     package var awake: AwakeNow?
     /// Where the connections go: the line under Settings › Connections' description; `nil` shows none.
     package var connectionsSync: ConnectionsSyncFacts?

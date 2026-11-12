@@ -55,7 +55,8 @@ struct PaneStatusTests {
         #expect(pane.displayStatus == .working)
         #expect(await harness.list([registry(.idle, changedIn: 1, of: pane)]))
         #expect(await eventually { pane.displayStatus == .idle })
-        #expect(!harness.store.isAnyAgentWorking)
+        // No Stop came: the host's count of this Mac's work follows the idle too, so the Mac may sleep.
+        #expect(await eventually { await harness.hostAwake()?.agents == 0 })
     }
 
     @Test("An answered permission prompt is working again once the registry says busy")

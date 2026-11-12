@@ -35,6 +35,27 @@ extension HostEngine {
         scheduleCount()
     }
 
+    /// Stops counting the work of the agent in the pane `agentID` after a fact that tells its process is gone or never
+    /// ran, while its pane stays: an agent that died in its turn tells no end of it, and the host may know no turn of
+    /// it.
+    func followWork(of agentID: String, after fact: AgentTurnFact) {
+        switch fact {
+        case .exited, .launchFailed, .programMissing, .retired, .shellLeft:
+            awake.work.forget(agent: agentID)
+            settleAwake()
+        default:
+            break
+        }
+    }
+
+    /// Follows the status of the turn of the pane `agentID` that a fact changed rather than an event of the agent: its
+    /// session registry telling it went idle with no `Stop`, as after Esc, or busy again, a wait that ran out.
+    func followWork(of agentID: String, from before: AgentStatus, to after: AgentStatus) {
+        guard before != after else { return }
+        awake.work.follow(after, of: agentID)
+        settleAwake()
+    }
+
     /// Turns the user's setting on or off: keep the machine awake while its agents and automations work.
     package func keepAwake(_ enabled: Bool) {
         awake.setEnabled(enabled)

@@ -139,6 +139,7 @@ extension HostEngine {
         origin: String?,
         tellsUnchanged: Bool = false
     ) -> Bool {
+        followWork(of: agentID, after: fact)
         let wasWaiting = turns[agentID]?.turn.status.isWaiting == true
         let now = turnTimings.now()
         let taken = turns.take(fact, of: agentID, kind: kind, now: now)
@@ -154,6 +155,7 @@ extension HostEngine {
             change.after = ended.turn
             step = ended.turn.deferredDeleteStep(afterWait: fact, outcome: ended.outcome)
         }
+        followWork(of: agentID, from: change.before.status, to: change.after.status)
         startWaits(of: agentID, (change.before, change.after), startsSession: false)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
