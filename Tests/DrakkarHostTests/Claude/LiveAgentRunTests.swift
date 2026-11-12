@@ -8,9 +8,10 @@ import Testing
 /// An agent a live server's host launches itself, by hand only.
 ///
 /// `agent.run` starts a real Claude Code in a session there; signed in, its turn's hooks are events on the host's
-/// `agents` topic and it calls Drakkar's tools through the host's MCP server. `DRAKKAR_LIVE_AGENT_RUN` is the docker container; `DRAKKAR_LIVE_AGENT_RUN_HOME` the home of a host of the test's
-/// own there, a version of its `claude/versions/` a link to a Claude Code; `DRAKKAR_LIVE_AGENT_RUN_HOST` its
-/// `drakkar-host`. Without `DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN` its `claude/config` holds no sign-in: the test checks the
+/// `agents` topic and it calls Drakkar's tools through the host's MCP server. `DRAKKAR_LIVE_AGENT_RUN` is the docker
+/// container; `DRAKKAR_LIVE_AGENT_RUN_HOME` a home prepared there, a version of its `claude/versions/` a link to a
+/// Claude Code, which each test copies into a home of its own beside it (`<home>-<tag>`) and runs its host in;
+/// `DRAKKAR_LIVE_AGENT_RUN_HOST` the `drakkar-host`. Without `DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN` its `claude/config` holds no sign-in: the test checks the
 /// launch up to Claude Code's first screen; with it (the config signed in) a whole turn.
 @Suite(
     "An agent a live server's host launches",
@@ -21,12 +22,14 @@ struct LiveAgentRunTests {
     private let environment = ProcessInfo.processInfo.environment
 
     private var container: String { environment["DRAKKAR_LIVE_AGENT_RUN"] ?? "" }
-    private var home: String { environment["DRAKKAR_LIVE_AGENT_RUN_HOME"] ?? "" }
+    /// The home prepared for the tests; each test runs its host in a copy of its own (``ownHome(_:)``).
+    private var preparedHome: String { environment["DRAKKAR_LIVE_AGENT_RUN_HOME"] ?? "" }
     private var program: String { environment["DRAKKAR_LIVE_AGENT_RUN_HOST"] ?? "" }
     private var signedIn: Bool { environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil }
 
     @Test("The agent's turn runs in a session, its hooks are events on agents, and it calls Drakkar's tools")
     func turn() async throws {
+        let home = try ownHome("r")
         let client = HostClient(
             identity: HostClient.Identity(
                 build: "live",
@@ -120,6 +123,7 @@ struct LiveAgentRunTests {
         .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
     )
     func createsAWorkspace() async throws {
+        let home = try ownHome("c")
         let client = HostClient(
             identity: HostClient.Identity(
                 build: "live",
@@ -210,6 +214,7 @@ struct LiveAgentRunTests {
         .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
     )
     func createsAGroupWorkspace() async throws {
+        let home = try ownHome("g")
         let client = HostClient(
             identity: HostClient.Identity(
                 build: "live",
@@ -320,6 +325,7 @@ struct LiveAgentRunTests {
         .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
     )
     func readsWorkspaceSettings() async throws {
+        let home = try ownHome("s")
         let client = HostClient(
             identity: HostClient.Identity(
                 build: "live",
@@ -399,6 +405,21 @@ struct LiveAgentRunTests {
         #expect(!answered.isEmpty)
         _ = try? await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
         await client.disconnect()
+    }
+
+    /// A home of the test's own beside the prepared one, with a copy of its host's Claude Code and config: tests that
+    /// share a home share its daemon and its `.claude.json`, which one of them edits, and fail each other.
+    ///
+    /// The copy keeps the config's links as links. Its path is the prepared one's and `-<tag>`, as short: the host
+    /// keeps its sockets in the home only while their paths fit.
+    private func ownHome(_ tag: String) throws -> String {
+        let home = "\(preparedHome)-\(tag)"
+        let made = try run(
+            "rm -rf \(home) && mkdir -p \(home)/.drakkar-host && cp -a \(preparedHome)/.drakkar-host/claude "
+                + "\(home)/.drakkar-host/ && echo made"
+        )
+        try #require(made.output.contains("made"), "\(made.output)")
+        return home
     }
 
     /// Runs `script` in the container as `dev`, returning what it printed.
