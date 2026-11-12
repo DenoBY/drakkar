@@ -194,6 +194,7 @@ enum ServerConnectScenario {
 
         let settings = try await openMachines(from: welcome, server: server, s: s)
         await s.shot("settings-machines", of: settings)
+        try await continueSetup(server, in: settings, s: s)
 
         try await s.step("Look at the machine list and the server", within: .seconds(30)) {
         } expect: {
@@ -207,6 +208,33 @@ enum ServerConnectScenario {
             try ScenarioCheckFailure.requireEqual(id, hostId, "the same host on the server")
             let builds = try await server.run("ls ~/.drakkar-host/bin")
             try ScenarioCheckFailure.requireEqual(builds, build, "the host the first launch installed, no other")
+        }
+    }
+
+    /// The panel of the setup closed at Install says where it stopped; Continue setup… opens the setup again, which
+    /// Esc closes as before.
+    private static func continueSetup(_ server: ScenarioServer, in settings: NSWindow, s: ScenarioContext) async throws
+    {
+        let stopped =
+            "It stopped at Install. Agents can't start on \(server.name) until setup is done; what is set up "
+            + "already stays."
+        try await s.step("Look at \(server.name)'s panel") {
+        } expect: {
+            try s.check(s.ui.showsText(stopped, in: settings), "where its setup stopped", got: "not there")
+            try s.check(s.ui.showsText("not yet", in: settings), "its sign-in not made yet", got: "not there")
+            let saved = try SavedMachines.read(in: s.root).servers.first
+            try ScenarioCheckFailure.requireEqual(saved?.setupStep ?? "none", "install", "the step kept")
+        }
+        try await s.step("Click Continue setup…", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Continue setup…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Set up \(server.name)", in: settings), "the setup again", got: "not up")
+        }
+        await s.shot("continue-setup", of: settings)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: settings)
+        } expect: {
+            try s.check(!s.ui.showsText("Set up \(server.name)", in: settings), "the setup closed", got: "still up")
         }
     }
 

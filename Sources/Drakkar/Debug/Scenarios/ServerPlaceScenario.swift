@@ -14,6 +14,9 @@ import Foundation
 /// a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
 /// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
 /// place that follows the host's log, then removes the machine with Stop drakkar-host and Delete ~/.drakkar-host.
+///
+/// Remove from <server>… of the server's YOUR BRANCH row takes the place's folder to the server's Trash with a notice
+/// whose Undo brings it back; with tabs open on the place the card refuses until they are closed.
 enum ServerPlaceScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -31,6 +34,10 @@ enum ServerPlaceScenario {
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+NewWorkspace.swift",
             "Sources/DrakkarMachineLink/PlaceSheets.swift",
+            "Sources/DrakkarMachineLink/PlaceSheets+Remove.swift",
+            "Sources/DrakkarState/Machines/AppStore+PlaceRemoval.swift",
+            "Sources/DrakkarUI/Machines/MachinePlaceMenu.swift",
+            "Sources/DrakkarUI/Machines/RemoveFromMachineView.swift",
             "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
             "Sources/DrakkarRemote/Install/HostCommands.swift",
             "Sources/DrakkarHostLinux/Sessions/SessionSupervisor.swift",
@@ -40,7 +47,9 @@ enum ServerPlaceScenario {
             + "machine's label, a click shows that place with the branch button main · dev-1, and New shell tab runs "
             + "a shell in a session on the server that the pane attaches to; after a relaunch the tab comes back with a "
             + "new shell, the old one ended at quit; Logs of Settings › Machines opens a tab there that follows the "
-            + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host",
+            + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host; Remove "
+            + "from dev-1… of main's row there takes the folder to the server's Trash, Undo of its notice brings it "
+            + "back, and with a tab open on the place the card refuses",
         launches: 4,
         needsServer: true
     ) { s in
@@ -102,6 +111,7 @@ enum ServerPlaceScenario {
             _ = try s.ui.menuItem("New shell tab", in: window)
         }
         await s.shot("place-shown", of: window)
+        try await removeAndUndo(on: server, project: project, in: window, s: s)
 
         try await s.step("Click New shell tab", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
@@ -158,6 +168,7 @@ enum ServerPlaceScenario {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
         }
         let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").project.root)
+        try await removeRefusedForTabs(on: server, in: window, s: s)
         let tabsBefore = place?.tabs.count ?? 0
         var shown: NSWindow?
         try await s.step("Press ⌘, (Settings…)") {
@@ -218,6 +229,103 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
         }
         await s.shot("removed", of: settings)
+    }
+
+    // MARK: - Remove from
+
+    /// Remove from <server>… of main's row there: the folder goes to the server's Trash, Undo of the notice brings it
+    /// back, and the tab shows the place again.
+    private static func removeAndUndo(
+        on server: ScenarioServer,
+        project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let title = "Remove from \(server.name)…"
+        try await openRemove(on: server, in: window, s: s)
+        try await s.step("Click Remove", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: window))
+        } expect: {
+            try s.check(project.placeStores.isEmpty, "the place gone from the tab", got: "still there")
+            let folder = try await server.run("test -e projects/sundial && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "gone", "projects/sundial on \(server.name)")
+            _ = try s.ui.button(
+                "Undo",
+                in: window,
+                inside: try s.notice("sundial removed from \(server.name)", in: window)
+            )
+        }
+        try await s.step("Click Undo", within: .seconds(45)) {
+            let notice = try s.notice("sundial removed from \(server.name)", in: window)
+            try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
+        } expect: {
+            let folder = try await server.run("test -e projects/sundial && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "there", "projects/sundial back on \(server.name)")
+            let place = try s.found(project.placeStores.first, "the place back in the tab")
+            try s.check(place.main.branch == "main", "its main read again", got: place.main.branch ?? "none")
+            _ = try mainRow(on: server.name, in: window)
+        }
+        try await s.step("Click main on \(server.name) again") {
+            let row = try mainRow(on: server.name, in: window)
+            let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+            try s.user.click(at: center, in: window)
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place")
+            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
+            try s.check(
+                (try? s.ui.menuItem(title, in: window)) == nil,
+                "the row menu closed",
+                got: "still up"
+            )
+        }
+    }
+
+    /// Remove from <server>… with the place's tab open: the card says to close it, Remove stays grey, Cancel leaves.
+    private static func removeRefusedForTabs(
+        on server: ScenarioServer,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await openRemove(on: server, in: window, s: s)
+        try await s.step("Look at the card") {
+        } expect: {
+            let refusal = "Close the tabs of sundial on \(server.name) first."
+            try s.check(s.ui.showsText(refusal, in: window), "the tabs to close first", got: "not there")
+            let remove = try s.ui.accessibleButton("Remove", in: window)
+            try s.check(!remove.isEnabled, "Remove grey", got: "enabled")
+        }
+        await s.shot("remove-refused", of: window)
+        try await s.step("Click Cancel") {
+            try s.user.press(try s.ui.accessibleButton("Cancel", in: window))
+        } expect: {
+            try s.check(
+                !s.ui.showsText("Remove sundial from \(server.name)?", in: window),
+                "the card closed",
+                got: "still up"
+            )
+        }
+    }
+
+    /// Right-clicks main's row on `server` and picks Remove from <server>…: the card comes up.
+    private static func openRemove(on server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
+        let title = "Remove from \(server.name)…"
+        try await s.step("Right-click main on \(server.name)") {
+            try s.user.rightClick(try mainRow(on: server.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem(title, in: window)
+            // The folder is on the server: Finder has nothing to show.
+            try s.check(
+                (try? s.ui.menuItem("Reveal in Finder", in: window)) == nil,
+                "no Reveal in Finder",
+                got: "there"
+            )
+        }
+        await s.shot("place-menu", of: window)
+        try await s.step("Click \(title)", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem(title, in: window))
+        } expect: {
+            try s.check(s.ui.showsText("Remove sundial from \(server.name)?", in: window), "the card", got: "not up")
+        }
     }
 
     private static let stopTitle = "Stop drakkar-host"
