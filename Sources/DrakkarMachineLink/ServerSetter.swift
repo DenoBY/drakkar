@@ -56,6 +56,8 @@ package final class ServerSetter: MachineSetting {
     package var onAddProject: ((String) -> Void)?
     /// New workspace on <machine> of Done.
     package var onNewWorkspace: (() -> Void)?
+    /// Runs once the install put Claude Code on the server, or found it there.
+    package var onClaudeInstalled: (() -> Void)?
     /// Runs once a Check access found how the server's git reaches a hosting: Settings › Machines shows it too.
     var onAccessChecked: ((_ hosting: String, GitHosting.Access) -> Void)?
     /// Runs once the server's git took the commits' name and email: what it has after.
@@ -198,6 +200,7 @@ package final class ServerSetter: MachineSetting {
             Self.log.error("settings.json to a server: \(MachineWords.of(error), privacy: .private)")
         }
         guard await installClaude() else { return }
+        onClaudeInstalled?()
         await lookAtSignIn()
         await prepareGit()
     }

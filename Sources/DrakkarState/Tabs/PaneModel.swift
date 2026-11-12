@@ -139,6 +139,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var agentMissing: AgentMissing?
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
     package internal(set) var startFailure: Date?
+    /// Why the server of a pane's agent did not start it, with ``startFailure``; `nil` for this Mac's panes.
+    package internal(set) var serverStartFailure: ServerStartFailure?
     /// Set once the pane's workspace was deleted: nothing runs or starts in its folder again, only Resume
     /// in another one.
     package internal(set) var retirement: PaneRetirement?
@@ -491,5 +493,22 @@ nonisolated extension AgentStatus {
     /// then; closing its tab asks whenever it ``isBusy``.
     package var closingInterrupts: Bool {
         isBusy && !waitsOnlyForWorkspaces
+    }
+}
+
+/// Why a server did not start a pane's agent, as the strip under the pane says it.
+package enum ServerStartFailure: Hashable, Sendable {
+    /// The server has no program of the agent: its setup installs it.
+    case agentNotInstalled
+    /// The server refused otherwise, in its words.
+    case refused(String)
+
+    /// The failure of a start the server answered with `error`.
+    init(_ error: HostError) {
+        if case .claude(.notInstalled) = error {
+            self = .agentNotInstalled
+        } else {
+            self = .refused(error.words)
+        }
     }
 }

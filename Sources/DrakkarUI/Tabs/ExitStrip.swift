@@ -17,6 +17,10 @@ final class ExitStrip: Surface {
         case retired
         /// A pane's terminal did not start: Retry.
         case startFailed
+        /// A server did not start a pane's agent for a reason Drakkar does not fix: why, and Retry.
+        case serverStartFailed
+        /// A server did not start a pane's agent as it lacks its program: why, Retry and Set up….
+        case serverSetUp
         /// The Scratch agent exited: New session and Resume.
         case scratchExited
         /// A server's session ended with its machine: Resume and Open shell here.
@@ -33,7 +37,7 @@ final class ExitStrip: Surface {
             case .retired: "Its last answer is above."
             case .startFailed: nil
             // The words come with what the strip shows.
-            case .linkLost, .linkSignIn, .linkQuiet: ""
+            case .linkLost, .linkSignIn, .linkQuiet, .serverStartFailed, .serverSetUp: ""
             }
         }
 
@@ -42,7 +46,8 @@ final class ExitStrip: Surface {
             switch self {
             case .paneExited: KeyHint("↵", "restart")
             case .retired, .linkLost: KeyHint("↵", "resume")
-            case .startFailed: KeyHint("↵", "retry")
+            case .startFailed, .serverStartFailed: KeyHint("↵", "retry")
+            case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
             case .linkSignIn: KeyHint("↵", "sign in")
             case .linkQuiet: nil
@@ -54,7 +59,8 @@ final class ExitStrip: Surface {
             switch self {
             case .paneExited: "Restart"
             case .retired, .linkLost: "Resume"
-            case .startFailed: "Retry"
+            case .startFailed, .serverStartFailed: "Retry"
+            case .serverSetUp: "Set up…"
             case .scratchExited: ScratchStore.newSessionTitle
             case .linkSignIn: "Sign in…"
             case .linkQuiet: nil
@@ -66,7 +72,8 @@ final class ExitStrip: Surface {
             switch self {
             case .paneExited, .linkLost: "Open shell here"
             case .retired: "Close tab"
-            case .startFailed, .linkSignIn, .linkQuiet: nil
+            case .startFailed, .linkSignIn, .linkQuiet, .serverStartFailed: nil
+            case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
             }
         }
@@ -114,6 +121,11 @@ final class ExitStrip: Surface {
         /// A terminal whose last start failed at `date`.
         static func startFailed(at date: Date) -> Shown {
             Shown(lead: .dot(.error), title: "Terminal didn’t start", detail: time(date))
+        }
+
+        /// A server's agent whose start failed at `date` for `reason`, which follows the time.
+        static func startFailed(at date: Date, because reason: String) -> Shown {
+            Shown(lead: .dot(.error), title: "Terminal didn’t start", detail: time(date), note: "· \(reason)")
         }
 
         /// How a pane reaches its agent on `machine`, when not plainly: a red dot when the user acts, grey words when

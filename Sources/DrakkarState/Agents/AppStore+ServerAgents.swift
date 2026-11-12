@@ -16,6 +16,8 @@ extension AppStore {
         agentStarts(in: pane)
         endServerSessions(of: [pane])
         pane.command = nil
+        pane.serverStartFailure = nil
+        pane.startFailure = nil
         let start = start ?? .new(sessionID: UUID())
         // Known before the await below, as the start's own session.
         pane.sessionID = start.session.runningSession
@@ -57,6 +59,9 @@ extension AppStore {
             serverAgentLog.error("The server did not start the agent: \(String(describing: error))")
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
+                // Its strip says why, as the server told it, with Retry and the way to fix it.
+                let failure = (error as? HostError).map(ServerStartFailure.init) ?? .refused(String(describing: error))
+                store.paneDidNotStart(pane, onServer: failure)
             }
             return
         }
@@ -81,6 +86,16 @@ extension AppStore {
         pane.command = command
         pane.generation += 1
         scheduleSave()
+    }
+
+    /// Starts again the agents of the places on the server `host` whose start failed for want of the agent's program,
+    /// once its setup installed it.
+    package func startAgentsThatLackedClaude(on host: HostID) {
+        for store in placeStores where store.services.server?.id == host {
+            for pane in store.tabs.flatMap(\.orderedPanes) where pane.serverStartFailure == .agentNotInstalled {
+                store.restart(pane)
+            }
+        }
     }
 
     /// Shows again in `pane` the agent that went on in `session` on the server of `store` while Drakkar was closed;

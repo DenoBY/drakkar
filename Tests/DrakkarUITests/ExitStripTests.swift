@@ -77,7 +77,10 @@ struct ExitStripShownTests {
 
     @Test(
         "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
-        arguments: [ExitStrip.Kind.paneExited, .retired, .startFailed, .scratchExited, .linkLost, .linkSignIn]
+        arguments: [
+            ExitStrip.Kind.paneExited, .retired, .startFailed, .scratchExited, .linkLost, .linkSignIn,
+            .serverStartFailed, .serverSetUp,
+        ]
     )
     func clearOfButtons(kind: ExitStrip.Kind) {
         let strip = ExitStrip(kind)
@@ -88,6 +91,8 @@ struct ExitStripShownTests {
             case .paneExited, .scratchExited: .exited(PaneExit(code: 1, date: date), of: .claude)
             case .linkLost: .link(.lost(at: "03:12"), on: "dev-1")
             case .linkSignIn, .linkQuiet: .link(.signInExpired, on: "dev-1")
+            case .serverStartFailed: .startFailed(at: date, because: "dev-1: No space left on device.")
+            case .serverSetUp: .startFailed(at: date, because: "Claude Code isn't installed on dev-1.")
             }
         strip.show(shown)
         for width in stride(from: CGFloat(960), through: 380, by: -20) {
