@@ -185,7 +185,8 @@ enum ServerPlaceScenario {
             try s.check(place.tabs.count == tabsBefore + 1, "a tab of its own", got: "\(place.tabs.count) tabs")
             let pane = try s.found(place.tabs.last?.orderedPanes.first, "the Logs tab's pane")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
-            let tail = try await server.run("ps -o args | grep -c '[t]ail -F -n 200' || true")
+            // The session's own process names its program too: only the program's line starts with it.
+            let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
             try s.check(tail == "1", "tail following the host's log there", got: tail)
         }
         await s.shot("logs-tab", of: window)
@@ -194,13 +195,15 @@ enum ServerPlaceScenario {
             try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
         } expect: {
             try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
-            try s.check(toggles(in: settings, s: s).count == 2, "Stop and Delete, both off", got: "other boxes")
+            let boxes = try boxes(in: settings, s: s).map(\.value)
+            try s.check(boxes == ["off", "off"], "Stop and Delete, both off", got: "\(boxes)")
         }
         try await s.step("Tick Stop drakkar-host, then Delete ~/.drakkar-host") {
-            try s.user.press(try s.found(toggles(in: settings, s: s).first, "the box of Stop drakkar-host"))
-            try s.user.press(try s.found(toggles(in: settings, s: s).first, "the box of Delete ~/.drakkar-host"))
+            try s.user.press(try box(stopTitle, in: settings, s: s))
+            try s.user.press(try box(deleteTitle, in: settings, s: s))
         } expect: {
-            try s.check(toggles(in: settings, s: s).isEmpty, "both ticked", got: "a box still off")
+            let boxes = try boxes(in: settings, s: s).map(\.value)
+            try s.check(boxes == ["on", "on"], "both ticked", got: "\(boxes)")
         }
         await s.shot("remove-sheet", of: settings)
 
@@ -217,9 +220,22 @@ enum ServerPlaceScenario {
         await s.shot("removed", of: settings)
     }
 
-    /// The boxes of the Remove sheet still off, Stop drakkar-host's first.
-    private static func toggles(in window: NSWindow, s: ScenarioContext) -> [AccessibleElement] {
-        s.ui.accessibleElements(in: window).filter { $0.role == .button && $0.value == "off" }
+    private static let stopTitle = "Stop drakkar-host"
+    private static let deleteTitle = "Delete ~/.drakkar-host"
+
+    /// The boxes of the Remove sheet, Stop drakkar-host's and Delete ~/.drakkar-host's.
+    private static func boxes(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> [AccessibleElement]
+    {
+        [try box(stopTitle, in: window, s: s), try box(deleteTitle, in: window, s: s)]
+    }
+
+    /// The box of the Remove sheet named `title`: a check box that reads its line.
+    private static func box(_ title: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> AccessibleElement
+    {
+        let boxes = s.ui.accessibleElements(in: window).filter { $0.role == .checkBox }
+        return try s.found(boxes.first { $0.reads(title) }, "the box of \(title)", got: "\(boxes.map(\.name))")
     }
 
     /// The YOUR BRANCH row of main on the machine named `machine`: its name and its label.

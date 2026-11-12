@@ -342,6 +342,7 @@ struct CheckLine: View {
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s8) {
             MachineCheckbox(isOn: isOn, isEnabled: isEnabled, toggle: toggle)
+                .accessibilityLabel(title)
                 .padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 MachineText.rich(title, fonts: fonts).foregroundStyle(
