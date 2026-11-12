@@ -88,8 +88,11 @@ package final class SettingsAutomationMachines {
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
         runner.model = sheet
         runners[row] = runner
-        runner.onEnded = { [weak self, weak runner] in
+        runner.onEnded = { [weak self, weak runner] arrived in
             if let runner, self?.runners[row] === runner { self?.runners[row] = nil }
+            // The selection follows the automation to its row on the machine it went to.
+            guard let arrived, let page = self?.settings?.automationsPage else { return }
+            if page.selection?.slug == row { page.select(slug: arrived) }
         }
         // The runs move too: the sheet counts them once its machine told.
         Task { [weak sheet, weak app] in

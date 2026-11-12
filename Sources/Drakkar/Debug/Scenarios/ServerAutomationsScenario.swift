@@ -31,7 +31,7 @@ enum ServerAutomationsScenario {
             "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
             + "sheet; one on the server fires every minute while the server refuses the app, and its failure shows "
             + "in ⌘8 once the server answers again",
-        launches: 4,
+        launches: 5,
         needsServer: true
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
@@ -39,7 +39,8 @@ enum ServerAutomationsScenario {
         switch s.launch {
         case 1: try await ServerConnectScenario.connect(server, s: s)
         case 2: try await moveThereAndBack(server, s: s)
-        case 3: try await away(from: server, s: s)
+        case 3: try await goAway(from: server, s: s)
+        case 4: try await comeBack(to: server, s: s)
         default: try await firedWhileAway(server, s: s)
         }
     }
@@ -103,14 +104,16 @@ enum ServerAutomationsScenario {
             let there = await HostAutomations(client: client).list().contains { $0.automation?.id == id }
             try s.check(!there, "\(moved) gone from \(server.name)", got: "still there")
         }
-
+        try await s.quitForNextLaunch(from: settings)
     }
 
     // MARK: - Third launch: away
 
-    /// Stays away from the server for more than a minute, so it runs Night check at least once meanwhile, and lets the
-    /// app in again; the launch ends once the app reached it again, as a quit waits for a server it reaches.
-    private static func away(from server: ScenarioServer, s: ScenarioContext) async throws {
+    /// Leaves the server: it refuses the app, as with this Mac off, for as long as a launch may last.
+    ///
+    /// Its daemon first notes a new schedule at its first tick, a minute after it started, and fires at the next
+    /// minute: the time away spans two launches, so it runs Night check at least once meanwhile.
+    private static func goAway(from server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.step("Wait for \(server.name) to answer", within: .seconds(30)) {
         } expect: {
@@ -120,8 +123,20 @@ enum ServerAutomationsScenario {
             try await server.goOffline()
             try Data("\(Date().timeIntervalSince1970)".utf8).write(to: s.root.url.appending(path: awayFile))
         }
-        let until = Date().addingTimeInterval(75)
-        try await s.step("Stay away from \(server.name) for more than a minute", within: .seconds(85)) {
+        let until = Date().addingTimeInterval(90)
+        try await s.step("Stay away from \(server.name)", within: .seconds(100)) {
+        } expect: {
+            try s.check(Date() > until, "the time gone", got: "not yet")
+        }
+        try await s.quitForNextLaunch(from: try anyWindow(s))
+    }
+
+    /// Stays away a while longer, then lets the app in again; the launch ends once the app reached the server, as a
+    /// quit waits for a server it reaches.
+    private static func comeBack(to server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let until = Date().addingTimeInterval(60)
+        try await s.step("Stay away from \(server.name) a minute more", within: .seconds(70)) {
         } expect: {
             try s.check(Date() > until, "the time gone", got: "not yet")
         }
@@ -130,10 +145,15 @@ enum ServerAutomationsScenario {
             try await server.comeBack()
             await store.machines.link(of: server.name)?.reconnectNow()
         }
-        try await s.step("\(server.name) answers again", within: .seconds(25)) {
+        try await s.step("\(server.name) answers again", within: .seconds(30)) {
         } expect: {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
         }
+        try await s.quitForNextLaunch(from: try anyWindow(s))
+    }
+
+    private static func anyWindow(_ s: ScenarioContext) throws -> NSWindow {
+        try s.found(NSApp.windows.first { $0.isVisible }, "a window of Drakkar")
     }
 
     private static func readTime(_ name: String, _ s: ScenarioContext) throws -> Date {
@@ -205,9 +225,14 @@ enum ServerAutomationsScenario {
         try await s.step("A failure of a run while away comes to the Inbox once \(server.name) answers", within: .seconds(90)) {
         } expect: {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+            let items = store.inbox.items.filter { $0.automationName == away }
+            let row = store.automations.entries.first { $0.automation?.name == away }
+            var runs: [AutomationRun] = []
+            if let id = row?.automation?.id { runs = await store.automations.runs(of: id) }
             item = try s.found(
-                store.inbox.items.first { $0.automationName == away && $0.createdAt > left && $0.createdAt < back },
-                "an item of \(away) made while away"
+                items.first { $0.createdAt > left && $0.createdAt < back },
+                "an item of \(away) made while away (away \(left)…\(back); items \(items.map(\.createdAt)); "
+                    + "runs \(runs.map { "\($0.startedAt) \($0.status)" }); row \(row?.status as Any))"
             )
         }
         let found = try s.found(item, "\(away)'s item")

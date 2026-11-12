@@ -36,8 +36,8 @@ final class AutomationMoveRunner: AutomationMoving {
     private var run: Task<Void, Never>?
     /// The step running now, which a failure names.
     private var current: AutomationMoveStep?
-    /// Told once the move ended, however it did.
-    var onEnded: () -> Void = {}
+    /// Told once the move ended, however it did, with the automation's row on the machine it went to when it moved.
+    var onEnded: (_ arrived: String?) -> Void = { _ in }
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -156,7 +156,11 @@ final class AutomationMoveRunner: AutomationMoving {
     private func ended(_ outcome: Result<AutomationImport, AutomationMoveFailure>) async {
         run = nil
         machines?.moving[route.row] = nil
-        defer { onEnded() }
+        var arrived: String?
+        if case .success(let imported) = outcome {
+            arrived = route.target.map { AutomationsStore.rowKey(imported.slug, on: $0) } ?? imported.slug
+        }
+        defer { onEnded(arrived) }
         await app?.reloadAutomations(on: route.source)
         await app?.reloadAutomations(on: route.target)
         switch outcome {
