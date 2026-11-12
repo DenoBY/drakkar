@@ -45,7 +45,7 @@ extension ServerMachines {
             restartHost(name)
         case .logs(let name):
             if onOpenLogs?(name) != true {
-                Self.log.notice("Logs: no window has a place on \(name, privacy: .private) to open them in")
+                Self.log.notice("Logs: \(name, privacy: .private) does not answer")
             }
         case .showKey(let name), .changeCommitIdentity(let name), .checkGitAccess(let name), .addProject(let name),
             .fixSandbox(let name):

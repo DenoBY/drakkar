@@ -100,7 +100,7 @@ package final class ServerMachines {
     var signingIn: [String: ServerReconnector] = [:]
     /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
     package var onAddProject: ((_ server: String, _ project: String) -> Void)?
-    /// Logs of a server: opens a tab on it that follows the host's log; false when no window has a place there.
+    /// Logs of a server: opens a tab on it that follows the host's log; false while the server does not answer.
     package var onOpenLogs: ((_ server: String) -> Bool)?
     /// Add <project> to <server>… of the project rooted at the URL on this Mac.
     package var onAddTo: ((_ project: URL, _ server: String) -> Void)?

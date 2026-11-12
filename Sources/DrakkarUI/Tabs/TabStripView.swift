@@ -4,8 +4,8 @@ import DrakkarModel
 import DrakkarState
 
 /// Sizes of the inner tab strip; the × of a tab is the one of the editor's file tabs, so every
-/// tab closes the same way.
-private enum StripMetrics {
+/// tab closes the same way; the window of a host's log draws its one tab with them too.
+enum StripMetrics {
     /// Split buttons: 32×28.
     static let splitWidth = Scale.length(32)
     static let button = Scale.length(28)
@@ -1107,7 +1107,10 @@ private final class TabButton: Surface {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    override func accessibilityLabel() -> String? { name.stringValue }
+    /// The name, and the server of a tab open on one: `zsh · dev-1`.
+    override func accessibilityLabel() -> String? {
+        machine.stringValue.isEmpty ? name.stringValue : "\(name.stringValue) \(machine.stringValue)"
+    }
 
     override func isAccessibilitySelected() -> Bool { isSelected }
 

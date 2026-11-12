@@ -48,20 +48,21 @@ package final class PlaceSheets {
         "/bin/sh", "-c", "exec tail -F -n 200 \"$HOME/.drakkar-host/logs/drakkar-host.log\"",
     ]
 
-    /// Logs of Settings › Machines: a tab on the server named `server` that follows the host's log, in the place there
-    /// of the project shown, else of the first open project with one; the project's window comes to the front.
+    /// Logs of Settings › Machines: a tab `drakkar-host log · <server>` on the server named `server` that follows the
+    /// host's log, in the place there of the project shown, else of the first open project with one, whose window comes
+    /// to the front; without one, a window of its own (``WindowHooks/openHostLog``).
     ///
-    /// - Returns: False when no open project has a place there.
+    /// - Returns: False while the server does not answer.
     private func openLogs(on server: String) -> Bool {
         guard let app, let hostId = app.machines.server(named: server)?.hostId else { return false }
         let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
         guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
-        else { return false }
+        else { return hooks?.openHostLog?(server) ?? false }
         let tab = place.tabStore
         tab.showPlace(place)
         app.select(tab)
-        place.openServerProgram(Self.followHostLog)
+        place.openServerProgram(Self.followHostLog, title: HostLogPanes.title(of: server))
         return true
     }
 

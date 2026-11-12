@@ -15,8 +15,9 @@ import Foundation
 /// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
 /// place that follows the host's log, then removes the machine with Stop drakkar-host and Delete ~/.drakkar-host.
 ///
-/// One strip holds the tabs of both places, this Mac's first: a click on a tab shows its place, and the next launch
-/// lines them up the same once the place's tab is back.
+/// One strip holds the tabs of both places, this Mac's first, the server's with `· dev-1` after its name: a click on a
+/// tab shows its place, and the next launch lines them up the same once the place's tab is back, with the place on show
+/// at quit on show again. With sundial closed, Settings › Machines still lists its place, and Logs opens a window.
 ///
 /// Remove from <server>… of the server's YOUR BRANCH row takes the place's folder to the server's Trash with a notice
 /// whose Undo brings it back; with tabs open on the place the card refuses until they are closed.
@@ -44,6 +45,8 @@ enum ServerPlaceScenario {
             "Sources/DrakkarUI/Machines/MachinePlaceMenu.swift",
             "Sources/DrakkarUI/Machines/RemoveFromMachineView.swift",
             "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
+            "Sources/DrakkarState/Machines/HostLogPanes.swift",
+            "Sources/DrakkarUI/Machines/HostLogWindowController.swift",
             "Sources/DrakkarRemote/Install/HostCommands.swift",
             "Sources/DrakkarHostLinux/Sessions/SessionSupervisor.swift",
         ),
@@ -55,7 +58,9 @@ enum ServerPlaceScenario {
             + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host; Remove "
             + "from dev-1… of main's row there takes the folder to the server's Trash, Undo of its notice brings it "
             + "back, and with a tab open on the place the card refuses; one strip holds this Mac's tab and the "
-            + "server's, a click on either shows its place, and the next launch lines them up the same",
+            + "server's with · dev-1 after its name, a click on either shows its place, and the next launch lines them "
+            + "up the same with the server's place on show again; with sundial closed Settings › Machines still lists "
+            + "its place there and Logs opens the host's log in a window of its own",
         launches: 4,
         needsServer: true
     ) { s in
@@ -194,9 +199,17 @@ enum ServerPlaceScenario {
             "the strip's order: this Mac's tab first"
         )
         let shown = try s.ui.tabStrip(in: window).tabs
+        // A tab open on the server carries its machine after its name.
+        let machines = s.app.store.machines
         try ScenarioCheckFailure.requireEqual(
             shown.map { $0.accessibilityLabel() ?? "" },
-            strip.map { $0.store.title(of: $0.tab) },
+            strip.map { entry in
+                let title = entry.store.title(of: entry.tab)
+                guard entry.store.isServerPlace, let name = machines.serverName(of: entry.store.place.hostId) else {
+                    return title
+                }
+                return "\(title) · \(name)"
+            },
             "the tabs on screen"
         )
         let lit = shown.indices.filter { shown[$0].isAccessibilitySelected() }
@@ -231,8 +244,9 @@ enum ServerPlaceScenario {
             let macTab = try s.found(project.openTabs.first, "this Mac's tab back")
             let place = try s.found(project.placeStores.first, "the place")
             let placeTab = try s.found(place.openTabs.first, "the place's tab back")
-            // This Mac's place is shown after a launch: its tab is the selected one.
-            try requireStrip([macTab, placeTab], selected: 0, in: window, s: s)
+            // The place on show at the last quit is on show again, its tab the selected one.
+            try s.check(project.shownStore === place, "the server's place on show again", got: "this Mac's")
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
         }
         await s.shot("place-tab-again", of: window)
         try await s.quitForNextLaunch(from: window)
@@ -286,8 +300,15 @@ enum ServerPlaceScenario {
             // The session's own process names its program too: only the program's line starts with it.
             let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
             try s.check(tail == "1", "tail following the host's log there", got: tail)
+            let tab = try s.found(place.tabs.last, "the Logs tab")
+            try ScenarioCheckFailure.requireEqual(
+                place.title(of: tab),
+                HostLogPanes.title(of: server.name),
+                "the Logs tab's name"
+            )
         }
         await s.shot("logs-tab", of: window)
+        try await logsWithoutProject(server, settings: settings, s: s)
 
         try await s.step("Click Remove machine…") {
             try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
@@ -316,6 +337,49 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
         }
         await s.shot("removed", of: settings)
+    }
+
+    /// With sundial closed, Settings › Machines still lists its place there, and Logs opens the host's log in a window
+    /// of its own, which Logs again brings forward.
+    private static func logsWithoutProject(
+        _ server: ScenarioServer,
+        settings: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let store = s.app.store
+        try await s.prepare("Close sundial") {
+            store.closeProject(try s.found(store.projects.first, "sundial"))
+        }
+        try await s.step("Look at \(server.name)'s projects", within: .seconds(30)) {
+        } expect: {
+            try s.check(store.projects.isEmpty, "sundial closed", got: "\(store.projects.count) open")
+            try s.check(s.ui.showsText("sundial", in: settings), "sundial listed though not open", got: "not there")
+            _ = try s.ui.accessibleButton("Remove…", in: settings)
+        }
+        await s.shot("machines-closed-project", of: settings)
+        var shown: NSWindow?
+        try await s.step("Click Logs", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Logs", in: settings))
+        } expect: {
+            let window = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is HostLogWindowController },
+                "the log's window"
+            )
+            try ScenarioCheckFailure.requireEqual(window.title, HostLogPanes.title(of: server.name), "its title")
+            let pane = try s.found(store.hostLogs.pane(of: server.name), "the log's pane")
+            try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
+            // The tab of the closed project ended its tail: one follows the log now.
+            let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
+            try s.check(tail == "1", "one tail following the host's log there", got: tail)
+            shown = window
+        }
+        await s.shot("log-window", of: try s.found(shown, "the log's window"))
+        try await s.step("Click Logs again") {
+            try s.user.press(try s.ui.accessibleButton("Logs", in: settings))
+        } expect: {
+            let windows = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
+            try s.check(windows.count == 1, "the same window", got: "\(windows.count) windows")
+        }
     }
 
     // MARK: - Remove from

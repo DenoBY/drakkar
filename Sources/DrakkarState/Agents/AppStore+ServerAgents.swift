@@ -160,13 +160,14 @@ extension AppStore {
         }
     }
 
-    /// Ends the shells of servers' places before the app quits, and the agents there no one has spoken to yet.
+    /// Ends the shells of servers' places and the hosts' logs open in windows of their own before the app quits, and
+    /// the agents there no one has spoken to yet.
     ///
     /// A login shell nobody can reach again would run on there; so would an agent whose pane keeps no session to show
     /// again. Agents with a session go on, and the next launch shows them again. Waits at most ``shellEndLimit`` for
     /// the servers.
     func endServerShells() async {
-        let sessions = placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) }
+        let sessions = (placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) } + hostLogs.allPanes)
             .filter { !$0.kind.isAgent || $0.persistedState.serverSession == nil }
             .compactMap(\.serverSession)
         guard !sessions.isEmpty else { return }

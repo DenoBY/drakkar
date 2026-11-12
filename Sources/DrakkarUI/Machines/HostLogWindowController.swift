@@ -1,0 +1,191 @@
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarTerminal
+
+/// The window of Logs of Settings › Machines for a server no open project has a place on: one terminal tab, `drakkar-host
+/// log · dev-4`, that follows the host's log from the server's Scratch folder; no rail and no sidebar, as no project is
+/// in it.
+///
+/// Closing the tab or the window ends the log's session there. One window per server: Logs again brings it forward.
+package final class HostLogWindowController: NSWindowController, NSWindowDelegate {
+    package let server: String
+    private let store: AppStore
+    private let pool: TerminalPool
+    private let content: HostLogContent
+    private var loop: ObservationLoop?
+    /// Told once the window closed, for whoever keeps it.
+    package var onClose: (() -> Void)?
+
+    static let defaultSize = NSSize(width: 860, height: 480)
+    static let minimumSize = NSSize(width: 460, height: 240)
+
+    /// Opens the log's window over `pane`, the log of `server` in `store`'s ``AppStore/hostLogs``.
+    package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool) {
+        self.server = server
+        self.store = store
+        self.pool = pool
+        let title = HostLogPanes.title(of: server)
+        content = HostLogContent(title: title, folder: Self.shown(pane.directory))
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: Self.defaultSize),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: true
+        )
+        window.title = title
+        window.titlebarAppearsTransparent = true
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = Theme.Color.surfaceTitlebar.nsColor
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.minSize = Self.minimumSize
+        super.init(window: window)
+        window.delegate = self
+        window.contentView = content
+        content.onCloseTab = { [weak window] in window?.performClose(nil) }
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the window in front, in the middle of the screen the user works on the first time.
+    package func comeForward() {
+        guard let window else { return }
+        if !window.isVisible {
+            let screen = (NSApp.keyWindow?.screen ?? NSScreen.main)?.visibleFrame
+            if let screen {
+                window.setFrame(
+                    NSRect(
+                        x: (screen.midX - Self.defaultSize.width / 2).rounded(),
+                        y: (screen.midY - Self.defaultSize.height / 2).rounded(),
+                        width: min(Self.defaultSize.width, screen.width),
+                        height: min(Self.defaultSize.height, screen.height)
+                    ),
+                    display: false
+                )
+            }
+        }
+        window.makeKeyAndOrderFront(nil)
+        if let terminal = content.body.shownTerminal { window.makeFirstResponder(terminal) }
+    }
+
+    private func render() {
+        guard let pane = store.hostLogs.pane(of: server) else { return }
+        _ = pane.generation
+        let had = content.body.shownTerminal
+        if let view = pool.hostLogTerminal(for: pane) {
+            content.body.show(.terminal(view))
+            if had !== view, window?.isKeyWindow == true { window?.makeFirstResponder(view) }
+        } else {
+            content.body.show(.caret)
+        }
+    }
+
+    package func windowWillClose(_ notification: Notification) {
+        loop = nil
+        store.hostLogs.close(server)
+        onClose?()
+    }
+
+    /// `~/.drakkar-host/scratch` for the folder under the server's home.
+    static func shown(_ folder: URL) -> String {
+        let path = folder.path(percentEncoded: false)
+        guard let range = path.firstRange(of: "/.drakkar-host/") else { return path }
+        var shown = "~" + path[range.lowerBound...]
+        if shown.hasSuffix("/") { shown.removeLast() }
+        return shown
+    }
+}
+
+/// The log's window inside: the strip with its one tab, the pane's header, the terminal, the status bar.
+private final class HostLogContent: FlippedView {
+    let body = ScratchWindowBody()
+    var onCloseTab: (() -> Void)?
+    private let strip = Surface(background: Theme.Color.surfaceSidebar)
+    private let tab = Surface(background: Theme.Color.surfaceTerminal)
+    private let accentLine = Surface(background: Theme.Color.accent)
+    private let tabIcon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
+    private let tabTitle: TextLabel
+    private let close = ChromeButton(icon: .close, style: .tabClose)
+    private let header = Surface(background: Theme.Color.surfaceSidebar)
+    private let headerIcon = IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
+    private let program = TextLabel("tail", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
+    private let path: TextLabel
+    private let statusBar = Surface(background: Theme.Color.surfaceTitlebar)
+    private let location: TextLabel
+    /// The status bar's side padding, as in every window.
+    private static let statusPadding = Scale.length(14)
+
+    init(title: String, folder: String) {
+        tabTitle = TextLabel(title, font: DesignTokens.Text.body.nsFont, color: Theme.Color.textPrimary)
+        path = TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        location = TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        super.init(frame: .zero)
+        strip.dividers = [.bottom]
+        tab.dividers = [.right]
+        statusBar.dividers = [.top]
+        close.iconSize = StripMetrics.closeIcon
+        close.toolTip = "Close tab"
+        close.onPress = { [weak self] in self?.onCloseTab?() }
+        [tabIcon, tabTitle, close, accentLine].forEach(tab.addSubview)
+        strip.addSubview(tab)
+        [headerIcon, program, path].forEach(header.addSubview)
+        statusBar.addSubview(location)
+        [strip, header, body, statusBar].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        typealias Dims = StripMetrics
+        let width = bounds.width
+        let stripHeight = Metrics.tabStripHeight
+        strip.frame = NSRect(x: 0, y: 0, width: width, height: stripHeight)
+        let titleWidth = tabTitle.fittingWidth
+        let tabWidth = ceil(
+            Dims.tabPadding + Dims.glyphColumn + DesignTokens.Space.s8 + titleWidth + Dims.closeGap + Dims.closeButton
+                + Dims.closeRightPadding
+        )
+        tab.frame = NSRect(x: 0, y: 0, width: min(tabWidth, width), height: stripHeight)
+        accentLine.frame = NSRect(x: 0, y: 0, width: tab.frame.width, height: Metrics.activeTabLine)
+        tabIcon.frame = NSRect(
+            x: Dims.tabPadding,
+            y: (stripHeight - Dims.icon) / 2,
+            width: Dims.icon,
+            height: Dims.icon
+        )
+        let titleX = Dims.tabPadding + Dims.glyphColumn + DesignTokens.Space.s8
+        tab.place(tabTitle, x: titleX, height: stripHeight, width: titleWidth)
+        close.frame = NSRect(
+            x: tab.frame.width - Dims.closeRightPadding - Dims.closeButton,
+            y: (stripHeight - Dims.closeButton) / 2,
+            width: Dims.closeButton,
+            height: Dims.closeButton
+        )
+
+        let headerHeight = Metrics.paneHeaderHeight
+        header.frame = NSRect(x: 0, y: stripHeight, width: width, height: headerHeight)
+        var x = DesignTokens.Space.s12
+        let side = PaneMetrics.shellIconSize
+        headerIcon.frame = NSRect(x: x, y: (headerHeight - side) / 2, width: side, height: side)
+        x += side + DesignTokens.Space.s8
+        header.place(program, x: x, height: headerHeight, width: program.fittingWidth)
+        x += program.fittingWidth + DesignTokens.Space.s8
+        header.place(path, x: x, height: headerHeight, width: max(0, width - x - DesignTokens.Space.s12))
+
+        let barHeight = Metrics.statusBarHeight
+        statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: width, height: barHeight)
+        let padding = Self.statusPadding
+        statusBar.place(location, x: padding, height: barHeight, width: max(0, width - padding * 2))
+        let top = stripHeight + headerHeight
+        body.frame = NSRect(x: 0, y: top, width: width, height: max(0, bounds.height - top - barHeight))
+    }
+}

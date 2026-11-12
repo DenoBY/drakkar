@@ -151,6 +151,8 @@ package final class AppStore {
     package let inbox: InboxStore
     /// The sessions of `Continue in terminal`.
     package let inboxPanes: InboxPanes
+    /// The hosts' logs of servers no open project has a place on, in windows of their own.
+    package let hostLogs = HostLogPanes()
     /// The machines and the clients of their hosts.
     package let machines: MachineStore
     /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
@@ -313,6 +315,7 @@ package final class AppStore {
         replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self
+        hostLogs.app = self
         hostNotices.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in

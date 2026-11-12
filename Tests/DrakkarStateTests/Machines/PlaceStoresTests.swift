@@ -282,6 +282,29 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func theHostsLogInAWindowOfItsOwnRunsInASessionThereUntilClosed() async throws {
+        let server = Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        let logs = harness.store.hostLogs
+        // Not answering: no log to follow.
+        #expect(logs.open(on: server.name) == nil)
+        server.answers(harness, result)
+
+        let pane = try #require(logs.open(on: server.name))
+        #expect(logs.open(on: server.name) === pane)
+        #expect(await eventually { pane.command != nil })
+        #expect(server.terminals.programs.withLock { $0 } == [HostLogPanes.followHostLog])
+        #expect(pane.directory.path(percentEncoded: false).hasSuffix("/.drakkar-host/scratch/"))
+        #expect(HostLogPanes.title(of: server.name) == "drakkar-host log · dev-1")
+
+        logs.close(server.name)
+        #expect(logs.pane(of: server.name) == nil)
+        #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
+        await server.client.disconnect()
+    }
+
     @Test func theSavedTabsOfAServerThatDoesNotAnswerShowAndStartOnceItDoes() async throws {
         let server = Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)

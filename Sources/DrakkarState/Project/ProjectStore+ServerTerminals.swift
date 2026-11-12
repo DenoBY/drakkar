@@ -58,11 +58,15 @@ extension ProjectStore {
     /// Opens a tab in the place's main checkout whose session on the server runs `program`, such as the host's log for
     /// Logs of Settings › Machines; once the program ends, Enter starts the login shell there as in any shell tab.
     ///
+    /// - Parameters:
+    ///   - program: What the session runs.
+    ///   - title: The tab's name, `nil` for the one its terminal gives it.
     /// - Returns: The tab; `nil` for a place on this Mac.
     @discardableResult
-    package func openServerProgram(_ program: [String]) -> TabModel? {
+    package func openServerProgram(_ program: [String], title: String? = nil) -> TabModel? {
         guard isServerPlace else { return nil }
         let tab = TabModel(workspacePath: main.path)
+        tab.rename(title)
         let pane = PaneModel(kind: .shell, directory: main.path)
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.append(tab)

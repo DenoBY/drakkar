@@ -8,8 +8,8 @@ import os
 /// A pane's terminal survives tab switches, "Keep running in the background" and moving its
 /// project to another window. It is released when its pane leaves the store, which stops the
 /// process, or replaced when the pane starts a new process (Restart, Open shell here). The Scratch
-/// agent's pane is in no project: it counts for as long as it is that agent's current one, and an Inbox session's for
-/// as long as it lives.
+/// agent's pane is in no project: it counts for as long as it is that agent's current one, an Inbox session's and a
+/// host's log's for as long as they live.
 @MainActor
 package final class TerminalPool {
     /// Answers a program ringing the terminal bell.
@@ -61,6 +61,14 @@ package final class TerminalPool {
         makeTerminal(for: pane) { [weak self, weak pane] event in
             guard let self, let pane else { return }
             self.handleScratch(event, pane: pane)
+        }
+    }
+
+    /// The terminal of the host's log in `pane`, open in a window of its own; `nil` until there is something to run.
+    package func hostLogTerminal(for pane: PaneModel) -> TerminalView? {
+        makeTerminal(for: pane) { [weak self, weak pane] event in
+            guard let self, let pane else { return }
+            self.handleScreenEvent(event, pane: pane)
         }
     }
 
@@ -136,6 +144,7 @@ package final class TerminalPool {
         var alive = Set(store.projects.flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
         if let scratch = store.scratch.pane { alive.insert(scratch.id) }
         alive.formUnion(store.inboxPanes.allPanes.map(\.id))
+        alive.formUnion(store.hostLogs.allPanes.map(\.id))
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
             terminals[id] = nil

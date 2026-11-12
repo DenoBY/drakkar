@@ -14,6 +14,8 @@ package final class WindowCoordinator {
     package var welcome: WelcomeWindowController?
     /// The Scratch window, which outlives every project window.
     private var scratchWindow: ScratchWindowController?
+    /// The windows of the hosts' logs, by the server's name.
+    private var hostLogWindows: [String: HostLogWindowController] = [:]
     private var loop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
     /// True while a project opens for what the Inbox wants shown.
@@ -43,6 +45,25 @@ package final class WindowCoordinator {
             pool?.terminal(for: pane, in: project)?.sendText(text)
         }
         hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
+        hooks.openHostLog = { [weak self] server in self?.openHostLog(on: server) ?? false }
+    }
+
+    /// Logs of a server no open project has a place on: its host's log in a window of its own, the one open brought
+    /// forward.
+    ///
+    /// - Returns: False while the server does not answer.
+    package func openHostLog(on server: String) -> Bool {
+        if let open = hostLogWindows[server] {
+            open.comeForward()
+            return true
+        }
+        guard let pane = store.hostLogs.open(on: server) else { return false }
+        let controller = HostLogWindowController(server: server, pane: pane, store: store, pool: pool)
+        controller.onClose = { [weak self] in self?.hostLogWindows[server] = nil }
+        hostLogWindows[server] = controller
+        hooks.activateApp()
+        controller.comeForward()
+        return true
     }
 
     /// The Scratch window, once started: the connection gives it its machine.

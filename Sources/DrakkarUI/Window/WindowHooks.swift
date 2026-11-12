@@ -137,6 +137,9 @@ package final class WindowHooks {
     /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
     /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
     package var openWorkspaceSettings: ((ProjectStore) -> Void)?
+    /// Logs of a server no open project has a place on: the host's log in a window of its own, that one brought
+    /// forward when it is open; false while the server does not answer.
+    package var openHostLog: ((_ server: String) -> Bool)?
     /// Asks macOS to bring the app in front of the user's other apps; a scenario's launch never asks.
     package var activateApp: () -> Void = { NSApp.activate() }
 
