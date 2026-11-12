@@ -243,8 +243,10 @@ private struct MachinePane: View {
     private func bannerView(_ banner: MachineBanner) -> some View {
         let isError = banner.look == .error
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            Text(banner.title).font(fonts.field)
-                .foregroundStyle((isError ? Theme.Color.statusError : Theme.Color.textPrimary).color)
+            if let title = banner.title {
+                Text(title).font(fonts.field)
+                    .foregroundStyle((isError ? Theme.Color.statusError : Theme.Color.textPrimary).color)
+            }
             if let share = banner.share {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
@@ -258,7 +260,7 @@ private struct MachinePane: View {
                 .foregroundStyle((isError ? Theme.Color.textBody : Theme.Color.textMuted).color)
                 .fixedSize(horizontal: false, vertical: true)
             if let action = banner.action {
-                MachineButton(title: action.title, kind: isError ? .primary : .secondary, small: true) {
+                MachineButton(title: action.title, kind: isError || banner.leads ? .primary : .secondary, small: true) {
                     machines.perform(action.action)
                 }
                 .padding(.top, DesignTokens.Space.s2)
@@ -281,25 +283,37 @@ private struct MachinePane: View {
             Text(row.label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 .frame(width: MachinesSettingsMetrics.labelWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in spans(line) }
+                ForEach(Array(row.lines.enumerated()), id: \.offset) { index, line in
+                    if let link = row.lineLinks.indices.contains(index) ? row.lineLinks[index] : nil {
+                        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
+                            spans(line).layoutPriority(1)
+                            linkButton(link).fixedSize()
+                        }
+                    } else {
+                        spans(line)
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: DesignTokens.Space.s12) {
-                ForEach(row.links, id: \.title) { link in
-                    Button {
-                        machines.perform(link.action)
-                    } label: {
-                        Text(link.title).font(fonts.small).foregroundStyle(
-                            (reachable ? Theme.Color.accentText : Theme.Color.textFaint).color
-                        )
-                    }
-                    .settingsButtonStyle(enabled: reachable)
-                    .disabled(!reachable)
-                }
+                ForEach(row.links, id: \.title) { link in linkButton(link) }
             }
         }
         .padding(.vertical, MachinesSettingsMetrics.factPadding)
         .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+    }
+
+    /// A link of the panel: grey and still while the machine does not answer.
+    private func linkButton(_ link: MachineFactRow.Link) -> some View {
+        Button {
+            machines.perform(link.action)
+        } label: {
+            Text(link.title).font(fonts.small).foregroundStyle(
+                (reachable ? Theme.Color.accentText : Theme.Color.textFaint).color
+            )
+        }
+        .settingsButtonStyle(enabled: reachable)
+        .disabled(!reachable)
     }
 
     private func spans(_ line: [MachineFactRow.Span]) -> some View {

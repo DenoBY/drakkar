@@ -151,6 +151,13 @@ struct AddToMachineView: View {
                     SettingsLink(title: "Send from \(model.source) instead", font: fonts.field) { model.sendInstead() }
                 }
             }
+        } else if case .failed(let words) = model.problem, words.contains(where: \.isNewline) {
+            // Git said more than a line: its output as GitErrorView shows it, with Copy.
+            VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
+                Text("Couldn't add \(model.project) to \(model.machine)").font(fonts.field)
+                    .foregroundStyle(Theme.Color.statusError.color)
+                CommandBox(text: words)
+            }
         } else if let text = model.problemText {
             ProblemBox(reason: text.reason, detail: text.detail)
         }

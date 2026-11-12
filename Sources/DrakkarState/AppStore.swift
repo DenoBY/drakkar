@@ -167,6 +167,9 @@ package final class AppStore {
     @ObservationIgnored var observesAgentSettings = false
     /// Follows the agents each server's host starts itself and the setups that wait before it does, by host.
     @ObservationIgnored var startsFollowing: [HostID: FollowedStartsHost] = [:]
+    /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
+    /// as setting up, with Stop setup.
+    package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
     /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
     @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.

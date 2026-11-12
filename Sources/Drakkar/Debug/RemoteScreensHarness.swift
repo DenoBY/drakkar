@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -13,8 +14,11 @@ import Foundation
 /// - remote-move-<check, working, noplace, nospace, many, notpushed, progress, lost, failed, clauderr, done,
 ///   setupfailed, kept>: Move
 ///   fix-reattach to dev-1 (dev-3 for noplace), and remote-moveto: its row menu with Move to ›;
-/// - remote-addto-<choose, cloning, sending, folder, errorigin, errspace, errlink, nogit, done>, remote-remove,
-///   remote-remove-blocked;
+/// - remote-addto-<choose, cloning, sending, folder, errorigin, errspace, errlink, errclone, errlong, nogit, done>,
+///   remote-remove, remote-remove-<blocked, tabs, changed>; remote-branch-menu (YOUR BRANCH's menu with Add to and
+///   Remove from), remote-removed (its notice with Undo);
+/// - remote-startfail-<claude, other>: ring-buffer's agent the server did not start; remote-flow (a server agent's
+///   change of a flow);
 /// - remote-folder-<browse, loading, empty, error, offline, match, choose (Choose… of Add to)>, remote-picker (the
 ///   "+" menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
@@ -113,11 +117,14 @@ final class RemoteScreensHarness {
         if state == "remote-moving" { marks.moves[fix.path.path] = MoveMark(target: "dev-1", share: 0.62) }
         if state == "remote-offline-menu" { sidebar?.showMenu(forWorkspace: "ring-buffer") }
         if state == "remote-moveto" { sidebar?.showMenu(forWorkspace: "fix-reattach") }
+        if state == "remote-branch-menu" { sidebar?.showMainMenu() }
         presentSheet(of: fix, project: project.project.name, over: window)
         if state == "remote-bell" {
             bell.cameBack(AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"]))
         }
         if state.hasPrefix("remote-inbox") { markInbox(store) }
+        failStart(of: ring, in: project)
+        notify(store)
         if state.hasPrefix("remote-scratch") { showScratch(scratch, store: store) }
     }
 
@@ -140,6 +147,41 @@ final class RemoteScreensHarness {
             default: nil
             }
         marks.links[path] = link
+    }
+
+    /// ring-buffer's agent the server did not start, for the remote-startfail states.
+    private func failStart(of ring: WorkspaceModel, in project: ProjectStore) {
+        guard state.hasPrefix("remote-startfail"), let pane = project.tab(for: ring)?.agentPane else { return }
+        project.paneDidNotStart(
+            pane,
+            onServer: state == "remote-startfail-claude" ? .agentNotInstalled : .refused("No space left on device.")
+        )
+    }
+
+    /// The notice the state shows: a server agent's change of a flow, or a place taken off dev-1 with Undo.
+    private func notify(_ store: AppStore) {
+        guard state == "remote-flow" || state == "remote-removed", let window = store.windows.first?.id else { return }
+        if state == "remote-removed" {
+            let removed = RemovedPlace(
+                id: UUID(),
+                place: ProjectPlace(hostId: HostID(rawValue: "dev-1"), path: URL(filePath: "/home/deploy/srv/sundial")),
+                root: URL(filePath: "/Users/me/Projects/sundial"),
+                project: "sundial",
+                machine: "dev-1"
+            )
+            store.noticeCenter.post(.placeRemoved(removed), category: nil, in: .project(window))
+            return
+        }
+        var notice = FlowNotice(
+            windowID: window,
+            agent: .claude,
+            title: "claude added a check · npm test",
+            detail: "claude on dev-1",
+            flow: "checks",
+            change: UUID()
+        )
+        notice.machine = "dev-1"
+        store.noticeCenter.post(.flow([notice]), category: nil, in: .project(window))
     }
 
     // MARK: - Move
@@ -195,6 +237,9 @@ final class RemoteScreensHarness {
         case "setupfailed":
             model.moved()
             model.setupFailed()
+        case "setupwaits":
+            model.moved()
+            model.setupWaits()
         default:
             model.moved()
         }
@@ -239,6 +284,21 @@ final class RemoteScreensHarness {
             model.path = "~/src/other"
             model.pick(.folder)
             model.failed(.notThisRepository(folder: "~/src/other", origin: "github.com:acme/other"))
+        case "errclone":
+            model.failed(
+                .failed(
+                    "fatal: destination path '/home/deploy/projects/\(project)' already exists and is not an empty "
+                        + "directory."
+                )
+            )
+        case "errlong":
+            model.failed(
+                .failed(
+                    "error: RPC failed; curl 92 HTTP/2 stream 5 was not closed cleanly: CANCEL (err 8)\n"
+                        + "error: 4211 bytes of body are still expected\n"
+                        + "fetch-pack: unexpected disconnect while reading sideband packet\nfatal: early EOF"
+                )
+            )
         case "done": model.added(path: "~/projects/\(project)", head: "main at a41c9e2")
         default: break
         }
@@ -249,12 +309,19 @@ final class RemoteScreensHarness {
         var facts = PlaceRemovalFacts(project: project, machine: "dev-1", path: "~/projects/\(project)")
         if state == "remote-remove-blocked" {
             facts.workspaces = 2
-        } else {
+        } else if state != "remote-remove-tabs" {
             facts.uncommitted = 3
             facts.branchesOnlyHere = ["spike/ring-buffer", "wip"]
             facts.automations = ["Morning logs"]
         }
-        let model = RemoveFromMachineModel(facts: facts) {}
+        let model = RemoveFromMachineModel(facts: facts, tabsOpen: state == "remote-remove-tabs") { _ in }
+        if state == "remote-remove-changed" {
+            var now = facts
+            now.uncommitted = 1
+            now.branchesOnlyHere = ["sun-angle"]
+            now.automations = []
+            model.changed(to: now)
+        }
         held.append(model)
         return model
     }

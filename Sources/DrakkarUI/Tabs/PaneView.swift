@@ -62,6 +62,10 @@ package final class PaneView: Surface {
     private let exitStrip = ExitStrip(.paneExited)
     private let retiredStrip = ExitStrip(.retired)
     private let startStrip = ExitStrip(.startFailed)
+    /// A server's agent that did not start: why, as the server told, with Retry and the way to fix it.
+    private let serverStartStrips: [ExitStrip.Kind: ExitStrip] = [
+        .serverStartFailed: ExitStrip(.serverStartFailed), .serverSetUp: ExitStrip(.serverSetUp),
+    ]
     /// How the pane reaches its agent on a server, when not plainly: one strip of each kind, at most one shown.
     private let linkStrips: [ExitStrip.Kind: ExitStrip] = [
         .linkLost: ExitStrip(.linkLost), .linkSignIn: ExitStrip(.linkSignIn), .linkQuiet: ExitStrip(.linkQuiet),
@@ -90,6 +94,15 @@ package final class PaneView: Surface {
         addSubview(exitStrip)
         addSubview(retiredStrip)
         addSubview(startStrip)
+        serverStartStrips.values.forEach { strip in
+            strip.isHidden = true
+            strip.onPrimary = { [weak self] in self?.fixServerStart() }
+            strip.onSecondary = { [weak self] in
+                guard let self else { return }
+                self.project?.restart(self.pane)
+            }
+            addSubview(strip)
+        }
         linkStrips.values.forEach { strip in
             strip.isHidden = true
             addSubview(strip)
@@ -202,8 +215,7 @@ package final class PaneView: Surface {
         if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
         retiredStrip.isHidden = pane.retirement == nil
         if let retirement = pane.retirement { retiredStrip.show(.retired(retirement)) }
-        startStrip.isHidden = pane.startFailure == nil
-        if let failure = pane.startFailure { startStrip.show(.startFailed(at: failure)) }
+        showStartFailure(in: project)
         showLink(in: project)
         let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
@@ -326,12 +338,13 @@ package final class PaneView: Surface {
         // A pane whose terminal did not start has no process to exit, so the two strips share the bottom.
         let noStrip =
             exitStrip.isHidden && startStrip.isHidden && retiredStrip.isHidden
-            && linkStrips.values.allSatisfy(\.isHidden)
+            && linkStrips.values.allSatisfy(\.isHidden) && serverStartStrips.values.allSatisfy(\.isHidden)
         let exitHeight: CGFloat = noStrip ? 0 : PaneMetrics.exitStripHeight
         let bottom = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
         exitStrip.frame = bottom
         retiredStrip.frame = bottom
         startStrip.frame = bottom
+        serverStartStrips.values.forEach { $0.frame = bottom }
         linkStrips.values.forEach { $0.frame = bottom }
         let setupHeight: CGFloat = setupStrip.isHidden ? 0 : SetupStrip.height
         setupStrip.frame = NSRect(
@@ -507,6 +520,46 @@ private final class PaneHeader: Surface {
 }
 
 extension PaneView {
+    /// The strip of a terminal that did not start: for a server's agent, why, with Retry and, when the setup installs
+    /// what was missing, Set up….
+    private func showStartFailure(in project: ProjectStore) {
+        let failure = pane.startFailure
+        let server = failure == nil ? nil : pane.serverStartFailure
+        startStrip.isHidden = failure == nil || server != nil
+        let kind: ExitStrip.Kind? =
+            switch server {
+            case nil: nil
+            case .agentNotInstalled: .serverSetUp
+            case .refused: .serverStartFailed
+            }
+        for (strip, view) in serverStartStrips { view.isHidden = strip != kind }
+        guard let failure else { return }
+        guard let server, let kind, let strip = serverStartStrips[kind] else {
+            startStrip.show(.startFailed(at: failure))
+            return
+        }
+        let machine = hooks.machines?.machineName(of: .branch(project.project.root.path)) ?? ""
+        let reason =
+            switch server {
+            case .agentNotInstalled: "\(pane.kind.productName) isn't installed on \(machine)."
+            case .refused(let words): "\(machine): \(words)"
+            }
+        strip.show(.startFailed(at: failure, because: reason))
+        strip.toolTip = reason
+    }
+
+    /// Set up… of a server whose agent's program is missing: its setup, at the install; Retry otherwise.
+    private func fixServerStart() {
+        guard let project else { return }
+        guard pane.serverStartFailure == .agentNotInstalled,
+            let machine = hooks.machines?.machine(of: .branch(project.project.root.path))
+        else {
+            project.restart(pane)
+            return
+        }
+        hooks.machines?.machines.perform(.installClaude(machine.name))
+    }
+
     /// The strip of the pane's link to its agent on a server: a lost session, an expired sign-in, or the grey words
     /// of a link that comes back by itself; none on this Mac.
     fileprivate func showLink(in project: ProjectStore) {
@@ -522,7 +575,8 @@ extension PaneView {
             case .reconnecting, .detached, .updating: .linkQuiet
             }
         // An exit of its own comes first: the agent ended, whatever its machine does.
-        let shown = exitStrip.isHidden && retiredStrip.isHidden && startStrip.isHidden ? kind : nil
+        let started = startStrip.isHidden && serverStartStrips.values.allSatisfy(\.isHidden)
+        let shown = exitStrip.isHidden && retiredStrip.isHidden && started ? kind : nil
         for (strip, view) in linkStrips {
             view.isHidden = strip != shown
         }

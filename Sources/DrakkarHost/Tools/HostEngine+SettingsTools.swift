@@ -27,6 +27,12 @@ struct EngineSettingsRuns {
     var trials: [String: EngineTrial] = [:]
     /// The saves sent to the clients, by id, until one answers.
     var saves: [UUID: SettingsSaveAsk] = [:]
+    /// How to stop each setup the engine runs, by the normalized path of its workspace, and of its folder for a
+    /// project of a folder of several repositories.
+    var stops: [String: @Sendable () -> Void] = [:]
+    /// The workspaces whose setups a client stopped while they run: a folder of several repositories runs no further
+    /// project's.
+    var stopped: Set<String> = []
 }
 
 /// A trial of `try_workspace_setup` while it runs, or ended with no call told its outcome yet.
@@ -262,6 +268,7 @@ extension HostEngine {
     /// with `nil` as no longer running, and tells the clients: the Mac's window knows of it as of its own.
     func markRunning(_ key: String, _ setup: RunningSetup?) {
         settingsRuns.running[key] = setup
+        if setup == nil { settingsRuns.stopped.remove(key) }
         if let setup {
             let running = HostRunningSetup(workspace: key, isFull: setup.isFull, command: setup.command)
             publish(.agentStarts, key: key, kind: AgentStartsEventKind.setupRunning, payload: Self.json(running))
@@ -470,10 +477,29 @@ extension HostEngine {
             variables: .marker(projects: nil)
         )
         return Task {
-            let ran = await self.runScript(request)
+            let ran = await self.runStoppable(as: [key]) { await self.runScript(request) }
             await self.endSetup(key, ran, as: script)
             return ran?.run
         }
+    }
+
+    /// Runs the setup `body` runs so that `agent.setupStop` of any of `keys` stops it: its workspace's, and its
+    /// folder's for a project of a folder of several repositories.
+    func runStoppable(as keys: [String], _ body: @escaping @Sendable () async -> RanScript?) async -> RanScript? {
+        let run = Task { await body() }
+        for key in keys { settingsRuns.stops[key] = { run.cancel() } }
+        if keys.contains(where: settingsRuns.stopped.contains) { run.cancel() }
+        let ran = await run.value
+        for key in keys { settingsRuns.stops[key] = nil }
+        return ran
+    }
+
+    /// Stops the setup the engine runs in the workspace whose normalized path is `key`, as a client's Stop setup asks;
+    /// the setups of a folder of several repositories stop at the project running.
+    func stopSetup(at key: String) {
+        guard settingsRuns.running[key] != nil else { return }
+        settingsRuns.stopped.insert(key)
+        settingsRuns.stops[key]?()
     }
 
     /// Runs `request` with the maker, when its workspace is there.

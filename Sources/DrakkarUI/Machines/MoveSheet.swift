@@ -250,6 +250,7 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
                     case .interrupted:
                         Text("!").font(fonts.field).fontWeight(.bold).foregroundStyle(Theme.Color.statusWaiting.color)
                     case .failed: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
+                    case .asking: StatusDot(style: .waiting)
                     }
                 }
                 .frame(width: MachineMetrics.icon)
@@ -274,7 +275,7 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
     private func stepColor(_ progress: InstallItem.Progress) -> RGBA {
         switch progress {
         case .waiting: Theme.Color.textMuted
-        case .interrupted: Theme.Color.statusWaiting
+        case .interrupted, .asking: Theme.Color.statusWaiting
         case .failed: Theme.Color.statusError
         case .running, .done: Theme.Color.textBody
         }

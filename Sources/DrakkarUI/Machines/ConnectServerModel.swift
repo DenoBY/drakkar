@@ -131,6 +131,12 @@ package final class ConnectServerModel {
     package private(set) var keyFailure: String?
     /// This Mac's public key, which Add this Mac's key puts on the server.
     package var publicKey: String
+    /// A server of the list whose ssh asks a question: the card only signs in, through the jump host when there is one.
+    package private(set) var reconnecting: Reconnecting?
+    /// The sentence under ssh's question: what Drakkar does with the answer.
+    package private(set) var questionNote = ConnectServerModel.passOnce
+    /// The red line over ssh's question asked again: the answer before was not taken.
+    package private(set) var questionRefusal: String?
     /// The `~/.ssh/config` file, as the list's heading shows it.
     package let configPath: String
     /// Runs once the server is connected and checked: the setup takes over.
@@ -151,6 +157,54 @@ package final class ConnectServerModel {
         self.publicKey = publicKey
         self.configPath = configPath
         highlighted = hosts.first { !$0.isAdded }?.name
+    }
+
+    /// A server of the list being signed in to again, as its Reconnect, Continue setup… and Sign in again… do: the card
+    /// has only Connect over ssh, and shows ssh's questions.
+    package struct Reconnecting: Hashable, Sendable {
+        /// The jump host ssh goes through, `nil` for none.
+        package var jump: String?
+
+        package init(jump: String?) {
+            self.jump = jump
+        }
+    }
+
+    /// The card of a saved server `target` whose ssh asks a question, with only Connect over ssh.
+    ///
+    /// - Parameters:
+    ///   - target: The server.
+    ///   - jump: The jump host of `ssh -G`, `nil` for none.
+    ///   - connector: Signs in and hands over the answers.
+    package init(reconnecting target: ConnectTarget, jump: String?, connector: any ServerConnecting) {
+        hosts = []
+        self.connector = connector
+        publicKey = ""
+        configPath = ""
+        self.target = target
+        reconnecting = Reconnecting(jump: jump)
+        stage = .connecting(.ssh)
+    }
+
+    /// What a question's note says when Drakkar passes the answer on once.
+    package static let passOnce = "ssh asks for it. Drakkar passes it to ssh once and doesn't keep it."
+
+    /// The steps the card shows: only Connect over ssh for a server of the list.
+    package var shownSteps: [ConnectStep] {
+        reconnecting == nil ? ConnectStep.allCases : [.ssh]
+    }
+
+    /// The detail of Connect over ssh: the address and port, or the jump host it goes through.
+    package var sshDetail: String? {
+        if let jump = reconnecting?.jump { return "ProxyJump \(jump)" }
+        return target.map { "\($0.address):\($0.port)" }
+    }
+
+    /// The title's muted part: the machine and its address, and the jump host.
+    package var subtitle: String? {
+        guard stage != .pick, let target else { return nil }
+        let via = reconnecting?.jump.map { " via \($0)" } ?? ""
+        return "\(target.name) · \(target.address)\(via)"
     }
 
     // MARK: - Picking
@@ -342,8 +396,15 @@ package final class ConnectServerModel {
     }
 
     /// ssh asks a question: a password, a code, a passphrase.
-    package func asks(_ prompt: String) {
+    ///
+    /// - Parameters:
+    ///   - prompt: ssh's words.
+    ///   - note: What Drakkar does with the answer.
+    ///   - refusal: Why the same question comes again, `nil` for a first one.
+    package func asks(_ prompt: String, note: String = ConnectServerModel.passOnce, refusal: String? = nil) {
         secret = ""
+        questionNote = note
+        questionRefusal = refusal
         stage = .question(prompt)
     }
 

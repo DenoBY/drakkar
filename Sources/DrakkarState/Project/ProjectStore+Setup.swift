@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -406,6 +407,7 @@ extension ProjectStore {
     package func runningSetup(at path: URL) -> String? {
         let key = PathKey.normalized(path)
         if let command = runningSetups[key] { return command }
+        if let server = serverSetup(at: path), !server.isFull { return server.command }
         guard groupSetups[key]?.phase == .running else { return nil }
         return runningGroupProject(at: path)?.command ?? ""
     }
@@ -692,9 +694,22 @@ extension ProjectStore {
             _ = await group.value
             return
         }
-        guard let task = setupTasks[key] else { return }
+        guard let task = setupTasks[key] else {
+            // A setup its server runs itself: the server stops it.
+            if serverSetup(at: path) != nil, let host = services.server?.id {
+                await app?.stopServerSetup(at: path, on: host)
+            }
+            return
+        }
         task.cancel()
         _ = await task.value
+    }
+
+    /// The setup the server of this place runs itself in the workspace at `path`, for its agent; `nil` for none, and
+    /// for this Mac's places.
+    func serverSetup(at path: URL) -> HostRunningSetup? {
+        guard let host = services.server?.id else { return nil }
+        return app?.serverSetup(at: path, on: host)
     }
 
     /// Stop setup in the menu of a "creating…" row: stops the setup of the workspace being created as

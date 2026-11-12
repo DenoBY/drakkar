@@ -50,6 +50,7 @@ extension NoticeContent {
         case .languageServer(.notInstalled(let name, let message)): ("\(name) is not installed", message)
         case .languageServer(.stopped(let name, let reason)): ("\(name) stopped", reason)
         case .flowDeleted(let deletion): (deletion.title, deletion.detail)
+        case .placeRemoved(let removed): (removed.title, nil)
         case .tasksDeleted(let items):
             (
                 items.count == 1 ? "Task deleted" : "Tasks deleted: \(items.count)",

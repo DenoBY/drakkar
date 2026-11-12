@@ -513,7 +513,7 @@ extension HostEngine {
         )
         // Running from now on for the settings tools: no second setup starts there meanwhile.
         markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""))
-        let ran = await maker.run(request, started: { _ in })
+        let ran = await runStoppable(as: [key]) { [maker] in await maker.run(request, started: { _ in }) }
         markRunning(key, nil)
         // Re-check after await: the workspace may have been deleted while its setup ran.
         guard Self.isThere(start) else { return }

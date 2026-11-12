@@ -11,6 +11,23 @@ package struct RemovedPlace: Hashable, Sendable {
     package var place: ProjectPlace
     /// The project's root on this Mac, whose place it was.
     package var root: URL
+    /// The project's name, as its notice says it.
+    package var project = ""
+    /// The server's name.
+    package var machine = ""
+
+    package init(id: UUID, place: ProjectPlace, root: URL, project: String = "", machine: String = "") {
+        self.id = id
+        self.place = place
+        self.root = root
+        self.project = project
+        self.machine = machine
+    }
+
+    /// `sundial removed from dev-1`.
+    package var title: String {
+        "\(project) removed from \(machine)"
+    }
 }
 
 /// A project's place on a server, the client of its host and what its folder holds, as Remove from asks.
@@ -33,27 +50,39 @@ extension AppStore {
     ///   - client: The client of its host.
     ///   - root: The project's root on this Mac.
     ///   - shown: What the folder held when the user agreed, `nil` for no check.
-    /// - Returns: The removal, for ``undoPlaceRemoval(_:client:)``.
-    /// - Throws: `busy(.agentRunning)` while a pane of the place runs there; `conflict` when the folder holds other
-    ///   work than `shown` now, such as a commit an agent made; what the host refused, such as `place(.hasWorktrees)`
-    ///   while workspaces are made from it.
+    ///   - window: Where its notice with Undo shows: the project's window when `nil`, else the front one.
+    /// - Returns: The removal, for ``undoPlaceRemoval(_:)``.
+    /// - Throws: `busy(.agentRunning)` while the window has tabs open on the place; `conflict` when the folder holds
+    ///   other work than `shown` now, such as a commit an agent made; what the host refused, such as
+    ///   `place(.hasWorktrees)` while workspaces are made from it.
     package func removePlace(
         _ place: ProjectPlace,
         on client: HostClient,
         fromProjectAt root: URL,
-        shown: PlaceFacts? = nil
+        shown: PlaceFacts? = nil,
+        noticeIn window: NoticeWindow? = nil
     ) async throws(HostError) -> RemovedPlace {
         let path = place.path.path(percentEncoded: false)
-        // Its agents and shells work in the folder: it goes only once they are closed.
-        let open = placeStores.first { $0.place == place }?.tabs.flatMap(\.orderedPanes) ?? []
-        guard !open.contains(where: { $0.serverSession != nil }) else { throw .busy(.agentRunning) }
+        // Its agents and shells work in the folder: it goes only once the user closed their tabs.
+        guard !hasTabsOpen(on: place) else { throw .busy(.agentRunning) }
         if let shown {
             let now = try await HostPlaces(client: client).info(path)
             guard now.repository == shown.repository else { throw .conflict }
         }
+        // Re-check after await: a tab may have opened there meanwhile.
+        guard !hasTabsOpen(on: place) else { throw .busy(.agentRunning) }
         let removal = try await HostPlaces(client: client).remove(path)
+        let tab = projects.first { PathKey.normalized($0.project.root) == PathKey.normalized(root) }
         removePlace(on: place.hostId, fromProjectAt: root)
-        let removed = RemovedPlace(id: removal.id, place: place, root: root)
+        var removed = RemovedPlace(id: removal.id, place: place, root: root)
+        removed.project = knownProject(at: root)?.name ?? root.lastPathComponent
+        removed.machine = machines.serverName(of: place.hostId) ?? ""
+        noticeCenter.post(
+            .placeRemoved(removed),
+            category: nil,
+            in: window ?? tab.flatMap(projectNoticeWindow(of:)) ?? appNoticeWindow,
+            actionsLastUntil: noticeCenter.clock.now() + placeRemovalUndo
+        )
         let undo = placeRemovalUndo
         let purge = Task {
             try? await Task.sleep(for: undo)
@@ -84,11 +113,16 @@ extension AppStore {
         }
     }
 
-    /// Puts back a place ``removePlace(_:on:fromProjectAt:)`` took, while its Undo lasts.
+    /// Whether the window has tabs open on `place`: the user closes them before Remove from takes its folder.
+    package func hasTabsOpen(on place: ProjectPlace) -> Bool {
+        placeStores.contains { $0.place == place && !$0.tabs.isEmpty }
+    }
+
+    /// Puts back a place ``removePlace(_:on:fromProjectAt:shown:noticeIn:)`` took, while its Undo lasts.
     ///
     /// - Throws: What the host answered, such as `place(.unknown)` once the place was purged.
-    package func undoPlaceRemoval(_ removed: RemovedPlace, client: HostClient) async throws(HostError) {
-        guard placePurges[removed.id] != nil else { throw .place(.unknown) }
+    package func undoPlaceRemoval(_ removed: RemovedPlace) async throws(HostError) {
+        guard let client = placePurges[removed.id]?.client else { throw .place(.unknown) }
         // A restore the host refuses, such as over a folder made there meanwhile, leaves the purge waiting.
         let restored = try await HostPlaces(client: client).restore(removed.id)
         placePurges.removeValue(forKey: removed.id)?.purge.cancel()
@@ -96,6 +130,25 @@ extension AppStore {
         let same = PathKey.normalized(restored.path) == PathKey.normalized(removed.place.path)
         let place = same ? removed.place : ProjectPlace(hostId: removed.place.hostId, path: restored.path)
         addPlace(place, toProjectAt: removed.root)
+    }
+
+    /// Undo of the notice of `removed`: puts the place back, or says why it did not come back.
+    package func undoPlaceRemovalTellingFailure(_ removed: RemovedPlace) async {
+        do {
+            try await undoPlaceRemoval(removed)
+        } catch {
+            placeRemovalLog.error("A removed place was not put back: \(String(describing: error))")
+            let why =
+                error == .place(.unknown)
+                ? "Undo lasts 2 minutes; the folder is erased for good." : "\(removed.machine): \(error.words)"
+            noticeCenter.post(
+                .message(
+                    NoticeMessage(.error, title: "\(removed.project) not restored on \(removed.machine)", detail: why)
+                ),
+                category: nil,
+                in: appNoticeWindow
+            )
+        }
     }
 
     /// Reads what removing the place of the project at `root` on `server` would lose.

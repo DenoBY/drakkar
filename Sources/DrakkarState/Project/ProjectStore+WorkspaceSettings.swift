@@ -111,6 +111,12 @@ package struct SetupApproval: Sendable, Hashable {
     /// Workspaces that asked the same question after the first, in order.
     package var alsoWaiting: [SetupWaiter] = []
 
+    /// Whether the question waits for the workspace at `path`, first or after.
+    func asks(about path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        return PathKey.normalized(workspace) == key || alsoWaiting.contains { PathKey.normalized($0.workspace) == key }
+    }
+
     /// The id the dialog answers with.
     package var hash: String { commands.hash }
 

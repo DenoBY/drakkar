@@ -31,6 +31,8 @@ package struct MachineDetail: Hashable, Sendable {
     package var sync: SyncFacts?
     /// The server has no systemd: the host runs by itself and does not outlive the logout.
     package var noSystemd = false
+    /// The step its setup was closed at, for a setup not finished.
+    package var setupStep: SetupStep?
 
     package init() {}
 }
@@ -52,13 +54,16 @@ package struct HostUpdate: Hashable, Sendable {
 /// Claude Code on a machine.
 package struct ClaudeFacts: Hashable, Sendable {
     package var version: String
+    /// Whether it is the version this Mac runs; `false` while that is not known.
+    package var sameAsThisMac = true
     /// The version this Mac runs: the same, or the one the server is brought up to.
     package var updatingTo: String?
     /// The user's own claude on this Mac, where it is, such as `~/.local/bin`.
     package var ownPath: String?
 
-    package init(version: String, updatingTo: String? = nil, ownPath: String? = nil) {
+    package init(version: String, sameAsThisMac: Bool = true, updatingTo: String? = nil, ownPath: String? = nil) {
         self.version = version
+        self.sameAsThisMac = sameAsThisMac
         self.updatingTo = updatingTo
         self.ownPath = ownPath
     }
@@ -108,11 +113,14 @@ package struct MachineProject: Hashable, Sendable {
     package var name: String
     package var path: String
     package var workspaces: Int
+    /// The project's folder on this Mac, which Remove… names; `nil` for none.
+    package var root: URL?
 
-    package init(name: String, path: String, workspaces: Int) {
+    package init(name: String, path: String, workspaces: Int, root: URL? = nil) {
         self.name = name
         self.path = path
         self.workspaces = workspaces
+        self.root = root
     }
 }
 
@@ -162,6 +170,8 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
     package var label: String
     package var lines: [[Span]]
     package var links: [Link]
+    /// A link after each value line, by the line's index; none for a line without one.
+    package var lineLinks: [Link?] = []
 
     package var id: String { label }
 
@@ -180,11 +190,14 @@ package struct MachineBanner: Hashable, Sendable {
     }
 
     package var look: Look
-    package var title: String
+    /// The heading; `nil` for a box that is only its sentence and button.
+    package var title: String?
     package var text: String
     /// The update's share done, for a progress bar.
     package var share: Double?
     package var action: MachineFactRow.Link?
+    /// Whether the action is the way on, in the accent; a plain box's is secondary otherwise.
+    package var leads = false
 }
 
 extension MachineSummary {
@@ -228,6 +241,16 @@ extension MachineSummary {
                 text: "Agents keep running: the new host takes their sessions over.",
                 share: update.share
             )
+        case .attention(.setupUnfinished):
+            let step = detail.setupStep ?? .requirements
+            return MachineBanner(
+                look: .plain,
+                title: nil,
+                text: "It stopped at \(step.title). Agents can't start on \(name) until setup is done; what is set up "
+                    + "already stays.",
+                action: .init("Continue setup…", .continueSetup(name)),
+                leads: true
+            )
         case .online, .connecting, .attention, .failed(.host):
             return nil
         }
@@ -255,11 +278,12 @@ extension MachineSummary {
     }
 
     private func serverRows(_ detail: MachineDetail) -> [MachineFactRow] {
+        guard health != .attention(.setupUnfinished) else { return unfinishedRows(detail) }
         var rows: [MachineFactRow] = []
         let failed = health.tone == .error
         if let host = hostRow(detail) { rows.append(host) }
         if let claude = detail.claude, !failed {
-            var lines: [[MachineFactRow.Span]] = [[.init(claude.version), .init(" · same as this Mac", .muted)]]
+            var lines: [[MachineFactRow.Span]] = [claudeLine(claude)]
             if let next = claude.updatingTo {
                 lines.append([
                     .init(
@@ -284,16 +308,7 @@ extension MachineSummary {
             )
         }
         if !detail.projects.isEmpty, !failed, detail.updating == nil {
-            rows.append(
-                MachineFactRow(
-                    "Projects",
-                    lines: detail.projects.map { project in
-                        let count = project.workspaces == 1 ? "1 workspace" : "\(project.workspaces) workspaces"
-                        return [.init(project.name), .init(" \(project.path) · \(count)", .mono)]
-                    },
-                    links: [.init("Add a project…", .addProject(name))]
-                )
-            )
+            rows.append(projectsRow(detail.projects))
         }
         if let sync = detail.sync, !health.isReachable {
             let on = [sync.connections ? "Connections" : nil, sync.instructions ? "Claude instructions" : nil]
@@ -302,6 +317,52 @@ extension MachineSummary {
             rows.append(MachineFactRow("Sync", lines: [[.init("\(text) · catch up when \(name) connects")]]))
         }
         return rows
+    }
+
+    /// Each project's place there with Remove… after it, `drakkar ~/projects/drakkar · 2 workspaces`, and Add a
+    /// project… at the end.
+    private func projectsRow(_ projects: [MachineProject]) -> MachineFactRow {
+        var row = MachineFactRow(
+            "Projects",
+            lines: projects.map { project in
+                let count =
+                    switch project.workspaces {
+                    case 0: ""
+                    case 1: " · 1 workspace"
+                    default: " · \(project.workspaces) workspaces"
+                    }
+                return [.init(project.name), .init(" \(project.path)\(count)", .mono)]
+            },
+            links: [.init("Add a project…", .addProject(name))]
+        )
+        row.lineLinks = projects.map { project in
+            project.root.map { .init("Remove…", .removeFrom(project: $0, machine: name)) }
+        }
+        return row
+    }
+
+    /// The lines of a server whose setup was closed before its end: what the setup made, then `not yet` in grey and
+    /// without links for what only the setup makes.
+    private func unfinishedRows(_ detail: MachineDetail) -> [MachineFactRow] {
+        var rows: [MachineFactRow] = []
+        if let host = hostRow(detail) { rows.append(host) }
+        if let claude = detail.claude { rows.append(MachineFactRow("Claude Code", lines: [claudeLine(claude)])) }
+        rows.append(
+            detail.signIn.map(signInRow) ?? MachineFactRow("Claude sign-in", lines: [[.init("not yet", .muted)]])
+        )
+        rows.append(
+            detail.git.map(gitRow) ?? MachineFactRow("Git access", lines: [[.init("not checked yet", .muted)]])
+        )
+        rows.append(
+            detail.projects.isEmpty
+                ? MachineFactRow("Projects", lines: [[.init("none yet", .muted)]]) : projectsRow(detail.projects)
+        )
+        return rows
+    }
+
+    /// `2.1.96 · same as this Mac`.
+    private func claudeLine(_ claude: ClaudeFacts) -> [MachineFactRow.Span] {
+        claude.sameAsThisMac ? [.init(claude.version), .init(" · same as this Mac", .muted)] : [.init(claude.version)]
     }
 
     private func hostRow(_ detail: MachineDetail) -> MachineFactRow? {

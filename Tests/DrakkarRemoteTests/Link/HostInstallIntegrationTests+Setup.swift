@@ -87,7 +87,7 @@ extension HostInstallIntegrationTests {
             return setup.installItems.allSatisfy {
                 switch $0.progress {
                 case .done, .failed, .interrupted: true
-                case .waiting, .running: false
+                case .waiting, .running, .asking: false
                 }
             }
         }

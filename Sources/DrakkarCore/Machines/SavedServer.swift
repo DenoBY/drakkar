@@ -23,6 +23,9 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     package var syncConnections: Bool
     /// Whether the setup went past the sign-in: an unfinished one shows on the machine.
     package var setupFinished: Bool
+    /// The step the setup was closed at before its end, by its name (`install`, `signIn`…), where Continue setup…
+    /// picks it up; `nil` once it finished, and in a record of an earlier build.
+    package var setupStep: String?
     /// When its host last answered.
     package var lastSeen: Date?
     /// The journal and place of its host's notices this Mac has seen up to.

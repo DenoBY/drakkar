@@ -12,8 +12,8 @@ import os
 /// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
-/// done>; settings-machines-<dev, home,
-/// dev2, dev3, mac, empty, remove>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
+/// done>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
+/// settings-machines-<dev, home, dev2, dev3, dev4 (setup not finished), mac, empty, remove>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
 enum MachinesHarnessFixture {
@@ -30,11 +30,17 @@ enum MachinesHarnessFixture {
         health: .failed(.signInExpired)
     )
     static let dev3 = MachineSummary(name: "dev-3", address: "deno@dev-3.example.net", health: .updating)
+    static let dev4 = MachineSummary(
+        name: "dev-4",
+        address: "deploy@dev-4.example.net",
+        health: .attention(.setupUnfinished)
+    )
 
     /// The machines of `state`; the projects under `~/Projects` named `drakkar`, `Primrose` and `apex_lap` have
     /// server places.
     static func machines(for state: String, projects: URL) -> MachinesModel {
-        let servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
+        var servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
+        if state == "settings-machines-dev4" { servers.insert(dev4, at: 1) }
         let model = MachinesModel(thisMac: thisMac, servers: servers, details: details) { action in
             Self.logger.info("machine action: \(String(describing: action), privacy: .public)")
         }
@@ -52,6 +58,7 @@ enum MachinesHarnessFixture {
         case "settings-machines-dev2": model.selected = dev2.name
         case "settings-machines-dev3": model.selected = dev3.name
         case "settings-machines-mac": model.selected = thisMac.name
+        case "settings-machines-dev4": model.selected = dev4.name
         case "settings-machines-remove":
             model.selected = dev1.name
             model.askToRemove(dev1.name)
@@ -80,8 +87,18 @@ enum MachinesHarnessFixture {
         ])
         dev1.commits = "Novak.J · deno@example.com"
         dev1.projects = [
-            MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2),
-            MachineProject(name: "backend", path: "~/srv/backend", workspaces: 1),
+            MachineProject(
+                name: "drakkar",
+                path: "~/projects/drakkar",
+                workspaces: 2,
+                root: URL(filePath: "/Users/me/Projects/drakkar")
+            ),
+            MachineProject(
+                name: "sundial",
+                path: "~/srv/sundial",
+                workspaces: 0,
+                root: URL(filePath: "/Users/me/Projects/sundial")
+            ),
         ]
         dev1.sync = SyncFacts(connections: true, synced: 5, instructions: true)
 
@@ -110,6 +127,16 @@ enum MachinesHarnessFixture {
         dev3.signIn = SignInFacts(method: .token, daysLeft: 12)
         dev3.noSystemd = true
 
+        var dev4 = MachineDetail()
+        dev4.system = "Ubuntu 24.04"
+        dev4.architecture = "x86_64"
+        dev4.port = 22
+        dev4.fromSSHConfig = true
+        dev4.hostVersion = "0.1.0 (1842)"
+        dev4.uptime = "2 hours"
+        dev4.claude = ClaudeFacts(version: "2.1.96")
+        dev4.setupStep = .signIn
+
         var mac = MachineDetail()
         mac.system = "macOS 27"
         mac.architecture = "arm64"
@@ -119,11 +146,43 @@ enum MachinesHarnessFixture {
 
         return [
             Self.dev1.name: dev1, Self.home.name: home, Self.dev2.name: dev2, Self.dev3.name: dev3,
-            thisMac.name: mac,
+            Self.dev4.name: dev4, thisMac.name: mac,
         ]
     }
 
     // MARK: - Connect a server
+
+    /// Connect a server of a saved server whose ssh asks a question, at the question `state` names.
+    static func reconnect(for state: String, connector: SampleConnector) -> ConnectServerModel {
+        let stage = state.replacing("machines-reconnect-", with: "")
+        let jump = stage == "jump"
+        let target =
+            jump
+            ? ConnectTarget(name: "dev-5", address: "deno@10.0.4.15", configHost: "dev-5")
+            : ConnectTarget(name: "dev-1", address: "deploy@10.0.4.12", configHost: "dev-1")
+        let model = ConnectServerModel(reconnecting: target, jump: jump ? "jump" : nil, connector: connector)
+        switch stage {
+        case "code": model.asks("(deploy@10.0.4.12) Verification code:")
+        case "jump":
+            model.asks(
+                "deno@jump.example.net's password:",
+                note: "dev-5 is reached through jump, so Drakkar shows each question of ssh as ssh asks it and fills "
+                    + "nothing in itself."
+            )
+        case "refused":
+            model.asks(
+                "deploy@10.0.4.12's password:",
+                note: "Asked once: Drakkar gives it to ssh whenever this connection asks for it, then forgets it.",
+                refusal: "Permission denied: deploy@10.0.4.12 did not take the password."
+            )
+        default:
+            model.asks(
+                "deploy@10.0.4.12's password:",
+                note: "Asked once: Drakkar gives it to ssh whenever this connection asks for it, then forgets it."
+            )
+        }
+        return model
+    }
 
     /// Connect a server in the stage `state` names, its connection a stand-in that answers nothing.
     static func connect(for state: String, connector: SampleConnector) -> ConnectServerModel {

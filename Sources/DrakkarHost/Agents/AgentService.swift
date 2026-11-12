@@ -116,6 +116,9 @@ struct AgentService: CallService {
         case RPCMethod.agentSettingsSaved.name:
             await (try engine.engine()).settingsSaved(try call.params(AgentSettingsSaved.self), by: call.origin)
             return .value(Empty())
+        case RPCMethod.agentSetupStop.name:
+            await (try engine.engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
+            return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }

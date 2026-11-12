@@ -162,6 +162,19 @@ struct WorkspaceSettingsToolTests {
         await server.finish()
     }
 
+    @Test("A client's Stop setup stops a setup the engine runs itself")
+    func clientStopsTheEnginesSetup() async throws {
+        let slow = #"{"setup":"sleep 60"}"#
+        let server = try await ToolServer(setupFile: slow, ignored: ["*.txt"])
+        try await Self.approve(on: server)
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        // The new workspace's setup runs on the engine, for its agent: a client's Stop ends it there.
+        let key = try #require(await eventuallyRead { await server.engine.runningSetups().keys.first })
+        _ = try await server.client.call(.agentSetupStop, AgentSetupStopParams(workspace: key))
+        #expect(await eventually { await server.engine.runningSetups().isEmpty })
+        await server.finish()
+    }
+
     @Test("try_workspace_setup makes a trial workspace, runs its setup and deletes it")
     func triesSetup() async throws {
         let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])

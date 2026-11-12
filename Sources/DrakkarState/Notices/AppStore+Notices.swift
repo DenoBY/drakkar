@@ -40,8 +40,8 @@ extension AppStore: NoticeDomain {
             trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(trash.holds) ?? true
-        case .flowDeleted(let deletion):
-            flows.deletions.holds(deletion.id)
+        case .flowDeleted, .placeRemoved:
+            undoesDeletion(content)
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
             result.retry != nil
@@ -49,6 +49,15 @@ extension AppStore: NoticeDomain {
             canAct(onAutomation: notice)
         default:
             true
+        }
+    }
+
+    /// Whether the Undo of something the user deleted still works: a part of a flow, a project's place on a server.
+    private func undoesDeletion(_ content: NoticeContent) -> Bool {
+        switch content {
+        case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
+        case .placeRemoved(let removed): placePurges[removed.id] != nil
+        default: true
         }
     }
 

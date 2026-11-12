@@ -77,7 +77,7 @@ struct ConnectServerView: View {
         }
         .frame(width: ConnectServerMetrics.width)
         .background(Theme.Color.surfaceChrome.color)
-        .onAppear { focus = .query }
+        .onAppear { focus = model.reconnecting == nil ? .query : .secret }
         .onChange(of: model.stage) { _, stage in
             switch stage {
             case .question, .noKey(.password): focus = .secret
@@ -89,10 +89,8 @@ struct ConnectServerView: View {
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
             Text("Connect a server").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-            if model.stage != .pick, let target = model.target {
-                Text("\(target.name) · \(target.address)").font(fonts.mono).foregroundStyle(
-                    Theme.Color.textMuted.color
-                )
+            if let subtitle = model.subtitle {
+                Text(subtitle).font(fonts.mono).foregroundStyle(Theme.Color.textMuted.color)
             }
             Spacer(minLength: 0)
         }
@@ -112,6 +110,14 @@ struct ConnectServerView: View {
                 .font(fonts.field).fontWeight(.medium).foregroundStyle(Theme.Color.textPrimary.color)
             CommandBox(text: "\(type) key fingerprint is \(fingerprint)")
             note("Compare it with the one your hosting shows for the server. Trusting adds it to `~/.ssh/known_hosts`.")
+        case .question(let prompt) where model.reconnecting != nil:
+            // A server of the list: its one step stays over the question.
+            steps(at: .ssh)
+            if let refusal = model.questionRefusal {
+                Text(refusal).font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+            }
+            secretField(label: prompt)
+            note(model.questionNote)
         case .question(let prompt):
             secretField(label: prompt)
             note(
@@ -247,7 +253,7 @@ struct ConnectServerView: View {
 
     private func steps(at current: ConnectStep) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            ForEach(ConnectStep.allCases, id: \.self) { step in
+            ForEach(model.shownSteps, id: \.self) { step in
                 HStack(spacing: DesignTokens.Space.s10) {
                     Group {
                         if step.rawValue < current.rawValue {
@@ -263,9 +269,8 @@ struct ConnectServerView: View {
                         (step.rawValue > current.rawValue ? Theme.Color.textMuted : Theme.Color.textBody).color
                     )
                     Spacer(minLength: 0)
-                    if step == .ssh, let target = model.target {
-                        Text("\(target.address):\(target.port)").font(fonts.monoSmall)
-                            .foregroundStyle(Theme.Color.textMuted.color)
+                    if step == .ssh, let detail = model.sshDetail {
+                        Text(detail).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
                     }
                 }
                 .frame(height: ConnectServerMetrics.stepHeight)

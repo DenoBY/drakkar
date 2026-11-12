@@ -102,6 +102,7 @@ struct ServerWiring {
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
         kit.origins = { [weak store] in await store?.projectOrigins() ?? [] }
+        kit.macClaudeVersion = { await facts.claudeVersion() }
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(
@@ -114,6 +115,13 @@ struct ServerWiring {
             kit: kit
         )
         places.attach(to: machines)
+        places.frontNoticeWindow = {
+            switch NSApp.keyWindow?.windowController {
+            case is SettingsWindowController: .settings
+            case is WelcomeWindowController: .welcome
+            default: nil
+            }
+        }
         machines.connectionsSync = store.connectionsSync
         let placeMarks = PlaceMarks(app: store, machines: machines)
         placeMarks.start()

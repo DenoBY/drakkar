@@ -20,6 +20,24 @@ package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
         }
     }
 
+    /// The step's name as the machine list keeps it: `requirements`, `signIn`.
+    package var key: String {
+        switch self {
+        case .requirements: "requirements"
+        case .install: "install"
+        case .signIn: "signIn"
+        case .git: "git"
+        case .project: "project"
+        case .done: "done"
+        }
+    }
+
+    /// The step named `key`; `nil` for a name no step has.
+    package init?(key: String) {
+        guard let step = Self.allCases.first(where: { $0.key == key }) else { return nil }
+        self = step
+    }
+
     package static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
 }
 
@@ -107,6 +125,8 @@ package struct InstallItem: Identifiable, Hashable, Sendable {
         case failed(String)
         /// Stopped for a while, such as a dropped connection; the detail says why.
         case interrupted(String)
+        /// Waits for the user's answer elsewhere, such as "Run this setup?" in the window.
+        case asking
     }
 
     package var title: String

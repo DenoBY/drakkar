@@ -3,6 +3,7 @@ import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
+import Observation
 import os
 
 /// Runs the Move of one workspace for its sheet: stops its agent and closes its tabs, clones the project to the
@@ -268,7 +269,9 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         model?.started(.setup)
         let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent
         // The workspace moved whatever the setup does: its strip in the window tells the rest, as for any setup.
-        return await target.runMovedSetup(at: path, shown: setup, agent: agent)
+        let ran = await target.runMovedSetup(at: path, shown: setup, agent: agent)
+        if ran == .waits { follow(setupAt: path, in: target) }
+        return ran
     }
 
     /// Shows over the moved workspace's steps how its setup ended.
@@ -276,8 +279,46 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         switch setup {
         case .failed?: model?.setupFailed()
         case .notRun?: model?.setupNotRun()
+        case .waits?: model?.setupWaits()
         case .passed?, nil: break
         }
+    }
+
+    /// Ticks the setup's step once "Run this setup?" of the workspace at `path` was answered in the window, while the
+    /// sheet is up: the move is over, so the runner may be gone by then.
+    ///
+    /// It holds neither the sheet nor the target's store while it waits, and ends once either is gone or the target's
+    /// place leaves the window: a sheet closed meanwhile ends it at the target's next change.
+    private func follow(setupAt path: URL, in target: ProjectStore) {
+        Task { @MainActor [weak model = self.model, weak target] in
+            while model != nil, let state = Self.setupState(at: path, in: target) {
+                if let answered = state {
+                    switch answered {
+                    case .passed: model?.setupPassed()
+                    case .failed: model?.setupFailed()
+                    case .notRun, .waits: model?.setupNotRun()
+                    }
+                    return
+                }
+                await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
+                    withObservationTracking {
+                        _ = Self.setupState(at: path, in: target)
+                    } onChange: {
+                        changed.resume()
+                    }
+                }
+            }
+        }
+    }
+
+    /// How the setup of the workspace at `path` went, `.some(nil)` while it waits or runs; `nil` once `target` is gone
+    /// or no longer shown, as its answer would never come.
+    private static func setupState(at path: URL, in target: ProjectStore?) -> MovedSetup?? {
+        guard let target, let app = target.app,
+            app.placeStores.contains(where: { $0 === target })
+                || app.projects.contains(where: { $0 === target })
+        else { return nil }
+        return .some(target.answeredSetup(at: path))
     }
 
     /// Opens the tabs the move closed where the workspace stayed.

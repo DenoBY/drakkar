@@ -198,9 +198,19 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         progress[.setup] = .failed("")
     }
 
-    /// The setup on the target did not run after the move, as the window asks first: its step shows not reached.
+    /// The setup on the target did not run after the move: its step shows not reached.
     package func setupNotRun() {
         progress[.setup] = .waiting
+    }
+
+    /// The window of the target asks "Run this setup?" first: its step waits for the answer there.
+    package func setupWaits() {
+        progress[.setup] = .asking
+    }
+
+    /// The setup on the target ran after the user's answer there.
+    package func setupPassed() {
+        progress[.setup] = .done
     }
 
     /// The workspace is on the target, but the source could not clean up its copy: why.
@@ -330,6 +340,12 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         }
     }
 
+    /// The setup's line: `Setup on dev-1`, or that it waits for the answer to "Run this setup?" there.
+    private var setupItem: InstallItem {
+        let title = progress[.setup] == .asking ? "Setup waits for your answer on \(facts.to)" : "Setup on \(facts.to)"
+        return InstallItem(title, detail: facts.setup ?? "")
+    }
+
     /// The step's line: its title, its detail and where it is.
     private func item(_ step: MoveStep) -> InstallItem {
         let to = facts.to
@@ -347,7 +363,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             case .verify: InstallItem("Verify")
             case .switchOver: InstallItem("Switch to \(to)")
             case .cleanUp: InstallItem("Clean up \(facts.from)")
-            case .setup: InstallItem("Setup on \(to)", detail: facts.setup ?? "")
+            case .setup: setupItem
             }
         item.progress = progress[step] ?? .waiting
         if step == .send, let lostAt {
@@ -400,7 +416,9 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 after: "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
             )
         }
-        sheet.buttons = [.init(title: "Close", kind: .primary, action: .close)]
+        // While the target's window asks "Run this setup?", the way on is there, not here.
+        let close: MoveSheet.Button.Kind = progress[.setup] == .asking ? .secondary : .primary
+        sheet.buttons = [.init(title: "Close", kind: close, action: .close)]
     }
 
     private func kept(_ sheet: inout MoveSheet, error: String) {

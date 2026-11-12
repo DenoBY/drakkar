@@ -570,8 +570,10 @@ extension ProjectStore {
 
     /// The pane's terminal could not be created: the strip under it offers Retry, with the time of
     /// this attempt.
-    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date()) {
+    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date(), onServer failure: ServerStartFailure? = nil)
+    {
         pane.startFailure = date
+        pane.serverStartFailure = failure
         app?.inbox.noteAgentStatusChanged()
     }
 

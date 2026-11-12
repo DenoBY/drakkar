@@ -19,6 +19,8 @@ package enum AddProblem: Hashable, Sendable {
     case noSpace(free: String, needed: String, in: String)
     /// The folder picked is another repository: its origin, `nil` without one.
     case notThisRepository(folder: String, origin: String?)
+    /// Anything else that stopped it, in git's words.
+    case failed(String)
 }
 
 /// What Add to asks of the machines; the connection runs it and tells the model where it is.
@@ -250,6 +252,7 @@ package final class AddToMachineModel {
                 "\(folder) isn't \(project)",
                 "No commit in common" + (origin.map { ", and its origin is \($0)." } ?? ", and it has no origin.")
             )
+        case .failed(let words): ("Couldn't add \(project) to \(machine)", words)
         }
     }
 }

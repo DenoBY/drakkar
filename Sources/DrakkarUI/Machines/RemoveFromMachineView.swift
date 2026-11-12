@@ -30,22 +30,41 @@ package struct PlaceRemovalFacts: Hashable, Sendable {
 @Observable
 @MainActor
 package final class RemoveFromMachineModel {
-    package let facts: PlaceRemovalFacts
+    package private(set) var facts: PlaceRemovalFacts
+    /// The window has tabs open on the place: the user closes them first, Drakkar does not.
+    package private(set) var tabsOpen: Bool
+    /// The folder changed between the card's read and Remove: nothing went, and ``facts`` is what it holds now.
+    package private(set) var changed = false
+    /// A Remove under way, until the machine answers.
+    package private(set) var isRemoving = false
     @ObservationIgnored package var onClose: () -> Void = {}
-    /// Removes the place; the connection posts the notice with Undo.
-    @ObservationIgnored private let remove: () -> Void
+    /// Removes the place; the connection tells the model how it went and posts the notice with Undo.
+    @ObservationIgnored private let remove: (RemoveFromMachineModel) -> Void
 
-    package init(facts: PlaceRemovalFacts, remove: @escaping () -> Void) {
+    package init(
+        facts: PlaceRemovalFacts,
+        tabsOpen: Bool = false,
+        remove: @escaping (RemoveFromMachineModel) -> Void
+    ) {
         self.facts = facts
+        self.tabsOpen = tabsOpen
         self.remove = remove
     }
 
-    /// Why Remove is off: workspaces still there.
+    /// Why Remove is off: workspaces still there, or tabs open on the place.
     package var reasonOff: String? {
-        guard facts.workspaces > 0 else { return nil }
-        let count = facts.workspaces
-        return "\(facts.machine) still has \(count) workspace\(count == 1 ? "" : "s") of \(facts.project): merge or "
-            + "delete \(count == 1 ? "it" : "them") first."
+        if facts.workspaces > 0 {
+            let count = facts.workspaces
+            return "\(facts.machine) still has \(count) workspace\(count == 1 ? "" : "s") of \(facts.project): merge "
+                + "or delete \(count == 1 ? "it" : "them") first."
+        }
+        if tabsOpen { return "Close the tabs of \(facts.project) on \(facts.machine) first." }
+        return nil
+    }
+
+    /// The red line of the card: why Remove is off, or that the folder changed and the card read it again.
+    package var problem: String? {
+        reasonOff ?? (changed ? "\(facts.project) on \(facts.machine) changed: look again" : nil)
     }
 
     /// What goes with the folder, each line in its own words: uncommitted changes, branches, automations.
@@ -70,11 +89,37 @@ package final class RemoveFromMachineModel {
         return lines
     }
 
-    /// Remove: the place goes to the Trash of its machine, unless workspaces are still there.
+    /// Remove: the place goes to the Trash of its machine, unless workspaces or tabs are still there.
     package func confirm() {
-        guard reasonOff == nil else { return }
-        remove()
+        guard reasonOff == nil, !isRemoving else { return }
+        isRemoving = true
+        remove(self)
+    }
+
+    // MARK: - What the machine answered
+
+    /// The place went: the card closes.
+    package func removed() {
+        isRemoving = false
         onClose()
+    }
+
+    /// The folder holds other work than the card showed: nothing went, the card shows what goes with it now.
+    package func changed(to facts: PlaceRemovalFacts) {
+        self.facts = facts
+        changed = true
+        isRemoving = false
+    }
+
+    /// Tabs opened on the place meanwhile.
+    package func refusedForTabs() {
+        tabsOpen = true
+        isRemoving = false
+    }
+
+    /// It did not go for another reason, which the log keeps: Remove may be pressed again.
+    package func failed() {
+        isRemoving = false
     }
 }
 
@@ -99,9 +144,8 @@ struct RemoveFromMachineView: View {
                 )
                 .foregroundStyle(Theme.Color.textBody.color)
                 .fixedSize(horizontal: false, vertical: true)
-                if let reason = model.reasonOff {
-                    ProblemBox(reason: reason)
-                } else if !model.losses.isEmpty {
+                if let problem = model.problem { ProblemBox(reason: problem) }
+                if model.reasonOff == nil, !model.losses.isEmpty {
                     VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
                         Text("Goes with it").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
                         ForEach(model.losses, id: \.self) { line in
@@ -120,8 +164,10 @@ struct RemoveFromMachineView: View {
                 EmptyView()
             } buttons: {
                 MachineButton(title: "Cancel", kind: .plain) { model.onClose() }
-                MachineButton(title: "Remove", kind: .danger, isEnabled: model.reasonOff == nil) { model.confirm() }
-                    .keyboardShortcut(.return, modifiers: .command)
+                MachineButton(title: "Remove", kind: .danger, isEnabled: model.reasonOff == nil && !model.isRemoving) {
+                    model.confirm()
+                }
+                .keyboardShortcut(.return, modifiers: .command)
             }
         }
         .frame(width: MachineMetrics.removeWidth)
