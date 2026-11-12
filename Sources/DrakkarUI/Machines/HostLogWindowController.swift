@@ -48,6 +48,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         window.contentView = content
         content.onCloseTab = { [weak window] in window?.performClose(nil) }
+        content.onRetry = { [weak store] in store?.hostLogs.retry(server) }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -78,8 +79,20 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     }
 
     private func render() {
+        // A server removed takes its log with it.
+        guard store.machines.servers.contains(where: { $0.name == server }) else {
+            closeSoon()
+            return
+        }
         guard let pane = store.hostLogs.pane(of: server) else { return }
         _ = pane.generation
+        if let failure = pane.startFailure {
+            content.body.show(.caret)
+            content.showFailure(at: failure, because: pane.serverStartFailure.flatMap { reason(of: $0) })
+            if window?.isKeyWindow == true { window?.makeFirstResponder(content) }
+            return
+        }
+        content.showFailure(at: nil, because: nil)
         let had = content.body.shownTerminal
         if let view = pool.hostLogTerminal(for: pane) {
             content.body.show(.terminal(view))
@@ -87,6 +100,18 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         } else {
             content.body.show(.caret)
         }
+    }
+
+    /// `dev-4: <the server's words>`, as a pane of a server says why its terminal did not start; `nil` for a failure
+    /// a log does not have.
+    private func reason(of failure: ServerStartFailure) -> String? {
+        guard case .refused(let words) = failure else { return nil }
+        return "\(server): \(words)"
+    }
+
+    /// Closes the window once the render that found its server gone is over: it closes from outside the loop.
+    private func closeSoon() {
+        Task { @MainActor [weak self] in self?.window?.close() }
     }
 
     package func windowWillClose(_ notification: Notification) {
@@ -105,10 +130,15 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     }
 }
 
-/// The log's window inside: the strip with its one tab, the pane's header, the terminal, the status bar.
+/// The log's window inside: the strip with its one tab, the pane's header, the terminal, the status bar; a session that
+/// did not start says why over the status bar, with Retry, as a pane's terminal does.
 private final class HostLogContent: FlippedView {
     let body = ScratchWindowBody()
     var onCloseTab: (() -> Void)?
+    var onRetry: (() -> Void)?
+    private let startStrip = ExitStrip(.serverStartFailed)
+    private static let returnKey: UInt16 = 0x24
+    private static let keypadEnter: UInt16 = 0x4C
     private let strip = Surface(background: Theme.Color.surfaceSidebar)
     private let tab = Surface(background: Theme.Color.surfaceTerminal)
     private let accentLine = Surface(background: Theme.Color.accent)
@@ -137,12 +167,39 @@ private final class HostLogContent: FlippedView {
         strip.addSubview(tab)
         [headerIcon, program, path].forEach(header.addSubview)
         statusBar.addSubview(location)
-        [strip, header, body, statusBar].forEach(addSubview)
+        startStrip.isHidden = true
+        startStrip.onPrimary = { [weak self] in self?.onRetry?() }
+        [strip, header, body, startStrip, statusBar].forEach(addSubview)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the strip of a session that did not start at `date`, with the server's reason when it gave one; `nil`
+    /// hides it.
+    func showFailure(at date: Date?, because reason: String?) {
+        let wasHidden = startStrip.isHidden
+        startStrip.isHidden = date == nil
+        if let date {
+            startStrip.show(reason.map { .startFailed(at: date, because: $0) } ?? .startFailed(at: date))
+            startStrip.toolTip = reason
+        }
+        if wasHidden != startStrip.isHidden { needsLayout = true }
+    }
+
+    override var acceptsFirstResponder: Bool { !startStrip.isHidden }
+
+    // ↵ retries while the strip says so; the terminal takes the keys otherwise.
+    override func keyDown(with event: NSEvent) {
+        let isReturn = [Self.returnKey, Self.keypadEnter].contains(event.keyCode)
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard !startStrip.isHidden, isReturn, modifiers.isEmpty, !event.isARepeat else {
+            super.keyDown(with: event)
+            return
+        }
+        onRetry?()
     }
 
     override func layout() {
@@ -188,6 +245,9 @@ private final class HostLogContent: FlippedView {
         let padding = Metrics.statusBarPadding
         statusBar.place(location, x: padding, height: barHeight, width: max(0, width - padding * 2))
         let top = stripHeight + headerHeight
-        body.frame = NSRect(x: 0, y: top, width: width, height: max(0, bounds.height - top - barHeight))
+        let failedHeight = startStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        let bodyHeight = max(0, bounds.height - top - barHeight - failedHeight)
+        body.frame = NSRect(x: 0, y: top, width: width, height: bodyHeight)
+        startStrip.frame = NSRect(x: 0, y: top + bodyHeight, width: width, height: failedHeight)
     }
 }

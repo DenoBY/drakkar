@@ -54,15 +54,36 @@ package final class HostLogPanes {
     /// - Returns: The pane; `nil` while the server does not answer.
     package func open(on server: String) -> PaneModel? {
         if let pane = panes[server] { return pane }
-        guard let app, let client = app.machines.link(of: server)?.client, let reach = app.machines.reached[server],
-            let terminals = app.services.serverTerminals
-        else { return nil }
+        guard let app, app.machines.link(of: server) != nil, let reach = app.machines.reached[server] else {
+            return nil
+        }
         let folder = reach.home.appending(path: ".drakkar-host/scratch", directoryHint: .isDirectory)
         let pane = PaneModel(kind: .shell, directory: folder)
         pane.prepareForStart()
         pane.isStarting = false
         pane.status = .idle
         panes[server] = pane
+        start(pane, on: server)
+        return pane
+    }
+
+    /// Retry of a log whose session did not start: its session there is asked for again.
+    package func retry(_ server: String) {
+        guard let pane = panes[server], pane.startFailure != nil else { return }
+        pane.startFailure = nil
+        pane.serverStartFailure = nil
+        start(pane, on: server)
+    }
+
+    /// Opens the log's session on `server` and attaches `pane` to it; a session the server does not open leaves the
+    /// pane with why, for Retry.
+    private func start(_ pane: PaneModel, on server: String) {
+        guard let app, let client = app.machines.link(of: server)?.client, let reach = app.machines.reached[server],
+            let terminals = app.services.serverTerminals
+        else {
+            failed(pane, .refused(HostError.offline.words))
+            return
+        }
         let size = TerminalSize(grid: pane.terminalGrid)
         let params = TerminalOpenParams(
             cwd: reach.home.path(percentEncoded: false),
@@ -77,6 +98,10 @@ package final class HostLogPanes {
                 session = opened
             } catch {
                 hostLogLog.error("The server did not open its host's log: \(String(describing: error))")
+                // Re-check after await: the window may have closed meanwhile.
+                guard let self, let pane, self.panes[server] === pane else { return }
+                let words = (error as? HostError)?.words ?? String(describing: error)
+                self.failed(pane, .refused(words))
                 return
             }
             // Re-check after await: the window may have closed meanwhile.
@@ -86,6 +111,8 @@ package final class HostLogPanes {
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
                 ProjectStore.close(session, on: client)
+                // A terminal not attached here says only that it did not start, as a pane's own does.
+                if self.panes[server] === pane { self.failed(pane, nil) }
                 return
             }
             guard self.panes[server] === pane else {
@@ -97,7 +124,13 @@ package final class HostLogPanes {
             pane.command = command
             pane.generation += 1
         }
-        return pane
+    }
+
+    /// The log's session did not start: the window says why, with Retry.
+    private func failed(_ pane: PaneModel, _ failure: ServerStartFailure?) {
+        pane.startFailure = Date()
+        pane.serverStartFailure = failure
+        pane.generation += 1
     }
 
     /// Closes the log of `server`: its session there ends.

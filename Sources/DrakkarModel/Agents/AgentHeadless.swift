@@ -57,6 +57,14 @@ package enum AgentHeadlessTool: Sendable, Hashable {
         }
     }
 
+    /// True for the agent's own way to run commands: a run with it goes in the sandbox.
+    package var runsCommands: Bool {
+        switch self {
+        case .shell, .command: true
+        case .webSearch, .webFetch, .subagents, .mcp: false
+        }
+    }
+
     /// The tool's name among an automation's tools.
     package var name: String {
         let name: AutomationToolName =

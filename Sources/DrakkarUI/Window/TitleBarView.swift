@@ -306,8 +306,7 @@ package final class TitleBarView: Surface {
     /// The status a project's tab shows: the most important status of the tabs of its places; idle while it has no
     /// tabs.
     fileprivate static func status(of project: ProjectStore) -> AgentStatus {
-        let tabs = project.placeGroup.flatMap(\.tabs)
-        return tabs.isEmpty ? .idle : AgentStatus.rollup(tabs.map(\.status))
+        project.stripStatus ?? .idle
     }
 
     /// The ▾ of project tabs that scroll: every project of the window in tab order, the selected

@@ -66,6 +66,10 @@ package final class SettingsModel {
     @ObservationIgnored package var checkMachineKey: (_ machine: String, _ path: String) async -> String? = { _, _ in
         nil
     }
+    /// Choose… of Key on <machine>: the picker of that server's files, from the folder of the path typed, which hands
+    /// the file chosen back; `nil` shows no Choose….
+    @ObservationIgnored package var chooseMachineFile:
+        ((_ machine: String, _ typed: String, _ chosen: @escaping (String) -> Void) -> Void)?
     /// The machines automations run on: Where to run, the labels in the tree, Move; `nil` keeps them on this Mac.
     package var automationMachines: AutomationMachines?
     /// Text in the search field over the page list.

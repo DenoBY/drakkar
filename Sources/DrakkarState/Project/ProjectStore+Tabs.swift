@@ -201,8 +201,8 @@ extension ProjectStore {
             return
         }
         let isShell = pane.kind == .shell || pane.isInShell
-        if isShell, case .program(let pid) = foreground, askBeforeClosingRunningPane {
-            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: programName(pid)))
+        if isShell, askBeforeClosingRunningPane, let program = runningProgram(foreground) {
+            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: program.name))
             return
         }
         if isAlone { requestClose(tab) } else { removePane(pane, from: tab) }
@@ -213,6 +213,15 @@ extension ProjectStore {
     private func programName(_ pid: Int32?) -> String? {
         guard let pid, !services.commandLines.isSessionShell(pid) else { return nil }
         return services.commandLines.arguments(of: pid).flatMap { ProcessArguments.commandLine($0) }
+    }
+
+    /// The program in front of a shell; `nil` while the shell waits at its prompt.
+    private func runningProgram(_ foreground: PaneForeground?) -> ShellProgram? {
+        switch foreground {
+        case .program(let pid): ShellProgram(name: programName(pid))
+        case .serverProgram(let line): ShellProgram(name: line)
+        case .prompt, nil: nil
+        }
     }
 
     /// Applies the answer of "Close the pane?": closes the pane and stops its program, or keeps it.
@@ -267,8 +276,8 @@ extension ProjectStore {
     package func runningPrograms(in tab: TabModel, foregrounds: [UUID: PaneForeground]) -> TabPrograms? {
         var programs = TabPrograms(tabID: tab.id, names: [], unnamed: 0)
         for pane in tab.orderedPanes where pane.kind == .shell || pane.isInShell {
-            guard case .program(let pid) = foregrounds[pane.id] else { continue }
-            if let name = programName(pid) { programs.names.append(name) } else { programs.unnamed += 1 }
+            guard let program = runningProgram(foregrounds[pane.id]) else { continue }
+            if let name = program.name { programs.names.append(name) } else { programs.unnamed += 1 }
         }
         return programs.names.isEmpty && programs.unnamed == 0 ? nil : programs
     }
@@ -739,4 +748,10 @@ struct ClosedTab {
     var right: UUID?
     /// Its index among ``ProjectStore/mainTabs`` when it closed.
     var index: Int
+}
+
+/// A program in front of a shell, as a close dialog names it.
+private struct ShellProgram {
+    /// Its command line; `nil` when it can't be read, or the shell itself runs a builtin, a loop or a function.
+    var name: String?
 }

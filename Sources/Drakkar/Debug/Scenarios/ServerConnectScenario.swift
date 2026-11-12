@@ -225,6 +225,9 @@ enum ServerConnectScenario {
         } expect: {
             try s.check(s.ui.showsText(stopped, in: settings), "where its setup stopped", got: "not there")
             try s.check(s.ui.showsText("not yet", in: settings), "its sign-in not made yet", got: "not there")
+            // The setup stopped before Git access: the server has no key, and its link sets git access up.
+            try s.check(s.ui.showsText("No key yet", in: settings), "Git access without a key", got: "not there")
+            _ = try s.ui.accessibleButton("Set up git access…", in: settings)
             let saved = try SavedMachines.read(in: s.root).servers.first
             try ScenarioCheckFailure.requireEqual(saved?.setupStep ?? "none", "install", "the step kept")
         }

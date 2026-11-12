@@ -545,18 +545,32 @@ package final class AutomationsStore {
     /// - Parameters:
     ///   - automation: Its settings.
     ///   - prompt: The text of `PROMPT.md`.
+    ///   - machine: The server it is made on, `nil` for this Mac; one that does not answer refuses it.
     /// - Returns: The new row.
     /// - Throws: `AutomationActionError`.
     @discardableResult
-    package func create(_ automation: Automation, prompt: String = "") async throws(AutomationActionError)
-        -> AutomationEntry
-    {
-        guard let store = services?.store else { throw .noSuchAutomation }
+    package func create(
+        _ automation: Automation,
+        prompt: String = "",
+        on machine: HostID? = nil
+    ) async throws(AutomationActionError) -> AutomationEntry {
+        guard let services else { throw .noSuchAutomation }
         if let problem = nameProblem(automation.name) { throw .refused(reason: problem) }
+        var store: any AutomationStore = services.store
+        if let machine {
+            guard let source = serverAutomations[machine] else { throw .noSuchAutomation }
+            guard let client = source.client else { throw Self.offlineRefusal(source.name) }
+            store = HostAutomations(client: client)
+        }
         do throws(AutomationStoreError) {
-            let entry = try await store.create(automation, prompt: prompt)
-            await refresh()
-            return entry
+            var entry = try await store.create(automation, prompt: prompt)
+            guard let machine else {
+                await refresh()
+                return entry
+            }
+            await reloadServer(machine)
+            entry.slug = Self.rowKey(entry.slug, on: machine)
+            return self.entry(slug: entry.slug) ?? entry
         } catch {
             throw .refused(reason: error.description)
         }

@@ -78,6 +78,31 @@ struct AutomationMachinesTests {
         await client.disconnect()
     }
 
+    @Test("+ Add on a server's row makes the automation there, its row under the server's key")
+    func createOnTheMachine() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let client = try await server.client()
+        fixture.automations.syncServers(
+            reached: [server.id: ("dev-1", client)],
+            known: [server.id: "dev-1"],
+            cached: [:]
+        )
+        let made = try await fixture.automations.create(automation("Disk watch"), prompt: "Look.", on: server.id)
+        let theirs = try #require(await HostAutomations(client: client).list().first)
+        #expect(made.slug == AutomationsStore.rowKey(theirs.slug, on: server.id))
+        #expect(fixture.automations.machine(ofRow: made.slug) == server.id)
+        #expect(theirs.isRunnable)
+        #expect(await fixture.automations.services?.store.list().isEmpty == true)
+        // A server that does not answer takes nothing.
+        fixture.automations.syncServers(reached: [:], known: [server.id: "dev-1"], cached: [:])
+        await #expect(throws: AutomationsStore.offlineRefusal("dev-1")) {
+            try await fixture.automations.create(automation("Night logs"), on: server.id)
+        }
+        await client.disconnect()
+    }
+
     @Test("A server that does not answer shows its automations as last kept, and takes no change")
     func offline() async throws {
         let fixture = try AutomationsFixture()

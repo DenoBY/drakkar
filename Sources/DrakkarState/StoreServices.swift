@@ -538,6 +538,9 @@ package enum PaneForeground: Sendable, Hashable {
     case prompt
     /// A program runs in front of the shell; its pid when the terminal knows it.
     case program(pid: Int32?)
+    /// A program runs in front of the shell of a server's session, as its host told: its command line, `nil` when the
+    /// host could not read it. The helper that shows the session here is none.
+    case serverProgram(String?)
 }
 
 /// The user's answer in the close dialog.

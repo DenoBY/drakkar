@@ -81,6 +81,13 @@ extension ProjectStore {
         return events.isEmpty ? nil : AgentStatus.rollup(events)
     }
 
+    /// The most important status of the tabs of every place of the project's tab, `nil` while none is open: the dot
+    /// of the project's tab and of the Workspaces item.
+    package var stripStatus: AgentStatus? {
+        let tabs = placeGroup.flatMap(\.tabs)
+        return tabs.isEmpty ? nil : AgentStatus.rollup(tabs.map(\.status))
+    }
+
     /// Shows the tab of `entry`: its place in the project's tab, the tab in front there.
     package func activate(_ entry: PlaceTab) {
         // The place first: showing it takes the mode the tab showed, and the tab's own activation then shows its panes.

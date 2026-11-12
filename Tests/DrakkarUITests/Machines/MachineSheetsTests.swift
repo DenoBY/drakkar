@@ -341,6 +341,36 @@ struct MachineSheetsTests {
         #expect(RemoteFolderModel(servers: [dev1], browser: recorder).actionTitle == "Open")
     }
 
+    @Test func chooseOfKeyOnAMachinePicksAFileAndGoesIntoFolders() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        var chosen: [String] = []
+        let model = RemoteFolderModel(
+            servers: [dev1],
+            machine: "dev-1",
+            path: "~/.ssh/",
+            browser: recorder,
+            picksFile: true
+        ) { chosen.append($0) }
+        model.load()
+        model.listed(.folders([RemoteFolder("old"), RemoteFolder("id_ed25519", isFile: true)]))
+        // A folder is no key: only a file lit can be chosen.
+        model.selected = "old"
+        #expect(!model.canOpen)
+        model.selected = "id_ed25519"
+        #expect(model.canOpen)
+        // A file is not gone into.
+        model.enter("id_ed25519")
+        #expect(model.path == "~/.ssh/")
+        // A double click goes into a folder, and chooses a file.
+        model.pick(RemoteFolder("old"))
+        #expect(model.path == "~/.ssh/old/")
+        model.listed(.folders([RemoteFolder("prod_ed25519", isFile: true)]))
+        model.pick(RemoteFolder("prod_ed25519", isFile: true))
+        #expect(chosen == ["~/.ssh/old/prod_ed25519"])
+        #expect(recorder.asked == ["list ~/.ssh/ on dev-1", "list ~/.ssh/old/ on dev-1"])
+    }
+
     @Test func scratchAsksBeforeAnotherMachineWhileItTalks() {
         let thisMac = MachineSummary(name: "This Mac", address: "MacBook", kind: .thisMac)
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
@@ -401,6 +431,11 @@ struct MachineSheetsTests {
         #expect(machines.problem == nil)
         machines.noSandbox = ["dev-1"]
         machines.places["morning"] = "dev-1"
-        #expect(machines.sandboxProblem(of: "morning") == "Commands can't run on dev-1 without a sandbox.")
+        #expect(
+            machines.sandboxProblem(of: "morning", runsCommands: true)
+                == "Commands can't run on dev-1 without a sandbox."
+        )
+        // An automation whose agent runs no commands runs without a sandbox: nothing stops it there.
+        #expect(machines.sandboxProblem(of: "morning", runsCommands: false) == nil)
     }
 }

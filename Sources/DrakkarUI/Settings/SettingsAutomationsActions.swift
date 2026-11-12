@@ -94,8 +94,10 @@ final class AutomationsPageUI {
         }
     }
 
-    /// `+ Add`: a new automation, its name ready to be typed.
+    /// `+ Add`: a new automation on the machine of the row selected in the tree, this Mac without one; its name ready
+    /// to be typed.
     func add() {
+        let machine = state.selection.flatMap { automations.machine(ofRow: $0.slug) }
         perform { [self] in
             let automation = Automation(
                 id: UUID(),
@@ -103,7 +105,7 @@ final class AutomationsPageUI {
                 schedule: .manual,
                 model: Self.newModel
             )
-            let entry = try await automations.create(automation, prompt: Self.newPrompt)
+            let entry = try await automations.create(automation, prompt: Self.newPrompt, on: machine)
             await reload()
             state.select(slug: entry.slug)
             state.expanded.insert(entry.slug)

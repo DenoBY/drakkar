@@ -119,7 +119,10 @@ enum AutomationsHarnessFixture {
         // With no connections, nothing stays turned on either.
         var tools = state == "settings-automations-no-connections" ? [] : ["logs.search", "metrics.query"]
         if state == "settings-automations-tools-start" { tools.append(AutomationsStore.startTaskTool) }
-        if state == "settings-automations-tools" { tools += ["bash(git log)", "bash(git show)"] }
+        // Without a sandbox only an automation that runs commands is held: the strip shows over one.
+        if state == "settings-automations-tools" || state == "settings-automations-where-nosandbox" {
+            tools += ["bash(git log)", "bash(git show)"]
+        }
         if state == "settings-automations-tools-bound" { tools.append("primrose.landing.exec") }
         return Automation(
             id: morningLogs,

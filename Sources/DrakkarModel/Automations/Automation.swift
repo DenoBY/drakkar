@@ -72,6 +72,12 @@ package struct Automation: Sendable, Hashable, Codable {
         self.tasksAtOnce = tasksAtOnce
     }
 
+    /// True when its agent may run commands, `bash` or `bash(<command>)`: its runs need a sandbox.
+    package var runsCommands: Bool {
+        // A command's name holds no connection's folder: the folders matter only to MCP tools.
+        tools.contains { AgentHeadlessTool(name: $0, folders: [])?.runsCommands == true }
+    }
+
     /// How long after a firing it may still run.
     package var missedWindow: Duration {
         .seconds(missedWithinHours * 3600)

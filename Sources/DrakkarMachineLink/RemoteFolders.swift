@@ -6,18 +6,22 @@ import Foundation
 import os
 
 /// The folders of a server for the picker of Open folder on a server: its `files.entries`, which of them are
-/// repositories (`files.nestedRepositories`), which are places of projects this Mac knows.
+/// repositories (`files.nestedRepositories`), which are places of projects this Mac knows; for a picker of a file, its
+/// files and hidden entries too.
 @MainActor
 final class RemoteFolders: RemoteFolderBrowsing {
     weak var model: RemoteFolderModel?
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
+    /// Whether the files and the hidden entries are listed: a key file lives in `~/.ssh`.
+    private let includesFiles: Bool
     private var listing: Task<Void, Never>?
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
-    init(app: AppStore, machines: ServerMachines) {
+    init(app: AppStore, machines: ServerMachines, includesFiles: Bool = false) {
         self.app = app
         self.machines = machines
+        self.includesFiles = includesFiles
     }
 
     func list(_ path: String, on machine: String) {
@@ -29,19 +33,28 @@ final class RemoteFolders: RemoteFolderBrowsing {
         let folder = Self.resolved(path, home: reach.home)
         let places = Self.places(on: reach.hostId, in: app)
         let files = HostProjectFiles(client: link.client)
+        let includesFiles = includesFiles
         listing = Task { [weak self] in
             let listed: RemoteListing
             do {
                 async let entries = files.entries(of: folder)
                 async let repositories = files.nestedRepositories(in: folder)
                 let git = Set(try await repositories.map { $0.lastPathComponent })
-                let folders = try await entries.filter { $0.isFolder && !$0.isLoop && !$0.name.hasPrefix(".") }
-                listed = .folders(
-                    folders.map(\.name).sorted { $0.localizedStandardCompare($1) == .orderedAscending }.map { name in
-                        let full = Self.key(folder.appending(path: name, directoryHint: .isDirectory))
-                        return RemoteFolder(name, isGit: git.contains(name), note: places[full].map { "\($0)'s place" })
-                    }
-                )
+                let shown = try await entries.filter { entry in
+                    !entry.isLoop && (includesFiles || (entry.isFolder && !entry.name.hasPrefix(".")))
+                }
+                let byName = { (first: String, second: String) in
+                    first.localizedStandardCompare(second) == .orderedAscending
+                }
+                let folders = shown.filter(\.isFolder).map(\.name).sorted(by: byName).map { name in
+                    let full = Self.key(folder.appending(path: name, directoryHint: .isDirectory))
+                    return RemoteFolder(name, isGit: git.contains(name), note: places[full].map { "\($0)'s place" })
+                }
+                // The files after the folders: a key is picked among them.
+                let plain = shown.filter { !$0.isFolder }.map(\.name).sorted(by: byName).map {
+                    RemoteFolder($0, isFile: true)
+                }
+                listed = .folders(folders + plain)
             } catch {
                 listed = .denied(Self.reason(error))
             }

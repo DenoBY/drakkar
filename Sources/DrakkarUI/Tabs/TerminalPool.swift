@@ -19,6 +19,8 @@ package final class TerminalPool {
     private var terminals: [UUID: Entry] = [:]
     /// Text waiting for the prompt of a new shell, by pane.
     private var pendingInput: [UUID: String] = [:]
+    /// What runs in front of each server session's shell as its host last told, by pane.
+    private var serverForegrounds: [UUID: PaneForeground] = [:]
     private var pruning: ObservationLoop?
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
     /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
@@ -119,24 +121,63 @@ package final class TerminalPool {
         terminals[paneID]?.view
     }
 
-    /// Returns what runs in the terminal of the focused pane, for ⌘W to ask before it stops a program.
+    /// Returns what runs in the terminal of the focused pane as known now: a server's session as its host last told.
     package func foregroundOfFocusedPane(in project: ProjectStore) -> PaneForeground {
         guard let pane = project.activeTab?.focusedPane else { return .prompt }
-        return foreground(of: pane.id)
+        return foreground(of: pane)
     }
 
-    /// Returns what runs in the terminals of the panes of `tabs`, for × and Close tab to ask before
-    /// they stop programs.
+    /// Returns what runs in the terminal of the focused pane, for ⌘W to ask before it stops a program: a server's
+    /// session as its host tells now.
+    package func askForegroundOfFocusedPane(in project: ProjectStore) async -> PaneForeground {
+        guard let pane = project.activeTab?.focusedPane else { return .prompt }
+        return await askForegrounds(of: [pane])[pane.id] ?? .prompt
+    }
+
+    /// Returns what runs in the terminals of the panes of `tabs` as known now, for words that tell whether a close
+    /// asks: a server's session as its host last told.
     package func foregrounds(in tabs: [TabModel]) -> [UUID: PaneForeground] {
         var foregrounds: [UUID: PaneForeground] = [:]
         for pane in tabs.flatMap(\.orderedPanes) {
-            foregrounds[pane.id] = foreground(of: pane.id)
+            foregrounds[pane.id] = foreground(of: pane)
         }
         return foregrounds
     }
 
-    private func foreground(of paneID: UUID) -> PaneForeground {
-        guard let view = existingTerminal(for: paneID), view.needsConfirmQuit else { return .prompt }
+    /// Returns what runs in the terminals of the panes of `tabs`, for × and Close tab to ask before they stop
+    /// programs: the sessions on servers as their hosts tell now.
+    package func askForegrounds(in tabs: [TabModel]) async -> [UUID: PaneForeground] {
+        await askForegrounds(of: tabs.flatMap(\.orderedPanes))
+    }
+
+    private func askForegrounds(of panes: [PaneModel]) async -> [UUID: PaneForeground] {
+        var foregrounds: [UUID: PaneForeground] = [:]
+        var sessions: [UUID: ServerSession] = [:]
+        for pane in panes {
+            if let session = pane.serverSession {
+                sessions[pane.id] = session
+            } else {
+                foregrounds[pane.id] = foreground(of: pane)
+            }
+        }
+        let told = await withTaskGroup(of: (UUID, PaneForeground?).self) { group in
+            for (id, session) in sessions { group.addTask { (id, await session.foreground()) } }
+            var told: [UUID: PaneForeground?] = [:]
+            for await (id, foreground) in group { told[id] = foreground }
+            return told
+        }
+        for (id, foreground) in told {
+            // A host that did not answer leaves nothing known: the close does not ask about what it can't name.
+            serverForegrounds[id] = foreground
+            foregrounds[id] = foreground ?? .prompt
+        }
+        return foregrounds
+    }
+
+    private func foreground(of pane: PaneModel) -> PaneForeground {
+        // The surface of a server's session runs the helper that shows it, which is no program of the user's.
+        if pane.serverSession != nil { return serverForegrounds[pane.id] ?? .prompt }
+        guard let view = existingTerminal(for: pane.id), view.needsConfirmQuit else { return .prompt }
         return .program(pid: view.foregroundProcessID)
     }
 
@@ -145,6 +186,7 @@ package final class TerminalPool {
         if let scratch = store.scratch.pane { alive.insert(scratch.id) }
         alive.formUnion(store.inboxPanes.allPanes.map(\.id))
         alive.formUnion(store.hostLogs.allPanes.map(\.id))
+        serverForegrounds = serverForegrounds.filter { alive.contains($0.key) }
         for (id, entry) in terminals where !alive.contains(id) {
             entry.view.removeFromSuperview()
             terminals[id] = nil

@@ -137,7 +137,10 @@ package final class PaneView: Surface {
         }
         retiredStrip.onSecondary = { [weak self] in
             guard let self, let tab = self.tab else { return }
-            self.project?.requestClose(tab, foregrounds: self.pool.foregrounds(in: [tab]))
+            Task { [weak self] in
+                guard let foregrounds = await self?.pool.askForegrounds(in: [tab]) else { return }
+                self?.project?.requestClose(tab, foregrounds: foregrounds)
+            }
         }
         retiredStrip.onPrimary = { [weak self] in
             guard let self, let project = self.project else { return }
