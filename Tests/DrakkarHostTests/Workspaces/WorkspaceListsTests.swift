@@ -132,6 +132,10 @@ struct WorkspaceListsFollowingTests {
         _ = try await lists.list(repository.url, origin: "test")
         // The read the new watches start, which finds nothing new.
         #expect(await eventually { inventory.reads.withLock { $0 } == 2 })
+        // That read follows its folders in its turn, after the count: had the worktree come meanwhile, a watch of its
+        // folder would start and read the list again by itself, midway through `worktree add` or after it. A read
+        // after it waits for that turn to end.
+        _ = try await lists.list(repository.url, origin: "test")
         let workspace = repository.sibling("workspaces").appending(path: "ws-1")
         _ = try await repository.git("worktree", "add", "--quiet", "-b", "ws-1", workspace.path)
         #expect(await lists.current(of: repository.url)?.entries.count == 1)
@@ -139,10 +143,7 @@ struct WorkspaceListsFollowingTests {
         await lists.readAgain(repository.url)
 
         #expect(await lists.current(of: repository.url)?.entries.count == 2)
-        // Once: a watch may have caught the worktree mid-way, locked while it was checked out, and the read it started
-        // then, which the read again waited for, told it created and the read again changed.
-        #expect(told.names.withLock { $0 }.first == "created ws-1")
-        #expect(told.names.withLock { $0 }.filter { $0.hasPrefix("created") } == ["created ws-1"])
+        #expect(told.names.withLock { $0 } == ["created ws-1"])
     }
 }
 

@@ -58,6 +58,15 @@ package struct AutomationMove: Sendable {
     private let source: HostAutomations
     private let target: HostAutomations
 
+    /// Room the machine it goes to keeps free beyond the automation's files.
+    static let spareBytes: Int64 = 64 << 20
+
+    /// The room an automation whose export carries `bytes` needs on the machine it goes to, before it starts: its
+    /// files laid out there, and a spare.
+    package static func room(forBytes bytes: Int) -> Int64 {
+        Int64(bytes) + spareBytes
+    }
+
     /// - Parameters:
     ///   - source: The host of the machine it leaves.
     ///   - target: The host of the machine it goes to.

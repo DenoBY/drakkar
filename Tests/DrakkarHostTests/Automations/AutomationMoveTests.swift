@@ -129,6 +129,8 @@ struct AutomationMoveTests {
                 "PROMPT.md", "automation.json", "data/seen.txt", "skills/look/SKILL.md",
             ]
         )
+        // The size the sheet weighs against the target's room before the move is what the export carries.
+        #expect(try await source.automations.exportSize(entry.slug) == export.package.byteCount)
         let imported = try await target.automations.import(export.package)
         #expect(imported == AutomationImport(slug: entry.slug, key: export.key, allowed: true))
 
@@ -191,6 +193,8 @@ struct AutomationMoveTests {
         let fresh = try await source.automations.export(entry.slug)
         let running = try source.record(automation, status: .running, output: "")
         #expect(await Self.refusal { _ = try await source.automations.export(entry.slug) } == .automationMove(.running))
+        // Its size is told all the same: the sheet says that a run goes on by itself.
+        #expect(try await source.automations.exportSize(entry.slug) > 0)
         #expect(
             await Self.refusal { _ = try await source.automations.deleteMoved(entry.slug, exported: fresh.key) }
                 == .automationMove(.running)

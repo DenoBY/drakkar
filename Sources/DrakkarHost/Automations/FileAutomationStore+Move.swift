@@ -39,6 +39,16 @@ extension FileAutomationStore {
         return try package(of: row, automation: automation)
     }
 
+    /// The bytes the export of the automation in `slug` would carry now, whether or not it runs: the room its move
+    /// needs on the machine it goes to.
+    ///
+    /// - Throws: `HostError.automationMove(.tooLarge)` past the package's limit, `HostError.automation` when the folder
+    ///   is not one that can move.
+    func exportSize(_ slug: String) throws(HostError) -> Int {
+        let (row, automation) = try movable(slug)
+        return try package(of: row, automation: automation).byteCount
+    }
+
     /// Ends a move: moves the folder to the trash while it still holds what was exported, and takes its tick and
     /// Allow away first, so nothing of it starts here again and an Undo brings back a copy that waits for Allow.
     ///

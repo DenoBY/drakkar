@@ -9,7 +9,10 @@ import Testing
 /// missed, from the hooks alone.
 extension HostSuites.HostConformanceTests {
     /// A project with a workspace the agent `creator` created, its agent `child` placed there, the client gone.
-    private func childAtWork(on host: any HostUnderTest) async throws -> (workspace: URL, project: URL) {
+    ///
+    /// - Returns: The project's folder, which goes with the value: the test keeps it to its end, or the host lists the
+    ///   workspace gone while the child still works.
+    private func childAtWork(on host: any HostUnderTest) async throws -> GitFixture {
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let fixture = try await repository(with: HostGitClient(client: client), on: host)
@@ -75,13 +78,14 @@ extension HostSuites.HostConformanceTests {
             #","last_assistant_message":"Made ws-1.""#,
             to: host
         )
-        return (workspace, fixture.repository)
+        return fixture
     }
 
     @Test(arguments: HostKind.allCases)
     func childsReportWakesTheAgentThatCreatedIt(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            _ = try await childAtWork(on: host)
+            let project = try await childAtWork(on: host)
+            defer { withExtendedLifetime(project) {} }
             if let local = host as? InProcessHost {
                 await local.engine.waitForQueued()
                 #expect(
@@ -111,7 +115,8 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func sessionStartedAgainGetsTheReportsItMissed(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            _ = try await childAtWork(on: host)
+            let project = try await childAtWork(on: host)
+            defer { withExtendedLifetime(project) {} }
             try await postHook(
                 "Stop",
                 agent: "child",
@@ -148,7 +153,8 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func reportsOfAWaitWhoseHookWentAwayStayForTheNextStart(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            _ = try await childAtWork(on: host)
+            let project = try await childAtWork(on: host)
+            defer { withExtendedLifetime(project) {} }
             // The agent's hook gives up on its wait, as when the user stops the agent during its Stop hook.
             switch host {
             case let local as InProcessHost:

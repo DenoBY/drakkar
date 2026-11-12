@@ -132,6 +132,8 @@ package final class SettingsAutomationMachines {
             guard let arrived, let page = self?.settings?.automationsPage else { return }
             if page.selection?.slug == row { page.select(slug: arrived) }
         }
+        // No room on the machine it goes to keeps it from starting, as a workspace's move.
+        Task { [weak runner] in await runner?.checkRoom() }
         // The runs move too: the sheet counts them once its machine told.
         Task { [weak sheet, weak app] in
             guard let count = await app?.automations.runs(of: automation.id).count, let sheet else { return }
