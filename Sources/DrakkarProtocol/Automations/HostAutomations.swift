@@ -209,6 +209,34 @@ package struct HostAutomations: AutomationStore {
         try? await call(.sessionInUse(run: run, session: session), as: Bool.self)
     }
 
+    // MARK: - Authors and changes told
+
+    /// Who saved each of `versions` (the hash of each automation) through the tools of the host's agents, for those
+    /// an agent saved as they are; none when the host did not answer.
+    package func authors(of versions: [UUID: String]) async -> [UUID: AgentChangeAuthor] {
+        let asked = versions.map { AutomationVersion(id: $0.key, hash: $0.value) }
+        let notes = (try? await call(.authors(versions: asked), as: [AutomationAuthorNote].self)) ?? []
+        return Dictionary(notes.map { ($0.id, $0.author) }) { first, _ in first }
+    }
+
+    /// Which of `versions` (the hash of each automation) the user was told of already; `nil` when the host did not
+    /// answer.
+    ///
+    /// - Parameters:
+    ///   - versions: The versions that wait for Allow.
+    ///   - includingScheduler: Count those the scheduler took note of while no window was there too.
+    /// - Returns: The automations told of.
+    package func told(_ versions: [UUID: String], includingScheduler: Bool) async -> Set<UUID>? {
+        let asked = versions.map { AutomationVersion(id: $0.key, hash: $0.value) }
+        let request = AutomationCall.told(versions: asked, includingScheduler: includingScheduler)
+        return (try? await call(request, as: [UUID].self)).map(Set.init)
+    }
+
+    /// Notes that the window told of `hash` of the automation `id`.
+    package func noteTold(_ id: UUID, hash: String) async throws(AutomationStoreError) {
+        _ = try await call(.noteTold(id: id, hash: hash), as: Empty.self)
+    }
+
     /// A change of the requests, told by the host.
     package func requestChanges() -> AsyncStream<Void> {
         Self.changes(of: .automationRequests, on: client)

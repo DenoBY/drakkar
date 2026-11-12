@@ -2,6 +2,9 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
+import os
+
+private nonisolated let automationMachinesLog = Logger(subsystem: "dev.drakkar", category: "automations")
 
 /// The automations of a server, as this Mac last read them.
 struct ServerAutomations {
@@ -120,6 +123,7 @@ extension AutomationsStore {
         guard services != nil else { return }
         for host in serverAutomations.keys where known[host] == nil {
             serverAutomations.removeValue(forKey: host)?.follow.forEach { $0.cancel() }
+            serverAuthors[host] = nil
         }
         for (host, name) in known {
             var source = serverAutomations[host] ?? ServerAutomations(name: name, entries: cached[host] ?? [])
@@ -159,15 +163,61 @@ extension AutomationsStore {
     /// Reads a server's automations again.
     func reloadServer(_ host: HostID) async {
         guard let client = serverAutomations[host]?.client else { return }
-        let read = await HostAutomations(client: client).list()
+        let automations = HostAutomations(client: client)
+        let read = await automations.list()
+        let waiting = Self.waitingVersions(read)
+        let found = waiting.isEmpty ? [:] : await automations.authors(of: waiting)
         // Re-check after await: the server may have gone, or stopped answering, meanwhile.
         guard var source = serverAutomations[host], source.client === client else { return }
+        let isFirstRead = !source.isRead
         source.entries = read
         source.isRead = true
         serverAutomations[host] = source
         mergeMachines()
+        if serverAuthors[host] != found { serverAuthors[host] = found }
         keep(read, of: host)
         app?.inbox.noteAutomationsChanged()
+        await tellOfChanges(in: read, on: host, automations, isFirstRead: isFirstRead)
+    }
+
+    /// Tells once of each version of a server's automations that waits for Allow, as of this Mac's: the server keeps
+    /// which the window told, and which its scheduler took note of while no window was there.
+    private func tellOfChanges(
+        in read: [AutomationEntry],
+        on host: HostID,
+        _ automations: HostAutomations,
+        isFirstRead: Bool
+    ) async {
+        let fresh = read.filter { entry in
+            guard let id = entry.automation?.id, let request = entry.allowRequest else { return false }
+            return toldChanges[id] != request.hash
+        }
+        guard !fresh.isEmpty else { return }
+        let versions = Self.waitingVersions(fresh)
+        // A server that did not answer tells nothing now: its next read asks again.
+        guard let told = await automations.told(versions, includingScheduler: isFirstRead) else { return }
+        for entry in fresh {
+            guard let id = entry.automation?.id, let hash = versions[id], toldChanges[id] != hash else { continue }
+            toldChanges[id] = hash
+            if told.contains(id) { continue }
+            await noteTold(id, hash: hash, on: automations)
+            app?.noticeCenter.post(
+                .automation(.changed(automation: id, name: entry.displayName)),
+                category: .needsYou,
+                in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+            )
+        }
+    }
+
+    /// Notes on a server that the user knows version `hash` of its automation `id`: it tells of it no more.
+    func noteTold(_ id: UUID, hash: String, on automations: HostAutomations) async {
+        toldChanges[id] = hash
+        do throws(AutomationStoreError) {
+            try await automations.noteTold(id, hash: hash)
+        } catch {
+            let words = error.description
+            automationMachinesLog.error("A change's note was not kept on the server: \(words, privacy: .private)")
+        }
     }
 
     /// Reads a server's runs under way again.

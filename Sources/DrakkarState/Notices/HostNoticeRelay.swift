@@ -45,7 +45,7 @@ package final class HostNoticeRelay {
     private var unplacedOrder: [UUID] = []
     private var isStopped = false
     /// True once the servers' caches were read: a server's feed starts from the place its cache keeps.
-    private var serversReady = false
+    private(set) var serversReady = false
 
     /// The most host notices whose window notice is remembered: the history keeps fewer.
     static let shownLimit = 512

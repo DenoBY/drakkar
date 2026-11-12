@@ -93,6 +93,32 @@ struct InboxMachinesTests {
         await client.disconnect()
     }
 
+    @Test("A server's run asks for a task: the window takes the request there, and one it may not start fails there")
+    func serverTaskRequest() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let client = try await server.client()
+        let automation = Automation(id: UUID(), name: "Night logs", tools: [AutomationInboxTools.startTaskName])
+        _ = try await HostAutomations(client: client).create(automation, prompt: "Look.")
+        let run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: Date())
+        try DrakkarHost.AutomationRunStore(places: server.places, log: SilentLog()).write(run)
+        let task = AutomationTaskRequest(runID: run.id, title: "Fix the logs", prompt: "Fix them.", project: "nowhere")
+        _ = try server.requests.submit(.startTask(task), now: Date())
+        // The app syncs the machines of its own once it read their caches: this Mac knows no server, so that comes
+        // first, else it would forget this one.
+        #expect(await eventually { fixture.app.hostNotices.serversReady })
+        fixture.inbox.syncServers(reached: [server.id: client], cached: [:])
+        #expect(await eventually { fixture.inbox.items.contains { $0.title == "Can't start: Fix the logs" } })
+        let item = try #require(fixture.inbox.items.first { $0.title == "Can't start: Fix the logs" })
+        #expect(fixture.inbox.machine(of: item.id) == server.id)
+        #expect(item.kind == .failure(reason: "Drakkar has no project named nowhere.", lastOutput: nil))
+        #expect(await eventually { server.folder.item(item.id) != nil })
+        #expect(server.requests.pending().isEmpty)
+        #expect(fixture.requests.pending().isEmpty)
+        await client.disconnect()
+    }
+
     @Test("Archive, Delete and an answer go to the item's machine")
     func actionsOnTheMachine() async throws {
         let fixture = try AutomationsFixture()

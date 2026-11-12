@@ -258,9 +258,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             git: thisMacGit
         ) { card in
             // The app may have gone behind meanwhile, as ssh takes its time: then the card goes over its front
-            // window, where the user finds it on coming back, rather than nowhere.
+            // window, where the user finds it on coming back, rather than nowhere. Not over the main window: a
+            // window opened while the app was behind, as Settings, never became main, and the card would go
+            // behind it.
             let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
-            guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? front else { return }
+            guard let window = NSApp.keyWindow ?? front ?? NSApp.mainWindow else { return }
             card.show(in: window)
         }
         self.servers = servers

@@ -18,6 +18,18 @@ struct ServerInbox {
     var isRead = false
     /// Follows its host's changes of the Inbox while it answers.
     var follow: Task<Void, Never>?
+    /// Follows the requests its runs leave for the window while it answers: tasks to start.
+    var requests: Task<Void, Never>?
+    /// True while the window takes its requests; another look waits for that one.
+    var isTakingRequests = false
+    /// A change of its requests came while they were taken: they are looked at once more.
+    var takeAgain = false
+
+    /// Stops following its host.
+    func stopFollowing() {
+        follow?.cancel()
+        requests?.cancel()
+    }
 }
 
 /// The Inboxes of the servers beside this Mac's: one list, each server's items marked with it and greyed while it
@@ -54,17 +66,21 @@ extension InboxStore {
         guard services != nil else { return }
         let known = Set(reached.keys).union(cached.keys)
         for host in serverInboxes.keys where !known.contains(host) {
-            serverInboxes.removeValue(forKey: host)?.follow?.cancel()
+            serverInboxes.removeValue(forKey: host)?.stopFollowing()
         }
         for host in known {
             var source = serverInboxes[host] ?? ServerInbox(items: cached[host] ?? [])
             if source.items.isEmpty, !source.isRead, let kept = cached[host] { source.items = kept }
             let client = reached[host]
             if source.client !== client {
-                source.follow?.cancel()
+                source.stopFollowing()
                 source.follow = nil
+                source.requests = nil
                 source.client = client
-                if let client { source.follow = follow(host, client) }
+                if let client {
+                    source.follow = follow(host, client)
+                    source.requests = followRequests(host, client)
+                }
             }
             serverInboxes[host] = source
         }
@@ -85,12 +101,15 @@ extension InboxStore {
 
     /// Reads a server's Inbox again and tells of what is new.
     func reloadServer(_ host: HostID) async {
+        // A change made here, such as a task's card, is in the files before they are read.
+        await writesEnded()
         guard let client = serverInboxes[host]?.client else { return }
         guard let read = await HostInbox(client: client).all() else { return }
         // Re-check after await: the server may have gone, or stopped answering, meanwhile.
         guard var source = serverInboxes[host], source.client === client else { return }
         let sorted = read.sorted(by: InboxStore.isNewer)
-        let news = source.isRead ? sorted.filter { !source.known.contains($0.id) } : []
+        let isFirst = !source.isRead
+        let news = isFirst ? [] : sorted.filter { !source.known.contains($0.id) }
         source.items = sorted
         source.known = Set(sorted.map(\.id))
         source.isRead = true
@@ -99,6 +118,48 @@ extension InboxStore {
         keep(sorted, of: host)
         news.forEach(tellOf)
         pickVisible()
+        guard isFirst else { return }
+        // Its tasks a Drakkar that quit left are known now; then the requests waiting there are taken.
+        failTasksLeftBehind(on: host)
+        await takeServerRequests(host)
+    }
+
+    private func followRequests(_ host: HostID, _ client: HostClient) -> Task<Void, Never> {
+        let changes = HostAutomations(client: client).requestChanges()
+        return Task { [weak self] in
+            for await _ in changes { await self?.takeServerRequests(host) }
+        }
+    }
+
+    /// Takes the requests a server's runs left for the window, once its Inbox was read: a task to start there, an
+    /// item to show.
+    ///
+    /// Each is removed as it is taken, and checked: anything with a shell there can write that folder.
+    func takeServerRequests(_ host: HostID) async {
+        guard let source = serverInboxes[host], source.isRead, let client = source.client else { return }
+        guard !source.isTakingRequests else {
+            serverInboxes[host]?.takeAgain = true
+            return
+        }
+        serverInboxes[host]?.isTakingRequests = true
+        defer { serverInboxes[host]?.isTakingRequests = false }
+        let automations = HostAutomations(client: client)
+        repeat {
+            serverInboxes[host]?.takeAgain = false
+            let waiting = (await automations.pendingRequests() ?? []).filter { !$0.action.isForBackgroundProgram }
+            for request in waiting {
+                // Taken once: a request another look took meanwhile is not done twice.
+                guard await automations.take(request.id) else { continue }
+                switch request.action {
+                case .startTask(let task):
+                    await accept(task, on: host)
+                case .showItem(let id):
+                    if isFresh(request, on: host) { _ = await showFromBanner(id) }
+                default:
+                    break
+                }
+            }
+        } while serverInboxes[host]?.takeAgain == true
     }
 
     /// Keeps what was read of a server's Inbox, for while it does not answer.
@@ -180,6 +241,6 @@ extension InboxStore {
 
     /// Stops following the servers' Inboxes.
     func stopServers() {
-        for source in serverInboxes.values { source.follow?.cancel() }
+        for source in serverInboxes.values { source.stopFollowing() }
     }
 }

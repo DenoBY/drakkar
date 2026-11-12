@@ -526,6 +526,12 @@ struct HostAutomationRunnerTests {
         #expect(saved.text.contains(#""waits_for_allow":true"#) && saved.text.contains("on this server"))
         let proposed = try #require(await fixture.parts.store().list().first { $0.displayName == "Nightly" })
         #expect(proposed.automation?.projectPath == path && proposed.allowRequest != nil)
+        // Its host keeps who saved that version, for the window's yellow block.
+        let id = try #require(proposed.automation?.id)
+        let version = try #require(proposed.allowRequest?.hash)
+        let authors = fixture.places.agentChanges.read().authors(ofAutomations: [id: version])
+        #expect(authors[id]?.place == "Site" && authors[id]?.agent == .claude)
+        #expect(fixture.places.agentChanges.read().authors(ofAutomations: [id: "another"]).isEmpty)
 
         let waiting = try await Self.tool(AutomationMCPTools.automationRun, ["automation": "Nightly"], on: host)
         #expect(waiting.isError && waiting.text.hasPrefix("Nightly waits for the user's Allow"))
