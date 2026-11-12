@@ -2,8 +2,9 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of a git error: the box of output `margin-top: 6px; padding: 6px 10px 4px`, its footer
-/// `margin-top: 2px; border-top; padding-top: 2px`, a row 24 tall.
+/// Sizes of a git error: the box of output `margin-top: 6px; padding: 6px 10px 4px`, Copy in its top right corner
+/// `top: 2px; right: 6px` 24 tall with `padding: 0 4px`, the lines kept 48 clear of it; while folded, the row under
+/// the lines `margin-top: 2px; padding-top: 3px` with no line over it.
 private enum GitErrorMetrics {
     static let boxGap = Scale.length(6)
     static let boxPadding = NSEdgeInsets(
@@ -12,18 +13,25 @@ private enum GitErrorMetrics {
         bottom: Scale.length(4),
         right: Scale.length(10)
     )
+    static let copyTop = Scale.length(2)
+    static let copyRight = Scale.length(6)
+    static let copyHeight = Scale.length(24)
+    static let copyPadding = Scale.length(4)
+    /// How far the lines keep from the box's right edge inside its padding, clear of Copy.
+    static let copyClearance = Scale.length(48)
     static let footerGap = Scale.length(2)
-    /// The divider and the padding under it.
     static let footerRowTop = Scale.length(3)
-    static let footerRow = Scale.length(24)
+    static let footerRow = CGFloat(DesignTokens.Text.small.lineHeight)
     static let footerHeight = footerRowTop + footerRow
+    /// Between `N more lines` and Show all.
+    static let moreGap = Scale.length(10)
     static let line = CGFloat(DesignTokens.Text.monoSmall.lineHeight)
     /// Lines shown until Show all.
     static let foldedLines = 8
 }
 
 /// A git command that failed: a red line on what failed and, when git printed more, its output in a
-/// mono box, the first lines until Show all, with Copy.
+/// mono box with Copy in its top right corner, the first lines until Show all.
 ///
 /// Output lines do not wrap; a long one ends in an ellipsis. The box never scrolls: Show all makes the
 /// dialog's body taller.
@@ -44,17 +52,15 @@ final class GitErrorView: FlippedView, DialogBody {
 
     init() {
         super.init(frame: .zero)
-        footer.dividers = [.top]
-        for button in [toggle, copy] {
-            button.textFont = DesignTokens.Text.small.nsFont
-            footer.addSubview(button)
-        }
+        for button in [toggle, copy] { button.textFont = DesignTokens.Text.small.nsFont }
+        footer.addSubview(toggle)
         toggle.onPress = { [weak self] in self?.toggleLines() }
         copy.onPress = { [weak self] in self?.copyOutput() }
         copy.toolTip = "Copy all of git's output"
         footer.addSubview(more)
         box.addSubview(lines)
         box.addSubview(footer)
+        box.addSubview(copy)
         addSubview(summary)
         addSubview(box)
     }
@@ -72,14 +78,16 @@ final class GitErrorView: FlippedView, DialogBody {
             showsAll = false
         }
         box.isHidden = output.isEmpty
-        let folds = output.count > GitErrorMetrics.foldedLines
-        more.isHidden = !folds
-        toggle.isHidden = !folds
-        more.stringValue =
-            showsAll ? GitText.count(output.count, "line") : "\(output.count - GitErrorMetrics.foldedLines) more lines"
-        toggle.title = showsAll ? "Show fewer" : "Show all"
+        // The row under the lines is there only while they are folded.
+        footer.isHidden = !isFolded
+        more.stringValue = "\(output.count - GitErrorMetrics.foldedLines) more lines"
         lines.needsDisplay = true
         needsLayout = true
+    }
+
+    /// True while git printed more lines than show, until Show all.
+    private var isFolded: Bool {
+        !showsAll && output.count > GitErrorMetrics.foldedLines
     }
 
     private var shownLines: Int {
@@ -88,8 +96,11 @@ final class GitErrorView: FlippedView, DialogBody {
 
     private var boxHeight: CGFloat {
         let padding = GitErrorMetrics.boxPadding
-        return padding.top + CGFloat(shownLines) * GitErrorMetrics.line + GitErrorMetrics.footerGap
-            + GitErrorMetrics.footerHeight + padding.bottom
+        let footer = isFolded ? GitErrorMetrics.footerGap + GitErrorMetrics.footerHeight : 0
+        return max(
+            padding.top + CGFloat(shownLines) * GitErrorMetrics.line + footer + padding.bottom,
+            GitErrorMetrics.copyTop * 2 + GitErrorMetrics.copyHeight
+        )
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
@@ -105,7 +116,19 @@ final class GitErrorView: FlippedView, DialogBody {
         let padding = GitErrorMetrics.boxPadding
         let inner = bounds.width - padding.left - padding.right
         let linesHeight = CGFloat(shownLines) * GitErrorMetrics.line
-        lines.frame = NSRect(x: padding.left, y: padding.top, width: inner, height: linesHeight)
+        lines.frame = NSRect(
+            x: padding.left,
+            y: padding.top,
+            width: max(0, inner - GitErrorMetrics.copyClearance),
+            height: linesHeight
+        )
+        let copyWidth = copy.intrinsicContentSize.width + GitErrorMetrics.copyPadding * 2
+        copy.frame = NSRect(
+            x: bounds.width - GitErrorMetrics.copyRight - copyWidth,
+            y: GitErrorMetrics.copyTop,
+            width: copyWidth,
+            height: GitErrorMetrics.copyHeight
+        )
         footer.frame = NSRect(
             x: padding.left,
             y: padding.top + linesHeight + GitErrorMetrics.footerGap,
@@ -114,15 +137,13 @@ final class GitErrorView: FlippedView, DialogBody {
         )
         let rowTop = GitErrorMetrics.footerRowTop
         let rowHeight = GitErrorMetrics.footerRow
-        var x: CGFloat = 0
-        if !more.isHidden {
-            footer.place(more, x: x, top: rowTop, height: rowHeight, width: more.fittingWidth)
-            x += more.fittingWidth + DesignTokens.Space.s12
-            let width = toggle.intrinsicContentSize.width
-            toggle.frame = NSRect(x: x, y: rowTop, width: width, height: rowHeight)
-        }
-        let copyWidth = copy.intrinsicContentSize.width
-        copy.frame = NSRect(x: inner - copyWidth, y: rowTop, width: copyWidth, height: rowHeight)
+        footer.place(more, x: 0, top: rowTop, height: rowHeight, width: more.fittingWidth)
+        toggle.frame = NSRect(
+            x: more.fittingWidth + GitErrorMetrics.moreGap,
+            y: rowTop,
+            width: toggle.intrinsicContentSize.width,
+            height: rowHeight
+        )
     }
 
     private func drawLines(in dirty: NSRect) {
