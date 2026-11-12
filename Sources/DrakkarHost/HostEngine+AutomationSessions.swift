@@ -69,6 +69,10 @@ extension HostEngine {
             let name = item.automationName
             throw Self.sessionRefusal("\(name) is still running, so its agent can't go on in a terminal yet.")
         }
+        let answers = AutomationRequestFolder(places: places, log: parts.log).pending()
+        if answers.contains(where: { if case .answer(id, _) = $0.action { true } else { false } }) {
+            throw Self.sessionRefusal("Your answer is on its way to the agent, so it can't go on in a terminal.")
+        }
         let store = parts.store()
         guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
             throw Self.sessionRefusal("\(item.automationName) is gone.")
@@ -84,34 +88,54 @@ extension HostEngine {
         case .refused(let reason):
             throw Self.sessionRefusal(reason)
         }
+        // A server's host launches Claude Code alone (`agent.run`).
+        guard automation.agent == .claude else {
+            throw Self.sessionRefusal("\(automation.agent.name) can't go on in a terminal on this machine.")
+        }
         let servers: [AgentMCPServer]
         do throws(AutomationConnectionRefusal) {
             servers = try await parts.connections.servers(of: automation, run: item.runID ?? id)
         } catch {
             throw Self.sessionRefusal(error.description)
         }
-        let files = Self.automationSessionFiles(in: parts, agent: agent)
-        let written: ClaudeRunFiles
+        let written: ClaudeSessionFiles
         do throws(AgentHeadlessRefusal) {
-            if let model = automation.model { _ = try ClaudeHeadlessCommand.checkedModel(model) }
-            written = try ClaudeRunFiles(
+            written = try ClaudeSessionFiles(
                 servers: servers,
-                automation: ClaudeFolders.realPath(of: folder),
-                files: files.path(percentEncoded: false)
+                automation: folder,
+                model: automation.model,
+                into: Self.automationSessionFiles(in: parts, agent: agent)
             )
         } catch {
             throw Self.sessionRefusal(error.description)
         }
         return AutomationSessionLaunch(
-            folder: ClaudeFolders.realPath(of: folder),
+            folder: written.folder,
             project: automation.projectPath,
             tools: await parts.connections.tools(of: automation),
-            files: AgentSessionFiles(
-                mcpConfig: URL(filePath: written.mcpConfig, directoryHint: .notDirectory),
-                plugin: written.plugin.map { URL(filePath: $0, directoryHint: .isDirectory) }
-            ),
+            files: written.files,
             model: automation.model
         )
+    }
+
+    /// How long the files of a session of an Inbox item stay after a crash or a restart of the daemon left them: no
+    /// session started from them needs them after its start, and they can be secret.
+    static let automationSessionFilesLifetime: TimeInterval = 24 * 3600
+
+    /// Removes the files of sessions of Inbox items older than ``automationSessionFilesLifetime``: a daemon that
+    /// restarted no longer knows the panes whose `agent.forget` would remove them.
+    nonisolated func removeLeftAutomationSessionFiles(now: Date = Date()) {
+        guard let parts = automationParts else { return }
+        let root = parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
+        let manager = FileManager.default
+        for name in (try? manager.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [] {
+            let folder = root.appending(path: name, directoryHint: .isDirectory)
+            let date = try? manager.attributesOfItem(atPath: folder.path(percentEncoded: false))[.modificationDate]
+            guard let date = date as? Date, now.timeIntervalSince(date) > Self.automationSessionFilesLifetime else {
+                continue
+            }
+            try? manager.removeItem(at: folder)
+        }
     }
 
     /// Removes the files of the session of an Inbox item the pane of `agentID` had, once the client forgot it.

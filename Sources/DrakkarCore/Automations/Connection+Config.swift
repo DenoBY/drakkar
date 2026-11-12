@@ -126,7 +126,10 @@ extension Connection {
         }
         // A server's path goes into its ssh's command line as the value of `-i`.
         guard machineKeys.values.allSatisfy(SSHServer.isKeyPath) else {
-            throw ConnectionConfigError(message: "This key file can't be used.", fix: "Write the key's path there.")
+            throw ConnectionConfigError(
+                message: "This key file can't be used.",
+                fix: "Write its whole path there, from / or ~/."
+            )
         }
         let slug = FlowSlug.make(from: name, fallback: "server", reserved: [])
         let server = SSHServer(host: host, port: port, user: user, key: key, machineKeys: machineKeys)

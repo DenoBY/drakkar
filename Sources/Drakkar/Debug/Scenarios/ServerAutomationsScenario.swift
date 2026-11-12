@@ -11,8 +11,10 @@ import Foundation
 enum ServerAutomationsScenario {
     static let moved = "Disk watch"
     static let away = "Night check"
-    /// The time between launches: what the server ran while the app could not reach it is older.
+    /// When the app lost the server, and when it let the app in again: what the server ran between is what it did
+    /// with this Mac away.
     private static let awayFile = "server-automations-away.txt"
+    private static let backFile = "server-automations-back.txt"
 
     static let scenario = Scenario(
         block: .machines,
@@ -29,7 +31,7 @@ enum ServerAutomationsScenario {
             "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
             + "sheet; one on the server fires every minute while the server refuses the app, and its failure shows "
             + "in ⌘8 once the server answers again",
-        launches: 3,
+        launches: 4,
         needsServer: true
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
@@ -37,6 +39,7 @@ enum ServerAutomationsScenario {
         switch s.launch {
         case 1: try await ServerConnectScenario.connect(server, s: s)
         case 2: try await moveThereAndBack(server, s: s)
+        case 3: try await away(from: server, s: s)
         default: try await firedWhileAway(server, s: s)
         }
     }
@@ -52,6 +55,25 @@ enum ServerAutomationsScenario {
         }
         let host = try s.found(hostId, "the host id of \(server.name)")
         let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        _ = try await s.prepare("\(away) on \(server.name): every minute, its Run first fails: it runs on meanwhile") {
+            let automations = HostAutomations(client: client)
+            var automation = Automation(id: UUID(), name: away)
+            automation.schedule = .custom(try AutomationCron(parsing: "* * * * *"))
+            automation.showInInbox = .always
+            let made = try await automations.create(automation, prompt: "Check the night.")
+            automation = try s.found(made.automation, "\(away)'s settings")
+            automation.runFirst = "check.sh"
+            let edited = try await automations.edit(
+                made.slug,
+                shown: made.hash,
+                edits: [
+                    .write(path: "check.sh", data: Data("#!/bin/sh\nexit 3\n".utf8), executable: true),
+                    .settings(automation),
+                ]
+            )
+            try await automations.setEnabled(true, for: automation.id)
+            return edited
+        }
         let entry = try await s.prepare("\(moved) on this Mac") {
             try await store.automations.create(Automation(id: UUID(), name: moved), prompt: "Look at the disk.")
         }
@@ -82,34 +104,41 @@ enum ServerAutomationsScenario {
             try s.check(!there, "\(moved) gone from \(server.name)", got: "still there")
         }
 
-        _ = try await s.prepare("\(away) on \(server.name): every minute, its Run first fails") {
-            let automations = HostAutomations(client: client)
-            var automation = Automation(id: UUID(), name: away)
-            automation.schedule = .custom(try AutomationCron(parsing: "* * * * *"))
-            automation.showInInbox = .always
-            let made = try await automations.create(automation, prompt: "Check the night.")
-            automation = try s.found(made.automation, "\(away)'s settings")
-            automation.runFirst = "check.sh"
-            let edited = try await automations.edit(
-                made.slug,
-                shown: made.hash,
-                edits: [
-                    .write(path: "check.sh", data: Data("#!/bin/sh\nexit 3\n".utf8), executable: true),
-                    .settings(automation),
-                ]
-            )
-            try await automations.setEnabled(true, for: automation.id)
-            return edited
+    }
+
+    // MARK: - Third launch: away
+
+    /// Stays away from the server for more than a minute, so it runs Night check at least once meanwhile, and lets the
+    /// app in again; the launch ends once the app reached it again, as a quit waits for a server it reaches.
+    private static func away(from server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(30)) {
+        } expect: {
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
         }
         try await s.prepare("\(server.name) stops answering the app, as with this Mac off") {
             try await server.goOffline()
             try Data("\(Date().timeIntervalSince1970)".utf8).write(to: s.root.url.appending(path: awayFile))
         }
-        let until = Date().addingTimeInterval(130)
-        try await s.step("Wait two minutes away from \(server.name)", within: .seconds(160)) {
+        let until = Date().addingTimeInterval(75)
+        try await s.step("Stay away from \(server.name) for more than a minute", within: .seconds(85)) {
         } expect: {
-            try s.check(Date() > until, "two minutes gone", got: "not yet")
+            try s.check(Date() > until, "the time gone", got: "not yet")
         }
+        try await s.prepare("\(server.name) lets the app's key in again; Reconnect") {
+            try Data("\(Date().timeIntervalSince1970)".utf8).write(to: s.root.url.appending(path: backFile))
+            try await server.comeBack()
+            await store.machines.link(of: server.name)?.reconnectNow()
+        }
+        try await s.step("\(server.name) answers again", within: .seconds(25)) {
+        } expect: {
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+        }
+    }
+
+    private static func readTime(_ name: String, _ s: ScenarioContext) throws -> Date {
+        let text = try String(contentsOf: s.root.url.appending(path: name), encoding: .utf8)
+        return Date(timeIntervalSince1970: TimeInterval(text) ?? 0)
     }
 
     /// Picks `machine` in Where to run and confirms the sheet's move; `arrived` tells when the store shows it there.
@@ -170,21 +199,15 @@ enum ServerAutomationsScenario {
 
     private static func firedWhileAway(_ server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
-        let left = try await s.prepare("When the app lost \(server.name)") {
-            let text = try String(contentsOf: s.root.url.appending(path: awayFile), encoding: .utf8)
-            return Date(timeIntervalSince1970: TimeInterval(text) ?? 0)
-        }
-        let back = Date()
-        try await s.prepare("\(server.name) lets the app's key in again") {
-            try await server.comeBack()
-        }
+        let left = try await s.prepare("When the app lost \(server.name)") { try readTime(awayFile, s) }
+        let back = try await s.prepare("When it let the app in again") { try readTime(backFile, s) }
         var item: InboxItem?
-        try await s.step("Its failure comes to the Inbox once \(server.name) answers", within: .seconds(120)) {
+        try await s.step("A failure of a run while away comes to the Inbox once \(server.name) answers", within: .seconds(90)) {
         } expect: {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
             item = try s.found(
-                store.inbox.items.first { $0.automationName == away },
-                "\(away)'s item"
+                store.inbox.items.first { $0.automationName == away && $0.createdAt > left && $0.createdAt < back },
+                "an item of \(away) made while away"
             )
         }
         let found = try s.found(item, "\(away)'s item")

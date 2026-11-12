@@ -407,6 +407,8 @@ package actor HostEngine {
             }
         }
         Task { [weak self] in
+            // Sessions of Inbox items an earlier daemon started and nobody forgot: their files go after a day.
+            self?.removeLeftAutomationSessionFiles()
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
                 self?.removeAutomationSessionFiles(ofAgent: agentID)

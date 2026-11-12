@@ -337,7 +337,7 @@ enum DrakkarHostCommand {
             log: setup.platform.log
         )
         let processes = setup.platform.processes
-        let home = ProcessInfo.processInfo.environment["HOME"] ?? "/"
+        let home = SSHKeyPath.home
         guard let command else {
             let responder = SSHExecTool.responder(
                 connection: connection,

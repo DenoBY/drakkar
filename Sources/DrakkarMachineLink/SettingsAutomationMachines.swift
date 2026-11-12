@@ -13,7 +13,7 @@ package final class SettingsAutomationMachines {
     private weak var settings: SettingsModel?
     private var model: AutomationMachines?
     private var loop: ObservationLoop?
-    /// The move under way or shown, by the automation's row.
+    /// The moves under way, by the automation's row: a move goes on after its sheet closed.
     private var runners: [String: AutomationMoveRunner] = [:]
 
     /// - Parameters:
@@ -88,6 +88,9 @@ package final class SettingsAutomationMachines {
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
         runner.model = sheet
         runners[row] = runner
+        runner.onEnded = { [weak self, weak runner] in
+            if let runner, self?.runners[row] === runner { self?.runners[row] = nil }
+        }
         // The runs move too: the sheet counts them once its machine told.
         Task { [weak sheet, weak app] in
             guard let count = await app?.automations.runs(of: automation.id).count, let sheet else { return }

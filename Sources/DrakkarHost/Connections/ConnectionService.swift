@@ -17,8 +17,8 @@ import DrakkarProtocol
 /// The `connection.*` group: the copy of the Mac's connections a server keeps (``ConnectionStore``).
 struct ConnectionService: CallService {
     let store: ConnectionStore
-    /// The host's home folder, which a key's `~/` names.
-    var home: String = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+    /// The host's home folder, which a key's `~/` names, as `drakkar-host mcp-ssh` reads it.
+    var home: String = SSHKeyPath.home
 
     var group: String { "connection" }
 
@@ -58,9 +58,16 @@ struct ConnectionService: CallService {
 }
 
 /// The path of an SSH connection's key on a server, as the user wrote it there.
-enum SSHKeyPath {
+package enum SSHKeyPath {
+    /// The home folder a key's `~/` names: `HOME`, as `ssh` itself reads it.
+    package static var home: String {
+        ProcessInfo.processInfo.environment["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path(
+            percentEncoded: false
+        )
+    }
+
     /// `path` with a leading `~/` as `home`.
-    static func expanded(_ path: String, home: String) -> String {
+    package static func expanded(_ path: String, home: String) -> String {
         guard path == "~" || path.hasPrefix("~/") else { return path }
         let rest = path.dropFirst(path == "~" ? 1 : 2)
         let base = home.hasSuffix("/") ? String(home.dropLast()) : home

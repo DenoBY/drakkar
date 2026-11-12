@@ -400,10 +400,10 @@ package final class ServerMachines {
         detail.hostVersion = result.build
         facts[name] = detail
         let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
+        let check = try? await remote.client.call(.hostCheck, Empty())
+        // The notices last: what the feed tells after this read comes after it, with no wait between.
         let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
         // Re-check after await: the server may have been removed or gone again.
-        guard remotes[name] === remote, store.server(named: name) != nil else { return }
-        let check = try? await remote.client.call(.hostCheck, Empty())
         guard remotes[name] === remote, store.server(named: name) != nil else { return }
         concerns[name] = MachineConcerns(claude: claude, sandbox: check?.sandbox)
         // Every notice standing: the feed tells only of what comes after the place this Mac read up to.

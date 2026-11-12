@@ -27,9 +27,10 @@ package struct SSHServer: Sendable, Hashable {
         self.machineKeys = machineKeys
     }
 
-    /// Whether `path` can name a key file: not empty, no option, one line.
+    /// Whether `path` can name a key file on a server: whole, from `/` or from the home's `~/`, on one line; a
+    /// relative path would be read from a different folder by each of its users.
     package static func isKeyPath(_ path: String) -> Bool {
-        !path.isEmpty && !path.hasPrefix("-") && !path.contains(where: \.isNewline)
+        (path.hasPrefix("/") || path.hasPrefix("~/")) && path.count > 2 && !path.contains(where: \.isNewline)
     }
 }
 

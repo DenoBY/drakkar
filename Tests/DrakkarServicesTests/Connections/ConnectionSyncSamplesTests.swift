@@ -109,5 +109,7 @@ struct ConnectionSyncSamplesTests {
         // A path that would be an option of ssh is refused.
         let bad = sample.replacing("~/.ssh/prod_ed25519", with: "-oProxyCommand=x")
         #expect(throws: (any Error).self) { try JSONDecoder().decode(Connection.self, from: Data(bad.utf8)) }
+        // A relative path would be read from another folder by each of its users.
+        #expect(!SSHServer.isKeyPath("keys/prod") && SSHServer.isKeyPath("/srv/keys/prod"))
     }
 }

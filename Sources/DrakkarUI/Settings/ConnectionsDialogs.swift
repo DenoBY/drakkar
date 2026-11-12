@@ -185,6 +185,8 @@ final class ConnectionsDialogs {
                     view?.needsLayout = true
                     return
                 }
+                // Re-check after await: Cancel may have closed the dialog meanwhile, and then nothing is kept.
+                guard self.shown?.dialog == dialog else { return }
                 do throws(AutomationActionError) {
                     try await self.store.setMachineKey(path.isEmpty ? nil : path, on: host, of: connection)
                     self.finish(dialog)
@@ -195,7 +197,14 @@ final class ConnectionsDialogs {
                 }
             }
         }
-        let delegate = ConnectionFieldDelegate(onChange: {}, onReturn: confirm, onCancel: dismiss)
+        let delegate = ConnectionFieldDelegate(
+            onChange: { [weak box, weak action] in
+                let path = box?.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                action?.isEnabled = path.isEmpty || SSHServer.isKeyPath(path)
+            },
+            onReturn: confirm,
+            onCancel: dismiss
+        )
         box.field.delegate = delegate
         // The field's delegate is weak; the box keeps it for as long as the dialog is up.
         objc_setAssociatedObject(box, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)

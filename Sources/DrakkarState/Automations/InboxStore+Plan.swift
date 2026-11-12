@@ -4,7 +4,6 @@ import DrakkarServices
 import Foundation
 
 extension InboxStore {
-    /// The project a point goes to: the one the user chose, else the item's own.
     /// The root on this Mac of the project the agent of a point of `item` works in: the one chosen, or the item's own,
     /// which a server's item names by its place there.
     private func root(for item: InboxItem, chosen: URL?) throws(InboxActionError) -> URL {

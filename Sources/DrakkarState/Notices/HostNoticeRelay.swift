@@ -41,6 +41,8 @@ package final class HostNoticeRelay {
     private var held: [String: Held] = [:]
     /// The notices of servers' agents with no pane on this Mac, by the tab their notice stands for: Go to opens it.
     private var unplaced: [UUID: Unplaced] = [:]
+    /// The tabs of ``unplaced``, oldest first: the history keeps no more of them than ``shownLimit``.
+    private var unplacedOrder: [UUID] = []
     private var isStopped = false
     /// True once the servers' caches were read: a server's feed starts from the place its cache keeps.
     private var serversReady = false
@@ -208,6 +210,8 @@ package final class HostNoticeRelay {
         let folder = notice.folder.map { ($0 as NSString).lastPathComponent }
         let tab = UUID()
         unplaced[tab] = Unplaced(host: host, agentID: agentID, project: project)
+        unplacedOrder.append(tab)
+        while unplacedOrder.count > Self.shownLimit { unplaced[unplacedOrder.removeFirst()] = nil }
         let place = [projectName, notice.title ?? folder].compactMap(\.self).joined(separator: " · ")
         let local = app.noticeCenter.post(
             .agent(

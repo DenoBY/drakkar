@@ -408,7 +408,7 @@ package final class ConnectionsStore {
             throw .refused(reason: "\(name) isn't an SSH connection any more.")
         }
         if let path, !SSHServer.isKeyPath(path) {
-            throw .refused(reason: "This key file can't be used. Write the key's path there.")
+            throw .refused(reason: "This key file can't be used. Write its whole path there, from / or ~/.")
         }
         server.machineKeys[host] = path
         var changed = shown
