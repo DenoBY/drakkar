@@ -18,12 +18,15 @@ package struct AgentLaunchFiles: Sendable, Hashable {
     package var settings: URL
     /// The file of `claude --mcp-config`; `nil` starts the agents without Drakkar's tools.
     package var mcpConfig: URL?
+    /// The file of `claude --settings` of a clean start, which only reports status; `nil` refuses clean starts.
+    package var cleanSettings: URL?
 
-    package init(hookURL: String, token: String, settings: URL, mcpConfig: URL?) {
+    package init(hookURL: String, token: String, settings: URL, mcpConfig: URL?, cleanSettings: URL? = nil) {
         self.hookURL = hookURL
         self.token = token
         self.settings = settings
         self.mcpConfig = mcpConfig
+        self.cleanSettings = cleanSettings
     }
 }
 
@@ -44,16 +47,39 @@ enum HostAgentLaunch {
     }
 
     /// The terminal that runs the agent of `params`.
+    ///
+    /// A clean start (``AgentRunProfile/clean(permissionMode:)``) gets the settings that only report its status, its
+    /// permission mode, and Drakkar's tools allowed on the command line, as the Mac's launcher starts one; no flows and
+    /// no folders besides its own.
+    ///
+    /// - Parameters:
+    ///   - params: What the client asked.
+    ///   - parts: What the host adds: for a clean start, its settings among the files.
+    /// - Returns: The terminal.
     static func terminal(for params: AgentRunParams, parts: Parts) -> TerminalOpenParams {
-        let added = params.placement.workspace?.addedFolders ?? []
+        var cleanMode: AgentPermissionMode?
+        if case .clean(let mode) = params.profile { cleanMode = mode }
+        let added = cleanMode == nil ? params.placement.workspace?.addedFolders ?? [] : []
         // `--add-dir` takes several values, and so does `--mcp-config`: an option after each ends its list.
         var arguments = ClaudeCommandLine.sessionArguments(for: params.session)
         arguments += added.flatMap { [ClaudeCommandLine.addDirOption, $0] }
-        if let plugins = parts.pluginFolder { arguments += [ClaudeCommandLine.pluginDirOption, plugins] }
-        if let mcp = parts.files.mcpConfig {
-            arguments += [ClaudeCommandLine.mcpConfigOption, mcp.path(percentEncoded: false)]
+        var settings = parts.files.settings
+        if let mode = cleanMode, let clean = parts.files.cleanSettings {
+            settings = clean
+            arguments += [ClaudeCommandLine.permissionModeOption, ClaudeCommandLine.permissionModeArgument(mode)]
+            if let mcp = parts.files.mcpConfig {
+                arguments += [
+                    ClaudeCommandLine.mcpConfigOption, mcp.path(percentEncoded: false), allowedToolsOption,
+                    ClaudeCommandLine.toolsPermission,
+                ]
+            }
+        } else {
+            if let plugins = parts.pluginFolder { arguments += [ClaudeCommandLine.pluginDirOption, plugins] }
+            if let mcp = parts.files.mcpConfig {
+                arguments += [ClaudeCommandLine.mcpConfigOption, mcp.path(percentEncoded: false)]
+            }
         }
-        arguments += ["--settings", parts.files.settings.path(percentEncoded: false)]
+        arguments += ["--settings", settings.path(percentEncoded: false)]
         // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
         if let prompt = params.session.prompt { arguments += ["--", prompt] }
         var environment = parts.environment.merging(params.environment) { _, workspace in workspace }
@@ -77,6 +103,9 @@ enum HostAgentLaunch {
 
     /// Names the folder of the agent's sessions in its config folder, instead of its working folder's path.
     static let projectFolderVariable = "CLAUDE_CODE_PROJECT_DIR_NAME"
+
+    /// The option that lets tools run without asking, for one session.
+    static let allowedToolsOption = "--allowedTools"
 }
 
 extension HostEngine {
@@ -87,15 +116,33 @@ extension HostEngine {
 
     /// The terminal of the agent `params` asks the host to launch.
     ///
+    /// A clean start in the Scratch folder (``ClaudeSetupFolders/scratch``) makes the folder first.
+    ///
     /// - Throws: `refused(.notOnThisMachine)` on a host that launches no agents of its own, such as this Mac's, or
-    ///   before its hooks listen; `claude(.notInstalled)` before its Claude Code is installed.
+    ///   before its hooks listen; `claude(.notInstalled)` before its Claude Code is installed; `internal` for a clean
+    ///   start without its settings, which would bring the agent the regular ones, and a Scratch folder the disk did
+    ///   not make.
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
         guard let claudeSetup, let files = agentFiles, params.agent == .claude else {
             throw .refused(.notOnThisMachine)
         }
         guard let program = claudeSetup.installer.current() else { throw .claude(.notInstalled) }
         var pluginFolder: String?
-        if let project = params.placement.workspace?.project {
+        if case .clean = params.profile {
+            guard files.cleanSettings != nil else { throw .internal }
+            let scratch = claudeSetup.folders.scratch
+            if params.placement.workspace == nil, Self.samePath(params.cwd, scratch.path(percentEncoded: false)) {
+                do {
+                    try FileManager.default.createDirectory(
+                        at: scratch,
+                        withIntermediateDirectories: true,
+                        attributes: [.posixPermissions: 0o700]
+                    )
+                } catch {
+                    throw .internal
+                }
+            }
+        } else if let project = params.placement.workspace?.project {
             pluginFolder = await flowPluginFolders(of: [project]).first?.folder
         }
         return HostAgentLaunch.terminal(
@@ -108,6 +155,14 @@ extension HostEngine {
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, in: claudeSetup.folders.claudeFolders)
             )
         )
+    }
+
+    /// True when `path` and `other` name the same folder, whatever slash ends them.
+    private static func samePath(_ path: String, _ other: String) -> Bool {
+        func trimmed(_ text: String) -> String {
+            text.count > 1 && text.hasSuffix("/") ? String(text.dropLast()) : text
+        }
+        return trimmed(path) == trimmed(other)
     }
 
     /// True when the session `params` resumes or forks is only in the folder named after its workspace's id.

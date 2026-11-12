@@ -180,6 +180,15 @@ extension RPCMethod where Params == AgentStartParams, Result == TerminalLaunch {
     package static var agentStart: Self { Self("agent.start", changesState: true) }
 }
 
+/// What a host gives an agent it launches itself (`agent.run`).
+package enum AgentRunProfile: Codable, Hashable, Sendable {
+    /// Drakkar's tools, the project's flows and folders, in the agent's own permission mode.
+    case regular
+    /// What reports its status to Drakkar and Drakkar's tools, which for a pane outside every project hold no
+    /// workspaces, in `permissionMode`: no flows and no folders besides its own, as Scratch's agent runs.
+    case clean(permissionMode: AgentPermissionMode)
+}
+
 /// The params of `agent.run`: an agent the host launches itself, with its own program, the files its agents start
 /// with and their environment, in a session of its machine.
 ///
@@ -199,6 +208,8 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
     /// Its pane and workspace, which the host keeps until `agent.forget`: the folders the agent reads beside `cwd`
     /// and the project whose flows it loads come from it.
     package var placement: AgentPlacement
+    /// What the host gives it; `nil`, from a client that does not tell, is ``AgentRunProfile/regular``.
+    package var profile: AgentRunProfile?
 
     package init(
         agent: AgentKind,
@@ -206,7 +217,8 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
         cwd: String,
         environment: [String: String],
         size: TerminalSize,
-        placement: AgentPlacement
+        placement: AgentPlacement,
+        profile: AgentRunProfile? = nil
     ) {
         self.agent = agent
         self.session = session
@@ -214,6 +226,7 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
         self.environment = environment
         self.size = size
         self.placement = placement
+        self.profile = profile
     }
 }
 

@@ -283,7 +283,8 @@ package actor HostDaemon: HostDaemonControl {
                 hookURL: hooks.endpoint.hookURL,
                 token: hooks.endpoint.token,
                 settings: written.settings,
-                mcpConfig: written.mcpConfig
+                mcpConfig: written.mcpConfig,
+                cleanSettings: written.cleanSettings
             )
         } catch {
             logger.error("The agents' settings file cannot be written: \(error)")

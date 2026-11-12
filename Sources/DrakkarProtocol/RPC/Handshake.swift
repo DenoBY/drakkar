@@ -120,6 +120,9 @@ package struct InitializeResult: Codable, Hashable, Sendable {
     /// The login shell of the host's user, which a terminal of no program runs there; `nil` from a host that does not
     /// tell.
     package var shell: String?
+    /// The folder a Scratch agent the host launches starts its new sessions in (`agent.run` makes it); `nil` from a
+    /// host that launches no agents of its own, such as this Mac's, whose window keeps its own.
+    package var scratch: String?
 
     package init(
         hostId: HostID,
@@ -131,7 +134,8 @@ package struct InitializeResult: Codable, Hashable, Sendable {
         hostTime: Timestamp,
         runId: UUID,
         home: String? = nil,
-        shell: String? = nil
+        shell: String? = nil,
+        scratch: String? = nil
     ) {
         self.hostId = hostId
         self.build = build
@@ -143,6 +147,7 @@ package struct InitializeResult: Codable, Hashable, Sendable {
         self.runId = runId
         self.home = home
         self.shell = shell
+        self.scratch = scratch
     }
 }
 

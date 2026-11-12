@@ -155,7 +155,7 @@ package struct ClaudeLauncher: AgentLauncher {
                     ClaudeCommandLine.toolsPermission,
                 ]
             }
-            return [Self.permissionModeOption, Self.argument(for: mode)] + (tools ?? [])
+            return [Self.permissionModeOption, ClaudeCommandLine.permissionModeArgument(mode)] + (tools ?? [])
         case .automationSession(let tools, let files, let model):
             return ClaudeHeadlessCommand.sessionArguments(tools: tools, files: files, model: model)
         case .regular:
@@ -168,15 +168,4 @@ package struct ClaudeLauncher: AgentLauncher {
         return plugins + mcp
     }
 
-    /// The value of `--permission-mode`; `default`, the mode's older name, every version of `claude` accepts.
-    private static func argument(for mode: AgentPermissionMode) -> String {
-        switch mode {
-        case .manual: "default"
-        case .acceptEdits: "acceptEdits"
-        case .auto: "auto"
-        case .dontAsk: "dontAsk"
-        case .plan: "plan"
-        case .bypassPermissions: "bypassPermissions"
-        }
-    }
 }

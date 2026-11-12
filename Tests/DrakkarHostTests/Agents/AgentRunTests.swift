@@ -58,6 +58,11 @@ struct AgentRunTests {
         }
 
         func client() async throws -> HostClient {
+            try await connected().client
+        }
+
+        /// A client connected to the engine, and the engine's answer to its handshake.
+        func connected() async throws -> (client: HostClient, handshake: InitializeResult) {
             let client = HostClient(
                 identity: HostClient.Identity(
                     build: "test-build",
@@ -65,8 +70,8 @@ struct AgentRunTests {
                     requiresExactBuild: true
                 )
             )
-            _ = try await client.connect(over: await engine.connectInMemory())
-            return client
+            let handshake = try await client.connect(over: await engine.connectInMemory())
+            return (client, handshake)
         }
 
         var files: AgentLaunchFiles {
@@ -74,7 +79,8 @@ struct AgentRunTests {
                 hookURL: "http://127.0.0.1:4100/hook",
                 token: "secret-token",
                 settings: root.appending(path: "support/claude-hooks.json"),
-                mcpConfig: root.appending(path: "support/claude-mcp.json")
+                mcpConfig: root.appending(path: "support/claude-mcp.json"),
+                cleanSettings: root.appending(path: "support/claude-hooks-clean.json")
             )
         }
     }
@@ -162,6 +168,75 @@ struct AgentRunTests {
         await client.disconnect()
     }
 
+    @Test("Scratch's agent starts clean in the host's Scratch folder, which the host makes and tells, and lists there")
+    func scratch() async throws {
+        let server = try Server()
+        defer { try? FileManager.default.removeItem(at: server.root) }
+        await server.engine.useAgentFiles(server.files)
+        let (client, handshake) = try await server.connected()
+        let scratch = server.setup.folders.scratch
+        #expect(scratch == server.root.appending(path: "scratch", directoryHint: .isDirectory))
+        #expect(handshake.scratch == scratch.path(percentEncoded: false))
+        #expect(!FileManager.default.fileExists(atPath: scratch.path(percentEncoded: false)))
+
+        let params = AgentRunParams(
+            agent: .claude,
+            session: .new(sessionID: Self.session),
+            cwd: try #require(handshake.scratch),
+            environment: [:],
+            size: TerminalSize(cols: 100, rows: 30),
+            placement: AgentPlacement(agentID: "pane-scratch", workspace: nil),
+            profile: .clean(permissionMode: .acceptEdits)
+        )
+        guard case .direct(let direct) = try await client.call(.agentRun, params) else {
+            Issue.record("Not a direct launch")
+            return
+        }
+        let support = server.root.appending(path: "support").path(percentEncoded: false)
+        #expect(
+            direct.command == [
+                server.program.path(percentEncoded: false), "--session-id", Self.session, "--permission-mode",
+                "acceptEdits", "--mcp-config", support + "/claude-mcp.json", "--allowedTools", "mcp__drakkar",
+                "--settings", support + "/claude-hooks-clean.json",
+            ]
+        )
+        #expect(direct.cwd == handshake.scratch)
+        #expect(direct.environment["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == nil)
+        #expect(direct.environment["CLAUDE_CODE_PROJECT_DIR_NAME"] == nil)
+        #expect(direct.environment["DRAKKAR_AGENT_ID"] == "pane-scratch")
+        var isFolder: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: scratch.path(percentEncoded: false), isDirectory: &isFolder))
+        #expect(isFolder.boolValue)
+        #expect(server.engine.workspace(ofAgent: "pane-scratch") == nil)
+
+        // Its sessions lie where Claude Code names them after the folder, and the window lists them there.
+        // Claude Code names it after the real path, `/private/var` where the path says `/var`.
+        let real = try #require(
+            realpath(scratch.path(percentEncoded: false), nil).map { pointer in
+                defer { free(pointer) }
+                return String(cString: pointer)
+            }
+        )
+        let folder = server.setup.folders.config.appending(
+            path: "projects/\(ProjectFolderName.encode(real))",
+            directoryHint: .isDirectory
+        )
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let line =
+            #"{"type":"user","uuid":"u1","timestamp":"2026-11-12T10:00:00.000Z","cwd":"\#(real)","#
+            + #""sessionId":"\#(Self.session)","message":{"role":"user","content":"Hello"}}"# + "\n"
+        try Data(line.utf8).write(to: folder.appending(path: "\(Self.session).jsonl"))
+        let listed = await HostSessionStore(client: client).sessions(in: [scratch])
+        #expect(listed.map(\.id) == [Self.session])
+
+        // Without the settings of a clean start the host would give the regular ones: it refuses.
+        var files = server.files
+        files.cleanSettings = nil
+        await server.engine.useAgentFiles(files)
+        await #expect(throws: HostError.internal) { _ = try await client.call(.agentRun, params) }
+        await client.disconnect()
+    }
+
     @Test("This Mac's host launches no agent of its own")
     func refusedOnThisMac() async throws {
         let host = InProcessHost()
@@ -172,7 +247,8 @@ struct AgentRunTests {
                 requiresExactBuild: true
             )
         )
-        _ = try await client.connect(over: await host.connect())
+        let handshake = try await client.connect(over: await host.connect())
+        #expect(handshake.scratch == nil)
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
             _ = try await client.call(.agentRun, Self.params(.new(sessionID: Self.session)))
         }

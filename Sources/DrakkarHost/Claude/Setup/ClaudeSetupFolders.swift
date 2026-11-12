@@ -36,6 +36,11 @@ package struct ClaudeSetupFolders: Sendable, Hashable {
 
     /// The agents' `CLAUDE_CONFIG_DIR`.
     package var config: URL { root.appending(path: "config", directoryHint: .isDirectory) }
+    /// `~/.drakkar-host/scratch`, where the Scratch agent starts its new sessions: the name its folder has in the
+    /// Mac's data folder.
+    package var scratch: URL {
+        root.deletingLastPathComponent().appending(path: "scratch", directoryHint: .isDirectory)
+    }
     /// The folder of the installed versions.
     var versions: URL { root.appending(path: "versions", directoryHint: .isDirectory) }
     /// The marks of the versions the machines of the home run.
