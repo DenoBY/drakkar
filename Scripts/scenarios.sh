@@ -17,8 +17,8 @@
 # A scenario of several launches runs the app again on the same root while the launch before ends with
 # "SCENARIO <name> RELAUNCH". One that needs a server gets a Linux server in Docker of its own
 # (Scripts/scenario_server.sh), torn down after it; the app then carries drakkar-host of this build for the
-# Docker CPU (Scripts/build_host.sh, minutes the first time), sees servers (DRAKKAR_SERVERS=1) and reads the
-# server's ssh config instead of ~/.ssh/config (DRAKKAR_SSH_CONFIG).
+# Docker CPU (Scripts/build_host.sh, minutes the first time) and reads the server's ssh config instead of
+# ~/.ssh/config (DRAKKAR_SSH_CONFIG).
 #
 # Pictures only with --shots: screencapture needs Screen Recording for the app the script
 # runs in, and macOS asks for it again after each rebuild of an ad-hoc signed Drakkar; its
@@ -363,7 +363,6 @@ for name in "$@"; do
     status=1
     outcome=""
     ssh_config=""
-    servers=""
     if [ "$(needs "$name")" = server ]; then
         # A server of its own, up before the first launch and gone after the last.
         server=$(mktemp -d "${tmp%/}/dss-XXXXXXXX") || exit 2
@@ -371,7 +370,6 @@ for name in "$@"; do
             outcome="SCENARIO $name FAIL step=server: $host_failure"
         elif Scripts/scenario_server.sh start "$server" $$ >"$out/server.log" 2>&1; then
             ssh_config=$server/ssh_config
-            servers=1
         else
             outcome="SCENARIO $name FAIL step=server: its server did not start, see $out/server.log"
         fi
@@ -394,7 +392,6 @@ for name in "$@"; do
             DRAKKAR_SCENARIO_SHOTS="$shots" \
             DRAKKAR_FAKE_CLAUDE="$fake_claude" \
             DRAKKAR_SSH_CONFIG="$ssh_config" \
-            DRAKKAR_SERVERS="$servers" \
             GIT_CONFIG_GLOBAL=/dev/null \
             GIT_CONFIG_NOSYSTEM=1 \
             "$binary") >>"$out/stdout.log" 2>>"$out/stderr.log" &

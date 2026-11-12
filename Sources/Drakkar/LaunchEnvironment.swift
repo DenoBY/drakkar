@@ -40,12 +40,6 @@ struct LaunchEnvironment {
     /// Where the values of connections go: the user's Keychain, or a scenario's memory.
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
 
-    /// Whether Welcome, Settings › Machines, the labels and the bell show servers: only when `DRAKKAR_SERVERS=1`,
-    /// until agents run on servers; saved servers connect either way.
-    var showsServers: Bool {
-        ProcessInfo.processInfo.environment["DRAKKAR_SERVERS"] == "1"
-    }
-
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
         LaunchEnvironment(folder: folder, homes: nil, fakeClaude: nil, postsNotifications: true, checksForUpdates: true)

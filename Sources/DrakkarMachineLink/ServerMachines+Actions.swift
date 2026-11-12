@@ -12,6 +12,8 @@ struct SetupResume {
     var fixing: ServerRequirement.Kind?
     /// Whether every hosting's Check access runs at once: Check… of Git access.
     var checkingAccess = false
+    /// Whether the install starts at once, as Set up… of a pane whose server lacks Claude Code asks.
+    var installs = false
 
     /// Where the link of `action` opens the card: Show key, Set up git access… and Change… of Commits as at Git
     /// access, Check… there with the checks run, Add a project… at First project, Fix on <machine>… of a missing
@@ -25,10 +27,11 @@ struct SetupResume {
         }
     }
 
-    init(step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false) {
+    init(step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false, installs: Bool = false) {
         self.step = step
         self.fixing = fixing
         self.checkingAccess = checkingAccess
+        self.installs = installs
     }
 }
 

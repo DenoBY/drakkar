@@ -19,13 +19,33 @@ package final class PlaceMarks {
 
     /// Marks the places now, and again whenever their lists change.
     package func start() {
-        let (wanted, projects) = withObservationTracking {
-            (collect(), collectProjects())
+        let (wanted, projects, places) = withObservationTracking {
+            (collect(), collectProjects(), collectPlaces())
         } onChange: {
             Task { @MainActor [weak self] in self?.start() }
         }
         apply(wanted)
         machines?.projects = projects
+        machines?.knownPlaces = places
+    }
+
+    /// The servers' places of every project Welcome knows, by its root on this Mac: the server's name and the folder
+    /// there, `~` for its home.
+    private func collectPlaces() -> [URL: [ServerPlaceName]] {
+        guard let app else { return [:] }
+        var places: [URL: [ServerPlaceName]] = [:]
+        for project in app.knownProjects {
+            let named = project.places.compactMap { place -> ServerPlaceName? in
+                guard let name = app.machines.serverName(of: place.hostId) else { return nil }
+                let home = app.machines.reached[name]?.home.path(percentEncoded: false)
+                return ServerPlaceName(
+                    server: name,
+                    path: Self.shown(place.path.path(percentEncoded: false), home: home)
+                )
+            }
+            if !named.isEmpty { places[project.root.standardizedFileURL] = named }
+        }
+        return places
     }
 
     /// The places of the open projects on each server, by its name, as Settings › Machines lists them: the project's
@@ -40,7 +60,8 @@ package final class PlaceMarks {
                 MachineProject(
                     name: store.project.name,
                     path: Self.shown(store.place.path.path(percentEncoded: false), home: home),
-                    workspaces: store.workspaces.count { !$0.isMain }
+                    workspaces: store.workspaces.count { !$0.isMain },
+                    root: store.tabStore.project.root
                 )
             )
         }

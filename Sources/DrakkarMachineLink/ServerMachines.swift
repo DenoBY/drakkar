@@ -39,6 +39,8 @@ package struct ServerKit {
     package var awayGathering: Duration = .seconds(3)
     /// The origins of this Mac's projects: Settings › Machines lists their hostings under a server's git access.
     package var origins: () async -> [String] = { [] }
+    /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
+    package var macClaudeVersion: () async -> ClaudeVersion? = { nil }
 
     package init(
         build: String,
@@ -91,13 +93,25 @@ package final class ServerMachines {
     var connecting: ConnectCard?
     /// The setup while its card is up.
     var setup: SetupCard?
+    /// The sign-ins under way of servers of the list whose ssh may ask a question, by name.
+    var signingIn: [String: ServerReconnector] = [:]
     /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
     package var onAddProject: ((_ server: String, _ project: String) -> Void)?
     /// Logs of a server: opens a tab on it that follows the host's log; false when no window has a place there.
     package var onOpenLogs: ((_ server: String) -> Bool)?
+    /// Add <project> to <server>… of the project rooted at the URL on this Mac.
+    package var onAddTo: ((_ project: URL, _ server: String) -> Void)?
+    /// Remove <project> from <server>… of the project rooted at the URL on this Mac.
+    package var onRemoveFrom: ((_ project: URL, _ server: String) -> Void)?
+    /// The setup put Claude Code on the server named: its panes that did not start for want of it start again.
+    package var onClaudeInstalled: ((_ server: String) -> Void)?
     /// The projects' places open on each server, by its name, as Settings › Machines lists them.
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
+    }
+    /// The servers' places of every known project, by its root on this Mac, as Welcome labels them.
+    package var knownPlaces: [URL: [ServerPlaceName]] = [:] {
+        didSet { if knownPlaces != oldValue { refresh() } }
     }
     /// What each server's git has, by its name, as last read: its key and the commits' name and email.
     var gits: [String: GitAccessStatus] = [:]
@@ -175,8 +189,9 @@ package final class ServerMachines {
 
     // MARK: - Links
 
-    /// The link of a saved server as the app starts: its ssh asks nothing, since no card is up to answer; a server
-    /// that needs a password, a code or a host key stays out of reach, and Reconnect only tries again without asking.
+    /// The link of a saved server as the app starts: its ssh asks nothing by itself, since no card is up to answer; a
+    /// server that needs a password, a code or a host key stays out of reach until Reconnect, Continue setup… or Sign
+    /// in again… signs in with Connect a server's questions (``signIn(_:)``).
     ///
     /// - Parameters:
     ///   - saved: The server.
@@ -191,7 +206,10 @@ package final class ServerMachines {
         )
         let session: any ServerSession
         do throws(SSHTargetError) {
-            session = try kit.makeSession(target, saved.keyFile) { _ in .cancel }
+            let name = saved.name
+            session = try kit.makeSession(target, saved.keyFile) { [weak self] prompt in
+                await self?.answer(prompt, of: name) ?? .cancel
+            }
         } catch {
             Self.log.error("A saved server makes no ssh target: \(String(describing: error), privacy: .private)")
             return UnreachableServer(name: saved.name)
@@ -268,6 +286,46 @@ package final class ServerMachines {
         guard concern != concerns[name] else { return }
         concerns[name] = concern
         refresh()
+    }
+
+    // MARK: - Signing in
+
+    /// A question of the ssh of the server named `name`: the sign-in under way shows it; none asks nothing.
+    private func answer(_ prompt: AskpassPrompt, of name: String) async -> AskpassAnswer {
+        await signingIn[name]?.ask(prompt) ?? .cancel
+    }
+
+    /// Signs in to the server named `name` over its ssh: a question brings up Connect a server with only Connect over
+    /// ssh, and the sign-in waits for the answer.
+    ///
+    /// - Returns: Whether it is signed in; false when the user cancelled, or ssh failed before asking anything.
+    func signIn(_ name: String) async -> Bool {
+        guard signingIn[name] == nil, let session = sessions[name], let saved = store.server(named: name) else {
+            return false
+        }
+        let target = ConnectTarget(
+            name: saved.name,
+            address: saved.address,
+            port: saved.port,
+            configHost: saved.configHost
+        )
+        let signing = ServerReconnector(target: target, session: session, show: kit.show)
+        signingIn[name] = signing
+        defer { if signingIn[name] === signing { signingIn[name] = nil } }
+        return await signing.signIn()
+    }
+
+    /// Reconnect: a server whose ssh needs an answer signs in with the user's answers first.
+    private func reconnect(_ name: String) {
+        guard let link = store.link(of: name) else { return }
+        guard case .needsAttention(.ssh) = statuses[name] else {
+            Task { await link.reconnectNow() }
+            return
+        }
+        Task {
+            guard await signIn(name) else { return }
+            await link.reconnectNow()
+        }
     }
 
     /// Forgets the server named `name`: its link stops, nothing on the server is touched.
@@ -349,6 +407,7 @@ package final class ServerMachines {
             claude: claude
         )
         lookAtGit(name)
+        lookAtClaudeVersion(name)
         if let position = (missed ?? standing)?.position {
             store.update(name) { server in
                 server.noticeJournal = position.journal
@@ -381,6 +440,21 @@ package final class ServerMachines {
         kit.notify(summary)
     }
 
+    /// Reads the version of the server's Claude Code again, and this Mac's to compare it with.
+    func lookAtClaudeVersion(_ name: String) {
+        guard let remote = remotes[name] else { return }
+        Task {
+            let current = try? await HostClaudeSetup(client: remote.client).status().current
+            let mac = await kit.macClaudeVersion()
+            // Re-check after await: the server may have gone.
+            guard remotes[name] === remote else { return }
+            facts[name, default: MachineDetail()].claude = current.map { version in
+                ClaudeFacts(version: "\(version)", sameAsThisMac: mac == version)
+            }
+            refresh()
+        }
+    }
+
     /// Takes the server's Claude sign-in as its host read it.
     func updateClaude(_ name: String, _ claude: ClaudeAuthStatus?) {
         var known = concerns[name] ?? MachineConcerns()
@@ -411,9 +485,16 @@ package final class ServerMachines {
             }
             fillGit(of: server, into: &detail)
             detail.projects = projects[server.name] ?? []
+            detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
             details[server.name] = detail
         }
         model.details = details
+        let places = knownPlaces.mapValues { named in
+            named.compactMap { place in
+                model.servers.first { $0.name == place.server }.map { MachinePlace(machine: $0, path: place.path) }
+            }
+        }
+        if model.places != places { model.places = places }
         for case (.workspace(let path), let machine) in marks.places {
             guard let server = saved.first(where: { $0.name == machine }) else { continue }
             marks.links[path] = MachineState.link(
@@ -454,10 +535,19 @@ package final class ServerMachines {
         case .connectServer:
             connectServer()
         case .reconnect(let name):
-            guard let link = store.link(of: name) else { return }
-            Task { await link.reconnectNow() }
-        case .continueSetup(let name), .signIn(let name):
-            continueSetup(name)
+            reconnect(name)
+        case .continueSetup(let name):
+            // The install starts from Requirements, where its button is; later steps open where it stopped.
+            let step = store.server(named: name)?.setupStep.flatMap(SetupStep.init(key:))
+            continueSetup(name, resumed: step.flatMap { $0 > .install ? SetupResume(step: $0) : nil })
+        case .signIn(let name):
+            continueSetup(name, resumed: SetupResume(step: .signIn))
+        case .installClaude(let name):
+            continueSetup(name, resumed: SetupResume(step: .requirements, installs: true))
+        case .addTo(let project, let name):
+            onAddTo?(project, name)
+        case .removeFrom(let project, let name):
+            onRemoveFrom?(project, name)
         case .setSyncConnections(let name, let on):
             store.update(name) { $0.syncConnections = on }
             refresh()
@@ -469,6 +559,13 @@ package final class ServerMachines {
             performInPanel(action)
         }
     }
+}
+
+/// A project's place on a server as Welcome names it: the server and the folder there.
+package struct ServerPlaceName: Hashable, Sendable {
+    package var server: String
+    /// The folder, `~` for the server's home.
+    package var path: String
 }
 
 /// The ssh of a saved server as its client connects over it: no card is up to answer ssh, so every connect is one

@@ -208,6 +208,78 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    /// Reconnect of a saved server whose ssh asks: the card comes up at the question, with only Connect over ssh.
+    private func reconnecting(_ asks: [AskpassPrompt]) async throws -> (ServerMachines, MachineStore) {
+        let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            signIns: [.init(asks: asks)],
+            connectAsks: [password]
+        )
+        store.start()
+        #expect(await eventually { machines.model.details["dev-1"]?.lastError != nil })
+        machines.perform(.reconnect("dev-1"))
+        #expect(await eventually { machines.signingIn["dev-1"]?.model != nil })
+        return (machines, store)
+    }
+
+    /// Answers the question the reconnect card shows with `answer`.
+    private func answer(_ answer: String, in machines: ServerMachines) async throws {
+        let card = try #require(machines.signingIn["dev-1"]?.model)
+        #expect(await eventually { if case .question = card.stage { true } else { false } })
+        card.secret = answer
+        card.confirm()
+    }
+
+    @Test func reconnectOfAServerThatAsksShowsItsQuestionAndSignsIn() async throws {
+        let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
+        let (machines, store) = try await reconnecting([password])
+        let card = try #require(machines.signingIn["dev-1"]?.model)
+        #expect(card.reconnecting == ConnectServerModel.Reconnecting(jump: nil))
+        #expect(card.shownSteps == [.ssh])
+        #expect(card.subtitle == "dev-1 · me@dev-1")
+        #expect(card.questionNote.hasPrefix("Asked once"))
+        try await answer("secret", in: machines)
+        #expect(await eventually { machines.signingIn.isEmpty })
+        #expect(await seen.sessions.first?.answers == [.text("secret")])
+        await store.stop()
+    }
+
+    @Test func thePasswordGoesAgainAfterACodeAndIsAskedAgainWhenRefused() async throws {
+        let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
+        let code = AskpassPrompt(kind: .verificationCode, text: "(me@dev-1) Verification code: ")
+        let (machines, store) = try await reconnecting([password, code, password, code, password, password])
+        try await answer("pw", in: machines)
+        try await answer("111", in: machines)
+        // The password came again after the code: Drakkar gives it itself; then the code is asked.
+        try await answer("222", in: machines)
+        // Asked again right after: it was not taken, and the card says so.
+        let card = try #require(machines.signingIn["dev-1"]?.model)
+        #expect(await eventually { card.questionRefusal == "Permission denied: me@dev-1 did not take the password." })
+        try await answer("pw2", in: machines)
+        #expect(await eventually { machines.signingIn.isEmpty })
+        #expect(
+            await seen.sessions.first?.answers
+                == [.text("pw"), .text("111"), .text("pw"), .text("222"), .text("pw"), .text("pw2")]
+        )
+        await store.stop()
+    }
+
+    @Test func cancelOfTheReconnectCardLeavesTheServerOffline() async throws {
+        let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
+        let (machines, store) = try await reconnecting([password])
+        let card = try #require(machines.signingIn["dev-1"]?.model)
+        card.cancel()
+        #expect(await eventually { machines.signingIn.isEmpty })
+        #expect(await seen.sessions.first?.answers == [.cancel])
+        guard case .offline = machines.model.servers.first?.health else {
+            Issue.record("dev-1 is \(String(describing: machines.model.servers.first?.health))")
+            return
+        }
+        await store.stop()
+    }
+
     @Test func aServerOfTheConfigTakesTheConfigsPort() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         let saved = SavedServer(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4", setupFinished: true)
@@ -332,6 +404,12 @@ struct ServerMachinesTests {
         #expect(store.servers.first?.setupFinished == false)
         #expect(seen.cards.count == 2)
         #expect(machines.model.servers.map(\.name) == ["dev-4"])
+        // Closed midway: the machine keeps the step, which its panel names and Continue setup… opens.
+        machines.closeSetup(startingLink: false)
+        #expect(store.servers.first?.setupStep == "requirements")
+        #expect(machines.model.details["dev-4"]?.setupStep == .requirements)
+        machines.perform(.continueSetup("dev-4"))
+        #expect(await eventually { machines.setup != nil })
         // Done with the setup: the sign-in step kept the consents and the setup counts as finished.
         machines.setup?.setter.keepSync(instructions: false, connections: true)
         #expect(store.servers.first?.setupFinished == true)

@@ -102,6 +102,76 @@ struct MachinesModelTests {
         #expect(row.links.map(\.title) == ["Replace token…"])
     }
 
+    @Test func anUnfinishedSetupSaysWhereItStoppedAndWhatIsNotDoneYet() {
+        let dev4 = MachineSummary(name: "dev-4", address: "deploy@dev-4", health: .attention(.setupUnfinished))
+        var detail = MachineDetail()
+        detail.setupStep = .signIn
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.uptime = "2 hours"
+        detail.claude = ClaudeFacts(version: "2.1.96")
+        let banner = dev4.banner(detail)
+        #expect(banner?.title == nil)
+        #expect(
+            banner?.text
+                == "It stopped at Claude sign-in. Agents can't start on dev-4 until setup is done; what is set up "
+                + "already stays."
+        )
+        #expect(banner?.action == MachineFactRow.Link("Continue setup…", .continueSetup("dev-4")))
+        #expect(banner?.leads == true)
+        let rows = dev4.rows(detail)
+        #expect(rows.map(\.label) == ["Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Projects"])
+        #expect(rows[2].lines == [[MachineFactRow.Span("not yet", .muted)]])
+        #expect(rows[3].lines == [[MachineFactRow.Span("not checked yet", .muted)]])
+        #expect(rows[4].lines == [[MachineFactRow.Span("none yet", .muted)]])
+        #expect(rows[2...].allSatisfy { $0.links.isEmpty })
+        // Closed before the host was there: neither the host nor Claude Code has a line.
+        #expect(dev4.rows(MachineDetail()).map(\.label) == ["Claude sign-in", "Git access", "Projects"])
+    }
+
+    @Test func eachProjectOfAServerHasRemove() {
+        var detail = MachineDetail()
+        detail.projects = [
+            MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2, root: Self.drakkar),
+            MachineProject(name: "sundial", path: "~/srv/sundial", workspaces: 0, root: Self.kitty),
+        ]
+        let row = Self.dev1.rows(detail).first { $0.label == "Projects" }
+        #expect(row?.lines[1] == [MachineFactRow.Span("sundial"), MachineFactRow.Span(" ~/srv/sundial", .mono)])
+        #expect(
+            row?.lineLinks == [
+                MachineFactRow.Link("Remove…", .removeFrom(project: Self.drakkar, machine: "dev-1")),
+                MachineFactRow.Link("Remove…", .removeFrom(project: Self.kitty, machine: "dev-1")),
+            ]
+        )
+        #expect(row?.links.map(\.title) == ["Add a project…"])
+    }
+
+    @Test func aProjectsMenuAddsItToEachServerWithoutItAndRemovesItFromItsOwn() {
+        var asked: [MachineAction] = []
+        let model = model { asked.append($0) }
+        let dev2 = MachineSummary(name: "dev-2", address: "deploy@dev-2")
+        model.servers.append(dev2)
+        let entries = model.placeEntries(forProjectAt: Self.drakkar, removable: ["dev-1"])
+        let items = entries.compactMap { entry -> MenuItem? in
+            if case .item(let item) = entry { item } else { nil }
+        }
+        #expect(
+            items.map(\.title) == [
+                "Add to dev-2…", "Remove from dev-1…", "Add to home…", "home is offline since 14:02",
+            ]
+        )
+        #expect(items.map(\.isEnabled) == [true, true, false, false])
+        items[0].action?()
+        items[1].action?()
+        #expect(
+            asked == [
+                .addTo(project: Self.drakkar, machine: "dev-2"), .removeFrom(project: Self.drakkar, machine: "dev-1"),
+            ]
+        )
+        // Without servers the menu has none of them.
+        let alone = MachinesModel(thisMac: Self.thisMac)
+        #expect(alone.placeEntries(forProjectAt: Self.drakkar, removable: []).isEmpty)
+    }
+
     @Test func theHeadlineTellsStatusSystemAndAddress() {
         var detail = MachineDetail()
         detail.system = "Ubuntu 24.04"

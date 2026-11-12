@@ -107,7 +107,8 @@ extension ServerMachines {
         )
         Task {
             do {
-                try await session.ensureSignedIn()
+                // ssh may ask a password or a code: Connect a server comes up for it.
+                guard await signIn(name) else { return }
                 let check = try await kit.makeInstaller(session).check()
                 let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
                 await openSetup(server, remote: remote, resumed: resumed)
@@ -146,6 +147,7 @@ extension ServerMachines {
                 saved.syncInstructions = instructions
                 saved.syncConnections = connections
                 saved.setupFinished = true
+                saved.setupStep = nil
             }
             self?.lookAtClaude(name)
         }
@@ -155,6 +157,10 @@ extension ServerMachines {
             self?.onAddProject?(name, project)
         }
         setter.onNewWorkspace = { [weak self] in self?.closeSetup() }
+        setter.onClaudeInstalled = { [weak self] in
+            self?.lookAtClaudeVersion(name)
+            self?.onClaudeInstalled?(name)
+        }
         setter.onAccessChecked = { [weak self] hosting, access in self?.noteAccess(name, hosting, access) }
         setter.onIdentitySet = { [weak self] identity in self?.noteIdentity(name, identity) }
         let model = setter.makeModel()
@@ -167,6 +173,8 @@ extension ServerMachines {
         let shown = MachineCard.setup(model)
         setup = SetupCard(name: name, setter: setter, model: model, shown: shown)
         kit.show(shown)
+        // Set up… of a pane whose server lacks Claude Code: Install, as its button on Requirements would.
+        if resumed?.installs == true { model.confirm() }
     }
 
     /// Closes the setup's card; its install, if under way, goes on.
@@ -177,6 +185,11 @@ extension ServerMachines {
         guard let open = setup else { return }
         setup = nil
         open.shown.close()
+        // Where Continue setup… picks it up, and what Settings › Machines says it stopped at.
+        if store.server(named: open.name)?.setupFinished == false {
+            store.update(open.name) { $0.setupStep = open.model.step.key }
+            refresh()
+        }
         if startingLink, let remote = remotes[open.name] { Task { await remote.start() } }
         // Its git step may have made the key or set the commits' name and email.
         lookAtGit(open.name)

@@ -225,13 +225,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appState: appState,
             thisMac: (thisMac.client, thisMacHooks)
         )
-        // Servers' places show only where the launch asks for servers, until agents run on them.
         let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
-        if environment.showsServers {
-            services.serverParts = { server in ServerPlaces.parts(of: server, locator: locator) }
-            services.serverTerminals = serverTerminals
-            services.machineCache = FileMachineCache(folder: folder)
-        }
+        services.serverParts = { server in ServerPlaces.parts(of: server, locator: locator) }
+        services.serverTerminals = serverTerminals
+        services.machineCache = FileMachineCache(folder: folder)
         self.serverTerminals = serverTerminals
         let store = AppStore(services: services, thisMac: thisMac)
         let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: thisMacFiles))
@@ -267,8 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.servers = servers
         if let broker = servers?.broker { Task { await serverTerminals.use(broker) } }
-        // Servers show only where the launch asks for them, until agents run on them.
-        let machines = environment.showsServers ? servers?.machines : nil
+        let machines = servers?.machines
         hooks.machines = machines?.marks
         hooks.machineBell = machines?.bell
         if machines != nil, let places = servers?.places {

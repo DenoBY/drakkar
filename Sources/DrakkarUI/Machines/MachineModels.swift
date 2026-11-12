@@ -160,7 +160,13 @@ package enum MachineAction: Hashable, Sendable {
     case retrySync(String)
     /// Fix on <machine>… of a machine whose commands cannot run without a sandbox: the sudo sheet of the setup.
     case fixSandbox(String)
+    /// Set up… of a server pane that did not start as its Claude Code is not installed: the setup at Install.
+    case installClaude(String)
     case remove(String, RemoveMachineChoice)
+    /// Add <project> to <machine>… of the project rooted at `project` on this Mac.
+    case addTo(project: URL, machine: String)
+    /// Remove <project> from <machine>… of the project rooted at `project` on this Mac.
+    case removeFrom(project: URL, machine: String)
 }
 
 /// What Remove machine also deletes on the server; the project folders always stay.
