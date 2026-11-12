@@ -10,12 +10,23 @@ package protocol ServerSession: RemoteShell, RemoteLink {
     /// - Throws: `SSHFailure` when the server cannot be reached or signed in to.
     func ensureSignedIn() async throws(SSHFailure)
 
-    /// The jump host ssh goes through to the server, as `ssh -G` resolves it; `nil` for none.
-    func proxyJump() async -> String?
+    /// How ssh reaches the server, as `ssh -G` resolves it.
+    ///
+    /// - Throws: `SSHFailure` when `ssh -G` does not tell.
+    func route() async throws(SSHFailure) -> SSHRoute
+}
+
+/// How ssh reaches a server: straight, through a jump host, or through a proxy command.
+package enum SSHRoute: Hashable, Sendable {
+    case direct
+    /// Through the jump hosts the config names.
+    case jump(String)
+    /// Through a command of the config, which may sign in to a host of its own.
+    case proxyCommand
 }
 
 extension ServerSession {
-    package func proxyJump() async -> String? { nil }
+    package func route() async throws(SSHFailure) -> SSHRoute { .direct }
 }
 
 extension SSHConnection: ServerSession {
@@ -23,8 +34,10 @@ extension SSHConnection: ServerSession {
         _ = try await signIn(interactive: true)
     }
 
-    package func proxyJump() async -> String? {
-        try? await resolve().proxyJump
+    package func route() async throws(SSHFailure) -> SSHRoute {
+        let resolved = try await resolve()
+        if let jump = resolved.proxyJump { return .jump(jump) }
+        return resolved.proxyCommand == nil ? .direct : .proxyCommand
     }
 }
 

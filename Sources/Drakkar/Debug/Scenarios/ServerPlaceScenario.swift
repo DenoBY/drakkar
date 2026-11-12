@@ -84,6 +84,9 @@ enum ServerPlaceScenario {
         }
         try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
             let id = try s.found(hostId, "the host id of \(server.name)")
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+            // The server's host keeps the place too, as after Use a folder: Remove from takes only a place it keeps.
+            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
             store.addPlace(place, toProjectAt: repo)
         }
@@ -100,9 +103,11 @@ enum ServerPlaceScenario {
             placeRow = try mainRow(on: server.name, in: window)
         }
         await s.shot("places", of: window)
+        _ = try s.found(placeRow, "the row of main on \(server.name)")
+        try await removeAndUndo(on: server, project: project, in: window, s: s)
 
         try await s.step("Click main on \(server.name)") {
-            let row = try s.found(placeRow, "the row of main on \(server.name)")
+            let row = try mainRow(on: server.name, in: window)
             let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
             try s.user.click(at: center, in: window)
         } expect: {
@@ -111,7 +116,6 @@ enum ServerPlaceScenario {
             _ = try s.ui.menuItem("New shell tab", in: window)
         }
         await s.shot("place-shown", of: window)
-        try await removeAndUndo(on: server, project: project, in: window, s: s)
 
         try await s.step("Click New shell tab", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
@@ -234,14 +238,13 @@ enum ServerPlaceScenario {
     // MARK: - Remove from
 
     /// Remove from <server>… of main's row there: the folder goes to the server's Trash, Undo of the notice brings it
-    /// back, and the tab shows the place again.
+    /// back.
     private static func removeAndUndo(
         on server: ScenarioServer,
         project: ProjectStore,
         in window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        let title = "Remove from \(server.name)…"
         try await openRemove(on: server, in: window, s: s)
         try await s.step("Click Remove", within: .seconds(30)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: window))
@@ -264,19 +267,6 @@ enum ServerPlaceScenario {
             let place = try s.found(project.placeStores.first, "the place back in the tab")
             try s.check(place.main.branch == "main", "its main read again", got: place.main.branch ?? "none")
             _ = try mainRow(on: server.name, in: window)
-        }
-        try await s.step("Click main on \(server.name) again") {
-            let row = try mainRow(on: server.name, in: window)
-            let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
-            try s.user.click(at: center, in: window)
-        } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place")
-            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
-            try s.check(
-                (try? s.ui.menuItem(title, in: window)) == nil,
-                "the row menu closed",
-                got: "still up"
-            )
         }
     }
 

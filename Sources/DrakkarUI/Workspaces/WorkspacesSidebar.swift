@@ -794,7 +794,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
-    /// Opens the context menu of YOUR BRANCH's row, as a right click on it would; for the harness.
+    /// Opens the context menu of YOUR BRANCH's row, as a right click on it would: for the harness, and for a right
+    /// click on it in the sidebar of another place.
     package func showMainMenu() {
         let row = mainRow
         showMainMenu(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))

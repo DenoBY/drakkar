@@ -191,7 +191,7 @@ package final class NoticePresenter {
         case .placeRemoved(let removed):
             var face = NoticeFace(mark: .dot(.done), title: removed.title)
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.undoPlaceRemoval(removed) }
+                Task { await store.undoPlaceRemovalTellingFailure(removed) }
             }
             face.links = links([undo], of: notice, inHistory)
             return face

@@ -331,6 +331,7 @@ package final class ServerMachines {
     /// Forgets the server named `name`: its link stops, nothing on the server is touched.
     func forget(_ name: String) async {
         if setup?.name == name { closeSetup(startingLink: false) }
+        signingIn[name]?.cancel()
         watches.removeValue(forKey: name)?.cancel()
         noticeWatches.removeValue(forKey: name)?.cancel()
         remotes[name] = nil

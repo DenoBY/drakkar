@@ -85,7 +85,7 @@ extension WorkspacesSidebar {
             guard let self, let store, let workspace = Self.placeCopy(at: path, in: store) else { return }
             self.showPlace(store) { sidebar in
                 if workspace.isMain {
-                    sidebar.clickRow(workspace, project: store)
+                    sidebar.showMainMenu()
                 } else {
                     sidebar.showMenu(forWorkspace: workspace.folderName)
                 }

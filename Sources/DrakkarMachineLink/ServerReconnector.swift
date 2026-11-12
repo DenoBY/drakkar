@@ -19,7 +19,11 @@ final class ServerReconnector: ServerConnecting {
     /// Shows the card over the window the user works in.
     private let show: (MachineCard) -> Void
     private var card: MachineCard?
-    private var jump: String?
+    private var route = SSHRoute.direct
+    /// The jump host the card names.
+    private var jump: String? {
+        if case .jump(let host) = route { host } else { nil }
+    }
     private var pending: CheckedContinuation<AskpassAnswer, Never>?
     /// Try again (true) or Cancel (false) of a sign-in that failed after the card came up.
     private var retry: CheckedContinuation<Bool, Never>?
@@ -41,7 +45,12 @@ final class ServerReconnector: ServerConnecting {
     ///
     /// - Returns: Whether it is signed in; false when the user cancelled or ssh failed with no card up.
     func signIn() async -> Bool {
-        jump = await session.proxyJump()
+        do throws(SSHFailure) {
+            route = try await session.route()
+        } catch {
+            // Not knowing whose questions they are, it fills nothing in.
+            route = .proxyCommand
+        }
         defer { close() }
         while !cancelled {
             do throws(SSHFailure) {
@@ -65,7 +74,7 @@ final class ServerReconnector: ServerConnecting {
         let isPassword =
             prompt.kind == .password || (prompt.kind == .verificationCode && prompt.text.contains("assword"))
         var refusal: String?
-        if isPassword, jump == nil {
+        if isPassword, route == .direct {
             if answeredPassword {
                 // The same question right after its answer: ssh did not take it.
                 password = nil
@@ -94,7 +103,7 @@ final class ServerReconnector: ServerConnecting {
                 "\(target.name) is reached through \(jump), so Drakkar shows each question of ssh as ssh asks it and "
                 + "fills nothing in itself."
         }
-        guard isPassword else { return ConnectServerModel.passOnce }
+        guard isPassword, route == .direct else { return ConnectServerModel.passOnce }
         return "Asked once: Drakkar gives it to ssh whenever this connection asks for it, then forgets it."
     }
 
@@ -132,7 +141,7 @@ final class ServerReconnector: ServerConnecting {
     func answer(_ secret: String) {
         let isPassword =
             asked.map { $0.kind == .password || ($0.kind == .verificationCode && $0.text.contains("assword")) } ?? false
-        if isPassword, jump == nil { password = secret }
+        if isPassword, route == .direct { password = secret }
         answeredPassword = isPassword
         answerPending(.text(secret))
     }

@@ -286,10 +286,13 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
 
     /// Ticks the setup's step once "Run this setup?" of the workspace at `path` was answered in the window, while the
     /// sheet is up: the move is over, so the runner may be gone by then.
+    ///
+    /// It holds neither the sheet nor the target's store while it waits, and ends once either is gone or the target's
+    /// place leaves the window: a sheet closed meanwhile ends it at the target's next change.
     private func follow(setupAt path: URL, in target: ProjectStore) {
         Task { @MainActor [weak model = self.model, weak target] in
-            while let target, model != nil {
-                if let answered = target.answeredSetup(at: path) {
+            while model != nil, let state = Self.setupState(at: path, in: target) {
+                if let answered = state {
                     switch answered {
                     case .passed: model?.setupPassed()
                     case .failed: model?.setupFailed()
@@ -299,13 +302,23 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
                 }
                 await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
                     withObservationTracking {
-                        _ = target.answeredSetup(at: path)
+                        _ = Self.setupState(at: path, in: target)
                     } onChange: {
                         changed.resume()
                     }
                 }
             }
         }
+    }
+
+    /// How the setup of the workspace at `path` went, `.some(nil)` while it waits or runs; `nil` once `target` is gone
+    /// or no longer shown, as its answer would never come.
+    private static func setupState(at path: URL, in target: ProjectStore?) -> MovedSetup?? {
+        guard let target, let app = target.app,
+            app.placeStores.contains(where: { $0 === target })
+                || app.projects.contains(where: { $0 === target })
+        else { return nil }
+        return .some(target.answeredSetup(at: path))
     }
 
     /// Opens the tabs the move closed where the workspace stayed.

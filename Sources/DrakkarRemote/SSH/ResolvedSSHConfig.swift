@@ -13,6 +13,8 @@ package struct ResolvedSSHConfig: Sendable, Hashable {
     package var connectTimeout: Int?
     /// The jump hosts, as the config names them; `nil` when there are none.
     package var proxyJump: String?
+    /// The command ssh reaches the server through, as the config has it; `nil` when there is none.
+    package var proxyCommand: String?
     package var identityFiles: [String]
 
     /// Reads the output of `ssh -G`.
@@ -40,6 +42,7 @@ package struct ResolvedSSHConfig: Sendable, Hashable {
         controlPath = values["controlpath"].flatMap { $0 == "none" ? nil : String($0) }
         connectTimeout = values["connecttimeout"].flatMap { Int($0) }
         proxyJump = values["proxyjump"].flatMap { $0 == "none" ? nil : String($0) }
+        proxyCommand = values["proxycommand"].flatMap { $0 == "none" ? nil : String($0) }
         self.identityFiles = identityFiles
     }
 }

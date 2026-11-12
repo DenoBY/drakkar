@@ -132,6 +132,25 @@ extension AppStore {
         addPlace(place, toProjectAt: removed.root)
     }
 
+    /// Undo of the notice of `removed`: puts the place back, or says why it did not come back.
+    package func undoPlaceRemovalTellingFailure(_ removed: RemovedPlace) async {
+        do {
+            try await undoPlaceRemoval(removed)
+        } catch {
+            placeRemovalLog.error("A removed place was not put back: \(String(describing: error))")
+            let why =
+                error == .place(.unknown)
+                ? "Undo lasts 2 minutes; the folder is erased for good." : "\(removed.machine): \(error.words)"
+            noticeCenter.post(
+                .message(
+                    NoticeMessage(.error, title: "\(removed.project) not restored on \(removed.machine)", detail: why)
+                ),
+                category: nil,
+                in: appNoticeWindow
+            )
+        }
+    }
+
     /// Reads what removing the place of the project at `root` on `server` would lose.
     ///
     /// - Returns: The place and what its folder holds; `nil` when the server has not answered or keeps no place of
