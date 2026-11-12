@@ -781,12 +781,23 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 )
             )
         }
-        items += revealItems(for: project.main.path)
-        let menu = PopupMenu(
-            offlineEntries(items, for: .branch(project.project.root.path)),
-            width: Metrics.rowMenuWidth
-        )
+        // A server's folder is not on this Mac: Finder has nothing to show.
+        let reveal = revealItems(for: project.main.path)
+        items += reveal.filter { entry in
+            guard project.isServerPlace, case .item(let item) = entry else { return true }
+            return item.title != "Reveal in Finder"
+        }
+        var entries = offlineEntries(items, for: .branch(project.project.root.path))
+        let places = placeItems(for: project)
+        if !places.isEmpty { entries += [.divider] + places }
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    /// Opens the context menu of YOUR BRANCH's row, as a right click on it would; for the harness.
+    package func showMainMenu() {
+        let row = mainRow
+        showMainMenu(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
     /// Opens the context menu of the row for `folderName`, as a right click on it would; for the harness.

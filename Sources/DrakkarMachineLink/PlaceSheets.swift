@@ -20,6 +20,8 @@ package final class PlaceSheets {
     /// The Move sheets open or under way, by the workspace's folder: a move goes on with its sheet closed, and its
     /// row in the sidebar opens the sheet again.
     var moves: [URL: (model: MoveWorkspaceModel, runner: WorkspaceMoveRunner)] = [:]
+    /// The window the user works in, as the notices name it: Settings or Welcome in front, `nil` for a project's.
+    package var frontNoticeWindow: () -> NoticeWindow? = { nil }
 
     static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -32,6 +34,12 @@ package final class PlaceSheets {
         self.machines = machines
         machines.onAddProject = { [weak self] server, project in self?.addTo(offered: project, on: server) }
         machines.onOpenLogs = { [weak self] server in self?.openLogs(on: server) ?? false }
+        machines.onAddTo = { [weak self] root, server in self?.addTo(projectAt: root, on: server) }
+        machines.onRemoveFrom = { [weak self] root, server in self?.removeFrom(projectAt: root, on: server) }
+        machines.onClaudeInstalled = { [weak self] server in
+            guard let app = self?.app, let hostId = app.machines.server(named: server)?.hostId else { return }
+            app.startAgentsThatLackedClaude(on: HostID(rawValue: hostId))
+        }
     }
 
     /// The program of Logs: the host's log as it grows, its last lines first; `-F` follows the file the log's rotation

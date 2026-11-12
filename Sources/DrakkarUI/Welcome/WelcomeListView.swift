@@ -210,7 +210,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         let settings: () -> Void = { [weak self] in self?.onWorkspaceSettings?(row.root) }
         let reveal: () -> Void = { NSWorkspace.shared.activateFileViewerSelecting([row.root]) }
         let remove: () -> Void = { [weak self] in self?.welcome.app.removeKnownProject(row.root) }
-        let entries: [MenuEntry] = [
+        var entries: [MenuEntry] = [
             .item(moveToGroup(row)),
             .item(
                 item(
@@ -224,6 +224,17 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             .item(
                 item("Workspace settings…", icon: .gear, action: settings)
             ),
+        ]
+        // Its machines' items have a group of their own: Remove from <machine>… is not Remove from list.
+        let places =
+            machines.map { machines in
+                machines.placeEntries(
+                    forProjectAt: row.root,
+                    removable: machines.serverPlaces(of: row.root).map(\.machine.name)
+                )
+            } ?? []
+        if !places.isEmpty { entries += [.divider] + places }
+        entries += [
             .divider,
             .item(
                 item(

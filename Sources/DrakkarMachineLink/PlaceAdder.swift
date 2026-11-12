@@ -175,7 +175,7 @@ package final class PlaceAdder: PlaceAdding {
             }
             await done(place, at: path)
         } catch {
-            await failed(error, at: path)
+            await failed(error, at: path, by: .clone)
         }
     }
 
@@ -190,7 +190,7 @@ package final class PlaceAdder: PlaceAdding {
             await done(place, at: path)
         } catch {
             switch error {
-            case .source(let error), .target(let error): await failed(error, at: path)
+            case .source(let error), .target(let error): await failed(error, at: path, by: .send)
             }
         }
     }
@@ -200,7 +200,7 @@ package final class PlaceAdder: PlaceAdding {
             let place = try await HostPlaces(client: target.client).open(target.project, at: path)
             await done(place, at: path)
         } catch {
-            await failed(error, at: path)
+            await failed(error, at: path, by: .folder)
         }
     }
 
@@ -230,13 +230,18 @@ package final class PlaceAdder: PlaceAdding {
         model?.added(path: path, head: head ?? "")
     }
 
-    private func failed(_ error: HostError, at path: String) async {
+    private func failed(_ error: HostError, at path: String, by way: AddWay) async {
         guard let model else { return }
         if case .cancelled = error { return }
         switch error {
         case .place(.projectHasPlace(let existing)):
             // The server has the project already: the project takes that place.
             await done(HostPlace(project: target.project, path: existing), at: existing.path(percentEncoded: false))
+        case .place(.folderTaken) where way != .folder:
+            // The host refuses before git runs, in the words git has for it.
+            model.failed(.failed("fatal: destination path '\(path)' already exists and is not an empty directory."))
+        case .place(.failed(let words)):
+            model.failed(.failed(words))
         case .place(.folderTaken), .place(.invalidPath), .place(.placeOfAnother), .place(.notARepository):
             model.failed(.notThisRepository(folder: path, origin: nil))
         case .place(.originUnreachable(let message)):
@@ -252,9 +257,8 @@ package final class PlaceAdder: PlaceAdding {
                 )
             )
         default:
-            // The sheet names no other problem: the rest show as origin's, with what failed in its words.
             Self.log.error("Add to \(self.target.server, privacy: .private) failed: \(MachineWords.of(error))")
-            model.failed(.noOriginAccess(MachineWords.of(error)))
+            model.failed(.failed(MachineWords.of(error)))
         }
     }
 

@@ -59,6 +59,17 @@ extension WorkspacesSidebar {
         }
     }
 
+    /// Add to <machine>… of every server without the project, and Remove from <machine>… on a server's main checkout;
+    /// none while there are no servers.
+    func placeItems(for place: ProjectStore) -> [MenuEntry] {
+        guard let marks = hooks.machines else { return [] }
+        let here = marks.machine(of: .branch(place.project.root.path))?.name
+        return marks.machines.placeEntries(
+            forProjectAt: place.tabStore.project.root,
+            removable: here.map { [$0] } ?? []
+        )
+    }
+
     /// Move to › with the project's other machines, after Push branch; none while the project lives on
     /// one machine.
     func moveItems(for workspace: WorkspaceModel, in project: ProjectStore) -> [MenuEntry] {

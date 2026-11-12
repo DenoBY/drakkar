@@ -188,6 +188,13 @@ package final class NoticePresenter {
             }
             face.links = links([undo], of: notice, inHistory)
             return face
+        case .placeRemoved(let removed):
+            var face = NoticeFace(mark: .dot(.done), title: removed.title)
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { try? await store.undoPlaceRemoval(removed) }
+            }
+            face.links = links([undo], of: notice, inHistory)
+            return face
         case .tasksDeleted(let items):
             return deletedTasksFace(items, of: notice, inHistory: inHistory)
         case .automation(let told):
@@ -308,6 +315,8 @@ package final class NoticePresenter {
         guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
         // The place line already names the agent's project and tab; a follow-up says what to do.
         var face = NoticeFace(mark: .agent(last.agent), title: last.title, text: last.isProblem ? last.detail : nil)
+        // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
+        if last.machine != nil, !last.isProblem { face.tab = last.detail }
         var actions: [NoticeAction] = []
         // Allow approves the command the title shows, so the title must show it uncut.
         if last.awaitsAllow, NoticeView.titleFits(last.title) {

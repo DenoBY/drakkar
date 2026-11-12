@@ -135,6 +135,8 @@ package enum NoticeContent: Sendable, Hashable {
     case languageServer(LanguageServerNotice)
     /// The user deleted something on Settings › Flows; Undo brings it back.
     case flowDeleted(FlowDeletion)
+    /// A project's place taken from a server into its Trash; Undo brings it back while the server keeps it.
+    case placeRemoved(RemovedPlace)
     /// The user deleted tasks in Backlog, one after another in the order of the items; Undo puts them back in the
     /// reverse order, as each index counts the tasks left by the deletes before it.
     case tasksDeleted([BacklogNotice.Item])
@@ -149,7 +151,8 @@ package enum NoticeContent: Sendable, Hashable {
     /// state or a terminal's notification.
     package var awaitsReaction: Bool {
         switch self {
-        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .tasksDeleted, .burst, .update:
+        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .placeRemoved, .tasksDeleted, .burst,
+            .update:
             true
         case .teardown(let notice):
             switch notice.kind {
@@ -188,7 +191,7 @@ package enum NoticeContent: Sendable, Hashable {
     /// own quick action, as Copied or a rolled-back hunk, goes sooner.
     var defaultLifetime: NoticeLifetime {
         switch self {
-        case .copied, .review(.rolledBack): .reply
+        case .copied, .review(.rolledBack), .placeRemoved: .reply
         case .project(.fileRename(let outcome)): outcome.lifetime
         default: .standard
         }

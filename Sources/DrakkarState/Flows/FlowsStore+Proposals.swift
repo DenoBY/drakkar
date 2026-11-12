@@ -184,9 +184,11 @@ extension FlowsStore {
         var window = app.appNoticeWindow
         var detail = proposal.agent.name
         var source = NoticeSource.app
+        var server: String?
         switch host {
         case .server(let machine):
             detail = "\(proposal.agent.name) on \(machine)"
+            server = machine
         case .thisMac:
             if let agentID = proposal.agentID, case .project(let place)? = app.toolCaller(ofAgent: agentID) {
                 let workspace = place.project.workspace(of: place.tab)
@@ -197,19 +199,18 @@ extension FlowsStore {
             }
         }
         guard case .project(let windowID)? = window else { return }
-        show(
-            FlowNotice(
-                windowID: windowID,
-                agent: proposal.agent,
-                title: title,
-                detail: detail,
-                flow: flow,
-                line: line,
-                allowing: allowing,
-                change: undo
-            ),
-            from: source
+        var notice = FlowNotice(
+            windowID: windowID,
+            agent: proposal.agent,
+            title: title,
+            detail: detail,
+            flow: flow,
+            line: line,
+            allowing: allowing,
+            change: undo
         )
+        notice.machine = server
+        show(notice, from: source)
     }
 
     private static let proposalLog = Logger(subsystem: "dev.drakkar", category: "flows")

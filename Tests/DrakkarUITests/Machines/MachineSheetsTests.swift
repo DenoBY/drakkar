@@ -244,21 +244,49 @@ struct MachineSheetsTests {
         var facts = PlaceRemovalFacts(project: "drakkar", machine: "dev-1", path: "~/projects/drakkar")
         facts.workspaces = 2
         var removed = 0
-        let blocked = RemoveFromMachineModel(facts: facts) { removed += 1 }
+        let blocked = RemoveFromMachineModel(facts: facts) { _ in removed += 1 }
         #expect(blocked.reasonOff == "dev-1 still has 2 workspaces of drakkar: merge or delete them first.")
         blocked.confirm()
         #expect(removed == 0)
         facts.workspaces = 0
         facts.uncommitted = 1
         facts.branchesOnlyHere = ["wip"]
-        let model = RemoveFromMachineModel(facts: facts) { removed += 1 }
+        let model = RemoveFromMachineModel(facts: facts) { _ in removed += 1 }
         #expect(
             model.losses == [
                 "1 uncommitted change in its main checkout", "Branches only on dev-1, not in origin: `wip`",
             ]
         )
+        var closed = false
+        model.onClose = { closed = true }
         model.confirm()
+        model.confirm()
+        // One Remove at a time; the card closes once the machine says the place went.
         #expect(removed == 1)
+        #expect(!closed)
+        model.removed()
+        #expect(closed)
+    }
+
+    @Test func removeFromWaitsForTheTabsAndLooksAgainAtAChangedFolder() {
+        var facts = PlaceRemovalFacts(project: "sundial", machine: "dev-1", path: "~/srv/sundial")
+        var removed = 0
+        let model = RemoveFromMachineModel(facts: facts, tabsOpen: true) { _ in removed += 1 }
+        #expect(model.reasonOff == "Close the tabs of sundial on dev-1 first.")
+        model.confirm()
+        #expect(removed == 0)
+
+        let open = RemoveFromMachineModel(facts: facts) { _ in removed += 1 }
+        open.confirm()
+        facts.uncommitted = 1
+        open.changed(to: facts)
+        #expect(open.problem == "sundial on dev-1 changed: look again")
+        #expect(open.reasonOff == nil)
+        #expect(open.losses == ["1 uncommitted change in its main checkout"])
+        open.confirm()
+        #expect(removed == 2)
+        open.refusedForTabs()
+        #expect(open.problem == "Close the tabs of sundial on dev-1 first.")
     }
 
     @Test func theFolderPickerWalksTheServersFolders() {
