@@ -311,15 +311,26 @@ package actor AutomationRunner {
         }
     }
 
-    /// The clock the schedules read: on a server the Mac's, as it last told; else, and until then, the machine's.
+    /// The clock the schedules read now; the log tells once that a server has no Mac's clock yet.
     private func clock() -> any FiringZone {
-        guard parts.readsMacClock else { return parts.timeZone }
-        if let zone = modes.timeZone() { return zone }
-        if !toldNoClock {
+        let kept = parts.readsMacClock ? modes.timeZone() : nil
+        if parts.readsMacClock, kept == nil, !toldNoClock {
             toldNoClock = true
             parts.log.error("No Mac told its time zone yet: the schedules read this machine's own")
         }
-        return parts.timeZone
+        return Self.clock(readsMacClock: parts.readsMacClock, kept: kept, own: parts.timeZone)
+    }
+
+    /// The clock the schedules read: on a server the Mac's, as it last told; else, and until then, the machine's.
+    ///
+    /// - Parameters:
+    ///   - readsMacClock: Whether the scheduler is a server's.
+    ///   - kept: The Mac's clock the server keeps, `nil` before a Mac told it.
+    ///   - own: The machine's own zone.
+    /// - Returns: The clock.
+    package static func clock(readsMacClock: Bool, kept: AutomationTimeZone?, own: TimeZone) -> any FiringZone {
+        guard readsMacClock, let kept else { return own }
+        return kept
     }
 
     /// `Off` runs nothing by a schedule; `While Drakkar is open` only while it is.

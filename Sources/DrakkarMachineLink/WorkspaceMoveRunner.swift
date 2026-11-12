@@ -213,20 +213,14 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         return try? await HostPlaces(client: route.targetClient).info(folder).freeBytes
     }
 
-    /// Open terminal on <machine> of no room: the sheet goes, and a shell opens in the project's main checkout there.
-    ///
-    /// A machine without the project's place has no checkout to open it in: the sheet stays.
+    /// Open terminal on <machine> of no room: the sheet goes, and a shell opens on the target, in the project's main
+    /// checkout there when it has one (``PlaceSheets/openShell(on:project:)``); the sheet stays when nothing opened.
     private func openTerminalOnTarget() {
-        guard let app = places?.app, let store = route.tab.placeStore(on: route.target),
-            let main = store.workspaces.first(where: \.isMain)
-        else {
-            Self.log.notice("Open terminal on a machine of a move without the project's place does nothing")
+        guard places?.openShell(on: route.to, project: route.tab.project.root) == true else {
+            Self.log.notice("Open terminal on the target of a move: nothing opened")
             return
         }
         model?.onClose()
-        route.tab.showPlace(store)
-        app.select(route.tab)
-        store.openShell(in: main)
     }
 
     private static func size(_ bytes: Int64) -> String {

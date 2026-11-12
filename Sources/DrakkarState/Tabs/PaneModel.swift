@@ -141,6 +141,9 @@ package final class PaneModel: Identifiable {
     package internal(set) var startFailure: Date?
     /// Why the server of a pane's agent did not start it, with ``startFailure``; `nil` for this Mac's panes.
     package internal(set) var serverStartFailure: ServerStartFailure?
+    /// When the server of the pane's agent restarted and its session ended with it, as the attach broker saw it: the
+    /// pane tells Lost rather than an exit; `nil` for an agent that ended by itself, and on this Mac.
+    package internal(set) var endedWithMachine: Date?
     /// Set once the pane's workspace was deleted: nothing runs or starts in its folder again, only Resume
     /// in another one.
     package internal(set) var retirement: PaneRetirement?

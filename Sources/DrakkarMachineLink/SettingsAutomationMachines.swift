@@ -11,6 +11,9 @@ package final class SettingsAutomationMachines {
     private weak var app: AppStore?
     private weak var machines: ServerMachines?
     private weak var settings: SettingsModel?
+    /// Open terminal on <machine> of a move: a shell there, in the project's place when it has one; false when nothing
+    /// opened.
+    package var openShell: (_ machine: String, _ project: URL?) -> Bool = { _, _ in false }
     private var model: AutomationMachines?
     private var loop: ObservationLoop?
     /// The moves under way, by the automation's row: a move goes on after its sheet closed.
@@ -119,6 +122,7 @@ package final class SettingsAutomationMachines {
         }
         facts.blocker = blocker(of: machines.model.machine(named: target)?.health)
         let runner = AutomationMoveRunner(route: route, app: app, machines: model, perform: machines.model.perform)
+        runner.openShell = openShell
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
         runner.model = sheet
         runners[row] = runner

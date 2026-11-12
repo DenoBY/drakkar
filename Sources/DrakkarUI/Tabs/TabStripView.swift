@@ -968,6 +968,7 @@ private final class TabButton: Surface {
     private static func dot(of tab: TabModel, in project: ProjectStore, marks: MachineMarks?) -> DotStyle {
         let status = tab.status.dotStyle
         guard let marks, tab.content == .panes else { return status }
+        if tab.orderedPanes.contains(where: { $0.endedWithMachine != nil && $0.exit != nil }) { return .error }
         let path = tab.workspacePath
         let isMain = path == project.main.path
         if !isMain, let link = marks.link(ofWorkspace: path.path) {

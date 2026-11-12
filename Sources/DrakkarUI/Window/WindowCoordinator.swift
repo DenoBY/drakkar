@@ -16,6 +16,7 @@ package final class WindowCoordinator {
     private var scratchWindow: ScratchWindowController?
     /// The windows of the hosts' logs, by the server's name.
     private var hostLogWindows: [String: HostLogWindowController] = [:]
+    private var hostShellWindows: [String: HostLogWindowController] = [:]
     private var loop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
     /// True while a project opens for what the Inbox wants shown.
@@ -46,6 +47,7 @@ package final class WindowCoordinator {
         }
         hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
         hooks.openHostLog = { [weak self] server in self?.openHostLog(on: server) ?? false }
+        hooks.openHostShell = { [weak self] server in self?.openHostShell(on: server) ?? false }
     }
 
     /// Logs of a server no open project has a place on: its host's log in a window of its own, the one open brought
@@ -61,6 +63,30 @@ package final class WindowCoordinator {
         let controller = HostLogWindowController(server: server, pane: pane, store: store, pool: pool)
         controller.onClose = { [weak self] in self?.hostLogWindows[server] = nil }
         hostLogWindows[server] = controller
+        hooks.activateApp()
+        controller.comeForward()
+        return true
+    }
+
+    /// Open terminal on <server> of a move, for a server no open project has a place on: a shell in its home in a
+    /// window of its own, the one open brought forward.
+    ///
+    /// - Returns: False while the server does not answer.
+    package func openHostShell(on server: String) -> Bool {
+        if let open = hostShellWindows[server] {
+            open.comeForward()
+            return true
+        }
+        guard let pane = store.hostShells.open(on: server) else { return false }
+        let controller = HostLogWindowController(
+            server: server,
+            pane: pane,
+            store: store,
+            pool: pool,
+            panes: store.hostShells
+        )
+        controller.onClose = { [weak self] in self?.hostShellWindows[server] = nil }
+        hostShellWindows[server] = controller
         hooks.activateApp()
         controller.comeForward()
         return true
@@ -164,6 +190,27 @@ package final class WindowCoordinator {
         bringForward(target, in: controller)
         pool.typeAtPrompt(command, in: pane, project: target)
         return target.project.name
+    }
+
+    /// Opens a shell tab on this Mac in the main checkout of the frontmost project window's project and types `command`
+    /// at its prompt without running it, as Open in a tab of the setup's setup-token does; the window comes to the
+    /// front.
+    ///
+    /// - Returns: False when no project is open.
+    @discardableResult
+    package func typeInNewTab(_ command: String) -> Bool {
+        guard let controller = frontmostController, let shown = controller.project else { return false }
+        let target = shown.tabStore
+        guard !target.isServerPlace else { return false }
+        let before = Set(target.tabs.map(ObjectIdentifier.init))
+        target.showPlace(target)
+        target.openNewTab(.shell, in: target.main)
+        guard let tab = target.tabs.first(where: { !before.contains(ObjectIdentifier($0)) }),
+            let pane = tab.orderedPanes.first
+        else { return false }
+        bringForward(target, in: controller)
+        pool.typeAtPrompt(command, in: pane, project: target)
+        return true
     }
 
     /// The project window nearest the front, even while Settings is the key window.

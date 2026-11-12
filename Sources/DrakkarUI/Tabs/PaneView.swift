@@ -211,7 +211,8 @@ package final class PaneView: Surface {
         // The frame marks the focused split; a lone pane needs none (the 1pt inset stays, so nothing shifts).
         updateFrameMark()
         // A retired agent's strip stands in for the exit strip: its folder is gone, so it resumes elsewhere.
-        exitStrip.isHidden = pane.exit == nil || pane.retirement != nil
+        // A session that ended with its server tells Lost in the link's strip instead.
+        exitStrip.isHidden = pane.exit == nil || pane.retirement != nil || pane.endedWithMachine != nil
         if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
         retiredStrip.isHidden = pane.retirement == nil
         if let retirement = pane.retirement { retiredStrip.show(.retired(retirement)) }
@@ -560,13 +561,27 @@ extension PaneView {
         hooks.machines?.machines.perform(.installClaude(machine.name))
     }
 
+    /// When a server restarted, as the Lost strip says it: `03:12` today, `3 Sep 03:12` before.
+    static func lostTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = calendar.isDate(date, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm"
+        return formatter.string(from: date)
+    }
+
     /// The strip of the pane's link to its agent on a server: a lost session, an expired sign-in, or the grey words
     /// of a link that comes back by itself; none on this Mac.
     fileprivate func showLink(in project: ProjectStore) {
         let marks = hooks.machines
         let path = tab.map { project.workspace(of: $0).path.path }
         let machine = path.flatMap { marks?.machine(of: .workspace($0)) }
-        let link = path.flatMap { marks?.link(ofWorkspace: $0) }
+        var link = path.flatMap { marks?.link(ofWorkspace: $0) }
+        // The agent's own session ended with its server: Lost, whatever the server does now.
+        if let ended = pane.endedWithMachine, pane.exit != nil, pane.retirement == nil {
+            link = .lost(at: Self.lostTime(ended))
+        }
         let kind: ExitStrip.Kind? =
             switch link {
             case nil: nil

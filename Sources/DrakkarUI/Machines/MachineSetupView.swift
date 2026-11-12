@@ -183,7 +183,7 @@ struct MachineSetupView: View {
             }
         case .password:
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-                Text("[sudo] password for \(model.subtitle.split(separator: "@").first.map(String.init) ?? "you"):")
+                Text("[sudo] password for \(sudoUser):")
                     .font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
                 HStack(spacing: DesignTokens.Space.s8) {
                     SecureField("", text: $model.sudoPassword)
@@ -209,16 +209,31 @@ struct MachineSetupView: View {
         case .fixed:
             HStack(spacing: DesignTokens.Space.s8) {
                 MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
-                Text("Done: \(requirement.title.lowercased()).").font(fonts.field)
+                Text(doneWords(requirement)).font(fonts.field)
                     .foregroundStyle(Theme.Color.textBody.color)
             }
         case .failed(let output):
             VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
-                Text("Couldn't fix it").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+                Text(requirement.kind == .linger ? "Couldn't turn linger on" : "Couldn't fix it").font(fonts.field)
+                    .foregroundStyle(Theme.Color.statusError.color)
                 CommandBox(text: output)
                 MachineButton(title: "Try again…", small: true) { model.askToFix(requirement.kind) }
             }
         }
+    }
+
+    /// What a fix did, once done: `Done: linger is on for deploy.`, `Done: the sandbox starts on dev-4.`.
+    private func doneWords(_ requirement: ServerRequirement) -> String {
+        switch requirement.kind {
+        case .linger: "Done: linger is on for \(sudoUser)."
+        case .sandbox: "Done: the sandbox starts on \(model.machine)."
+        default: "Done: \(requirement.title.lowercased())."
+        }
+    }
+
+    /// The server's user, as sudo asks for its password: `deploy` of `deploy@dev-4.example.net · …`.
+    private var sudoUser: String {
+        model.subtitle.split(separator: "@").first.map(String.init) ?? "you"
     }
 
     // MARK: - Install
@@ -391,7 +406,11 @@ struct MachineSetupView: View {
             }
             secretField(label: "Code", prompt: "Paste the code claude.ai shows", secure: false)
         case .token:
-            note("Run `claude setup-token` on this Mac, sign in, copy the token.")
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
+                note("Run `claude setup-token` on this Mac, sign in, copy the token.")
+                SettingsLink(title: "Open in a tab", font: fonts.small) { model.onOpenInTab?("claude setup-token") }
+                    .fixedSize()
+            }
             secretField(label: "Token", prompt: "sk-ant-oat01-…", secure: true)
         case .apiKey:
             secretField(label: "Key", prompt: "sk-ant-api03-…", secure: true)
@@ -561,8 +580,36 @@ struct MachineSetupView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { model.pickedProject = choice.name }
             }
+            anotherProject
             note("How it gets there is the next sheet: clone, send from this Mac, or a folder that's there.")
         }
+    }
+
+    /// Another project or folder…: Welcome, whose projects' menus add any of them, or a folder already there.
+    private var anotherProject: some View {
+        let isOn = model.pickedProject == MachineSetupModel.anotherProject
+        return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
+            MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                Text("Another project or folder…").font(fonts.field).fontWeight(.semibold)
+                    .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                Text("Pick from Welcome, or a folder already on \(model.machine).").font(fonts.small)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(MachineSetupMetrics.optionInsets)
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .fill(isOn ? Theme.Color.surfaceSelected.color : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { model.pickedProject = MachineSetupModel.anotherProject }
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     }
 
     // MARK: - Done

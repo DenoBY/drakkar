@@ -91,6 +91,8 @@ enum MachinesHarnessFixture {
         dev1.hostVersion = "0.1.0 (1842)"
         dev1.uptime = "3 days"
         dev1.workingAgents = 2
+        dev1.connectedFor = "3 days"
+        dev1.timeZone = "Etc/UTC"
         dev1.claude = ClaudeFacts(version: "2.1.96", updatingTo: "2.1.97")
         dev1.signIn = SignInFacts(method: .account, account: "deno@example.com")
         dev1.git = GitFacts(hostings: [

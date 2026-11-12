@@ -153,6 +153,8 @@ package final class AppStore {
     package let inboxPanes: InboxPanes
     /// The hosts' logs of servers no open project has a place on, in windows of their own.
     package let hostLogs = HostLogPanes()
+    /// The shells of Open terminal on <server> of a move, for a server no open project has a place on.
+    package let hostShells = HostLogPanes(program: .shell)
     /// The machines and the clients of their hosts.
     package let machines: MachineStore
     /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
@@ -319,6 +321,7 @@ package final class AppStore {
         inbox.app = self
         inboxPanes.app = self
         hostLogs.app = self
+        hostShells.app = self
         hostNotices.app = self
         moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
         moveCleanup.listedEveryMachine = { [weak self] listed in self?.forgetEndedStayed(keeping: listed) }

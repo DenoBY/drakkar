@@ -41,16 +41,6 @@ package enum GitHostings {
         return host.isEmpty ? nil : host.lowercased()
     }
 
-    /// An origin as the machine's panel names it: `gitlab.com:acme/api` of `git@gitlab.com:acme/api.git`,
-    /// `github.com/o/r` of `https://github.com/o/r.git`.
-    package static func shown(origin: String) -> String {
-        var shown = origin
-        if let scheme = shown.firstRange(of: "://") { shown = String(shown[scheme.upperBound...]) }
-        if let at = shown.firstIndex(of: "@"), !shown[..<at].contains("/") { shown = String(shown[shown.index(after: at)...]) }
-        if shown.hasSuffix(".git") { shown.removeLast(4) }
-        return shown
-    }
-
     /// What Check access shows of the server's `git ls-remote`.
     package static func access(_ remote: GitRemoteAccess?) -> GitHosting.Access {
         switch remote {

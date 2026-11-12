@@ -286,7 +286,7 @@ extension ServerMachines {
                     hosting.access = checked[hosting.host] ?? .unchecked
                     return hosting
                 },
-                unreachableOrigin: deniedOrigins[server.name]?.first.map(GitHostings.shown(origin:))
+                unreachableOrigin: deniedOrigins[server.name]?.first.map(PlaceAdder.shown(origin:))
             )
         }
         if let name = status.identity.name, let email = status.identity.email {

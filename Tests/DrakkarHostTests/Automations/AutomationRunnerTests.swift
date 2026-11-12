@@ -568,6 +568,23 @@ struct HostAutomationRunnerTests {
         serving.cancel()
         #expect(await serving.value == 0)
     }
+
+    @Test("A server's scheduler reads the Mac's clock once a Mac told it, and its own zone until then")
+    func serverReadsTheMacClock() async throws {
+        let fixture = try Fixture()
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        #expect(AutomationRunner.clock(readsMacClock: true, kept: nil, own: utc) as? TimeZone == utc)
+        let host = InProcessHost(automations: fixture.parts)
+        let client = try await connect(to: host)
+        let minsk = AutomationTimeZone(identifier: "Europe/Minsk", offset: 3 * 3600)
+        try await HostAutomations(client: client).setTimeZone(minsk)
+        let kept = AutomationModeStore(folder: fixture.temp.url).timeZone()
+        #expect(kept == minsk)
+        #expect(AutomationRunner.clock(readsMacClock: true, kept: kept, own: utc) as? AutomationTimeZone == minsk)
+        // A Mac's own scheduler reads its own zone, whatever the file holds.
+        #expect(AutomationRunner.clock(readsMacClock: false, kept: kept, own: utc) as? TimeZone == utc)
+        await client.disconnect()
+    }
 }
 
 /// Runs each run as a process of its own does, in a task that outlives the scheduler that started it.

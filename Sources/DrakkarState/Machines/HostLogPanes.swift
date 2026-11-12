@@ -7,19 +7,47 @@ import os
 private nonisolated let hostLogLog = Logger(subsystem: "dev.drakkar", category: "machines")
 
 /// Logs of Settings › Machines for a server no open project has a place on: a pane per server, in no tab and no
-/// project, whose session there follows the host's log from the server's Scratch folder.
+/// project, whose session there follows the host's log from the server's Scratch folder. A second set of them is
+/// the shells of Open terminal on <server> of a move, in the server's home.
 ///
 /// As for Scratch, project statuses, flows and Drakkar's tools never see these panes; closing the window or the
 /// tab ends their sessions, and so does quitting (``AppStore/endServerShells()``).
 @MainActor
 @Observable
 package final class HostLogPanes {
+    /// What the panes run.
+    package enum Program: Sendable {
+        /// The host's log as it grows.
+        case log
+        /// The login shell, in the server's home.
+        case shell
+    }
+
     /// The live panes, by the server's name.
     private var panes: [String: PaneModel] = [:]
+    package let program: Program
 
     @ObservationIgnored weak var app: AppStore?
 
-    init() {}
+    init(program: Program = .log) {
+        self.program = program
+    }
+
+    /// The title of the tab and the window of the pane on `server`: `drakkar-host log · dev-4`, `shell · dev-4`.
+    package func title(on server: String) -> String {
+        switch program {
+        case .log: Self.title(of: server)
+        case .shell: "shell · \(server)"
+        }
+    }
+
+    /// The folder the pane starts in, as its window names it.
+    package var shownFolder: String {
+        switch program {
+        case .log: "~/.drakkar-host/scratch"
+        case .shell: "~"
+        }
+    }
 
     /// The program of Logs: the host's log as it grows, its last lines first, from the server's Scratch folder, which
     /// it makes as the host does; `-F` follows the file the log's rotation starts anew.
@@ -57,7 +85,11 @@ package final class HostLogPanes {
         guard let app, app.machines.link(of: server) != nil, let reach = app.machines.reached[server] else {
             return nil
         }
-        let folder = reach.home.appending(path: ".drakkar-host/scratch", directoryHint: .isDirectory)
+        let folder =
+            switch program {
+            case .log: reach.home.appending(path: ".drakkar-host/scratch", directoryHint: .isDirectory)
+            case .shell: reach.home
+            }
         let pane = PaneModel(kind: .shell, directory: folder)
         pane.prepareForStart()
         pane.isStarting = false
@@ -87,7 +119,7 @@ package final class HostLogPanes {
         let size = TerminalSize(grid: pane.terminalGrid)
         let params = TerminalOpenParams(
             cwd: reach.home.path(percentEncoded: false),
-            command: Self.followHostLog,
+            command: program == .log ? Self.followHostLog : nil,
             environment: [:],
             size: size
         )

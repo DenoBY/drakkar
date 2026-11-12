@@ -128,6 +128,10 @@ package final class ServerMachines {
     package var onAddTo: ((_ project: URL, _ server: String) -> Void)?
     /// Remove <project> from <server>… of the project rooted at the URL on this Mac.
     package var onRemoveFrom: ((_ project: URL, _ server: String) -> Void)?
+    /// Open in a tab of the setup's setup-token: a shell tab on this Mac with the command typed at its prompt.
+    package var onOpenInTab: ((_ command: String) -> Void)?
+    /// Another project or folder… of the setup's First project: Welcome comes forward, whose projects' menus add them.
+    package var onShowWelcome: (() -> Void)?
     /// The setup put Claude Code on the server named: its panes that did not start for want of it start again.
     package var onClaudeInstalled: ((_ server: String) -> Void)?
     /// The places of every known project on each server, open or not, by its name, as Settings › Machines lists them.
