@@ -241,7 +241,9 @@ final class AppScreensHarness {
         let appState = AppState(
             projects: state.hasPrefix("settings-automations")
                 ? AutomationsHarnessFixture.projects(in: folder)
-                : zip(folders, groups).map { Project(root: $0, group: $1) },
+                : zip(folders, groups).map { Project(root: $0, group: $1) }
+                    // Welcome with servers lists a project that lives only on dev-1.
+                    + (state.hasPrefix("machines-welcome") ? [MachinesHarnessFixture.backend] : []),
             groups: [
                 ProjectGroup(name: "Drakkar"),
                 ProjectGroup(name: "Clients", isCollapsed: state != "search" && !state.hasPrefix("machines")),
@@ -284,6 +286,8 @@ final class AppScreensHarness {
             openSettings: { [weak self] in self?.screens.openSettings(page: nil) },
             machines: machines
         )
+        // With servers, Open folder asks for the machine: its picker is not drawn here.
+        if machines?.hasServers == true { controller.onOpenOnServer = { _ in nil } }
         window = controller
         controller.present()
         if let window = controller.window { showMachineCard(in: window) }

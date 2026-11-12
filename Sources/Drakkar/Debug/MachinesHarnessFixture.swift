@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -37,8 +38,15 @@ enum MachinesHarnessFixture {
         health: .attention(.setupUnfinished)
     )
 
+    /// backend, a project that lives only on dev-1.
+    static let backend = Project(
+        root: URL(filePath: "/home/deploy/srv/backend/", directoryHint: .isDirectory),
+        lastOpened: Date(),
+        rootHost: HostID(rawValue: "dev-1-host")
+    )
+
     /// The machines of `state`; the projects under `~/Projects` named `drakkar`, `Primrose` and `apex_lap` have
-    /// server places.
+    /// server places; backend lives only on dev-1.
     static func machines(for state: String, projects: URL) -> MachinesModel {
         var servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
         if state == "settings-machines-dev4" { servers.insert(dev4, at: 1) }
@@ -51,7 +59,9 @@ enum MachinesHarnessFixture {
                 folder("drakkar"): [MachinePlace(machine: dev1, path: "~/projects/drakkar")],
                 folder("Primrose"): [MachinePlace(machine: home, path: "~/website")],
                 folder("apex_lap"): [MachinePlace(machine: dev1, path: "~/srv/apex_lap")],
+                backend.root.standardizedFileURL: [MachinePlace(machine: dev1, path: "~/srv/backend")],
             ]
+            model.serverOnly[backend.root.standardizedFileURL] = ServerOnlyProject(name: "backend", machine: "dev-1")
         }
         if state.hasSuffix("-filter") { model.welcomeFilter = dev1.name }
         switch state {

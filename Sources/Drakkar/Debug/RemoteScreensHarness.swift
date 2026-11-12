@@ -23,6 +23,7 @@ import Foundation
 ///   "+" menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
+/// - remote-notice-<moved, restarted, signin> (a machine's news in the stack);
 /// - remote-sessions, -sessions-filter, -sessions-loading, -sessions-loading-all (Sessions of all machines);
 /// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine),
 ///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended
@@ -62,10 +63,29 @@ final class RemoteScreensHarness {
         }
     }
 
+    /// The host of dev-1 and of home-server in the samples.
+    static let dev1Host = HostID(rawValue: "dev-1-host")
+    static let homeHost = HostID(rawValue: "home-server-host")
+
+    /// Projects that live only on servers: backend on dev-1, website on home-server, offline.
+    static let serverProjects = [
+        Project(
+            root: URL(filePath: "/home/deploy/srv/backend/", directoryHint: .isDirectory),
+            lastOpened: Date(),
+            rootHost: dev1Host
+        ),
+        Project(
+            root: URL(filePath: "/home/deno/website/", directoryHint: .isDirectory),
+            lastOpened: Date(timeIntervalSinceNow: -7_200),
+            rootHost: homeHost
+        ),
+    ]
+
     /// dev-1 as the state wants it, then the other sample servers.
     private static func servers(for state: String) -> [MachineSummary] {
         var dev1 = MachinesHarnessFixture.dev1
         switch state {
+        case "remote-bell": dev1.health = .attention(.noGitAccess)
         case "remote-offline", "remote-offline-menu", "remote-inbox-offline": dev1.health = .offline(since: "14:20")
         case "remote-signin": dev1.health = .failed(.signInExpired)
         case "remote-updating": dev1.health = .updating
@@ -128,9 +148,8 @@ final class RemoteScreensHarness {
         if state == "remote-moveto" { sidebar?.showMenu(forWorkspace: "fix-reattach") }
         if state == "remote-branch-menu" { sidebar?.showMainMenu() }
         presentSheet(of: fix, project: project.project.name, over: window)
-        if state == "remote-bell" {
-            bell.cameBack(AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"]))
-        }
+        if state == "remote-bell" { fillBell() }
+        if state == "remote-picker" { placeServerProjects(store) }
         if state.hasPrefix("remote-inbox") { markInbox(store) }
         failStart(of: ring, in: project)
         notify(store)
@@ -168,7 +187,44 @@ final class RemoteScreensHarness {
     }
 
     /// The notice the state shows: a server agent's change of a flow, or a place taken off dev-1 with Undo.
+    /// The bell of remote-bell: what happened without this Mac, dev-2's expired sign-in, dev-3's setup-token two hours
+    /// from its end and dev-1 refused by github.com five hours ago.
+    private func fillBell() {
+        bell.cameBack(AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"]))
+        var dev1 = MachineDetail()
+        dev1.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 2, access: .denied("denied"))])
+        var dev3 = MachineDetail()
+        dev3.signIn = SignInFacts(method: .token, until: "11 Nov")
+        marks.machines.details["dev-1"] = dev1
+        marks.machines.details["dev-3"] = dev3
+        bell.noteRows()
+        bell.noteBegan("dev-3:expiring", at: Date(timeIntervalSinceNow: -7_200))
+        bell.noteBegan("dev-1:git", at: Date(timeIntervalSinceNow: -18_000))
+    }
+
+    /// The projects that live only on servers as the "+" menu and Welcome label them; dev-1 tells its home.
+    private func placeServerProjects(_ store: AppStore) {
+        let backend = Self.serverProjects[0].root.standardizedFileURL
+        let website = Self.serverProjects[1].root.standardizedFileURL
+        let servers = marks.machines.servers
+        guard let dev1 = servers.first(where: { $0.name == "dev-1" }),
+            let home = servers.first(where: { $0.name == "home-server" })
+        else { return }
+        marks.machines.places[backend] = [MachinePlace(machine: dev1, path: "~/srv/backend")]
+        marks.machines.places[website] = [MachinePlace(machine: home, path: "~/website")]
+        marks.machines.serverOnly[backend] = ServerOnlyProject(name: "backend", machine: "dev-1")
+        marks.machines.serverOnly[website] = ServerOnlyProject(name: "website", machine: "home-server")
+        store.machines.noteReached(
+            "dev-1",
+            ServerReach(hostId: Self.dev1Host, home: URL(filePath: "/home/deploy/", directoryHint: .isDirectory))
+        )
+    }
+
     private func notify(_ store: AppStore) {
+        if state.hasPrefix("remote-notice-") {
+            notifyMachine(store)
+            return
+        }
         guard state == "remote-flow" || state == "remote-removed", let window = store.windows.first?.id else { return }
         if state == "remote-removed" {
             let removed = RemovedPlace(
@@ -191,6 +247,21 @@ final class RemoteScreensHarness {
         )
         notice.machine = "dev-1"
         store.noticeCenter.post(.flow([notice]), category: nil, in: .project(window))
+    }
+
+    /// A machine's news of remote-notice-<moved, restarted, signin> in the stack.
+    private func notifyMachine(_ store: AppStore) {
+        let news: MachineNotice =
+            switch state {
+            case "remote-notice-moved":
+                .moved(MovedWorkspace(workspace: "fix-reattach", machine: "dev-1", claudeTabs: 2, setup: "uv sync"))
+            case "remote-notice-restarted": .restarted(machine: "dev-1", sessions: 2, at: "03:12")
+            default: .signInExpired(machine: "dev-1", agents: ["ring-buffer", "fix-reattach"])
+            }
+        // Show goes to a tab of drakkar, as the move's and the restart's go to the tab of their pane.
+        let project = store.projects.first
+        let shows = news.isMoved || state == "remote-notice-restarted"
+        store.post(news, showing: shows ? project?.tabs.first : nil, of: project)
     }
 
     // MARK: - Move

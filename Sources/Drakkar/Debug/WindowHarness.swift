@@ -96,6 +96,8 @@ final class WindowHarness {
         if state == "inbox" || state.hasPrefix("remote-inbox") {
             services.automations = InboxHarnessServices.make(root: root)
         }
+        // The "+" menu with servers lists the projects that live only on them.
+        if state == "remote-picker" { services.appState = DemoAppState(projects: RemoteScreensHarness.serverProjects) }
         store = AppStore(services: services, thisMac: thisMac)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
@@ -2283,7 +2285,13 @@ private actor DemoSettings: SettingsStore {
 }
 
 private struct DemoAppState: AppStateStore {
-    func load() async throws(PersistenceError) -> AppState? { nil }
+    /// The projects Welcome lists before any opens.
+    var projects: [Project] = []
+
+    func load() async throws(PersistenceError) -> AppState? {
+        projects.isEmpty ? nil : AppState(projects: projects)
+    }
+
     func save(_ state: AppState) async throws(PersistenceError) {}
 }
 
