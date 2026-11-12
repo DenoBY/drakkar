@@ -125,7 +125,8 @@ enum BackgroundCommands {
         return Task {
             var told = await engine.awakeStatus.enabled
             for await batch in changes {
-                guard batch.contains(where: { $0.path.hasSuffix(file) || $0.flags.contains(.mustRescan) }) else { continue }
+                let touched = batch.contains { $0.path.hasSuffix(file) || $0.flags.contains(.mustRescan) }
+                guard touched else { continue }
                 let enabled = await settings().keepAwakeWhileWorking
                 guard enabled != told else { continue }
                 told = enabled
