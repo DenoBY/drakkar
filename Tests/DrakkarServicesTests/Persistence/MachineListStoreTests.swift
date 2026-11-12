@@ -27,6 +27,28 @@ struct MachineListStoreTests {
         #expect(FileManager.default.fileExists(atPath: folder.url.appending(path: "machines.broken.json").path))
     }
 
+    /// The consent to sync connections is in the list from its first format: a list written then reads with it.
+    @Test func aListOfTheFirstFormatKeepsEachServersConsent() async throws {
+        let folder = try TempFolder()
+        let sample = """
+            {
+              "client" : "mac-1",
+              "servers" : [
+                { "address" : "me@dev-1", "name" : "dev-1", "port" : 22, "setupFinished" : true,
+                  "syncConnections" : false, "syncInstructions" : true },
+                { "address" : "me@dev-2", "name" : "dev-2", "port" : 22, "setupFinished" : true,
+                  "syncConnections" : true, "syncInstructions" : false }
+              ]
+            }
+            """
+        try Data(sample.utf8).write(to: folder.url.appending(path: "machines.json"))
+        let list = await FileMachineList(folder: AppSupportFolder(url: folder.url)).load()
+        #expect(list.servers.map(\.syncConnections) == [false, true])
+        #expect(list.servers.map(\.syncInstructions) == [true, false])
+        // A server not set up yet has not been asked.
+        #expect(!SavedServer(name: "dev-3", address: "me@dev-3").syncConnections)
+    }
+
     @Test func thisMacKeepsItsIdOnEveryLaunchAndTheStoreReadsTheSame() async throws {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)

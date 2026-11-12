@@ -40,6 +40,8 @@ package final class ConnectionsStore {
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
     /// The one look for values a delete left in Keychain, which never holds up the start.
     @ObservationIgnored private(set) var leftValues: Task<Void, Never>?
+    /// What the servers got as of the last read; a read that changes it syncs them.
+    @ObservationIgnored private var lastSynced: SyncedPart?
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var applied = 0
     /// True once the files were read: until then no connection is known to be missing.
@@ -270,9 +272,31 @@ package final class ConnectionsStore {
         // what they just wrote even while a newer read, such as the watcher's, is still under way.
         guard current > applied else { return }
         applied = current
+        let synced = SyncedPart(read)
         snapshot = read
         if found != authors { authors = found }
         isRead = true
+        if synced != lastSynced {
+            lastSynced = synced
+            app?.connectionsSync?.connectionsChanged()
+        }
+    }
+
+    /// What of the files the servers that sync connections get: the allowed versions, and the bindings of folders,
+    /// as either file keeps them.
+    private struct SyncedPart: Equatable {
+        var allowed: [Connection]
+        var allowedProjects: [String: String]
+        var folderProjects: [String: String]
+
+        init(_ snapshot: ConnectionsSnapshot) {
+            allowed = snapshot.entries.compactMap(\.allowed)
+            allowedProjects = snapshot.allowedProjects
+            folderProjects = Dictionary(
+                snapshot.folders.compactMap { folder in folder.project.map { (folder.name, $0) } },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
     }
 
     // MARK: - Checks
@@ -793,6 +817,7 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         check(connection)
+        app?.connectionsSync?.connectionsChanged()
     }
 
     /// Keeps a pasted SSH key and the passphrase the user typed, in Keychain.

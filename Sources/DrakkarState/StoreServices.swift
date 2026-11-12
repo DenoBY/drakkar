@@ -86,6 +86,8 @@ package struct StoreServices: Sendable {
     package var machineCache: (any MachineCacheStoring)?
     /// Shows the terminals of servers' sessions in panes; `nil` leaves a server's pane without one.
     package var serverTerminals: (any ServerTerminals)?
+    /// Reads what the servers that sync connections get; `nil` syncs nothing.
+    package var connectionsSource: (any ConnectionsSourceReading)?
 
     package init(
         git: any GitClient,

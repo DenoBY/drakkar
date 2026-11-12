@@ -14,6 +14,12 @@ actor ScriptedHost {
     let runId = UUID()
     /// The connections accepted, which ``push(_:)`` tells.
     private var connections: [FrameConnection] = []
+    /// The home folder the handshake tells; `nil` tells none, so the store never notes the server reached.
+    private var home: String?
+
+    func tell(home: String?) {
+        self.home = home
+    }
 
     func answer<Result: Encodable>(_ method: String, with results: Result...) throws {
         answers[method] = try results.map { try JSONValue(encoding: $0) }
@@ -60,7 +66,8 @@ actor ScriptedHost {
                 os: "linux",
                 arch: "x86_64",
                 hostTime: Timestamp(rawValue: 0),
-                runId: runId
+                runId: runId,
+                home: home
             )
             reply = try? RPCCoding.encode(RPCSuccess(id: id, result: result))
         } else if var queue = answers[method], let next = queue.first {

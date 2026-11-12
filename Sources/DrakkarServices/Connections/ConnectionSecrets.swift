@@ -218,6 +218,27 @@ package struct ConnectionSecrets: Sendable {
         return ConnectionSecretSet(values: values)
     }
 
+    /// Reads the values of the secrets named of `connection` that Keychain holds; one without a value is left out.
+    ///
+    /// - Parameters:
+    ///   - names: The secrets' names.
+    ///   - connection: The connection's full name.
+    ///   - asking: Whether Keychain may ask the user; nobody asked for a read that runs by itself.
+    /// - Returns: The values, by name.
+    /// - Throws: `KeychainError` for the first value Keychain did not give.
+    func values(of names: [String], in connection: String, asking: Bool) async throws(KeychainError)
+        -> [String: String]
+    {
+        let keychain = asking ? keychain : keychain.refusingDialogs()
+        var values: [String: String] = [:]
+        for name in names {
+            if let value = try await keychain.value(of: Self.account(connection: connection, secret: name)) {
+                values[name] = value
+            }
+        }
+        return values
+    }
+
     /// Reads the passphrase of the connection's SSH key, `nil` for a key without one.
     ///
     /// Apart from ``select(for:)``, whose values a script can get: this one goes to `ssh` alone.

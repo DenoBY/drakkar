@@ -105,6 +105,13 @@ package final class ServerMachines {
     var hostingAccess: [String: [String: GitHosting.Access]] = [:]
     /// The origins of this Mac's projects, whose hostings Settings › Machines lists for git access.
     var origins: [String] = []
+    /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
+    package var connectionsSync: ConnectionsSyncRunner? {
+        didSet {
+            connectionsSync?.onChange = { [weak self] in self?.refresh() }
+            refresh()
+        }
+    }
 
     /// What a server did while this Mac was away.
     private struct Away {
@@ -394,7 +401,11 @@ package final class ServerMachines {
             detail.port = server.port
             detail.fromSSHConfig = server.configHost != nil
             detail.lastError = statuses[server.name].flatMap(MachineState.lastError(of:))
-            detail.sync = SyncFacts(connections: server.syncConnections, instructions: server.syncInstructions)
+            detail.sync = SyncFacts(
+                connections: server.syncConnections,
+                synced: syncedCount(of: server),
+                instructions: server.syncInstructions
+            )
             if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
                 detail.signIn = SignInFacts(method: method, account: concerns[server.name]?.claude?.email)
             }
@@ -411,6 +422,14 @@ package final class ServerMachines {
                 lastSeen: server.lastSeen
             )
         }
+    }
+
+    /// How many connections the server holds as of its last sync this run; `nil` before one, or with its sync off.
+    private func syncedCount(of server: SavedServer) -> Int? {
+        guard server.syncConnections, case .synced(let count) = connectionsSync?.outcomes[server.name] else {
+            return nil
+        }
+        return count
     }
 
     private func health(of server: SavedServer) -> MachineHealth {

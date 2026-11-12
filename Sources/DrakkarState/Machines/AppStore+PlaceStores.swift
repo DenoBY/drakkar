@@ -13,7 +13,11 @@ extension AppStore {
 
     /// Opens and follows the servers' places of the open projects as their machines answer and stop answering.
     func followPlaces() {
-        machines.onReachChange = { [weak self] in self?.syncAllPlaces() }
+        machines.onReachChange = { [weak self] in
+            self?.syncAllPlaces()
+            self?.connectionsSync?.reachChanged()
+        }
+        machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         guard let cache = services.machineCache else { return }
         tasks.append(
             Task { [weak self] in

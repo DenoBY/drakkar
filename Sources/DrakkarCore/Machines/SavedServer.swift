@@ -19,6 +19,7 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     /// When the setup-token was given: it lasts a year.
     package var tokenSince: Date?
     package var syncInstructions: Bool
+    /// Whether the user agreed to sync this Mac's connections to it: off until the setup asks, as they carry secrets.
     package var syncConnections: Bool
     /// Whether the setup went past the sign-in: an unfinished one shows on the machine.
     package var setupFinished: Bool
@@ -38,7 +39,7 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
         keyFile: String? = nil,
         hostId: String? = nil,
         syncInstructions: Bool = true,
-        syncConnections: Bool = true,
+        syncConnections: Bool = false,
         setupFinished: Bool = false
     ) {
         self.name = name

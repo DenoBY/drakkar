@@ -27,6 +27,7 @@ extension LocalHost {
     ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
     ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds none.
     ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
+    ///   - connections: The copy of the Mac's connections the engine keeps, as a server's does; `nil` for none.
     ///   - sleepHold: Keeps the Mac awake while the engine's agents work; by default one that never touches the
     ///     Mac's power state.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
@@ -45,6 +46,7 @@ extension LocalHost {
         flowCommands: (any ProcessRunner)? = nil,
         flowPlugins: TestFlowPlugins? = nil,
         automations: AutomationRunnerParts? = nil,
+        connections: ConnectionStore? = nil,
         sleepHold: any SleepHold = FakeSleepHold()
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
@@ -68,6 +70,7 @@ extension LocalHost {
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
             ),
             agents: AgentAdapters.registry,
+            connections: connections,
             automations: automations,
             flowCommands: flowCommands,
             flowPlugins: flowPlugins?.setup,

@@ -151,6 +151,8 @@ package final class AppStore {
     package let inboxPanes: InboxPanes
     /// The machines and the clients of their hosts.
     package let machines: MachineStore
+    /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
+    package let connectionsSync: ConnectionsSyncRunner?
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
     /// Tells each server's host where the agents of its places' panes work, by host.
@@ -251,7 +253,8 @@ package final class AppStore {
         var services = services
         services.thisMacId = thisMac.hostId
         self.services = services
-        machines = MachineStore(thisMac: thisMac)
+        let machines = MachineStore(thisMac: thisMac)
+        self.machines = machines
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
         let groupLog = Logger(subsystem: "dev.drakkar", category: "storage")
         groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
@@ -286,11 +289,13 @@ package final class AppStore {
             createFolder: services.createFolder
         )
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
+        connectionsSync = services.connectionsSource.map { ConnectionsSyncRunner(machines: machines, source: $0) }
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self
         automations.app = self
         connections.app = self
+        connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
         inbox.app = self
         inboxPanes.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
@@ -386,6 +391,8 @@ package final class AppStore {
         // after that, by the new names.
         await automations.start(startsProgram: false)
         await connections.start()
+        // After the connections took their folders into their names: the servers get the names that stay.
+        connectionsSync?.start()
         await automations.startProgram()
         await inbox.start()
     }
@@ -400,6 +407,7 @@ package final class AppStore {
         flows.stop()
         automations.stop()
         connections.stop()
+        connectionsSync?.stop()
         inbox.stop()
         inboxPanes.endAll()
         await save()

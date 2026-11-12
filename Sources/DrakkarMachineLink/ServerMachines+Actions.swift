@@ -47,9 +47,8 @@ extension ServerMachines {
         case .showKey(let name), .changeCommitIdentity(let name), .checkGitAccess(let name), .addProject(let name),
             .fixSandbox(let name):
             continueSetup(name, resumed: SetupResume(of: action))
-        case .retrySync:
-            // Connections are not synced to servers, so there is nothing to retry.
-            Self.log.notice("Retry sync: connections are not synced to servers yet")
+        case .retrySync(let name):
+            connectionsSync?.retry(name)
         default:
             break
         }

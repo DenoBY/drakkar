@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var serverTerminals: AttachedTerminals?
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
+    private var connectionsSync: SettingsConnectionsSync?
     /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
     /// instead of ending the process, which the scenario ends itself once its report is written.
     var quitFinished: (@MainActor () -> Void)?
@@ -333,6 +334,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
         self.settingsAwake = settingsAwake
+        if let machines, let runner = store.connectionsSync {
+            let connectionsSync = SettingsConnectionsSync(
+                machines: machines,
+                runner: runner,
+                settings: screens.settingsModel
+            )
+            connectionsSync.start()
+            self.connectionsSync = connectionsSync
+        }
         coordinator.welcome?.onWorkspaceSettings = { [weak welcome, weak coordinator] root in
             Task {
                 guard let project = await welcome?.projectForSettings(root) else { return }
@@ -681,7 +691,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 statusLineCommand: environment.ownStatusLine
             )
         ])
-        return StoreServices(
+        let automations = makeAutomationServices(
+            thisMac: client,
+            environment: environment,
+            runner: runner,
+            version: version
+        )
+        var services = StoreServices(
             git: git,
             worktrees: environment.worktrees(
                 git: git,
@@ -727,13 +743,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
             agents: AgentAdapters.registry,
-            automations: makeAutomationServices(
-                thisMac: client,
-                environment: environment,
-                runner: runner,
-                version: version
-            )
+            automations: automations
         )
+        // What the servers that sync connections get: the same files and Keychain as the page's.
+        services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
+        return services
     }
 
     /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.

@@ -114,6 +114,7 @@ struct ServerWiring {
             kit: kit
         )
         places.attach(to: machines)
+        machines.connectionsSync = store.connectionsSync
         let placeMarks = PlaceMarks(app: store, machines: machines)
         placeMarks.start()
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in

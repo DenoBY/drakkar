@@ -119,11 +119,11 @@ package struct MachineProject: Hashable, Sendable {
 /// What this Mac syncs to a server.
 package struct SyncFacts: Hashable, Sendable {
     package var connections: Bool
-    /// How many connections are there.
-    package var synced: Int
+    /// How many connections are there; `nil` until a sync tells.
+    package var synced: Int?
     package var instructions: Bool
 
-    package init(connections: Bool, synced: Int = 0, instructions: Bool) {
+    package init(connections: Bool, synced: Int? = nil, instructions: Bool) {
         self.connections = connections
         self.synced = synced
         self.instructions = instructions

@@ -1102,6 +1102,7 @@ struct Harness {
     ///   - transport: Stands between the store and this Mac's host on each connection; `nil` leaves them together.
     ///   - workspaceSettings: Reads and writes the projects' workspace settings; the disk by default.
     ///   - servers: What the stores of servers' places are built over; none by default, so no place opens.
+    ///   - connectionsSource: What the servers that sync connections get; none by default, so nothing syncs.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1125,7 +1126,8 @@ struct Harness {
         turns: AgentTurnTimings = .harness(),
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
         workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: SilentLog()),
-        servers: ServerParts? = nil
+        servers: ServerParts? = nil,
+        connectionsSource: (any ConnectionsSourceReading)? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1199,6 +1201,7 @@ struct Harness {
         services.serverParts = servers?.parts
         services.serverTerminals = servers?.terminals
         services.machineCache = servers?.cache
+        services.connectionsSource = connectionsSource
         store = AppStore(services: services, thisMac: thisMac)
         store.playHooks(into: hooks)
         store.now = { clock.date }

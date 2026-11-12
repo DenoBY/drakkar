@@ -159,6 +159,31 @@ package actor ConnectionsConfig {
             as? Date
     }
 
+    /// Reads what the machines that sync connections get: the allowed copy alone, with the values Keychain holds.
+    ///
+    /// A copy that does not read fails rather than read as empty, which would remove every connection on them.
+    ///
+    /// - Parameter asking: Whether Keychain may ask the user.
+    /// - Returns: The connections and their values.
+    /// - Throws: `ConnectionsSourceError`.
+    func syncSource(asking: Bool) async throws(ConnectionsSourceError) -> AllowedConnections {
+        guard !isMoving, movingRenames() == nil else { throw .renaming }
+        let allowed: [Connection]
+        do throws(PersistenceError) {
+            allowed = try read(allowedFile)
+        } catch {
+            throw .unreadable(error)
+        }
+        let secrets = secrets
+        return try await Self.source(
+            allowed: allowed,
+            allowedProjects: allowedProjects(),
+            liveFolders: storedLayout().folders
+        ) { connection, names throws(KeychainError) in
+            try await secrets.values(of: names, in: connection.name, asking: asking)
+        }
+    }
+
     /// Returns the last allowed config of `name`, whatever `connections.json` says now.
     ///
     /// - Throws: `ConnectionRefusal.waitsForAllow` when only the file has it, `.noSuchConnection` when neither does.

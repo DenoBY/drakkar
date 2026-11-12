@@ -32,6 +32,7 @@ extension AppStore {
             project.places.append(place)
         }
         if let open = project(at: root) { syncPlaces(of: open) }
+        connectionsSync?.placesChanged(on: place.hostId)
     }
 
     /// Forgets the place of the project at `root` on the machine `hostId`.
@@ -40,6 +41,13 @@ extension AppStore {
             project.places.removeAll { $0.hostId == hostId }
         }
         if let open = project(at: root) { syncPlaces(of: open) }
+        connectionsSync?.placesChanged(on: hostId)
+    }
+
+    /// The root on the machine `hostId` of the place of the project at `root` on this Mac; `nil` without one.
+    func placeRoot(ofProjectAt root: String, on hostId: HostID) -> String? {
+        places(ofProjectAt: URL(filePath: root, directoryHint: .isDirectory))
+            .first { $0.hostId == hostId }?.path.path(percentEncoded: false)
     }
 
     /// Remembers the machine a workspace of the project at `root` was created on.

@@ -40,6 +40,8 @@ package final class MachineStore {
     package private(set) var reached: [String: ServerReach] = [:]
     /// Told after ``reached`` changes; the app opens and grays the places of the servers with it.
     @ObservationIgnored var onReachChange: (() -> Void)?
+    /// Told with a server's name after the user turned its Sync connections on or off.
+    @ObservationIgnored var onSyncConnectionsChange: ((String) -> Void)?
     /// What this Mac last knew of each server, by its host id, as read at the start and kept since.
     @ObservationIgnored var caches: [HostID: MachineCache] = [:]
     @ObservationIgnored private var links: [String: any ServerLink] = [:]
@@ -171,8 +173,10 @@ package final class MachineStore {
         // The name keys the list: a change cannot move it.
         server.name = name
         guard server != servers[index] else { return }
+        let syncChanged = server.syncConnections != servers[index].syncConnections
         servers[index] = server
         save()
+        if syncChanged { onSyncConnectionsChange?(name) }
     }
 
     /// Notes that the host of the server named `name` answers, and what it told of itself.

@@ -329,8 +329,8 @@ private struct MachinePane: View {
                         SettingsSwitch(text: "Sync connections", isOn: sync.connections) {
                             machines.perform(.setSyncConnections(machine.name, !sync.connections))
                         }
-                        if sync.connections {
-                            Text("· \(sync.synced) synced").font(fonts.small).foregroundStyle(
+                        if sync.connections, let synced = sync.synced {
+                            Text("· \(synced) synced").font(fonts.small).foregroundStyle(
                                 Theme.Color.textMuted.color
                             )
                         }
