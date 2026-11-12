@@ -424,10 +424,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Closes the focused pane, or its tab when it is the last (⌘W).
     @objc package func closePane(_ sender: Any?) {
         guard let project, project.mode == .workspaces else { return }
-        Task { [weak self, weak project] in
-            guard let project, let foreground = await self?.pool.askForegroundOfFocusedPane(in: project) else { return }
-            project.requestCloseFocusedPane(foreground)
-        }
+        pool.closeFocusedPane(in: project)
     }
 
     /// Opens the last closed tab again (⇧⌘T).

@@ -701,10 +701,8 @@ package final class TabStripView: Surface {
 
     /// × on a tab and Close tab: asks first when its agent is busy or programs run in it, a server's as its host tells.
     private func close(_ tab: TabModel) {
-        Task { [weak self] in
-            guard let foregrounds = await self?.pool.askForegrounds(in: [tab]) else { return }
-            self?.project?.requestClose(tab, foregrounds: foregrounds)
-        }
+        guard let project else { return }
+        pool.closeTab(tab, in: project)
     }
 
     /// Wires the button of a tab of another place of the project's tab, `store`: a click shows that place with the
@@ -728,12 +726,11 @@ package final class TabStripView: Surface {
             }
         }
         button.onClose = { [weak self, weak store] in
-            guard let self, store != nil else { return }
-            Task { [weak self, weak store] in
-                guard let foregrounds = await self?.pool.askForegrounds(in: [tab]), let store else { return }
-                store.requestClose(tab, foregrounds: foregrounds)
+            guard let self, let store else { return }
+            self.pool.closeTab(tab, in: store) { [weak self, weak store] in
                 // The window asks the questions of the place it shows.
-                if store.dialog != nil { self?.project?.showPlace(store) }
+                guard let store, store.dialog != nil else { return }
+                self?.project?.showPlace(store)
             }
         }
     }
@@ -813,11 +810,7 @@ package final class TabStripView: Surface {
         let others = MenuItem("Close other tabs", icon: .closeOthers) { [weak self] in
             guard let self, let project = self.project else { return }
             // Every place's tabs of the strip close.
-            let tabs = project.strip.tabs.map(\.tab)
-            Task { [weak self, weak project] in
-                guard let foregrounds = await self?.pool.askForegrounds(in: tabs) else { return }
-                project?.closeOtherTabs(than: tab, foregrounds: foregrounds)
-            }
+            self.pool.closeOtherTabs(than: tab, in: project)
         }
         let entries: [MenuEntry] =
             [

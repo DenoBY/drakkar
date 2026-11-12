@@ -17,7 +17,9 @@ extension InboxStore {
         let checker = AutomationTaskChecker(catalog: machine.store) { [host = machine.host] in await host.find($0) }
         let canCreate = app.settings.agentsCanCreateWorkspaces
         let projects = taskProjects(on: server)
-        let result = await checker.check(task, projects: projects, canCreateWorkspaces: canCreate, now: services.now())
+        // A server's run is timed by its clock, as far ahead of this Mac's as its handshake told.
+        let now = services.now().addingTimeInterval(server.flatMap { serverInboxes[$0]?.offset } ?? 0)
+        let result = await checker.check(task, projects: projects, canCreateWorkspaces: canCreate, now: now)
         let request = InboxTaskRequest(title: task.title, prompt: task.prompt, runID: task.runID)
         switch result {
         case .refused(let reason):

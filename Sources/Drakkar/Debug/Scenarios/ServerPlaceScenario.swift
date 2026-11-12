@@ -336,6 +336,10 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(folder, "gone", "~/.drakkar-host on \(server.name)")
             let left = try await server.run("ps -o args | grep -cE '[d]rakkar-host|[t]ail -F' || true")
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
+            // The window of its host's log went with it.
+            let logs = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
+            try s.check(logs.isEmpty, "the log's window closed", got: "\(logs.count) open")
+            try s.check(s.app.store.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
         }
         await s.shot("removed", of: settings)
     }

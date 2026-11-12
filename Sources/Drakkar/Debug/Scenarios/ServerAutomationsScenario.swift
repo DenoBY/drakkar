@@ -26,10 +26,11 @@ enum ServerAutomationsScenario {
             "Sources/DrakkarUI/Machines/AutomationMachines.swift",
             "Sources/DrakkarUI/Machines/MoveAutomationModel.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
+            "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",
         ),
         summary:
             "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
-            + "sheet; one on the server fires every minute while the server refuses the app, and its failure shows "
+            + "sheet, + Add on its row there makes the new one there; one on the server fires every minute while the server refuses the app, and its failure shows "
             + "in ⌘8 once the server answers again",
         launches: 5,
         needsServer: true
@@ -96,6 +97,29 @@ enum ServerAutomationsScenario {
             try s.check(here == false, "\(moved) gone from this Mac", got: "still here")
         }
         await s.shot("server-automations-there", of: settings)
+        // + Add makes the new automation on the machine of the row selected: the server's.
+        var added: String?
+        try await s.step("Click Add", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Add", in: settings))
+        } expect: {
+            let theirs = await HostAutomations(client: client).list().first { $0.displayName == "Untitled" }
+            let slug = try s.found(theirs?.slug, "Untitled in \(server.name)'s automations")
+            let row = AutomationsStore.rowKey(slug, on: host)
+            try s.check(store.automations.entry(slug: row) != nil, "its row under \(server.name)", got: "none")
+            let here = store.automations.entries.contains { entry in
+                entry.displayName == "Untitled" && store.automations.machine(ofRow: entry.slug) == nil
+            }
+            try s.check(!here, "none on this Mac", got: "one here")
+            added = slug
+        }
+        try await s.prepare("Delete Untitled on \(server.name)") {
+            _ = try await HostAutomations(client: client).delete(try s.found(added, "Untitled's folder"))
+        }
+        try await s.step("Click \(moved)") {
+            try s.user.press(try s.ui.accessibleButton(moved, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Where to run", in: settings)
+        }
         try await move(to: "This Mac", settings: settings, s: s) {
             store.automations.machine(ofAutomation: id) == nil && store.automations.entry(id: id) != nil
         }

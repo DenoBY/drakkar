@@ -34,7 +34,8 @@ package final class ReviewCoordinator {
             self?.pool.existingTerminal(for: pane.id)?.hangUp()
         }
         center.foregrounds = { [weak self] tabs in
-            self?.pool.foregrounds(in: tabs) ?? [:]
+            // A server's session not asked about yet keeps its workspace: what runs there is not known.
+            self?.pool.foregrounds(in: tabs, unasked: .serverProgram(nil)) ?? [:]
         }
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
