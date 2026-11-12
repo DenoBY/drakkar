@@ -10,6 +10,15 @@ package enum ServerFolderRefusal: Error, Hashable, Sendable {
     case notReached(server: String)
 }
 
+/// What the store of a place on a server is made over: the services there and what this Mac kept of the place.
+struct ServerStoreParts {
+    var services: StoreServices
+    /// What this Mac last knew of the place, `nil` when nothing.
+    var cached: PlaceSnapshot?
+    /// Whether the server answers now.
+    var isReached: Bool
+}
+
 /// The tab of a project that lives only on a server, which waits at launch for its server's last known state.
 struct ServerTabToRestore {
     /// The window it was in, while that window is still there.
@@ -137,9 +146,7 @@ extension AppStore {
 
     /// The services of the store of `place` on its server, and what this Mac kept of the place there: `nil` when the
     /// server neither answers nor was read before.
-    func serverServices(for place: ProjectPlace)
-        -> (services: StoreServices, cached: PlaceSnapshot?, isReached: Bool, name: String)?
-    {
+    func serverServices(for place: ProjectPlace) -> ServerStoreParts? {
         let reached = machines.serverName(of: place.hostId).flatMap { name in
             machines.reached[name].flatMap { $0.hostId == place.hostId ? (name, $0) : nil }
         }
@@ -150,7 +157,7 @@ extension AppStore {
         guard let name, let home, reached != nil || cached != nil, let link = machines.link(of: name),
             let services = services.onServer(place.hostId, client: link.client, home: home, name: name)
         else { return nil }
-        return (services, cached, reached != nil, name)
+        return ServerStoreParts(services: services, cached: cached, isReached: reached != nil)
     }
 
     /// The server's home folder, as its host told it or this Mac last kept it; `nil` when not known.

@@ -268,6 +268,12 @@ final class AppScreensHarness {
         }
     }
 
+    /// With servers, Open folder asks for the machine: its picker is not drawn here.
+    private func offerServers(in controller: WelcomeWindowController) {
+        guard machines?.hasServers == true else { return }
+        controller.onOpenOnServer = { _ in nil }
+    }
+
     private func build() async {
         await writeAutomations()
         await store.start(launchDirectory: nil)
@@ -286,8 +292,7 @@ final class AppScreensHarness {
             openSettings: { [weak self] in self?.screens.openSettings(page: nil) },
             machines: machines
         )
-        // With servers, Open folder asks for the machine: its picker is not drawn here.
-        if machines?.hasServers == true { controller.onOpenOnServer = { _ in nil } }
+        offerServers(in: controller)
         window = controller
         controller.present()
         if let window = controller.window { showMachineCard(in: window) }

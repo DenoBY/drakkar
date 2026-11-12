@@ -114,8 +114,9 @@ extension DarwinPlatform {
         guard entry != 0 else { return nil }
         defer { IOObjectRelease(entry) }
         let property = IORegistryEntryCreateCFProperty(entry, "product-name" as CFString, kCFAllocatorDefault, 0)
-        guard let data = property?.takeRetainedValue() as? Data else { return nil }
-        let name = String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)
+        guard let data = property?.takeRetainedValue() as? Data,
+            let name = String(bytes: data.prefix { $0 != 0 }, encoding: .utf8)
+        else { return nil }
         let plain = name.split(separator: " (", maxSplits: 1).first.map(String.init) ?? name
         return plain.isEmpty ? nil : plain
     }
