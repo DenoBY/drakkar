@@ -54,8 +54,8 @@ struct AutomationService: CallService {
         switch request {
         case .export(let slug):
             return .streamed(AutomationExport(package: try await store.export(slug)))
-        case .import(let package):
-            let imported = try await store.importPackage(package, log: parts.log)
+        case .import(let package, let projectPath):
+            let imported = try await store.importPackage(package, projectPath: projectPath, log: parts.log)
             call.changed(.automations, key: "")
             if !package.runs.isEmpty { call.changed(.runs, key: "") }
             return .value(imported)

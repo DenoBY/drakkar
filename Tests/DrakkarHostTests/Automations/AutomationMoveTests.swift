@@ -262,6 +262,53 @@ struct AutomationMoveTests {
         #expect(await target.entry("with-other-data")?.isRunnable == true)
     }
 
+    /// An automation of a project names where the project is on the machine it went to; Allow comes with it, as only
+    /// that field changed (SEC-7 for every other byte).
+    @Test func anAutomationOfAProjectNamesTheProjectWhereItIsThere() async throws {
+        let source = try await Machine.start()
+        let target = try await Machine.start()
+        // The projects' folders, as `automation.json` names them: without the slash a folder's URL ends with.
+        let here = String(try source.temp.folder("sundial").path(percentEncoded: false).dropLast())
+        let there = String(try target.temp.folder("sundial-there").path(percentEncoded: false).dropLast())
+        let automation = Automation(id: UUID(), name: "Nightly tests", projectPath: here, schedule: .manual)
+        let made = try await source.automations.create(automation, prompt: "Run the tests.")
+        try await source.automations.setEnabled(true, for: automation.id)
+        let entry = try #require(await source.entry(made.slug))
+        #expect(entry.isRunnable)
+        let export = try await source.automations.export(entry.slug)
+
+        // A path that is no absolute one, and a project for an automation of none, are refused.
+        #expect(
+            await Self.refusal { _ = try await target.automations.import(export.package, projectPath: "sundial") }
+                == .automationMove(.invalidPackage("sundial isn't an absolute path."))
+        )
+        let (loose, looseEntry) = try await Self.make(on: source)
+        let looseExport = try await source.automations.export(looseEntry.slug)
+        #expect(
+            await Self.refusal { _ = try await target.automations.import(looseExport.package, projectPath: "/srv/x") }
+                == .automationMove(.invalidPackage("\(loose.name) belongs to no project."))
+        )
+
+        // Something else changed on the way as well: it waits for Allow there.
+        var tampered = export.package
+        let prompt = try #require(tampered.files.firstIndex { $0.path == "PROMPT.md" })
+        tampered.files[prompt].data = Data("Run the tests, then mail the log.".utf8)
+        #expect(try await !target.automations.import(tampered, projectPath: there).allowed)
+        #expect(await target.entry(entry.slug)?.isRunnable == false)
+        _ = try await target.automations.delete(entry.slug)
+
+        let imported = try await target.automations.import(export.package, projectPath: there)
+        #expect(imported == AutomationImport(slug: entry.slug, key: export.key, allowed: true))
+        let moved = try #require(await target.entry(entry.slug))
+        #expect(moved.isRunnable && moved.isEnabled)
+        #expect(moved.automation?.projectPath == there)
+        #expect(moved.hash != entry.hash)
+        let settings = try await target.automations.read(Automation.fileName, in: entry.slug)
+        #expect(try Automation.parse(settings).projectPath == there)
+        // The machine it left ends the move by the key of what it exported.
+        _ = try await source.automations.deleteMoved(entry.slug, exported: export.key)
+    }
+
     @Test func aPackageOutsideTheFormatIsRefused() async throws {
         let source = try await Machine.start()
         let target = try await Machine.start()

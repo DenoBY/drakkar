@@ -61,8 +61,10 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     /// Reads an automation to move it to another machine, on a stream: `AutomationExport`. Refused while it runs or
     /// its Inbox asks a question (`HostError.automationMove`).
     case export(slug: String)
-    /// Writes an automation another machine exported, under its own folder name: `AutomationImport`.
-    case `import`(package: AutomationPackage)
+    /// Writes an automation another machine exported, under its own folder name: `AutomationImport`. `projectPath`,
+    /// for an automation of a project, is where that project is on this machine: its `automation.json` names it
+    /// instead, and Allow comes with it all the same (``AutomationImport/allowed``).
+    case `import`(package: AutomationPackage, projectPath: String? = nil)
     /// Asks the scheduler for one of `AutomationRequest.Action`: Run now, Stop, Stop all, an answer: `AutomationRequest`.
     case request(AutomationRequest.Action)
     /// The requests no one took yet, the scheduler's and the window's, on a stream: `[AutomationRequest]`.
@@ -124,7 +126,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
             .writeData(let slug, _, _), .delete(let slug, _), .export(let slug):
             slug
         case .restore(let deletion): deletion.slug
-        case .import(let package): package.slug
+        case .import(let package, _): package.slug
         default: nil
         }
     }

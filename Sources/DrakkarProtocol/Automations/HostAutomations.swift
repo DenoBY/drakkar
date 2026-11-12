@@ -98,11 +98,15 @@ package struct HostAutomations: AutomationStore {
         return try await StreamedAnswer.read(AutomationExport.self, from: opened.stream)
     }
 
-    /// Writes an automation another machine exported.
+    /// Writes an automation another machine exported; an automation of a project names `projectPath`, where the
+    /// project is on this machine, when one is given.
     ///
-    /// - Throws: `HostError.automationMove(.exists)` when its name or id is taken here.
-    package func `import`(_ package: AutomationPackage) async throws(HostError) -> AutomationImport {
-        let call = AutomationCall.import(package: package)
+    /// - Throws: `HostError.automationMove(.exists)` when its name or id is taken here, `.invalidPackage` for a
+    ///   `projectPath` given to an automation of no project or one that is no absolute path.
+    package func `import`(_ package: AutomationPackage, projectPath: String? = nil) async throws(HostError)
+        -> AutomationImport
+    {
+        let call = AutomationCall.import(package: package, projectPath: projectPath)
         return try await client.call(RPCMethod<AutomationCall, AutomationImport>(call.method, changesState: true), call)
     }
 

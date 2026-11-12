@@ -74,17 +74,25 @@ extension FileAutomationStore {
     /// Writes an automation another machine exported, under its folder name, with its tick, its runs and the times
     /// its schedule counts from; Allow only when what came hashes as the version allowed there.
     ///
+    /// An automation of a project names `projectPath` instead of the project's folder there, when one is given: the
+    /// project is elsewhere on this machine. Allow is checked against what came, before that, and recorded for the
+    /// folder as written: the user's move changes that one field, and nothing else that runs goes unchecked.
+    ///
     /// Everything else is in place before the folder is: a scheduler that sees it sees it whole.
     ///
     /// - Parameters:
     ///   - package: What the other machine exported.
+    ///   - projectPath: Where the automation's project is on this machine, `nil` to keep the folder it names.
     ///   - log: Where what a failure left, and a request the scheduler did not get, go.
     /// - Returns: The folder it went to, the package's key and whether Allow came with it.
     /// - Throws: `HostError.automationMove(.exists)` when the name or the id is taken here, `.invalidPackage` for
-    ///   what is not a package of this build's format; `HostError.automation` when the disk fails, after taking
-    ///   back what it wrote.
-    func importPackage(_ package: AutomationPackage, log: any HostLog) throws(HostError) -> AutomationImport {
+    ///   what is not a package of this build's format, and for a `projectPath` of an automation of no project or
+    ///   that is no absolute path; `HostError.automation` when the disk fails, after taking back what it wrote.
+    func importPackage(_ package: AutomationPackage, projectPath: String? = nil, log: any HostLog) throws(HostError)
+        -> AutomationImport
+    {
         let automation = try AutomationPackageCheck.check(package)
+        let settings = try projectPath.map { path throws(HostError) in try Self.settings(of: automation, in: path) }
         let slug = package.slug
         let taken = reader.folderNames().first { $0.lowercased() == slug.lowercased() }
         if let taken { throw .automationMove(.exists(slug: taken)) }
@@ -94,14 +102,16 @@ extension FileAutomationStore {
         let staging = places.root.appending(path: ".importing-\(UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: staging) }
         try mapped { () throws(AutomationStoreError) in try Self.lay(package.files, in: staging, mode: nil) }
-        let contents: AutomationFolderContents
-        do throws(AutomationFolderRefusal) {
-            contents = try AutomationFolderContents.read(staging, hashing: reader.hashing)
-        } catch {
-            throw .automationMove(.invalidPackage(error.description))
-        }
+        var contents = try readStaged(staging)
         let hash = (try? contents.hashParts()).map { SHA256Digest.hex(of: Data($0.approvalText.utf8)) }
         let allowed = package.allowed != nil && hash == package.allowed
+        if let settings {
+            let file = staging.appending(path: Automation.fileName, directoryHint: .notDirectory)
+            let mode: mode_t =
+                package.files.first { $0.path == Automation.fileName }?.executable == true ? 0o755 : 0o644
+            try mapped { () throws(AutomationStoreError) in try AutomationDisk.write(settings, to: file, mode: mode) }
+            contents = try readStaged(staging)
+        }
         let restore = keep(automation.id, log: log)
         var runs: [URL] = []
         do throws(AutomationStoreError) {
@@ -141,6 +151,33 @@ extension FileAutomationStore {
     }
 
     // MARK: - The parts
+
+    /// What the folder laid out at `staging` holds.
+    ///
+    /// - Throws: `HostError.automationMove(.invalidPackage)` for a folder that cannot run.
+    private func readStaged(_ staging: URL) throws(HostError) -> AutomationFolderContents {
+        do throws(AutomationFolderRefusal) {
+            return try AutomationFolderContents.read(staging, hashing: reader.hashing)
+        } catch {
+            throw .automationMove(.invalidPackage(error.description))
+        }
+    }
+
+    /// The `automation.json` of `automation` naming the project at `path` on this machine.
+    ///
+    /// - Throws: `HostError.automationMove(.invalidPackage)` for an automation of no project, or a path the file
+    ///   cannot name.
+    private static func settings(of automation: Automation, in path: String) throws(HostError) -> Data {
+        guard automation.projectPath != nil else {
+            throw .automationMove(.invalidPackage("\(automation.name) belongs to no project."))
+        }
+        var moved = automation
+        moved.projectPath = path
+        guard let data = try? moved.encoded(), (try? Automation.parse(data))?.projectPath == path else {
+            throw .automationMove(.invalidPackage("\(path) isn't an absolute path."))
+        }
+        return data
+    }
 
     /// Remembers the Allow and the tick of `id` as they are now.
     ///
