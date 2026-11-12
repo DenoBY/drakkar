@@ -123,7 +123,7 @@ struct AwakeTests {
 
     @Test(
         "An agent whose process a client tells ended in its turn, its pane still open, no longer holds the Mac",
-        arguments: [AgentTurnFact.exited(code: 1), .shellLeft, .retired]
+        arguments: [AgentTurnFact.exited(code: 1), .shellLeft, .retired, .launchFailed, .programMissing]
     )
     func deadProcess(_ fact: AgentTurnFact) async throws {
         let hold = RecordingSleepHold()

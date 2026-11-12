@@ -61,6 +61,19 @@ struct ThisMacAwakeTests {
         #expect(harness.sleepHold.holds == 2)
     }
 
+    @Test("After the app's shutdown a changed setting goes to the host no more")
+    func afterShutdown() async throws {
+        let harness = Harness()
+        _ = await harness.open()
+        #expect(await eventually { await harness.hostAwake()?.enabled == true })
+        await harness.store.shutdown()
+        var off = harness.store.settings
+        off.keepAwakeWhileWorking = false
+        await harness.store.saveSettings(off)
+        await harness.hooks.engine.withLock { $0 }?.waitForQueued()
+        #expect(await harness.hostAwake()?.enabled == true)
+    }
+
     @Test("Another setting changed sends nothing to the host")
     func otherSetting() async throws {
         let harness = Harness()

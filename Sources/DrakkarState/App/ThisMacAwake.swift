@@ -15,10 +15,14 @@ package final class ThisMacAwake {
     package private(set) var status: AwakeStatus?
     @ObservationIgnored private let power: HostPower
     @ObservationIgnored private let settings: AsyncStream<Bool>.Continuation
-    @ObservationIgnored private let sending: Task<Void, Never>
+    @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
-    /// The setting last sent, so a change of another setting sends nothing.
+    /// The setting last sent, so a change of another setting sends nothing; `nil` again after the host did not take it.
     @ObservationIgnored private var told: Bool?
+    /// The user's setting as the window has it.
+    @ObservationIgnored private var wanted: Bool?
+    /// True once the app quits: nothing is followed or sent any more.
+    @ObservationIgnored private(set) var isStopped = false
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "power")
 
@@ -29,12 +33,13 @@ package final class ThisMacAwake {
         // One call at a time, in order; of quick changes only the last waits, as the earlier ones no longer matter.
         let (settings, continuation) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
         self.settings = continuation
-        sending = Task {
+        sending = Task { [weak self] in
             for await enabled in settings {
                 do {
                     _ = try await power.keepAwake(enabled)
                 } catch {
                     Self.log.error("This Mac's host did not take Keep awake: \(String(describing: error))")
+                    self?.notTaken(enabled)
                 }
             }
         }
@@ -42,39 +47,53 @@ package final class ThisMacAwake {
 
     isolated deinit {
         settings.finish()
-        sending.cancel()
+        sending?.cancel()
         following?.cancel()
     }
 
     /// Follows what this Mac's host tells of keeping the Mac awake, until ``stop()``.
     func follow() {
-        guard following == nil else { return }
+        guard following == nil, !isStopped else { return }
         let statuses = power.statuses()
         following = Task { [weak self] in
             for await status in statuses {
-                self?.status = status
+                self?.take(status)
             }
         }
     }
 
     /// Tells this Mac's host the user's setting, after every one told before; the same setting again tells nothing.
     func keepAwake(_ enabled: Bool) {
-        guard told != enabled else { return }
+        wanted = enabled
+        guard told != enabled, !isStopped else { return }
         told = enabled
         settings.yield(enabled)
     }
 
-    /// Stops following the host's status, before the app quits.
+    /// Stops following the host's status and sending it the setting, before the app quits.
     func stop() {
+        isStopped = true
         following?.cancel()
         following = nil
+    }
+
+    /// Takes what the host told; a setting it did not take goes again once it tells anything.
+    private func take(_ status: AwakeStatus) {
+        self.status = status
+        if told == nil, let wanted, status.enabled != wanted { keepAwake(wanted) }
+    }
+
+    /// Forgets that `enabled` was told: the host did not take it.
+    private func notTaken(_ enabled: Bool) {
+        if told == enabled { told = nil }
     }
 }
 
 extension AppStore {
     /// Sends this Mac's host the setting Keep this Mac awake now, and again whenever it changes, and follows what the
-    /// host tells of it.
+    /// host tells of it; nothing once the app quits.
     func followAwake() {
+        guard !thisMacAwake.isStopped else { return }
         thisMacAwake.follow()
         let enabled = withObservationTracking {
             settings.keepAwakeWhileWorking

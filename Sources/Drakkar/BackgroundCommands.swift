@@ -102,7 +102,7 @@ enum BackgroundCommands {
             settings: settings
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
-        let following = followKeepAwake(of: engine, settings: settings)
+        let following = followKeepAwake(of: engine, in: folder, settings: settings)
         let status = await AutomationBackgroundProgram.run(
             folder: folder,
             serve: { await runner.serve() },
@@ -112,18 +112,22 @@ enum BackgroundCommands {
         return withExtendedLifetime(engine) { status }
     }
 
-    /// Tells the copy's engine the setting Keep this Mac awake again as the user changes it, at each tick of the
-    /// scheduler: a run may last hours, and the app has no way to this copy's engine.
+    /// Tells the copy's engine the setting Keep this Mac awake again each time the user changes it, as `settings.json`
+    /// in the data folder changes: a run may last hours, and the app has no way to this copy's engine.
     private static func followKeepAwake(
         of engine: HostEngine,
+        in folder: AppSupportFolder,
         settings: @escaping @Sendable () async -> Settings
     ) -> Task<Void, Never> {
-        Task {
+        // By name: FSEvents tells the real path, which may differ from the folder's, as /private/tmp from /tmp.
+        let file = "/" + FileSettingsStore.fileName
+        let changes = FSEventsWatcher().changes(under: folder.url, latency: .milliseconds(500), depth: .levels(1))
+        return Task {
             var told = await engine.awakeStatus.enabled
-            while !Task.isCancelled {
-                try? await Task.sleep(for: AutomationRunner.tickInterval)
+            for await batch in changes {
+                guard batch.contains(where: { $0.path.hasSuffix(file) || $0.flags.contains(.mustRescan) }) else { continue }
                 let enabled = await settings().keepAwakeWhileWorking
-                guard enabled != told, !Task.isCancelled else { continue }
+                guard enabled != told else { continue }
                 told = enabled
                 await engine.keepAwake(enabled)
             }
