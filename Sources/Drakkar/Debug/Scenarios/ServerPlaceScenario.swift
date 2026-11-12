@@ -154,8 +154,11 @@ enum ServerPlaceScenario {
         try await s.step("Wait for sundial's place on \(server.name)", within: .seconds(60)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
-            place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let found = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            place = found
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+            // The tab of the last launch comes back once the place read the server: Logs adds one to it.
+            try s.check(!found.tabs.isEmpty, "the place's tab of the last launch back", got: "no tab yet")
         }
         let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").project.root)
         let tabsBefore = place?.tabs.count ?? 0
