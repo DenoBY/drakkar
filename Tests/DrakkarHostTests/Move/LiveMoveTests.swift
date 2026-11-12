@@ -8,17 +8,24 @@ import Testing
 /// A workspace with a real Claude Code session moves from this Mac's host to a live server, whose Claude Code then
 /// resumes the conversation; by hand only.
 ///
-/// `DRAKKAR_LIVE_MOVE` is the docker container whose user `dev` is signed in to Claude Code in `~/.claude` with a
-/// proxy in its `settings.json`; `DRAKKAR_LIVE_MOVE_HOST` the Linux `drakkar-host` of this checkout;
-/// `DRAKKAR_LIVE_MOVE_CLAUDE` the version of Claude Code the server's host is brought to. Everything goes in a
-/// home of the test's own there, removed after it: the user's `~/.claude` is only read, its sign-in copied.
+/// `DRAKKAR_LIVE_MOVE` is the docker container; `DRAKKAR_LIVE_MOVE_CONFIG` a Claude Code config folder there whose
+/// user `dev` signed in to it himself (`CLAUDE_CONFIG_DIR=<folder> claude`), with a proxy in its `settings.json`;
+/// `DRAKKAR_LIVE_MOVE_HOST` the Linux `drakkar-host` of this checkout; `DRAKKAR_LIVE_MOVE_CLAUDE` the version of Claude
+/// Code the server's host is brought to. Everything else goes in a home of the test's own there, removed after it. The
+/// test links that config as its host's and never reads or copies its sign-in: a copy that refreshes the sign-in ends
+/// the original's. What the test's sessions leave in the config's `projects/` goes with the home.
 @Suite(
     "A workspace with a live session moves to a live server",
-    .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MOVE"] != nil)
+    .enabled(
+        if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MOVE"] != nil
+            && ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MOVE_CONFIG"] != nil
+    )
 )
 struct LiveMoveTests {
     private let environment = ProcessInfo.processInfo.environment
     private var container: String { environment["DRAKKAR_LIVE_MOVE"] ?? "" }
+    /// The signed-in config the test links, never copies.
+    private var signedIn: String { environment["DRAKKAR_LIVE_MOVE_CONFIG"] ?? "" }
     private let docker = "/usr/local/bin/docker"
 
     /// Runs `script` in the container as `dev`.
@@ -26,7 +33,11 @@ struct LiveMoveTests {
     private func run(_ script: String, user: String = "dev") async throws -> String {
         let result = try await runToEnd([docker, "exec", "-i", "-u", user, container, "bash", "-c", script])
         guard result.status == 0 else {
-            throw FixtureError(description: "\(script.prefix(160)) exited \(result.status): \(result.errors)")
+            // `claude -p` tells why it failed on stdout.
+            throw FixtureError(
+                description:
+                    "\(script.prefix(160)) exited \(result.status): \(result.errors) \(result.output.suffix(400))"
+            )
         }
         return result.output
     }
@@ -37,31 +48,34 @@ struct LiveMoveTests {
         let binary = try #require(environment["DRAKKAR_LIVE_MOVE_HOST"])
         let home = "/tmp/dmove-" + UUID().uuidString.prefix(8).lowercased()
         let config = "\(home)/.drakkar-host/claude/config"
+        let workspace = Mutex<UUID?>(nil)
         do {
             try await prepare(home: home, config: config, binary: binary)
-            try await move(home: home, config: config, version: version)
+            try await move(home: home, config: config, version: version) { id in workspace.withLock { $0 = id } }
         } catch {
-            try? await tearDown(home: home)
+            try? await tearDown(home: home, workspace: workspace.withLock { $0 })
             throw error
         }
-        try await tearDown(home: home)
+        try await tearDown(home: home, workspace: workspace.withLock { $0 })
     }
 
-    /// Makes the home of the test's own, its host and the agents' Claude Code folder with the user's sign-in.
+    /// Makes the home of the test's own and its host; the agents' Claude Code folder is a link to the signed-in one.
     private func prepare(home: String, config: String, binary: String) async throws {
-        try await run("install -d -m 700 '\(home)' '\(home)/bin' '\(home)/.drakkar-host' '\(config)'")
+        try await run(
+            "install -d -m 700 '\(home)' '\(home)/bin' '\(home)/.drakkar-host' '\(home)/.drakkar-host/claude' "
+                + "&& ln -s '\(signedIn)' '\(config)'"
+        )
         let staged = "/var/tmp/" + URL(filePath: home).lastPathComponent + "-host"
         _ = try await runToEnd([docker, "cp", binary, "\(container):\(staged)"])
         try await run(
             "install -o dev -g dev -m 755 '\(staged)' '\(home)/bin/drakkar-host' && rm '\(staged)'",
             user: "root"
         )
-        try await run(
-            "cp /home/dev/.claude/.credentials.json /home/dev/.claude/settings.json '\(config)/' && chmod 600 '\(config)'/*"
-        )
     }
 
-    private func move(home: String, config: String, version: ClaudeVersion) async throws {
+    /// Moves a workspace with a real session there; `made` is told the workspace's id, whose folder of sessions
+    /// the move makes in the signed-in config.
+    private func move(home: String, config: String, version: ClaudeVersion, made: (UUID) -> Void) async throws {
         // This Mac's host, its Claude Code folder one of the test's own.
         let disk = LocalDisk()
         let macClaude = try disk.makeFolder(named: "drakkar-live-move-claude")
@@ -89,24 +103,25 @@ struct LiveMoveTests {
         )
 
         let moving = try await MoveWorkspace.make(on: mac, bigBytes: 100_000)
+        made(moving.id)
         // The session that moves is a real one: Claude Code on the server talks it, in a folder of its own.
         try disk.remove(mac.sessionsFolder(of: moving.workspace, id: moving.id))
         let session = UUID().uuidString.lowercased()
         let word = "lighthouse-\(Int.random(in: 1000...9999))"
         let talk = "\(home)/talk"
         try await run(
-            "mkdir -p '\(home)/talk-config' '\(talk)' && cp '\(config)'/.credentials.json '\(config)'/settings.json "
-                + "'\(home)/talk-config/' && cd '\(talk)' && HOME='\(home)' CLAUDE_CONFIG_DIR='\(home)/talk-config' "
+            "mkdir -p '\(talk)' && cd '\(talk)' && HOME='\(home)' CLAUDE_CONFIG_DIR='\(signedIn)' "
                 + "DISABLE_AUTOUPDATER=1 timeout 180 /home/dev/.local/bin/claude -p --session-id \(session) "
                 + "'Remember the code word \(word). Reply with just: noted.'"
         )
-        let transcript = try await run("cat '\(home)'/talk-config/projects/*/\(session).jsonl")
+        let talked = "'\(signedIn)'/projects/\(ProjectFolderName.encode(talk))"
+        let transcript = try await run("cat \(talked)/\(session).jsonl")
         try await disk.write(
             transcript,
             to: mac.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: "\(session).jsonl")
         )
         // One copy of a session on a machine: the server's goes.
-        try await run("rm -rf '\(home)/talk-config' '\(talk)'")
+        try await run("rm -rf \(talked) '\(talk)'")
 
         let place = try await moving.place(on: server, in: URL(filePath: "\(home)/place", directoryHint: .isDirectory))
         let steps = Mutex<[MoveProgress]>([])
@@ -182,8 +197,13 @@ struct LiveMoveTests {
         await server.client.disconnect()
     }
 
-    /// Stops the test's daemon, whatever became of the test, and removes its home.
-    private func tearDown(home: String) async throws {
-        try await run("pkill -f '^\(home)/bin/drakkar-host' || true; rm -rf '\(home)'")
+    /// Stops the test's daemon, whatever became of the test, and removes its home and the folders its sessions made
+    /// in the signed-in config: the talk's, and the moved workspace's, named by `workspace`.
+    private func tearDown(home: String, workspace: UUID?) async throws {
+        var folders = ["'\(signedIn)'/projects/\(ProjectFolderName.encode(home + "/talk"))"]
+        if let workspace { folders.append("'\(signedIn)'/projects/\(ProjectFolderName.workspace(workspace))") }
+        try await run(
+            "pkill -f '^\(home)/bin/drakkar-host' || true; rm -rf \(folders.joined(separator: " ")) '\(home)'"
+        )
     }
 }

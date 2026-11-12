@@ -943,7 +943,7 @@ package actor HostEngine {
     /// for any other hook, and for a session that did not move here or read its note already.
     private nonisolated func moveNote(of receipt: HookReceipt) -> String? {
         guard let prompt = receipt.events.first(where: { $0.isPrompt && $0.subagentID == nil }) else { return nil }
-        return moveNotes.take(prompt.sessionID)
+        return moveNotes.take(prompt.sessionID, log: platform.log)
     }
 
     /// The agent's output that adds context to the session that the hook just read starts, in its turn: what it missed

@@ -282,6 +282,10 @@ struct AutomationMoveTests {
             await Self.refusal { _ = try await target.automations.import(export.package, projectPath: "sundial") }
                 == .automationMove(.invalidPackage("sundial isn't an absolute path."))
         )
+        #expect(
+            await Self.refusal { _ = try await target.automations.import(export.package, projectPath: there + "-gone") }
+                == .automationMove(.invalidPackage("\(there)-gone isn't a folder on this machine."))
+        )
         let (loose, looseEntry) = try await Self.make(on: source)
         let looseExport = try await source.automations.export(looseEntry.slug)
         #expect(

@@ -66,6 +66,13 @@ struct AgentService: CallService {
             guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
                 throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
             }
+            // A clean start allows Drakkar's tools without asking: only for a pane outside every project.
+            if case .clean = params.profile, params.placement.workspace != nil {
+                throw RPCErrorObject(
+                    code: RPCErrorObject.invalidParams,
+                    message: "a clean start is placed in no workspace"
+                )
+            }
             let terminal = try await (try engine.engine()).agentTerminal(for: params)
             let placement = params.placement
             places.place(placement)

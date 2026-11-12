@@ -165,8 +165,10 @@ extension FileAutomationStore {
 
     /// The `automation.json` of `automation` naming the project at `path` on this machine.
     ///
-    /// - Throws: `HostError.automationMove(.invalidPackage)` for an automation of no project, or a path the file
-    ///   cannot name.
+    /// The client's path is checked before it goes in: an absolute path of a folder here.
+    ///
+    /// - Throws: `HostError.automationMove(.invalidPackage)` for an automation of no project, a path the file cannot
+    ///   name, or one of no folder here.
     private static func settings(of automation: Automation, in path: String) throws(HostError) -> Data {
         guard automation.projectPath != nil else {
             throw .automationMove(.invalidPackage("\(automation.name) belongs to no project."))
@@ -175,6 +177,10 @@ extension FileAutomationStore {
         moved.projectPath = path
         guard let data = try? moved.encoded(), (try? Automation.parse(data))?.projectPath == path else {
             throw .automationMove(.invalidPackage("\(path) isn't an absolute path."))
+        }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else {
+            throw .automationMove(.invalidPackage("\(path) isn't a folder on this machine."))
         }
         return data
     }

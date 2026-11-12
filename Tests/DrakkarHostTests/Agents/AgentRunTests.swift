@@ -229,6 +229,11 @@ struct AgentRunTests {
         let listed = await HostSessionStore(client: client).sessions(in: [scratch])
         #expect(listed.map(\.id) == [Self.session])
 
+        // A clean start allows Drakkar's tools without asking: never in a workspace.
+        var placed = params
+        placed.placement = AgentPlacement(agentID: "pane-scratch", workspace: Self.workspace)
+        await #expect(throws: (any Error).self) { _ = try await client.call(.agentRun, placed) }
+
         // Without the settings of a clean start the host would give the regular ones: it refuses.
         var files = server.files
         files.cleanSettings = nil

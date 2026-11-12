@@ -195,9 +195,8 @@ protocol AgentHookReader: Sendable {
 
 /// The agents of a host as their hooks tell: the events read from each hook, and the last of each agent.
 ///
-/// It only follows: no hook waits on it for a decision. The engine answers an edit check after the reading
-/// (``HostEngine``); a hook that would get context on the Mac gets an empty answer here, which lets the agent go on
-/// as without Drakkar.
+/// It only follows: no hook waits on it for a decision. The engine answers after the reading (``HostEngine``): an
+/// edit check, the context of a starting session, and the note of a move with a moved session's first prompt.
 struct HostAgents {
     /// The readers by agent; a kind none reads goes to the default agent's.
     private var readers: [AgentKind: any AgentHookReader]

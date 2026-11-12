@@ -13,6 +13,9 @@ import DrakkarModel
 /// Only the machine a workspace went to knows that it took it, and a journal does not name the other machine: a move
 /// whose other machine may not have been listed is ended only where that cannot leave the workspace on both machines,
 /// else it waits for the other.
+///
+/// One window moves workspaces between the user's machines, and it leaves out the moves it runs: a move another window
+/// ran would be taken back under it, the workspace still on the machine it was leaving.
 package enum MoveCleanup {
     /// What the cleanup does with a move.
     package enum Step: Hashable, Sendable {

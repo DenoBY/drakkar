@@ -37,9 +37,15 @@ struct MoveNotes: Sendable {
     }
 
     /// The note `session` waits with, which it no longer waits with then; `nil` for none.
-    func take(_ session: String) -> String? {
+    ///
+    /// A note the disk does not let go goes to `log`: the agent would read it with each prompt.
+    func take(_ session: String, log: any HostLog) -> String? {
         guard let file = file(of: session), let data = try? Data(contentsOf: file) else { return nil }
-        try? FileManager.default.removeItem(at: file)
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            log.error("The note of a move stays after its agent read it", detail: String(describing: error))
+        }
         return (try? JSONDecoder().decode(Note.self, from: data))?.text
     }
 
