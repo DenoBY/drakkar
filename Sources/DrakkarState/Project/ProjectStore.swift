@@ -314,6 +314,19 @@ package final class ProjectStore: Identifiable {
         }
     }
 
+    /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
+    /// read, any store after another client or machine changed it.
+    func takeSavedPreferences() {
+        guard let preferences = app?.preferences(for: project.root) else { return }
+        setupCommand = preferences.setupCommand
+        languageServersAllowed = preferences.languageServersAllowed
+        let favourites = BranchFavourites(
+            starred: Set(preferences.favouriteBranches),
+            unstarred: Set(preferences.unstarredBranches)
+        )
+        if branchFavourites != favourites { branchFavourites = favourites }
+    }
+
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
     // `-enable-testing` in release loses that default when a test target reads the class and then
     // rejects this deinit. Drop it once such a build passes without.

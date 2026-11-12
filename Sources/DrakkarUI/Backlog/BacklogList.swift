@@ -312,6 +312,7 @@ private final class BacklogRows: NSView {
             rowViews[number] = nil
         }
         let groupStatuses = Set(groups.map(\.status))
+        let root = controller.backlog?.root ?? ""
         for (status, heading) in headings where !groupStatuses.contains(status) {
             heading.removeFromSuperview()
             headings[status] = nil
@@ -331,7 +332,7 @@ private final class BacklogRows: NSView {
                     isSelected: isSelected,
                     joinsAbove: isSelected && above,
                     joinsBelow: isSelected && below,
-                    machine: controller.machines?.machine(of: .task("\(task.number)"))
+                    machine: controller.machines?.machine(of: .backlogTask(task.number, root: root))
                 )
             }
         }

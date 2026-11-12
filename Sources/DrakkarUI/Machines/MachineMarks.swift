@@ -13,10 +13,18 @@ package enum MarkedThing: Hashable, Sendable {
     case inboxItem(String)
     /// An automation, by its id.
     case automation(String)
-    /// A Backlog task, by its id: the machine of its workspace or agent.
+    /// A Backlog task, by its project's root and number (``backlogTask(_:root:)``): the machine of its workspace or
+    /// agent.
     case task(String)
     /// A Scratch session, by its id.
     case scratchSession(String)
+}
+
+extension MarkedThing {
+    /// The task `number` of the backlog of the project at the normalized `root`: each project numbers its own.
+    package static func backlogTask(_ number: Int, root: String) -> MarkedThing {
+        .task("\(root)#\(number)")
+    }
 }
 
 /// How a pane reaches its agent on a server, when not plainly: the strip under its terminal, the word in its tab

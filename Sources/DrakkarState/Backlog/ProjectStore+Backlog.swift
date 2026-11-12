@@ -2,9 +2,11 @@ import DrakkarModel
 import Foundation
 
 extension ProjectStore {
-    /// The backlog of this project's root; a member of a folder of several repositories has the folder's.
+    /// The backlog of this project's root; a member of a folder of several repositories has the folder's, and a
+    /// server's place this Mac's project's: this Mac's replica, which the servers' come together with.
     package var rootBacklog: BacklogStore? {
-        let root = owner ?? self
+        let store = owner ?? self
+        let root = store.home ?? store
         return root.app?.backlog(for: root)
     }
 
@@ -71,18 +73,37 @@ extension ProjectStore {
         .mainSession(paneID: pane.id, sessionID: pane.sessionID)
     }
 
-    /// The listed workspace a task is worked on in; `nil` for none, or one the project does not list.
-    package func backlogWorkspace(of task: BacklogTask) -> WorkspaceModel? {
-        guard let path = task.link?.workspace?.path else { return nil }
-        return workspaces.first { PathKey.normalized($0.path) == path }
+    /// The store of the project's place a task is worked on in, this Mac's or a server's: the one that lists its
+    /// workspace, or whose tab holds its agent's pane in the main checkout; `nil` for none.
+    ///
+    /// A task's link names the workspace by its path on its machine, which only that machine's place lists.
+    package func backlogPlace(of task: BacklogTask) -> ProjectStore? {
+        switch task.link {
+        case .workspace(let workspace)?:
+            tabStore.placeGroup.first { store in
+                store.workspaces.contains { PathKey.normalized($0.path) == workspace.path }
+            }
+        case .mainSession(let paneID, let sessionID)?:
+            tabStore.placeGroup.first { $0.pane(id: paneID, session: sessionID) != nil }
+        case nil:
+            nil
+        }
     }
 
-    /// The pane an agent works on a task in, in the main checkout; `nil` once it closed ("Session closed").
+    /// The listed workspace a task is worked on in, on any of the project's machines; `nil` for none, or one no place
+    /// of the project lists.
+    package func backlogWorkspace(of task: BacklogTask) -> WorkspaceModel? {
+        guard let path = task.link?.workspace?.path else { return nil }
+        return backlogPlace(of: task)?.workspaces.first { PathKey.normalized($0.path) == path }
+    }
+
+    /// The pane an agent works on a task in, in the main checkout of any of the project's places; `nil` once it
+    /// closed ("Session closed").
     ///
     /// A pane restored on launch comes back under a new id, so it is found by its session then.
     package func backlogPane(of task: BacklogTask) -> PaneModel? {
         guard case .mainSession(let paneID, let sessionID)? = task.link else { return nil }
-        return pane(id: paneID, session: sessionID)
+        return backlogPlace(of: task)?.pane(id: paneID, session: sessionID)
     }
 
     /// The pane `id`, else the one on `session`: a pane restored on launch comes back under a new id.
@@ -92,23 +113,26 @@ extension ProjectStore {
         return tabs.lazy.flatMap(\.panes.values).first { $0.sessionID == session }
     }
 
-    /// Shows the workspace a task is worked on in, in the Workspaces mode (Go to workspace): its last tab, or
-    /// the mode with its row when it has none open.
+    /// Shows the workspace a task is worked on in, in the Workspaces mode (Go to workspace), in the place of its
+    /// machine: its last tab, or the mode with its row when it has none open.
     package func goToBacklogWorkspace(of task: BacklogTask) {
-        guard let workspace = backlogWorkspace(of: task) else { return }
-        if let tab = tab(for: workspace) {
-            activate(tab)
+        guard let place = backlogPlace(of: task), let workspace = backlogWorkspace(of: task) else { return }
+        tabStore.showPlace(place)
+        if let tab = place.tab(for: workspace) {
+            place.activate(tab)
         } else {
-            show(.workspaces)
+            place.show(.workspaces)
         }
     }
 
-    /// Shows the tab and pane an agent works on a task in, in the main checkout (Go to session).
+    /// Shows the tab and pane an agent works on a task in, in the main checkout of its machine (Go to session).
     package func goToBacklogSession(of task: BacklogTask) {
-        guard let pane = backlogPane(of: task), let tab = tabs.first(where: { $0.panes[pane.id] === pane })
+        guard let place = backlogPlace(of: task), let pane = backlogPane(of: task),
+            let tab = place.tabs.first(where: { $0.panes[pane.id] === pane })
         else { return }
+        tabStore.showPlace(place)
         tab.focusedPaneID = pane.id
-        activate(tab)
+        place.activate(tab)
     }
 
     // MARK: - Merge

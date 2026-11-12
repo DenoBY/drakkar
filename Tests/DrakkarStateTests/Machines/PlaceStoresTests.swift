@@ -34,6 +34,8 @@ struct PlaceStoresTests {
         let cache = MemoryCache()
         /// Review's notes as its host keeps them.
         let notes = ServerNotes()
+        /// Whether its places keep their preferences on its host, as the app's do; else they keep none.
+        var keepsPreferences = false
 
         init(workspaces: [String]) {
             host = LocalHost.inProcess(terminals: terminals)
@@ -45,6 +47,7 @@ struct PlaceStoresTests {
         /// What the harness builds the stores of this server's places over.
         var parts: ServerParts {
             let (git, worktrees, files, notes) = (git, worktrees, files, notes)
+            let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: .zero) : nil
             return ServerParts(
                 parts: { _ in
                     MachineParts(
@@ -59,7 +62,7 @@ struct PlaceStoresTests {
                         occupancy: FakeOccupancy(),
                         leftBehind: MachineProcesses.onThisMac(),
                         backlog: nil,
-                        preferences: nil,
+                        preferences: preferences,
                         workspaceRuns: WorkspaceRunCache(send: nil),
                         screens: PlaceScreens(
                             git: GitScreenServices(

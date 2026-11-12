@@ -154,10 +154,10 @@ final class BacklogController {
         case .mainSession?:
             return project.backlogPane(of: task)?.displayStatus ?? .idle
         case .workspace?:
-            guard let workspace = project.backlogWorkspace(of: task), project.tab(for: workspace) != nil else {
-                return .idle
-            }
-            return project.status(of: workspace)
+            guard let place = project.backlogPlace(of: task), let workspace = project.backlogWorkspace(of: task),
+                place.tab(for: workspace) != nil
+            else { return .idle }
+            return place.status(of: workspace)
         case nil:
             return .idle
         }
@@ -165,8 +165,10 @@ final class BacklogController {
 
     /// The event of a task's workspace the user has not seen, ringing its dot.
     func unseenEvent(of task: BacklogTask) -> AgentStatus? {
-        guard let project, let workspace = project.backlogWorkspace(of: task) else { return nil }
-        return project.unseenEvent(ofRow: workspace)
+        guard let place = project?.backlogPlace(of: task), let workspace = project?.backlogWorkspace(of: task) else {
+            return nil
+        }
+        return place.unseenEvent(ofRow: workspace)
     }
 
     /// True for a task an agent works on in main, in a session that closed.
@@ -299,9 +301,11 @@ final class BacklogController {
 
     private func openFile(_ reference: FileReference, of task: BacklogTask, in window: NSWindow?) {
         guard let project, let open = hooks?.openFileReference else { return }
-        let roots = [project.backlogWorkspace(of: task)?.path, project.main.path].compactMap(\.self)
+        // A file of a task worked on on a server is in that place.
+        let place = project.backlogPlace(of: task) ?? project
+        let roots = [project.backlogWorkspace(of: task)?.path, place.main.path].compactMap(\.self)
         Task { [weak self, weak window] in
-            guard !(await open(project, reference, roots)) else { return }
+            guard !(await open(place, reference, roots)) else { return }
             let message = NoticeMessage(.error, title: "File not found", detail: reference.path)
             NoticeStack.of(window)?.post(.message(message), category: nil, from: self?.noticeSource)
         }

@@ -16,6 +16,7 @@ extension AppStore {
         machines.onReachChange = { [weak self] in
             self?.syncAllPlaces()
             self?.connectionsSync?.reachChanged()
+            self?.replicas.refresh()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         guard let cache = services.machineCache else { return }
@@ -61,6 +62,7 @@ extension AppStore {
         for gone in project.placeStores where !kept.contains(where: { $0 === gone }) { gone.close() }
         if let shown = project.shownPlace, !kept.contains(where: { $0 === shown }) { project.shownPlace = nil }
         if !kept.elementsEqual(project.placeStores, by: ===) { project.placeStores = kept }
+        replicas.refresh()
     }
 
     /// The store of `place`, made over its server: live when the server answers, else from what this Mac last knew
@@ -105,9 +107,13 @@ extension AppStore {
         }
         // Its agents' hooks drive its panes from now on; the following asks again across the server's absences.
         if let (id, client) = store.services.server { followServerAgents(of: id, client: client) }
-        Task { [weak store] in
+        Task { [weak self, weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.isPlaceLive, !store.isClosed else { return }
+            // What the server keeps about the place, which its load reads.
+            await self?.readPlacePreferences(of: store)
+            guard store.isPlaceLive, !store.isClosed else { return }
+            store.takeSavedPreferences()
             await store.load()
             guard store.isPlaceLive, !store.isClosed else { return }
             // The tabs the place had when Drakkar quit, once it lists its workspaces.

@@ -153,6 +153,8 @@ package final class AppStore {
     package let machines: MachineStore
     /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
     package let connectionsSync: ConnectionsSyncRunner?
+    /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
+    package let replicas: ReplicaRunner
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
     /// Tells each server's host where the agents of its places' panes work, by host.
@@ -178,6 +180,12 @@ package final class AppStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
+    /// What each server keeps about the projects' places there, by its host id, as last read from it: the settings
+    /// the project's machines share and the server's own (``preferences(for:)``).
+    @ObservationIgnored var placePreferences: [HostID: [ProjectPreferences]] = [:]
+    /// Follows what each server tells of changes of its places' preferences, by host, with the client it follows
+    /// through.
+    @ObservationIgnored var placePreferencesFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     /// The launchers of new agents; Restart listening replaces them with ones for the new port.
     @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
     /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
@@ -290,12 +298,15 @@ package final class AppStore {
         )
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
         connectionsSync = services.connectionsSource.map { ConnectionsSyncRunner(machines: machines, source: $0) }
+        replicas = ReplicaRunner(machines: machines)
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self
         automations.app = self
         connections.app = self
         connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
+        replicas.projects = { [weak self] in self?.replicatedProjects() ?? [] }
+        replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
@@ -370,6 +381,7 @@ package final class AppStore {
         for await _ in listenForWorkspaceLists() {}
         await restore()
         syncAllPlaces()
+        replicas.start()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
         }
@@ -408,6 +420,7 @@ package final class AppStore {
         automations.stop()
         connections.stop()
         connectionsSync?.stop()
+        replicas.stop()
         inbox.stop()
         inboxPanes.endAll()
         await save()
@@ -1294,9 +1307,13 @@ package final class AppStore {
     }
 
     /// What was saved about the project at `root`; empty for a project seen for the first time.
+    ///
+    /// A server's place reads what its server keeps: the settings the project's machines share, which come there by
+    /// its replica, and the server's own, such as its setup; empty until the server first answers this run.
     func preferences(for root: URL) -> ProjectPreferences {
         let key = PathKey.normalized(root)
-        return preferences.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
+        let entries = serverPlace(at: key).map { placePreferences[$0.id] ?? [] } ?? preferences
+        return entries.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
     }
 
     /// Roots of the projects whose preferences name the flow `slug`.
@@ -1309,9 +1326,14 @@ package final class AppStore {
         Set(preferences.compactMap(\.flow)).union([settings.defaultFlow])
     }
 
-    /// Replaces what is kept about a project, for this and later launches.
+    /// Replaces what is kept about a project, for this and later launches; a server's place keeps it on its server.
     func remember(_ entry: ProjectPreferences) {
         let key = PathKey.normalized(entry.root)
+        if let place = serverPlace(at: key) {
+            rememberOnServer(entry, of: place)
+            dropNotSetUpNotice(of: entry)
+            return
+        }
         let previous = preferences.last { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: entry.root)
         preferences.removeAll { PathKey.normalized($0.root) == key }
         if !entry.isEmpty { preferences.append(entry) }
@@ -1351,7 +1373,10 @@ package final class AppStore {
             guard let read else {
                 return Self.log.error("Reading the projects' preferences again failed; they stay as they are")
             }
+            guard read != before else { return }
             preferences = read
+            // Another machine's shared settings, such as starred branches, show without a relaunch.
+            for store in allStores { store.takeSavedPreferences() }
             return
         }
     }

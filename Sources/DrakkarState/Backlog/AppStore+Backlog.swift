@@ -16,8 +16,11 @@ extension AppStore {
         let key = PathKey.normalized(root)
         if let backlog = backlogs[key] { return backlog }
         let backlog = BacklogStore(root: key, storage: services.backlog)
+        // A workspace of any of the project's machines holds its task: links name it by its path there.
         backlog.isListed = { [weak self] path in
-            self?.project(at: root)?.workspaces.contains { PathKey.normalized($0.path) == path } ?? false
+            self?.project(at: root)?.placeGroup.contains { store in
+                store.workspaces.contains { PathKey.normalized($0.path) == path }
+            } ?? false
         }
         backlog.isUndoable = { [weak self] batch in self?.trash.keeps(batch) ?? false }
         backlogs[key] = backlog

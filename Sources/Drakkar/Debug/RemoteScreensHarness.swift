@@ -331,7 +331,11 @@ final class RemoteScreensHarness {
 
     /// Fills the backlog's first two tasks' machines: they run in ring-buffer on dev-1.
     func markBacklog(of project: ProjectStore) {
-        for task in project.rootBacklog?.tasks.prefix(2) ?? [] { marks.places[.task("\(task.number)")] = "dev-1" }
+        if let backlog = project.rootBacklog {
+            for task in backlog.tasks.prefix(2) {
+                marks.places[.backlogTask(task.number, root: backlog.root)] = "dev-1"
+            }
+        }
     }
 }
 
