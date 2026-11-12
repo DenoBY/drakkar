@@ -161,10 +161,15 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     /// Open terminal on <machine> of no room: the sheet goes, and a shell opens in the project's main checkout there.
+    ///
+    /// A machine without the project's place has no checkout to open it in: the sheet stays.
     private func openTerminalOnTarget() {
-        guard let app = places?.app else { return }
-        let store = route.tab.placeStore(on: route.target) ?? route.tab
-        guard let main = store.workspaces.first(where: \.isMain) else { return }
+        guard let app = places?.app, let store = route.tab.placeStore(on: route.target),
+            let main = store.workspaces.first(where: \.isMain)
+        else {
+            Self.log.notice("Open terminal on a machine of a move without the project's place does nothing")
+            return
+        }
         model?.onClose()
         route.tab.showPlace(store)
         app.select(route.tab)

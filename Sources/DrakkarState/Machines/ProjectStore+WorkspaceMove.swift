@@ -158,17 +158,17 @@ extension ProjectStore {
     /// Opens the tabs a move closed in the workspace at `path`, in their order and split as they were, the first in
     /// front: an agent goes on with its session, a shell starts anew in its folder.
     package func reopenMovedTabs(_ moved: [MovedTab], at path: URL) {
-        for (index, moved) in moved.enumerated() {
+        for (index, closed) in moved.enumerated() {
             let tab = TabModel(workspacePath: path)
             var panes: [(PaneModel, String?)] = []
-            tab.tree = PaneTree.restore(moved.content) { state in
-                let pane = PaneModel(kind: state.kind, directory: moved.directory(of: state, at: path))
+            tab.tree = PaneTree.restore(closed.content) { state in
+                let pane = PaneModel(kind: state.kind, directory: closed.directory(of: state, at: path))
                 tab.panes[pane.id] = pane
                 panes.append((pane, state.sessionID))
                 return pane.id
             }
             tab.focusedPaneID = tab.tree?.firstLeaf
-            tab.rename(moved.title)
+            tab.rename(closed.title)
             tabs.append(tab)
             for (pane, session) in panes {
                 guard pane.kind.isAgent else {

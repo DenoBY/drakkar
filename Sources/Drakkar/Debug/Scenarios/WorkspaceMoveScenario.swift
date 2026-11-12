@@ -239,16 +239,17 @@ enum WorkspaceMoveScenario {
     private static func moveBack(_ server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let kept = try JSONDecoder().decode(Kept.self, from: Data(contentsOf: keptFile(s)))
-        var found: (project: ProjectStore, place: ProjectStore, workspace: WorkspaceModel)?
+        var found: (place: ProjectStore, workspace: WorkspaceModel)?
         try await s.step("Wait for \(name) on \(server.name) to come back", within: .seconds(60)) {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
             let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
             let workspace = try s.found(place.workspaces.first { $0.name == name }, "\(name) on \(server.name)")
             try requireSplitTab(of: workspace.path, in: place, s: s)
-            found = (project, place, workspace)
+            found = (place, workspace)
         }
-        let (project, place, workspace) = try s.found(found, "\(name) on \(server.name)")
+        let (place, workspace) = try s.found(found, "\(name) on \(server.name)")
+        let project = place.tabStore
         let window = try s.ui.projectWindow(of: project.project.root)
         let there = workspace.path.path(percentEncoded: false)
         try await openMove(name, to: thisMac, in: window, s: s)
@@ -408,8 +409,10 @@ enum WorkspaceMoveScenario {
     private static func sessionFiles(_ session: String, s: ScenarioContext) -> [URL] {
         let projects = claude(s).projects
         let folders = (try? FileManager.default.contentsOfDirectory(atPath: projects.path(percentEncoded: false))) ?? []
-        return folders.map { projects.appending(path: $0, directoryHint: .isDirectory).appending(path: "\(session).jsonl") }
-            .filter { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+        return folders.map {
+            projects.appending(path: $0, directoryHint: .isDirectory).appending(path: "\(session).jsonl")
+        }
+        .filter { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
     }
 
     /// Writes a session's transcript of two lines as Claude Code keeps it.
@@ -429,7 +432,8 @@ enum WorkspaceMoveScenario {
             "message": ["role": "assistant", "type": "message", "content": [["type": "text", "text": "Drafted."]]],
         ]
         let lines = try [user, assistant].map { record in
-            String(decoding: try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]), as: UTF8.self)
+            String(bytes: try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]), encoding: .utf8)
+                ?? ""
         }
         let file = claude(s).projects.appending(path: ProjectFolderName.encode(path), directoryHint: .isDirectory)
             .appending(path: "\(session).jsonl")

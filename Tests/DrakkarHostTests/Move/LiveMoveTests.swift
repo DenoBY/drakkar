@@ -6,14 +6,16 @@ import Synchronization
 import Testing
 
 /// A workspace with a real Claude Code session moves from this Mac's host to a live server, whose Claude Code then
-/// resumes the conversation; by hand only.
+/// resumes the conversation and edits by the new path, and back to this Mac with what it said there; by hand only.
 ///
 /// `DRAKKAR_LIVE_MOVE` is the docker container; `DRAKKAR_LIVE_MOVE_CONFIG` a Claude Code config folder there whose
 /// user `dev` signed in to it himself (`CLAUDE_CONFIG_DIR=<folder> claude`), with a proxy in its `settings.json`;
 /// `DRAKKAR_LIVE_MOVE_HOST` the Linux `drakkar-host` of this checkout; `DRAKKAR_LIVE_MOVE_CLAUDE` the version of Claude
-/// Code the server's host is brought to. Everything else goes in a home of the test's own there, removed after it. The
-/// test links that config as its host's and never reads or copies its sign-in: a copy that refreshes the sign-in ends
-/// the original's. What the test's sessions leave in the config's `projects/` goes with the home.
+/// Code the server's host is brought to; `DRAKKAR_LIVE_MOVE_BACKUP`, when set, a folder of this Mac outside Claude
+/// Code's projects that keeps a copy of the session's transcript before the move. Everything else goes in a home of the
+/// test's own there, removed after it. The test reaches that config only through a link in its home, its host's config,
+/// and never reads or copies its sign-in: a copy that refreshes the sign-in ends the original's. What the test's
+/// sessions leave in the config's `projects/` goes with the home.
 @Suite(
     "A workspace with a live session moves to a live server",
     .enabled(
@@ -110,12 +112,15 @@ struct LiveMoveTests {
         let word = "lighthouse-\(Int.random(in: 1000...9999))"
         let talk = "\(home)/talk"
         try await run(
-            "mkdir -p '\(talk)' && cd '\(talk)' && HOME='\(home)' CLAUDE_CONFIG_DIR='\(signedIn)' "
+            "mkdir -p '\(talk)' && cd '\(talk)' && HOME='\(home)' CLAUDE_CONFIG_DIR='\(config)' "
                 + "DISABLE_AUTOUPDATER=1 timeout 180 /home/dev/.local/bin/claude -p --session-id \(session) "
                 + "'Remember the code word \(word). Reply with just: noted.'"
         )
-        let talked = "'\(signedIn)'/projects/\(ProjectFolderName.encode(talk))"
+        let talked = "'\(config)'/projects/\(ProjectFolderName.encode(talk))"
         let transcript = try await run("cat \(talked)/\(session).jsonl")
+        if let backup = environment["DRAKKAR_LIVE_MOVE_BACKUP"] {
+            try await disk.write(transcript, to: URL(filePath: backup).appending(path: "\(session).jsonl"))
+        }
         try await disk.write(
             transcript,
             to: mac.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: "\(session).jsonl")
@@ -192,6 +197,37 @@ struct LiveMoveTests {
         )
         print("live resume by path: \(byPath.trimmingCharacters(in: .whitespacesAndNewlines))")
         #expect(byPath.contains(word))
+
+        // Back to this Mac with what the agent did and said there: the server keeps nothing of it.
+        let said = try await run("cat '\(moved.path(percentEncoded: false))'")
+        let back = try await WorkspaceMove(
+            source: server.client,
+            target: mac.client,
+            sourceClaude: HostClaudeSetup(client: server.client),
+            targetClaude: FakeClaude(version.description),
+            reconnectWait: .seconds(120)
+        )
+        .run(
+            MovePlan(
+                id: UUID(),
+                workspace: result.arrival.workspace,
+                copy: MoveWorkspace.copy,
+                project: moving.project,
+                layout: moving.layout,
+                from: "dev-server",
+                to: "This Mac"
+            )
+        ) { _ in }
+        #expect(back.arrival.workspace.path == moving.workspace)
+        #expect(try await mac.disk.text(of: moving.workspace.appending(path: "moved.txt")).contains(word))
+        let returned = try #require(back.transcripts[session])
+        #expect(try await mac.disk.text(of: returned) == said)
+        let left = try await run(
+            "test -e '\(folder)' && echo folder; test -e '\(moved.path(percentEncoded: false))' && echo session; true"
+        )
+        let kept = left.trimmingCharacters(in: .whitespacesAndNewlines)
+        print("live back: \(returned.lastPathComponent), left on the server: \(kept.isEmpty ? "nothing" : kept)")
+        #expect(kept.isEmpty)
         await mac.client.disconnect()
         _ = try? await server.client.call(.shutdown, HostShutdownParams())
         await server.client.disconnect()
@@ -200,8 +236,10 @@ struct LiveMoveTests {
     /// Stops the test's daemon, whatever became of the test, and removes its home and the folders its sessions made
     /// in the signed-in config: the talk's, and the moved workspace's, named by `workspace`.
     private func tearDown(home: String, workspace: UUID?) async throws {
-        var folders = ["'\(signedIn)'/projects/\(ProjectFolderName.encode(home + "/talk"))"]
-        if let workspace { folders.append("'\(signedIn)'/projects/\(ProjectFolderName.workspace(workspace))") }
+        // Through the link, which goes with the home after them.
+        let config = "\(home)/.drakkar-host/claude/config"
+        var folders = ["'\(config)'/projects/\(ProjectFolderName.encode(home + "/talk"))"]
+        if let workspace { folders.append("'\(config)'/projects/\(ProjectFolderName.workspace(workspace))") }
         try await run(
             "pkill -f '^\(home)/bin/drakkar-host' || true; rm -rf \(folders.joined(separator: " ")) '\(home)'"
         )
