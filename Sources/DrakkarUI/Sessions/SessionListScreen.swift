@@ -26,7 +26,7 @@ final class SessionListScreen: Panel {
         filters.machines = machines
         var actions = SessionRowActions(
             view: { [weak store] row in store?.view(row.summary) },
-            goToTab: { [weak store] row in store?.project.goToTab(of: row.liveness) },
+            goToTab: { [weak store] row in store?.goToTab(of: row) },
             continueSession: { [weak store] row in Task { await store?.continueSession(row) } },
             fork: { [weak store] row in Task { await store?.fork(row) } },
             beginRename: { [weak store] row in store?.beginRename(row.id) },

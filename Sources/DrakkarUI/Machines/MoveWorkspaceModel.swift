@@ -38,6 +38,8 @@ package enum MoveBlocker: Hashable, Sendable {
     case offline(since: String)
     /// Claude is not signed in on the target: the agent could not go on there.
     case signedOut
+    /// Claude is not signed in on this Mac, the target: `command` in a terminal signs it in, then Retry.
+    case signedOutHere(command: String)
 }
 
 /// What a workspace takes along, as the source and the target told before the move.
@@ -337,6 +339,12 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         case .offline(let since): .init(text: "\(to) is offline since \(since).", link: "Reconnect")
         case .signedOut:
             .init(text: "Claude isn't signed in on \(to): the agent can't go on there.", link: "Sign in again…")
+        case .signedOutHere(let command):
+            .init(
+                text: "Claude isn't signed in on \(to): the agent can't go on there.",
+                link: "Retry",
+                command: command
+            )
         }
     }
 

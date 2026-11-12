@@ -89,6 +89,7 @@ extension PlaceSheets {
             await Self.measure(workspace, in: source, into: model)
             await runner.checkRoom()
         }
+        runner.startSignInCheck()
         return model
     }
 

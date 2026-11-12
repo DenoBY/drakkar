@@ -1,0 +1,126 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// Sessions of every machine of a project: each place's sessions in one list, each going on in its place on its
+/// machine, a server that does not answer listing what it last told, kept for the next launch.
+@MainActor
+@Suite(.hangGuard)
+struct ServerSessionsTests {
+    private func summary(_ id: String, title: String, in folder: URL, updated: TimeInterval) -> SessionSummary {
+        SessionSummary(
+            id: id,
+            agent: .claude,
+            cwd: folder,
+            title: title,
+            titleSource: .generated,
+            branch: "main",
+            messageCount: 4,
+            startedAt: nil,
+            updatedAt: Date(timeIntervalSince1970: updated),
+            isHeadless: false,
+            transcript: URL(filePath: "/t/\(id).jsonl")
+        )
+    }
+
+    private struct Fixture {
+        let harness: Harness
+        let server: PlaceStoresTests.Server
+        let project: ProjectStore
+        let place: ProjectStore
+        let sessions: SessionsStore
+    }
+
+    /// A project with a place on a server, each with a session, and the Sessions list of the project's tab following.
+    private func fixture() async throws -> Fixture {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        harness.sessions.summaries.withLock {
+            $0 = [summary("s-mac", title: "Fix reattach after ssh drop", in: harness.root, updated: 100)]
+        }
+        server.sessions.summaries.withLock {
+            $0 = [summary("s-dev", title: "Ring buffer for pane scrollback", in: server.root, updated: 200)]
+        }
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { place.workspaceLayout != nil })
+        let sessions = SessionsStore(project: project)
+        sessions.resume()
+        #expect(await eventually { Set(sessions.summaries.map(\.id)) == ["s-mac", "s-dev"] })
+        return Fixture(harness: harness, server: server, project: project, place: place, sessions: sessions)
+    }
+
+    @Test("The list holds every machine's sessions, newest first, each with its place there")
+    func everyMachinesSessions() async throws {
+        let fixture = try await fixture()
+        let sessions = fixture.sessions
+        #expect(sessions.summaries.map(\.id) == ["s-dev", "s-mac"])
+        #expect(sessions.store(ofSession: "s-dev") === fixture.place)
+        #expect(sessions.store(ofSession: "s-mac") === fixture.project)
+        #expect(fixture.place.listedSessions?.map(\.id) == ["s-dev"])
+        #expect(fixture.project.listedSessions == nil)
+        let rows = sessions.untimedRows()
+        #expect(rows.first { $0.id == "s-dev" }?.place == .main)
+        #expect(rows.first { $0.id == "s-mac" }?.place == .main)
+        #expect(!sessions.isOffline("s-dev"))
+    }
+
+    @Test("Continue takes a server's session up in a new tab of its place there, which the project's tab shows")
+    func continueOnItsMachine() async throws {
+        let fixture = try await fixture()
+        let row = try #require(fixture.sessions.untimedRows().first { $0.id == "s-dev" })
+        let tabs = fixture.place.tabs.count
+
+        await fixture.sessions.continueSession(row)
+
+        #expect(fixture.project.shownStore === fixture.place)
+        #expect(fixture.place.tabs.count == tabs + 1)
+        let pane = try #require(fixture.place.tabs.last?.agentPane)
+        #expect(pane.sessionID == "s-dev")
+        #expect(fixture.place.mode == .workspaces)
+        #expect(fixture.project.tabs.allSatisfy { $0.agentPane?.sessionID != "s-dev" })
+    }
+
+    @Test("A server that stops answering lists what it last told, refuses Continue and View, and its cache keeps them")
+    func silentServerListsWhatItTold() async throws {
+        let fixture = try await fixture()
+        let sessions = fixture.sessions
+        let tabs = fixture.place.tabs.count
+
+        fixture.harness.store.machines.noteUnreached(fixture.server.name)
+
+        #expect(sessions.isOffline("s-dev"))
+        #expect(Set(sessions.summaries.map(\.id)) == ["s-mac", "s-dev"])
+        let row = try #require(sessions.untimedRows().first { $0.id == "s-dev" })
+        await sessions.continueSession(row)
+        await sessions.fork(row)
+        sessions.view(row.summary)
+        #expect(fixture.place.tabs.count == tabs)
+        #expect(sessions.viewer == nil)
+        // What the window kept of the place lists the session for the next launch while the server does not answer.
+        let host = try #require(fixture.place.services.server?.id)
+        #expect(
+            await eventually { await fixture.server.cache.load(host)?.places.first?.sessions?.map(\.id) == ["s-dev"] }
+        )
+    }
+
+    @Test("A place shown from what the last run kept lists its sessions as they were")
+    func cachedPlaceListsItsSessions() async throws {
+        let fixture = try await fixture()
+        let snapshot = PlaceSnapshot(
+            root: fixture.server.root.path(percentEncoded: false),
+            home: "/home/dev",
+            branch: "main",
+            sessions: [summary("s-old", title: "Daemon: one pty per session", in: fixture.server.root, updated: 50)]
+        )
+        fixture.place.showCached(snapshot)
+        #expect(fixture.place.listedSessions?.map(\.id) == ["s-old"])
+        #expect(fixture.place.snapshot(home: URL(filePath: "/home/dev")).sessions?.map(\.id) == ["s-old"])
+    }
+}

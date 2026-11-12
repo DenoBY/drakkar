@@ -66,6 +66,8 @@ final class AutomationMoveRunner: AutomationMoving {
         switch blocker {
         case .offline: perform(.reconnect(route.to))
         case .signedOut: perform(.signIn(route.to))
+        // An automation's move does not look at this Mac's sign-in: its runs start the agent this Mac's way.
+        case .signedOutHere: break
         case .noSpace:
             // The sheet offers no other way to free room yet.
             Self.log.notice("Open terminal on a machine of an automation's move does nothing yet")

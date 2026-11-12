@@ -36,6 +36,14 @@ package struct MoveSheet: Equatable {
     package struct Blocker: Equatable {
         package var text: String
         package var link: String?
+        /// What to run in a terminal to solve it, in the command block under the strip.
+        package var command: String?
+
+        package init(text: String, link: String? = nil, command: String? = nil) {
+            self.text = text
+            self.link = link
+            self.command = command
+        }
     }
 
     /// Why the move stopped: the reason, the output with Copy, what stays.
@@ -227,16 +235,19 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
     }
 
     private func blockerStrip(_ blocker: MoveSheet.Blocker) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
-            StatusDot(style: .error).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-            Text(blocker.text).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: DesignTokens.Space.s8)
-            if let link = blocker.link {
-                SettingsLink(title: link, font: fonts.small) { model.press(.blockerLink) }
+        VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s8) {
+                StatusDot(style: .error).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                Text(blocker.text).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: DesignTokens.Space.s8)
+                if let link = blocker.link {
+                    SettingsLink(title: link, font: fonts.small) { model.press(.blockerLink) }
+                }
             }
+            .strip()
+            if let command = blocker.command { CommandBox(text: command) }
         }
-        .strip()
     }
 
     private func stepRow(_ item: InstallItem) -> some View {

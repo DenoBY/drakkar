@@ -14,6 +14,9 @@ package final class MoveCleanupRunner {
     package var excluding: () -> Set<UUID> = { [] }
     /// Told what became of each move a cleanup found; the default logs it.
     package var ended: ([UUID: MoveCleanup.Outcome]) -> Void = MoveCleanupRunner.log(_:)
+    /// Told once a launch of each move whose workspace reached the machine it went to while the one it left kept its
+    /// copy: what changed there after the move is only there.
+    package var stayed: (StayedMove) -> Void = { _ in }
 
     private let machines: MachineStore
     private var running: Task<Void, Never>?
@@ -21,6 +24,8 @@ package final class MoveCleanupRunner {
     private var hasRun = false
     /// The servers that answered when last told: one that answers anew is listed again.
     private var reached: Set<String> = []
+    /// The moves ``stayed`` was told of.
+    private var toldStayed: Set<UUID> = []
 
     nonisolated private static let logger = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -83,6 +88,27 @@ package final class MoveCleanupRunner {
             excluding: excluding()
         )
         if !outcomes.isEmpty { ended(outcomes) }
+        for (id, outcome) in outcomes {
+            guard case .notReleased(let error) = outcome, toldStayed.insert(id).inserted,
+                let (host, status) = Self.source(of: id, in: lists)
+            else { continue }
+            stayed(
+                StayedMove(
+                    id: id,
+                    workspace: status.workspace.lastPathComponent,
+                    machine: machines.serverName(of: host) ?? machines.thisMac.client.clientInfo.name,
+                    reason: error.words
+                )
+            )
+        }
+    }
+
+    /// The machine a move leaves, and what its journal says of it.
+    private static func source(of id: UUID, in lists: [HostID: [MoveStatus]]) -> (HostID, MoveStatus)? {
+        for (host, list) in lists {
+            if let status = list.first(where: { $0.id == id && $0.role == .source }) { return (host, status) }
+        }
+        return nil
     }
 
     nonisolated private static func log(_ outcomes: [UUID: MoveCleanup.Outcome]) {
@@ -98,5 +124,21 @@ package final class MoveCleanupRunner {
                 )
             }
         }
+    }
+}
+
+/// A move whose workspace reached the machine it went to while the machine it left kept its copy.
+package struct StayedMove: Hashable, Sendable {
+    package var id: UUID
+    /// The workspace's folder name.
+    package var workspace: String
+    /// The machine it left, as the user names it.
+    package var machine: String
+    /// Why that machine kept its copy, in its host's words.
+    package var reason: String
+
+    /// The bell's line: `fix-reattach: changes stayed on dev-1`.
+    package var title: String {
+        "\(workspace): changes stayed on \(machine)"
     }
 }

@@ -377,6 +377,57 @@ struct AppStateMigrationTests {
         #expect(!FileManager.default.fileExists(atPath: support.backup.path))
     }
 
+    @Test("Scratch of a file written before the machine was picked reads and writes back as it was")
+    func scratchBeforeItsMachineRoundTrips() async throws {
+        let sample = #"""
+            {"version": 4, "groups": [], "windows": [], "projects": [],
+             "scratch": {"currentSession": "s-2", "sessions": [
+              {"id": "s-2", "folder": "file:///home/dev/.drakkar-host/scratch/", "machine": "dev-1-host"},
+              {"id": "s-1", "folder": "file:///Users/dev/Library/Application%20Support/Drakkar/scratch/"}]}}
+            """#
+        let support = try Support(state: sample)
+        let store = FileAppStateStore(folder: support.folder)
+        let state = try #require(try await store.load())
+        let scratch = try #require(state.scratch)
+        #expect(scratch.currentSession == "s-2")
+        #expect(scratch.sessions.map(\.id) == ["s-2", "s-1"])
+        #expect(scratch.sessions.map(\.machine) == [HostID(rawValue: "dev-1-host"), nil])
+        #expect(scratch.sessions.allSatisfy { $0.known == nil })
+        #expect(scratch.lastMachine == nil)
+
+        try await store.save(state)
+        let text = try support.stateText
+        #expect(!text.contains("lastMachine"))
+        #expect(!text.contains("known"))
+        let again = try #require(try await FileAppStateStore(folder: support.folder).load())
+        #expect(again.scratch == scratch)
+    }
+
+    @Test("Scratch's last machine and what the history knew of a server's session come back")
+    func scratchMachineRoundTrips() async throws {
+        let support = try Support(state: nil)
+        let host = HostID(rawValue: "dev-1-host")
+        let known = ScratchSessionTitle(title: "Why is apt locked", date: Date(timeIntervalSince1970: 1_800_000_000))
+        let state = AppState(
+            scratch: ScratchState(
+                currentSession: "s-1",
+                sessions: [
+                    ScratchSessionRecord(
+                        id: "s-1",
+                        folder: URL(filePath: "/home/dev/.drakkar-host/scratch/", directoryHint: .isDirectory),
+                        machine: host,
+                        known: known
+                    )
+                ],
+                lastMachine: host
+            )
+        )
+        try await FileAppStateStore(folder: support.folder).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: support.folder).load())
+        #expect(loaded.scratch == state.scratch)
+        #expect(loaded.version == 4)
+    }
+
     @Test("A place that does not read loses only itself; a second place on one machine is dropped")
     func unreadablePlaces() async throws {
         let support = try Support(

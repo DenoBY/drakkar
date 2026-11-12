@@ -47,6 +47,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var hasArrived = false
     /// A machine stayed away: both journals keep the move for Retry, with the same id.
     private var waitsForMachine = false
+    /// The look at the target's sign-in under way.
+    private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
     var ended: () -> Void = {}
 
@@ -104,6 +106,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         switch blocker {
         case .offline: machines.model.perform(.reconnect(route.to))
         case .signedOut: machines.model.perform(.signIn(route.to))
+        case .signedOutHere: startSignInCheck()
         case .noSpace:
             openTerminalOnTarget()
         }
@@ -115,6 +118,54 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     // MARK: - Before the move
+
+    /// The command that signs this Mac's Claude Code in, as the blocker of a move here shows it.
+    static let signInHere = "claude /login"
+
+    /// Starts the look at the target's sign-in again, in place of the one under way.
+    func startSignInCheck() {
+        signInCheck?.cancel()
+        signInCheck = Task { [weak self] in await self?.checkSignIn() }
+    }
+
+    /// Asks the target's Claude Code whether it is signed in, and tells the sheet.
+    ///
+    /// An agent moved where it is not could not go on. While it is not, it asks again until the sheet goes or the move
+    /// starts.
+    private func checkSignIn() async {
+        guard let claude = targetClaude else { return }
+        while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self,
+            !Task.isCancelled
+        {
+            let signedIn: Bool
+            do {
+                signedIn = try await claude.isSignedIn()
+            } catch {
+                // The move checks the sign-in itself; the sheet goes without the blocker.
+                Self.log.error("A move's sign-in check failed: \(MachineWords.of(error), privacy: .private)")
+                return
+            }
+            // Re-check after await: the move may have started, the sheet gone, or a Retry asked again.
+            guard let model = self.model, model.stage == .review, !Task.isCancelled else { return }
+            var facts = model.facts
+            if !signedIn {
+                facts.blocker = route.targetIsServer ? .signedOut : .signedOutHere(command: Self.signInHere)
+            } else if facts.blocker.map(Self.isSignIn) == true {
+                facts.blocker = nil
+            }
+            if facts != model.facts { model.update(facts) }
+            guard !signedIn else { return }
+            try? await Task.sleep(for: PlaceSheets.roomRecheck)
+        }
+    }
+
+    /// True for the blockers of a sign-in, which only ``checkSignIn()`` sets and lifts.
+    private static func isSignIn(_ blocker: MoveBlocker) -> Bool {
+        switch blocker {
+        case .signedOut, .signedOutHere: true
+        case .noSpace, .offline: false
+        }
+    }
 
     /// Reads what the move would carry from the source and the room the target has, and tells the sheet: the folders
     /// that would stay behind, and no room as the blocker; while it lacks room, it reads the target's again until
@@ -142,7 +193,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             if first { facts.left = estimate.left }
             first = false
             let lacks = free.map { $0 < needed } ?? false
-            if lacks, let free {
+            // A sign-in the target lacks stays the blocker: it goes first.
+            if lacks, let free, facts.blocker.map(Self.isSignIn) != true {
                 facts.blocker = .noSpace(free: Self.size(free), needed: Self.size(needed))
             } else if case .noSpace? = facts.blocker {
                 facts.blocker = nil
@@ -343,7 +395,12 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         if route.tab.shownStore === route.source { route.tab.showPlace(target) }
         target.reopenMovedTabs(moved, at: path)
         // Its Backlog tasks follow it; the agent that asked for it hears from it by its id, which the move kept.
-        route.tab.noteWorkspaceMoved(from: route.workspace.path, to: path, branch: route.workspace.branch)
+        route.tab.noteWorkspaceMoved(
+            from: route.workspace.path,
+            to: path,
+            branch: route.workspace.branch,
+            placeRoot: target.project.root
+        )
         guard runsSetup, let setup = model?.facts.setup else { return nil }
         model?.started(.setup)
         let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent

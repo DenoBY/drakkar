@@ -111,7 +111,7 @@ struct MachineCacheStoreTests {
         await store.save(cache, for: host)
         let read = try #require(await store.load(host))
         #expect(read == cache)
-        #expect(read.version == 3)
+        #expect(read.version == MachineCache.currentVersion)
 
         // An older Drakkar reads the places and leaves the rest.
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
@@ -130,5 +130,47 @@ struct MachineCacheStoreTests {
         #expect(old.notices == nil)
         #expect(old.inbox == nil)
         #expect(old.automations == nil)
+    }
+
+    @Test func layoutFourKeepsEachPlacesSessionsAndAPlaceOfLayoutThreeReadsWithout() async throws {
+        let folder = try TempFolder()
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        let host = HostID(rawValue: "6f1c")
+        let session = SessionSummary(
+            id: "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d",
+            agent: .claude,
+            cwd: URL(filePath: "/home/dev/projects/sundial", directoryHint: .isDirectory),
+            title: "Ring buffer for pane scrollback",
+            titleSource: .generated,
+            branch: "main",
+            messageCount: 27,
+            startedAt: nil,
+            updatedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            isHeadless: false,
+            transcript: URL(filePath: "/home/dev/.drakkar-host/claude/config/projects/x/7a6b.jsonl")
+        )
+        let place = PlaceSnapshot(
+            root: "/home/dev/projects/sundial",
+            home: "/home/dev",
+            branch: "main",
+            sessions: [session]
+        )
+        await store.save(MachineCache(places: [place]), for: host)
+        let read = try #require(await store.load(host))
+        #expect(read.version == 4)
+        #expect(read.places == [place])
+
+        // A place of layout 3 has no sessions; one whose sessions do not read keeps the rest.
+        let file = folder.url.appending(path: "machines/6f1c/cache.json")
+        let sample = """
+            {"version":3,"places":[{"additions":1,"branch":"main","deletions":2,"home":"/home/dev",\
+            "root":"/home/dev/projects/sundial","workspaces":[],"sessions":[{"id":7}]}]}
+            """
+        try Data(sample.utf8).write(to: file)
+        let old = try #require(await store.load(host))
+        #expect(old.version == 3)
+        #expect(old.places.map(\.root) == ["/home/dev/projects/sundial"])
+        #expect(old.places.first?.additions == 1)
+        #expect(old.places.first?.sessions == nil)
     }
 }

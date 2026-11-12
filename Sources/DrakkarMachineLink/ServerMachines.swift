@@ -369,7 +369,8 @@ package final class ServerMachines {
                     ServerReach(
                         hostId: result.hostId,
                         home: URL(filePath: home, directoryHint: .isDirectory),
-                        shell: result.shell
+                        shell: result.shell,
+                        scratch: result.scratch.map { URL(filePath: $0, directoryHint: .isDirectory) }
                     )
                 )
             }

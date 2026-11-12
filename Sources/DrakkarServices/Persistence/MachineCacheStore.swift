@@ -9,11 +9,12 @@ import os
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
 /// exception: they wait here for the server, which takes them when it answers.
 ///
-/// Layout 2 adds the place in the notices and the Inbox, layout 3 the automations; a Drakkar of an earlier layout reads
-/// it and leaves out what it does not know, and a file of an earlier layout reads here without it.
+/// Layout 2 adds the place in the notices and the Inbox, layout 3 the automations, layout 4 the sessions of each place;
+/// a Drakkar of an earlier layout reads it and leaves out what it does not know, and a file of an earlier layout reads
+/// here without it.
 package struct MachineCache: Codable, Sendable, Hashable {
     /// The layout this Drakkar writes.
-    package static let currentVersion = 3
+    package static let currentVersion = 4
 
     /// The layout the file was written in; 1 for one written before it had one.
     package var version: Int
@@ -89,6 +90,8 @@ package struct PlaceSnapshot: Codable, Sendable, Hashable {
     package var workspaces: [CopySnapshot]
     /// Review's notes written while the server did not answer; `nil` when none wait for it.
     package var heldNotes: HeldReviewNotes?
+    /// The sessions of the place's folders as the Sessions list last read them; `nil` when it never did.
+    package var sessions: [SessionSummary]?
 
     package init(
         root: String,
@@ -97,7 +100,8 @@ package struct PlaceSnapshot: Codable, Sendable, Hashable {
         additions: Int = 0,
         deletions: Int = 0,
         workspaces: [CopySnapshot] = [],
-        heldNotes: HeldReviewNotes? = nil
+        heldNotes: HeldReviewNotes? = nil,
+        sessions: [SessionSummary]? = nil
     ) {
         self.root = root
         self.home = home
@@ -106,6 +110,24 @@ package struct PlaceSnapshot: Codable, Sendable, Hashable {
         self.deletions = deletions
         self.workspaces = workspaces
         self.heldNotes = heldNotes
+        self.sessions = sessions
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case root, home, branch, additions, deletions, workspaces, heldNotes, sessions
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        root = try container.decode(String.self, forKey: .root)
+        home = try container.decode(String.self, forKey: .home)
+        branch = try container.decodeIfPresent(String.self, forKey: .branch)
+        additions = try container.decode(Int.self, forKey: .additions)
+        deletions = try container.decode(Int.self, forKey: .deletions)
+        workspaces = try container.decode([CopySnapshot].self, forKey: .workspaces)
+        heldNotes = try container.decodeIfPresent(HeldReviewNotes.self, forKey: .heldNotes)
+        // Only a copy of what the server lists: one this Drakkar cannot read costs the list, not the place.
+        sessions = (try? container.decodeIfPresent([SessionSummary].self, forKey: .sessions)) ?? nil
     }
 }
 

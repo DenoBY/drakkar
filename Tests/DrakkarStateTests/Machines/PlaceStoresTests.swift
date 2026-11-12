@@ -29,6 +29,10 @@ struct PlaceStoresTests {
         let git: FakeGit
         let worktrees: FakeWorktrees
         let files = FakeFiles()
+        /// The sessions its places list.
+        let sessions = FakeSessions()
+        /// Keeps the calls its client sends, when a test sets it before ``add(to:project:)``.
+        var log: HostCallLog?
         let terminals = SessionTerminals()
         let attached = AttachedPanes()
         let cache = MemoryCache()
@@ -48,7 +52,7 @@ struct PlaceStoresTests {
 
         /// What the harness builds the stores of this server's places over.
         var parts: ServerParts {
-            let (git, worktrees, files, notes) = (git, worktrees, files, notes)
+            let (git, worktrees, files, notes, sessions) = (git, worktrees, files, notes, sessions)
             let delay = preferencesDelay
             let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
             return ServerParts(
@@ -56,7 +60,7 @@ struct PlaceStoresTests {
                     MachineParts(
                         git: git,
                         worktrees: worktrees,
-                        sessions: FakeSessions(),
+                        sessions: sessions,
                         folderWatcher: FakeWatcher(),
                         files: files,
                         workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
@@ -95,7 +99,8 @@ struct PlaceStoresTests {
         ///
         /// - Returns: What its host told when it answered.
         func add(to harness: Harness, project: ProjectStore) async throws -> InitializeResult {
-            let result = try await client.connect(over: await host.connect())
+            let transport = await host.connect()
+            let result = try await client.connect(over: log?.wrap(transport) ?? transport)
             var saved = SavedServer(name: name, address: "dev@dev-1")
             saved.hostId = result.hostId.rawValue
             harness.store.machines.add(saved, link: Link(client: client))

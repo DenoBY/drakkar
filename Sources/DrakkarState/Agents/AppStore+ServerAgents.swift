@@ -167,9 +167,12 @@ extension AppStore {
     /// again. Agents with a session go on, and the next launch shows them again. Waits at most ``shellEndLimit`` for
     /// the servers.
     func endServerShells() async {
-        let sessions = (placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) } + hostLogs.allPanes)
+        // The Scratch agent of a server ends with the app, as this Mac's does: the next launch resumes its session.
+        let scratchSession = scratch.server != nil ? scratch.pane?.serverSession : nil
+        let sessions =
+            (placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) } + hostLogs.allPanes)
             .filter { !$0.kind.isAgent || $0.persistedState.serverSession == nil }
-            .compactMap(\.serverSession)
+            .compactMap(\.serverSession) + (scratchSession.map { [$0] } ?? [])
         guard !sessions.isEmpty else { return }
         await withTaskGroup(of: Bool.self) { group in
             for session in sessions {
@@ -229,9 +232,13 @@ extension AppStore {
             }
             byHost[host, default: (client, [])].placements += placements
         }
-        // The Inbox's sessions on servers belong to no project.
+        // The Inbox's sessions on servers belong to no project, and neither does the Scratch agent.
         for server in inboxPanes.serverPanes {
             let placement = AgentPlacement(agentID: server.pane.agentID, workspace: nil)
+            byHost[server.host, default: (server.client, [])].placements.append(placement)
+        }
+        if let server = scratch.server, let pane = scratch.pane {
+            let placement = AgentPlacement(agentID: pane.agentID, workspace: nil)
             byHost[server.host, default: (server.client, [])].placements.append(placement)
         }
         for (host, told) in byHost { serverPlacements(of: host, client: told.client).update(told.placements) }

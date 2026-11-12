@@ -55,11 +55,13 @@ extension ProjectStore {
         recordWorkspaceEvent(.deleted(workspace: path, batch: batch))
     }
 
-    /// Tells the backlog the workspace at `old` moved to another machine of the project, where it is at `new`: its tasks
-    /// go on there, whose place lists it now.
-    package func noteWorkspaceMoved(from old: URL, to new: URL, branch: String?) {
+    /// Tells the backlog and the Inbox the workspace at `old` moved to another machine of the project, where it is at
+    /// `new` in the project's place at `root`: its tasks and the Inbox's points its agent took go on there, whose place
+    /// lists it now.
+    package func noteWorkspaceMoved(from old: URL, to new: URL, branch: String?, placeRoot root: URL) {
         let moved = BacklogWorkspace(path: PathKey.normalized(new), branch: branch)
         rootBacklog?.record(.moved(workspace: PathKey.normalized(old), to: moved))
+        (owner ?? self).app?.inbox.workspaceMoved(from: old, to: new, projectRoot: root)
     }
 
     /// Puts the backlog task a new workspace was made for in progress there.

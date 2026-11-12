@@ -30,6 +30,16 @@ extension AppStore {
         Task { [services] in await services.notifier.post(banner) }
     }
 
+    /// Tells in the bell that the machine a workspace moved from kept its copy, as the cleanup of the machines' journals
+    /// found it: what changed there after the move is only there.
+    func noteStayed(_ move: StayedMove) {
+        noticeCenter.post(
+            .message(NoticeMessage(.waiting, title: move.title, detail: move.reason)),
+            category: nil,
+            in: appNoticeWindow
+        )
+    }
+
     /// This Mac's Claude Code as a move of a workspace to or from this Mac reaches it: the claude of Settings, else the
     /// one the lookup finds; `nil` when the window has none to give.
     package var thisMacMoveClaude: (any MoveClaude)? {
