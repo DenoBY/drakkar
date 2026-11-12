@@ -536,13 +536,14 @@ extension HostEngine {
         await withCheckedContinuation { (answered: CheckedContinuation<SetupWait<Value>, Never>) in
             let once = OnceAnswer(answered)
             let timer = Task {
-                try? await Task.sleep(for: limit)
+                // A cancel is the end of the setup: it answers itself, and a sleep cut short is no limit reached.
+                guard (try? await Task.sleep(for: limit)) != nil else { return }
                 once.resume(.stillRunning)
             }
             Task {
                 let value = await setup.value
-                timer.cancel()
                 once.resume(.ended(value))
+                timer.cancel()
             }
         }
     }
