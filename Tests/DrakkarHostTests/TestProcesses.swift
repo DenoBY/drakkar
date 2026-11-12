@@ -86,13 +86,6 @@ struct TestProcesses: ProcessRunner {
             process.environment = base.merging(request.environment) { _, new in new }
                 .filter { !request.removedEnvironment.contains($0.key) }
             if let folder = request.currentDirectory { process.currentDirectoryURL = folder }
-            let output = Pipe()
-            let errors = Pipe()
-            // A pipe for input only when there is some: each one holds two descriptors.
-            let input = request.input == nil && request.streamedInput == nil ? nil : Pipe()
-            process.standardOutput = output
-            process.standardError = errors
-            process.standardInput = input ?? FileHandle.nullDevice
             let running = process
             continuation.onTermination = { _ in
                 if running.isRunning { running.terminate() }
@@ -112,8 +105,22 @@ struct TestProcesses: ProcessRunner {
                 collected.exited(ended.terminationStatus)
                 report()
             }
+            let output: Pipe
+            let errors: Pipe
+            let input: Pipe?
             do {
-                try process.run()
+                // The pipes are made in the start's turn: no other program's start sees them.
+                (output, errors, input) = try ProcessStarts.run(process) {
+                    let output = Pipe()
+                    let errors = Pipe()
+                    // A pipe for input only when there is some: each one holds two descriptors.
+                    let input = request.input == nil && request.streamedInput == nil ? nil : Pipe()
+                    process.standardOutput = output
+                    process.standardError = errors
+                    process.standardInput = input ?? FileHandle.nullDevice
+                    let kept = [output.fileHandleForReading, errors.fileHandleForReading]
+                    return ((output, errors, input), kept + (input.map { [$0.fileHandleForWriting] } ?? []))
+                }
             } catch {
                 request.streamedInput?.end()
                 continuation.finish(

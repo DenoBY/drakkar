@@ -2,6 +2,40 @@ import DrakkarProtocol
 import Foundation
 import Synchronization
 
+/// Starts the tests' programs one at a time.
+///
+/// On Linux Foundation's `Process` closes in its child the descriptors it found open before `posix_spawn`, so a
+/// pipe or socket another thread made meanwhile for a program of its own goes to this child too, and to what that
+/// child starts. Foundation tells a program ended, and its pipes reach their end, only once every holder let go: a
+/// short program whose pipe went to a git hook that waits, or to a proxy that runs for the whole test, never ends.
+/// Each start makes its descriptors in its turn, and the ends this process keeps are close-on-exec before the next.
+enum ProcessStarts {
+    private static let turn = NSLock()
+
+    /// Runs `process` in the start's turn.
+    ///
+    /// - Parameters:
+    ///   - process: The program, all but its stdio set up.
+    ///   - prepare: Makes the program's stdio and sets it on `process`; returns what the caller keeps, and the ends of
+    ///     it this process keeps, which no later program may get.
+    /// - Returns: What `prepare` returned.
+    /// - Throws: What `prepare` or `run()` throws.
+    static func run<Kept>(
+        _ process: Process,
+        prepare: () throws -> (Kept, [FileHandle])
+    ) throws -> Kept {
+        turn.lock()
+        defer { turn.unlock() }
+        let (kept, ends) = try prepare()
+        try process.run()
+        for end in ends {
+            let descriptor = end.fileDescriptor
+            _ = fcntl(descriptor, F_SETFD, fcntl(descriptor, F_GETFD) | FD_CLOEXEC)
+        }
+        return kept
+    }
+}
+
 /// What a program printed and how it ended.
 struct ProgramResult: Sendable {
     var status: Int32
@@ -31,25 +65,28 @@ func runToEnd(
     let errorFile = folder.appending(path: "err")
     try Data().write(to: outputFile)
     try Data().write(to: errorFile)
-    let output = try FileHandle(forWritingTo: outputFile)
-    let errors = try FileHandle(forWritingTo: errorFile)
-    defer {
-        try? output.close()
-        try? errors.close()
-    }
+    let inputFile = folder.appending(path: "in")
+    if let input { try input.write(to: inputFile) }
     let process = Process()
     process.executableURL = URL(filePath: arguments[0])
     process.arguments = Array(arguments.dropFirst())
     if let environment { process.environment = environment }
-    if let input {
-        let inputFile = folder.appending(path: "in")
-        try input.write(to: inputFile)
-        process.standardInput = try FileHandle(forReadingFrom: inputFile)
-    } else {
-        process.standardInput = FileHandle.nullDevice
+    // The files are opened in the start's turn, as a pipe would be: no other program's start gets them.
+    let opened = Mutex<[FileHandle]>([])
+    defer {
+        for handle in opened.withLock({ $0 }) { try? handle.close() }
     }
-    process.standardOutput = output
-    process.standardError = errors
+    let prepare = { () throws -> (Void, [FileHandle]) in
+        let output = try FileHandle(forWritingTo: outputFile)
+        let errors = try FileHandle(forWritingTo: errorFile)
+        let reading = input == nil ? nil : try FileHandle(forReadingFrom: inputFile)
+        let handles = [output, errors] + (reading.map { [$0] } ?? [])
+        opened.withLock { $0 = handles }
+        process.standardInput = reading ?? FileHandle.nullDevice
+        process.standardOutput = output
+        process.standardError = errors
+        return ((), handles)
+    }
     // A cancelled test stops the program: one that never ends, such as a `docker exec` Docker no longer answers, would
     // keep the test from ending, and the hang guard could not end it.
     let stop = ProgramStop(process)
@@ -57,7 +94,7 @@ func runToEnd(
         try await withCheckedThrowingContinuation { continuation in
             process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
             do {
-                try process.run()
+                try ProcessStarts.run(process, prepare: prepare)
             } catch {
                 process.terminationHandler = nil
                 continuation.resume(throwing: error)
@@ -135,11 +172,20 @@ final class ProcessTransport: HostTransport {
         process.executableURL = URL(filePath: arguments[0])
         process.arguments = Array(arguments.dropFirst())
         if let environment { process.environment = environment }
-        let toChild = Pipe()
-        let fromChild = Pipe()
-        process.standardInput = toChild
-        process.standardOutput = fromChild
         process.standardError = FileHandle.nullDevice
+        // The pipes are made in the start's turn: a proxy runs for the whole test, and another program's pipe it got
+        // would keep that program from ending for as long.
+        let (toChild, fromChild) = try ProcessStarts.run(process) {
+            let toChild = Pipe()
+            let fromChild = Pipe()
+            process.standardInput = toChild
+            process.standardOutput = fromChild
+            #if os(macOS)
+                // A child gone mid-write must fail the write, not end this process with SIGPIPE.
+                _ = fcntl(toChild.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+            #endif
+            return ((toChild, fromChild), [toChild.fileHandleForWriting, fromChild.fileHandleForReading])
+        }
         let (incoming, continuation) = AsyncStream.makeStream(of: [UInt8].self)
         fromChild.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
@@ -150,11 +196,6 @@ final class ProcessTransport: HostTransport {
                 continuation.yield([UInt8](data))
             }
         }
-        #if os(macOS)
-            // A child gone mid-write must fail the write, not end this process with SIGPIPE.
-            _ = fcntl(toChild.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        #endif
-        try process.run()
         self.incoming = incoming
         self.process = process
         input = toChild.fileHandleForWriting
