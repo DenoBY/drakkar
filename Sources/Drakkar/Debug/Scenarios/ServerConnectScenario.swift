@@ -294,6 +294,11 @@ enum ServerConnectScenario {
             )
         }
         let settings = try s.found(shown, "the Settings window")
+        try await s.prepare("Settings has the keyboard") {
+            // Behind other apps Settings never gets the keyboard, and a click in it means the user is there: the
+            // cards its links bring up go over it.
+            s.app.store.isSettingsInFront = true
+        }
         // A later launch connects at start: the host may take a moment to answer. Only a host that answered, and is
         // the one of the saved hostId, reads "setup not finished": before it is "connecting" or "offline since …",
         // another host "another drakkar-host answers at this address".
