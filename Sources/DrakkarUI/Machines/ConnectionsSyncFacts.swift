@@ -41,7 +41,8 @@ package struct ConnectionsSyncFacts: Hashable, Sendable {
             self.project = project
         }
 
-        /// `Not on dev-1: STRIPE_KEY belongs to sundial, which isn't there.`
+        /// The line Settings › Connections shows: `Not on dev-1: STRIPE_KEY belongs to sundial, which isn't there.`,
+        /// muted.
         package var line: String {
             "Not on \(machine): \(connection) belongs to \(project), which isn't there."
         }
@@ -84,7 +85,9 @@ package struct ConnectionsSyncFacts: Hashable, Sendable {
 }
 
 /// The line under Settings › Connections' description: where the connections go, Manage; a failed sync in red
-/// with Retry. Under it, muted, each connection a machine does not get as its project is not there.
+/// with Retry.
+///
+/// Under it, muted, each connection a machine does not get as its project is not there.
 struct ConnectionsSyncLine: View {
     var sync: ConnectionsSyncFacts
     var manage: () -> Void

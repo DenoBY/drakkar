@@ -150,7 +150,8 @@ package final class ConnectionsSyncRunner {
             lanes[name]?.running?.cancel()
             lanes[name] = nil
         }
-        if outcomes.keys.contains(where: { !kept.contains($0) }) || leftOut.keys.contains(where: { !kept.contains($0) }) {
+        if outcomes.keys.contains(where: { !kept.contains($0) }) || leftOut.keys.contains(where: { !kept.contains($0) })
+        {
             outcomes = outcomes.filter { kept.contains($0.key) }
             leftOut = leftOut.filter { kept.contains($0.key) }
             onChange?()

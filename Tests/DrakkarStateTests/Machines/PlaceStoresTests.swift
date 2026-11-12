@@ -313,7 +313,9 @@ struct PlaceStoresTests {
         server.answers(harness, result)
         let place = try #require(project.placeStores.first)
         #expect(await eventually { !place.workspaces.isEmpty })
-        let shell = try #require(place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        let shell = try #require(
+            place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
+        )
         #expect(await eventually { shell.serverSession != nil })
         let saved = try #require(project.layout().places?.first)
         harness.store.machines.noteUnreached(server.name)

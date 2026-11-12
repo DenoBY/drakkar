@@ -24,7 +24,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     /// Told once the window closed, for whoever keeps it.
     package var onClose: (() -> Void)?
 
-    /// Opens the log's window over `pane`, the log of `server` in `store`'s ``AppStore/hostLogs``.
+    /// Makes the window of the log of a server over its pane in the store's logs.
     package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool) {
         self.server = server
         self.store = store

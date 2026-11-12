@@ -67,9 +67,10 @@ final class ServerReconnector: ServerConnecting {
         return false
     }
 
-    /// Signs in to the server and looks at it, as Continue setup… asks: a failure of either brings the card up with
-    /// its reason and Try again, so the setup never fails to open without a word. A failure that comes of the
-    /// connection being closed or slow under the call is tried again once first.
+    /// Signs in to the server and looks at it, as Continue setup… asks.
+    ///
+    /// A failure of either brings the card up with its reason and Try again, so the setup never fails to open without
+    /// a word. A failure that comes of the connection being closed or slow under the call is tried again once first.
     ///
     /// - Parameter check: Looks at the server over the signed-in ssh.
     /// - Returns: What the server has and lacks; `nil` when the user cancelled.
@@ -94,7 +95,7 @@ final class ServerReconnector: ServerConnecting {
                 } catch {
                     reason = MachineWords.of(error)
                 }
-            } catch where Self.passes(error) && !retriedQuietly && !cancelled {
+            } catch  where Self.passes(error) && !retriedQuietly && !cancelled {
                 retriedQuietly = true
                 continue
             } catch {

@@ -283,9 +283,10 @@ extension ProjectStore {
         app?.settings.askBeforeClosingRunningPane ?? true
     }
 
-    /// Closes every open tab of the project's strip but `tab`, those of its other places too: idle ones at once, those
-    /// with running programs and busy ones after their questions, the programs' first. The questions are this
-    /// store's, the place on show.
+    /// Closes every open tab of the project's strip but `tab`, those of its other places too.
+    ///
+    /// Idle ones close at once, those with running programs and busy ones after their questions, the programs' first.
+    /// The questions are this store's, the place on show.
     ///
     /// - Parameters:
     ///   - tab: The tab that stays.
