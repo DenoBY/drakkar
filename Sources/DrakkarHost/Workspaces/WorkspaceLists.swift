@@ -123,6 +123,11 @@ actor WorkspaceLists {
         stopIfUnfollowed(key)
     }
 
+    /// Whether a connection other than `besides` follows the list of `project`: a client that has it open.
+    func isFollowed(_ project: URL, besides: String) -> Bool {
+        projects[Self.key(project)]?.followers.contains { $0 != besides } ?? false
+    }
+
     /// Stops following every project for the client of `origin`, whose connection ended.
     func clientGone(_ origin: String) {
         for key in projects.keys {

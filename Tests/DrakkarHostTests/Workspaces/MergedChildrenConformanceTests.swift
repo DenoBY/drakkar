@@ -126,7 +126,8 @@ extension HostSuites.HostConformanceTests {
             let client = client(of: host)
             let made = try await mergedChild(on: host, with: client)
             let deletes = HostWorkspaceDeletes(client: client)
-            // A client that follows the workspaces asks for its own checks: the host's own waits.
+            // A client that has the project open, following its list, asks for its own checks: the host's own waits.
+            _ = try await HostWorktrees(client: client).list(of: made.fixture.repository, layout: made.layout)
             var news = try await mergedFollowing(through: client)
             try await postHook(
                 "Stop",
@@ -153,6 +154,38 @@ extension HostSuites.HostConformanceTests {
             #expect(!result.stopped)
             let answer = try await checked.value
             #expect(answer.merged.map { PathKey.normalized($0.worktree) } == [PathKey.normalized(made.workspace)])
+            #expect(try await host.disk.size(of: made.workspace.appending(path: "README.md")) == nil)
+            await client.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aMergedChildOfAProjectNoClientHasOpenGoesByTheHostsOwnCheck(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await mergedChild(on: host, with: client)
+            // A connected Mac follows the workspaces but never opened this project, so it asks for no check of it: the
+            // host checks by itself once the agent's turn ends, and asks the Mac before the folder goes.
+            var news = try await mergedFollowing(through: client)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            guard case .retiring(let retiring)? = try await Self.nextMergedDelete(&news) else {
+                Issue.record("expected the ask before the folders go")
+                return
+            }
+            #expect(retiring.mergedInto?.branch == "main")
+            await HostWorkspaceDeletes(client: client).retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            guard case .ended(let ended)? = try await Self.nextMergedDelete(&news),
+                case .removed = ended.outcome
+            else {
+                Issue.record("expected the removal")
+                return
+            }
             #expect(try await host.disk.size(of: made.workspace.appending(path: "README.md")) == nil)
             await client.disconnect()
         }

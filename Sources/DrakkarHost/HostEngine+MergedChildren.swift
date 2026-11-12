@@ -35,9 +35,9 @@ struct EngineMergedChildren {
 
 // An agent's child workspace whose branch is wholly in its parent's goes by itself, as Delete would, with Undo. A
 // client asks for the check of the children its refreshes and its agents' turns touch, telling what only it knows —
-// whether its tabs there hold only idle agents —, and shows what the engine found; with no client that follows the
-// workspaces, the engine checks a project's children by itself once an agent there ends its turn, a Merge went in or
-// the project is laid out, from its own facts. Before the folders go it asks the clients to retire their tabs, as any
+// whether its tabs there hold only idle agents —, and shows what the engine found; when no client follows a project's
+// list, the engine checks its children by itself once an agent there ends its turn, a Merge went in or the project is
+// laid out, from its own facts. Before the folders go it asks the clients to retire their tabs, as any
 // Delete.
 extension HostEngine {
     /// How long the engine's own check waits after what started it: the turn's end settles, as for a deferred Delete.
@@ -282,10 +282,11 @@ extension HostEngine {
 
     // MARK: - The engine's own checks
 
-    /// Checks soon, by itself, the agents' children of `project`, once no client follows the workspaces: a client that
-    /// does asks for the checks its own refreshes and agents call for.
+    /// Checks soon, by itself, the agents' children of `project`, unless a client follows its list then.
+    ///
+    /// A client that has the project open asks for the checks its own refreshes and agents call for. One that has it
+    /// not, such as a Mac connected to a server whose project it never opened, asks for none.
     func scheduleMergedChildren(of project: URL) {
-        guard subscribers(of: .workspaces).isEmpty else { return }
         mergeChecks.pending[PathKey.normalized(project)] = project
         guard mergeChecks.running == nil else { return }
         mergeChecks.running = Task { await self.runPendingMergedChildren() }
@@ -298,7 +299,6 @@ extension HostEngine {
         if let last = mergeChecks.laidOut[key], now.timeIntervalSince(last) < EngineMergedChildren.layoutEvery {
             return
         }
-        guard subscribers(of: .workspaces).isEmpty else { return }
         mergeChecks.laidOut[key] = now
         scheduleMergedChildren(of: project)
     }
@@ -314,8 +314,8 @@ extension HostEngine {
         try? await Task.sleep(for: Self.mergedChildrenSettle)
         while let (key, project) = mergeChecks.pending.first {
             mergeChecks.pending[key] = nil
-            // Re-check after await: a client may follow the workspaces now, and asks for its own.
-            guard subscribers(of: .workspaces).isEmpty else { continue }
+            // A client that follows the list asks for its own: a layout comes just before its first read of the list.
+            guard await !lists.isFollowed(project, besides: Self.workOrigin) else { continue }
             await checkOwnMergedChildren(of: project)
         }
         mergeChecks.running = nil
