@@ -110,8 +110,7 @@ struct ConnectionPane: View {
                 .foregroundStyle(ConnectionStatusWords.color(of: standing).color)
             if case .mcpStdio = connection?.kind { toolCount }
             if case .mcpHTTP = connection?.kind { toolCount }
-            Text("·")
-            ConnectionUsers(model: model, connection: entry.name, empty: "Not used yet", lead: "Used by ")
+            ConnectionUsers(model: model, connection: entry.name, empty: "· Not used yet", lead: "· Used by ")
             // Seen here when its folder is closed or far up the list.
             if let project = boundProject {
                 Text("· \(project) only").foregroundStyle(Theme.Color.textBody.color).lineLimit(1).fixedSize()
