@@ -243,9 +243,7 @@ private actor SessionAnswers {
             kill(-programPid, SIGHUP)
             return Empty()
         case RPCMethod.terminalSignal.name:
-            let number = Self.number(of: try params(TerminalSignalParams.self, message).signal)
-            if let front = pty.foregroundGroup, front != programPid { kill(-front, number) }
-            kill(-programPid, number)
+            send(try params(TerminalSignalParams.self, message).signal)
             return Empty()
         case RPCMethod.terminalForeground.name:
             return foreground
@@ -258,6 +256,18 @@ private actor SessionAnswers {
     private func hello(_ params: SessionHelloParams, on connection: FrameConnection) async -> SessionHello {
         if params.holdsLastScreen == true { await session.sendLastScreen(on: connection) }
         return hello
+    }
+
+    /// Sends `signal` to the group in front of the terminal and to the program's own; an interrupt is the terminal's
+    /// ^C, for the group in front alone: the program's copy came after the shell had gone on past the job it stopped,
+    /// and broke the command it ran next, such as a `read`.
+    private func send(_ signal: TerminalSignal) {
+        let number = Self.number(of: signal)
+        if let front = pty.foregroundGroup, front != programPid {
+            kill(-front, number)
+            if signal == .interrupt { return }
+        }
+        kill(-programPid, number)
     }
 
     /// What runs in front of the terminal: the group in front, unless it is the program's own.

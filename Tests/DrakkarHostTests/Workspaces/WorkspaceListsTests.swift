@@ -139,7 +139,10 @@ struct WorkspaceListsFollowingTests {
         await lists.readAgain(repository.url)
 
         #expect(await lists.current(of: repository.url)?.entries.count == 2)
-        #expect(told.names.withLock { $0 } == ["created ws-1"])
+        // Once: a watch may have caught the worktree mid-way, locked while it was checked out, and the read it started
+        // then, which the read again waited for, told it created and the read again changed.
+        #expect(told.names.withLock { $0 }.first == "created ws-1")
+        #expect(told.names.withLock { $0 }.filter { $0.hasPrefix("created") } == ["created ws-1"])
     }
 }
 

@@ -245,7 +245,7 @@ extension FileAutomationStore {
         let size = files.reduce(0) { $0 + $1.data.count }
         guard size <= AutomationPackage.byteLimit else { throw .automationMove(.tooLarge) }
         let ticks = places.ticks.read()
-        let times = places.schedule.read()[id]
+        let times = scheduleTimes(of: id)
         let runs = runFiles(of: id, budget: AutomationPackage.byteLimit - size)
         guard size + runs.bytes <= AutomationPackage.byteLimit else { throw .automationMove(.tooLarge) }
         return AutomationPackage(
@@ -257,6 +257,21 @@ extension FileAutomationStore {
             allowed: row.holdsPermission ? row.entry.hash : nil,
             runs: runs.runs
         )
+    }
+
+    /// The schedule's times of `id`: the scheduler's, or, before it adopted them, those an import asked it to adopt.
+    ///
+    /// The export right after an import, and its key, then read what the scheduler is about to write: a move back
+    /// keeps the times, and the scheduler's adoption between export and delete changes nothing the key reads.
+    private func scheduleTimes(of id: UUID) -> AutomationScheduleTimes.Times {
+        let times = places.schedule.read()[id]
+        guard times.lastRun == nil, times.since == nil else { return times }
+        for request in AutomationRequestFolder(places: places, log: SilentLog()).pending() {
+            if case .adoptSchedule(id, let lastRun, let since) = request.action {
+                return AutomationScheduleTimes.Times(lastRun: lastRun, since: since)
+            }
+        }
+        return times
     }
 
     /// The records of the runs of `id`, newest first; a run's output only while it fits in `budget` with the rest.

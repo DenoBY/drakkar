@@ -385,6 +385,8 @@ struct MachineSheetsTests {
         // It chooses, it does not open: the servers are not asked to.
         #expect(recorder.asked == ["list ~/projects/ on dev-1"])
         #expect(RemoteFolderModel(servers: [dev1], browser: recorder).actionTitle == "Open")
+        // Choose… of Add to picks a folder under the picker's own title.
+        #expect(model.title == "Open folder on a server")
     }
 
     @Test func chooseOfKeyOnAMachinePicksAFileAndGoesIntoFolders() {
@@ -398,6 +400,7 @@ struct MachineSheetsTests {
             browser: recorder,
             picksFile: true
         ) { chosen.append($0) }
+        #expect(model.title == "Choose a file on dev-1")
         model.load()
         model.listed(.folders([RemoteFolder("old"), RemoteFolder("id_ed25519", isFile: true)]))
         // A folder is no key: only a file lit can be chosen.

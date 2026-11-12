@@ -705,8 +705,11 @@ package actor ClaudeSessions: SessionStore {
     }
 
     /// The closest folder above the registry that exists: Claude Code's folder, or its parent.
+    ///
+    /// Each is looked at once: `first` of a lazy `compactMap` reads its match twice, and a folder removed between the
+    /// two reads stops the process.
     private static func closestExistingFolder(in home: ClaudeFolders) -> URL? {
-        [home.root, home.root.deletingLastPathComponent()].lazy.compactMap(existingFolder).first
+        existingFolder(home.root) ?? existingFolder(home.root.deletingLastPathComponent())
     }
 
     private static func touchesRegistry(_ event: FileEvent, folder: URL) -> Bool {

@@ -145,20 +145,21 @@ struct TestProcesses: ProcessRunner {
 /// Writes the request's stdin and closes it: its bytes at once, or what the caller writes as the program runs, a
 /// thread a write, until the input ends.
 private func feed(_ request: ProcessRequest, to handle: FileHandle) {
-    if let bytes = request.input {
-        Thread.detachNewThread {
-            handle.write(bytes)
-            try? handle.close()
-        }
-        return
-    }
-    guard let input = request.streamedInput else { return }
     #if canImport(Darwin)
         // A program that exits without reading stdin must not kill the tests with SIGPIPE.
         _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
     #else
         signal(SIGPIPE, SIG_IGN)
     #endif
+    if let bytes = request.input {
+        Thread.detachNewThread {
+            // The throwing write: the other one traps on the broken pipe of a program that exited without reading.
+            try? handle.write(contentsOf: bytes)
+            try? handle.close()
+        }
+        return
+    }
+    guard let input = request.streamedInput else { return }
     Task {
         while let piece = await input.next() {
             await withCheckedContinuation { written in
