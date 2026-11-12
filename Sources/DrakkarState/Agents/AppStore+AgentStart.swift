@@ -8,6 +8,7 @@ extension PaneModel {
     /// Forgets what the last process of the pane left behind, as a new one starts.
     func prepareForStart() {
         exit = nil
+        endedWithMachine = nil
         startFailure = nil
         agentMissing = nil
         usage = nil

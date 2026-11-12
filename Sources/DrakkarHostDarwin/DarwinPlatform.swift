@@ -1,6 +1,7 @@
 import Darwin
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import os
 
@@ -95,6 +96,15 @@ package struct DarwinPlatform: HostPlatform {
 }
 
 extension DarwinPlatform {
+    /// This Mac: `macOS 27`, its zone, and launchd rather than systemd.
+    package func machineFacts() async -> HostMachine {
+        HostMachine(
+            system: "macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)",
+            systemd: nil,
+            timeZone: TimeZone.current.identifier
+        )
+    }
+
     /// The host's log in the system log, for a part of the app built before its platform too.
     package static let log: any HostLog = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
 }

@@ -202,6 +202,20 @@ struct MachineSetupModelTests {
         #expect(model.step == .done)
     }
 
+    @Test func anotherProjectEndsTheSetupAndShowsWelcome() {
+        let model = model()
+        var shown = 0
+        model.onPickAnother = { shown += 1 }
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        for _ in 0..<4 { model.confirm() }
+        model.pickedProject = MachineSetupModel.anotherProject
+        #expect(model.actionTitle == "Continue")
+        model.confirm()
+        #expect(model.step == .done)
+        #expect(shown == 1)
+        #expect(!setting.calls.contains { $0.hasPrefix("add") })
+    }
+
     @Test func aSecretPastedForOneWayIsDroppedWhenTheWayChanges() {
         let model = model()
         model.method = .apiKey

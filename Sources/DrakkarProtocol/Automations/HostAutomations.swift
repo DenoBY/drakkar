@@ -153,6 +153,11 @@ package struct HostAutomations: AutomationStore {
         _ = try await call(.setMode(mode), as: Empty.self)
     }
 
+    /// Gives a server's scheduler the Mac's clock: its schedules fire by it from now on.
+    package func setTimeZone(_ zone: AutomationTimeZone) async throws(AutomationStoreError) {
+        _ = try await call(.setTimeZone(zone), as: Empty.self)
+    }
+
     /// Asks the scheduler for `action`; it takes the request at its next look.
     package func request(_ action: AutomationRequest.Action) async throws(AutomationStoreError) -> AutomationRequest {
         try await call(.request(action), as: AutomationRequest.self)

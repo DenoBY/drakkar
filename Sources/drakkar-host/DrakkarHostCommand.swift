@@ -207,7 +207,7 @@ enum DrakkarHostCommand {
         let program = Spawn.ownProgram ?? CommandLine.arguments[0]
         let processes = platform.processes
         let table = platform.processTable
-        return AutomationRunnerParts(
+        var parts = AutomationRunnerParts(
             folder: folder,
             agents: [
                 .claude: ClaudeHeadlessRunner(runner: processes) { _ in
@@ -234,6 +234,8 @@ enum DrakkarHostCommand {
             program: program,
             log: platform.log
         )
+        parts.readsMacClock = true
+        return parts
     }
 
     /// What `drakkar-host automation-run`, `mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.

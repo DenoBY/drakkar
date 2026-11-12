@@ -86,7 +86,7 @@ package struct Automation: Sendable, Hashable, Codable {
     /// Says what the schedule asks for at `now`, with this automation's limit.
     ///
     /// See ``AutomationSchedule/firing(since:now:within:calendar:timeZone:)``.
-    package func firing(since: Date, now: Date, calendar: Calendar, timeZone: TimeZone) -> AutomationFiring {
+    package func firing(since: Date, now: Date, calendar: Calendar, timeZone: any FiringZone) -> AutomationFiring {
         schedule.firing(since: since, now: now, within: missedWindow, calendar: calendar, timeZone: timeZone)
     }
 

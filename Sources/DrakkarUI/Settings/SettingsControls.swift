@@ -478,6 +478,8 @@ struct SettingsSelect: View {
     var options: [SettingsOption]
     var selected: String
     var footnote: String?
+    /// Muted mono words right after the closed field's label, such as the folder of a project's place on a server.
+    var fieldNote: String?
     var width: CGFloat = SettingsMetrics.selectWidth
     /// The width of the open list; `nil` for the field's, at least ``SettingsMetrics/menuMinWidth``.
     var listWidth: CGFloat?
@@ -532,6 +534,13 @@ struct SettingsSelect: View {
                     .foregroundStyle((isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled).color)
                     .lineLimit(1)
                     .truncationMode(hugsLabel ? .middle : .tail)
+                if let fieldNote {
+                    Text(fieldNote)
+                        .font(fonts.monoSmall)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
                 Spacer(minLength: 0)
                 // Settings › Flows shows a choice's note only in the list.
                 if !ticksCurrent, let note = current?.note {

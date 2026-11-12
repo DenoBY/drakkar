@@ -86,12 +86,20 @@ package final class ConnectionsStore {
         users(of: name).map(\.name)
     }
 
+    /// The automations that use the connection `name`, each with its folder's slug, which names its machine.
+    package func automationUsers(of name: String) -> [(name: String, slug: String)] {
+        entries(using: name).compactMap { entry in entry.automation.map { ($0.name, entry.slug) } }
+    }
+
     private func users(of name: String) -> [Automation] {
+        entries(using: name).compactMap(\.automation)
+    }
+
+    private func entries(using name: String) -> [AutomationEntry] {
         let prefix = "\(name)."
-        return (app?.automations.entries ?? []).compactMap { entry in
-            guard let automation = entry.automation else { return nil }
-            let uses = automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
-            return uses ? automation : nil
+        return (app?.automations.entries ?? []).filter { entry in
+            guard let automation = entry.automation else { return false }
+            return automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
         }
     }
 

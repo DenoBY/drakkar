@@ -310,6 +310,57 @@ struct PlaceStoresTests {
         await server.client.disconnect()
     }
 
+    @Test func aShellOfOpenTerminalOnAServerRunsTheLoginShellInItsHome() async throws {
+        let server = Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        let shells = harness.store.hostShells
+        #expect(shells.open(on: server.name) == nil)
+        server.answers(harness, result)
+
+        let pane = try #require(shells.open(on: server.name))
+        #expect(await eventually { pane.command != nil })
+        #expect(server.terminals.programs.withLock { $0 } == [nil])
+        #expect(!pane.directory.path(percentEncoded: false).contains(".drakkar-host"))
+        #expect(shells.title(on: server.name) == "shell · dev-1")
+        #expect(shells.shownFolder == "~")
+        // The log's panes are apart: Logs of the same server opens its own.
+        #expect(harness.store.hostLogs.pane(of: server.name) == nil)
+
+        shells.close(server.name)
+        #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
+        await server.client.disconnect()
+    }
+
+    @Test func anAgentWhoseSessionEndedWithItsServerIsLostNotExited() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let path = place.workspaces[0].path
+        let restart = Date(timeIntervalSince1970: 1_800_000_000)
+        let lost = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        let ended = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        for pane in [lost, ended] {
+            pane.command = PaneCommand(command: "attach s-9", directory: URL(filePath: "/"))
+        }
+        await server.attached.endWithMachine(lost.id, at: restart)
+
+        place.paneExited(lost, code: 1)
+        place.paneExited(ended, code: 0)
+        #expect(await eventually { lost.exit != nil && ended.exit != nil })
+        #expect(lost.endedWithMachine == restart)
+        #expect(ended.endedWithMachine == nil)
+        // A new start forgets it.
+        lost.prepareForStart()
+        #expect(lost.endedWithMachine == nil)
+        await server.client.disconnect()
+    }
+
     @Test func theSavedTabsOfAServerThatDoesNotAnswerShowAndStartOnceItDoes() async throws {
         let server = Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)
@@ -403,6 +454,16 @@ final class SessionTerminals: HostTerminals, Sendable {
 /// Attaches panes to sessions by naming the session, and remembers the panes let go.
 actor AttachedPanes: ServerTerminals {
     private(set) var released: [UUID] = []
+    /// The panes whose sessions ended with their server, and when it restarted.
+    private var lostPanes: [UUID: Date] = [:]
+
+    func endWithMachine(_ pane: UUID, at date: Date) {
+        lostPanes[pane] = date
+    }
+
+    func endedWithMachine(pane: UUID) -> Date? {
+        lostPanes[pane]
+    }
 
     func attach(pane: UUID, to session: TerminalSessionID, on client: HostClient, size: TerminalSize) -> PaneCommand? {
         PaneCommand(command: "attach \(session.rawValue)", directory: URL(filePath: "/"))

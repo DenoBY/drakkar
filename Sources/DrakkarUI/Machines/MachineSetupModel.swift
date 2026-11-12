@@ -301,6 +301,12 @@ package final class MachineSetupModel {
 
     package var projects: [SetupProjectChoice] = []
     package var pickedProject: String?
+    /// The id of Another project or folder… among the choices of First project.
+    package static let anotherProject = "\u{0}another"
+    /// Another project or folder…: the setup ends, and Welcome, whose projects' menus add them, comes forward.
+    @ObservationIgnored package var onPickAnother: (() -> Void)?
+    /// Open in a tab of the setup-token: a shell tab on this Mac with the command typed at its prompt.
+    @ObservationIgnored package var onOpenInTab: ((String) -> Void)?
     /// The project put on the server, for the summary.
     package private(set) var placedProject: (name: String, path: String)?
 
@@ -371,7 +377,7 @@ package final class MachineSetupModel {
         case .requirements: "Install"
         case .install, .git: "Continue"
         case .signIn: choosesSignIn ? "Sign in" : "Continue"
-        case .project: "Add \(pickedProject ?? "project")…"
+        case .project: pickedProject == Self.anotherProject ? "Continue" : "Add \(pickedProject ?? "project")…"
         case .done: "New workspace on \(machine)"
         }
     }
@@ -429,11 +435,21 @@ package final class MachineSetupModel {
         case .git:
             leaveGit(setting)
         case .project:
-            guard let pickedProject else { return }
-            setting.addProject(pickedProject)
+            confirmProject(setting)
         case .done:
             setting.newWorkspace()
         }
+    }
+
+    /// Add <project>… on First project; Another project or folder… ends the setup and shows Welcome.
+    private func confirmProject(_ setting: any MachineSetting) {
+        guard let pickedProject else { return }
+        guard pickedProject != Self.anotherProject else {
+            advance(to: .done)
+            onPickAnother?()
+            return
+        }
+        setting.addProject(pickedProject)
     }
 
     /// Continue on Git access: the commits' name and email go to the server, when both are there.

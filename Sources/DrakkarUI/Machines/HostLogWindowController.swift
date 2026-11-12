@@ -15,9 +15,12 @@ enum HostLogWindowMetrics {
 /// in it.
 ///
 /// Closing the tab or the window ends the log's session there. One window per server: Logs again brings it forward.
+/// The same window holds the shell of Open terminal on <server> of a move, `shell · dev-4` in the server's home.
 package final class HostLogWindowController: NSWindowController, NSWindowDelegate {
     package let server: String
     private let store: AppStore
+    /// The log's panes, or the shells'.
+    private let panes: HostLogPanes
     private let pool: TerminalPool
     private let content: HostLogContent
     private var loop: ObservationLoop?
@@ -25,12 +28,14 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     package var onClose: (() -> Void)?
 
     /// Makes the window of the log of a server over its pane in the store's logs.
-    package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool) {
+    package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool, panes: HostLogPanes? = nil) {
+        let panes = panes ?? store.hostLogs
         self.server = server
         self.store = store
         self.pool = pool
-        let title = HostLogPanes.title(of: server)
-        content = HostLogContent(title: title, folder: Self.shown(pane.directory))
+        self.panes = panes
+        let title = panes.title(on: server)
+        content = HostLogContent(title: title, folder: panes.shownFolder)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: HostLogWindowMetrics.defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -48,7 +53,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         window.contentView = content
         content.onCloseTab = { [weak window] in window?.performClose(nil) }
-        content.onRetry = { [weak store] in store?.hostLogs.retry(server) }
+        content.onRetry = { [weak panes] in panes?.retry(server) }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -84,7 +89,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
             closeSoon()
             return
         }
-        guard let pane = store.hostLogs.pane(of: server) else { return }
+        guard let pane = panes.pane(of: server) else { return }
         _ = pane.generation
         if let failure = pane.startFailure {
             content.body.show(.caret)
@@ -116,17 +121,8 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
 
     package func windowWillClose(_ notification: Notification) {
         loop = nil
-        store.hostLogs.close(server)
+        panes.close(server)
         onClose?()
-    }
-
-    /// `~/.drakkar-host/scratch` for the folder under the server's home.
-    static func shown(_ folder: URL) -> String {
-        let path = folder.path(percentEncoded: false)
-        guard let range = path.firstRange(of: "/.drakkar-host/") else { return path }
-        var shown = "~" + path[range.lowerBound...]
-        if shown.hasSuffix("/") { shown.removeLast() }
-        return shown
     }
 }
 

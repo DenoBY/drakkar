@@ -27,6 +27,7 @@ enum ServerAutomationsScenario {
             "Sources/DrakkarUI/Machines/MoveAutomationModel.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",
+            "Sources/DrakkarModel/Automations/AutomationTimeZone.swift",
         ),
         summary:
             "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
@@ -95,6 +96,20 @@ enum ServerAutomationsScenario {
             try s.check(there, "\(moved) in \(server.name)'s automations", got: "not there")
             let here = store.automations.entry(id: id).map { store.automations.machine(ofRow: $0.slug) == nil }
             try s.check(here == false, "\(moved) gone from this Mac", got: "still here")
+        }
+        try await s.step("\(server.name) keeps this Mac's clock, which its schedules read", within: .seconds(30)) {
+        } expect: {
+            let text = try await server.run(
+                "cat \"$(find ~/.drakkar-host -name automation-mode.json 2>/dev/null | head -n 1)\" 2>/dev/null || true"
+            )
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let kept = try? decoder.decode(AutomationModeContents.self, from: Data(text.utf8))
+            try ScenarioCheckFailure.requireEqual(
+                kept?.timeZone?.identifier,
+                TimeZone.autoupdatingCurrent.identifier,
+                "the zone \(server.name)'s scheduler keeps"
+            )
         }
         await s.shot("server-automations-there", of: settings)
         // + Add makes the new automation on the machine of the row selected: the server's.

@@ -297,6 +297,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
+        machines?.onOpenInTab = { [weak coordinator] command in coordinator?.typeInNewTab(command) }
+        machines?.onShowWelcome = { [weak coordinator] in coordinator?.showWelcome() }
         let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
@@ -360,6 +362,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 machines: machines,
                 settings: screens.settingsModel
             )
+            automationMachines.openShell = { [weak places = servers?.places] machine, project in
+                places?.openShell(on: machine, project: project) ?? false
+            }
             automationMachines.start()
             self.automationMachines = automationMachines
         }

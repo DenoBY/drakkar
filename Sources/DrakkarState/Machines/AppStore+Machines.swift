@@ -16,6 +16,20 @@ extension AppStore {
         return origins
     }
 
+    /// The origins of the known projects with a place on the machine of `host`, each once, as their folders on this
+    /// Mac name them.
+    package func placedOrigins(on host: HostID) async -> [String] {
+        var origins: [String] = []
+        for project in knownProjects where project.places.contains(where: { $0.hostId == host }) {
+            if let origin = try? await services.git.remoteURL(name: "origin", in: project.root),
+                !origins.contains(origin)
+            {
+                origins.append(origin)
+            }
+        }
+        return origins
+    }
+
     /// Posts the one macOS notification of what the servers did while this Mac was away, as the other notifications
     /// go: only while Drakkar is in the background, and only when Settings › Notifications shows the category's.
     ///

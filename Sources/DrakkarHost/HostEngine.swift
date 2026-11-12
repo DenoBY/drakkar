@@ -376,7 +376,7 @@ package actor HostEngine {
                 deletes: deleteSource
             ),
             MoveService(mover: mover, sessions: sessionMover),
-            HostCheckService(platform: platform),
+            HostCheckService(platform: platform, started: Date()),
             PlaceService(
                 keeper: PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
                     // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.

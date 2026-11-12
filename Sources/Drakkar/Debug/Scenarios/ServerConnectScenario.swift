@@ -317,6 +317,20 @@ enum ServerConnectScenario {
                 got: s.ui.accessibleElements(in: settings).first { $0.name.hasPrefix("setup not finished · ") }?.name
                     ?? "none"
             )
+            // What its host told of its machine: the system after the status, how long the host is up, and that no
+            // systemd keeps it (the server is a container without one).
+            let names = s.ui.accessibleElements(in: settings).map(\.name)
+            try s.check(
+                names.contains { $0.hasPrefix("setup not finished · Alpine Linux") },
+                "the system \(server.name)'s host tells, after its status",
+                got: names.first { $0.hasPrefix("setup not finished · ") } ?? "none"
+            )
+            try s.check(
+                names.contains { $0.contains(" · up ") },
+                "how long the host on \(server.name) is up",
+                got: names.first { $0.contains("(") && $0.contains(")") } ?? "none"
+            )
+            try s.check(names.contains("No systemd"), "the warning of a server without systemd", got: "none")
         }
         return settings
     }

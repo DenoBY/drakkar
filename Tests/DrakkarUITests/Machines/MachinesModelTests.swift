@@ -165,6 +165,53 @@ struct MachinesModelTests {
         #expect(failed.rows(detail).isEmpty)
     }
 
+    @Test func theListsTooltipTellsTheStatusInASentence() {
+        var detail = MachineDetail()
+        #expect(Self.dev1.tooltip(detail) == "Online")
+        detail.connectedFor = "3 days"
+        #expect(Self.dev1.tooltip(detail) == "Online · connected 3 days ago")
+        #expect(Self.home.tooltip(detail) == "Offline since 14:02")
+        let updating = MachineSummary(name: "dev-3", address: "me@dev-3", health: .updating)
+        detail.updating = HostUpdate(from: "0.1.0", to: "0.1.1")
+        #expect(updating.tooltip(detail) == "Updating drakkar-host to 0.1.1")
+        let expired = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        #expect(expired.tooltip(detail) == "Claude sign-in expired")
+        detail.signIn = SignInFacts(method: .account, expiredOn: "3 Nov")
+        #expect(expired.tooltip(detail) == "Claude sign-in expired on 3 Nov")
+        let noAccess = MachineSummary(name: "dev-5", address: "me@dev-5", health: .attention(.noGitAccess))
+        #expect(noAccess.tooltip(detail) == "No git access")
+    }
+
+    @Test func anUpdateWithoutItsShareHasNoBar() {
+        let updating = MachineSummary(name: "dev-3", address: "me@dev-3", health: .updating)
+        var detail = MachineDetail()
+        detail.updating = HostUpdate(from: "0.1.0", to: "0.2.0")
+        let banner = updating.banner(detail)
+        #expect(banner?.title == "Updating drakkar-host 0.1.0 → 0.2.0")
+        #expect(banner?.share == nil)
+    }
+
+    @Test func anExpiredSignInWithoutItsDayStillHasItsBox() {
+        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        #expect(failed.banner(MachineDetail())?.title == "Claude sign-in expired")
+    }
+
+    @Test func theHostLineTellsUptimeAndAgentsAtWork() {
+        var detail = MachineDetail()
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.uptime = "3 days"
+        detail.workingAgents = 2
+        let row = Self.dev1.rows(detail)[0]
+        #expect(row.lines[0].map(\.text).joined() == "0.1.0 (1842) · up 3 days · 2 agents working")
+        detail.system = "Ubuntu 24.04"
+        detail.architecture = "x86_64"
+        detail.port = 22
+        detail.fromSSHConfig = true
+        #expect(
+            Self.dev1.headline(detail) == "online · Ubuntu 24.04 · x86_64 · deploy@10.0.4.12:22 · from ~/.ssh/config"
+        )
+    }
+
     @Test func aTokenCloseToItsEndIsReplacedInYellow() {
         var detail = MachineDetail()
         detail.signIn = SignInFacts(method: .token, daysLeft: 12)
