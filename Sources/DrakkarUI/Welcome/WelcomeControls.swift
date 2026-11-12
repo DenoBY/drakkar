@@ -6,6 +6,15 @@ import DrakkarCore
 /// ``ChromeButton`` draws shortcuts muted, which does not read on the accent fill.
 final class WelcomeOpenButton: NSControl {
     var onPress: (() -> Void)?
+    /// A chevron after the title: the press opens a menu, as Open folder ▾ with servers does.
+    var showsChevron = false {
+        didSet {
+            guard showsChevron != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            needsDisplay = true
+            superview?.needsLayout = true
+        }
+    }
     private let title: String
     private let shortcut: String?
     private var pressing = false
@@ -31,9 +40,10 @@ final class WelcomeOpenButton: NSControl {
         let hint = shortcut.map {
             ($0 as NSString).size(withAttributes: [.font: shortcutFont]).width + DesignTokens.Space.s8
         }
+        let chevron = showsChevron ? DesignTokens.Space.s8 + WelcomeMetrics.openChevron : 0
         let width =
             WelcomeMetrics.primaryPadding * 2 + WelcomeMetrics.primaryIcon + DesignTokens.Space.s8 + titleWidth
-            + (hint ?? 0)
+            + (hint ?? 0) + chevron
         return NSSize(width: ceil(width), height: WelcomeMetrics.primaryHeight)
     }
 
@@ -66,6 +76,20 @@ final class WelcomeOpenButton: NSControl {
             withAttributes: titleAttributes
         )
         x += titleSize.width + DesignTokens.Space.s8
+        if showsChevron, let context = NSGraphicsContext.current?.cgContext {
+            let side = WelcomeMetrics.openChevron
+            context.saveGState()
+            context.translateBy(x: x, y: (bounds.height - side) / 2)
+            context.scaleBy(x: side / 24, y: side / 24)
+            context.addPath(Icon.chevronDown.path)
+            context.setStrokeColor(ink.cgColor)
+            context.setLineWidth(2)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.strokePath()
+            context.restoreGState()
+            x += side + DesignTokens.Space.s8
+        }
         if let shortcut {
             let attributes: [NSAttributedString.Key: Any] = [.font: shortcutFont, .foregroundColor: ink]
             let size = (shortcut as NSString).size(withAttributes: attributes)

@@ -128,6 +128,18 @@ package struct MachineSummary: Identifiable, Hashable, Sendable {
     package var icon: Icon { kind == .thisMac ? .mac : .server }
 }
 
+/// A project that lives only on servers, as the menus name it.
+package struct ServerOnlyProject: Hashable, Sendable {
+    package var name: String
+    /// The server of its root folder.
+    package var machine: String
+
+    package init(name: String, machine: String) {
+        self.name = name
+        self.machine = machine
+    }
+}
+
 /// A project's folder on a server.
 package struct MachinePlace: Hashable, Sendable {
     package var machine: MachineSummary
@@ -224,6 +236,9 @@ package final class MachinesModel {
     package var places: [URL: [MachinePlace]]
     /// What Settings › Machines shows of each machine, by name.
     package var details: [String: MachineDetail]
+    /// The projects that live only on servers, by their root: their names and the server of the root, whose place
+    /// the menus do not take away.
+    package var serverOnly: [URL: ServerOnlyProject] = [:]
     /// The machine picked in Settings › Machines.
     package var selected: String?
     /// The machine whose projects Welcome lists; `nil` for every project.
@@ -264,15 +279,17 @@ package final class MachinesModel {
         places[root.standardizedFileURL] ?? places[root] ?? []
     }
 
-    /// How many of `roots` live on the machine named `name`: every project lives on this Mac.
+    /// How many of `roots` live on the machine named `name`: every project lives on this Mac but those that live only
+    /// on servers.
     package func projectCount(on name: String, of roots: [URL]) -> Int {
-        guard name != thisMac.name else { return roots.count }
+        guard name != thisMac.name else { return roots.count { serverOnly[$0.standardizedFileURL] == nil } }
         return roots.count { root in serverPlaces(of: root).contains { $0.machine.name == name } }
     }
 
     /// Whether Welcome lists the project rooted at `root` under its machine filter.
     package func showsOnWelcome(_ root: URL) -> Bool {
-        guard let filter = welcomeFilter, filter != thisMac.name else { return true }
+        guard let filter = welcomeFilter else { return true }
+        if filter == thisMac.name { return serverOnly[root.standardizedFileURL] == nil }
         return serverPlaces(of: root).contains { $0.machine.name == filter }
     }
 

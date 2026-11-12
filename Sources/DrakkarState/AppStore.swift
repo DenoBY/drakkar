@@ -186,6 +186,8 @@ package final class AppStore {
     @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
     /// How long a place taken from a server can be put back.
     @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
+    /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
+    @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// The panes whose sessions ended with their server lately, by host, gathered into one notice
     /// (``sessionEndedWithMachine(_:of:at:)``).
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
@@ -743,13 +745,13 @@ package final class AppStore {
         windowToFocus = nil
     }
 
-    private func makeWindow(frame: WindowGeometry?) -> WindowModel {
+    func makeWindow(frame: WindowGeometry?) -> WindowModel {
         let window = WindowModel(frame: frame)
         windows.append(window)
         return window
     }
 
-    private func remember(_ project: Project) {
+    func remember(_ project: Project) {
         var entry = project
         // The name and group the user gave it on Welcome outlive the open, and so do its id and its places on servers.
         if let known = knownProject(at: project.root) {
@@ -1539,9 +1541,24 @@ package final class AppStore {
         }
         restoring = true
         defer { restoring = false }
-        for windowLayout in state.windows {
+        for (windowIndex, windowLayout) in state.windows.enumerated() {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
             for projectLayout in windowLayout.projects {
+                // A project that lives only on a server opens once its server is known (``restoreServerTabs()``).
+                if serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
+                    serverTabsToRestore.append(
+                        ServerTabToRestore(
+                            window: window,
+                            windowIndex: windowIndex,
+                            frame: windowLayout.frame.map(WindowGeometry.init),
+                            index: window.projects.count,
+                            layout: projectLayout,
+                            wasSelected: windowLayout.selectedProject.map(PathKey.normalized)
+                                == PathKey.normalized(projectLayout.root)
+                        )
+                    )
+                    continue
+                }
                 // A folder on a disk that is not mounted yet: its tabs wait on Welcome.
                 guard await services.files.isFolder(projectLayout.root) == true else {
                     keepLayouts([projectLayout])

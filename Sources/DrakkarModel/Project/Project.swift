@@ -9,15 +9,20 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
     package var id: URL { root }
     /// The project's id on every machine, which its places there carry.
     package var projectId: ProjectID
-    /// Folder of the main checkout: the project's place on this Mac.
+    /// Folder of the main checkout: the project's place on this Mac, or on ``rootHost`` for a project that lives only
+    /// on a server.
     package var root: URL
+    /// The server ``root`` is on, for a project opened from a server's folder that has no place on this Mac; `nil`
+    /// for a project of this Mac.
+    package var rootHost: HostID?
     /// Name shown in the project tab and on Welcome.
     package var name: String
     /// Welcome group the project belongs to, `nil` for ungrouped.
     package var group: String?
     /// When the user last opened it, `nil` when not known.
     package var lastOpened: Date?
-    /// The project's places on the servers, one per machine at most; this Mac's is ``root``.
+    /// The project's places on the servers but ``rootHost``, one per machine at most; the place of ``root`` is not
+    /// among them.
     package var places: [ProjectPlace]
     /// The machine a workspace of the project was last created on, which New workspace offers when nothing in the
     /// window names one; `nil` before any.
@@ -32,28 +37,38 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
     ///   - lastOpened: When the user last opened it.
     ///   - projectId: Its id; `nil` gives the one of a project first opened at `root`.
     ///   - places: Its places on the servers.
+    ///   - rootHost: The server `root` is on; `nil` for this Mac.
     package init(
         root: URL,
         name: String? = nil,
         group: String? = nil,
         lastOpened: Date? = nil,
         projectId: ProjectID? = nil,
-        places: [ProjectPlace] = []
+        places: [ProjectPlace] = [],
+        rootHost: HostID? = nil
     ) {
         self.projectId = projectId ?? ProjectID(firstOpenedAt: root)
         self.root = root
+        self.rootHost = rootHost
         self.name = name ?? root.lastPathComponent
         self.group = group
         self.lastOpened = lastOpened
         self.places = places
     }
 
-    /// Every place of the project: this Mac's first, at ``root``, then the servers' in the order they were added.
+    /// Every place of the project: the one at ``root`` first, this Mac's unless the project lives only on servers,
+    /// then the servers' in the order they were added.
     ///
     /// - Parameter thisMac: This Mac's host id.
-    /// - Returns: The places, this Mac's first.
+    /// - Returns: The places, the root's first.
     package func allPlaces(thisMac: HostID) -> [ProjectPlace] {
-        [ProjectPlace(hostId: thisMac, path: root)] + places.filter { $0.hostId != thisMac }
+        let first = rootHost ?? thisMac
+        return [ProjectPlace(hostId: first, path: root)] + places.filter { $0.hostId != first }
+    }
+
+    /// True for a project with no place on this Mac, opened from a server's folder.
+    package var livesOnServers: Bool {
+        rootHost != nil
     }
 
     /// The project's place on the machine `hostId`, `nil` when it has none there.
@@ -68,7 +83,7 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case projectId = "id"
-        case root, name, group, lastOpened, places, lastWorkspaceHost
+        case root, name, group, lastOpened, places, lastWorkspaceHost, rootHost
     }
 
     package init(from decoder: any Decoder) throws {
@@ -85,6 +100,9 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
         places = (try container.decodeEachIfPresent(ProjectPlace.self, forKey: .places) ?? [])
             .filter { seen.insert($0.hostId).inserted }
         lastWorkspaceHost = try? container.decodeIfPresent(HostID.self, forKey: .lastWorkspaceHost)
+        // Added in format 4 without a new version: a Drakkar without it would take the server's folder for one of
+        // this Mac, but none such reads format 4.
+        rootHost = try container.decodeIfPresent(HostID.self, forKey: .rootHost)
     }
 
     package func encode(to encoder: any Encoder) throws {
@@ -96,6 +114,7 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
         try container.encodeIfPresent(lastOpened, forKey: .lastOpened)
         if !places.isEmpty { try container.encode(places, forKey: .places) }
         try container.encodeIfPresent(lastWorkspaceHost, forKey: .lastWorkspaceHost)
+        try container.encodeIfPresent(rootHost, forKey: .rootHost)
     }
 }
 

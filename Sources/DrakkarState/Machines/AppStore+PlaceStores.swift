@@ -4,11 +4,13 @@ import DrakkarServices
 import Foundation
 
 /// The stores of the projects' places on servers: one per place whose machine answered this run, made over that
-/// machine's host and shown in the tab of the project's store on this Mac.
+/// machine's host and shown in the tab of the project's store; a project that lives only on a server has its tab's
+/// own store there.
 extension AppStore {
-    /// The stores of the servers' places of the open projects.
+    /// The stores of the servers' places of the open projects, the tab's own of a project that lives only on a server
+    /// first.
     package var placeStores: [ProjectStore] {
-        projects.flatMap(\.placeStores)
+        projects.flatMap { project in (project.isServerPlace ? [project] : []) + project.placeStores }
     }
 
     /// Opens and follows the servers' places of the open projects as their machines answer and stop answering.
@@ -34,6 +36,9 @@ extension AppStore {
                     // Re-check after await: what was kept meanwhile is newer than the file.
                     machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
                 }
+                // The projects that live only on a server come back in their windows, from what their server tells
+                // or this Mac kept of it.
+                restoreServerTabs()
                 syncAllPlaces()
                 // The servers' notices are read from the place their caches keep.
                 hostNotices.serversLoaded()
@@ -68,12 +73,14 @@ extension AppStore {
     /// A place whose machine stops answering keeps its store, which shows what it last read.
     func syncPlaces(of project: ProjectStore) {
         guard project.home == nil, project.owner == nil, !project.isClosed, window(of: project) != nil else { return }
-        let wanted = places(ofProjectAt: project.project.root).filter { $0.hostId != services.thisMacId }
+        // The place of the tab's own store is not another place: a project that lives only on a server follows its
+        // server the way the stores of its places do.
+        let own = project.place
+        if project.isServerPlace { follow(project, reached: reach(of: own) != nil) }
+        let wanted = places(ofProjectAt: project.project.root).filter { $0.hostId != own.hostId }
         var kept: [ProjectStore] = []
         for place in wanted {
-            let reach = machines.serverName(of: place.hostId).flatMap { name in
-                machines.reached[name].flatMap { $0.hostId == place.hostId ? (name, $0) : nil }
-            }
+            let reach = reach(of: place)
             if let existing = project.placeStores.first(where: { $0.place == place }) {
                 kept.append(existing)
                 follow(existing, reached: reach != nil)
@@ -93,6 +100,13 @@ extension AppStore {
         replicas.refresh()
     }
 
+    /// The server of `place` with what its host told, while it answers as the machine of the place.
+    private func reach(of place: ProjectPlace) -> (name: String, reach: ServerReach)? {
+        machines.serverName(of: place.hostId).flatMap { name in
+            machines.reached[name].flatMap { $0.hostId == place.hostId ? (name, $0) : nil }
+        }
+    }
+
     /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
     func showWaitingPlace(of project: ProjectStore) {
         guard let waiting = project.placeToShow, project.layoutToRestore == nil,
@@ -108,16 +122,11 @@ extension AppStore {
         of project: ProjectStore,
         reached: (name: String, reach: ServerReach)?
     ) -> ProjectStore? {
-        let name = reached?.name ?? machines.serverName(of: place.hostId)
-        let root = place.path.path(percentEncoded: false)
-        let cached = machines.caches[place.hostId]?.places.first { $0.root == root }
-        let home = reached?.reach.home ?? cached.map { URL(filePath: $0.home, directoryHint: .isDirectory) }
-        guard let name, let home, reached != nil || cached != nil, let link = machines.link(of: name),
-            let placeServices = services.onServer(place.hostId, client: link.client, home: home, name: name)
-        else { return nil }
+        guard let server = serverServices(for: place) else { return nil }
+        let cached = server.cached
         let store = ProjectStore(
             project: Project(root: place.path, name: project.project.name, projectId: project.project.projectId),
-            services: placeServices,
+            services: server.services,
             app: self
         )
         store.home = project

@@ -290,6 +290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 places?.moveSheet(of: workspace, in: project, to: machine)
             }
             sheets.runningMove = { [weak places] path in places?.runningMove(of: path) }
+            sheets.openFolder = { [weak places] machine in places?.openFolder(on: machine) }
             hooks.machineSheets = sheets
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
@@ -340,6 +341,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openSettings: { [weak screens] in screens?.openSettings(page: nil) },
             machines: machines?.model
         )
+        coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()

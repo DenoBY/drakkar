@@ -32,15 +32,21 @@ package final class PlaceMarks {
         apply(wanted)
         machines?.projects = projects
         machines?.knownPlaces = places
+        if let model = machines?.model {
+            let serverOnly = collectServerOnly()
+            if model.serverOnly != serverOnly { model.serverOnly = serverOnly }
+        }
     }
 
-    /// The servers' places of every project Welcome knows, by its root on this Mac: the server's name and the folder
-    /// there, `~` for its home.
+    /// The servers' places of every project Welcome knows, by its root: the server's name and the folder there, `~`
+    /// for its home; a project that lives only on servers has its root's among them.
     private func collectPlaces() -> [URL: [ServerPlaceName]] {
         guard let app else { return [:] }
         var places: [URL: [ServerPlaceName]] = [:]
+        let thisMac = app.machines.thisMac.id
         for project in app.knownProjects {
-            let named = project.places.compactMap { place -> ServerPlaceName? in
+            let onServers = project.allPlaces(thisMac: thisMac).filter { $0.hostId != thisMac }
+            let named = onServers.compactMap { place -> ServerPlaceName? in
                 guard let name = app.machines.serverName(of: place.hostId) else { return nil }
                 let home = app.machines.reached[name]?.home.path(percentEncoded: false)
                 return ServerPlaceName(
@@ -61,23 +67,25 @@ package final class PlaceMarks {
         var projects: [String: [MachineProject]] = [:]
         // This Mac's: the projects Welcome lists with a folder here, which its panel counts.
         if let mac = machines?.model.thisMac.name {
-            projects[mac] = app.knownProjects.map { known in
+            projects[mac] = app.knownProjects.filter { !$0.livesOnServers }.map { known in
                 MachineProject(name: known.name, path: known.root.path(percentEncoded: false), workspaces: nil)
             }
         }
+        let thisMac = app.machines.thisMac.id
         for known in app.knownProjects {
             let open = app.project(at: known.root)
-            for place in known.places {
+            for place in known.allPlaces(thisMac: thisMac) where place.hostId != thisMac {
                 guard let name = app.machines.serverName(of: place.hostId) else { continue }
                 let home = app.machines.reached[name]?.home.path(percentEncoded: false)
                 // The window reads the workspaces of an open project's place once its server answered.
-                let store = open?.placeStores.first { $0.place == place }
+                let store = open?.placeGroup.first { $0.place == place }
                 projects[name, default: []].append(
                     MachineProject(
                         name: known.name,
                         path: Self.shown(place.path.path(percentEncoded: false), home: home),
                         workspaces: open.map { _ in store?.workspaces.count { !$0.isMain } ?? 0 },
-                        root: known.root
+                        // The root of a project that lives only on servers is not removed from its server.
+                        root: known.rootHost == place.hostId ? nil : known.root
                     )
                 )
             }
@@ -99,6 +107,17 @@ package final class PlaceMarks {
         }
         let inbox = Set(app.inbox.loadingServers.compactMap(app.machines.serverName(of:)))
         return (sessions, inbox.isEmpty ? [:] : [.inbox: inbox])
+    }
+
+    /// The projects Welcome knows that live only on servers, by their root: their names and their root's server.
+    private func collectServerOnly() -> [URL: ServerOnlyProject] {
+        guard let app else { return [:] }
+        var found: [URL: ServerOnlyProject] = [:]
+        for project in app.knownProjects {
+            guard let host = project.rootHost, let name = app.machines.serverName(of: host) else { continue }
+            found[project.root.standardizedFileURL] = ServerOnlyProject(name: project.name, machine: name)
+        }
+        return found
     }
 
     /// `path` with `~` for `home`, as a server's folders are shown.

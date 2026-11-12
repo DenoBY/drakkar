@@ -16,6 +16,7 @@ extension MachinesModel {
         var live: [MenuEntry] = []
         var greyed: [MenuEntry] = []
         var away: [MachineSummary] = []
+        var lonelyReason: MenuEntry?
         func add(_ item: MenuItem, of server: MachineSummary) {
             guard !server.health.isReachable else {
                 live.append(.item(item))
@@ -34,8 +35,22 @@ extension MachinesModel {
                 of: server
             )
         }
+        // The root of a project that lives only on servers is not taken away: its only place shows Remove from grey,
+        // and why.
+        let lonely = serverOnly[root.standardizedFileURL]
         for name in removable {
             guard let server = machine(named: name), server.kind == .server else { continue }
+            if let lonely, lonely.machine == name {
+                guard serverPlaces(of: root).count == 1 else { continue }
+                var item = MenuItem("Remove from \(name)…", icon: .trash)
+                item.isEnabled = false
+                greyed.append(.item(item))
+                var reason = MenuItem("\(lonely.name) lives only on \(name)")
+                reason.isEnabled = false
+                reason.disabledColor = Theme.Color.textMuted
+                lonelyReason = .item(reason)
+                continue
+            }
             add(
                 MenuItem("Remove from \(name)…", icon: .trash) { [weak self] in
                     self?.perform(.removeFrom(project: root, machine: name))
@@ -49,6 +64,6 @@ extension MachinesModel {
             reason.disabledColor = Theme.Color.textMuted
             return .item(reason)
         }
-        return live + greyed + reasons
+        return live + greyed + (lonelyReason.map { [$0] } ?? []) + reasons
     }
 }

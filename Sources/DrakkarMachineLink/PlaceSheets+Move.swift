@@ -32,7 +32,8 @@ extension PlaceSheets {
         return MoveTarget.targets(
             of: store.tabStore.project.name,
             from: machineName(of: source),
-            machines: [machines.model.thisMac] + servers,
+            // A project that lives only on servers has no place here to take a workspace.
+            machines: (store.tabStore.project.livesOnServers ? [] : [machines.model.thisMac]) + servers,
             places: places
         )
     }

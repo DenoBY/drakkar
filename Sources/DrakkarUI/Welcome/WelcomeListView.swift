@@ -5,6 +5,8 @@ import DrakkarState
 /// Welcome with projects: the search bar with Open folder, then groups and projects.
 package final class WelcomeListView: FlippedView, WelcomeRowActions {
     var onOpenFolder: (() -> Void)?
+    /// Open folder on a server: the picker of the server named first; `nil` keeps Open folder on this Mac alone.
+    var onOpenOnServer: ((String?) -> RemoteFolderModel?)?
     /// Opens the Workspace settings of the project rooted at the URL.
     var onWorkspaceSettings: ((URL) -> Void)?
     private let welcome: WelcomeStore
@@ -27,7 +29,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         super.init(frame: .zero)
         bar.dividers = [.bottom]
         search.field.delegate = self
-        openButton.onPress = { [weak self] in self?.onOpenFolder?() }
+        openButton.onPress = { [weak self] in self?.openFolder() }
         [search, openButton].forEach(bar.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
@@ -89,6 +91,8 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     }
 
     private func render() {
+        // With servers, Open folder asks for the machine first.
+        openButton.showsChevron = opensOnServers
         render(
             Self.filtered(welcome.rows, by: machines, grouped: welcome.app.knownProjects.map { ($0.root, $0.group) })
         )
@@ -204,6 +208,34 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         field.reopen()
     }
 
+    /// True while Open folder asks for the machine: there are servers to open a folder on.
+    private var opensOnServers: Bool {
+        onOpenOnServer != nil && machines?.hasServers == true
+    }
+
+    /// Open folder: the Finder's panel on this Mac alone; with servers, a menu of this Mac and the servers.
+    private func openFolder() {
+        guard opensOnServers, let window, let machines else {
+            onOpenFolder?()
+            return
+        }
+        var entries: [MenuEntry] = [
+            .item(item("This Mac…", icon: .mac) { [weak self] in self?.onOpenFolder?() })
+        ]
+        for server in machines.servers {
+            var row = item("\(server.name)…", icon: .server) { [weak self] in self?.openOnServer(server.name) }
+            if case .offline(let since) = server.health { row.note = "offline since \(since)" }
+            entries.append(.item(row))
+        }
+        show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: nil, anchor: openButton)
+    }
+
+    /// The picker of the folders of the server named `name` over Welcome.
+    private func openOnServer(_ name: String) {
+        guard let window, let picker = onOpenOnServer?(name) else { return }
+        MachineSheets.present(picker, over: window)
+    }
+
     func projectMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
         guard let window else { return }
         let rename: () -> Void = { [weak self] in self?.welcome.beginRename(row.root) }
@@ -225,6 +257,8 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
                 item("Workspace settings…", icon: .gear, action: settings)
             ),
         ]
+        // A project that lives only on a server has no folder in the Finder.
+        if machines?.serverOnly[row.root.standardizedFileURL] != nil { entries.remove(at: 2) }
         // Its machines' items have a group of their own: Remove from <machine>… is not Remove from list.
         let places =
             machines.map { machines in

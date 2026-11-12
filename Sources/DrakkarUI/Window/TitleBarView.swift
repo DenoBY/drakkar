@@ -497,13 +497,15 @@ package final class TitleBarView: Surface {
         // Open folder on a server… only while there is a server to open it on.
         let hooks = hooks
         let opensOnServer = hooks.machines?.machines.hasServers == true && hooks.machineSheets?.openFolder != nil
+        let machines = hooks.machines?.machines
         let menu = ProjectPickerMenu(
             list: projectList.pickerList(for: model),
             openOnServer: opensOnServer
                 ? { [weak nsWindow] in
-                    guard let nsWindow, let picker = hooks.machineSheets?.openFolder?() else { return }
+                    guard let nsWindow, let picker = hooks.machineSheets?.openFolder?(nil) else { return }
                     MachineSheets.present(picker, over: nsWindow)
-                } : nil
+                } : nil,
+            serverOf: { root in machines?.serverPlaces(of: root).first }
         )
         menu.onOpenFolder = { [weak self] in self?.onOpenFolder?() }
         menu.onShowOpen = { root in projectList.showOpen(root) }

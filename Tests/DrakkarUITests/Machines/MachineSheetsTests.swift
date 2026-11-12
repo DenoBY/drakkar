@@ -20,7 +20,9 @@ private final class Recorder: WorkspaceMoving, AutomationMoving, PlaceAdding, Re
     func newWorkspace() { asked.append("new workspace") }
     func initializeGit() { asked.append("git init") }
     func list(_ path: String, on machine: String) { asked.append("list \(path) on \(machine)") }
-    func open(_ path: String, on machine: String) { asked.append("open \(path) on \(machine)") }
+    func open(_ path: String, on machine: String, separately: Bool) {
+        asked.append("open \(path) on \(machine)" + (separately ? " separately" : ""))
+    }
     func addAsPlace(of project: String, _ path: String, on machine: String) {
         asked.append("place \(project) \(path) on \(machine)")
     }
@@ -363,6 +365,47 @@ struct MachineSheetsTests {
             recorder.asked == [
                 "list ~/projects/ on dev-1", "list ~/projects/archive/ on dev-1", "list ~/projects/ on dev-1",
             ]
+        )
+    }
+
+    @Test func openOfAFolderWaitsForTheServerAndAMatchOpensByItsBox() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        var closed = 0
+        let model = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "~/projects/", browser: recorder)
+        model.onClose = { closed += 1 }
+        model.load()
+        model.listed(.folders([RemoteFolder("familiar", isGit: true), RemoteFolder("other", isGit: true)]))
+        model.selected = "familiar"
+        model.open()
+        // The card stays while the server is asked: Open is off meanwhile.
+        #expect(closed == 0)
+        #expect(!model.canOpen)
+        // The folder shares its origin with a project: its box opens it, Open stays off.
+        model.matched(OriginMatch(project: "familiar", origin: "github.com:DenoBY/familiar"))
+        #expect(model.match?.title == "familiar is a project on this Mac")
+        #expect(!model.canOpen)
+        model.openSeparately()
+        #expect(model.match == nil)
+        // Another project's folder: why, under the list.
+        model.refused("~/projects/familiar is already the folder of familiar")
+        #expect(model.refusal == "~/projects/familiar is already the folder of familiar")
+        #expect(model.canOpen)
+        // Lighting another folder takes the words away.
+        model.selected = "other"
+        #expect(model.refusal == nil)
+        model.open()
+        model.opened()
+        #expect(closed == 1)
+        #expect(
+            recorder.asked == [
+                "list ~/projects/ on dev-1", "open ~/projects/familiar on dev-1",
+                "open ~/projects/familiar on dev-1 separately", "open ~/projects/other on dev-1",
+            ]
+        )
+        #expect(
+            OriginMatch(project: "backend", origin: "github.com:acme/backend", machine: "dev-2").title
+                == "backend is a project on dev-2"
         )
     }
 

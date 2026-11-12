@@ -15,8 +15,9 @@ package final class MachineSheets {
     package var addTo: (String, String) -> AddToMachineModel? = { _, _ in nil }
     /// The sheet of the move of the workspace at the path under way, which its row opens again; `nil` for none.
     package var runningMove: (URL) -> MoveWorkspaceModel? = { _ in nil }
-    /// Open folder on a server…: the picker over the servers; `nil` hides the item until the connection opens it.
-    package var openFolder: (() -> RemoteFolderModel)?
+    /// Open folder on a server…: the picker over the servers, on the one named first when given; `nil` hides the
+    /// item until the connection opens it.
+    package var openFolder: ((_ machine: String?) -> RemoteFolderModel?)?
 
     package init() {}
 

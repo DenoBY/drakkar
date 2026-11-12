@@ -33,14 +33,23 @@ package enum RemoteListing: Hashable, Sendable {
     case denied(String)
 }
 
-/// A project on this Mac with the same origin as the folder picked: one tab for both machines.
+/// A project with the same origin as the folder picked, without a place on the folder's machine: one tab for both
+/// machines.
 package struct OriginMatch: Hashable, Sendable {
     package var project: String
     package var origin: String
+    /// The machine the project's main folder is on, `This Mac` for one of this Mac.
+    package var machine: String
 
-    package init(project: String, origin: String) {
+    package init(project: String, origin: String, machine: String = "This Mac") {
         self.project = project
         self.origin = origin
+        self.machine = machine
+    }
+
+    /// `familiar is a project on this Mac`, `backend is a project on dev-2`.
+    package var title: String {
+        "\(project) is a project on \(machine == "This Mac" ? "this Mac" : machine)"
     }
 }
 
@@ -49,11 +58,20 @@ package struct OriginMatch: Hashable, Sendable {
 package protocol RemoteFolderBrowsing: AnyObject {
     /// Lists `path` on `machine`; the answer comes through ``RemoteFolderModel/listed(_:)``.
     func list(_ path: String, on machine: String)
-    /// Opens the folder as a project on the machine.
-    func open(_ path: String, on machine: String)
-    /// Adds the folder as the place of a project of this Mac on the machine: one tab, both machines.
+    /// Looks whether the folder lit shares its origin with a project without a place on the machine; a match comes
+    /// through ``RemoteFolderModel/matched(_:)``.
+    func inspect(_ path: String, on machine: String)
+    /// Opens the folder as a project on the machine: ``RemoteFolderModel/opened()`` once it is, or a match or a
+    /// refusal instead; `separately` opens it as a project of its own whatever its origin.
+    func open(_ path: String, on machine: String, separately: Bool)
+    /// Adds the folder as the place of the project matched on the machine: one tab, both machines.
     func addAsPlace(of project: String, _ path: String, on machine: String)
     func reconnect(_ machine: String)
+}
+
+extension RemoteFolderBrowsing {
+    /// A browser of a picker that only chooses looks at nothing.
+    package func inspect(_ path: String, on machine: String) {}
 }
 
 /// Open folder on a server: the machine, the path, the folders with their git and project marks.
@@ -69,9 +87,15 @@ package final class RemoteFolderModel {
     package var path: String
     package private(set) var listing = RemoteListing.loading
     /// The folder the arrows lit; `nil` for the folder typed itself.
-    package var selected: String?
-    /// The folder picked shares its origin with a project of this Mac.
+    package var selected: String? {
+        didSet { if selected != oldValue { selectionChanged() } }
+    }
+    /// The folder picked shares its origin with a project without a place on the machine.
     package private(set) var match: OriginMatch?
+    /// Why the folder picked did not open, such as another project's folder; `nil` while nothing went wrong.
+    package private(set) var refusal: String?
+    /// True from Open until the folder opened or why it did not came back.
+    package private(set) var isOpening = false
     @ObservationIgnored package var onClose: () -> Void = {}
     @ObservationIgnored private let browser: any RemoteFolderBrowsing
     /// Takes the folder picked in place of opening it: Choose… of Add to; `nil` for Open folder on a server.
@@ -119,6 +143,7 @@ package final class RemoteFolderModel {
     package func load() {
         selected = nil
         match = nil
+        refusal = nil
         guard shown?.health.isReachable == true else { return }
         listing = .loading
         browser.list(path, on: machine)
@@ -136,9 +161,31 @@ package final class RemoteFolderModel {
         self.listing = listing
     }
 
-    /// The folder's origin is a project's of this Mac.
+    /// The folder's origin is a project's without a place on the machine.
     package func matched(_ match: OriginMatch?) {
         self.match = match
+        isOpening = false
+    }
+
+    /// The folder opened as a project, or as a place of the project matched: the card goes.
+    package func opened() {
+        isOpening = false
+        onClose()
+    }
+
+    /// The folder did not open: why, in the box under the list.
+    package func refused(_ reason: String) {
+        refusal = reason
+        isOpening = false
+    }
+
+    /// A folder lit anew is looked at for a project with the same origin; what was said of the last one goes.
+    private func selectionChanged() {
+        match = nil
+        refusal = nil
+        guard choose == nil, let selected, selected != "..", folders.first(where: { $0.name == selected })?.isGit == true
+        else { return }
+        browser.inspect(target, on: machine)
     }
 
     /// The folders, `..` first under the home's root.
@@ -186,9 +233,10 @@ package final class RemoteFolderModel {
         return (path.hasSuffix("/") ? path : path + "/") + selected
     }
 
-    /// Open is on: the machine answers and the folder was read; a picker of a file needs a file lit.
+    /// Open is on: the machine answers and the folder was read; a picker of a file needs a file lit. A folder of the
+    /// same origin as a project is opened by the buttons of its box instead.
     package var canOpen: Bool {
-        guard shown?.health.isReachable == true, case .folders = listing else { return false }
+        guard shown?.health.isReachable == true, case .folders = listing, match == nil, !isOpening else { return false }
         return !picksFile || selected.map(isFile) == true
     }
 
@@ -207,22 +255,35 @@ package final class RemoteFolderModel {
         open()
     }
 
-    /// Open: the folder as a project on the machine; Choose: the folder for the field that asked.
+    /// Open: the folder as a project on the machine, the card going once it opened; Choose: the folder for the field
+    /// that asked.
     package func open() {
         guard canOpen else { return }
         if let choose {
             choose(target)
+            onClose()
         } else {
-            browser.open(target, on: machine)
+            refusal = nil
+            isOpening = true
+            browser.open(target, on: machine, separately: false)
         }
-        onClose()
+    }
+
+    /// Open as a separate project of the box of a match: the folder opens as a project of its own.
+    package func openSeparately() {
+        guard match != nil else { return }
+        match = nil
+        refusal = nil
+        isOpening = true
+        browser.open(target, on: machine, separately: true)
     }
 
     /// Adds the folder as the place on the machine of the project with the same origin.
     package func addToMatch() {
-        guard let match else { return }
+        guard let match, !isOpening else { return }
+        refusal = nil
+        isOpening = true
         browser.addAsPlace(of: match.project, target, on: machine)
-        onClose()
     }
 
     /// Reconnect of a machine that does not answer.
@@ -255,6 +316,7 @@ struct RemoteFolderView: View {
                 pathRow.zIndex(1)
                 list
                 if let match = model.match { matchBox(match) }
+                if let refusal = model.refusal { ProblemBox(reason: refusal) }
             }
             .padding(.horizontal, DesignTokens.Space.s16)
             .padding(.top, MachineMetrics.bodyTop)
@@ -397,7 +459,7 @@ struct RemoteFolderView: View {
             MachineText.spans(
                 [
                     .init(
-                        text: "\(match.project) is a project on this Mac",
+                        text: match.title,
                         color: Theme.Color.textPrimary,
                         font: fonts.field.weight(.semibold)
                     ),
@@ -413,7 +475,7 @@ struct RemoteFolderView: View {
             .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: DesignTokens.Space.s8) {
                 MachineButton(title: "Add to \(match.project)", kind: .primary, small: true) { model.addToMatch() }
-                MachineButton(title: "Open as a separate project", small: true) { model.open() }
+                MachineButton(title: "Open as a separate project", small: true) { model.openSeparately() }
             }
         }
         .padding(DesignTokens.Space.s12)

@@ -377,6 +377,31 @@ struct AppStateMigrationTests {
         #expect(!FileManager.default.fileExists(atPath: support.backup.path))
     }
 
+    @Test("A project that lives only on a server reads with its server and writes back as it was, in format 4")
+    func serverOnlyProjectRoundTrips() async throws {
+        let sample = #"""
+            {"version": 4, "groups": [], "windows": [], "projects": [
+              {"id": "6B1F3C1E-0000-4000-8000-000000000001", "root": "file:///home/dev/srv/backend/",
+               "name": "backend", "rootHost": "dev-1-host"},
+              {"id": "6B1F3C1E-0000-4000-8000-000000000002", "root": "file:///Users/dev/Projects/drakkar/",
+               "name": "drakkar"}]}
+            """#
+        let support = try Support(state: sample)
+        let store = FileAppStateStore(folder: support.folder)
+        let state = try #require(try await store.load())
+        #expect(state.projects.map(\.rootHost) == [HostID(rawValue: "dev-1-host"), nil])
+        #expect(state.projects[0].livesOnServers)
+        #expect(!state.projects[1].livesOnServers)
+
+        try await store.save(state)
+        let text = try support.stateText
+        #expect(text.contains(#""rootHost" : "dev-1-host""#))
+        #expect(text.components(separatedBy: "rootHost").count == 2)
+        #expect(try #require(try await FileAppStateStore(folder: support.folder).load()).projects == state.projects)
+        // Format 4 already: nothing is backed up.
+        #expect(!FileManager.default.fileExists(atPath: support.backup.path))
+    }
+
     @Test("Scratch of a file written before the machine was picked reads and writes back as it was")
     func scratchBeforeItsMachineRoundTrips() async throws {
         let sample = #"""

@@ -290,6 +290,25 @@ struct MachinesModelTests {
         #expect(alone.placeEntries(forProjectAt: Self.drakkar, removable: []).isEmpty)
     }
 
+    @Test func aProjectThatLivesOnlyOnAServerKeepsItsPlaceThere() {
+        let model = model { _ in }
+        let backend = URL(filePath: "/home/deploy/srv/backend/", directoryHint: .isDirectory)
+        model.places[backend.standardizedFileURL] = [MachinePlace(machine: Self.dev1, path: "~/srv/backend")]
+        model.serverOnly[backend.standardizedFileURL] = ServerOnlyProject(name: "backend", machine: "dev-1")
+        let items = model.placeEntries(forProjectAt: backend, removable: ["dev-1"]).compactMap { entry -> MenuItem? in
+            if case .item(let item) = entry { item } else { nil }
+        }
+        #expect(
+            items.map(\.title) == [
+                "Add to home…", "Remove from dev-1…", "backend lives only on dev-1", "home is offline since 14:02",
+            ]
+        )
+        #expect(items.map(\.isEnabled) == [false, false, false, false])
+        // Welcome counts it on its server, not on this Mac.
+        #expect(model.projectCount(on: "This Mac", of: [backend, Self.drakkar]) == 1)
+        #expect(model.projectCount(on: "dev-1", of: [backend]) == 1)
+    }
+
     @Test func theHeadlineTellsStatusSystemAndAddress() {
         var detail = MachineDetail()
         detail.system = "Ubuntu 24.04"

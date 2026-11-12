@@ -106,3 +106,16 @@ extension PlaceSheets {
         Task { await store.initializeGit() }
     }
 }
+
+extension PlaceSheets {
+    /// Open folder on a server…: the picker over every server, on `machine` when named, else the first that answers;
+    /// its Open opens the folder picked (``RemoteFolders``). The picker holds its browser.
+    package func openFolder(on machine: String?) -> RemoteFolderModel? {
+        guard let app, let machines, !machines.model.servers.isEmpty else { return nil }
+        let browser = RemoteFolders(app: app, machines: machines)
+        let picker = RemoteFolderModel(servers: machines.model.servers, machine: machine, browser: browser)
+        browser.model = picker
+        picker.load()
+        return picker
+    }
+}

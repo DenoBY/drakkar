@@ -26,7 +26,7 @@ extension AppStore {
     ///   - place: The place; one on this Mac is the project's root, and is not kept.
     ///   - root: The project's root on this Mac.
     package func addPlace(_ place: ProjectPlace, toProjectAt root: URL) {
-        guard place.hostId != services.thisMacId else { return }
+        guard place.hostId != (knownProject(at: root)?.rootHost ?? services.thisMacId) else { return }
         changeKnownProject(at: root) { project in
             project.places.removeAll { $0.hostId == place.hostId }
             project.places.append(place)

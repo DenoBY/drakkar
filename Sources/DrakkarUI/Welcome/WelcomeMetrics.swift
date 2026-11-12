@@ -3,6 +3,8 @@ import DrakkarCore
 
 /// Sizes of Welcome and the first run (1200×760 window).
 enum WelcomeMetrics {
+    /// The chevron of Open folder ▾.
+    static let openChevron: CGFloat = 10
     static let windowSize = NSSize(width: 1200, height: 760)
     static let minimumSize = NSSize(width: 820, height: 520)
 

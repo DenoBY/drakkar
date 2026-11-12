@@ -57,7 +57,9 @@ final class RemoteScreensHarness {
             )
             .filter { _ in !workspace.isMain }
         }
-        sheets.openFolder = { [quiet] in RemoteFolderModel(servers: machines.servers, browser: quiet) }
+        sheets.openFolder = { [quiet] machine in
+            RemoteFolderModel(servers: machines.servers, machine: machine, browser: quiet)
+        }
     }
 
     /// dev-1 as the state wants it, then the other sample servers.
@@ -450,7 +452,7 @@ private final class QuietMachines: WorkspaceMoving, PlaceAdding, RemoteFolderBro
     func newWorkspace() {}
     func initializeGit() {}
     func list(_ path: String, on machine: String) {}
-    func open(_ path: String, on machine: String) {}
+    func open(_ path: String, on machine: String, separately: Bool) {}
     func addAsPlace(of project: String, _ path: String, on machine: String) {}
     func reconnect(_ machine: String) {}
 }

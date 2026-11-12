@@ -14,6 +14,11 @@ extension PlaceSheets {
     ///   - server: The server's name.
     ///   - window: Where the notice with Undo shows: the project's window when `nil`.
     package func removeFrom(projectAt root: URL, on server: String, noticeIn window: NoticeWindow? = nil) {
+        // The root of a project that lives only on servers stays: the project is that folder.
+        if let host = app?.serverOnlyHost(ofProjectAt: root), app?.machines.serverName(of: host) == server {
+            Self.log.notice("Remove from: the root of a project that lives only on a server stays")
+            return
+        }
         // The notice shows where the user asked: Settings, Welcome, else the project's window.
         let window = window ?? frontNoticeWindow()
         Task { [weak self] in

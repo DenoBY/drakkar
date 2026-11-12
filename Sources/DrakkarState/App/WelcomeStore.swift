@@ -170,6 +170,11 @@ package final class WelcomeStore {
 
     /// Opens a project or found folder in a window.
     package func open(_ folder: URL) async {
+        // A project that lives only on a server opens there, as its server last told it while it does not answer.
+        if app.serverOnlyHost(ofProjectAt: folder) != nil {
+            if case .failure(let refusal) = app.openListedOnServer(folder) { tell(Self.words(of: refusal, folder)) }
+            return
+        }
         guard await app.folderExists(folder) else {
             tell(Self.goneNotice(folder))
             return
@@ -183,6 +188,14 @@ package final class WelcomeStore {
     /// - Returns: `nil` when the folder is gone; the notice says so, as for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
         if let open = app.project(at: folder) { return open }
+        if app.serverOnlyHost(ofProjectAt: folder) != nil {
+            switch app.openListedOnServer(folder) {
+            case .success(let store): return store
+            case .failure(let refusal):
+                tell(Self.words(of: refusal, folder))
+                return nil
+            }
+        }
         guard await app.folderExists(folder) else {
             tell(Self.goneNotice(folder))
             return nil
@@ -197,6 +210,14 @@ package final class WelcomeStore {
 
     private static func goneNotice(_ folder: URL) -> String {
         "\(folder.lastPathComponent) is not on disk any more"
+    }
+
+    /// Why a project that lives only on a server did not open.
+    static func words(of refusal: ServerFolderRefusal, _ folder: URL) -> String {
+        switch refusal {
+        case .taken(let project): "\(folder.path(percentEncoded: false)) is already the folder of \(project)"
+        case .notReached(let server): "Can't open \(folder.lastPathComponent): \(server) is offline"
+        }
     }
 
     // MARK: - Rows
@@ -264,7 +285,7 @@ package final class WelcomeStore {
         return WelcomeProjectRow(
             root: project.root,
             name: project.name,
-            path: displayPath(key),
+            path: shownPath(of: project),
             group: project.group,
             initials: Self.initials(of: project.name),
             tint: Self.tint(of: key),
@@ -276,6 +297,18 @@ package final class WelcomeStore {
             isOpen: open != nil,
             isRenaming: renamingProject.map(PathKey.normalized) == key
         )
+    }
+
+    /// The project's folder as its machine spells it, `~` for that machine's home: this Mac's, or the server's of a
+    /// project that lives only there.
+    func shownPath(of project: Project) -> String {
+        guard let host = project.rootHost else { return displayPath(PathKey.normalized(project.root)) }
+        let path = project.root.path(percentEncoded: false)
+        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        guard var home = app.serverHome(of: host) else { return trimmed }
+        if home.count > 1, home.hasSuffix("/") { home.removeLast() }
+        if trimmed == home { return "~" }
+        return trimmed.hasPrefix(home + "/") ? "~" + trimmed.dropFirst(home.count) : trimmed
     }
 
     /// `~/Projects/drakkar` for a folder in the home folder.
