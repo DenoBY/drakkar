@@ -80,6 +80,8 @@ package struct ServerCheck: Sendable, Hashable {
     package var installedBuilds: [String] = []
     /// SHA-256 of this build's binary when it is there.
     package var installedDigest: String?
+    /// SHA-256 of Ghostty's terminfo the install put in the host's folder, when it is there.
+    package var installedTerminfoDigest: String?
 
     /// What the server lacks, in the order of ``Problem``.
     package var problems: [Problem] {
@@ -137,6 +139,8 @@ package struct ServerCheck: Sendable, Hashable {
         for v in "$root"/bin/*/drakkar-host; do [ -f "$v" ] && echo "build=$(basename "$(dirname "$v")")"; done
         f=$root/bin/$b/drakkar-host
         [ -f "$f" ] && echo "digest=$(sha256sum "$f" 2>/dev/null | cut -d " " -f 1)"
+        f=$root/\(HostInstaller.terminfoPath)
+        [ -f "$f" ] && echo "terminfo=$(sha256sum "$f" 2>/dev/null | cut -d " " -f 1)"
         exit 0
         """
 
@@ -188,6 +192,7 @@ package struct ServerCheck: Sendable, Hashable {
             tools[String(value[..<colon])] = String(value[value.index(after: colon)...])
         case "build": installedBuilds.append(value)
         case "digest": installedDigest = value.isEmpty ? nil : value
+        case "terminfo": installedTerminfoDigest = value.isEmpty ? nil : value
         default: break
         }
     }

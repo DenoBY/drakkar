@@ -59,9 +59,31 @@ package struct HostBinaries: Sendable, Hashable {
         } catch {
             throw .unreadableBinary(base)
         }
-        let digest = SHA256.hash(data: binary).map { String(format: "%02x", $0) }.joined()
-        return HostPayload(sha256: digest, size: UInt64(bytes.count), compressed: compressed)
+        return HostPayload(sha256: Self.sha256(binary), size: UInt64(bytes.count), compressed: compressed)
     }
+
+    /// Ghostty's terminfo the app carries beside the binaries, `terminfo/78/xterm-ghostty` as macOS files it: the
+    /// sessions on a server name their terminal `xterm-ghostty` once the server has it.
+    ///
+    /// - Returns: Its bytes and SHA-256; `nil` when the folder has none, as in tests: the sessions there are
+    ///   `xterm-256color`.
+    func terminfo() -> HostTerminfo? {
+        guard let bytes = FileManager.default.contents(atPath: folder + "/terminfo/78/xterm-ghostty"), !bytes.isEmpty
+        else { return nil }
+        return HostTerminfo(sha256: Self.sha256(bytes), bytes: [UInt8](bytes))
+    }
+
+    /// SHA-256 of `data` in lowercase hex, as `sha256sum` prints it.
+    private static func sha256(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+/// Ghostty's compiled terminfo entry, ready to go to a server.
+struct HostTerminfo: Sendable, Hashable {
+    /// SHA-256 of the entry, in lowercase hex.
+    var sha256: String
+    var bytes: [UInt8]
 }
 
 /// A binary ready to go to a server.

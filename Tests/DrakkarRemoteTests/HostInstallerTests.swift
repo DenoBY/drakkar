@@ -46,6 +46,7 @@ actor FakeShell: RemoteShell {
         lines += check.tools.map { "tool=\($0.key):\($0.value)" }
         lines += check.installedBuilds.map { "build=\($0)" }
         if let digest = check.installedDigest { lines.append("digest=\(digest)") }
+        if let digest = check.installedTerminfoDigest { lines.append("terminfo=\(digest)") }
         return lines.joined(separator: "\n") + "\n"
     }
 }
@@ -197,6 +198,33 @@ struct HostInstallerTests {
         let shell = FakeShell(check: check)
         try await HostInstaller(shell: shell, binaries: folder.binaries).install()
         #expect(await shell.uploads.isEmpty)
+    }
+
+    @Test func ghosttysTerminfoGoesWithTheBinaryAndOnlyWhileTheServerLacksIt() async throws {
+        let folder = try BinaryFolder()
+        let entry = Data("xterm-ghostty|ghostty".utf8)
+        let terminfo = folder.path + "/terminfo/78"
+        try FileManager.default.createDirectory(atPath: terminfo, withIntermediateDirectories: true)
+        try entry.write(to: URL(filePath: terminfo + "/xterm-ghostty"))
+        let digest = try #require(folder.binaries.terminfo()).sha256
+        // The binary there already: the terminfo goes alone, to its place in the host's folder.
+        var check = ServerCheck.ready
+        check.installedDigest = try folder.binaries.payload(for: "x86_64").sha256
+        let shell = FakeShell(check: check)
+        try await HostInstaller(shell: shell, binaries: folder.binaries).install()
+        #expect(await shell.uploads == [[UInt8](entry)])
+        let command = HostInstaller.terminfoCommand(digest: digest).line
+        #expect(command.contains("support/terminfo/x/xterm-ghostty") && command.contains(digest))
+        // The same terminfo there: nothing goes.
+        check.installedTerminfoDigest = digest
+        let same = FakeShell(check: check)
+        try await HostInstaller(shell: same, binaries: folder.binaries).install()
+        #expect(await same.uploads.isEmpty)
+        // A new server: the binary, then the terminfo.
+        let fresh = FakeShell(check: .ready)
+        try await HostInstaller(shell: fresh, binaries: folder.binaries).install()
+        let uploads = await fresh.uploads
+        #expect(uploads.count == 2 && uploads.last == [UInt8](entry))
     }
 
     @Test func fullDiskRefusesBeforeTheUpload() async throws {

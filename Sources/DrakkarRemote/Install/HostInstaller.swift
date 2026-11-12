@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Puts this Mac's build of the host on a machine; `RemoteHostClient` calls it when the machine has none.
 package protocol HostInstalling: Sendable {
@@ -9,7 +10,8 @@ package protocol HostInstalling: Sendable {
 }
 
 /// Installs and updates `drakkar-host` on a server over ssh: from the binaries the app carries into
-/// `~/.drakkar-host/bin/<build>/drakkar-host`.
+/// `~/.drakkar-host/bin/<build>/drakkar-host`, and Ghostty's terminfo the app carries into
+/// `~/.drakkar-host/support/terminfo`, for the sessions' terminal.
 ///
 /// - The binary goes in gzip over a channel of the machine's control connection, into a folder of its own in
 ///   `~/.drakkar-host/incoming/`; the server checks its SHA-256 and that it runs and reports this build, and only
@@ -28,6 +30,7 @@ package actor HostInstaller: HostInstalling {
     static let headroomBytes: UInt64 = 32 << 20
     /// How long the check may take: it reads a few files and runs `df`, which a dead network mount can hang.
     static let checkLimit: Duration = .seconds(30)
+    private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
 
     /// Creates the installer of one machine.
     ///
@@ -64,20 +67,43 @@ package actor HostInstaller: HostInstalling {
             throw .unsupportedSystem(os: check.os, architecture: check.architecture)
         }
         let payload = try await payload(for: architecture)
-        if check.installedDigest == payload.sha256 { return }
-        let needed = payload.size + Self.headroomBytes
-        if let free = check.diskFreeBytes, free < needed { throw .notEnoughSpace(free: free, needed: needed) }
-        let run: RemoteRun
-        do {
-            run = try await shell.run(
-                Self.installCommand(build: binaries.build, digest: payload.sha256),
-                input: payload.compressed,
-                limit: nil
-            )
-        } catch {
-            throw .ssh(error)
+        if check.installedDigest != payload.sha256 {
+            let needed = payload.size + Self.headroomBytes
+            if let free = check.diskFreeBytes, free < needed { throw .notEnoughSpace(free: free, needed: needed) }
+            let run: RemoteRun
+            do {
+                run = try await shell.run(
+                    Self.installCommand(build: binaries.build, digest: payload.sha256),
+                    input: payload.compressed,
+                    limit: nil
+                )
+            } catch {
+                throw .ssh(error)
+            }
+            try Self.outcome(of: run, needed: needed)
         }
-        try Self.outcome(of: run, needed: needed)
+        await installTerminfo(unless: check.installedTerminfoDigest)
+    }
+
+    /// Puts Ghostty's terminfo in the host's folder, unless the server has the same: without it the sessions there
+    /// are `xterm-256color`, so a failure only goes to the log.
+    ///
+    /// - Parameter installed: SHA-256 of the terminfo the server has, `nil` for none.
+    private func installTerminfo(unless installed: String?) async {
+        guard let terminfo = binaries.terminfo(), terminfo.sha256 != installed else { return }
+        do {
+            let run = try await shell.run(
+                Self.terminfoCommand(digest: terminfo.sha256),
+                input: terminfo.bytes,
+                limit: Self.checkLimit
+            )
+            guard run.output.split(whereSeparator: \.isNewline).contains(where: { $0 == Self.doneLine }) else {
+                Self.log.error("Ghostty's terminfo did not go to a server: \(Self.lastLines(run.errors))")
+                return
+            }
+        } catch {
+            Self.log.error("Ghostty's terminfo did not go to a server: \(String(describing: error))")
+        }
     }
 
     private func payload(for architecture: String) async throws(HostInstallFailure) -> HostPayload {
@@ -123,6 +149,34 @@ package actor HostInstaller: HostInstalling {
             "/bin/sh", "-c", RemoteCommand.oneLine(installScript), "sh", build, digest, "\"build\":\"\(build)\"",
         ])
     }
+
+    /// Where Ghostty's terminfo lies in the host's folder: ncurses on Linux files an entry under its first letter, and
+    /// the daemon gives the sessions `TERMINFO_DIRS` with `support/terminfo` when it is there.
+    static let terminfoPath = "support/terminfo/x/xterm-ghostty"
+
+    /// The command that writes the terminfo it reads on stdin into the host's folder, once its SHA-256 checks out.
+    ///
+    /// - Parameter digest: The entry's SHA-256.
+    /// - Returns: The command.
+    static func terminfoCommand(digest: String) -> RemoteCommand {
+        RemoteCommand(["/bin/sh", "-c", RemoteCommand.oneLine(terminfoScript), "sh", digest, terminfoPath])
+    }
+
+    // As `installScript`: one line through any login shell. A copy that does not check out never takes the name.
+    static let terminfoScript = """
+        want=$1 file=$HOME/.drakkar-host/$2
+        t=
+        clean() { [ -z "$t" ] || rm -f "$t"; }
+        trap clean EXIT
+        mkdir -p "$(dirname "$file")" || exit 3
+        t=$(mktemp "$file.XXXXXX") || exit 3
+        cat >"$t" || exit 3
+        set -- $(sha256sum "$t")
+        [ "${1:-}" = "$want" ] || exit 3
+        chmod 644 "$t" && mv -f "$t" "$file" || exit 3
+        t=
+        echo "\(doneLine)"
+        """
 
     static let doneLine = "drakkar-install done"
     static let failedPrefix = "drakkar-install failed "
