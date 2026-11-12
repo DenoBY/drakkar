@@ -338,10 +338,15 @@ package final class PaneModel: Identifiable {
         return isStarting ? StatusWordParts(word: "starting") : displayStatus.wordParts
     }
 
+    /// The saved state of a pane brought back while its server does not answer: it starts as that once the server
+    /// answers, and is saved as that until then.
+    @ObservationIgnored var waitingStart: PaneState?
+
     /// What to save to start the pane again on the next launch.
     ///
     /// An agent typed in the shell comes back as Drakkar's own once it has a transcript to resume.
     var persistedState: PaneState {
+        if let waitingStart { return waitingStart }
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
         var state = PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)

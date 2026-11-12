@@ -82,7 +82,19 @@ extension AppStore {
         for gone in project.placeStores where !kept.contains(where: { $0 === gone }) { gone.close() }
         if let shown = project.shownPlace, !kept.contains(where: { $0 === shown }) { project.shownPlace = nil }
         if !kept.elementsEqual(project.placeStores, by: ===) { project.placeStores = kept }
+        if let waiting = project.placeToShow, !wanted.contains(where: { $0.hostId == waiting }) {
+            project.placeToShow = nil
+        }
+        showWaitingPlace(of: project)
         replicas.refresh()
+    }
+
+    /// Shows the place the tab of `project` showed when Drakkar quit, once its store is made and the project restored.
+    func showWaitingPlace(of project: ProjectStore) {
+        guard let waiting = project.placeToShow, project.layoutToRestore == nil,
+            let store = project.placeStores.first(where: { $0.place.hostId == waiting })
+        else { return }
+        project.showPlace(store)
     }
 
     /// The store of `place`, made over its server: live when the server answers, else from what this Mac last knew
@@ -111,6 +123,8 @@ extension AppStore {
             follow(store, reached: true)
         } else if let cached {
             store.showCached(cached)
+            // Its tabs show in the strip, grey; their panes start once the server answers.
+            if let saved = store.layoutToRestore { store.restore(saved, startingPanes: false) }
         }
         return store
     }
@@ -136,8 +150,13 @@ extension AppStore {
             store.takeSavedPreferences()
             await store.load()
             guard store.isPlaceLive, !store.isClosed else { return }
-            // The tabs the place had when Drakkar quit, once it lists its workspaces.
-            if let saved = store.layoutToRestore { store.restore(saved) }
+            // The tabs the place had when Drakkar quit, once it lists its workspaces; those shown while the server did
+            // not answer start now.
+            if let saved = store.layoutToRestore {
+                store.restore(saved)
+            } else {
+                store.startWaitingPanes()
+            }
             store.followPlaceList()
             await store.placeAnswers()
         }

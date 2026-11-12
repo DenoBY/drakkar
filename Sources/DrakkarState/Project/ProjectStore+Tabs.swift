@@ -283,23 +283,26 @@ extension ProjectStore {
         app?.settings.askBeforeClosingRunningPane ?? true
     }
 
-    /// Closes every open tab but `tab`: idle ones at once, those with running programs and busy ones
-    /// after their questions, the programs' first.
+    /// Closes every open tab of the project's strip but `tab`, those of its other places too: idle ones at once, those
+    /// with running programs and busy ones after their questions, the programs' first. The questions are this
+    /// store's, the place on show.
     ///
     /// - Parameters:
     ///   - tab: The tab that stays.
     ///   - foregrounds: What runs in the terminals of the panes, by pane id.
     package func closeOtherTabs(than tab: TabModel, foregrounds: [UUID: PaneForeground] = [:]) {
-        let others = openTabs.filter { $0 !== tab }
+        let others = strip.tabs.filter { $0.tab !== tab }
         let askAgent = askBeforeClosingWorkingAgent
-        let busy = others.filter(\.isBusy)
+        let busy = others.map(\.tab).filter(\.isBusy)
         let running =
             askBeforeClosingRunningPane
-            ? others.filter { !$0.isBusy }.compactMap { runningPrograms(in: $0, foregrounds: foregrounds) }
+            ? others.filter { !$0.tab.isBusy }.compactMap {
+                $0.store.runningPrograms(in: $0.tab, foregrounds: foregrounds)
+            }
             : []
         let asked = Set(running.map(\.tabID))
-        for other in others where (!other.isBusy || !askAgent) && !asked.contains(other.id) {
-            close(other, answer: other.isBusy ? .keepRunning : .stop)
+        for other in others where (!other.tab.isBusy || !askAgent) && !asked.contains(other.tab.id) {
+            other.store.close(other.tab, answer: other.tab.isBusy ? .keepRunning : .stop)
         }
         activate(tab)
         let agentQuestion = askAgent && !busy.isEmpty ? CloseRequest(tabIDs: busy.map(\.id)) : nil
@@ -326,10 +329,11 @@ extension ProjectStore {
             return
         }
         if dontAskAgain { app?.stopAskingBeforeClosingPane() }
-        let tabs = request.tabs.compactMap { tab(id: $0.tabID) }
+        // Close other tabs asks about the tabs of every place of the strip.
+        let tabs = request.tabs.compactMap { stripTab(id: $0.tabID) }
         let askAgent = askBeforeClosingWorkingAgent
         var next = request.then
-        let nowBusy = askAgent ? tabs.filter(\.isBusy).map(\.id) : []
+        let nowBusy = askAgent ? tabs.map(\.tab).filter(\.isBusy).map(\.id) : []
         if !nowBusy.isEmpty {
             var asked = next ?? CloseRequest(tabIDs: [])
             asked.tabIDs += nowBusy
@@ -337,8 +341,8 @@ extension ProjectStore {
         }
         // The next question first: closing the tabs below leaves it alone, as it does not name them.
         dialog = next.map { .close($0) }
-        for tab in tabs where !nowBusy.contains(tab.id) {
-            self.close(tab, answer: tab.isBusy ? .keepRunning : .stop)
+        for entry in tabs where !nowBusy.contains(entry.tab.id) {
+            entry.store.close(entry.tab, answer: entry.tab.isBusy ? .keepRunning : .stop)
         }
     }
 
@@ -357,12 +361,13 @@ extension ProjectStore {
             return
         }
         for id in request.tabIDs {
-            guard let tab = tab(id: id) else { continue }
+            // Close other tabs asks about the busy tabs of every place of the strip.
+            guard let entry = stripTab(id: id) else { continue }
             if let paneID = request.paneID {
                 // A pane gone meanwhile leaves the rest of its tab open: the question was about it alone.
-                if let pane = tab.panes[paneID] { removePane(pane, from: tab) }
+                if let pane = entry.tab.panes[paneID] { entry.store.removePane(pane, from: entry.tab) }
             } else {
-                close(tab, answer: answer)
+                entry.store.close(entry.tab, answer: answer)
             }
         }
     }
@@ -391,6 +396,8 @@ extension ProjectStore {
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
         let forgetting = dropFromCloseQuestions(tab)
+        // Close other tabs of another place of the strip may ask about it there.
+        for store in placeGroup where store !== self { _ = store.dropFromCloseQuestions(tab) }
         app?.agentsStopped(tab.orderedPanes)
         for pane in tab.orderedPanes { review?.forgetDeferredDelete(of: pane.agentID) }
         if activeTabID == tab.id { activateNeighbor(of: tab) }

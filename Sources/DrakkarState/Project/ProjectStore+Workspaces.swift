@@ -466,7 +466,9 @@ extension ProjectStore {
             mode: mode.rawValue,
             review: reviewPosition,
             backlogCardWidth: backlogCardWidth,
-            places: placeLayouts()
+            places: placeLayouts(),
+            // A server's place on show, or the one still waiting to be shown again.
+            shownPlace: home == nil ? (shownPlace?.place.hostId ?? placeToShow)?.rawValue : nil
         )
     }
 
@@ -503,25 +505,33 @@ extension ProjectStore {
     ///
     /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
     /// Review is a mode now, restored from `mode` and `review`.
-    func restore(_ layout: ProjectLayout) {
+    ///
+    /// - Parameters:
+    ///   - layout: The saved tabs and mode.
+    ///   - startingPanes: Whether the panes start now; a place whose server does not answer shows its tabs, and its
+    ///     panes start once the server answers (``startWaitingPanes()``).
+    func restore(_ layout: ProjectLayout, startingPanes: Bool = true) {
         layoutToRestore = nil
         // Unless a server answered while the project loaded, and its place took its tabs already.
         if home == nil, placeStores.isEmpty { pendingPlaceLayouts = layout.places ?? [] }
-        restoreTabs(layout)
+        if home == nil, shownPlace == nil, let shown = layout.shownPlace { placeToShow = HostID(rawValue: shown) }
+        restoreTabs(layout, startingPanes: startingPanes)
         reviewPosition = layout.review
         backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
         show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
+        // In that mode: the place takes the mode of the one on show.
+        app?.showWaitingPlace(of: self)
     }
 
-    private func restoreTabs(_ layout: ProjectLayout) {
+    private func restoreTabs(_ layout: ProjectLayout, startingPanes: Bool) {
         var activeCandidate: TabModel?
         for workspaceLayout in layout.workspaces {
             guard let path = workspace(at: workspaceLayout.path)?.path else {
                 unplacedLayouts.append(workspaceLayout)
                 continue
             }
-            let restored = reopenTabs(of: workspaceLayout, in: path)
+            let restored = reopenTabs(of: workspaceLayout, in: path, startingPanes: startingPanes)
             if workspaceLayout.path == layout.selectedWorkspace, let selected = workspaceLayout.selectedTab,
                 restored.indices.contains(selected)
             {
@@ -547,10 +557,15 @@ extension ProjectStore {
         if unplacedLayouts.count != waiting.count { app?.scheduleSave() }
     }
 
-    /// Opens the tabs of one saved workspace, agents resuming their sessions.
+    /// Opens the tabs of one saved workspace, agents resuming their sessions, or waiting for their server to answer
+    /// unless `startingPanes`.
     ///
     /// - Returns: The tabs, in the saved order.
-    private func reopenTabs(of workspaceLayout: WorkspaceLayout, in path: URL) -> [TabModel] {
+    private func reopenTabs(
+        of workspaceLayout: WorkspaceLayout,
+        in path: URL,
+        startingPanes: Bool = true
+    ) -> [TabModel] {
         var restored: [TabModel] = []
         for tabLayout in workspaceLayout.tabs {
             let tab = TabModel(workspacePath: path)
@@ -570,15 +585,34 @@ extension ProjectStore {
             tabs.append(tab)
             for (pane, state) in panes {
                 pane.isQuietAfterRestore = pane.kind.isAgent
-                let resume = pane.kind.isAgent ? state.sessionID.map { AgentStart.resume(sessionID: $0) } : nil
-                if isServerPlace, pane.kind.isAgent, let session = state.serverSession, let app {
-                    app.reattachServerAgent(in: pane, to: TerminalSessionID(rawValue: session), or: resume, of: self)
+                if startingPanes {
+                    startRestored(pane, as: state)
                 } else {
-                    launch(pane, start: resume)
+                    pane.waitingStart = state
                 }
             }
             restored.append(tab)
         }
         return restored
+    }
+
+    /// Starts the panes brought back while the place's server did not answer, as they were saved.
+    func startWaitingPanes() {
+        for pane in tabs.flatMap(\.orderedPanes) {
+            guard let state = pane.waitingStart else { continue }
+            pane.waitingStart = nil
+            startRestored(pane, as: state)
+        }
+    }
+
+    /// Starts `pane` as it was saved: an agent of a server's session attaches to it again, any other resumes its
+    /// session or starts anew.
+    private func startRestored(_ pane: PaneModel, as state: PaneState) {
+        let resume = pane.kind.isAgent ? state.sessionID.map { AgentStart.resume(sessionID: $0) } : nil
+        if isServerPlace, pane.kind.isAgent, let session = state.serverSession, let app {
+            app.reattachServerAgent(in: pane, to: TerminalSessionID(rawValue: session), or: resume, of: self)
+        } else {
+            launch(pane, start: resume)
+        }
     }
 }

@@ -801,7 +801,8 @@ package final class TabStripView: Surface {
         }
         let others = MenuItem("Close other tabs", icon: .closeOthers) { [weak self] in
             guard let self, let project = self.project else { return }
-            project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.openTabs))
+            // Every place's tabs of the strip close.
+            project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.strip.tabs.map(\.tab)))
         }
         let entries: [MenuEntry] =
             [
@@ -860,6 +861,8 @@ private final class TabButton: Surface {
     private weak var project: ProjectStore?
     private let icon: NSView
     private let name: TextLabel
+    /// `· dev-1` after the name of a tab open on a server, as the branch button writes it; empty on this Mac.
+    private let machine = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
     private let count: TextLabel
     private let accentLine = Surface(background: Theme.Color.accent)
@@ -930,7 +933,8 @@ private final class TabButton: Surface {
         let keymap = keyClosesTab ? project.app?.settings.keymap : nil
         close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
-        [icon, name, dot, count, close, accentLine, hoverBar].forEach(addSubview)
+        showMachine(of: project, marks: hooks.machines)
+        [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
         hoverBar.isHidden = true
         if project.renaming == .tab(tab.id) { startRename(project, draft: draft) }
@@ -940,6 +944,23 @@ private final class TabButton: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Writes the server the tab is open on after its name, its state only in its colour: faint offline, yellow for
+    /// attention, red for an error.
+    private func showMachine(of project: ProjectStore, marks: MachineMarks?) {
+        guard project.isServerPlace, let summary = marks?.machine(of: .branch(project.project.root.path)) else {
+            return
+        }
+        machine.stringValue = "· \(summary.name)"
+        machine.color =
+            switch summary.health.tone {
+            case .offline: Theme.Color.textFaint
+            case .attention: Theme.Color.statusWaiting
+            case .error: Theme.Color.statusError
+            case .normal: Theme.Color.textMuted
+            }
+        machine.toolTip = "\(summary.name) · \(summary.health.word)"
     }
 
     /// The dot of an agent's tab: its status, grey while the machine of its copy does not answer, red once the
@@ -991,6 +1012,7 @@ private final class TabButton: Surface {
         var width =
             Dims.tabPadding + Dims.glyphColumn + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
             + Dims.closeButton + Dims.closeRightPadding
+        if !machine.stringValue.isEmpty { width += DesignTokens.Space.s6 + machine.fittingWidth }
         if dot.style != .hidden { width += DesignTokens.Space.s8 + Metrics.dotMedium }
         if !count.stringValue.isEmpty { width += DesignTokens.Space.s8 + count.fittingWidth }
         if renameField != nil { width = max(width, Dims.renameMinWidth) }
@@ -1027,14 +1049,21 @@ private final class TabButton: Surface {
                 height: Dims.renameHeight
             )
             name.isHidden = true
+            machine.isHidden = true
             return
         }
+        let machineWidth = machine.stringValue.isEmpty ? 0 : DesignTokens.Space.s6 + machine.fittingWidth
         let trailing =
-            (dot.style == .hidden ? 0 : DesignTokens.Space.s8 + Metrics.dotMedium)
+            machineWidth + (dot.style == .hidden ? 0 : DesignTokens.Space.s8 + Metrics.dotMedium)
             + (count.stringValue.isEmpty ? 0 : DesignTokens.Space.s8 + count.fittingWidth)
+        // The name gives way before the machine.
         let nameWidth = min(name.fittingWidth, max(0, closeX - Dims.closeGap - x - trailing))
         place(name, x: x, height: height, width: nameWidth)
         x += nameWidth
+        if machineWidth > 0 {
+            place(machine, x: x + DesignTokens.Space.s6, height: height, width: machine.fittingWidth)
+            x += machineWidth
+        }
         if dot.style != .hidden {
             x += DesignTokens.Space.s8
             dot.frame = NSRect(

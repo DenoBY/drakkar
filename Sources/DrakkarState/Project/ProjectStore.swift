@@ -174,6 +174,9 @@ package final class ProjectStore: Identifiable {
     /// The saved tabs of the project's places on servers whose store is not made yet: each comes back once its
     /// server answers.
     @ObservationIgnored var pendingPlaceLayouts: [PlaceLayout] = []
+    /// The server whose place the project's tab showed when Drakkar quit: shown again once its store is made, unless
+    /// the user picked another place first.
+    @ObservationIgnored var placeToShow: HostID?
     /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
     @ObservationIgnored var repositoryRetry: Task<Void, Never>?
     @ObservationIgnored var repositoryRetryDelay: Duration?

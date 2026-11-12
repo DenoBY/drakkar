@@ -40,11 +40,13 @@ private enum ProjectDialogMetrics {
 enum ProjectDialogs {
     /// "Close ✻ fix-reattach?": keep the agent running in the background, stop it, or cancel.
     static func close(_ request: CloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
-        guard let tab = request.tabIDs.first.flatMap(project.tab(id:)) else { return nil }
+        // Close other tabs asks about the tabs of every place of the strip.
+        guard let entry = request.tabIDs.first.flatMap(project.stripTab(id:)) else { return nil }
+        let tab = entry.tab
         let pane = request.paneID.flatMap { tab.panes[$0] } ?? tab.statusPane
         let agent = pane?.kind ?? .defaultAgent
-        let name = project.title(of: tab)
-        let isWorkspace = !project.workspace(of: tab).isMain
+        let name = entry.store.title(of: tab)
+        let isWorkspace = !entry.store.workspace(of: tab).isMain
         let status = pane?.displayStatus ?? .working
         let others = request.tabIDs.count - 1
         let waitsForWorkspaces = status.waitsOnlyForWorkspaces
@@ -74,7 +76,7 @@ enum ProjectDialogs {
             "Keep running closes the tab only: the session goes on and "
             + (isWorkspace
                 ? "\(name) stays in the sidebar with its status; click it to open the tab again."
-                : "stays under \(project.mainName) in the sidebar.")
+                : "stays under \(entry.store.mainName) in the sidebar.")
             + (others > 0 ? " The same goes for \(others) more busy tab\(others == 1 ? "" : "s")." : "")
             + (waitsForWorkspaces ? WorkspaceWaitWording.keepNote : "")
         let hint = TextLabel(keepHint, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
@@ -158,7 +160,10 @@ enum ProjectDialogs {
     ///
     /// - Returns: The dialog, or `nil` when none of its tabs is open any more.
     static func closeTabs(_ request: TabCloseRequest, project: ProjectStore, hooks: WindowHooks) -> DialogView? {
-        let listed = request.tabs.compactMap { programs in project.tab(id: programs.tabID).map { ($0, programs) } }
+        // Close other tabs asks about the tabs of every place of the strip.
+        let listed = request.tabs.compactMap { programs in
+            project.stripTab(id: programs.tabID).map { ($0, programs) }
+        }
         guard let first = listed.first else { return nil }
         let count = request.tabs.map(\.count).reduce(0, +)
         let title: String
@@ -180,8 +185,12 @@ enum ProjectDialogs {
                 style: DesignTokens.Text.body,
                 color: Theme.Color.textBody
             )
-            let shown = listed.prefix(ProjectDialogMetrics.listedTabs).map { tab, programs in
-                TabProgramsLine(glyph: tab.primaryKind, name: project.title(of: tab), programs: programs)
+            let shown = listed.prefix(ProjectDialogMetrics.listedTabs).map { entry, programs in
+                TabProgramsLine(
+                    glyph: entry.tab.primaryKind,
+                    name: entry.store.title(of: entry.tab),
+                    programs: programs
+                )
             }
             parts = [lead, TabProgramsList(shown)]
             if listed.count > ProjectDialogMetrics.listedTabs {

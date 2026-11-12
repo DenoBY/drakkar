@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A tab of the project's strip and the store of the place it is open in.
@@ -63,6 +64,21 @@ extension ProjectStore {
             parts.flatMap { place in (place.byPart[part] ?? []).map { PlaceTab(store: place.store, tab: $0) } }
         }
         return PlaceStrip(tabs: tabs)
+    }
+
+    /// The tab of the strip with the id `id`, open in any place of the project's tab, with its place's store.
+    package func stripTab(id: UUID) -> PlaceTab? {
+        for store in placeGroup {
+            if let tab = store.tab(id: id) { return PlaceTab(store: store, tab: tab) }
+        }
+        return nil
+    }
+
+    /// The most pressing thing the agents of every place of the project's tab did out of the user's sight: the ring of
+    /// the project's tab.
+    package var stripUnseenEvent: AgentStatus? {
+        let events = placeGroup.compactMap(\.unseenEvent)
+        return events.isEmpty ? nil : AgentStatus.rollup(events)
     }
 
     /// Shows the tab of `entry`: its place in the project's tab, the tab in front there.

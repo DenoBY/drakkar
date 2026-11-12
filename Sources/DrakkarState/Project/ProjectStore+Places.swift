@@ -42,6 +42,8 @@ extension ProjectStore {
         let tab = tabStore
         guard store === tab || tab.placeStores.contains(where: { $0 === store }) else { return }
         let wanted: ProjectStore? = store === tab ? nil : store
+        // The user picked: the place shown when Drakkar quit no longer comes back.
+        tab.placeToShow = nil
         guard tab.shownPlace !== wanted else { return }
         store.mode = tab.shownStore.mode
         tab.shownPlace = wanted

@@ -281,6 +281,46 @@ struct PlaceStoresTests {
         #expect(await eventually { newShell.command?.command == "attach s-3" })
         await server.client.disconnect()
     }
+
+    @Test func theSavedTabsOfAServerThatDoesNotAnswerShowAndStartOnceItDoes() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let shell = try #require(place.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first)
+        #expect(await eventually { shell.serverSession != nil })
+        let saved = try #require(project.layout().places?.first)
+        harness.store.machines.noteUnreached(server.name)
+        #expect(await eventually { await server.cache.saved[result.hostId] != nil })
+        let kept = try #require(await server.cache.saved[result.hostId])
+
+        // The next launch: the server does not answer, its place lists from the cache with its saved tab, not started.
+        let relaunch = Harness(servers: server.parts)
+        let reopened = await relaunch.open()
+        reopened.pendingPlaceLayouts = [saved]
+        _ = try await server.add(to: relaunch, project: reopened)
+        relaunch.store.machines.caches[result.hostId] = kept
+        relaunch.store.syncPlaces(of: reopened)
+        let cached = try #require(reopened.placeStores.first)
+        #expect(!cached.isPlaceLive)
+        let waiting = try #require(cached.tabs.first?.orderedPanes.first)
+        #expect(reopened.strip.tabs.map(\.tab).count == 1)
+        #expect(waiting.waitingStart != nil)
+        #expect(waiting.command == nil)
+        // Quit now: the tab is saved as it was.
+        #expect(reopened.layout().places?.first?.workspaces == saved.workspaces)
+        let opened = server.terminals.opened.withLock { $0.count }
+
+        // It answers: the pane starts in a session there.
+        server.answers(relaunch, result)
+        #expect(await eventually { waiting.command != nil })
+        #expect(waiting.waitingStart == nil)
+        #expect(server.terminals.opened.withLock { $0.count } == opened + 1)
+        await server.client.disconnect()
+    }
 }
 
 /// Terminals of a server: the opens are the sessions `s-1`, `s-2`… in turn.

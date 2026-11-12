@@ -249,9 +249,11 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var backlogCardWidth: Double?
     /// The tabs open in the project's places on servers; `nil` for none.
     package var places: [PlaceLayout]?
+    /// The host id of the server whose place the project's tab showed; `nil` for this Mac's.
+    package var shownPlace: String?
 
     private enum CodingKeys: String, CodingKey {
-        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth, places
+        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth, places, shownPlace
     }
 
     package init(
@@ -261,7 +263,8 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         mode: String? = nil,
         review: ReviewPosition? = nil,
         backlogCardWidth: Double? = nil,
-        places: [PlaceLayout]? = nil
+        places: [PlaceLayout]? = nil,
+        shownPlace: String? = nil
     ) {
         self.root = root
         self.workspaces = workspaces
@@ -270,6 +273,7 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         self.review = review
         self.backlogCardWidth = backlogCardWidth
         self.places = places
+        self.shownPlace = shownPlace
     }
 
     package init(from decoder: any Decoder) throws {
@@ -284,6 +288,7 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         backlogCardWidth = try? container.decodeIfPresent(Double.self, forKey: .backlogCardWidth)
         // The servers' tabs come back when they can: a place this Drakkar cannot read leaves this Mac's as they are.
         places = (try? container.decodeIfPresent([Lossy<PlaceLayout>].self, forKey: .places))?.compactMap(\.value)
+        shownPlace = try? container.decodeIfPresent(String.self, forKey: .shownPlace)
     }
 }
 

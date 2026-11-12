@@ -102,6 +102,65 @@ struct PlaceStripTests {
         await server.client.disconnect()
     }
 
+    @Test func closeOtherTabsClosesTheTabsOfEveryPlace() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let kept = place.newTab(.shell)
+        _ = place.newTab(.shell)
+        _ = project.newTab(.shell)
+        _ = project.newTab(.shell)
+
+        place.closeOtherTabs(than: kept)
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids([kept]))
+        #expect(project.openTabs.isEmpty)
+        #expect(place.dialog == nil)
+        await server.client.disconnect()
+    }
+
+    @Test func theProjectTabRingsWhatTheAgentsOfAnyPlaceDidUnseen() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let tab = place.newTab(.shell)
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(project.stripUnseenEvent == nil)
+        place.noteUnseen(.done, of: tab, from: pane)
+        #expect(project.stripUnseenEvent == .done)
+        #expect(project.unseenEvent == nil)
+        await server.client.disconnect()
+    }
+
+    @Test func theLayoutKeepsThePlaceOnShowAndBringsItBack() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        #expect(project.layout().shownPlace == nil)
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        project.showPlace(place)
+        let saved = project.layout()
+        #expect(saved.shownPlace == place.place.hostId.rawValue)
+
+        // The next launch: the place comes back on show once its store is made.
+        project.showPlace(project)
+        project.restore(saved)
+        #expect(project.shownStore === place)
+        // A place the user picks since wins over the one waiting.
+        project.showPlace(project)
+        project.placeToShow = place.place.hostId
+        project.showPlace(project)
+        #expect(project.placeToShow == nil)
+        await server.client.disconnect()
+    }
+
     private func ids(_ tabs: [TabModel]) -> [UUID] {
         tabs.map(\.id)
     }
