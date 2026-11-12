@@ -2,6 +2,9 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Observation
+import os
+
+private nonisolated let startedAgentsLog = Logger(subsystem: "dev.drakkar", category: "agents")
 
 /// The state of a server's `agentStarts` topic.
 struct AgentStartsSnapshot: Codable, Hashable {
@@ -18,8 +21,6 @@ struct FollowedStartsHost {
     var unshown: [String: HostStartedAgent] = [:]
     /// The setups that wait for the user there, by workspace.
     var waits: [String: HostSetupWait] = [:]
-    /// The setups the server runs itself, by the normalized path of their workspace.
-    var running: [String: HostRunningSetup] = [:]
     /// The saves of its agents' workspace settings the window took, which it makes once.
     var saves: Set<UUID> = []
     let following: Task<Void, Never>
@@ -69,9 +70,8 @@ extension AppStore {
             settle(gone, wait: wait, on: host)
         }
         startsFollowing[host]?.waits = waits
-        startsFollowing[host]?.running = Dictionary((snapshot.running ?? []).map { ($0.workspace, $0) }) { _, last in
-            last
-        }
+        let running = Dictionary((snapshot.running ?? []).map { ($0.workspace, $0) }) { _, last in last }
+        if serverRunningSetups[host] != running { serverRunningSetups[host] = running }
         for wait in waits.values { ask(wait, on: host) }
         showStartedAgents(of: host)
     }
@@ -108,9 +108,9 @@ extension AppStore {
             settle(event.key, wait: wait, on: host)
         case AgentStartsEventKind.setupRunning:
             guard let running = try? event.payload.decode(HostRunningSetup.self) else { return }
-            startsFollowing[host]?.running[running.workspace] = running
+            serverRunningSetups[host, default: [:]][running.workspace] = running
         case AgentStartsEventKind.setupEnded:
-            startsFollowing[host]?.running[event.key] = nil
+            serverRunningSetups[host]?[event.key] = nil
         default:
             break
         }
@@ -144,7 +144,22 @@ extension AppStore {
     /// The setup or full setup the server `host` runs itself in the workspace at `folder`, for its agents' tools or the
     /// workspaces they create; `nil` when it runs none there.
     func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup? {
-        startsFollowing[host]?.running[PathKey.normalized(folder)]
+        serverRunningSetups[host]?[PathKey.normalized(folder)]
+    }
+
+    /// Stop setup of a setup the server `host` runs itself in the workspace at `folder`.
+    func stopServerSetup(at folder: URL, on host: HostID) async {
+        guard
+            let client = startsFollowing[host]?.client
+                ?? placeStores.first(where: {
+                    $0.services.server?.id == host
+                })?.services.server?.client
+        else { return }
+        do {
+            _ = try await client.call(.agentSetupStop, AgentSetupStopParams(workspace: PathKey.normalized(folder)))
+        } catch {
+            startedAgentsLog.error("The server did not stop its setup: \(String(describing: error))")
+        }
     }
 
     /// The open place of the server `host` that is a folder of several repositories holding the project at `root`,

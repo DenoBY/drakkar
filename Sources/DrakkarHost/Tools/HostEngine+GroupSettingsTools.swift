@@ -274,6 +274,8 @@ extension HostEngine {
             defer { self.markRunning(folder, nil) }
             var ran: [(name: String, run: WorkspaceCommandRun?)] = []
             for target in targets {
+                // Stop setup of the folder: the projects after the one it stopped do not run.
+                if self.settingsRuns.stopped.contains(folder) { break }
                 let key = PathKey.normalized(target.worktree)
                 let running = RunningSetup(isFull: full, command: command(target))
                 self.markRunning(folder, running)
@@ -285,7 +287,7 @@ extension HostEngine {
                     preferences: target.preferences,
                     variables: .marker(projects: projects)
                 )
-                let result = await self.runScript(request)
+                let result = await self.runStoppable(as: [folder, key]) { await self.runScript(request) }
                 self.markRunning(key, nil)
                 if let result {
                     await self.runLog.change(.record(result.run, as: full ? .fullSetup : .setup, workspace: key))

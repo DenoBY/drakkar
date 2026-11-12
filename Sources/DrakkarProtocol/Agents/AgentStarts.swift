@@ -157,6 +157,22 @@ extension RPCMethod where Params == AgentSettingsSaved, Result == Empty {
     package static var agentSettingsSaved: Self { Self("agent.settingsSaved", changesState: true) }
 }
 
+/// Which setup the host runs itself `agent.setupStop` stops.
+package struct AgentSetupStopParams: Codable, Hashable, Sendable {
+    /// The normalized path of the workspace, as ``HostRunningSetup/workspace`` names it.
+    package var workspace: String
+
+    package init(workspace: String) {
+        self.workspace = workspace
+    }
+}
+
+extension RPCMethod where Params == AgentSetupStopParams, Result == Empty {
+    /// Stops a setup the host runs itself (``AgentStartsEventKind/setupRunning``), as Stop setup of a client asks: it
+    /// ends as a stopped setup does, with ``AgentStartsEventKind/setupEnded``.
+    package static var agentSetupStop: Self { Self("agent.setupStop", changesState: true) }
+}
+
 /// The kinds of the events of the `agentStarts` topic, whose state is `{"started": [HostStartedAgent], "waiting":
 /// [HostSetupWait], "running": [HostRunningSetup]}`: the agents the host started that no client closed, the setups that
 /// wait for the user, and the setups the host runs itself.

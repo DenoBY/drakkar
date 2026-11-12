@@ -500,6 +500,11 @@ package final class ProjectStore: Identifiable {
         if let command = runningSetups[PathKey.normalized(workspace.path)] {
             return command.isEmpty ? "setting up" : "setting up · \(command)"
         }
+        // A setup its server runs itself, for an agent there: the same words as the window's own.
+        if let server = serverSetup(at: workspace.path) {
+            if server.isFull { return "full setup…" }
+            return server.command.isEmpty ? "setting up" : "setting up · \(server.command)"
+        }
         if let group = groupSetupNote(at: workspace.path) { return group }
         // The agent runs on during a full setup: its "needs you" comes first.
         if let full = fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
@@ -513,6 +518,7 @@ package final class ProjectStore: Identifiable {
     package func isPreparing(_ workspace: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(workspace.path)
         guard runningSetups[key] == nil else { return true }
+        if let server = serverSetup(at: workspace.path), !server.isFull { return true }
         let setsUp = waitsForApproval(workspace.path) || groupSetups[key]?.phase == .running
         return setsUp && tabs(for: workspace).isEmpty
     }

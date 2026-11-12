@@ -535,6 +535,8 @@ extension HostEngine {
         var ran = GroupSetupsRan()
         defer { markRunning(folderKey, nil) }
         for setup in setups {
+            // Stop setup of the folder: the projects after the one it stopped do not run.
+            if settingsRuns.stopped.contains(folderKey) { break }
             let key = PathKey.normalized(setup.member.worktree)
             // Running from now on for the settings tools and Delete: the folder and the project's worktree.
             markRunning(folderKey, RunningSetup(isFull: false, command: setup.command))
@@ -546,7 +548,9 @@ extension HostEngine {
                 preferences: setup.preferences,
                 variables: .marker(projects: projects)
             )
-            let result = await maker.run(request, started: { _ in })
+            let result = await runStoppable(as: [folderKey, key]) { [maker] in
+                await maker.run(request, started: { _ in })
+            }
             markRunning(key, nil)
             // Re-check after await: the workspace may have been deleted while the setup ran.
             guard Self.isThere(start) else { return nil }
@@ -785,7 +789,7 @@ extension HostEngine {
             preferences: preferences,
             variables: .marker(projects: projects)
         )
-        let ran = await maker.run(request, started: { _ in })
+        let ran = await runStoppable(as: [key]) { [maker] in await maker.run(request, started: { _ in }) }
         markRunning(key, nil)
         guard let ran else { return nil }
         await runLog.change(.record(ran.run, as: .setup, workspace: key))
