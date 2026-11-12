@@ -35,11 +35,54 @@ struct MoveSnapshot: Sendable {
         sha256: SHA256Source
     ) async throws -> MoveSnapshot {
         let (head, branch) = try await commit(of: workspace, git: git)
+        let found = try await carried(in: workspace, copyLines: copyLines, git: git)
+        var files: [String: String] = [:]
+        for path in found.files {
+            if let entry = try fileEntry(workspace.appending(path: path), sha256: sha256) { files[path] = entry }
+        }
+        return MoveSnapshot(
+            fingerprint: MoveFingerprint(
+                head: head,
+                branch: branch,
+                status: found.entries.filter { !$0.hasPrefix("?") }.sorted(),
+                files: files
+            ),
+            left: found.left
+        )
+    }
+
+    /// How many bytes the files of the workspace at `workspace` that a move carries hold now, and the folders it
+    /// leaves behind, as ``read(_:copyLines:git:sha256:)`` finds them: nothing hashed, nothing written.
+    ///
+    /// - Throws: `MoveRefusal` for a workspace that cannot move as it is, `GitError` when git fails.
+    static func estimate(_ workspace: URL, copyLines: [String], git: CLIGitClient) async throws -> MoveEstimate {
+        _ = try await commit(of: workspace, git: git)
+        let found = try await carried(in: workspace, copyLines: copyLines, git: git)
+        var bytes: UInt64 = 0
+        for path in found.files {
+            var info = stat()
+            guard lstat(workspace.appending(path: path).path(percentEncoded: false), &info) == 0 else { continue }
+            bytes += UInt64(max(info.st_size, 0))
+        }
+        return MoveEstimate(bytes: bytes, left: found.left)
+    }
+
+    /// What a move of a workspace carries and leaves, as its status tells.
+    private struct Carried {
+        /// The entries of its status.
+        var entries: [String]
+        /// The paths of the files that go whole.
+        var files: [String]
+        /// The folders that stay.
+        var left: [String]
+    }
+
+    /// The status entries of the workspace, the paths of the files a move carries and the folders it leaves.
+    private static func carried(in workspace: URL, copyLines: [String], git: CLIGitClient) async throws -> Carried {
         let entries = try await statusEntries(of: workspace, git: git)
         if let conflict = entries.first(where: { $0.hasPrefix("u ") }) {
             throw MoveRefusal.operationInProgress("conflict in \(MoveFingerprint.path(ofStatus: conflict))")
         }
-        var files: [String: String] = [:]
         var left: [String] = []
         var carried: [String] = []
         for entry in entries {
@@ -59,18 +102,7 @@ struct MoveSnapshot: Sendable {
         }
         let copies = try await copyFiles(of: copyLines, in: workspace, leaving: Set(carried), git: git)
         left += copies.left
-        for path in carried + copies.files {
-            if let entry = try fileEntry(workspace.appending(path: path), sha256: sha256) { files[path] = entry }
-        }
-        return MoveSnapshot(
-            fingerprint: MoveFingerprint(
-                head: head,
-                branch: branch,
-                status: entries.filter { !$0.hasPrefix("?") }.sorted(),
-                files: files
-            ),
-            left: left.sorted()
-        )
+        return Carried(entries: entries, files: carried + copies.files, left: left.sorted())
     }
 
     /// Reads the copy at `workspace` on the machine the workspace moves to: its commit, what git tells of the

@@ -12,6 +12,9 @@ import DrakkarModel
 /// client gives it, and each host keeps its side in a journal under that id, so every step can be asked again after
 /// a drop and does what is left of it.
 package enum MoveCall: Codable, Hashable, Sendable {
+    /// On the machine the workspace leaves, before a move: how much it would carry and what would stay
+    /// (``MoveEstimate``); nothing is written.
+    case estimate(workspace: URL, copy: [String])
     /// On the machine the workspace leaves: checks it can move and reads what it holds (``MoveSource``); the answer
     /// comes on a stream.
     case prepare(id: UUID, workspace: URL, copy: [String])
@@ -29,8 +32,10 @@ package enum MoveCall: Codable, Hashable, Sendable {
     case verify(id: UUID)
     /// On the machine it leaves: checks that the workspace still holds what was packed.
     case recheck(id: UUID)
-    /// On the machine it moves to: the draft becomes the workspace, with the same id (``MoveArrival``).
-    case commit(id: UUID)
+    /// On the machine it moves to: the draft becomes the workspace, with the same id (``MoveArrival``); the agent of
+    /// each session that came reads a note of the move with its next prompt there (``MoveNote``), `from` and `to`
+    /// naming the machines as the user does.
+    case commit(id: UUID, from: String, to: String)
     /// On the machine it leaves, once the other took the workspace: removes it there.
     case release(id: UUID)
     /// On either machine, before the move is committed: takes back what the move made and forgets it.
@@ -45,6 +50,7 @@ package enum MoveCall: Codable, Hashable, Sendable {
     /// The method's name.
     package var method: String {
         switch self {
+        case .estimate: "move.estimate"
         case .prepare: "move.prepare"
         case .check: "move.check"
         case .pack: "move.pack"
@@ -65,7 +71,7 @@ package enum MoveCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .prepare, .check, .pack, .verify, .commit, .release, .abort, .finish: true
-        case .export, .import, .recheck, .status, .list: false
+        case .estimate, .export, .import, .recheck, .status, .list: false
         }
     }
 }
@@ -106,6 +112,23 @@ package struct MoveSource: Codable, Hashable, Sendable {
         self.roots = roots
         self.home = home
         self.fingerprint = fingerprint
+        self.left = left
+    }
+}
+
+/// What a workspace's move would carry, as the machine it leaves reads it before the move (`move.estimate`): what
+/// the machine it goes to needs room for, besides the commits it lacks (``WorkspaceMove/room(for:)``).
+package struct MoveEstimate: Codable, Hashable, Sendable {
+    /// The bytes of the files of the workspace that move: the changed, the new and the Copy files git ignores.
+    package var bytes: UInt64
+    /// The bytes of its sessions.
+    package var sessions: UInt64
+    /// Folders of the workspace git does not track that are repositories of their own: they would stay.
+    package var left: [String]
+
+    package init(bytes: UInt64, sessions: UInt64 = 0, left: [String]) {
+        self.bytes = bytes
+        self.sessions = sessions
         self.left = left
     }
 }

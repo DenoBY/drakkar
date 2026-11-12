@@ -132,6 +132,55 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
+    @Test(arguments: HostKind.allCases)
+    func movedSessionsAgentReadsTheNoteWithItsFirstPromptThere(kind: HostKind) async throws {
+        try await Self.withMoveSides([kind, kind]) { sides in
+            let (first, second) = (sides[0], sides[1])
+            let moving = try await MoveWorkspace.make(on: first, bigBytes: 1000)
+            let place = try await moving.place(on: second)
+            let plan = MovePlan(
+                id: UUID(),
+                workspace: moving.workspace,
+                copy: MoveWorkspace.copy,
+                project: place.project,
+                layout: place.layout,
+                from: "one",
+                to: "two"
+            )
+            let result = try await WorkspaceMove(
+                source: first.client,
+                target: second.client,
+                sourceClaude: nil,
+                targetClaude: nil
+            )
+            .run(plan) { _ in }
+            func prompt(_ session: String) async throws -> String {
+                try await postHookReply("UserPromptSubmit", agent: "pane-1", session: session, "", to: second.host)
+            }
+            #expect(try await prompt(Self.firstSession).isEmpty)
+            if let linux = second.host as? FreshLinuxHost {
+                // The note waits on the disk: the next daemon has it.
+                await second.client.disconnect()
+                try await Self.restartDaemon(of: linux)
+            }
+            let reply = try await prompt(MoveWorkspace.session)
+            #expect(reply.contains(#""hookEventName":"UserPromptSubmit""#), "\(reply)")
+            #expect(reply.contains("This workspace moved from one to two."), "\(reply)")
+            #expect(reply.contains(result.arrival.workspace.path.path(percentEncoded: false)), "\(reply)")
+            #expect(try await prompt(MoveWorkspace.session).isEmpty)
+        }
+    }
+
+    /// Stops the daemon of `host` and starts the next through a proxy: its hooks listen before it answers.
+    static func restartDaemon(of host: FreshLinuxHost) async throws {
+        let home = host.home
+        let program = home.machine.hostProgram
+        try await home.shutDown()
+        let gone = await eventually { (try? await home.processes(of: program, running: "daemon"))?.isEmpty == true }
+        guard gone else { throw FixtureError(description: "The daemon in \(home.path) did not stop") }
+        _ = try await home.handshake()
+    }
+
     /// The machines a workspace moves through: this Mac's host, then each Linux machine, then this Mac again.
     static var moveRoute: [HostKind] {
         [.inProcess] + LinuxMachines.names.map { .linuxStdio($0) }

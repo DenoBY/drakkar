@@ -44,6 +44,14 @@ struct WorkspaceMover: Sendable {
 
     // MARK: - Source
 
+    /// How much the workspace at `workspace` would carry and what would stay, before a move: nothing is written.
+    ///
+    /// - Returns: The estimate of its files, and the workspace's id, whose sessions go too.
+    func estimate(workspace: URL, copyLines: [String]) async throws -> (estimate: MoveEstimate, id: UUID) {
+        let marker = try await self.marker(of: workspace)
+        return (try await MoveSnapshot.estimate(workspace, copyLines: copyLines, git: git), marker.id)
+    }
+
     /// Checks that the workspace at `workspace` can move and reads what it holds.
     func prepare(_ id: UUID, workspace: URL, copyLines: [String]) async throws -> MoveSource {
         try await gates.run(id) {

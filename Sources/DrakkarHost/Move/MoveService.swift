@@ -10,6 +10,8 @@ import DrakkarProtocol
 /// The `move.*` group: the host's side of a workspace moving between machines, through ``WorkspaceMover``.
 struct MoveService: CallService {
     let mover: WorkspaceMover
+    /// The sessions that move with a workspace, which an estimate counts.
+    let sessions: SessionMover
 
     var group: String { "move" }
 
@@ -54,6 +56,10 @@ struct MoveService: CallService {
     /// The answer to a step of the machine the workspace leaves, or to one of either; `nil` for one of the target.
     private func source(_ request: MoveCall) async throws -> CallReply? {
         switch request {
+        case .estimate(let workspace, let copy):
+            var (estimate, id) = try await mover.estimate(workspace: workspace, copyLines: copy)
+            estimate.sessions = sessions.size(of: workspace, workspaceID: id)
+            return .value(estimate)
         case .prepare(let id, let workspace, let copy):
             return .streamed(try await mover.prepare(id, workspace: workspace, copyLines: copy))
         case .pack(let id, let known):
@@ -84,8 +90,8 @@ struct MoveService: CallService {
         case .verify(let id):
             try await mover.verify(id)
             return .value(Empty())
-        case .commit(let id):
-            return .value(try await mover.commit(id))
+        case .commit(let id, let from, let to):
+            return .value(try await mover.commit(id, from: from, to: to))
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a step of a move")
         }

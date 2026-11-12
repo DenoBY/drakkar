@@ -43,13 +43,27 @@ struct SessionMover: Sendable {
         var asked: [String: String] = [:]
     }
 
-    private func recordFile(of move: UUID) -> URL {
+    private static func recordFile(of move: UUID, in folders: MoveFolders) -> URL {
         folders.folder(of: move).appending(path: "sessions.json", directoryHint: .notDirectory)
     }
 
-    private func record(of move: UUID) -> Record? {
-        guard let data = try? Data(contentsOf: recordFile(of: move)) else { return nil }
+    private func recordFile(of move: UUID) -> URL {
+        Self.recordFile(of: move, in: folders)
+    }
+
+    private static func record(of move: UUID, in folders: MoveFolders) -> Record? {
+        guard let data = try? Data(contentsOf: recordFile(of: move, in: folders)) else { return nil }
         return try? JSONDecoder().decode(Record.self, from: data)
+    }
+
+    private func record(of move: UUID) -> Record? {
+        Self.record(of: move, in: folders)
+    }
+
+    /// The sessions the move laid on this machine, the one the workspace moves to.
+    static func sessions(laidBy move: UUID, in folders: MoveFolders) -> [String] {
+        guard let record = record(of: move, in: folders), record.role == .target else { return [] }
+        return record.sessions
     }
 
     private func write(_ record: Record, of move: UUID) throws {
@@ -97,6 +111,15 @@ struct SessionMover: Sendable {
             let package = writer.finish()
             try write(record, of: move)
             return SessionsExport(sessions: record.sessions, files: files, package: package)
+        }
+    }
+
+    /// How many bytes the sessions that ran in the workspace at `workspace` hold: what a move of it carries of them.
+    func size(of workspace: URL, workspaceID: UUID) -> UInt64 {
+        sessionFiles(of: workspace, workspaceID: workspaceID).values.reduce(0) { total, file in
+            var info = stat()
+            guard lstat(file.path(percentEncoded: false), &info) == 0 else { return total }
+            return total + UInt64(max(info.st_size, 0))
         }
     }
 
@@ -257,6 +280,8 @@ struct SessionMover: Sendable {
             record.files = [:]
             try write(record, of: move)
             try? FileManager.default.removeItem(at: folders.part(.sessions, of: move))
+            // A note of an earlier move here is for an agent that no longer runs here.
+            folders.notes.remove(record.sessions)
         }
     }
 

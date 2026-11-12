@@ -330,10 +330,13 @@ extension WorkspaceMover {
     }
 
     /// Makes the draft the workspace: moved to its place, with its marker of the same id and ports of this machine.
-    func commit(_ id: UUID) async throws -> MoveArrival {
+    func commit(_ id: UUID, from: String, to: String) async throws -> MoveArrival {
         try await gates.run(id) {
             var journal = try self.journal(id, role: .target, atLeast: .verified)
-            if let arrival = journal.arrival, journal.step >= .committed { return arrival }
+            if let arrival = journal.arrival, journal.step >= .committed {
+                note(of: &journal, arrival: arrival, from: from, to: to)
+                return arrival
+            }
             guard let draft = journal.draft, let project = journal.project, let layout = journal.layout else {
                 throw MoveRefusal.outOfOrder
             }
@@ -346,7 +349,31 @@ extension WorkspaceMover {
             journal.step = .committed
             try folders.write(journal)
             for part in MovePart.allCases { try? FileManager.default.removeItem(at: folders.part(part, of: id)) }
+            note(of: &journal, arrival: arrival, from: from, to: to)
             return arrival
+        }
+    }
+
+    /// Keeps the note of the move for the agents of the sessions it laid here, once: their conversations name the
+    /// paths of the machine they left.
+    ///
+    /// A note the disk did not take goes to the log and is tried again by the next commit asked: the workspace is
+    /// here all the same.
+    private func note(of journal: inout MoveJournal, arrival: MoveArrival, from: String, to: String) {
+        guard journal.noted != true else { return }
+        let text = MoveNote.text(
+            from: from,
+            to: to,
+            path: arrival.workspace.path.path(percentEncoded: false),
+            oldPath: arrival.source.workspace.path(percentEncoded: false),
+            oldHome: arrival.source.home
+        )
+        do {
+            try folders.notes.write(text, for: SessionMover.sessions(laidBy: journal.id, in: folders))
+            journal.noted = true
+            try folders.write(journal)
+        } catch {
+            platform.log.error("The note of a move was not kept for its sessions", detail: String(describing: error))
         }
     }
 

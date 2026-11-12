@@ -191,12 +191,14 @@ package enum PromptAuthor: Sendable, Hashable, Codable {
     case wake
 }
 
-/// When a starting agent may get context added before its first prompt.
+/// When an agent may get context added to what it reads.
 package enum AgentContextMoment: Sendable, Hashable {
     /// A session of the agent starts.
     case sessionStart
     /// A subagent of it starts.
     case subagentStart
+    /// A prompt came, before the agent reads it.
+    case prompt
 }
 
 /// A call of the agent that runs a subagent, as it returned.

@@ -19,7 +19,7 @@ package struct MovePlan: Hashable, Sendable {
     package var project: URL
     /// Where that machine keeps the project's workspaces.
     package var layout: WorktreeLayout
-    /// The machines as the user names them, for the agent's note.
+    /// The machines as the user names them, for the note the moved agent reads.
     package var from: String
     package var to: String
 
@@ -59,9 +59,9 @@ package enum MoveProgress: Hashable, Sendable {
 package struct MoveResult: Hashable, Sendable {
     package var arrival: MoveArrival
     /// The transcript of each session that moved, by its id: what its agent resumes with.
+    ///
+    /// Its agent reads where the workspace went with its next prompt, from the host there.
     package var transcripts: [String: URL]
-    /// What the agent reads with the user's first message there.
-    package var note: String
     /// Folders git did not track that were repositories of their own: they stayed and went with the old folder.
     package var left: [String]
 }
@@ -149,6 +149,18 @@ package struct WorkspaceMove: Sendable {
     /// Room the target keeps free beyond what the move lays out.
     static let spareBytes: Int64 = 64 << 20
 
+    /// The room a move of `bytes` needs on the machine it goes to: the part's file and what is laid out of it, and a
+    /// spare.
+    private static func room(forBytes bytes: UInt64) -> Int64 {
+        2 * Int64(clamping: bytes) + spareBytes
+    }
+
+    /// The room the move `estimate` tells of needs on the machine it goes to, before it starts: the move itself
+    /// checks again once it knows the commits that go too.
+    package static func room(for estimate: MoveEstimate) -> Int64 {
+        room(forBytes: estimate.bytes + estimate.sessions)
+    }
+
     /// Creates a move between the hosts of two clients.
     ///
     /// - Parameters:
@@ -223,7 +235,7 @@ package struct WorkspaceMove: Sendable {
         }
         progress(.packing)
         let package = try await onSource { () async throws(HostError) in try await source.pack(id, known: check.known) }
-        let needed = 2 * Int64(package.size + (sessions.package?.size ?? 0)) + Self.spareBytes
+        let needed = Self.room(forBytes: package.size + (sessions.package?.size ?? 0))
         if let free = check.freeBytes, free < needed { throw .noSpace(needed: needed, free: free) }
         try await send(Leg(id: id, part: .workspace, package: package, progress: progress))
         if let package = sessions.package {
@@ -250,22 +262,13 @@ package struct WorkspaceMove: Sendable {
     {
         let id = plan.id
         progress(.switching)
-        let arrival = try await onTarget { () async throws(HostError) in try await target.commit(id) }
+        let arrival = try await onTarget { () async throws(HostError) in
+            try await target.commit(id, from: plan.from, to: plan.to)
+        }
         let sessions = try await onTarget { () async throws(HostError) in
             try await target.importSessions(id, workspace: arrival.workspace.path, workspaceID: arrival.id, files: [:])
         }
-        let result = MoveResult(
-            arrival: arrival,
-            transcripts: sessions.transcripts,
-            note: MoveNote.text(
-                from: plan.from,
-                to: plan.to,
-                path: arrival.workspace.path.path(percentEncoded: false),
-                oldPath: arrival.source.workspace.path(percentEncoded: false),
-                oldHome: arrival.source.home
-            ),
-            left: arrival.source.left
-        )
+        let result = MoveResult(arrival: arrival, transcripts: sessions.transcripts, left: arrival.source.left)
         progress(.cleaningUp)
         do throws(MoveFailure) {
             try await onSource { () async throws(HostError) in try await source.release(id) }

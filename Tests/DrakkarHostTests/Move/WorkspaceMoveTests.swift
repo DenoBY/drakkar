@@ -133,8 +133,6 @@ struct WorkspaceMoveTests {
                     )
                 )
             )
-            #expect(there.note.contains("moved from This Mac to dev-1"))
-            #expect(there.note.contains(arrived.path(percentEncoded: false)))
             #expect(try await HostWorkspaceMove(client: mac.client).list().isEmpty)
             #expect(try await HostWorkspaceMove(client: server.client).list().isEmpty)
 

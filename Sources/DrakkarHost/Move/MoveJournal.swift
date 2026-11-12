@@ -40,6 +40,9 @@ struct MoveJournal: Codable, Hashable, Sendable {
     var expected: [String: MovePackage] = [:]
     /// What the target's commit made.
     var arrival: MoveArrival?
+    /// True once the target kept the note of the move for the agents of its sessions (``MoveNotes``): a commit asked
+    /// again does not bring back a note an agent already read.
+    var noted: Bool?
 
     var status: MoveStatus {
         MoveStatus(id: id, role: role, step: step, workspace: workspace)

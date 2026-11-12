@@ -31,7 +31,7 @@ struct LiveMoveTests {
         return result.output
     }
 
-    @Test("Claude Code is brought to the Mac's version, and resumes the moved session by id and by path")
+    @Test("Claude Code is brought to the Mac's version; the agent reads the note, edits by the new path, resumes")
     func move() async throws {
         let version = try #require(environment["DRAKKAR_LIVE_MOVE_CLAUDE"].flatMap(ClaudeVersion.init))
         let binary = try #require(environment["DRAKKAR_LIVE_MOVE_HOST"])
@@ -144,6 +144,27 @@ struct LiveMoveTests {
         let variables =
             "HOME='\(home)' CLAUDE_CONFIG_DIR='\(config)' CLAUDE_CODE_PROJECT_DIR_NAME=\(ProjectFolderName.workspace(moving.id)) "
             + "DISABLE_AUTOUPDATER=1"
+        // The first prompt goes as an agent of the host sends it, its hooks to the daemon's listener: the host
+        // answers it with the note of the move, and the agent edits where the workspace is now.
+        let endpoint = try JSONDecoder().decode(
+            HostSuites.HostDaemonTests.Endpoint.self,
+            from: Data(try await run("cat '\(home)'/.drakkar-host/machines/*/state/hooks.json").utf8)
+        )
+        let hooks = try await run("echo '\(home)'/.drakkar-host/machines/*/support/claude-hooks.json")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let hooked =
+            "DRAKKAR_HOOK_URL=http://127.0.0.1:\(endpoint.port)/hook DRAKKAR_TOKEN=\(endpoint.token) "
+            + "DRAKKAR_AGENT_ID=pane-live NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost"
+        let noted = try await run(
+            "cd '\(arrived)' && \(variables) \(hooked) timeout 240 '\(claude)' -p --resume \(session) "
+                + "--settings '\(hooks)' --permission-mode acceptEdits "
+                + "'Write a file named moved.txt holding just the word \(word) into the folder of this project. "
+                + "Then reply with just the absolute path of that folder.'"
+        )
+        print("live note: \(noted.trimmingCharacters(in: .whitespacesAndNewlines))")
+        let folder = arrived.hasSuffix("/") ? String(arrived.dropLast()) : arrived
+        #expect(noted.contains(folder))
+        #expect(try await run("cat '\(folder)/moved.txt'").contains(word))
         let byID = try await run(
             "cd '\(arrived)' && \(variables) timeout 180 '\(claude)' -p --resume \(session) "
                 + "'What code word did I ask you to remember? Reply with just the word.'"
@@ -156,26 +177,9 @@ struct LiveMoveTests {
         )
         print("live resume by path: \(byPath.trimmingCharacters(in: .whitespacesAndNewlines))")
         #expect(byPath.contains(word))
-        // The note reaches the agent with the user's message, as a UserPromptSubmit hook's context.
-        let hook = #"{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"\#(result.note)"}}"#
-        try await write(hook, to: "\(home)/note.json")
-        let settings =
-            #"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"cat \#(home)/note.json"}]}]}}"#
-        try await write(settings, to: "\(home)/note-settings.json")
-        let noted = try await run(
-            "cd '\(arrived)' && \(variables) timeout 180 '\(claude)' -p --resume \(session) --settings '\(home)/note-settings.json' "
-                + "'Where is this project now? Reply with just its absolute path.'"
-        )
-        print("live note: \(noted.trimmingCharacters(in: .whitespacesAndNewlines))")
-        #expect(noted.contains(arrived.hasSuffix("/") ? String(arrived.dropLast()) : arrived))
         await mac.client.disconnect()
         _ = try? await server.client.call(.shutdown, HostShutdownParams())
         await server.client.disconnect()
-    }
-
-    /// Writes `text` to `file` in the container, past the shell's quoting.
-    private func write(_ text: String, to file: String) async throws {
-        try await run("echo \(Data(text.utf8).base64EncodedString()) | base64 -d > '\(file)'")
     }
 
     /// Stops the test's daemon, whatever became of the test, and removes its home.

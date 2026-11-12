@@ -69,6 +69,8 @@ package actor HostEngine {
     nonisolated let groups: WorkspaceGroupStore
     /// The folders an agent writes in its normal work, writable from any workspace: Claude Code's and the temporary.
     private nonisolated let alwaysWritable: [URL]
+    /// The notes of moves that the agents of moved sessions read with their next prompt here.
+    private nonisolated let moveNotes: MoveNotes
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
     /// Keeps the machine awake while its work goes on (`power.*`).
@@ -269,6 +271,7 @@ package actor HostEngine {
                     directoryHint: .isDirectory
                 )
         )
+        moveNotes = moves.notes
         let homePath = home.path(percentEncoded: false)
         let mover = WorkspaceMover(
             maker: maker,
@@ -286,6 +289,14 @@ package actor HostEngine {
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )
         liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
+        let sessionMover = SessionMover(
+            home: claude,
+            folders: moves,
+            gates: mover.gates,
+            platform: platform,
+            byWorkspaceID: claudeSetup != nil,
+            running: { await sessions.liveSessions() }
+        )
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
         let workSource = WorkspaceWorkSource()
@@ -349,14 +360,7 @@ package actor HostEngine {
                 projects: ClaudeProjects(home: claude),
                 watches: Watches(),
                 watcher: platform.watcher,
-                mover: SessionMover(
-                    home: claude,
-                    folders: moves,
-                    gates: mover.gates,
-                    platform: platform,
-                    byWorkspaceID: claudeSetup != nil,
-                    running: { await sessions.liveSessions() }
-                )
+                mover: sessionMover
             ),
             WorkspaceService(
                 settings: workspaceSettings,
@@ -371,7 +375,7 @@ package actor HostEngine {
                 work: workSource,
                 deletes: deleteSource
             ),
-            MoveService(mover: mover),
+            MoveService(mover: mover, sessions: sessionMover),
             HostCheckService(platform: platform),
             PlaceService(
                 keeper: PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
@@ -927,7 +931,19 @@ package actor HostEngine {
         var receipt = await read(input, of: request, receivedAt: receivedAt)
         receipt.edit = input.edit
         if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
+        if let note = moveNote(of: receipt) {
+            receipt.answer = .json(HostAgents.contextOutput(note, at: .prompt, of: request.agent))
+            receipt.reply = .context
+        }
         return receipt
+    }
+
+    /// The note of the move a session's agent reads with its first prompt here, the prompt the hook just read told:
+    /// the session came from another machine and its conversation names that machine's paths (``MoveNotes``); `nil`
+    /// for any other hook, and for a session that did not move here or read its note already.
+    private nonisolated func moveNote(of receipt: HookReceipt) -> String? {
+        guard let prompt = receipt.events.first(where: { $0.isPrompt && $0.subagentID == nil }) else { return nil }
+        return moveNotes.take(prompt.sessionID)
     }
 
     /// The agent's output that adds context to the session that the hook just read starts, in its turn: what it missed
@@ -1079,7 +1095,8 @@ package actor HostEngine {
             hostTime: Timestamp(Date()),
             runId: runId,
             home: homeFolder,
-            shell: platform.shell
+            shell: platform.shell,
+            scratch: claudeSetup?.folders.scratch.path(percentEncoded: false)
         )
     }
 

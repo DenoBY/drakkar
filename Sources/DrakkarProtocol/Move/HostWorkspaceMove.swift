@@ -19,6 +19,11 @@ package struct HostWorkspaceMove: Sendable {
         self.client = client
     }
 
+    /// How much the workspace's move would carry and what would stay, read before the move.
+    package func estimate(workspace: URL, copy: [String]) async throws(HostError) -> MoveEstimate {
+        try await value(MoveCall.estimate(workspace: workspace, copy: copy), as: MoveEstimate.self)
+    }
+
     /// Checks that the workspace can leave this machine and reads what it holds.
     package func prepare(_ id: UUID, workspace: URL, copy: [String]) async throws(HostError) -> MoveSource {
         try await streamed(MoveCall.prepare(id: id, workspace: workspace, copy: copy), as: MoveSource.self)
@@ -76,9 +81,10 @@ package struct HostWorkspaceMove: Sendable {
         _ = try await value(MoveCall.recheck(id: id), as: Empty.self)
     }
 
-    /// Makes the draft the workspace.
-    package func commit(_ id: UUID) async throws(HostError) -> MoveArrival {
-        try await value(MoveCall.commit(id: id), as: MoveArrival.self)
+    /// Makes the draft the workspace; the agents of its sessions read that they moved from `from` to `to` with their
+    /// next prompt.
+    package func commit(_ id: UUID, from: String, to: String) async throws(HostError) -> MoveArrival {
+        try await value(MoveCall.commit(id: id, from: from, to: to), as: MoveArrival.self)
     }
 
     /// Removes the workspace the other machine took.
