@@ -500,9 +500,9 @@ private struct SchedulingDaemon: HostDaemonControl {
     }
 
     func shutDown(endingSessions: Bool) async throws(HostError) {
-        // The runs stop with the sessions, before the daemon lets go: the user asked for nothing of it to go on.
-        if endingSessions, let runner = scheduler.runner { await runner.stopRuns() }
         try await daemon.shutDown(endingSessions: endingSessions)
+        // The runs stop with the sessions, once the daemon took the stop: the user asked for nothing of it to go on.
+        if endingSessions, let runner = scheduler.runner { await runner.stopRuns() }
         await scheduler.runner?.retire()
     }
 

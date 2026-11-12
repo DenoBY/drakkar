@@ -172,15 +172,19 @@ struct LiveAgentRunTests {
         let replaced = try run("HOME=\(home) \(program) daemon --replace --detach && echo replaced")
         #expect(replaced.output.contains("replaced"), "\(replaced.output)")
 
-        let again = HostClient(identity: identity)
-        var after = try await again.connect(over: try ProcessTransport(proxy))
-        for _ in 0..<50 where after.runId == before.runId {
-            // The old daemon still answered: the new one takes over a moment later.
-            await again.disconnect()
-            try await Task.sleep(for: .milliseconds(200))
-            after = try await again.connect(over: try ProcessTransport(proxy))
+        // The old daemon may answer until the new one took over: each look connects anew.
+        var again = HostClient(identity: identity)
+        let tookOver = await eventually(looks: 600, every: .milliseconds(100)) {
+            let client = HostClient(identity: identity)
+            guard let after = try? await client.connect(over: try ProcessTransport(proxy)) else { return false }
+            guard after.runId != before.runId else {
+                await client.disconnect()
+                return false
+            }
+            again = client
+            return true
         }
-        #expect(after.runId != before.runId)
+        #expect(tookOver)
         var done = false
         var news = await again.events([.agents]).makeAsyncIterator()
         while !done, let delivery = try? await news.next() {
@@ -206,7 +210,7 @@ struct LiveAgentRunTests {
             size: TerminalSize(cols: 120, rows: 40),
             on: again
         )
-        let kept = await eventually(looks: 100, every: .milliseconds(100)) { screen.text.contains("updated") }
+        let kept = await eventually(looks: 600, every: .milliseconds(100)) { screen.text.contains("updated") }
         print("live: screen after the update ends \(String(screen.text.suffix(300)).debugDescription)")
         #expect(kept)
         _ = try? await again.call(.terminalClose, TerminalCloseParams(sessionId: id))

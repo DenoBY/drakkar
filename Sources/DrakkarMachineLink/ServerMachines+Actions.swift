@@ -48,7 +48,7 @@ extension ServerMachines {
             .fixSandbox(let name):
             continueSetup(name, resumed: SetupResume(of: action))
         case .retrySync:
-            // The connections' sync to servers comes with the automations (phase 3): nothing is synced to retry yet.
+            // Connections are not synced to servers, so there is nothing to retry.
             Self.log.notice("Retry sync: connections are not synced to servers yet")
         default:
             break

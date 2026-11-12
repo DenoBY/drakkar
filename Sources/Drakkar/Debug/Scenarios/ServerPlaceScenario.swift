@@ -12,7 +12,8 @@ import Foundation
 /// server, as Add to leaves it; the sidebar lists the server's main checkout with its machine label under this Mac's,
 /// a click on it shows the server's place with its branch button `main · dev-1`, and its New shell tab runs a shell in
 /// a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
-/// the place's tab again with a new shell there.
+/// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
+/// place that follows the host's log, then removes the machine with Stop drakkar-host and Delete ~/.drakkar-host.
 enum ServerPlaceScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -29,13 +30,18 @@ enum ServerPlaceScenario {
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+NewWorkspace.swift",
+            "Sources/DrakkarMachineLink/PlaceSheets.swift",
+            "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
+            "Sources/DrakkarRemote/Install/HostCommands.swift",
+            "Sources/DrakkarHostLinux/Sessions/SessionSupervisor.swift",
         ),
         summary:
             "A project with a place on a Docker server: its main checkout there lists under this Mac's with the "
             + "machine's label, a click shows that place with the branch button main · dev-1, and New shell tab runs "
             + "a shell in a session on the server that the pane attaches to; after a relaunch the tab comes back with a "
-            + "new shell, the old one ended at quit",
-        launches: 3,
+            + "new shell, the old one ended at quit; Logs of Settings › Machines opens a tab there that follows the "
+            + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host",
+        launches: 4,
         needsServer: true
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
@@ -43,7 +49,8 @@ enum ServerPlaceScenario {
         switch s.launch {
         case 1: try await ServerConnectScenario.connect(server, s: s)
         case 2: try await showPlace(on: server, s: s)
-        default: try await placeTabAgain(on: server, s: s)
+        case 3: try await placeTabAgain(on: server, s: s)
+        default: try await logsAndRemove(server, s: s)
         }
     }
 
@@ -132,7 +139,87 @@ enum ServerPlaceScenario {
             try s.check(sessions.count == 1, "one session, the new shell", got: "\(sessions.count)")
         }
         let project = try s.found(store.projects.first, "sundial")
-        await s.shot("place-tab-again", of: try s.ui.projectWindow(of: project.project.root))
+        let window = try s.ui.projectWindow(of: project.project.root)
+        await s.shot("place-tab-again", of: window)
+        try await s.quitForNextLaunch(from: window)
+    }
+
+    // MARK: - Fourth launch
+
+    /// Logs of Settings › Machines opens a tab on the server that follows the host's log; Remove machine with Stop and
+    /// Delete stops the host with its shell and deletes its folder there.
+    private static func logsAndRemove(_ server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        var place: ProjectStore?
+        try await s.step("Wait for sundial's place on \(server.name)", within: .seconds(60)) {
+        } expect: {
+            let project = try s.found(store.projects.first, "sundial open again")
+            place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+        }
+        let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").project.root)
+        let tabsBefore = place?.tabs.count ?? 0
+        var shown: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: window)
+        } expect: {
+            shown = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
+                "the Settings window"
+            )
+        }
+        let settings = try s.found(shown, "the Settings window")
+        try await s.step("Click Machines", within: .seconds(45)) {
+            try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
+        } expect: {
+            let row = try s.ui.accessibleButton(server.name, in: settings)
+            try ScenarioCheckFailure.requireEqual(row.value, "setup not finished", "\(server.name)'s status")
+            _ = try s.ui.accessibleButton("Logs", in: settings)
+        }
+        await s.shot("machines-links", of: settings)
+
+        try await s.step("Click Logs", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Logs", in: settings))
+        } expect: {
+            let place = try s.found(place, "the place")
+            try s.check(place.tabs.count == tabsBefore + 1, "a tab of its own", got: "\(place.tabs.count) tabs")
+            let pane = try s.found(place.tabs.last?.orderedPanes.first, "the Logs tab's pane")
+            try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
+            let tail = try await server.run("ps -o args | grep -c '[t]ail -F -n 200' || true")
+            try s.check(tail == "1", "tail following the host's log there", got: tail)
+        }
+        await s.shot("logs-tab", of: window)
+
+        try await s.step("Click Remove machine…") {
+            try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
+            try s.check(toggles(in: settings, s: s).count == 2, "Stop and Delete, both off", got: "other boxes")
+        }
+        try await s.step("Tick Stop drakkar-host, then Delete ~/.drakkar-host") {
+            try s.user.press(try s.found(toggles(in: settings, s: s).first, "the box of Stop drakkar-host"))
+            try s.user.press(try s.found(toggles(in: settings, s: s).first, "the box of Delete ~/.drakkar-host"))
+        } expect: {
+            try s.check(toggles(in: settings, s: s).isEmpty, "both ticked", got: "a box still off")
+        }
+        await s.shot("remove-sheet", of: settings)
+
+        try await s.step("Click Remove", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
+        } expect: {
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
+            let folder = try await server.run("test -e ~/.drakkar-host && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "gone", "~/.drakkar-host on \(server.name)")
+            let left = try await server.run("ps -o args | grep -cE '[d]rakkar-host|[t]ail -F' || true")
+            try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
+        }
+        await s.shot("removed", of: settings)
+    }
+
+    /// The boxes of the Remove sheet still off, Stop drakkar-host's first.
+    private static func toggles(in window: NSWindow, s: ScenarioContext) -> [AccessibleElement] {
+        s.ui.accessibleElements(in: window).filter { $0.role == .button && $0.value == "off" }
     }
 
     /// The YOUR BRANCH row of main on the machine named `machine`: its name and its label.

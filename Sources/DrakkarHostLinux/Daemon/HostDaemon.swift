@@ -238,7 +238,7 @@ package actor HostDaemon: HostDaemonControl {
         if endingSessions {
             stopping = true
             logger.info("Stopping on host.shutdown with its sessions.")
-            // No client starts another session meanwhile.
+            // No new client connects meanwhile; one connected already starts no session once they end (`isEnding`).
             await letGo()
             if await !sessions.endAll(waiting: Self.sessionEndWait) {
                 logger.error("A session that does not answer its socket may still run.")

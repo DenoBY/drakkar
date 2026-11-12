@@ -21,6 +21,8 @@ struct SessionTerminals: HostTerminals {
     let logger: Logger
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        // A daemon that stops with its sessions starts none: one would outlive it.
+        guard await !sessions.isEnding else { throw .refused(.stopping) }
         guard let id = SessionID(UUID().uuidString.lowercased()) else { throw .internal }
         let program = params.command ?? [TerminalEnvironment.loginShell, "-l"]
         guard !program.isEmpty else { throw .refused(.emptyCommand) }
@@ -52,6 +54,12 @@ struct SessionTerminals: HostTerminals {
                 throw .internal
             }
             try? await Task.sleep(for: .milliseconds(20))
+        }
+        // The daemon began to stop with its sessions while this one started, and may not have met it.
+        if await sessions.isEnding {
+            let params = TerminalSignalParams(sessionId: TerminalSessionID(rawValue: id.rawValue), signal: .kill)
+            _ = try? await sessions.link(id)?.call(.terminalSignal, params)
+            throw .refused(.stopping)
         }
         return .session(TerminalSessionID(rawValue: id.rawValue))
     }

@@ -31,6 +31,8 @@ actor SessionSupervisor {
     private var ended: @Sendable () async -> Void = {}
     /// Who waits for the last session to end, by their wait.
     private var emptyWatchers: [UUID: AsyncStream<Void>.Continuation] = [:]
+    /// Set once the daemon ends every session to stop with them: no new one starts.
+    private(set) var isEnding = false
 
     /// How long a session may take to answer the handshake.
     static let helloTimeout: Duration = .seconds(5)
@@ -126,6 +128,7 @@ actor SessionSupervisor {
     ///
     /// - Returns: Whether none is left; one that never answered its socket is not known to end.
     func endAll(waiting wait: Duration) async -> Bool {
+        isEnding = true
         await refresh()
         for signal in [TerminalSignal.hangup, .kill] {
             if isEmpty { return true }

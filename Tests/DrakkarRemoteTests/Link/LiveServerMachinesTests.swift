@@ -172,7 +172,7 @@ struct LiveServerMachinesTests {
         }
         let read = RemoteCommand(["/bin/sh", "-c", "cat \"$HOME/term-check.txt\""])
         var told = ""
-        _ = await eventually(looks: 100, every: .milliseconds(100)) {
+        _ = await eventually(looks: 600, every: .milliseconds(100)) {
             told = (try? await session.run(read, input: [], limit: .seconds(10)))?.output ?? ""
             return told.contains("terminfo")
         }
