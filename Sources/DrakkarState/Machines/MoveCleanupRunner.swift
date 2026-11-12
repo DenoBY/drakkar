@@ -14,9 +14,12 @@ package final class MoveCleanupRunner {
     package var excluding: () -> Set<UUID> = { [] }
     /// Told what became of each move a cleanup found; the default logs it.
     package var ended: ([UUID: MoveCleanup.Outcome]) -> Void = MoveCleanupRunner.log(_:)
-    /// Told once a launch of each move whose workspace reached the machine it went to while the one it left kept its
-    /// copy: what changed there after the move is only there.
+    /// Told of each move whose workspace reached the machine it went to while the one it left kept its copy, after
+    /// each cleanup that found it so: what changed there after the move is only there.
     package var stayed: (StayedMove) -> Void = { _ in }
+    /// Told after a cleanup that listed every machine, with every move their journals keep: a move not among them
+    /// ended.
+    package var listedEveryMachine: (Set<UUID>) -> Void = { _ in }
 
     private let machines: MachineStore
     private var running: Task<Void, Never>?
@@ -24,8 +27,6 @@ package final class MoveCleanupRunner {
     private var hasRun = false
     /// The servers that answered when last told: one that answers anew is listed again.
     private var reached: Set<String> = []
-    /// The moves ``stayed`` was told of.
-    private var toldStayed: Set<UUID> = []
 
     nonisolated private static let logger = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -80,6 +81,7 @@ package final class MoveCleanupRunner {
         }
         // A machine that did not list may hold the other half of a move.
         let complete = everyMachine && lists.count == clients.count
+        if complete { listedEveryMachine(Set(lists.values.flatMap { $0.map(\.id) })) }
         guard lists.values.contains(where: { !$0.isEmpty }) else { return }
         let outcomes = await MoveCleanup.run(
             lists: lists,
@@ -89,8 +91,7 @@ package final class MoveCleanupRunner {
         )
         if !outcomes.isEmpty { ended(outcomes) }
         for (id, outcome) in outcomes {
-            guard case .notReleased(let error) = outcome, toldStayed.insert(id).inserted,
-                let (host, status) = Self.source(of: id, in: lists)
+            guard case .notReleased(let error) = outcome, let (host, status) = Self.source(of: id, in: lists)
             else { continue }
             stayed(
                 StayedMove(

@@ -34,4 +34,40 @@ struct MoveStayedTests {
             ]
         )
     }
+
+    @Test("Each move whose machine kept its copy is told once, also after a relaunch, until the journals end it")
+    func stayedIsToldOncePerMove() async throws {
+        let cache = MemoryCache()
+        var parts = PlaceStoresTests.Server(workspaces: []).parts
+        parts.cache = cache
+        let harness = Harness(servers: parts)
+        _ = await harness.open()
+        harness.store.isActive = false
+        let move = StayedMove(id: UUID(), workspace: "fix-reattach", machine: "dev-1", reason: "It changed.")
+        let thisMac = harness.store.services.thisMacId
+
+        harness.store.moveCleanup.stayed(move)
+        harness.store.moveCleanup.stayed(move)
+        #expect(await eventually { harness.store.noticeCenter.history.count == 1 })
+        #expect(harness.store.machines.caches[thisMac]?.toldStayedMoves == [move.id])
+        await harness.store.keepPlaceCaches()
+        let kept = try #require(await cache.load(thisMac))
+        #expect(kept.toldStayedMoves == [move.id])
+
+        // The next launch reads the moves told of from this Mac's cache before it tells.
+        var relaunchParts = PlaceStoresTests.Server(workspaces: []).parts
+        relaunchParts.cache = cache
+        let relaunch = Harness(servers: relaunchParts)
+        let sameMac = relaunch.store.services.thisMacId
+        await cache.save(kept, for: sameMac)
+        relaunch.store.isActive = false
+        relaunch.store.moveCleanup.stayed(move)
+        #expect(await eventually { relaunch.store.machines.caches[sameMac]?.toldStayedMoves == [move.id] })
+        #expect(relaunch.store.noticeCenter.history.isEmpty)
+
+        // Gone from every machine's journal, the move is forgotten.
+        relaunch.store.moveCleanup.listedEveryMachine([])
+        #expect(relaunch.store.machines.caches[sameMac]?.toldStayedMoves == nil)
+    }
 }
+

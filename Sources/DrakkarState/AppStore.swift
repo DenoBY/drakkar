@@ -321,6 +321,7 @@ package final class AppStore {
         hostLogs.app = self
         hostNotices.app = self
         moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
+        moveCleanup.listedEveryMachine = { [weak self] listed in self?.forgetEndedStayed(keeping: listed) }
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in
             self?.noteBatchPurgedInBacklogs(batch)

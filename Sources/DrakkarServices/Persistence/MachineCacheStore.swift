@@ -9,12 +9,12 @@ import os
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
 /// exception: they wait here for the server, which takes them when it answers.
 ///
-/// Layout 2 adds the place in the notices and the Inbox, layout 3 the automations, layout 4 the sessions of each place;
-/// a Drakkar of an earlier layout reads it and leaves out what it does not know, and a file of an earlier layout reads
+/// Layout 2 adds the place in the notices and the Inbox, layout 3 the automations, layout 4 the sessions of each place,
+/// layout 5 the moves whose kept copy the bell told of; a Drakkar of an earlier layout reads it and leaves out what it does not know, and a file of an earlier layout reads
 /// here without it.
 package struct MachineCache: Codable, Sendable, Hashable {
     /// The layout this Drakkar writes.
-    package static let currentVersion = 4
+    package static let currentVersion = 5
 
     /// The layout the file was written in; 1 for one written before it had one.
     package var version: Int
@@ -25,22 +25,26 @@ package struct MachineCache: Codable, Sendable, Hashable {
     package var inbox: [InboxItem]?
     /// The machine's automations as last read, by their folders' names; `nil` when they were never read.
     package var automations: [AutomationEntry]?
+    /// The moves whose machine kept its copy that the bell told of, so each is told once; this Mac's cache keeps them.
+    package var toldStayedMoves: [UUID]?
 
     package init(
         places: [PlaceSnapshot] = [],
         notices: NoticePlace? = nil,
         inbox: [InboxItem]? = nil,
-        automations: [AutomationEntry]? = nil
+        automations: [AutomationEntry]? = nil,
+        toldStayedMoves: [UUID]? = nil
     ) {
         version = Self.currentVersion
         self.places = places
         self.notices = notices
         self.inbox = inbox
         self.automations = automations
+        self.toldStayedMoves = toldStayedMoves
     }
 
     /// This cache as read, with what `newer` holds over it: its places by their roots, the place in the notices, the
-    /// Inbox and the automations when it has them.
+    /// Inbox, the automations and the moves told of when it has them.
     package func overlaid(with newer: MachineCache) -> MachineCache {
         var merged = self
         let roots = Set(newer.places.map(\.root))
@@ -48,11 +52,12 @@ package struct MachineCache: Codable, Sendable, Hashable {
         merged.notices = newer.notices ?? notices
         merged.inbox = newer.inbox ?? inbox
         merged.automations = newer.automations ?? automations
+        merged.toldStayedMoves = newer.toldStayedMoves ?? toldStayedMoves
         return merged
     }
 
     private enum CodingKeys: String, CodingKey {
-        case version, places, notices, inbox, automations
+        case version, places, notices, inbox, automations, toldStayedMoves
     }
 
     package init(from decoder: any Decoder) throws {
@@ -62,6 +67,7 @@ package struct MachineCache: Codable, Sendable, Hashable {
         notices = try container.decodeIfPresent(NoticePlace.self, forKey: .notices)
         inbox = try container.decodeIfPresent([InboxItem].self, forKey: .inbox)
         automations = try container.decodeIfPresent([AutomationEntry].self, forKey: .automations)
+        toldStayedMoves = try container.decodeIfPresent([UUID].self, forKey: .toldStayedMoves)
     }
 }
 
