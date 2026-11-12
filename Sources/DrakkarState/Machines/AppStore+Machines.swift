@@ -31,8 +31,8 @@ extension AppStore {
         Task { [services] in await services.notifier.post(banner) }
     }
 
-    /// Tells in the bell that the machine a workspace moved from kept its copy, as the cleanup of the machines' journals
-    /// found it: what changed there after the move is only there.
+    /// Tells in the bell that the machine a workspace moved from kept its copy, as the cleanup of the machines'
+    /// journals found it: what changed there after the move is only there.
     ///
     /// Each move is told once: this Mac's cache keeps the moves told of across launches, read first when it was not
     /// yet.

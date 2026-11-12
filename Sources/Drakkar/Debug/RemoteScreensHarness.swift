@@ -25,7 +25,8 @@ import Foundation
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
 /// - remote-sessions, -sessions-filter, -sessions-loading, -sessions-loading-all (Sessions of all machines);
 /// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine),
-///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended there).
+///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended
+///   there).
 ///
 /// Sample machines: this Mac, dev-1, home-server offline since 14:02, dev-2 with its sign-in expired, dev-3.
 @MainActor

@@ -10,8 +10,8 @@ import os
 /// exception: they wait here for the server, which takes them when it answers.
 ///
 /// Layout 2 adds the place in the notices and the Inbox, layout 3 the automations, layout 4 the sessions of each place,
-/// layout 5 the moves whose kept copy the bell told of; a Drakkar of an earlier layout reads it and leaves out what it does not know, and a file of an earlier layout reads
-/// here without it.
+/// layout 5 the moves whose kept copy the bell told of; a Drakkar of an earlier layout reads it and leaves out what it
+/// does not know, and a file of an earlier layout reads here without it.
 package struct MachineCache: Codable, Sendable, Hashable {
     /// The layout this Drakkar writes.
     package static let currentVersion = 5

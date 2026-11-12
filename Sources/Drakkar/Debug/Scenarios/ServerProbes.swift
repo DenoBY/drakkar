@@ -121,6 +121,15 @@ struct ScenarioServer {
         try await asRoot("mv /home/drakkar/.ssh/authorized_keys.off /home/drakkar/.ssh/authorized_keys")
     }
 
+    /// Ends `drakkar-host` and all it runs, as a restart of the machine does: the app connects again and starts a new
+    /// one, which knows none of the sessions.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when Docker does not run the command.
+    func restartHost() async throws {
+        // The bracket keeps the pattern from matching this shell's own command line.
+        try await asRoot("pkill -9 -f '[d]rakkar-host'; true")
+    }
+
     /// Runs `command` as root in the server's container, past its ssh (`docker exec`).
     private func asRoot(_ command: String) async throws {
         let container = try String(contentsOf: folder.appending(path: "container"), encoding: .utf8)

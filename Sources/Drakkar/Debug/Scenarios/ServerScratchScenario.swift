@@ -6,8 +6,9 @@ import DrakkarUI
 import Foundation
 
 /// Scratch on a Docker server: the header's machine button picks the server, whose host starts the agent in its
-/// Scratch folder; the history labels the session with its machine; the next launch goes on with it on the server, and
-/// This Mac picked again starts the next session here.
+/// Scratch folder; the history labels the session with its machine; a session that ends with the server is Lost, and
+/// Resume takes it up there again; the next launch goes on with it on the server, and This Mac picked again starts the
+/// next session here.
 enum ServerScratchScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -17,11 +18,12 @@ enum ServerScratchScenario {
             "Sources/DrakkarState/Scratch/ScratchStore.swift",
             "Sources/DrakkarUI/Machines/ScratchMachineModel.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowController.swift",
+            "Sources/DrakkarUI/Scratch/ScratchWindowBody.swift",
         ),
         summary:
             "Scratch's machine button picks a Docker server: its host starts the agent in its Scratch folder, typing "
-            + "reaches it, the history labels its session; the next launch goes on with it there, This Mac picked "
-            + "again starts the next one here",
+            + "reaches it, the history labels its session, its session ended with the server is Lost and Resume takes "
+            + "it up there; the next launch goes on with it there, This Mac picked again starts the next one here",
         launches: 3,
         needsServer: true
     ) { s in
@@ -114,10 +116,55 @@ enum ServerScratchScenario {
         }
         await s.shot("history", of: scratchWindow)
         s.user.pressInFocus("\u{1b}", [], in: scratchWindow)
+        let resumed = try await loseAndResume(session, of: agent, on: server, in: scratchWindow, s: s)
         try await s.prepare("The agent tells it started and rests, as its hooks would: quitting interrupts nothing") {
-            store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: agent.agentID))
+            store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: resumed.agentID))
         }
         try await s.quitForNextLaunch(from: window)
+    }
+
+    /// Restarts the server's host under the agent: once the server answers again its session is gone, the window says
+    /// Lost, and Resume takes the same session up there.
+    ///
+    /// - Returns: The agent Resume started.
+    private static func loseAndResume(
+        _ session: String,
+        of agent: PaneModel,
+        on server: ScenarioServer,
+        in scratchWindow: NSWindow,
+        s: ScenarioContext
+    ) async throws -> PaneModel {
+        let store = s.app.store
+        try await s.prepare("\(server.name) restarts: drakkar-host and the agent's session end there") {
+            try await server.restartHost()
+        }
+        try await s.step("Wait for \(server.name) to answer again: the session ended with it", within: .seconds(60)) {
+        } expect: {
+            _ = try s.found(store.machines.reached[server.name], "\(server.name) answering")
+            try s.check(agent.exit != nil, "the agent ended", got: "it runs")
+            let lost = s.ui.views(in: scratchWindow).compactMap { $0 as? NSTextField }
+                .first { $0.stringValue.hasPrefix("\(server.name) restarted at ") }
+            let words = "“\(server.name) restarted at …” under the terminal"
+            try s.check(lost != nil, words, got: s.ui.summary(of: scratchWindow))
+            _ = try s.ui.button("Resume", in: scratchWindow)
+            try ScenarioCheckFailure.requireEqual(try model(s).link?.word, "lost", "the window's link")
+        }
+        await s.shot("lost", of: scratchWindow)
+        var resumed: PaneModel?
+        try await s.step("Click Resume: the same session goes on on \(server.name)", within: .seconds(60)) {
+            try s.user.press(try s.ui.button("Resume", in: scratchWindow))
+        } expect: {
+            let next = try s.found(store.scratch.pane, "the Scratch agent")
+            try s.check(next !== agent, "a new agent", got: "the one that ended")
+            try ScenarioCheckFailure.requireEqual(next.sessionID, session, "its session")
+            try s.check(next.serverSession != nil, "its session on \(server.name)", got: "none")
+            let screen = try s.ui.screen(of: next)
+            try s.check(screen.contains(banner), "“\(banner)” in its terminal", got: s.tail(screen))
+            let link = try model(s).link
+            try s.check(link == nil, "no strip under it", got: "\(String(describing: link))")
+            resumed = next
+        }
+        return try s.found(resumed, "the resumed agent")
     }
 
     // MARK: - Third launch
