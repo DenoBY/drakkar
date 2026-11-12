@@ -56,6 +56,7 @@ struct LiveServerMachinesTests {
           GlobalKnownHostsFile /dev/null
           StrictHostKeyChecking \(asks ? "ask" : "accept-new")
           LogLevel ERROR
+        \(LiveMachineSetupTests.identity(environment))
         """.write(toFile: config, atomically: true, encoding: .utf8)
         var options = SSHOptions()
         options.configFile = config
@@ -128,6 +129,70 @@ struct LiveServerMachinesTests {
         #expect(second.store.server(named: "live-setup")?.hostId == hostId)
         await second.store.stop()
         await askpass.stop()
+    }
+
+    /// A shell there runs as `xterm-ghostty`, outlives Restart host, and goes with Remove machine with Stop and Delete.
+    ///
+    /// Only with `DRAKKAR_LIVE_SETUP_THROWAWAY`: Remove deletes the host's folder in the home, so the server must be the
+    /// test's own.
+    @Test(
+        HangGuard(looks: 3000),
+        .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_SETUP_THROWAWAY"] != nil)
+    )
+    func aShellOutlivesRestartHostAndRemoveStopsTheHostAndDeletesItsFolder() async throws {
+        let folder = try ShortDirectory()
+        let askpass = try AskpassServer.start(in: folder.directory)
+        defer { Task { await askpass.stop() } }
+        let list = MemoryList()
+        let launch = try launch(list, folder: folder, askpass: askpass, asks: true, seen: Seen())
+        await connect(launch, list: list)
+        let name = "live-setup"
+        let remote = try #require(launch.machines.remotes[name])
+        let session = try #require(launch.machines.sessions[name])
+        guard case .online(let first) = await remote.status else {
+            Issue.record("not online")
+            return
+        }
+        // A shell, as an agent's session: it tells its terminal, then waits.
+        let check =
+            "{ echo TERM=$TERM; infocmp -x xterm-ghostty >/dev/null 2>&1 && echo terminfo-ok "
+            + "|| echo terminfo-missing; } >\"$HOME/term-check.txt\"; exec sleep 600"
+        let opened = try await remote.client.call(
+            .terminalOpen,
+            TerminalOpenParams(
+                cwd: nil,
+                command: ["/bin/sh", "-c", check],
+                environment: [:],
+                size: TerminalSize(cols: 80, rows: 24)
+            )
+        )
+        guard case .session(let shell) = opened else {
+            Issue.record("not a session: \(opened)")
+            return
+        }
+        let read = RemoteCommand(["/bin/sh", "-c", "cat \"$HOME/term-check.txt\""])
+        var told = ""
+        _ = await eventually(looks: 100, every: .milliseconds(100)) {
+            told = (try? await session.run(read, input: [], limit: .seconds(10)))?.output ?? ""
+            return told.contains("terminfo")
+        }
+        print("live: shell \(told.split(separator: "\n").joined(separator: " "))")
+        #expect(told.contains("TERM=xterm-ghostty") && told.contains("terminfo-ok"))
+
+        launch.machines.perform(.restartHost(name))
+        let restarted = await eventually(looks: 1800, every: .milliseconds(100)) {
+            guard case .online(let now) = await remote.status else { return false }
+            return now.runId != first.runId
+        }
+        print("live: restarted \(restarted)")
+        #expect(restarted)
+        let listed = try await remote.client.call(.terminalList, Empty()).map(\.sessionId)
+        print("live: sessions after the restart \(listed)")
+        #expect(listed.contains(shell))
+
+        launch.machines.perform(.remove(name, RemoveMachineChoice(stopHost: true, deleteHostFolder: true)))
+        #expect(await eventually(looks: 1200, every: .milliseconds(100)) { launch.store.servers.isEmpty })
+        await launch.store.stop()
     }
 
     /// Connect a server in `launch`, its setup closed before the install: the link installs the host on its own.

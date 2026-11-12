@@ -17,7 +17,8 @@ import Testing
 /// - `DRAKKAR_LIVE_SETUP_BINARIES`, `DRAKKAR_LIVE_SETUP_BUILD`: the folder of `drakkar-host-<arch>` and its build.
 /// - `DRAKKAR_LIVE_SETUP_CLAUDE`: the Claude Code version to install, this Mac's.
 ///
-/// The download goes through the proxy of this Mac's `~/.claude/settings.json`, as the setup sends it.
+/// The download goes through the proxy of this Mac's `~/.claude/settings.json`, as the setup sends it, or of the file
+/// `DRAKKAR_LIVE_SETUP_SETTINGS` names in its place.
 @MainActor
 @Suite(
     "Machine setup on a live server",
@@ -74,6 +75,7 @@ struct LiveMachineSetupTests {
           UserKnownHostsFile /dev/null
           GlobalKnownHostsFile /dev/null
           LogLevel ERROR
+        \(Self.identity(environment))
         """.write(toFile: config, atomically: true, encoding: .utf8)
         var options = SSHOptions()
         options.configFile = config
@@ -125,7 +127,9 @@ struct LiveMachineSetupTests {
             installer: installer,
             systemEvents: TestSystemEvents()
         )
-        let settingsFile = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/settings.json")
+        let settingsFile =
+            environment["DRAKKAR_LIVE_SETUP_SETTINGS"].map { URL(filePath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/settings.json")
         let mac = MacSide(
             claudeVersion: environment["DRAKKAR_LIVE_SETUP_CLAUDE"].flatMap(ClaudeVersion.init),
             instructions: {
@@ -190,6 +194,13 @@ struct LiveMachineSetupTests {
         print("live: health \(health) · link \(String(describing: MachineState.link(of: await remote.status)))")
         #expect(health == .failed(.signInExpired))
         await remote.stop()
+    }
+
+    /// The lines of the ssh config that sign in with the key `DRAKKAR_LIVE_SETUP_KEY` names alone, for a server of the
+    /// test's own; empty without it, for ssh's own keys.
+    nonisolated static func identity(_ environment: [String: String]) -> String {
+        guard let key = environment["DRAKKAR_LIVE_SETUP_KEY"] else { return "" }
+        return "  IdentityFile \(key)\n  IdentitiesOnly yes"
     }
 
     nonisolated static func sha256(_ data: Data) -> String {

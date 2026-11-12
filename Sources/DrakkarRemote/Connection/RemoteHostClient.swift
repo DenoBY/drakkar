@@ -148,6 +148,14 @@ package actor RemoteHostClient {
     ///
     /// The app calls it for every machine when it quits, so no master of Drakkar's stays signed in.
     package func stop() async {
+        await stop(keepingLink: false)
+    }
+
+    /// Disconnects for good; pending calls fail with `offline`.
+    ///
+    /// - Parameter keepingLink: Whether the ssh master stays signed in, for commands its owner still runs over it and
+    ///   then closes it itself, as Remove machine deletes the host's folder once the host it stopped is gone.
+    package func stop(keepingLink: Bool) async {
         guard !stopped else { return }
         stopped = true
         listener?.cancel()
@@ -155,7 +163,7 @@ package actor RemoteHostClient {
         await loop?.value
         await client.disconnect()
         await client.abandonPending()
-        await link.close()
+        if !keepingLink { await link.close() }
         publish(.stopped)
         statusContinuation.finish()
         observers.values.forEach { $0.finish() }

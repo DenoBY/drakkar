@@ -119,6 +119,101 @@ struct LiveAgentRunTests {
     }
 
     @Test(
+        "A signed-in agent's turn goes on while no client is there and a new daemon takes over; its screen is kept",
+        .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
+    )
+    func turnOutlivesTheClientAndAHostUpdate() async throws {
+        let home = try ownHome("u")
+        let proxy = [
+            "/usr/local/bin/docker", "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, program, "proxy",
+            "--stdio",
+        ]
+        let identity = HostClient.Identity(
+            build: "live",
+            client: ClientInfo(kind: .mac, id: "live-update", name: "Live update"),
+            requiresExactBuild: false
+        )
+        let client = HostClient(identity: identity)
+        let before = try await client.connect(over: try ProcessTransport(proxy))
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        let project = "/tmp/drakkar-live-run"
+        _ = try run("mkdir -p \(project) && cd \(project) && git init -q 2>/dev/null; true")
+        let prompt =
+            "Call the workspace_info tool of the drakkar MCP server once, then reply with the single word updated."
+        let launch = try await client.call(
+            .agentRun,
+            AgentRunParams(
+                agent: .claude,
+                session: .request(sessionID: UUID().uuidString.lowercased(), prompt: prompt),
+                cwd: project,
+                environment: [:],
+                size: TerminalSize(cols: 120, rows: 40),
+                placement: AgentPlacement(
+                    agentID: "pane-update",
+                    workspace: AgentWorkspace(project: project, folder: project)
+                )
+            )
+        )
+        guard case .session(let id) = launch else {
+            Issue.record("Not a session: \(launch)")
+            return
+        }
+        var working = false
+        while !working, let delivery = try? await deliveries.next() {
+            guard case .event(let event) = delivery,
+                case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-update"
+            else { continue }
+            working = told.status == .working
+        }
+        #expect(working)
+        // The app quits mid-turn, and a new daemon takes over, as an update of the host does.
+        await client.disconnect()
+        let replaced = try run("HOME=\(home) \(program) daemon --replace --detach && echo replaced")
+        #expect(replaced.output.contains("replaced"), "\(replaced.output)")
+
+        let again = HostClient(identity: identity)
+        var after = try await again.connect(over: try ProcessTransport(proxy))
+        for _ in 0..<50 where after.runId == before.runId {
+            // The old daemon still answered: the new one takes over a moment later.
+            await again.disconnect()
+            try await Task.sleep(for: .milliseconds(200))
+            after = try await again.connect(over: try ProcessTransport(proxy))
+        }
+        #expect(after.runId != before.runId)
+        var done = false
+        var news = await again.events([.agents]).makeAsyncIterator()
+        while !done, let delivery = try? await news.next() {
+            switch delivery {
+            case .snapshot(_, let snapshots):
+                // What the new daemon knows at once: the turn may have ended before this client came.
+                let payload = snapshots.first { $0.topic == .agents }?.payload
+                let records = (try? payload?.decode([AgentRecord].self)) ?? []
+                done = records.contains { $0.agentID == "pane-update" && $0.status == .done }
+            case .event(let event):
+                guard case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-update"
+                else { continue }
+                done = told.status == .done
+            }
+        }
+        print("live: done under the new daemon \(done)")
+        #expect(done)
+        let listed = try await again.call(.terminalList, Empty()).map(\.sessionId)
+        #expect(listed.contains(id))
+        let screen = try await TerminalScreen.attach(
+            id,
+            resume: nil,
+            size: TerminalSize(cols: 120, rows: 40),
+            on: again
+        )
+        let kept = await eventually(looks: 100, every: .milliseconds(100)) { screen.text.contains("updated") }
+        print("live: screen after the update ends \(String(screen.text.suffix(300)).debugDescription)")
+        #expect(kept)
+        _ = try? await again.call(.terminalClose, TerminalCloseParams(sessionId: id))
+        await again.disconnect()
+    }
+
+    @Test(
         "A signed-in agent creates a workspace: the host makes it and starts its agent on its task",
         .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
     )

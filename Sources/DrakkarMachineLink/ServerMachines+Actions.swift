@@ -99,14 +99,16 @@ extension ServerMachines {
             if stopped, choice.deleteHostFolder {
                 await deleteHostFolder(of: name, over: session)
             }
-            // The removal's ssh is the server's own: it goes with the server.
+            // The link left its ssh signed in for the removal: it goes with the server.
             if stopped { await session.close() }
         }
         await forget(name)
     }
 
-    /// Stops the host of `name` with its sessions and automation runs, and hangs up at once: the daemon ends once its
-    /// caller hangs up, and the link must not start it again through its proxy.
+    /// Stops the host of `name` with its sessions and automation runs, and hangs up at once.
+    ///
+    /// The daemon ends once its caller hangs up, and the link must not start it again through its proxy. The ssh stays
+    /// signed in, for the removal of the folder: a new sign-in may ask what no card is up to answer.
     ///
     /// - Returns: Whether the host stopped.
     private func stopHost(_ name: String, remote: RemoteHostClient) async -> Bool {
@@ -120,7 +122,7 @@ extension ServerMachines {
             Self.log.error("Remove: the host of \(name, privacy: .private) did not stop: \(error, privacy: .private)")
             return false
         }
-        await remote.stop()
+        await remote.stop(keepingLink: true)
         return true
     }
 
