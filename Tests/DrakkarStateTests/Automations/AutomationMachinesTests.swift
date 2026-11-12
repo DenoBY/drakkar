@@ -84,6 +84,7 @@ struct AutomationMachinesTests {
         _ = await fixture.harness.open()
         let server = try Server(base: fixture.base)
         let client = try await server.client()
+        #expect(await eventually { fixture.app.hostNotices.serversReady })
         fixture.automations.syncServers(
             reached: [server.id: ("dev-1", client)],
             known: [server.id: "dev-1"],
@@ -114,6 +115,8 @@ struct AutomationMachinesTests {
         let hash = try #require(proposed.allowRequest?.hash)
         let author = AgentChangeAuthor(agent: .claude, place: "sundial", savedAt: Date(timeIntervalSince1970: 1e9))
         try server.places.agentChanges.update { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: [id]) }
+        // The app syncs the machines of its own once it read their caches: that comes first, else it forgets this one.
+        #expect(await eventually { fixture.app.hostNotices.serversReady })
         fixture.automations.syncServers(
             reached: [server.id: ("dev-1", client)],
             known: [server.id: "dev-1"],
@@ -125,13 +128,16 @@ struct AutomationMachinesTests {
                 fixture.automations.entry(slug: key).flatMap(fixture.automations.author(of:)) == author
             }
         )
-        let told = fixture.app.noticeCenter.firstNotice { content in
-            if case .automation(.changed(let changed, _)) = content { return changed == id }
-            return false
+        // Told once its server said the window had not told it yet.
+        let told = await eventually {
+            fixture.app.noticeCenter.firstNotice { content in
+                if case .automation(.changed(let changed, _)) = content { return changed == id }
+                return false
+            } != nil
         }
-        #expect(told != nil)
+        #expect(told)
         // The server keeps that the window told it: a relaunch of the window does not tell it again.
-        #expect(DrakkarHost.AutomationChangeLog(places: server.places).toldByApp(id, hash: hash))
+        #expect(await eventually { DrakkarHost.AutomationChangeLog(places: server.places).toldByApp(id, hash: hash) })
         #expect(await HostAutomations(client: client).told([id: hash], includingScheduler: false) == [id])
         await client.disconnect()
     }
