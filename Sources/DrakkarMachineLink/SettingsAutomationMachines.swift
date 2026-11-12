@@ -39,8 +39,42 @@ package final class SettingsAutomationMachines {
         }
         self.model = model
         settings?.automationMachines = model
+        settings?.chooseMachineFile = { [weak self] machine, typed, chosen in
+            self?.chooseKeyFile(on: machine, from: typed, chosen)
+        }
         loop = ObservationLoop { [weak self] in self?.tell() }
     }
+
+    /// Choose… of Key on <machine>: the picker of the files of that server alone over Settings, from the folder of the
+    /// path typed (`~/.ssh/` for none), its Choose handing back the file's path.
+    private func chooseKeyFile(on machine: String, from typed: String, _ chosen: @escaping (String) -> Void) {
+        guard let app, let machines, let summary = machines.model.servers.first(where: { $0.name == machine }) else {
+            return
+        }
+        let browser = RemoteFolders(app: app, machines: machines, includesFiles: true)
+        let path = typed.trimmingCharacters(in: .whitespaces)
+        let picker = RemoteFolderModel(
+            servers: [summary],
+            machine: machine,
+            path: path.isEmpty ? Self.keysFolder : PlaceSheets.folder(holding: path),
+            browser: browser,
+            picksFile: true,
+            choose: chosen
+        )
+        browser.model = picker
+        let card = MachineSheets.card(of: picker)
+        // The card holds the picker, the picker its browser.
+        let close = picker.onClose
+        picker.onClose = { [browser] in
+            close()
+            _ = browser
+        }
+        machines.kit.show(card)
+        picker.load()
+    }
+
+    /// Where a server's SSH keys are.
+    private static let keysFolder = "~/.ssh/"
 
     private func tell() {
         guard let app, let model else { return }

@@ -52,6 +52,8 @@ struct EndingTask: Sendable, Hashable {
     /// The task's workspace, `nil` while it is still being made.
     var path: String?
     var projectPath: String?
+    /// The server the task runs on, `nil` for this Mac.
+    var server: HostID?
 }
 
 extension InboxStore {
@@ -78,7 +80,8 @@ extension InboxStore {
             endingTasks[id] = EndingTask(
                 automation: item.automationID,
                 path: running.path,
-                projectPath: item.projectPath
+                projectPath: item.projectPath,
+                server: machine(of: id)
             )
             // Its agent is ended: brought back, the card holds no place.
             running.status = .done
@@ -192,8 +195,11 @@ extension InboxStore {
         for (id, ending) in endingTasks {
             // Its workspace is still being made: its start ends it.
             guard let path = ending.path else { continue }
-            let project = ending.projectPath.flatMap {
-                app.projectOrMember(at: URL(filePath: $0, directoryHint: .isDirectory))
+            let project = ending.projectPath.flatMap { root in
+                guard let server = ending.server else {
+                    return app.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+                }
+                return app.placeStore(at: root, on: server)
             }
             guard let project, !project.isClosed,
                 let workspace = project.workspace(at: URL(filePath: path, directoryHint: .isDirectory))

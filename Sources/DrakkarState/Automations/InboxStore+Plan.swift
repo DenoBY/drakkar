@@ -27,6 +27,15 @@ extension InboxStore {
         guard app?.placePath(ofProjectAt: project.project.root, on: host) != nil else {
             throw .refused(reason: "\(project.project.name) isn't on \(machine).")
         }
+        guard let place = await livePlace(of: project, on: host) else {
+            throw .refused(reason: Self.offlineBlock.reason)
+        }
+        return place
+    }
+
+    /// The place of `project` on the server `host` once the window opened it and its server answered with its layout;
+    /// `nil` when that takes longer than ``placeWait``.
+    func livePlace(of project: ProjectStore, on host: HostID) async -> ProjectStore? {
         let clock = ContinuousClock()
         let deadline = clock.now + Self.placeWait
         while clock.now < deadline {
@@ -35,7 +44,7 @@ extension InboxStore {
             }
             try? await Task.sleep(for: .milliseconds(250))
         }
-        throw .refused(reason: Self.offlineBlock.reason)
+        return nil
     }
 
     private func point(_ index: Int, of item: InboxItem) throws(InboxActionError) -> InboxPlanPoint {

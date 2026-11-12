@@ -202,7 +202,7 @@ struct AutomationGeneralFields: View {
                         + "there; this is its state as of then.",
                     link: "Reconnect"
                 ) { machines.machines.perform(.reconnect(machine.name)) }
-            } else if let problem = machines.sandboxProblem(of: slug) {
+            } else if let problem = machines.sandboxProblem(of: slug, runsCommands: automation.runsCommands) {
                 AutomationMachineStrip(dot: .error, text: problem, link: "Fix on \(machine.name)…") {
                     machines.machines.perform(.fixSandbox(machine.name))
                 }

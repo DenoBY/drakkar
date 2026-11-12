@@ -72,10 +72,16 @@ package final class AutomationMachines {
         }
     }
 
-    /// The sentence over the fields of an automation whose machine cannot run its commands, `nil` when it can.
-    package func sandboxProblem(of slug: String) -> String? {
+    /// The sentence over the fields of an automation whose machine cannot run its commands, `nil` when it can or the
+    /// automation runs none.
+    ///
+    /// - Parameters:
+    ///   - slug: The automation's row.
+    ///   - runsCommands: Whether its agent may run commands: one without them runs without a sandbox.
+    /// - Returns: The sentence.
+    package func sandboxProblem(of slug: String, runsCommands: Bool) -> String? {
         let machine = machine(of: slug)
-        guard noSandbox.contains(machine.name) else { return nil }
+        guard runsCommands, noSandbox.contains(machine.name) else { return nil }
         return "Commands can't run on \(machine.name) without a sandbox."
     }
 

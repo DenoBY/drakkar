@@ -336,6 +336,10 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(folder, "gone", "~/.drakkar-host on \(server.name)")
             let left = try await server.run("ps -o args | grep -cE '[d]rakkar-host|[t]ail -F' || true")
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
+            // The window of its host's log went with it.
+            let logs = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
+            try s.check(logs.isEmpty, "the log's window closed", got: "\(logs.count) open")
+            try s.check(s.app.store.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
         }
         await s.shot("removed", of: settings)
     }
@@ -349,26 +353,14 @@ enum ServerPlaceScenario {
         } expect: {
             _ = try s.ui.menuItem("Close other tabs", in: window)
         }
-        // The server's shell is a program its surface runs on this Mac: Close asks about it as about a running one.
-        let question = "Close 1 tab with a running program?"
-        var asked = false
+        // The server's shell waits at its prompt there: the helper that shows it on this Mac is no program, so
+        // nothing asks.
         try await s.step("Click Close other tabs", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
         } expect: {
             let place = try s.found(project.placeStores.first, "the place")
-            asked = (try? s.ui.requireDialog(question, in: window)) != nil
-            try s.check(asked || place.openTabs.isEmpty, "the server's tab closed or asked about", got: "neither")
-        }
-        if asked {
-            try await s.step("Click Close", within: .seconds(30)) {
-                let dialog = try s.ui.requireDialog(question, in: window)
-                try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
-            } expect: {
-            }
-        }
-        try await s.step("Look at the tab strip", within: .seconds(30)) {
-        } expect: {
-            let place = try s.found(project.placeStores.first, "the place")
+            let dialog = project.dialog ?? place.dialog
+            try s.check(dialog == nil, "no question", got: "\(String(describing: dialog))")
             try s.check(place.openTabs.isEmpty, "the server's tab closed", got: "\(place.openTabs.count) open")
             try requireStrip([macTab], selected: 0, in: window, s: s)
         }

@@ -129,7 +129,35 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal(error.description)
         }
+        noteAuthor(of: saved, before: shown?.hash, all: all, at: place)
         return AutomationToolAnswers.saved(saved, created: shown == nil, on: AutomationToolMachine.server.name)
+    }
+
+    /// Notes which agent saved the version `saved` waits for Allow with, so the window names it on its yellow block;
+    /// the same bytes again were not this agent's doing.
+    private func noteAuthor(
+        of saved: AutomationEntry,
+        before: String?,
+        all: [AutomationEntry],
+        at place: AgentWorkspace
+    ) {
+        guard let parts = automationParts, let id = saved.automation?.id, let hash = saved.allowRequest?.hash,
+            saved.hash != before
+        else { return }
+        // A server's host starts Claude Code alone.
+        let author = AgentChangeAuthor(
+            agent: .defaultAgent,
+            place: place.projectName ?? URL(filePath: place.project).lastPathComponent,
+            savedAt: parts.now()
+        )
+        let known = Set(all.compactMap(\.automation?.id)).union([id])
+        do throws(AutomationStoreError) {
+            try parts.places.agentChanges.update(log: parts.log) {
+                $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known)
+            }
+        } catch {
+            parts.log.error("Who saved a change was not noted", detail: error.description)
+        }
     }
 
     /// Asks the machine's scheduler for a run, as `Run now` does.

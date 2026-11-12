@@ -309,6 +309,7 @@ package final class InboxStore {
         await reload()
         await reconcileTakenPoints()
         await takeRequests()
+        for host in serverInboxes.keys { await takeServerRequests(host) }
         followStartedTasks()
         await followTakenPoints()
     }
@@ -712,12 +713,23 @@ package final class InboxStore {
         while writesUnderWay > 0, let lastWrite { await lastWrite.value }
     }
 
-    /// Adds an item here and writes its file.
-    func add(_ item: InboxItem) {
-        guard hostInbox != nil else { return }
+    /// Adds an item here and writes its file on its machine.
+    ///
+    /// - Parameters:
+    ///   - item: The item.
+    ///   - server: The server whose Inbox holds it, `nil` for this Mac's; one that does not answer takes nothing.
+    func add(_ item: InboxItem, on server: HostID? = nil) {
+        var target: HostInbox?
+        if let server {
+            guard let client = client(ofServer: server) else { return }
+            target = HostInbox(client: client)
+            putBack(item, on: server)
+        } else {
+            guard hostInbox != nil else { return }
+        }
         known.insert(item.id)
         items.insert(item, at: items.firstIndex { Self.isNewer(item, than: $0) } ?? items.endIndex)
-        afterWrites { inbox in
+        afterWrites(on: target) { inbox in
             do throws(AutomationStoreError) {
                 try await inbox.write(item)
             } catch {
@@ -905,12 +917,7 @@ package final class InboxStore {
     /// The automations of the machine of item `id`: its server's while it answers, this Mac's for its own items;
     /// `nil` for a server's that does not answer.
     private func machine(ofItem id: UUID, _ services: AutomationServices) -> AutomationHome? {
-        guard let host = itemMachines[id] else {
-            return AutomationHome(store: services.store, host: services.host, slug: "", server: nil)
-        }
-        guard let client = serverInboxes[host]?.client else { return nil }
-        let automations = HostAutomations(client: client)
-        return AutomationHome(store: automations, host: automations, slug: "", server: host)
+        automationsOf(itemMachines[id], services)
     }
 
     /// Checks on the disk of the item's machine, right before anything starts, that the agent of `item` may go on.
@@ -1000,13 +1007,22 @@ package final class InboxStore {
                 case .startTask(let task):
                     await accept(task)
                 case .showItem(let id):
-                    let age = services.now().timeIntervalSince(request.createdAt)
-                    if age <= Self.showRequestLifetime { _ = await showFromBanner(id) }
+                    if isFresh(request, on: nil) { _ = await showFromBanner(id) }
                 default:
                     break
                 }
             }
         } while takeAgain
+    }
+
+    /// Whether a request to show an item is recent enough to be shown.
+    ///
+    /// One older than a few minutes is no click the user waits on. A server's is timed by its clock, as far ahead of
+    /// this Mac's as its handshake told.
+    func isFresh(_ request: AutomationRequest, on server: HostID?) -> Bool {
+        let offset = server.flatMap { serverInboxes[$0]?.offset } ?? 0
+        let now = (services?.now() ?? Date()).addingTimeInterval(offset)
+        return now.timeIntervalSince(request.createdAt) <= Self.showRequestLifetime
     }
 
     /// Answers a banner the program posted: its `notice` is an item, or for `X changed` an automation; one not

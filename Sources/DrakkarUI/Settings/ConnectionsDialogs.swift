@@ -148,9 +148,11 @@ final class ConnectionsDialogs {
             label: "Path on \(machine)"
         )
         let problem = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
+        // Choose…: the server's files, the one chosen put in the field.
+        let choose = model.chooseMachineFile == nil ? nil : ChromeButton("Choose…", style: .secondary)
         let body = TextDialogBody(
             [
-                label, ConnectionFieldPart(box),
+                label, ConnectionFieldPart(box, trailing: choose),
                 Self.note(
                     "A private key file on \(machine), readable only by \(user). Drakkar checks it there; the key "
                         + "itself stays on \(machine)."
@@ -199,14 +201,21 @@ final class ConnectionsDialogs {
                 }
             }
         }
-        let delegate = ConnectionFieldDelegate(
-            onChange: { [weak box, weak action] in
-                let path = box?.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                action?.isEnabled = path.isEmpty || SSHServer.isKeyPath(path)
-            },
-            onReturn: confirm,
-            onCancel: dismiss
-        )
+        let pathChanged: () -> Void = { [weak box, weak action] in
+            let path = box?.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            action?.isEnabled = path.isEmpty || SSHServer.isKeyPath(path)
+        }
+        let delegate = ConnectionFieldDelegate(onChange: pathChanged, onReturn: confirm, onCancel: dismiss)
+        if let pick = model.chooseMachineFile {
+            choose?.onPress = { [weak box, weak problem] in
+                guard let box else { return }
+                pick(machine, box.field.stringValue) { [weak box, weak problem] path in
+                    box?.field.stringValue = path
+                    problem?.stringValue = ""
+                    pathChanged()
+                }
+            }
+        }
         box.field.delegate = delegate
         // The field's delegate is weak; the box keeps it for as long as the dialog is up.
         objc_setAssociatedObject(box, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -756,11 +765,15 @@ private final class ConnectionFieldDelegate: NSObject, NSTextFieldDelegate {
 /// A row as tall as a control in a text body.
 private final class ConnectionFieldPart: FlippedView, DialogBody {
     private let row: NSView
+    /// A button after the field, as Choose…, as tall as the field.
+    private let trailing: NSView?
 
-    init(_ row: NSView) {
+    init(_ row: NSView, trailing: NSView? = nil) {
         self.row = row
+        self.trailing = trailing
         super.init(frame: .zero)
         addSubview(row)
+        if let trailing { addSubview(trailing) }
     }
 
     @available(*, unavailable)
@@ -774,7 +787,14 @@ private final class ConnectionFieldPart: FlippedView, DialogBody {
 
     override func layout() {
         super.layout()
-        row.frame = bounds
+        guard let trailing else {
+            row.frame = bounds
+            return
+        }
+        let width = ceil(trailing.intrinsicContentSize.width)
+        trailing.frame = NSRect(x: bounds.width - width, y: 0, width: width, height: bounds.height)
+        let rowWidth = max(0, bounds.width - width - DesignTokens.Space.s8)
+        row.frame = NSRect(x: 0, y: 0, width: rowWidth, height: bounds.height)
     }
 }
 

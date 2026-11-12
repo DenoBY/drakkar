@@ -28,7 +28,7 @@ package enum ConnectionsSourceError: Error, Sendable, Hashable, CustomStringConv
 
     package var description: String {
         switch self {
-        case .unreadable: "\(ConnectionsConfig.allowedFileName) can't be read"
+        case .unreadable: "Drakkar couldn't read its allowed connections"
         case .keychain(let error): "Keychain: \(error)"
         case .renaming: "connections are being renamed"
         }

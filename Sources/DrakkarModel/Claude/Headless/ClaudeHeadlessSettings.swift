@@ -32,7 +32,7 @@ package enum ClaudeHeadlessSettings {
         folderEntries: [String]?
     ) throws(AgentHeadlessRefusal) -> String {
         var settings = Settings()
-        if request.tools.contains(where: runsCommands) {
+        if request.tools.contains(where: \.runsCommands) {
             settings.sandbox = try sandbox(of: place, folderEntries: folderEntries)
         }
         let encoder = JSONEncoder()
@@ -41,13 +41,6 @@ package enum ClaudeHeadlessSettings {
             throw AgentHeadlessRefusal(cause: .filesNotWritten, description: "The run's settings could not be written.")
         }
         return text
-    }
-
-    private static func runsCommands(_ tool: AgentHeadlessTool) -> Bool {
-        switch tool {
-        case .shell, .command: true
-        case .webSearch, .webFetch, .subagents, .mcp: false
-        }
     }
 
     /// A sandbox that lets commands write in `place.data` and nowhere else of the folder and the project.

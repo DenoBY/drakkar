@@ -99,7 +99,10 @@ struct ConnectionsSyncLinkTests {
             of: .source(.unreadable(.readFailed(path: "/x", reason: "r"))),
             at: Self.at
         )
-        #expect(unreadable == "connections-allowed.json can't be read")
+        #expect(unreadable == "Drakkar couldn't read its allowed connections")
+        // Another answer of the host is said as the rest of the app says it.
+        let answered = SettingsConnectionsSync.reason(of: .host(.notFound), at: Self.at)
+        #expect(answered == HostError.notFound.words)
     }
 
     @Test func aSyncedServerShowsItsCountAndRetryReadsAgainAskingKeychain() async throws {

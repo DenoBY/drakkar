@@ -146,7 +146,7 @@ package final class SettingsConnectionsSync {
         case .host(.refused(let reason)):
             "the server refused: \(reason.rawValue)"
         case .host(let error):
-            "the server answered \(error.kind)"
+            error.words
         case .source(let error):
             String(describing: error)
         }

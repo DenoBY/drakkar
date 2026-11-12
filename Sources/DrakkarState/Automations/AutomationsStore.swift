@@ -81,6 +81,8 @@ package final class AutomationsStore {
     package internal(set) var runsRevision = 0
     /// The agent that saved what is on disk, by automation, for those that saved it through Drakkar's tools.
     private(set) var authors: [UUID: AgentChangeAuthor] = [:]
+    /// The same of each server's automations, as its host keeps it, by the server.
+    var serverAuthors: [HostID: [UUID: AgentChangeAuthor]] = [:]
 
     @ObservationIgnored weak var app: AppStore?
     /// How often the store ticks by itself once started; `nil` for never, as in tests that call ``tick()``
@@ -99,7 +101,7 @@ package final class AutomationsStore {
     @ObservationIgnored private var isSyncingJob = false
     @ObservationIgnored private var needsJobSync = false
     /// The version of each automation already told of in this launch.
-    @ObservationIgnored private var toldChanges: [UUID: String] = [:]
+    @ObservationIgnored var toldChanges: [UUID: String] = [:]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "automations")
 
@@ -136,6 +138,7 @@ package final class AutomationsStore {
     /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
     package func author(of entry: AutomationEntry) -> AgentChangeAuthor? {
         guard entry.allowRequest != nil, let id = entry.automation?.id else { return nil }
+        if let server = rowMachines[entry.slug] { return serverAuthors[server]?[id] }
         return authors[id]
     }
 
@@ -327,14 +330,20 @@ package final class AutomationsStore {
 
     /// Reads who saved the versions that wait for Allow.
     private func authors(of read: [AutomationEntry], services: AutomationServices) async -> [UUID: AgentChangeAuthor] {
-        var waiting: [UUID: String] = [:]
-        for entry in read {
-            if let id = entry.automation?.id, let request = entry.allowRequest { waiting[id] = request.hash }
-        }
+        let waiting = Self.waitingVersions(read)
         guard !waiting.isEmpty else { return [:] }
         let log = AgentChangeLog(folder: services.folder)
         let versions = waiting
         return await readingFiles { log.authors(ofAutomations: versions) }
+    }
+
+    /// The version that waits for Allow of each automation of `read` that waits.
+    static func waitingVersions(_ read: [AutomationEntry]) -> [UUID: String] {
+        var waiting: [UUID: String] = [:]
+        for entry in read {
+            if let id = entry.automation?.id, let request = entry.allowRequest { waiting[id] = request.hash }
+        }
+        return waiting
     }
 
     /// Reads the runs under way again.
@@ -545,18 +554,32 @@ package final class AutomationsStore {
     /// - Parameters:
     ///   - automation: Its settings.
     ///   - prompt: The text of `PROMPT.md`.
+    ///   - machine: The server it is made on, `nil` for this Mac; one that does not answer refuses it.
     /// - Returns: The new row.
     /// - Throws: `AutomationActionError`.
     @discardableResult
-    package func create(_ automation: Automation, prompt: String = "") async throws(AutomationActionError)
-        -> AutomationEntry
-    {
-        guard let store = services?.store else { throw .noSuchAutomation }
+    package func create(
+        _ automation: Automation,
+        prompt: String = "",
+        on machine: HostID? = nil
+    ) async throws(AutomationActionError) -> AutomationEntry {
+        guard let services else { throw .noSuchAutomation }
         if let problem = nameProblem(automation.name) { throw .refused(reason: problem) }
+        var store: any AutomationStore = services.store
+        if let machine {
+            guard let source = serverAutomations[machine] else { throw .noSuchAutomation }
+            guard let client = source.client else { throw Self.offlineRefusal(source.name) }
+            store = HostAutomations(client: client)
+        }
         do throws(AutomationStoreError) {
-            let entry = try await store.create(automation, prompt: prompt)
-            await refresh()
-            return entry
+            var entry = try await store.create(automation, prompt: prompt)
+            guard let machine else {
+                await refresh()
+                return entry
+            }
+            await reloadServer(machine)
+            entry.slug = Self.rowKey(entry.slug, on: machine)
+            return self.entry(slug: entry.slug) ?? entry
         } catch {
             throw .refused(reason: error.description)
         }
@@ -581,6 +604,10 @@ package final class AutomationsStore {
         do throws(AutomationStoreError) {
             var entry = try await home.store.edit(home.slug, shown: shown, edits: edits)
             if let server = home.server {
+                // The user's own save: no news to them on that server either.
+                if let id = entry.automation?.id, let request = entry.allowRequest {
+                    await noteTold(id, hash: request.hash, on: home.host)
+                }
                 await reloadServer(server)
                 entry.slug = slug
                 return self.entry(slug: slug) ?? entry

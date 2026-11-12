@@ -36,6 +36,12 @@ extension AppStore {
         }?.root
     }
 
+    /// The store of the place at `path` on the server `host` of an open project; `nil` while its project is closed or
+    /// its server has not answered this run.
+    func placeStore(at path: String, on host: HostID) -> ProjectStore? {
+        projectRoot(ofPlaceAt: path, on: host).flatMap { project(at: $0)?.placeStore(on: host) }
+    }
+
     /// The root on this Mac of the project whose place on the server `host` holds `folder`, such as a workspace's.
     func projectRoot(containing folder: String, on host: HostID) -> URL? {
         let key = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))

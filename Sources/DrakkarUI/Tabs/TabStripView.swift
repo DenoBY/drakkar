@@ -672,6 +672,11 @@ package final class TabStripView: Surface {
             }
             let isCurrent = entry.store === project && tab.id == project.activeTabID
             var item = Self.allTabsRow(entry.store.title(of: tab), isCurrent: isCurrent, pick: pick)
+            // A server's tab names its machine after its name, as on the strip.
+            if let mark = TabMachineMark(of: entry.store, marks: hooks.machines) {
+                item.titleCount = (mark.text, mark.color)
+                item.hint = mark.tip
+            }
             switch tab.content {
             case .custom(let content):
                 item.glyph = content.glyph
@@ -694,9 +699,10 @@ package final class TabStripView: Surface {
             }
     }
 
-    /// × on a tab and Close tab: asks first when its agent is busy or programs run in it.
+    /// × on a tab and Close tab: asks first when its agent is busy or programs run in it, a server's as its host tells.
     private func close(_ tab: TabModel) {
-        project?.requestClose(tab, foregrounds: pool.foregrounds(in: [tab]))
+        guard let project else { return }
+        pool.closeTab(tab, in: project)
     }
 
     /// Wires the button of a tab of another place of the project's tab, `store`: a click shows that place with the
@@ -721,9 +727,11 @@ package final class TabStripView: Surface {
         }
         button.onClose = { [weak self, weak store] in
             guard let self, let store else { return }
-            store.requestClose(tab, foregrounds: pool.foregrounds(in: [tab]))
-            // The window asks the questions of the place it shows.
-            if store.dialog != nil { self.project?.showPlace(store) }
+            self.pool.closeTab(tab, in: store) { [weak self, weak store] in
+                // The window asks the questions of the place it shows.
+                guard let store, store.dialog != nil else { return }
+                self?.project?.showPlace(store)
+            }
         }
     }
 
@@ -802,7 +810,7 @@ package final class TabStripView: Surface {
         let others = MenuItem("Close other tabs", icon: .closeOthers) { [weak self] in
             guard let self, let project = self.project else { return }
             // Every place's tabs of the strip close.
-            project.closeOtherTabs(than: tab, foregrounds: self.pool.foregrounds(in: project.strip.tabs.map(\.tab)))
+            self.pool.closeOtherTabs(than: tab, in: project)
         }
         let entries: [MenuEntry] =
             [
@@ -949,18 +957,10 @@ private final class TabButton: Surface {
     /// Writes the server the tab is open on after its name, its state only in its colour: faint offline, yellow for
     /// attention, red for an error.
     private func showMachine(of project: ProjectStore, marks: MachineMarks?) {
-        guard project.isServerPlace, let summary = marks?.machine(of: .branch(project.project.root.path)) else {
-            return
-        }
-        machine.stringValue = "· \(summary.name)"
-        machine.color =
-            switch summary.health.tone {
-            case .offline: Theme.Color.textFaint
-            case .attention: Theme.Color.statusWaiting
-            case .error: Theme.Color.statusError
-            case .normal: Theme.Color.textMuted
-            }
-        machine.toolTip = "\(summary.name) · \(summary.health.word)"
+        guard let mark = TabMachineMark(of: project, marks: marks) else { return }
+        machine.stringValue = mark.text
+        machine.color = mark.color
+        machine.toolTip = mark.tip
     }
 
     /// The dot of an agent's tab: its status, grey while the machine of its copy does not answer, red once the

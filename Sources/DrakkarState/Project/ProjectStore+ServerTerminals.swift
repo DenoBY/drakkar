@@ -93,6 +93,35 @@ extension ProjectStore {
 package nonisolated struct ServerSession: Sendable {
     package var id: TerminalSessionID
     package var client: HostClient
+
+    /// How long a close waits for the host to tell what runs in a session.
+    package static let foregroundWait: Duration = .seconds(2)
+
+    /// What runs in front of the session's shell on the server, as its host tells: the helper that shows it on this
+    /// Mac is no program of the user's.
+    ///
+    /// - Parameter limit: How long to wait for the host.
+    /// - Returns: The foreground; `nil` when the host did not answer within `limit`.
+    package func foreground(within limit: Duration = foregroundWait) async -> PaneForeground? {
+        let client = client
+        let params = TerminalForegroundParams(sessionId: id)
+        return await withTaskGroup(of: PaneForeground?.self) { group in
+            group.addTask {
+                guard let told = try? await client.call(.terminalForeground, params) else { return nil }
+                switch told {
+                case .prompt: return .prompt
+                case .program(let program): return .serverProgram(ProcessArguments.commandLine(program.arguments))
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
 }
 
 extension AppStore {

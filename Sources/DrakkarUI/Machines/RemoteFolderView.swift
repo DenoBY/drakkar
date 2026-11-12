@@ -3,17 +3,20 @@ import DrakkarCore
 import Observation
 import SwiftUI
 
-/// A folder of the folder a server lists.
+/// A folder of the folder a server lists, or a file of it for a picker of a file.
 package struct RemoteFolder: Hashable, Sendable {
     package var name: String
     package var isGit: Bool
     /// What Drakkar knows of it: `drakkar's place`, `open`.
     package var note: String?
+    /// A file rather than a folder: only a picker of a file lists one.
+    package var isFile: Bool
 
-    package init(_ name: String, isGit: Bool = false, note: String? = nil) {
+    package init(_ name: String, isGit: Bool = false, note: String? = nil, isFile: Bool = false) {
         self.name = name
         self.isGit = isGit
         self.note = note
+        self.isFile = isFile
     }
 
     /// `git · drakkar's place`, `git`, empty.
@@ -55,7 +58,8 @@ package protocol RemoteFolderBrowsing: AnyObject {
 
 /// Open folder on a server: the machine, the path, the folders with their git and project marks.
 ///
-/// Opened by Choose… of Add to, it picks a folder of one server for the sheet's Folder field instead.
+/// Opened by Choose… of Add to, it picks a folder of one server for the sheet's Folder field instead; opened by Choose…
+/// of Key on <machine>, it picks a file of that server, its files listed after the folders.
 @Observable
 @MainActor
 package final class RemoteFolderModel {
@@ -72,24 +76,29 @@ package final class RemoteFolderModel {
     @ObservationIgnored private let browser: any RemoteFolderBrowsing
     /// Takes the folder picked in place of opening it: Choose… of Add to; `nil` for Open folder on a server.
     @ObservationIgnored private let choose: ((String) -> Void)?
+    /// Whether it picks a file, which its browser lists after the folders, rather than a folder.
+    package let picksFile: Bool
 
     /// - Parameters:
     ///   - servers: The servers to pick from.
     ///   - machine: The one picked first; the first that answers by default.
     ///   - path: The folder listed first.
     ///   - browser: What lists and opens the folders.
+    ///   - picksFile: Whether it picks a file: only a file lit can be chosen, and folders are gone into.
     ///   - choose: Takes the folder picked, for a picker that chooses rather than opens.
     package init(
         servers: [MachineSummary],
         machine: String? = nil,
         path: String = "~/",
         browser: any RemoteFolderBrowsing,
+        picksFile: Bool = false,
         choose: ((String) -> Void)? = nil
     ) {
         self.servers = servers
         self.machine = machine ?? servers.first { $0.health.isReachable }?.name ?? servers.first?.name ?? ""
         self.path = path
         self.browser = browser
+        self.picksFile = picksFile && choose != nil
         self.choose = choose
     }
 
@@ -144,8 +153,9 @@ package final class RemoteFolderModel {
         path.split(separator: "/").last.map(String.init) ?? path
     }
 
-    /// Goes into the folder lit: `→`, a double click.
+    /// Goes into the folder lit: `→`, a double click; a file is not gone into.
     package func enter(_ name: String) {
+        guard !isFile(name) else { return }
         if name == ".." {
             var parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
             while parts.last == "" { parts.removeLast() }
@@ -171,11 +181,25 @@ package final class RemoteFolderModel {
         return (path.hasSuffix("/") ? path : path + "/") + selected
     }
 
-    /// Open is on: the machine answers and the folder was read.
+    /// Open is on: the machine answers and the folder was read; a picker of a file needs a file lit.
     package var canOpen: Bool {
-        guard shown?.health.isReachable == true else { return false }
-        if case .folders = listing { return true }
-        return false
+        guard shown?.health.isReachable == true, case .folders = listing else { return false }
+        return !picksFile || selected.map(isFile) == true
+    }
+
+    /// Whether the entry named `name` of the folder listed is a file.
+    private func isFile(_ name: String) -> Bool {
+        folders.first { $0.name == name }?.isFile == true
+    }
+
+    /// A double click: a folder is gone into, a file is chosen.
+    package func pick(_ entry: RemoteFolder) {
+        guard entry.isFile else {
+            enter(entry.name)
+            return
+        }
+        selected = entry.name
+        open()
     }
 
     /// Open: the folder as a project on the machine; Choose: the folder for the field that asked.
@@ -319,8 +343,11 @@ struct RemoteFolderView: View {
                         VStack(spacing: DesignTokens.Space.s4) {
                             Text("\(model.folderName) is empty").font(fonts.field).fontWeight(.semibold)
                                 .foregroundStyle(Theme.Color.textPrimary.color)
-                            Text("Open it as a project, or go up.").font(fonts.small)
-                                .foregroundStyle(Theme.Color.textMuted.color)
+                            // A folder is no file to choose.
+                            if !model.picksFile {
+                                Text("Open it as a project, or go up.").font(fonts.small)
+                                    .foregroundStyle(Theme.Color.textMuted.color)
+                            }
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -342,7 +369,7 @@ struct RemoteFolderView: View {
     private func row(_ folder: RemoteFolder) -> some View {
         let isLit = model.selected == folder.name
         return HStack(spacing: DesignTokens.Space.s10) {
-            MachineIcon(icon: .folder)
+            MachineIcon(icon: folder.isFile ? .file : .folder)
             Text(folder.name).font(fonts.field).foregroundStyle(
                 (isLit ? Theme.Color.textPrimary : Theme.Color.textBody).color
             )
@@ -356,7 +383,7 @@ struct RemoteFolderView: View {
                 .fill(isLit ? Theme.Color.surfaceSelected.color : .clear)
         )
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { model.enter(folder.name) }
+        .onTapGesture(count: 2) { model.pick(folder) }
         .onTapGesture { model.selected = folder.name }
     }
 

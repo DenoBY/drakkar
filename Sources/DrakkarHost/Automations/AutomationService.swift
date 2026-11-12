@@ -127,6 +127,18 @@ struct AutomationService: CallService {
             return .value(requests.remove(request))
         case .sessionInUse(let run, let session):
             return .value(runs.holdsSession(run: run, session: session) && parts.schedulerIsAlive())
+        case .authors(let versions):
+            let asked = Dictionary(versions.map { ($0.id, $0.hash) }) { first, _ in first }
+            let found = places.agentChanges.read(log: parts.log).authors(ofAutomations: asked)
+            return .value(found.map { AutomationAuthorNote(id: $0.key, author: $0.value) })
+        case .told(let versions, let includingScheduler):
+            let log = AutomationChangeLog(places: places)
+            let told = versions.filter { version in
+                log.toldByApp(version.id, hash: version.hash)
+                    || (includingScheduler && log.toldByProgram(version.id, hash: version.hash))
+            }
+            return .value(told.map(\.id))
+        case .noteTold(let id, let hash): try AutomationChangeLog(places: places).noteToldByApp(id, hash: hash)
         case .export, .import:
             // `move(_:call:)` answers them.
             break

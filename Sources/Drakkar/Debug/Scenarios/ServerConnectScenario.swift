@@ -225,6 +225,9 @@ enum ServerConnectScenario {
         } expect: {
             try s.check(s.ui.showsText(stopped, in: settings), "where its setup stopped", got: "not there")
             try s.check(s.ui.showsText("not yet", in: settings), "its sign-in not made yet", got: "not there")
+            // The setup stopped before Git access: the server has no key, and its link sets git access up.
+            try s.check(s.ui.showsText("No key yet", in: settings), "Git access without a key", got: "not there")
+            _ = try s.ui.accessibleButton("Set up git access…", in: settings)
             let saved = try SavedMachines.read(in: s.root).servers.first
             try ScenarioCheckFailure.requireEqual(saved?.setupStep ?? "none", "install", "the step kept")
         }
@@ -291,6 +294,11 @@ enum ServerConnectScenario {
             )
         }
         let settings = try s.found(shown, "the Settings window")
+        try await s.prepare("Settings has the keyboard") {
+            // Behind other apps Settings never gets the keyboard, and a click in it means the user is there: the
+            // cards its links bring up go over it.
+            s.app.store.isSettingsInFront = true
+        }
         // A later launch connects at start: the host may take a moment to answer. Only a host that answered, and is
         // the one of the saved hostId, reads "setup not finished": before it is "connecting" or "offline since …",
         // another host "another drakkar-host answers at this address".

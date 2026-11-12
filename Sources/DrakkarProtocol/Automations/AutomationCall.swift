@@ -73,6 +73,14 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case take(request: UUID)
     /// Whether a run under way holds the session: `Bool`, false when the scheduler is not alive.
     case sessionInUse(run: UUID?, session: String?)
+    /// Who saved each of `versions` through the tools of the host's agents, for those an agent saved as they are:
+    /// `[AutomationAuthorNote]`.
+    case authors(versions: [AutomationVersion])
+    /// Which of `versions` the window was told of already, and with `includingScheduler` those the scheduler took
+    /// note of while no window was there: `[UUID]`, the automations.
+    case told(versions: [AutomationVersion], includingScheduler: Bool)
+    /// Notes that the window told of `hash` of the automation `id`.
+    case noteTold(id: UUID, hash: String)
 
     /// The method's name.
     package var method: String {
@@ -104,6 +112,9 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .requests: "automation.requests"
         case .take: "automation.take"
         case .sessionInUse: "automation.sessionInUse"
+        case .authors: "automation.authors"
+        case .told: "automation.told"
+        case .noteTold: "automation.noteTold"
         }
     }
 
@@ -111,10 +122,10 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .list, .check, .files, .read, .runs, .running, .find, .output, .follow, .stopFollowing, .result, .mode,
-            .requests, .sessionInUse, .export:
+            .requests, .sessionInUse, .export, .authors, .told:
             false
         case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .request, .take,
-            .import:
+            .import, .noteTold:
             true
         }
     }
@@ -141,6 +152,28 @@ package enum AutomationCall: Codable, Hashable, Sendable {
 }
 
 extension AutomationCall: NamedCall {}
+
+/// A version of an automation: the hash of its folder.
+package struct AutomationVersion: Codable, Hashable, Sendable {
+    package var id: UUID
+    package var hash: String
+
+    package init(id: UUID, hash: String) {
+        self.id = id
+        self.hash = hash
+    }
+}
+
+/// The agent that saved the version of an automation that waits for Allow.
+package struct AutomationAuthorNote: Codable, Hashable, Sendable {
+    package var id: UUID
+    package var author: AgentChangeAuthor
+
+    package init(id: UUID, author: AgentChangeAuthor) {
+        self.id = id
+        self.author = author
+    }
+}
 
 /// A call of the `inbox.*` group: the Inbox of the host's machine, one file per item.
 ///

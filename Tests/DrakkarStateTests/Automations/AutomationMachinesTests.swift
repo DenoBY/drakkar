@@ -78,6 +78,70 @@ struct AutomationMachinesTests {
         await client.disconnect()
     }
 
+    @Test("+ Add on a server's row makes the automation there, its row under the server's key")
+    func createOnTheMachine() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let client = try await server.client()
+        #expect(await eventually { fixture.app.hostNotices.serversReady })
+        fixture.automations.syncServers(
+            reached: [server.id: ("dev-1", client)],
+            known: [server.id: "dev-1"],
+            cached: [:]
+        )
+        let made = try await fixture.automations.create(automation("Disk watch"), prompt: "Look.", on: server.id)
+        let theirs = try #require(await HostAutomations(client: client).list().first)
+        #expect(made.slug == AutomationsStore.rowKey(theirs.slug, on: server.id))
+        #expect(fixture.automations.machine(ofRow: made.slug) == server.id)
+        #expect(theirs.isRunnable)
+        #expect(await fixture.automations.services?.store.list().isEmpty == true)
+        // A server that does not answer takes nothing.
+        fixture.automations.syncServers(reached: [:], known: [server.id: "dev-1"], cached: [:])
+        await #expect(throws: AutomationsStore.offlineRefusal("dev-1")) {
+            try await fixture.automations.create(automation("Night logs"), on: server.id)
+        }
+        await client.disconnect()
+    }
+
+    @Test("A server agent's change names its agent as this Mac's do, and is told of once, the server keeping it")
+    func serverChangesNameTheirAuthor() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let server = try Server(base: fixture.base)
+        let client = try await server.client()
+        let proposed = try await HostAutomations(client: client).propose(automation("Disk watch"), prompt: "Look.")
+        let id = try #require(proposed.automation?.id)
+        let hash = try #require(proposed.allowRequest?.hash)
+        let author = AgentChangeAuthor(agent: .claude, place: "sundial", savedAt: Date(timeIntervalSince1970: 1e9))
+        try server.places.agentChanges.update { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: [id]) }
+        // The app syncs the machines of its own once it read their caches: that comes first, else it forgets this one.
+        #expect(await eventually { fixture.app.hostNotices.serversReady })
+        fixture.automations.syncServers(
+            reached: [server.id: ("dev-1", client)],
+            known: [server.id: "dev-1"],
+            cached: [:]
+        )
+        let key = AutomationsStore.rowKey(proposed.slug, on: server.id)
+        #expect(
+            await eventually {
+                fixture.automations.entry(slug: key).flatMap(fixture.automations.author(of:)) == author
+            }
+        )
+        // Told once its server said the window had not told it yet.
+        let told = await eventually {
+            fixture.app.noticeCenter.firstNotice { content in
+                if case .automation(.changed(let changed, _)) = content { return changed == id }
+                return false
+            } != nil
+        }
+        #expect(told)
+        // The server keeps that the window told it: a relaunch of the window does not tell it again.
+        #expect(await eventually { DrakkarHost.AutomationChangeLog(places: server.places).toldByApp(id, hash: hash) })
+        #expect(await HostAutomations(client: client).told([id: hash], includingScheduler: false) == [id])
+        await client.disconnect()
+    }
+
     @Test("A server that does not answer shows its automations as last kept, and takes no change")
     func offline() async throws {
         let fixture = try AutomationsFixture()

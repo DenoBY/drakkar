@@ -131,8 +131,13 @@ struct PlaceStripTests {
         let tab = place.newTab(.shell)
         let pane = try #require(tab.orderedPanes.first)
         #expect(project.stripUnseenEvent == nil)
+        // The Workspaces item and the project tab count the tabs of every place: the server's alone gives the dot.
+        #expect(project.tabs.isEmpty)
+        #expect(project.stripStatus == tab.status)
+        #expect(place.stripStatus == tab.status)
         place.noteUnseen(.done, of: tab, from: pane)
         #expect(project.stripUnseenEvent == .done)
+        #expect(place.stripUnseenEvent == .done)
         #expect(project.unseenEvent == nil)
         await server.client.disconnect()
     }

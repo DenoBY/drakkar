@@ -283,7 +283,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
         toTab.isEnabled = !project.moveTargets(for: pane).isEmpty
         let close = MenuItem("Close pane", icon: .close, key: keys("closep")) { [weak self, weak project] in
             guard let self, let project else { return }
-            project.requestCloseFocusedPane(self.pool.foregroundOfFocusedPane(in: project))
+            self.pool.closeFocusedPane(in: project)
         }
         let entries: [MenuEntry] = [
             header("PANE", for: pane, in: project),

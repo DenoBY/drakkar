@@ -257,10 +257,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             environment: environment,
             git: thisMacGit
         ) { card in
-            // The app may have gone behind meanwhile, as ssh takes its time: then the card goes over its front
-            // window, where the user finds it on coming back, rather than nowhere.
+            // The app may have gone behind meanwhile, as ssh takes its time: then the card goes over Settings while
+            // the user works there, as its notices do, else over the front window, where the user finds it on coming
+            // back, rather than nowhere.
+            let settings =
+                store.isSettingsInFront
+                ? NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController } : nil
             let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
-            guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? front else { return }
+            guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return }
+            if NSApp.keyWindow == nil {
+                let kind = window.windowController.map { "\(type(of: $0))" } ?? "\(type(of: window))"
+                Logger(subsystem: "dev.drakkar", category: "machines")
+                    .notice("A card of the machines goes over \(kind, privacy: .public): the app is behind")
+            }
             card.show(in: window)
         }
         self.servers = servers

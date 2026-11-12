@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -6,18 +7,23 @@ extension InboxStore {
     /// Takes a request to start a task: a card in the queue, or the reason it may not start.
     ///
     /// Only the check says who may ask: the file could come from anything with a shell.
-    func accept(_ task: AutomationTaskRequest) async {
-        guard let services, let app else { return }
-        let checker = AutomationTaskChecker(catalog: services.store) { [host = services.host] in await host.find($0) }
+    ///
+    /// - Parameters:
+    ///   - task: The request.
+    ///   - server: The server whose run asked, `nil` for this Mac's: its card is that server's, and the task's project
+    ///     is a place there.
+    func accept(_ task: AutomationTaskRequest, on server: HostID? = nil) async {
+        guard let services, let app, let machine = automationsOf(server, services) else { return }
+        let checker = AutomationTaskChecker(catalog: machine.store) { [host = machine.host] in await host.find($0) }
         let canCreate = app.settings.agentsCanCreateWorkspaces
-        let projects = app.knownProjects.map {
-            AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
-        }
-        let result = await checker.check(task, projects: projects, canCreateWorkspaces: canCreate, now: services.now())
+        let projects = taskProjects(on: server)
+        // A server's run is timed by its clock, as far ahead of this Mac's as its handshake told.
+        let now = services.now().addingTimeInterval(server.flatMap { serverInboxes[$0]?.offset } ?? 0)
+        let result = await checker.check(task, projects: projects, canCreateWorkspaces: canCreate, now: now)
         let request = InboxTaskRequest(title: task.title, prompt: task.prompt, runID: task.runID)
         switch result {
         case .refused(let reason):
-            await refuse(request, reason: reason, services)
+            await refuse(request, reason: reason, on: machine, services)
         case .accepted(let automation, let projectPath):
             // The version the check allowed: one saved after it may wait for Allow when the task's turn comes.
             allowedTaskLimits[automation.id] = automation.tasksAtOnce
@@ -31,16 +37,47 @@ extension InboxStore {
                 kind: .started(InboxStartedTask(title: task.title, status: .queued)),
                 taskRequest: request
             )
-            add(item)
+            add(item, on: server)
             queue.append(item.id)
             pumpQueue()
         }
     }
 
+    /// The automations of `server` while it answers, this Mac's for `nil`; `nil` for a server that does not answer.
+    func automationsOf(_ server: HostID?, _ services: AutomationServices) -> AutomationHome? {
+        guard let server else {
+            return AutomationHome(store: services.store, host: services.host, slug: "", server: nil)
+        }
+        guard let client = client(ofServer: server) else { return nil }
+        let automations = HostAutomations(client: client)
+        return AutomationHome(store: automations, host: automations, slug: "", server: server)
+    }
+
+    /// The projects a task may name, with their roots on the machine of the run that asked: this Mac's list, or the
+    /// places of its projects on `server`.
+    private func taskProjects(on server: HostID?) -> [AutomationTaskProject] {
+        guard let app else { return [] }
+        guard let server else {
+            return app.knownProjects.map {
+                AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
+            }
+        }
+        return app.knownProjects.flatMap { project in
+            project.places.filter { $0.hostId == server }.map {
+                AutomationTaskProject(name: project.name, path: $0.path.path(percentEncoded: false))
+            }
+        }
+    }
+
     /// Tells of a refused request only when a run of a real automation made it: nothing else has a card to show it on.
-    private func refuse(_ request: InboxTaskRequest, reason: String, _ services: AutomationServices) async {
-        let run = await services.host.find(request.runID)
-        let entries = await services.store.list()
+    private func refuse(
+        _ request: InboxTaskRequest,
+        reason: String,
+        on machine: AutomationHome,
+        _ services: AutomationServices
+    ) async {
+        let run = await machine.host.find(request.runID)
+        let entries = await machine.store.list()
         guard let run, let entry = entries.first(where: { $0.automation?.id == run.automationID }),
             let automation = entry.automation
         else {
@@ -58,7 +95,8 @@ extension InboxStore {
                 title: Self.cantStart(request.title),
                 kind: .failure(reason: reason, lastOutput: nil),
                 taskRequest: request
-            )
+            ),
+            on: machine.server
         )
     }
 
@@ -181,12 +219,13 @@ extension InboxStore {
         pumpQueue()
     }
 
-    /// Fails the cards of tasks a Drakkar that quit left without a workspace.
+    /// Fails the cards of tasks a Drakkar that quit left without a workspace, of this Mac or of `server`, at the first
+    /// read of either: no task of it started yet in this launch.
     ///
     /// The queue lives in memory on purpose: such a card names a prompt from a file anything can write, and only the
     /// user's `Run again` starts it.
-    func failTasksLeftBehind() {
-        for item in items {
+    func failTasksLeftBehind(on server: HostID? = nil) {
+        for item in items where itemMachines[item.id] == server {
             guard case .started(let task) = item.kind, task.path == nil, !queue.contains(item.id) else { continue }
             fail(
                 item.id,
@@ -205,22 +244,26 @@ extension InboxStore {
     private func startingRoot(
         of item: InboxItem,
         entry: AutomationEntry,
-        _ services: AutomationServices
+        on machine: AutomationHome
     ) async -> Result<String, StartRefusal> {
-        switch await services.store.check(item.automationID, inFolder: entry.slug) {
+        switch await machine.store.check(item.automationID, inFolder: entry.slug) {
         case .waitsForAllow:
             return .failure(StartRefusal(reason: "\(entry.displayName) changed and waits for Allow."))
         case .refused(let reason):
             return .failure(StartRefusal(reason: reason))
         case .ready(let automation, _, _):
             // A card's path comes from a file: without a project of its own, only Drakkar's list counts.
-            let listed = item.projectPath.flatMap { path in
-                app?.knownProjects.first {
-                    PathKey.normalized($0.root) == PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
-                }?.root.path(percentEncoded: false)
+            let projects = taskProjects(on: machine.server)
+            let listed = { (path: String) in
+                projects.first {
+                    PathKey.normalized(URL(filePath: $0.path, directoryHint: .isDirectory))
+                        == PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+                }?.path
             }
+            // On a server only a place of a project this Mac knows can hold the task's workspace.
+            let own = machine.server == nil ? automation.projectPath : automation.projectPath.flatMap(listed)
             guard automation.tools.contains(AutomationInboxTools.startTaskName),
-                let path = automation.projectPath ?? listed
+                let path = own ?? item.projectPath.flatMap(listed)
             else {
                 return .failure(StartRefusal(reason: "\(automation.name) can't start tasks any more."))
             }
@@ -242,13 +285,17 @@ extension InboxStore {
             fail(id, title: title, reason: WorkspaceCreationWords.creationOff)
             return
         }
-        let entry = await services.store.list().first { $0.automation?.id == item.automationID }
+        guard let machine = automationsOf(self.machine(of: id), services) else {
+            fail(id, title: title, reason: Self.offlineBlock.reason)
+            return
+        }
+        let entry = await machine.store.list().first { $0.automation?.id == item.automationID }
         guard let entry else {
             fail(id, title: title, reason: "\(item.automationName) is gone.")
             return
         }
         let root: String
-        switch await startingRoot(of: item, entry: entry, services) {
+        switch await startingRoot(of: item, entry: entry, on: machine) {
         case .success(let path):
             root = path
         case .failure(let refusal):
@@ -260,7 +307,26 @@ extension InboxStore {
             endDeleted(id, startedIn: nil, root: nil)
             return
         }
-        await openProject(of: item, request: request, root: root, in: app)
+        await openProject(of: item, request: request, root: root, on: machine.server, in: app)
+    }
+
+    /// The store of the place at `root` on `server` of a project this Mac knows, its tab opened behind the user's
+    /// work; `nil` when the place does not come up in time, as its server does not answer.
+    private func openPlace(at root: String, on server: HostID, in app: AppStore) async -> ProjectStore? {
+        guard let projectRoot = app.projectRoot(ofPlaceAt: root, on: server) else { return nil }
+        return await livePlace(of: await app.open(projectRoot, focus: false), on: server)
+    }
+
+    /// The store whose list holds the workspace of a task of the machine of `item`.
+    ///
+    /// The project's at `root` for this Mac's item, the place of that project on the item's server for a server's;
+    /// `nil` while neither is open.
+    func taskProject(of item: InboxItem, root: String) -> ProjectStore? {
+        guard let app else { return nil }
+        guard let server = machine(of: item.id) else {
+            return app.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+        }
+        return app.placeStore(at: root, on: server)
     }
 
     /// True when the task `id` was deleted, or removed with its automation's records, while it started.
@@ -269,12 +335,34 @@ extension InboxStore {
     }
 
     /// Opens the project a task starts in, then makes its workspace unless the project's setup is not allowed.
-    private func openProject(of item: InboxItem, request: InboxTaskRequest, root: String, in app: AppStore) async {
+    ///
+    /// - Parameters:
+    ///   - item: The task's card.
+    ///   - request: What the task is.
+    ///   - root: The project's root on the machine of the run that asked.
+    ///   - server: That machine, `nil` for this Mac: the workspace is made in the project's place there.
+    ///   - app: The app.
+    private func openProject(
+        of item: InboxItem,
+        request: InboxTaskRequest,
+        root: String,
+        on server: HostID?,
+        in app: AppStore
+    ) async {
         let id = item.id
-        let project = await app.open(URL(filePath: root, directoryHint: .isDirectory), focus: false)
+        let opened: ProjectStore?
+        if let server {
+            opened = await openPlace(at: root, on: server, in: app)
+        } else {
+            opened = await app.open(URL(filePath: root, directoryHint: .isDirectory), focus: false)
+        }
         // Re-check after await: deleted while the project opened, the card gets no workspace and frees its place.
         guard !isDeletedOnItsWay(id) else {
             endDeleted(id, startedIn: nil, root: nil)
+            return
+        }
+        guard let project = opened else {
+            fail(id, title: Self.cantStart(request.title), reason: Self.offlineBlock.reason)
             return
         }
         if let blocked = project.storeWithSetupNotAllowed() {
@@ -351,8 +439,7 @@ extension InboxStore {
         item: InboxItem,
         was: InboxStartedTask.Status
     ) -> InboxStartedTask.Status {
-        guard let root = item.projectPath,
-            let project = app?.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory)),
+        guard let root = item.projectPath, let project = taskProject(of: item, root: root),
             let workspace = project.workspace(at: URL(filePath: path, directoryHint: .isDirectory))
         else {
             // The project closed with its agents, or the workspace went away: nothing works there any more.

@@ -215,11 +215,13 @@ extension ServerMachines {
         refresh()
     }
 
-    /// Puts what the server's git has into its panel: Git access while it has its key, with this Mac's projects'
-    /// hostings as Check access last found them; Commits as while it has a name and an email.
+    /// Puts what the server's git has into its panel: Git access with this Mac's projects' hostings as Check access
+    /// last found them while it has its key, No key yet without; Commits as while it has a name and an email.
     func fillGit(of server: SavedServer, into detail: inout MachineDetail) {
         guard let status = gits[server.name] else { return }
-        if status.key != nil {
+        if status.key == nil {
+            detail.git = .noKey
+        } else {
             let checked = hostingAccess[server.name] ?? [:]
             detail.git = GitFacts(
                 hostings: GitHostings.of(origins).map { hosting in

@@ -68,6 +68,26 @@ struct CloseTabTests {
         #expect(project.runningPrograms(in: tab, foregrounds: [idle.id: .prompt]) == nil)
     }
 
+    @Test("A server's shell asks only about the program its host names; the pane's helper here is none")
+    func aServersShellAsksAboutItsHostsProgram() async throws {
+        let harness = harness()
+        let project = await harness.open()
+        let tab = project.newTab(.shell)
+        let pane = try #require(tab.focusedPane)
+        project.requestClose(tab, foregrounds: [pane.id: .serverProgram("tail -F app.log")])
+        let programs = TabPrograms(tabID: tab.id, names: ["tail -F app.log"], unnamed: 0)
+        #expect(project.dialog == .closeTabs(TabCloseRequest(tabs: [programs], origin: .tab, then: nil)))
+        project.answerCloseTabs(close: false)
+        #expect(project.runningPrograms(in: tab, foregrounds: [pane.id: .serverProgram(nil)])?.unnamed == 1)
+        project.requestCloseFocusedPane(.serverProgram("htop"))
+        #expect(project.dialog == .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: "htop")))
+        project.answerClosePane(close: false)
+        // At its prompt on the server it closes without asking.
+        project.requestClose(tab, foregrounds: [pane.id: .prompt])
+        #expect(project.dialog == nil)
+        #expect(project.tab(id: tab.id) == nil)
+    }
+
     @Test("A tab at the shell prompt closes without asking")
     func promptClosesAtOnce() async throws {
         let harness = harness()

@@ -78,13 +78,13 @@ package final class ModeRail: Surface {
         renderInbox(of: project, keymap: keymap)
         gitLog.selection = project.isGitLogOpen ? .on : .off
         gitLog.toolTip = Keymap.tip(gitLog.name, command: gitLog.command, in: keymap)
-        // The worst status of the project and the ring of an event not seen, as on the project tab, while
-        // the list of workspaces is not on screen: shown, its rows tell the same.
+        // The worst status of every place of the project and the ring of an event not seen, as on the project tab,
+        // while the list of workspaces is not on screen: shown, its rows tell the same.
         let listShown = project.mode == .workspaces && panelShown && !project.isInboxOpen
-        let noDot = project.tabs.isEmpty || listShown
+        let status = listShown ? nil : project.stripStatus
         top.first?.show(
-            dot: noDot ? .hidden : project.status.dotStyle,
-            unseen: noDot ? nil : project.unseenEvent?.dotStyle
+            dot: status?.dotStyle ?? .hidden,
+            unseen: status == nil ? nil : project.stripUnseenEvent?.dotStyle
         )
         bottom.first?.isHidden = !project.repository.hasRepositories
         gitLog.isHidden = !project.repository.hasRepositories
