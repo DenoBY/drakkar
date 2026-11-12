@@ -20,11 +20,12 @@ package final class PlaceMarks {
 
     /// Marks the places now, and again whenever their lists change.
     package func start() {
-        let (wanted, projects, places) = withObservationTracking {
-            (collect(), collectProjects(), collectPlaces())
+        let (wanted, projects, places, loading) = withObservationTracking {
+            (collect(), collectProjects(), collectPlaces(), collectLoading())
         } onChange: {
             Task { @MainActor [weak self] in self?.start() }
         }
+        if let marks = machines?.marks, marks.loading != loading { marks.loading = loading }
         apply(wanted)
         machines?.projects = projects
         machines?.knownPlaces = places
@@ -75,6 +76,23 @@ package final class PlaceMarks {
         return projects.mapValues { list in
             list.sorted { ($0.isOpen ? 0 : 1, $0.name) < ($1.isOpen ? 0 : 1, $1.name) }
         }
+    }
+
+    /// The servers that answer while their sessions or Inbox items are still on their way, by the list that shows
+    /// them.
+    private func collectLoading() -> [MachineFilterKey: Set<String>] {
+        guard let app else { return [:] }
+        var sessions: Set<String> = []
+        for store in app.placeStores where !store.sessionsListed {
+            guard let name = app.machines.serverName(of: store.place.hostId), app.machines.reached[name] != nil
+            else { continue }
+            sessions.insert(name)
+        }
+        let inbox = Set(app.inbox.loadingServers.compactMap(app.machines.serverName(of:)))
+        var loading: [MachineFilterKey: Set<String>] = [:]
+        if !sessions.isEmpty { loading[.sessions] = sessions }
+        if !inbox.isEmpty { loading[.inbox] = inbox }
+        return loading
     }
 
     /// `path` with `~` for `home`, as a server's folders are shown.

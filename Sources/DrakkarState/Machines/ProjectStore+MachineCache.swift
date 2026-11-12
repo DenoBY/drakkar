@@ -28,6 +28,7 @@ extension ProjectStore {
     /// Keeps what the Sessions list read of this place on its server, for while the server does not answer.
     func noteListedSessions(_ sessions: [SessionSummary]) {
         if listedSessions != sessions { listedSessions = sessions }
+        if !sessionsListed { sessionsListed = true }
     }
 
     /// Hands the Review notes held for the place's server to its cache.

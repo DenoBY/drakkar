@@ -35,6 +35,9 @@ enum SessionListMetrics {
     static let listTop = Scale.length(4)
     static let listSide = Scale.length(20)
     static let listBottom = Scale.length(16)
+    /// `Loading sessions from dev-1…` over the rows: `padding: 6px 26px` under the list's top.
+    static let loadingInset = Scale.length(26)
+    static let loadingPadding = Scale.length(6)
     /// Day heading: 30 tall, 8 above every heading but the first, `padding: 0 10px; gap: 8px`.
     static let headingHeight = Scale.length(30)
     static let headingGap = Scale.length(8)

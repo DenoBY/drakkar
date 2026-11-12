@@ -38,6 +38,9 @@ package final class ProjectStore: Identifiable {
     /// The sessions of this place on its server as the Sessions list last read them, or as the last run kept them:
     /// what the list shows while the server does not answer; `nil` before either.
     package internal(set) var listedSessions: [SessionSummary]?
+    /// True once the Sessions list read this place's sessions from its server, since the server last stopped answering:
+    /// until then, while it answers, the list says they load.
+    package internal(set) var sessionsListed = false
     /// Follows the server's word on the place's list of workspaces, such as one its agent made.
     @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.

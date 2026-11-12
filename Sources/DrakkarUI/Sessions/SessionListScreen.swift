@@ -9,6 +9,8 @@ final class SessionListScreen: Panel {
     private let filters: SessionFiltersBar
     private let list: SessionListView
     private let empty: EmptyResult
+    /// `Loading sessions from dev-1…` over the rows of the other machines.
+    private let loadingLine = MachineLoadingLine()
     private var rendering: VisibleRendering?
     /// The selection last scrolled into view, so a re-render does not fight the reader's scrolling.
     private var revealedID: String?
@@ -47,7 +49,7 @@ final class SessionListScreen: Panel {
         super.init(fill: Theme.Color.surfaceTerminal)
         empty.onClear = { [weak store] in store?.clearFilters() }
         empty.onShowAll = { [weak store] in store?.filter.favouritesOnly = false }
-        [list, empty, filters].forEach(addSubview)
+        [list, empty, filters, loadingLine].forEach(addSubview)
         list.onKey = { [weak self] event in self?.handle(event) ?? false }
         filters.onListKey = { [weak self] key in self?.handle(key) }
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
@@ -87,8 +89,14 @@ final class SessionListScreen: Panel {
             )
         }
         list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
-        let loading = picked.map { machines?.loading.contains($0) == true } ?? false
+        let loadingNames = (machines?.loading[.sessions] ?? []).filter { picked == nil || picked == $0 }.sorted()
+        let loading = picked.map { loadingNames.contains($0) } ?? false
         let isEmpty = store.isLoaded && rows.isEmpty
+        let line = isEmpty ? nil : loadingNames.first.map { "Loading sessions from \($0)…" }
+        if loadingLine.text != line {
+            loadingLine.text = line
+            needsLayout = true
+        }
         // Hiding the list takes the keyboard to the window; it comes back with the rows.
         if isEmpty, list.hasKeyboard { listLostKeyboard = true }
         empty.isHidden = !isEmpty
@@ -169,9 +177,21 @@ final class SessionListScreen: Panel {
         super.layout()
         let barHeight = SessionListMetrics.filtersHeight
         filters.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
-        let body = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
+        var top = barHeight
+        if !loadingLine.isHidden {
+            typealias Dims = SessionListMetrics
+            let height = MachineLoadingLine.height + Dims.loadingPadding * 2
+            loadingLine.frame = NSRect(
+                x: Dims.loadingInset,
+                y: top + Dims.listTop,
+                width: max(0, bounds.width - Dims.loadingInset * 2),
+                height: height
+            )
+            top += Dims.listTop + height
+        }
+        let body = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         list.frame = body
-        empty.frame = body
+        empty.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
     }
 }
 

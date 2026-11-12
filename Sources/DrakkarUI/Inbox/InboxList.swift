@@ -28,8 +28,10 @@ final class InboxListColumn: Surface {
     var machines: MachineMarks?
     /// The problems of the machines of the items, once each above the rows.
     private var banners: [MachineBannerView] = []
-    /// `Loading dev-1's items…` over the rows, or why none is left.
+    /// Why no row is left over the filters.
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    /// `Loading dev-1's items…` over the rows.
+    private let loadingLine = MachineLoadingLine()
     private let scroll = ChromeScrollView()
     private let rows = InboxRowsView()
     private var rowViews: [UUID: InboxRowView] = [:]
@@ -49,6 +51,7 @@ final class InboxListColumn: Surface {
         machineChip.onClear = { [weak self] in self?.machines?.setFilter(.inbox, to: nil) }
         note.isHidden = true
         rows.addSubview(note)
+        rows.addSubview(loadingLine)
         segments.onChange = { [weak store] index in store?.inbox.setView(index == 0 ? .inbox : .archive) }
         [segments, shown, machineChip, chip].forEach(head.addSubview)
         scroll.drawsBackground = false
@@ -137,9 +140,10 @@ final class InboxListColumn: Surface {
                 return view
             }
         }
-        let loading = machines.loading.filter { name in picked == nil || picked == name }.sorted()
-        if let name = loading.first {
-            note.stringValue = "Loading \(name)'s items…"
+        let loading = (machines.loading[.inbox] ?? []).filter { name in picked == nil || picked == name }.sorted()
+        loadingLine.text = loading.first.map { "Loading \($0)'s items…" }
+        if !loading.isEmpty {
+            note.stringValue = ""
         } else if items.isEmpty, let picked, !all.isEmpty {
             note.stringValue = "No items match. Nothing from \(picked) here."
         } else {
@@ -330,6 +334,16 @@ final class InboxListColumn: Surface {
             let height = banner.height(forWidth: inner)
             banner.frame = NSRect(x: Dims.rowsInset, y: y, width: inner, height: height)
             y += height + MachineMetrics.bannerGap
+        }
+        if !loadingLine.isHidden {
+            let height = MachineLoadingLine.height
+            loadingLine.frame = NSRect(
+                x: Dims.rowsInset + DesignTokens.Space.s8,
+                y: y + DesignTokens.Space.s6,
+                width: inner - DesignTokens.Space.s16,
+                height: height
+            )
+            y += height + DesignTokens.Space.s12
         }
         if !note.isHidden {
             let height = note.fittingHeight(width: inner - DesignTokens.Space.s16)

@@ -77,7 +77,10 @@ struct InboxMachinesTests {
         await fixture.inbox.reload()
         let client = try await server.client()
         fixture.inbox.syncServers(reached: [server.id: client], cached: [:])
+        // Until its Inbox is read, the list says its items load.
+        #expect(fixture.inbox.loadingServers == [server.id])
         #expect(await eventually { fixture.inbox.items.map(\.id) == [own.id, older.id] })
+        #expect(fixture.inbox.loadingServers.isEmpty)
         #expect(fixture.inbox.machine(of: older.id) == server.id)
         #expect(fixture.inbox.machine(of: own.id) == nil)
         #expect(fixture.app.machines.caches[server.id]?.inbox?.map(\.id) == [older.id])
@@ -169,6 +172,8 @@ struct InboxMachinesTests {
         )
         fixture.inbox.syncServers(reached: [:], cached: [server.id: [kept]])
         #expect(fixture.inbox.items.map(\.id) == [kept.id])
+        // Nothing is on its way from a server that does not answer.
+        #expect(fixture.inbox.loadingServers.isEmpty)
         #expect(fixture.inbox.machine(of: kept.id) == server.id)
         _ = fixture.inbox.archive(kept.id)
         _ = fixture.inbox.delete(kept.id)

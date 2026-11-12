@@ -137,6 +137,8 @@ extension AppStore {
     private func follow(_ store: ProjectStore, reached: Bool) {
         guard store.isPlaceLive != reached else { return }
         store.isPlaceLive = reached
+        // What its server lists once it answers again comes anew.
+        if !reached, store.sessionsListed { store.sessionsListed = false }
         store.stopWatching()
         guard reached else {
             // What it shows now is what the window shows of the place until the machine answers.

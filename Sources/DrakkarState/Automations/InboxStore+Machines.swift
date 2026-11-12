@@ -84,7 +84,14 @@ extension InboxStore {
             }
             serverInboxes[host] = source
         }
+        noteLoading()
         mergeMachines()
+    }
+
+    /// Notes the servers whose Inbox loads: their host answers, and it was not read yet.
+    private func noteLoading() {
+        let loading = Set(serverInboxes.filter { $0.value.client != nil && !$0.value.isRead }.keys)
+        if loadingServers != loading { loadingServers = loading }
     }
 
     private func follow(_ host: HostID, _ client: HostClient) -> Task<Void, Never> {
@@ -114,6 +121,7 @@ extension InboxStore {
         source.known = Set(sorted.map(\.id))
         source.isRead = true
         serverInboxes[host] = source
+        noteLoading()
         mergeMachines()
         keep(sorted, of: host)
         news.forEach(tellOf)

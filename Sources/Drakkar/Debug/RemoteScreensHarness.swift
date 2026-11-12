@@ -23,7 +23,7 @@ import Foundation
 ///   "+" menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
-/// - remote-sessions, -sessions-filter, -sessions-loading (Sessions of all machines);
+/// - remote-sessions, -sessions-filter, -sessions-loading, -sessions-loading-all (Sessions of all machines);
 /// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine),
 ///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended there).
 ///
@@ -95,7 +95,8 @@ final class RemoteScreensHarness {
         case "remote-sessions-filter": marks.filters[.sessions] = "home-server"
         case "remote-sessions-loading":
             marks.filters[.sessions] = "dev-3"
-            marks.loading = ["dev-3"]
+            marks.loading = [.sessions: ["dev-3"]]
+        case "remote-sessions-loading-all": marks.loading = [.sessions: ["dev-1"]]
         default: break
         }
         project.show(.sessions)
@@ -377,7 +378,7 @@ final class RemoteScreensHarness {
         if let first = items.first { store.inbox.select(first.id) }
         if state == "remote-inbox-filter" {
             marks.filters[.inbox] = "dev-1"
-            marks.loading = ["dev-1"]
+            marks.loading = [.inbox: ["dev-1"]]
         }
     }
 

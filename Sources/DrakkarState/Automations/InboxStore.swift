@@ -174,6 +174,8 @@ package final class InboxStore {
     package internal(set) var items: [InboxItem] = []
     /// The server of each item from one, by item; this Mac's items have none.
     package internal(set) var itemMachines: [UUID: HostID] = [:]
+    /// The servers whose host answers and whose Inbox was not read yet this run: the list says their items load.
+    package internal(set) var loadingServers: Set<HostID> = []
     /// The servers' Inboxes, by host id.
     @ObservationIgnored var serverInboxes: [HostID: ServerInbox] = [:]
     /// True once the folder is read.

@@ -154,8 +154,8 @@ package final class MachineMarks {
     package var places: [MarkedThing: String] = [:]
     /// How the pane of each workspace reaches its agent, by the workspace's path; a plain link has no entry.
     package var links: [String: PaneLink] = [:]
-    /// The machines whose lists are still loading.
-    package var loading: Set<String> = []
+    /// The machines whose things are still on their way, by the list that shows them: `Loading sessions from dev-1…`.
+    package var loading: [MachineFilterKey: Set<String>] = [:]
     /// Workspaces moving to another machine, by path.
     package var moves: [String: MoveMark] = [:]
     /// The machine each list is filtered by, by name; a list without one shows every machine.

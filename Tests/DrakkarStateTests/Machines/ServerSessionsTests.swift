@@ -65,6 +65,8 @@ struct ServerSessionsTests {
         #expect(sessions.store(ofSession: "s-mac") === fixture.project)
         #expect(fixture.place.listedSessions?.map(\.id) == ["s-dev"])
         #expect(fixture.project.listedSessions == nil)
+        // Listed from the server: no more on their way.
+        #expect(fixture.place.sessionsListed)
         let rows = sessions.untimedRows()
         #expect(rows.first { $0.id == "s-dev" }?.place == .main)
         #expect(rows.first { $0.id == "s-mac" }?.place == .main)
@@ -96,6 +98,8 @@ struct ServerSessionsTests {
         fixture.harness.store.machines.noteUnreached(fixture.server.name)
 
         #expect(sessions.isOffline("s-dev"))
+        // What it lists once it answers again comes anew.
+        #expect(!fixture.place.sessionsListed)
         #expect(Set(sessions.summaries.map(\.id)) == ["s-mac", "s-dev"])
         let row = try #require(sessions.untimedRows().first { $0.id == "s-dev" })
         await sessions.continueSession(row)
