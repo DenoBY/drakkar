@@ -35,6 +35,9 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var isPlaceLive = false
     /// Review notes the last run held for this place's server, until its Review takes them.
     @ObservationIgnored var cachedHeldNotes: HeldReviewNotes?
+    /// The sessions of this place on its server as the Sessions list last read them, or as the last run kept them:
+    /// what the list shows while the server does not answer; `nil` before either.
+    package internal(set) var listedSessions: [SessionSummary]?
     /// Follows the server's word on the place's list of workspaces, such as one its agent made.
     @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.

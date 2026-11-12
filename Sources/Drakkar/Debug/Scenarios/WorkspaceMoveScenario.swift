@@ -23,13 +23,15 @@ enum WorkspaceMoveScenario {
             "Sources/DrakkarState/Machines/LocalClaude.swift",
             "Sources/DrakkarState/Machines/MoveCleanupRunner.swift",
             "Sources/DrakkarState/Machines/ProjectStore+WorkspaceMove.swift",
+            "Sources/DrakkarState/Sessions/SessionsStore.swift",
             "Sources/DrakkarHost/Move/",
             "Sources/DrakkarHost/Claude/SessionMover.swift",
             "Sources/DrakkarProtocol/Move/",
         ),
         summary:
             "A workspace with staged and unstaged changes, an untracked file, a .env, a Claude session and a split "
-            + "tab moves to a Docker server: the first try fails there and loses nothing, Retry moves it; Move to › "
+            + "tab moves to a Docker server: the first try fails there and loses nothing, Retry moves it, Sessions "
+            + "lists its session with the server; Move to › "
             + "This Mac brings it back as it was, the server keeps nothing; a move left in the journals ends at the "
             + "next launch",
         launches: 4,
@@ -174,6 +176,24 @@ enum WorkspaceMoveScenario {
             try s.user.press(try s.ui.accessibleButton("Close", in: window))
         } expect: {
             try s.check(s.ui.accessibleButtons("Close", in: window).isEmpty, "the sheet closed", got: "still up")
+        }
+        try await s.step("Press ⌘2: the moved session lists with \(server.name)", within: .seconds(30)) {
+            try s.user.press("2", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.shownStore.mode, .sessions, "the mode")
+            _ = try s.ui.drawnRow("draft the notes", inListLabeled: "Sessions", in: window)
+            let marks = try s.found(s.app.delegate.hooks.machines, "the machines' labels")
+            try ScenarioCheckFailure.requireEqual(
+                marks.machine(of: .session(kept.session))?.name,
+                server.name,
+                "the session's machine"
+            )
+        }
+        await s.shot("sessions", of: window)
+        try await s.step("Press ⌘1") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.shownStore.mode, .workspaces, "the mode")
         }
         try await s.quitForNextLaunch(from: window)
     }

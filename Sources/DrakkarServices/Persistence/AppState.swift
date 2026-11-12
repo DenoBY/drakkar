@@ -87,10 +87,15 @@ package struct ScratchState: Sendable, Hashable, Codable {
     package var currentSession: String?
     /// Every session the agent ran, newest first; a resumed session must start in its folder.
     package var sessions: [ScratchSessionRecord]
+    /// The machine picked last in the window's header, where new sessions start; `nil` for this Mac.
+    ///
+    /// Added without a new version: an older Drakkar drops it and starts new sessions on this Mac.
+    package var lastMachine: HostID?
 
-    package init(currentSession: String? = nil, sessions: [ScratchSessionRecord] = []) {
+    package init(currentSession: String? = nil, sessions: [ScratchSessionRecord] = [], lastMachine: HostID? = nil) {
         self.currentSession = currentSession
         self.sessions = sessions
+        self.lastMachine = lastMachine
     }
 }
 
@@ -100,11 +105,28 @@ package struct ScratchSessionRecord: Sendable, Hashable, Codable {
     package var folder: URL
     /// The machine the session ran on, where it resumes; `nil` for this Mac.
     package var machine: HostID?
+    /// What the history last read of a server's session, which it shows while the server does not answer; `nil`
+    /// for this Mac's, and before it was read.
+    ///
+    /// Added without a new version: an older Drakkar drops it.
+    package var known: ScratchSessionTitle?
 
-    package init(id: String, folder: URL, machine: HostID? = nil) {
+    package init(id: String, folder: URL, machine: HostID? = nil, known: ScratchSessionTitle? = nil) {
         self.id = id
         self.folder = folder
         self.machine = machine
+        self.known = known
+    }
+}
+
+/// A session's title and when it was last written, as its machine's history last told them.
+package struct ScratchSessionTitle: Sendable, Hashable, Codable {
+    package var title: String
+    package var date: Date
+
+    package init(title: String, date: Date) {
+        self.title = title
+        self.date = date
     }
 }
 

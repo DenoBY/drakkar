@@ -24,6 +24,8 @@ struct ServerWiring {
     let broker: AttachBroker
     /// The machine labels of the servers' places in the windows.
     let placeMarks: PlaceMarks
+    /// The machine of the Scratch window.
+    let scratch: ScratchMachines
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -138,7 +140,8 @@ struct ServerWiring {
             directory: directory,
             askpass: askpass,
             broker: AttachBroker(socketPath: directory.path + "/" + attachSocketName),
-            placeMarks: placeMarks
+            placeMarks: placeMarks,
+            scratch: ScratchMachines(app: store, machines: machines)
         )
     }
 

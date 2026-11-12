@@ -20,8 +20,14 @@ extension ProjectStore {
                     deletions: copy.deletions
                 )
             },
-            heldNotes: review?.heldNotes ?? cachedHeldNotes
+            heldNotes: review?.heldNotes ?? cachedHeldNotes,
+            sessions: listedSessions
         )
+    }
+
+    /// Keeps what the Sessions list read of this place on its server, for while the server does not answer.
+    func noteListedSessions(_ sessions: [SessionSummary]) {
+        if listedSessions != sessions { listedSessions = sessions }
     }
 
     /// Hands the Review notes held for the place's server to its cache.
@@ -56,5 +62,6 @@ extension ProjectStore {
             return model
         }
         repository = .git(hasCommits: true)
+        listedSessions = snapshot.sessions
     }
 }

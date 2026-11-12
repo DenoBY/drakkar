@@ -303,10 +303,13 @@ package struct ServerReach: Hashable, Sendable {
     package var home: URL
     /// The login shell of its user, which its shells run; `nil` when it does not tell.
     package var shell: String?
+    /// The folder its Scratch agent starts new sessions in; `nil` when it does not tell.
+    package var scratch: URL?
 
-    package init(hostId: HostID, home: URL, shell: String? = nil) {
+    package init(hostId: HostID, home: URL, shell: String? = nil, scratch: URL? = nil) {
         self.hostId = hostId
         self.home = home
         self.shell = shell
+        self.scratch = scratch
     }
 }

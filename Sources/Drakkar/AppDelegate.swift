@@ -237,7 +237,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.git = git
         let pool = TerminalPool(app: terminalApp, store: store)
         if !environment.playsSounds { pool.ringBell = {} }
-        hooks.sessions = SessionsMode()
+        let sessions = SessionsMode()
+        hooks.sessions = sessions
         hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
             app: store,
@@ -267,6 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let broker = servers?.broker { Task { await serverTerminals.use(broker) } }
         let machines = servers?.machines
         hooks.machines = machines?.marks
+        sessions.machines = machines?.marks
         hooks.machineBell = machines?.bell
         if machines != nil, let places = servers?.places {
             hooks.newWorkspaceMachines = { [weak places] project in places?.newWorkspaceMachines(for: project) }
@@ -365,6 +367,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.screens = screens
         self.updates = updates
         coordinator.start()
+        coordinator.scratch?.machine = servers?.scratch.model
         followDockBadge(store)
         // Folders named at launch replace the working directory's repository.
         let launchDirectory = requestedFolders.isEmpty ? Self.currentDirectory : nil

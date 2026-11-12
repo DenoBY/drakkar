@@ -4,8 +4,8 @@ import Foundation
 import Observation
 
 /// Marks what the servers' places of the open projects list with their machine: the branch button and YOUR BRANCH
-/// row of each place, its workspaces in the sidebar, the Backlog's tasks worked on there, and the servers' Inbox
-/// items.
+/// row of each place, its workspaces in the sidebar, its sessions in Sessions, the Backlog's tasks worked on there,
+/// and the servers' Inbox items.
 @MainActor
 package final class PlaceMarks {
     private weak var app: AppStore?
@@ -91,8 +91,7 @@ package final class PlaceMarks {
         var things: [MarkedThing: String] = [:]
         for store in app.placeStores {
             guard let name = app.machines.serverName(of: store.place.hostId) else { continue }
-            things[.branch(store.project.root.path)] = name
-            for workspace in store.workspaces { things[.workspace(workspace.path.path)] = name }
+            for thing in Self.things(of: store) { things[thing] = name }
         }
         for (id, host) in app.inbox.itemMachines {
             if let name = app.machines.serverName(of: host) { things[.inboxItem(id.uuidString)] = name }
@@ -108,6 +107,12 @@ package final class PlaceMarks {
             }
         }
         return things
+    }
+
+    /// What the store of a server's place lists: its branch button and YOUR BRANCH row, its workspaces, its sessions.
+    private static func things(of store: ProjectStore) -> [MarkedThing] {
+        [.branch(store.project.root.path)] + store.workspaces.map { .workspace($0.path.path) }
+            + (store.listedSessions ?? []).map { .session($0.id) }
     }
 
     private func apply(_ wanted: [MarkedThing: String]) {

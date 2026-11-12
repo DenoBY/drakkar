@@ -75,6 +75,13 @@ package final class ScratchMachineModel {
         startProblem = reason
     }
 
+    /// The window's agent runs on the machine named now, as the connection tells: the button shows it, and a problem
+    /// of a start before goes.
+    package func follow(_ name: String) {
+        if current != name { current = name }
+        if startProblem != nil { startProblem = nil }
+    }
+
     /// Use This Mac after claude could not start on a server.
     package func useThisMac() {
         start(on: machines.thisMac.name)
