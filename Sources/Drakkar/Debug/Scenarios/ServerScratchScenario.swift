@@ -92,10 +92,20 @@ enum ServerScratchScenario {
             _ = try await server.run(transcript(session, in: agent.directory))
             try Data(session.utf8).write(to: keptFile(s))
         }
+        try await s.step("Wait for \(server.name) to list the session", within: .seconds(30)) {
+        } expect: {
+            let rows = await store.scratch.history()
+            try s.check(
+                rows.contains { $0.id == session && $0.title == prompt },
+                "the session titled “\(prompt)”",
+                got: rows.map { "\($0.id) \($0.title)" }.joined(separator: ", ")
+            )
+        }
         try await s.step("Click the list of sessions: the session's row carries \(server.name)") {
             try s.user.press(try historyButton(in: scratchWindow, s: s))
         } expect: {
-            _ = try s.ui.menuItem(prompt, in: scratchWindow)
+            // The current session's row is named as the header names it, until the agent names it.
+            _ = try s.ui.menuItem(ScratchStore.newSessionTitle, in: scratchWindow)
             try ScenarioCheckFailure.requireEqual(
                 try model(s).machine(ofSession: session)?.name,
                 server.name,
@@ -104,6 +114,9 @@ enum ServerScratchScenario {
         }
         await s.shot("history", of: scratchWindow)
         s.user.pressInFocus("\u{1b}", [], in: scratchWindow)
+        try await s.prepare("The agent tells it started and rests, as its hooks would: quitting interrupts nothing") {
+            store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: agent.agentID))
+        }
         try await s.quitForNextLaunch(from: window)
     }
 
@@ -155,7 +168,8 @@ enum ServerScratchScenario {
         -> (window: NSWindow, scratch: NSWindow)
     {
         let store = s.app.store
-        let repo = try await s.prepare("A project to open") { try await s.disk.makeRepository("shop") }
+        // A repository of its own each launch: the root keeps the one before.
+        let repo = try await s.prepare("A project to open") { try await s.disk.makeRepository("shop-\(s.launch)") }
         let window = try await s.openProject(repo)
         try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
         } expect: {
