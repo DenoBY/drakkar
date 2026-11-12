@@ -86,6 +86,50 @@ final class AutomationMoveRunner: AutomationMoving {
         perform(.addTo(project: project, machine: route.to))
     }
 
+    // MARK: - Before the move
+
+    /// Tells the sheet no room on the machine the automation goes to as the blocker, before the move.
+    ///
+    /// It weighs what the move would send from the machine it leaves against the room the other has; while that
+    /// lacks room, it reads it again until the sheet goes or the move starts. Another blocker, such as the target
+    /// offline, goes first.
+    func checkRoom() async {
+        let bytes: Int
+        do throws(HostError) {
+            bytes = try await HostAutomations(client: route.sourceClient).exportSize(route.slug)
+        } catch {
+            // The move reads the automation itself; the sheet goes without the blocker.
+            Self.log.error("An automation move's size failed: \(MachineWords.of(error), privacy: .private)")
+            return
+        }
+        let needed = AutomationMove.room(forBytes: bytes)
+        while let model, model.stage == .review, !Task.isCancelled {
+            // The host keeps its automations under its home.
+            let free = try? await HostPlaces(client: route.targetClient).info("~").freeBytes
+            // Re-check after await: the move may have started, or the sheet gone.
+            guard let model = self.model, model.stage == .review else { return }
+            var facts = model.facts
+            let lacks = free.map { $0 < needed } ?? false
+            if lacks, let free, facts.blocker.map(Self.isNoSpace) ?? true {
+                facts.blocker = .noSpace(free: Self.size(free), needed: Self.size(needed))
+            } else if facts.blocker.map(Self.isNoSpace) == true {
+                facts.blocker = nil
+            }
+            if facts != model.facts { model.update(facts) }
+            guard lacks else { return }
+            try? await Task.sleep(for: PlaceSheets.roomRecheck)
+        }
+    }
+
+    private static func isNoSpace(_ blocker: MoveBlocker) -> Bool {
+        if case .noSpace = blocker { return true }
+        return false
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
     // MARK: - The move
 
     private func start() {
@@ -152,7 +196,7 @@ final class AutomationMoveRunner: AutomationMoving {
         case .sending(let bytes):
             step = .send
             var facts = model.facts
-            facts.size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+            facts.size = Self.size(Int64(bytes))
             model.update(facts)
         case .importing: step = .importing
         case .deletingOnSource: step = .deleteOnSource

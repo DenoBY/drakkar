@@ -98,6 +98,15 @@ package struct HostAutomations: AutomationStore {
         return try await StreamedAnswer.read(AutomationExport.self, from: opened.stream)
     }
 
+    /// The bytes the export of the automation in `slug` would carry now: what its move needs on the machine it goes to.
+    ///
+    /// - Throws: `HostError.automationMove(.tooLarge)` past the package's limit, `HostError.automation` for a folder
+    ///   that cannot move.
+    package func exportSize(_ slug: String) async throws(HostError) -> Int {
+        let call = AutomationCall.exportSize(slug: slug)
+        return try await client.call(RPCMethod<AutomationCall, Int>(call.method, changesState: false), call)
+    }
+
     /// Writes an automation another machine exported; an automation of a project names `projectPath`, where the
     /// project is on this machine, when one is given.
     ///

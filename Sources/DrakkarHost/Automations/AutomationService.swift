@@ -54,6 +54,8 @@ struct AutomationService: CallService {
         switch request {
         case .export(let slug):
             return .streamed(AutomationExport(package: try await store.export(slug)))
+        case .exportSize(let slug):
+            return .value(try await store.exportSize(slug))
         case .import(let package, let projectPath):
             let imported = try await store.importPackage(package, projectPath: projectPath, log: parts.log)
             call.changed(.automations, key: "")
@@ -140,7 +142,7 @@ struct AutomationService: CallService {
             }
             return .value(told.map(\.id))
         case .noteTold(let id, let hash): try AutomationChangeLog(places: places).noteToldByApp(id, hash: hash)
-        case .export, .import:
+        case .export, .exportSize, .import:
             // `move(_:call:)` answers them.
             break
         }

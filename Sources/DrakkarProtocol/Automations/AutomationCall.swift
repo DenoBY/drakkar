@@ -63,6 +63,9 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     /// Reads an automation to move it to another machine, on a stream: `AutomationExport`. Refused while it runs or
     /// its Inbox asks a question (`HostError.automationMove`).
     case export(slug: String)
+    /// The bytes the export of an automation would carry now, before its move: `Int`. Refused as `export` is for a
+    /// folder that cannot move or is too big (`HostError.automationMove(.tooLarge)`), not while it runs.
+    case exportSize(slug: String)
     /// Writes an automation another machine exported, under its own folder name: `AutomationImport`. `projectPath`,
     /// for an automation of a project, is where that project is on this machine: its `automation.json` names it
     /// instead, and Allow comes with it all the same (``AutomationImport/allowed``).
@@ -99,6 +102,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .writeData: "automation.writeData"
         case .delete: "automation.delete"
         case .export: "automation.export"
+        case .exportSize: "automation.exportSize"
         case .import: "automation.import"
         case .restore: "automation.restore"
         case .runs: "automation.runs"
@@ -125,7 +129,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .list, .check, .files, .read, .runs, .running, .find, .output, .follow, .stopFollowing, .result, .mode,
-            .requests, .sessionInUse, .export, .authors, .told:
+            .requests, .sessionInUse, .export, .exportSize, .authors, .told:
             false
         case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .setTimeZone,
             .request, .take, .import, .noteTold:
@@ -137,7 +141,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     package var slug: String? {
         switch self {
         case .check(_, let slug), .edit(let slug, _, _), .allow(let slug, _), .files(let slug), .read(let slug, _),
-            .writeData(let slug, _, _), .delete(let slug, _), .export(let slug):
+            .writeData(let slug, _, _), .delete(let slug, _), .export(let slug), .exportSize(let slug):
             slug
         case .restore(let deletion): deletion.slug
         case .import(let package, _): package.slug
