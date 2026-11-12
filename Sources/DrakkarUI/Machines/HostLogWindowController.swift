@@ -3,6 +3,13 @@ import DrakkarCore
 import DrakkarState
 import DrakkarTerminal
 
+/// Sizes of the window of a host's log: block R2 of the remote-mode draft (860 wide); its tab, header and status bar
+/// are the project window's.
+enum HostLogWindowMetrics {
+    static let defaultSize = NSSize(width: 860, height: 480)
+    static let minimumSize = NSSize(width: 460, height: 240)
+}
+
 /// The window of Logs of Settings › Machines for a server no open project has a place on: one terminal tab, `drakkar-host
 /// log · dev-4`, that follows the host's log from the server's Scratch folder; no rail and no sidebar, as no project is
 /// in it.
@@ -17,9 +24,6 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     /// Told once the window closed, for whoever keeps it.
     package var onClose: (() -> Void)?
 
-    static let defaultSize = NSSize(width: 860, height: 480)
-    static let minimumSize = NSSize(width: 460, height: 240)
-
     /// Opens the log's window over `pane`, the log of `server` in `store`'s ``AppStore/hostLogs``.
     package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool) {
         self.server = server
@@ -28,7 +32,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         let title = HostLogPanes.title(of: server)
         content = HostLogContent(title: title, folder: Self.shown(pane.directory))
         let window = NSWindow(
-            contentRect: NSRect(origin: .zero, size: Self.defaultSize),
+            contentRect: NSRect(origin: .zero, size: HostLogWindowMetrics.defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: true
@@ -39,7 +43,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         window.backgroundColor = Theme.Color.surfaceTitlebar.nsColor
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.minSize = Self.minimumSize
+        window.minSize = HostLogWindowMetrics.minimumSize
         super.init(window: window)
         window.delegate = self
         window.contentView = content
@@ -60,10 +64,10 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
             if let screen {
                 window.setFrame(
                     NSRect(
-                        x: (screen.midX - Self.defaultSize.width / 2).rounded(),
-                        y: (screen.midY - Self.defaultSize.height / 2).rounded(),
-                        width: min(Self.defaultSize.width, screen.width),
-                        height: min(Self.defaultSize.height, screen.height)
+                        x: (screen.midX - HostLogWindowMetrics.defaultSize.width / 2).rounded(),
+                        y: (screen.midY - HostLogWindowMetrics.defaultSize.height / 2).rounded(),
+                        width: min(HostLogWindowMetrics.defaultSize.width, screen.width),
+                        height: min(HostLogWindowMetrics.defaultSize.height, screen.height)
                     ),
                     display: false
                 )
@@ -117,8 +121,6 @@ private final class HostLogContent: FlippedView {
     private let path: TextLabel
     private let statusBar = Surface(background: Theme.Color.surfaceTitlebar)
     private let location: TextLabel
-    /// The status bar's side padding, as in every window.
-    private static let statusPadding = Scale.length(14)
 
     init(title: String, folder: String) {
         tabTitle = TextLabel(title, font: DesignTokens.Text.body.nsFont, color: Theme.Color.textPrimary)
@@ -183,7 +185,7 @@ private final class HostLogContent: FlippedView {
 
         let barHeight = Metrics.statusBarHeight
         statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: width, height: barHeight)
-        let padding = Self.statusPadding
+        let padding = Metrics.statusBarPadding
         statusBar.place(location, x: padding, height: barHeight, width: max(0, width - padding * 2))
         let top = stripHeight + headerHeight
         body.frame = NSRect(x: 0, y: top, width: width, height: max(0, bounds.height - top - barHeight))

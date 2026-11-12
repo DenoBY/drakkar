@@ -270,6 +270,7 @@ enum ServerPlaceScenario {
         }
         let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").project.root)
         try await removeRefusedForTabs(on: server, in: window, s: s)
+        try await closeOtherTabs(in: window, s: s)
         let tabsBefore = place?.tabs.count ?? 0
         var shown: NSWindow?
         try await s.step("Press ⌘, (Settings…)") {
@@ -337,6 +338,24 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
         }
         await s.shot("removed", of: settings)
+    }
+
+    /// Close other tabs of this Mac's tab closes the server's tab of the strip too.
+    private static func closeOtherTabs(in window: NSWindow, s: ScenarioContext) async throws {
+        let project = try s.found(s.app.store.projects.first, "sundial")
+        let macTab = try s.found(project.openTabs.first, "this Mac's tab")
+        try await s.step("Right-click this Mac's tab") {
+            try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[0])
+        } expect: {
+            _ = try s.ui.menuItem("Close other tabs", in: window)
+        }
+        try await s.step("Click Close other tabs", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the place")
+            try s.check(place.openTabs.isEmpty, "the server's tab closed", got: "\(place.openTabs.count) open")
+            try requireStrip([macTab], selected: 0, in: window, s: s)
+        }
     }
 
     /// With sundial closed, Settings › Machines still lists its place there, and Logs opens the host's log in a window
@@ -465,7 +484,7 @@ enum ServerPlaceScenario {
         }
     }
 
-    private static let stopTitle = "Stop drakkar-host"
+    static let stopTitle = "Stop drakkar-host"
     private static let deleteTitle = "Delete ~/.drakkar-host"
 
     /// The boxes of the Remove sheet, Stop drakkar-host's and Delete ~/.drakkar-host's.
@@ -476,7 +495,7 @@ enum ServerPlaceScenario {
     }
 
     /// The box of the Remove sheet named `title`: a check box that reads its line.
-    private static func box(_ title: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+    static func box(_ title: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
         -> AccessibleElement
     {
         let boxes = s.ui.accessibleElements(in: window).filter { $0.role == .checkBox }

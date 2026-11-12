@@ -35,15 +35,84 @@ enum ServerOfflineScenario {
         summary:
             "A project's place on a Docker server that stops answering: Review shows the offline strip and keeps a note "
             + "written then on this Mac, the branch menu says the server is offline, Files is read-only and a file not "
-            + "open says Can't open; Reconnect once the server answers again puts the note there and opens the file",
-        launches: 2,
+            + "open says Can't open; Reconnect once the server answers again puts the note there and opens the file; "
+            + "a launch while it does not answer shows the place's saved tab waiting for it, and Remove machine with "
+            + "Stop drakkar-host keeps it with why after 20 s until Remove without stopping",
+        launches: 3,
         needsServer: true
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
         switch s.launch {
         case 1: try await ServerConnectScenario.connect(server, s: s)
-        default: try await goOffline(server, s: s)
+        case 2: try await goOffline(server, s: s)
+        default: try await offlineFromTheStart(server, s: s)
+        }
+    }
+
+    // MARK: - Third launch
+
+    /// The server does not answer from the start: the place's tab of the last launch shows from its saved layout, its
+    /// pane waiting for the server; Remove machine with Stop drakkar-host waits 20 s, keeps the server and says why,
+    /// and Remove without stopping removes it.
+    private static func offlineFromTheStart(_ server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        var shown: ProjectStore?
+        try await s.step("Look at the tab strip", within: .seconds(30)) {
+        } expect: {
+            let project = try s.found(store.projects.first, "sundial open again")
+            let place = try s.found(project.placeStores.first, "the place on \(server.name) from the cache")
+            try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
+            let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab of the last launch")
+            try s.check(pane.command == nil, "its pane waiting for \(server.name)", got: "started")
+            try s.check(project.strip.tabs.contains { $0.tab === place.tabs.first }, "in the strip", got: "not there")
+            shown = project
+        }
+        let project = try s.found(shown, "sundial")
+        let window = try s.ui.projectWindow(of: project.project.root)
+        await s.shot("offline-tabs", of: window)
+        var opened: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: window)
+        } expect: {
+            opened = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
+                "the Settings window"
+            )
+        }
+        let settings = try s.found(opened, "the Settings window")
+        try await s.step("Click Machines", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Remove machine…", in: settings)
+        }
+        try await s.step("Click Remove machine…") {
+            try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
+        }
+        try await s.step("Tick Stop drakkar-host") {
+            try s.user.press(try ServerPlaceScenario.box(ServerPlaceScenario.stopTitle, in: settings, s: s))
+        } expect: {
+            let box = try ServerPlaceScenario.box(ServerPlaceScenario.stopTitle, in: settings, s: s)
+            try ScenarioCheckFailure.requireEqual(box.value, "on", "Stop drakkar-host")
+        }
+        let failed = "Couldn't stop drakkar-host on \(server.name): it stayed offline for 20 s."
+        try await s.step("Click Remove", within: .seconds(45)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText(failed, in: settings), "why it did not stop", got: "not there")
+            let saved = try SavedMachines.read(in: s.root).servers.map(\.name)
+            try ScenarioCheckFailure.requireEqual(saved, [server.name], "\(server.name) kept in the list")
+            _ = try s.ui.accessibleButton("Retry", in: settings)
+        }
+        await s.shot("stop-failed", of: settings)
+        try await s.step("Click Remove without stopping", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Remove without stopping", in: settings))
+        } expect: {
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
+            try s.check(!s.ui.showsText("Remove \(server.name)?", in: settings), "the sheet closed", got: "still up")
         }
     }
 
@@ -286,6 +355,11 @@ enum ServerOfflineScenario {
             try s.check(!found.isEmpty, "the note in the notes of \(server.name)", got: "none")
         }
         await s.shot("back-online", of: window)
+        // The next launch finds the server not answering from the start.
+        try await s.prepare("\(server.name) refuses the app's key again") {
+            try await server.goOffline()
+        }
+        try await s.quitForNextLaunch(from: window)
     }
 
     /// The button of Review's footer titled `title`, on screen.
