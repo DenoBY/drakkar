@@ -123,6 +123,7 @@ struct ServerWiring {
             }
         }
         machines.connectionsSync = store.connectionsSync
+        store.hostNotices.onAway = { [weak machines] host, summary in machines?.cameBack(host: host, summary) }
         let placeMarks = PlaceMarks(app: store, machines: machines)
         placeMarks.start()
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in

@@ -135,6 +135,8 @@ package final class AppStore {
     package internal(set) var postponedLanguageServers: Set<String> = []
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter = NoticeCenter()
+    /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
+    package let hostNotices = HostNoticeRelay()
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
     /// The agent of the Scratch window, outside every project.
@@ -311,6 +313,7 @@ package final class AppStore {
         replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self
+        hostNotices.app = self
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in
             self?.noteBatchPurgedInBacklogs(batch)
@@ -373,6 +376,7 @@ package final class AppStore {
             await self?.statusLine(status) ?? ""
         }
         listenForHooks()
+        hostNotices.start()
         listenForHookOutages()
         listenForUnexpandedHeaders()
         listenForSettings()
@@ -416,6 +420,7 @@ package final class AppStore {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
         saveTask?.cancel()
+        hostNotices.stop()
         thisMacAwake.stop()
         trash.stop()
         flows.stop()
@@ -932,36 +937,29 @@ package final class AppStore {
         pane.changeTurn { $0.followHold(event, now: Date()) }
     }
 
-    /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
-    /// hook, the registry or the agent's exit changed the pane's.
+    /// Rings the dots of an event the user does not see, after a hook, the registry or the agent's exit changed the
+    /// pane's; the agent's host tells what needs a notice (``HostNoticeRelay``).
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         inbox.noteAgentStatusChanged()
         reportStatus(of: pane, from: before) {
             noteUnseen(of: pane, in: tab, of: project, from: before)
-        } notify: { kind in
-            notify(kind, project: project, tab: tab, pane: pane)
         }
     }
 
-    /// Notifies a status of the Scratch agent that needs it, and rings the rail's dot, as for an agent of a tab.
+    /// Rings the rail's dot of the Scratch agent, as for an agent of a tab.
     func scratchStatusChanged(of pane: PaneModel, from before: AgentStatus) {
         reportStatus(of: pane, from: before) {
             scratch.noteUnseen(of: pane, from: before)
-        } notify: { kind in
-            notifyScratch(kind, pane: pane)
         }
     }
 
-    private func reportStatus(
-        of pane: PaneModel,
-        from before: AgentStatus,
-        noteUnseen: () -> Void,
-        notify: (AgentStateNotice.Kind) -> Void
-    ) {
+    private func reportStatus(of pane: PaneModel, from before: AgentStatus, noteUnseen: () -> Void) {
+        defer { hostNotices.paneChanged(pane) }
         let after = pane.displayStatus
         // Only the agent's own limit is news: a limit its workspaces brought it was told by each of them.
         let reachedLimit = pane.reachedLimit
         pane.reachedLimit = false
+        // The answer to the user's prompt while the workspaces the agent created hold it is an event of its own.
         var answeredWhileHeld = false
         let own = pane.ownDisplayStatus
         let turnEnded = own == .done || own == .error || own.isLimit
@@ -969,23 +967,9 @@ package final class AppStore {
             pane.answersUserWhileHeld = false
             answeredWhileHeld = after.isBusy || (after.isLimit && !reachedLimit)
         }
-        // Each workspace told of its own end: the answer to their reports is not news of its own.
-        let answeredReports = pane.wokenByReports && turnEnded
-        if answeredReports { pane.wokenByReports = false }
+        if pane.wokenByReports, turnEnded { pane.wokenByReports = false }
         guard before != after || answeredWhileHeld else { return }
         noteUnseen()
-        if after == .needsYou {
-            notify(.needsYou)
-        } else if after == .done, before.isBusy, !answeredReports {
-            notify(.finished)
-        } else if after == .error {
-            notify(.failed)
-        } else if after.isLimit, reachedLimit {
-            notify(.limit)
-        } else if answeredWhileHeld {
-            // The answer to the user's prompt, though the workspaces the agent created still hold it.
-            notify(.finished)
-        }
         scheduleSave()
     }
 
@@ -999,27 +983,38 @@ package final class AppStore {
         return project.activeTabID == tab.id
     }
 
-    /// Notifies a status of the agent of an Inbox session that needs it; the row and the rail read its state themselves.
+    /// Follows the status of the agent of an Inbox session; the row and the rail read its state themselves.
     func inboxSessionStatusChanged(of pane: PaneModel, from before: AgentStatus) {
-        reportStatus(of: pane, from: before) {
-        } notify: { kind in
-            inboxPanes.notify(kind, pane: pane)
-        }
+        reportStatus(of: pane, from: before) {}
     }
 
-    /// Tells the user that the agent of `tab` needs them, finished or failed, unless they look at its tab.
+    /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
+    /// it: in its tab, Scratch or the Inbox.
     ///
     /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
     /// only the history.
+    ///
+    /// - Returns: The notice; `nil` when none was posted, as the user sees the agent or it is a restored session's
+    ///   old news.
+    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID? {
+        guard let agent = runningAgent(pane.agentID) else { return nil }
+        if let place = agent.place {
+            return notify(kind, project: place.project, tab: place.tab, pane: place.pane)
+        } else if inboxPanes.item(of: pane) != nil {
+            return inboxPanes.notify(kind, pane: pane)
+        }
+        return notifyScratch(kind, pane: pane)
+    }
+
     private func notify(
         _ kind: AgentStateNotice.Kind,
         project: ProjectStore,
         tab: TabModel,
         pane: PaneModel
-    ) {
-        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
+    ) -> UUID? {
+        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return nil }
         notifiedPanes[tab.id.uuidString] = pane.id
-        post(
+        return post(
             kind,
             of: pane,
             place: project.noticeTitle(of: tab),
@@ -1029,9 +1024,9 @@ package final class AppStore {
     }
 
     /// Tells the user that the Scratch agent needs them, finished or failed, unless they can see the window.
-    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) {
-        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return }
-        post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
+    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
+        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return nil }
+        return post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
     }
 
     private func post(
@@ -1040,7 +1035,7 @@ package final class AppStore {
         place: String,
         from source: NoticeSource,
         in window: NoticeWindow?
-    ) {
+    ) -> UUID {
         let ask = kind == .needsYou ? pane.ask : nil
         let detail =
             switch kind {
@@ -1049,7 +1044,7 @@ package final class AppStore {
             case .finished, .failed, .workspacesCreated: pane.statusDetail
             }
         let body = Self.notificationBody(kind, detail: detail)
-        noticeCenter.post(
+        return noticeCenter.post(
             .agent(AgentStateNotice(kind: kind, place: place, body: body, ask: ask)),
             category: kind.category,
             from: source,

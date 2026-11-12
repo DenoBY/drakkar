@@ -1237,6 +1237,13 @@ struct Harness {
         return await eventually { registry.read >= listed }
     }
 
+    /// Waits until this Mac's host took every hook played before, and the window took the notices it posted of them.
+    func noticesTold() async {
+        _ = await eventually { !store.holdsPlayedHooks }
+        await hooks.engine.withLock { $0 }?.waitForQueued()
+        await store.hostNotices.caughtUp()
+    }
+
     /// The turn of the agent in `pane` as this Mac's host follows it.
     func hostTurn(of pane: PaneModel) async -> AgentTurn? {
         await hooks.engine.withLock { $0 }?.turn(ofAgent: pane.agentID)

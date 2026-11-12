@@ -12,12 +12,28 @@ package struct HostNoticeList: Sendable {
     package struct Listing: Sendable, Hashable {
         /// The notices standing posted after the place asked for, oldest first.
         package var notices: [HostNotice]
+        /// The notices dismissed after the place asked for, posted before it; empty when ``complete``.
+        package var dismissed: [UUID]
         /// The summary of those notices.
         package var summary: NoticeSummary
         /// The place to list after next time.
         package var position: NoticePosition
         /// True when the place asked for was none, or one the journal no longer tells about.
         package var complete: Bool
+
+        package init(
+            notices: [HostNotice],
+            dismissed: [UUID] = [],
+            summary: NoticeSummary,
+            position: NoticePosition,
+            complete: Bool
+        ) {
+            self.notices = notices
+            self.dismissed = dismissed
+            self.summary = summary
+            self.position = position
+            self.complete = complete
+        }
     }
 
     private let client: HostClient
@@ -38,6 +54,7 @@ package struct HostNoticeList: Sendable {
         var page = try await client.call(method, .list(after: position))
         var listing = Listing(
             notices: page.notices,
+            dismissed: page.dismissed,
             summary: page.summary,
             position: page.position,
             complete: page.complete
@@ -46,7 +63,9 @@ package struct HostNoticeList: Sendable {
         while page.more, pages < Self.pageLimit {
             page = try await client.call(method, .list(after: page.position))
             let dismissed = Set(page.dismissed)
+            let posted = Set(listing.notices.map(\.id))
             listing.notices.removeAll { dismissed.contains($0.id) }
+            listing.dismissed += page.dismissed.filter { !posted.contains($0) }
             listing.notices += page.notices
             listing.position = page.position
             pages += 1

@@ -4,7 +4,8 @@ import Foundation
 import Observation
 
 /// Marks what the servers' places of the open projects list with their machine: the branch button and YOUR BRANCH
-/// row of each place, its workspaces in the sidebar, and the Backlog's tasks worked on there.
+/// row of each place, its workspaces in the sidebar, the Backlog's tasks worked on there, and the servers' Inbox
+/// items.
 @MainActor
 package final class PlaceMarks {
     private weak var app: AppStore?
@@ -84,6 +85,9 @@ package final class PlaceMarks {
             guard let name = app.machines.serverName(of: store.place.hostId) else { continue }
             things[.branch(store.project.root.path)] = name
             for workspace in store.workspaces { things[.workspace(workspace.path.path)] = name }
+        }
+        for (id, host) in app.inbox.itemMachines {
+            if let name = app.machines.serverName(of: host) { things[.inboxItem(id.uuidString)] = name }
         }
         // A task goes by the machine of its workspace or agent, which its link names on that machine.
         for project in app.projects {

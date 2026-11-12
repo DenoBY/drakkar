@@ -74,4 +74,50 @@ struct MachineCacheStoreTests {
         #expect(old.places.map(\.root) == ["/home/dev/projects/sundial"])
         #expect(old.places.first?.heldNotes == nil)
     }
+
+    /// A cache as a Drakkar before layout 2 reads it: only the places.
+    private struct LayoutOne: Decodable {
+        var places: [PlaceSnapshot]
+    }
+
+    @Test func layoutTwoKeepsTheNoticesPlaceAndTheInboxAndBothLayoutsReadEachOther() async throws {
+        let folder = try TempFolder()
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        let host = HostID(rawValue: "6f1c")
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Night logs",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            title: "3 errors in the night logs",
+            kind: .digest
+        )
+        let place = PlaceSnapshot(root: "/home/dev/projects/sundial", home: "/home/dev", branch: "main")
+        let cache = MachineCache(
+            places: [place],
+            notices: NoticePlace(journal: UUID(), seq: 42),
+            inbox: [item]
+        )
+        await store.save(cache, for: host)
+        let read = try #require(await store.load(host))
+        #expect(read == cache)
+        #expect(read.version == 2)
+
+        // An older Drakkar reads the places and leaves the rest.
+        let file = folder.url.appending(path: "machines/6f1c/cache.json")
+        let written = try Data(contentsOf: file)
+        #expect(try JSONDecoder().decode(LayoutOne.self, from: written).places == [place])
+
+        // A cache of layout 1, the sample an older Drakkar wrote, reads without them.
+        let sample = """
+            {"places":[{"additions":0,"branch":"main","deletions":0,"home":"/home/dev",\
+            "root":"/home/dev/projects/sundial","workspaces":[]}]}
+            """
+        try Data(sample.utf8).write(to: file)
+        let old = try #require(await store.load(host))
+        #expect(old.version == 1)
+        #expect(old.places == [place])
+        #expect(old.notices == nil)
+        #expect(old.inbox == nil)
+    }
 }

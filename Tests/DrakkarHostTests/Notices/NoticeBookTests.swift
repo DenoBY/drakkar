@@ -118,44 +118,110 @@ struct NoticeBookTests {
     }
 }
 
-@Suite("The notices of an agent's events")
+@Suite("The notices of an agent's turn")
 struct AgentNoticesTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    func outcome(_ kind: AgentEvent.Kind, subagent: String? = nil) -> AgentNotices.Outcome {
-        AgentNotices.outcome(
-            of: AgentEvent(agent: .claude, paneID: "p", sessionID: "s", subagentID: subagent, kind: kind),
-            at: now
-        )
+    func turn(_ status: AgentStatus, reachedLimit: Bool = false) -> AgentTurn {
+        var turn = AgentTurn()
+        turn.status = status
+        turn.reachedLimit = reachedLimit
+        return turn
     }
 
-    @Test("A turn's end, failure, limit and a question each post the agent's notice; work again takes it back")
+    func told(_ before: AgentStatus, _ after: AgentStatus, reachedLimit: Bool = false) -> AgentNotices.Told {
+        var after = turn(after, reachedLimit: reachedLimit)
+        var marks = AgentNotices.Marks()
+        return AgentNotices.told(from: before, to: &after, marks: &marks)
+    }
+
+    @Test("A question, a turn done, failed or at its own limit each tell; work again takes the notice back")
     func kinds() {
-        #expect(outcome(.turnEnded(lastMessage: "Done.", work: nil)).posted.map(\.kind) == [.done])
-        #expect(outcome(.turnEnded(lastMessage: "Done.", work: nil)).posted.first?.body == "Done.")
-        #expect(
-            outcome(.turnFailed(error: "server_error", details: "500", lastMessage: nil, work: nil)).posted.map(\.body)
-                == ["500"]
-        )
-        #expect(outcome(.limitReached(lastMessage: nil, work: nil)).posted.map(\.kind) == [.limit])
-        #expect(outcome(.needsUser(activity: "Bash", ask: nil)).posted.map(\.subject) == ["agent:p"])
-        #expect(outcome(.working(activity: nil)) == AgentNotices.Outcome(dismissed: ["agent:p"]))
-        #expect(outcome(.promptSubmitted(by: .user, title: nil)).dismissed == ["agent:p"])
+        #expect(told(.working, .done) == .notice(.done))
+        #expect(told(.working, .needsYou) == .notice(.needsYou))
+        #expect(told(.working, .error) == .notice(.failed))
+        #expect(told(.working, .limit(resetsAt: nil), reachedLimit: true) == .notice(.limit))
+        #expect(told(.done, .working) == .backAtWork)
+        #expect(told(.needsYou, .waiting(agents: 1)) == .backAtWork)
     }
 
-    @Test("This Mac's host keeps its notices in memory; a server's keeps the journal in its data folder")
+    @Test("A status told once is not told again; a done with no turn before it, or a limit not its own, tells none")
+    func onlyChanges() {
+        #expect(told(.done, .done) == .nothing)
+        #expect(told(.needsYou, .needsYou) == .nothing)
+        #expect(told(.idle, .done) == .nothing)
+        #expect(told(.working, .limit(resetsAt: nil)) == .nothing)
+        #expect(told(.working, .idle) == .nothing)
+    }
+
+    @Test("The limit is taken as the window takes its pane's: told once")
+    func limitTaken() {
+        var after = turn(.limit(resetsAt: nil), reachedLimit: true)
+        var marks = AgentNotices.Marks()
+        #expect(AgentNotices.told(from: .working, to: &after, marks: &marks) == .notice(.limit))
+        #expect(!after.reachedLimit)
+    }
+
+    @Test("A turn the reports of its workspaces woke ends without news, and takes the mark")
+    func wokenByReports() {
+        var after = turn(.done)
+        var marks = AgentNotices.Marks(wokenByReports: true)
+        #expect(AgentNotices.told(from: .working, to: &after, marks: &marks) == .nothing)
+        #expect(!marks.wokenByReports)
+    }
+
+    @Test("A notice carries what the event said, kept to its start, and a question what it asks")
+    func words() {
+        func notice(_ kind: AgentEvent.Kind, _ told: HostNotice.Kind) -> HostNotice? {
+            let event = AgentEvent(agent: .claude, paneID: "p", sessionID: "s", kind: kind)
+            return AgentNotices.outcome(
+                of: .notice(told),
+                agent: ("p", .claude),
+                turn: turn(.done),
+                event: event,
+                at: now
+            ).posted.first
+        }
+        #expect(notice(.turnEnded(lastMessage: "Done.", work: nil), .done)?.body == "Done.")
+        #expect(
+            notice(.turnFailed(error: "server_error", details: "500", lastMessage: nil, work: nil), .failed)?.body
+                == "500"
+        )
+        let long = notice(.turnEnded(lastMessage: String(repeating: "word ", count: 2000), work: nil), .done)?.body
+        #expect(long?.count == HostNotice.bodyLimit)
+        #expect(long?.hasSuffix("…") == true)
+        let ask = AgentAsk.Draft(verb: .run, subject: .command("make"))
+        #expect(notice(.needsUser(activity: "Bash", ask: ask), .needsYou)?.ask == ask)
+        #expect(notice(.needsUser(activity: "Bash", ask: ask), .needsYou)?.subject == "agent:p")
+    }
+
+    @Test("A turn that failed for the login is the machine's trouble too, and a turn done ends it")
+    func login() {
+        func outcome(_ kind: AgentEvent.Kind, subagent: String? = nil) -> AgentNotices.Outcome {
+            AgentNotices.machineOutcome(
+                of: AgentEvent(agent: .claude, paneID: "p", sessionID: "s", subagentID: subagent, kind: kind),
+                at: now
+            )
+        }
+        let failed = outcome(
+            .turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil, signedOut: true)
+        )
+        #expect(failed.posted.map(\.kind) == [.machine])
+        #expect(failed.posted.first?.trouble == .claudeLogin)
+        // The error's words are the adapter's to read: the notices go by what it told.
+        let unread = outcome(.turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil))
+        #expect(unread.posted.isEmpty)
+        #expect(outcome(.turnEnded(lastMessage: nil, work: nil)).dismissed == [HostNotice.subject(of: .claudeLogin)])
+        #expect(outcome(.turnEnded(lastMessage: nil, work: BackgroundWork(agents: ["a"]))) == AgentNotices.Outcome())
+        #expect(outcome(.turnEnded(lastMessage: nil, work: nil), subagent: "a") == AgentNotices.Outcome())
+    }
+
+    @Test("This Mac's host keeps its journal in its data folder as a server's does; one told not to keeps it in memory")
     func journalOnDisk() async throws {
         for keeps in [false, true] {
             let folder = FileManager.default.temporaryDirectory.appending(path: "host-notices-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
-            let engine = HostEngine(
-                identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-                platform: InProcessHost.systemPlatform,
-                storage: .inFolder(folder, log: SilentLog()),
-                claude: InProcessHost.noClaude,
-                agents: AgentRegistry([]),
-                keepsNotices: keeps
-            )
+            let engine = engine(in: folder, keepsNotices: keeps)
             let session = "11111111-1111-4111-8111-111111111111"
             _ = await engine.receiveHook(TestHooks.request("UserPromptSubmit", agent: "pane-1", session: session))
             _ = await engine.receiveHook(TestHooks.request("Stop", agent: "pane-1", session: session))
@@ -166,31 +232,39 @@ struct AgentNoticesTests {
         }
     }
 
-    @Test("A long message is kept to its start, so a page of notices fits a frame")
-    func longMessage() {
-        let message = String(repeating: "word ", count: 2000)
-        let body = outcome(.turnEnded(lastMessage: message, work: nil)).posted.first?.body
-        #expect(body?.count == HostNotice.bodyLimit)
-        #expect(body?.hasSuffix("…") == true)
+    @Test("Hooks post an agent's notice once per status: a second Stop posts nothing, work again takes it back")
+    func hooksOnTheEngine() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "host-notices-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let engine = engine(in: folder, keepsNotices: false)
+        let session = "11111111-1111-4111-8111-111111111111"
+        func hook(_ name: String, _ extra: String = "") async {
+            _ = await engine.receiveHook(TestHooks.request(name, agent: "pane-1", session: session, extra))
+        }
+        await hook("UserPromptSubmit")
+        await hook("Stop", #","last_assistant_message":"All done.""#)
+        let book = await engine.notices
+        let first = book.page(after: nil)
+        #expect(first.notices.map(\.kind) == [.done])
+        #expect(first.notices.first?.body == "All done.")
+        await hook("Stop")
+        #expect(book.page(after: nil).position == first.position)
+        await hook("UserPromptSubmit")
+        #expect(book.page(after: nil).notices.isEmpty)
+        await hook("PermissionRequest", #","tool_name":"Bash","tool_input":{"command":"make"}"#)
+        #expect(book.page(after: nil).notices.map(\.kind) == [.needsYou])
+        await hook("PostToolUse", #","tool_name":"Bash""#)
+        #expect(book.page(after: nil).notices.isEmpty)
     }
 
-    @Test("A turn that leaves work in the background is not done yet; a subagent's events tell nothing")
-    func notYet() {
-        let waiting = outcome(.turnEnded(lastMessage: nil, work: BackgroundWork(agents: ["a"])))
-        #expect(waiting.posted.isEmpty)
-        #expect(outcome(.turnEnded(lastMessage: nil, work: nil), subagent: "a") == AgentNotices.Outcome())
-    }
-
-    @Test("A turn that failed for the login is the machine's trouble too, and a turn done ends it")
-    func login() {
-        let failed = outcome(
-            .turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil, signedOut: true)
+    private func engine(in folder: URL, keepsNotices: Bool) -> HostEngine {
+        HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: InProcessHost.systemPlatform,
+            storage: .inFolder(folder, log: SilentLog()),
+            claude: InProcessHost.noClaude,
+            agents: AgentRegistry([]),
+            keepsNotices: keepsNotices
         )
-        #expect(failed.posted.map(\.kind) == [.failed, .machine])
-        // The error's words are the adapter's to read: the notices go by what it told.
-        let unread = outcome(.turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil))
-        #expect(unread.posted.map(\.kind) == [.failed])
-        #expect(failed.posted.last?.trouble == .claudeLogin)
-        #expect(outcome(.turnEnded(lastMessage: nil, work: nil)).dismissed == [HostNotice.subject(of: .claudeLogin)])
     }
 }

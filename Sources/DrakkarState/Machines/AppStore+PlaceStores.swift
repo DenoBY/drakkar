@@ -17,20 +17,40 @@ extension AppStore {
             self?.syncAllPlaces()
             self?.connectionsSync?.reachChanged()
             self?.replicas.refresh()
+            self?.hostNotices.sync()
+            self?.syncInboxMachines()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
-        guard let cache = services.machineCache else { return }
+        let cache = services.machineCache
         tasks.append(
             Task { [weak self] in
                 guard let self else { return }
                 await machines.serversLoaded()
-                for id in machines.servers.compactMap({ $0.hostId.map(HostID.init(rawValue:)) }) {
-                    guard let kept = await cache.load(id), machines.caches[id] == nil else { continue }
-                    machines.caches[id] = kept
+                let servers = machines.servers.compactMap { $0.hostId.map(HostID.init(rawValue:)) }
+                for id in servers {
+                    guard let kept = await cache?.load(id) else { continue }
+                    // Re-check after await: what was kept meanwhile is newer than the file.
+                    machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
                 }
                 syncAllPlaces()
+                // The servers' notices are read from the place their caches keep.
+                hostNotices.serversLoaded()
+                syncInboxMachines()
             }
         )
+    }
+
+    /// Follows the Inbox of each server whose host answers, and shows what was kept of the others'.
+    func syncInboxMachines() {
+        var reached: [HostID: HostClient] = [:]
+        for (name, reach) in machines.reached {
+            if let link = machines.link(of: name) { reached[reach.hostId] = link.client }
+        }
+        var cached: [HostID: [InboxItem]] = [:]
+        for id in machines.servers.compactMap({ $0.hostId.map(HostID.init(rawValue:)) }) {
+            if let items = machines.caches[id]?.inbox { cached[id] = items }
+        }
+        inbox.syncServers(reached: reached, cached: cached)
     }
 
     /// Brings the place stores of every open project in line with their places and machines.
@@ -137,7 +157,8 @@ extension AppStore {
         let snapshots = stores.compactMap { store in store.services.serverHome.map { store.snapshot(home: $0) } }
         let open = Set(snapshots.map(\.root))
         let others = machines.caches[id]?.places.filter { !open.contains($0.root) } ?? []
-        let kept = MachineCache(places: snapshots + others)
+        var kept = machines.caches[id] ?? MachineCache()
+        kept.places = snapshots + others
         machines.caches[id] = kept
         Task { await cache.save(kept, for: id) }
     }
@@ -166,10 +187,12 @@ extension AppStore {
     /// before the app quits.
     func keepPlaceCaches() async {
         guard let cache = services.machineCache else { return }
+        let pending = Set(cacheWrites.keys)
         for write in cacheWrites.values { write.cancel() }
         cacheWrites.removeAll()
         let kept = placeStores.filter { $0.isPlaceLive || $0.review?.heldBase != nil }
-        let ids = Set(kept.compactMap { $0.services.server?.id })
+        // What waited a moment to be kept, such as how far the notices were read, is kept now too.
+        let ids = Set(kept.compactMap { $0.services.server?.id }).union(pending)
         for id in ids {
             keepCache(of: id)
             if let kept = machines.caches[id] { await cache.save(kept, for: id) }

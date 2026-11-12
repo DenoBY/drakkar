@@ -181,11 +181,13 @@ struct UnseenRingTests {
         let agents = try await agents(harness)
         let project = agents.project
         finish(harness, try agents.pane(agents.first))
+        await harness.noticesTold()
         let closed = try #require(harness.store.notices.first)
         harness.store.dismissNotice(id: closed.id)
         #expect(project.unseenEvent(of: agents.first) == .done)
 
         finish(harness, try agents.pane(agents.second))
+        await harness.noticesTold()
         let notice = try #require(harness.store.notices.first)
         #expect(notice.tabID == agents.second.id)
         harness.store.openNotice(notice)
@@ -299,6 +301,7 @@ struct UnseenRingTests {
         )
         #expect(project.noticeTitle(of: agents.second) == "\(place) · Token refresh")
         send(harness, .stop, to: pane)
+        await harness.noticesTold()
         #expect(harness.store.notices.first?.title == "\(place) · Token refresh")
 
         let single = Harness()
@@ -314,6 +317,7 @@ struct UnseenRingTests {
         let pane = try agents.pane(agents.first)
         send(harness, .userPromptSubmit, to: pane)
         send(harness, .stopFailure, to: pane, error: "server_error")
+        await harness.noticesTold()
         let notice = try #require(harness.store.notices.first)
         #expect(notice.kind == .failed)
         #expect(notice.tabID == agents.first.id)
