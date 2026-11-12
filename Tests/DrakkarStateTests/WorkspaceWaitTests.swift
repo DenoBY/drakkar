@@ -502,6 +502,10 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         creator.send(.stop, to: child)
         #expect(await eventually { creator.pane.displayStatus == .done })
+        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
+        // The host tells the child's notice after the event: once the child works again, the host takes back one the
+        // window has not shown yet, and it never shows.
+        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
         creator.project.markSeen(creator.tab)
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
 
@@ -512,7 +516,6 @@ struct WorkspaceWaitTests {
         creator.send(.stop, to: child)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
-        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
         #expect(await eventually { creator.notified.count == 2 })
         #expect(creator.notified == [childTab.id.uuidString, childTab.id.uuidString])
     }
