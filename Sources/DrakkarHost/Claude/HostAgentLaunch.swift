@@ -106,8 +106,10 @@ enum HostAgentLaunch {
         )
     }
 
-    /// The terminal of a session of an automation: its run's tools, servers, skills and model, the project to read,
-    /// the settings that only report its status, and no sandbox: the user approves its commands. Its folder's
+    /// The terminal of a session of an automation.
+    ///
+    /// It has its run's tools, servers, skills and model, the project to read, the settings that only report its
+    /// status, and no sandbox: the user approves its commands. Its folder's
     /// instructions are not the agent's to follow, so the project's `CLAUDE.md` stays out too.
     private static func terminal(
         for params: AgentRunParams,

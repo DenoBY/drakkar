@@ -4,9 +4,10 @@
     import Foundation
 #endif
 
-/// The MCP server of one SSH connection, `exec` its one tool, as every machine serves it: the Mac with its key in
-/// Keychain or a file, a server with the key at the path it has there. The key stays with the machine that runs `ssh`:
-/// the agent gets what the command printed.
+/// The MCP server of one SSH connection, `exec` its one tool, as every machine serves it.
+///
+/// The Mac runs it with its key in Keychain or a file, a server with the key at the path it has there. The key stays
+/// with the machine that runs `ssh`: the agent gets what the command printed.
 package enum SSHExecTool {
     /// The time a command may take when the agent gives it none.
     package static let commandLimit = Duration.seconds(600)
@@ -45,7 +46,8 @@ package enum SSHExecTool {
         connection: String,
         serverVersion: String,
         agentIdleLimit: Duration,
-        exec: @escaping @Sendable (_ command: String, _ timeout: Duration) async -> Result<ProcessResult, SSHExecFailure>
+        exec:
+            @escaping @Sendable (_ command: String, _ timeout: Duration) async -> Result<ProcessResult, SSHExecFailure>
     ) -> MCPStdioResponder {
         let standard = commandLimit.components.seconds
         let most = Int(maxCommandLimit(agentIdleLimit: agentIdleLimit).components.seconds)

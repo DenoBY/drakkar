@@ -175,7 +175,7 @@ struct ConnectionsSyncRunnerTests {
         #expect(kept.knownHosts == ssh.knownHosts)
         // Neither the Mac's key file nor another server's path goes there.
         #expect(kept.definition["key_file"] == nil && kept.definition["machine_keys"] == nil)
-        let sent = String(decoding: try JSONEncoder().encode(kept), as: UTF8.self)
+        let sent = String(bytes: try JSONEncoder().encode(kept), encoding: .utf8) ?? ""
         #expect(!sent.contains("~/keys/prod") && !sent.contains("/Users/me/.ssh"))
         #expect(try await server.secrets().isEmpty)
 

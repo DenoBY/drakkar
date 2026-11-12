@@ -61,9 +61,10 @@ struct ConnectionService: CallService {
 package enum SSHKeyPath {
     /// The home folder a key's `~/` names: `HOME`, as `ssh` itself reads it.
     package static var home: String {
-        ProcessInfo.processInfo.environment["HOME"] ?? FileManager.default.homeDirectoryForCurrentUser.path(
-            percentEncoded: false
-        )
+        ProcessInfo.processInfo.environment["HOME"]
+            ?? FileManager.default.homeDirectoryForCurrentUser.path(
+                percentEncoded: false
+            )
     }
 
     /// `path` with a leading `~/` as `home`.

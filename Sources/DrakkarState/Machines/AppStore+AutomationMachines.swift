@@ -25,6 +25,7 @@ extension AppStore {
     /// - Parameters:
     ///   - path: The place's root on its machine.
     ///   - host: The machine; `nil` for this Mac, whose place is the project's root.
+    /// - Returns: The root.
     package func projectRoot(ofPlaceAt path: String, on host: HostID?) -> URL? {
         let key = PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
         let machine = host ?? services.thisMacId
@@ -52,6 +53,7 @@ extension AppStore {
     /// - Parameters:
     ///   - root: The project's root on this Mac.
     ///   - host: The machine; `nil` for this Mac.
+    /// - Returns: The place's root there.
     package func placePath(ofProjectAt root: URL, on host: HostID?) -> String? {
         let machine = host ?? services.thisMacId
         return places(ofProjectAt: root).first { $0.hostId == machine }?.path.path(percentEncoded: false)

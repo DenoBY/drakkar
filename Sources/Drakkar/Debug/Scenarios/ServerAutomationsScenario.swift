@@ -222,7 +222,10 @@ enum ServerAutomationsScenario {
         let left = try await s.prepare("When the app lost \(server.name)") { try readTime(awayFile, s) }
         let back = try await s.prepare("When it let the app in again") { try readTime(backFile, s) }
         var item: InboxItem?
-        try await s.step("A failure of a run while away comes to the Inbox once \(server.name) answers", within: .seconds(90)) {
+        try await s.step(
+            "A failure of a run while away comes to the Inbox once \(server.name) answers",
+            within: .seconds(90)
+        ) {
         } expect: {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
             let items = store.inbox.items.filter { $0.automationName == away }

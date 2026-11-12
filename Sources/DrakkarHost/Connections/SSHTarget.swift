@@ -27,6 +27,7 @@ struct SSHTarget: Sendable, Hashable {
     ///   - knownHosts: The file of the confirmed host keys.
     ///   - command: The command for the remote shell.
     ///   - timeout: The time it may take.
+    /// - Returns: The process to run.
     func request(key: String, knownHosts: String, command: String, timeout: Duration) -> ProcessRequest {
         var request = ProcessRequest(
             executable: "/usr/bin/env",
@@ -63,6 +64,7 @@ struct SSHTarget: Sendable, Hashable {
     ///   - names: The connections a script may reach; their names hold nothing a shell would read.
     ///   - program: The path of `drakkar-host`.
     ///   - folder: The folder of the command.
+    /// - Throws: When it can't be written.
     static func writeScriptCommand(for names: [String], program: String, in folder: URL) throws {
         let script = """
             #!/bin/sh
@@ -80,6 +82,10 @@ struct SSHTarget: Sendable, Hashable {
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        try StoredFile.write(Data(script.utf8), to: folder.appending(path: "ssh", directoryHint: .notDirectory), mode: 0o700)
+        try StoredFile.write(
+            Data(script.utf8),
+            to: folder.appending(path: "ssh", directoryHint: .notDirectory),
+            mode: 0o700
+        )
     }
 }

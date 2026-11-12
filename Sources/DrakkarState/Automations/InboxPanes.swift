@@ -4,6 +4,14 @@ import DrakkarServices
 import Foundation
 import Observation
 
+/// A pane of `Continue in terminal` whose session goes on on a server.
+struct InboxServerPane {
+    let pane: PaneModel
+    let host: HostID
+    /// The client of the server's host.
+    let client: HostClient
+}
+
 /// The sessions of `Continue in terminal`: a pane per Inbox item, in no tab and no project.
 ///
 /// As for Scratch, project statuses, flows, workspace reports and Drakkar's tools never see these panes, and a relaunch
@@ -25,7 +33,7 @@ package final class InboxPanes: InboxSessions {
     /// Where each pane's agent starts, by pane.
     @ObservationIgnored private var places: [UUID: AgentLaunchPlace] = [:]
     /// The server of each pane whose session goes on there, by pane, with the client of its host.
-    @ObservationIgnored private var servers: [UUID: (host: HostID, client: HostClient)] = [:]
+    @ObservationIgnored private var servers: [UUID: InboxServerPane] = [:]
 
     init(services: AutomationServices?, adapters: AgentAdapterSet) {
         self.services = services
@@ -74,8 +82,8 @@ package final class InboxPanes: InboxSessions {
     }
 
     /// The panes whose sessions go on on servers, each with its server and the client of its host.
-    var serverPanes: [(pane: PaneModel, host: HostID, client: HostClient)] {
-        panes.values.compactMap { pane in servers[pane.id].map { (pane, $0.host, $0.client) } }
+    var serverPanes: [InboxServerPane] {
+        panes.values.compactMap { servers[$0.id] }
     }
 
     package func state(ofItem id: UUID) -> InboxSessionState {
@@ -162,7 +170,7 @@ package final class InboxPanes: InboxSessions {
         let pane = PaneModel(kind: automation.agent, directory: session.folder)
         // What a resumed session reports before its first work is old news.
         pane.isQuietAfterRestore = true
-        servers[pane.id] = (server, client)
+        servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
         panes[id] = pane
         showingTerminal.insert(id)
         app.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)

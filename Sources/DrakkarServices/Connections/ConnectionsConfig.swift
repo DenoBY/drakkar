@@ -183,10 +183,11 @@ package actor ConnectionsConfig {
             allowed: allowed,
             allowedProjects: allowedProjects(),
             liveFolders: storedLayout().folders,
-            knownHosts: { SSHKnownHosts.confirmedLines(of: $0, in: support) }
-        ) { connection, names throws(KeychainError) in
-            try await secrets.values(of: names, in: connection.name, asking: asking)
-        }
+            knownHosts: { SSHKnownHosts.confirmedLines(of: $0, in: support) },
+            values: { connection, names throws(KeychainError) in
+                try await secrets.values(of: names, in: connection.name, asking: asking)
+            }
+        )
         // Values move in Keychain ahead of the files: a rename begun during the reads may have taken some.
         guard !isMoving, movingRenames() == nil else { throw .renaming }
         return source
@@ -246,7 +247,11 @@ package actor ConnectionsConfig {
         // The servers' key paths are the user's alone: an agent's version keeps those the connection has.
         if case .ssh(var server) = proposed.kind {
             let kept = [live.named(connection.name), allowed.named(connection.name)].compactMap(\.self).first
-            if case .ssh(let current)? = kept?.kind { server.machineKeys = current.machineKeys } else { server.machineKeys = [:] }
+            if case .ssh(let current)? = kept?.kind {
+                server.machineKeys = current.machineKeys
+            } else {
+                server.machineKeys = [:]
+            }
             proposed.kind = .ssh(server)
         }
         live.put(proposed)

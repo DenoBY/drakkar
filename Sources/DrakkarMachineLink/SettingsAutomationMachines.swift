@@ -133,7 +133,9 @@ package final class SettingsAutomationMachines {
         guard let app, let id = app.automations.entry(slug: row)?.automation?.id else { return nil }
         if !app.automations.runningRuns(of: id).isEmpty { return .runsNow(row, name: name) }
         let asks = app.inbox.items.contains { item in
-            guard item.automationID == id, item.archivedAt == nil, case .question(_, nil) = item.kind else { return false }
+            guard item.automationID == id, item.archivedAt == nil, case .question(_, nil) = item.kind else {
+                return false
+            }
             return true
         }
         return asks ? .waitsForAnswer(row, name: name) : nil

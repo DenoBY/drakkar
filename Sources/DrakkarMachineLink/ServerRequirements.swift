@@ -133,6 +133,7 @@ package enum SandboxWords {
     /// - Parameters:
     ///   - sandbox: What the machine shows.
     ///   - machine: The machine's name.
+    /// - Returns: The words.
     package static func why(_ sandbox: SandboxCheck, on machine: String) -> String {
         switch sandbox.userNamespaces {
         case .deniedBySysctl where sandbox.missingPackages.isEmpty:
@@ -148,7 +149,8 @@ package enum SandboxWords {
         var text = "Automations run their commands in bubblewrap"
         switch (sandbox.socat, profile) {
         case (false, true):
-            text += "; socat gives the sandbox its network, and Ubuntu lets bubblewrap make namespaces only with an "
+            text +=
+                "; socat gives the sandbox its network, and Ubuntu lets bubblewrap make namespaces only with an "
                 + "AppArmor profile."
         case (false, false): text += "; socat gives the sandbox its network."
         case (true, true):

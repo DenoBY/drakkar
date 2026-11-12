@@ -29,7 +29,11 @@ struct AutomationMachinesTests {
         let client = try await server.client()
         // The same folder's name on both machines stays two rows.
         let theirs = try await HostAutomations(client: client).create(automation("Morning logs"), prompt: "Read.")
-        fixture.automations.syncServers(reached: [server.id: ("dev-1", client)], known: [server.id: "dev-1"], cached: [:])
+        fixture.automations.syncServers(
+            reached: [server.id: ("dev-1", client)],
+            known: [server.id: "dev-1"],
+            cached: [:]
+        )
         let key = AutomationsStore.rowKey(theirs.slug, on: server.id)
         #expect(await eventually { fixture.automations.entries.map(\.slug) == [own.slug, key] })
         #expect(fixture.automations.machine(ofRow: key) == server.id)
@@ -49,7 +53,11 @@ struct AutomationMachinesTests {
         let client = try await server.client()
         let theirs = try await HostAutomations(client: client).create(automation("Disk watch"), prompt: "Look.")
         let id = try #require(theirs.automation?.id)
-        fixture.automations.syncServers(reached: [server.id: ("dev-1", client)], known: [server.id: "dev-1"], cached: [:])
+        fixture.automations.syncServers(
+            reached: [server.id: ("dev-1", client)],
+            known: [server.id: "dev-1"],
+            cached: [:]
+        )
         let key = AutomationsStore.rowKey(theirs.slug, on: server.id)
         #expect(await eventually { fixture.automations.entry(slug: key) != nil })
 

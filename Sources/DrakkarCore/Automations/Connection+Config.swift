@@ -99,6 +99,7 @@ extension Connection {
     ///   - port: The port.
     ///   - user: The user.
     ///   - key: Where the private key is.
+    ///   - machineKeys: The path of the key on each server that has one, by its host id.
     /// - Returns: The connection.
     /// - Throws: `ConnectionConfigError` with the reason.
     package static func ssh(

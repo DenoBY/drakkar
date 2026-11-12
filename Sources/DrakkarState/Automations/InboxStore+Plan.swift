@@ -30,7 +30,9 @@ extension InboxStore {
         let clock = ContinuousClock()
         let deadline = clock.now + Self.placeWait
         while clock.now < deadline {
-            if let place = project.placeStore(on: host), place.isPlaceLive, place.workspaceLayout != nil { return place }
+            if let place = project.placeStore(on: host), place.isPlaceLive, place.workspaceLayout != nil {
+                return place
+            }
             try? await Task.sleep(for: .milliseconds(250))
         }
         throw .refused(reason: Self.offlineBlock.reason)

@@ -470,7 +470,9 @@ package final class AutomationsStore {
         guard let services else { throw .noSuchAutomation }
         // A run not listed is this Mac's, as before servers.
         var host = services.host
-        if let listed = running.first(where: { $0.id == run }) { host = try home(ofAutomation: listed.automationID).host }
+        if let listed = running.first(where: { $0.id == run }) {
+            host = try home(ofAutomation: listed.automationID).host
+        }
         do throws(AutomationStoreError) {
             _ = try await host.request(.stop(runID: run))
         } catch {

@@ -26,19 +26,16 @@ extension AppStore {
         let attempt = UUID()
         pane.agentStartAttempt = attempt
         followServerAgents(of: host, client: client)
+        let server = InboxServerPane(pane: pane, host: host, client: client)
         Task { [weak self] in
-            await self?.startInboxServerAgent(in: pane, item: item, session: session, on: host, client, attempt)
+            await self?.startInboxServerAgent(on: server, item: item, session: session, attempt: attempt)
         }
     }
 
-    private func startInboxServerAgent(
-        in pane: PaneModel,
-        item: UUID,
-        session: String,
-        on host: HostID,
-        _ client: HostClient,
-        _ attempt: UUID
-    ) async {
+    private func startInboxServerAgent(on server: InboxServerPane, item: UUID, session: String, attempt: UUID) async {
+        let pane = server.pane
+        let host = server.host
+        let client = server.client
         let start = AgentStart.resume(sessionID: session)
         guard let terminals = services.serverTerminals else {
             cannotLaunchAgent(in: pane, start: start)

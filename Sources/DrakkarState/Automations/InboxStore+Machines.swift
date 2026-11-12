@@ -178,7 +178,6 @@ extension InboxStore {
         return .sent
     }
 
-
     /// Stops following the servers' Inboxes.
     func stopServers() {
         for source in serverInboxes.values { source.follow?.cancel() }

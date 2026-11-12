@@ -4,8 +4,10 @@ import Foundation
 
 /// The connections this Mac allowed, as the machines that sync connections get them.
 package struct AllowedConnections: Sendable, Hashable {
-    /// Each allowed connection; its `project` is the root on this Mac of the project its folder is bound to. An SSH
-    /// connection carries the path of the key on each machine, which the sync gives each machine its own of alone.
+    /// Each allowed connection; its `project` is the root on this Mac of the project its folder is bound to.
+    ///
+    /// An SSH connection carries the path of the key on each machine, which the sync gives each machine its own of
+    /// alone.
     package var connections: [SyncedConnection]
     /// The values of their secrets, by key; an SSH key and its passphrase are never among them.
     package var secrets: [SecretKey: String]

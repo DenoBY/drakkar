@@ -58,21 +58,7 @@ extension HostEngine {
         guard let agent = UUID(uuidString: agentID) else {
             throw Self.sessionRefusal("This session can't be continued.")
         }
-        let places = parts.places
-        guard let item = InboxFolder(places: places).item(id) else { throw .notFound }
-        let runs = AutomationRunStore(places: places, log: parts.log)
-        let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
-        guard case .resume(let asked) = start, let session, asked == session else {
-            throw Self.sessionRefusal("This run left no session to go on with.")
-        }
-        if runs.holdsSession(run: item.runID, session: session), parts.schedulerIsAlive() {
-            let name = item.automationName
-            throw Self.sessionRefusal("\(name) is still running, so its agent can't go on in a terminal yet.")
-        }
-        let answers = AutomationRequestFolder(places: places, log: parts.log).pending()
-        if answers.contains(where: { if case .answer(id, _) = $0.action { true } else { false } }) {
-            throw Self.sessionRefusal("Your answer is on its way to the agent, so it can't go on in a terminal.")
-        }
+        let item = try Self.freeSession(of: id, start: start, parts: parts)
         let store = parts.store()
         guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
             throw Self.sessionRefusal("\(item.automationName) is gone.")
@@ -142,6 +128,31 @@ extension HostEngine {
     nonisolated func removeAutomationSessionFiles(ofAgent agentID: String) {
         guard let parts = automationParts, let agent = UUID(uuidString: agentID) else { return }
         try? FileManager.default.removeItem(at: Self.automationSessionFiles(in: parts, agent: agent))
+    }
+
+    /// The item `id` whose session `start` resumes, when nothing else holds that session: a run, or an answer on
+    /// its way to the agent.
+    private static func freeSession(
+        of id: UUID,
+        start: AgentSessionStart,
+        parts: AutomationRunnerParts
+    ) throws(HostError) -> InboxItem {
+        let places = parts.places
+        guard let item = InboxFolder(places: places).item(id) else { throw .notFound }
+        let runs = AutomationRunStore(places: places, log: parts.log)
+        let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
+        guard case .resume(let asked) = start, let session, asked == session else {
+            throw sessionRefusal("This run left no session to go on with.")
+        }
+        if runs.holdsSession(run: item.runID, session: session), parts.schedulerIsAlive() {
+            let name = item.automationName
+            throw sessionRefusal("\(name) is still running, so its agent can't go on in a terminal yet.")
+        }
+        let answers = AutomationRequestFolder(places: places, log: parts.log).pending()
+        if answers.contains(where: { if case .answer(id, _) = $0.action { true } else { false } }) {
+            throw sessionRefusal("Your answer is on its way to the agent, so it can't go on in a terminal.")
+        }
+        return item
     }
 
     private static func sessionRefusal(_ reason: String) -> HostError {

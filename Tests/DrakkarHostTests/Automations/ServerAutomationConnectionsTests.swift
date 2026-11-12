@@ -39,7 +39,9 @@ struct ServerAutomationConnectionsTests {
             ),
             SyncedConnection(
                 name: "logs-box",
-                definition: ["name": "logs-box", "kind": "ssh", "host": "logs.example.com", "port": 2222, "user": "deploy"],
+                definition: [
+                    "name": "logs-box", "kind": "ssh", "host": "logs.example.com", "port": 2222, "user": "deploy",
+                ],
                 keyPath: "~/.ssh/logs_ed25519",
                 machine: "dev-1",
                 knownHosts: ["[logs.example.com]:2222 ssh-ed25519 AAAAC3Nza"]
@@ -82,7 +84,9 @@ struct ServerAutomationConnectionsTests {
         #expect(logs.command == Self.program && logs.args == ["mcp-launch", "logs"] && logs.env.isEmpty)
         #expect(docs.headers == ["Authorization": "Bearer d0cs"])
         #expect(
-            await source.turnedOff(for: Self.automation(tools: ["logs.search"])) == ["docs", "logs-box", "other.db", "prod"]
+            await source.turnedOff(for: Self.automation(tools: ["logs.search"])) == [
+                "docs", "logs-box", "other.db", "prod",
+            ]
         )
     }
 

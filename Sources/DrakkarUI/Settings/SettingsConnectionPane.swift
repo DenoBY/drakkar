@@ -358,7 +358,9 @@ private struct ConnectionSSHBody: View {
                     GridRow {
                         Text("Key on \(target.machine)")
                             .font(fonts.field)
-                            .foregroundStyle((target.offlineSince == nil ? Theme.Color.textMuted : Theme.Color.textFaint).color)
+                            .foregroundStyle(
+                                (target.offlineSince == nil ? Theme.Color.textMuted : Theme.Color.textFaint).color
+                            )
                             .lineLimit(1)
                         serverKeyLine(target)
                     }
@@ -380,7 +382,8 @@ private struct ConnectionSSHBody: View {
                 .font(path == nil ? fonts.field : fonts.mono)
                 // Offline: the path last known, grey; changes wait for the server.
                 .foregroundStyle(
-                    (target.offlineSince != nil ? Theme.Color.textFaint
+                    (target.offlineSince != nil
+                        ? Theme.Color.textFaint
                         : path == nil ? Theme.Color.textMuted : Theme.Color.textBody).color
                 )
                 .lineLimit(1)

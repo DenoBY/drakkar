@@ -131,27 +131,27 @@ package struct AutomationMoveProblem: Hashable, Sendable {
         self.whatToDo = whatToDo
     }
 
-    /// `<name> runs now.` · `Move it when the run ends.`
+    /// The box of a run under way: `<name> runs now.` and `Move it when the run ends.`.
     package static func runsNow(_ slug: String, name: String) -> Self {
         .init(slug: slug, reason: "\(name) runs now.", whatToDo: "Move it when the run ends.")
     }
 
-    /// `<name> waits for an answer in the Inbox.` · `Answer it, then move.`
+    /// The box of a question in the Inbox: `<name> waits for an answer in the Inbox.` and `Answer it, then move.`.
     package static func waitsForAnswer(_ slug: String, name: String) -> Self {
         .init(slug: slug, reason: "\(name) waits for an answer in the Inbox.", whatToDo: "Answer it, then move.")
     }
 
-    /// `dev-1 already has an automation named <name>.`
+    /// The box of a name taken there: `dev-1 already has an automation named <name>.`.
     package static func exists(_ slug: String, name: String, on machine: String) -> Self {
         .init(slug: slug, reason: "\(machine) already has an automation named \(name).")
     }
 
-    /// `<name> changed while it moved.` · `Try again.`
+    /// The box of a change on the way: `<name> changed while it moved.` and `Try again.`.
     package static func changed(_ slug: String, name: String) -> Self {
         .init(slug: slug, reason: "\(name) changed while it moved.", whatToDo: "Try again.")
     }
 
-    /// `<name> is too large to move (over 64 MB of data).`
+    /// The box of a package too large: `<name> is too large to move (over 64 MB of data).`.
     package static func tooLarge(_ slug: String, name: String) -> Self {
         .init(slug: slug, reason: "\(name) is too large to move (over 64 MB of data).")
     }

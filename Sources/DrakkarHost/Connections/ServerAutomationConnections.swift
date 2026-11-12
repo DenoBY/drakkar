@@ -317,7 +317,9 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         guard case .ssh(let target) = kept[name]?.kind else {
             return .failure(SSHExecFailure("There is no SSH connection \(name)."))
         }
-        guard let keyPath = target.keyPath else { return .failure(SSHExecFailure(Self.noKey(name, target).description)) }
+        guard let keyPath = target.keyPath else {
+            return .failure(SSHExecFailure(Self.noKey(name, target).description))
+        }
         guard !target.knownHosts.isEmpty else {
             return .failure(SSHExecFailure("\(name)'s host key isn't trusted yet. Check it in Settings > Connections."))
         }

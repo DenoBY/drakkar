@@ -239,7 +239,11 @@ struct MachineMappingTests {
         let missing = SandboxCheck(bwrap: false, socat: false, userNamespaces: .deniedByAppArmor)
         #expect(SandboxWords.reason(missing) == "bubblewrap and socat are missing")
         #expect(SandboxWords.isFixable(missing))
-        #expect(SandboxWords.why(missing, on: "dev-4").hasSuffix("Without them automations with commands don't start; agents work."))
+        #expect(
+            SandboxWords.why(missing, on: "dev-4").hasSuffix(
+                "Without them automations with commands don't start; agents work."
+            )
+        )
         let profile = SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedByAppArmor)
         #expect(SandboxWords.reason(profile) == "AppArmor blocks bubblewrap")
         #expect(SandboxWords.why(profile, on: "dev-4").contains("this one is for bwrap alone. Without it"))

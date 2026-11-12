@@ -39,7 +39,6 @@ package struct MachineDetail: Hashable, Sendable {
     package init() {}
 }
 
-/// The update of a host under way.
 /// What keeps automations' commands from Claude Code's sandbox on a server, as its panel says it.
 package struct SandboxFacts: Hashable, Sendable {
     /// The first cause, such as `AppArmor blocks bubblewrap`.
@@ -56,6 +55,7 @@ package struct SandboxFacts: Hashable, Sendable {
     }
 }
 
+/// The update of a host under way.
 package struct HostUpdate: Hashable, Sendable {
     package var from: String
     package var to: String
