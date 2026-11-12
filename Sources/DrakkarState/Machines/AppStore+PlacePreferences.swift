@@ -3,6 +3,16 @@ import DrakkarProtocol
 import Foundation
 import os
 
+/// The one way to a server's preferences of its places: every place there reads, changes and follows them through
+/// the same storage, so a read sends first what any place of the server changed, and nothing waits in another's.
+struct ServerPreferences {
+    /// The client the storage reaches the server through.
+    let client: HostClient
+    let storage: any ProjectPreferencesStorage
+    /// Reads them again whenever another client or a sync changed them there; `nil` until the server first answered.
+    var following: Task<Void, Never>?
+}
+
 /// What a server keeps about the projects' places there: read from it when it answers, followed while it does, and
 /// changed there, so its agents and its replicas go by the same.
 extension AppStore {
@@ -30,31 +40,40 @@ extension AppStore {
         var kept = entry
         // The host finds the entry by the root it is kept under.
         kept.root = previous.root
-        place.store.services.preferences?.keep(kept, previous: previous)
+        preferencesStorage(of: place.store)?.keep(kept, previous: previous)
     }
 
     /// Reads what the server of `place` keeps about its places, before the place reads its own, and follows its
     /// changes from then on.
     func readPlacePreferences(of place: ProjectStore) async {
-        guard let (id, client) = place.services.server, let storage = place.services.preferences else { return }
-        followPlacePreferences(of: id, client: client, storage: storage)
+        guard let (id, _) = place.services.server, let storage = preferencesStorage(of: place) else { return }
+        if serverPreferences[id]?.following == nil {
+            let changes = storage.changes()
+            serverPreferences[id]?.following = Task { [weak self] in
+                for await _ in changes { await self?.reloadPlacePreferences(of: id, from: storage) }
+            }
+        }
         await reloadPlacePreferences(of: id, from: storage)
     }
 
-    /// Reads the preferences of the places on the server `id` again whenever another client or a sync changed them
-    /// there; one following per client.
-    private func followPlacePreferences(
-        of id: HostID,
-        client: HostClient,
-        storage: any ProjectPreferencesStorage
-    ) {
-        if let following = placePreferencesFollowing[id], following.client === client { return }
-        placePreferencesFollowing[id]?.task.cancel()
-        let changes = storage.changes()
-        let task = Task { [weak self] in
-            for await _ in changes { await self?.reloadPlacePreferences(of: id, from: storage) }
+    /// Sends what waits to go to the servers' preferences and returns once it is there, before the app quits.
+    func flushServerPreferences() async {
+        let kept = serverPreferences.values
+        for server in kept {
+            server.following?.cancel()
+            await server.storage.flush()
         }
-        placePreferencesFollowing[id] = (client, task)
+    }
+
+    /// The storage of the preferences on the server of `place`: the first place's of the server, kept while its
+    /// client is the same.
+    private func preferencesStorage(of place: ProjectStore) -> (any ProjectPreferencesStorage)? {
+        guard let (id, client) = place.services.server else { return nil }
+        if let kept = serverPreferences[id], kept.client === client { return kept.storage }
+        guard let storage = place.services.preferences else { return nil }
+        serverPreferences[id]?.following?.cancel()
+        serverPreferences[id] = ServerPreferences(client: client, storage: storage)
+        return storage
     }
 
     /// Reads what the server `id` keeps about its places; a change made here meanwhile wins, and a read that fails

@@ -294,10 +294,9 @@ struct ReplicaRunnerTests {
         counts.gate.open()
         runner.start()
         answer(id, machines)
-        #expect(await eventually { counts.flushes.count >= 2 && runner.isIdle })
-        // The followings' first word on each machine may start one more sync.
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(await eventually { runner.isIdle })
+        // Both machines' followings told their first word, two kinds each, and every sync it started ended.
+        #expect(await eventually { runner.heard >= 4 && counts.flushes.count >= 2 && runner.isIdle })
+        let heard = runner.heard
 
         // An agent on the server adds five tasks one by one while the debounce holds: each change waits anew.
         counts.gate.close()
@@ -311,8 +310,8 @@ struct ReplicaRunnerTests {
         counts.gate.open()
         #expect(await eventually { await mac.backlog.load(project: Self.onMac)?.tasks.count == 5 })
         // The sync wrote this Mac's replica, which told of a change: one more sync, which finds nothing to send.
-        #expect(await eventually { counts.flushes.count == flushes + 2 && runner.isIdle })
-        try await Task.sleep(for: .milliseconds(300))
+        // Five changes there and the one sync's write here are all the runner hears; it hears nothing after.
+        #expect(await eventually { runner.heard == heard + 6 && runner.isIdle })
         #expect(counts.flushes.count == flushes + 2)
         #expect(counts.flushes.suffix(2) == [.backlog, .backlog])
         #expect(runner.isIdle)
@@ -327,7 +326,9 @@ struct ReplicaRunnerTests {
         counts.gate.open()
         runner.start()
         try await mac.change(Self.onMac) { try $0.edit(1, title: "Edited alone", body: "") }
-        try await Task.sleep(for: .milliseconds(200))
+        // The following's first word, two kinds, and the change: heard, and none waits for a sync.
+        #expect(await eventually { runner.heard >= 3 })
+        #expect(runner.isIdle)
         #expect(counts.waits == 0)
         #expect(counts.flushes.isEmpty)
         #expect(mac.backlogText(of: Self.onMac)?.contains(#""version" : 1"#) == true)

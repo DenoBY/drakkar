@@ -36,6 +36,8 @@ struct PlaceStoresTests {
         let notes = ServerNotes()
         /// Whether its places keep their preferences on its host, as the app's do; else they keep none.
         var keepsPreferences = false
+        /// How long a change of its places' preferences waits before it goes to its host.
+        var preferencesDelay = Duration.zero
 
         init(workspaces: [String]) {
             host = LocalHost.inProcess(terminals: terminals)
@@ -47,7 +49,8 @@ struct PlaceStoresTests {
         /// What the harness builds the stores of this server's places over.
         var parts: ServerParts {
             let (git, worktrees, files, notes) = (git, worktrees, files, notes)
-            let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: .zero) : nil
+            let delay = preferencesDelay
+            let preferences = keepsPreferences ? HostProjectPreferences(client: client, delay: delay) : nil
             return ServerParts(
                 parts: { _ in
                     MachineParts(

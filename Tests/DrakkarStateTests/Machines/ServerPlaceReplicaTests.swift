@@ -98,4 +98,26 @@ struct ServerPlaceReplicaTests {
         await other.disconnect()
         await server.client.disconnect()
     }
+
+    @Test func aChangeOfAServersPlaceJustBeforeQuittingReachesTheServer() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        server.keepsPreferences = true
+        // Long enough that only the quit's flush sends it.
+        server.preferencesDelay = .seconds(600)
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { place.isPlaceLive })
+        await harness.store.readPlacePreferences(of: place)
+
+        var entry = harness.store.preferences(for: server.root)
+        entry.favouriteBranches = ["release"]
+        harness.store.remember(entry)
+        await harness.store.flushServerPreferences()
+        let onServer = HostProjectPreferences(client: server.client, delay: .zero)
+        #expect(await onServer.load()?.first?.favouriteBranches == ["release"])
+        await server.client.disconnect()
+    }
 }

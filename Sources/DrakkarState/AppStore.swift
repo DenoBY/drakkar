@@ -183,9 +183,8 @@ package final class AppStore {
     /// What each server keeps about the projects' places there, by its host id, as last read from it: the settings
     /// the project's machines share and the server's own (``preferences(for:)``).
     @ObservationIgnored var placePreferences: [HostID: [ProjectPreferences]] = [:]
-    /// Follows what each server tells of changes of its places' preferences, by host, with the client it follows
-    /// through.
-    @ObservationIgnored var placePreferencesFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// The one way to each server's preferences of its places, by host (``ServerPreferences``).
+    @ObservationIgnored var serverPreferences: [HostID: ServerPreferences] = [:]
     /// The launchers of new agents; Restart listening replaces them with ones for the new port.
     @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
     /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
@@ -428,6 +427,8 @@ package final class AppStore {
         await endServerShells()
         await purgeRemovedPlaces()
         await services.preferences?.flush()
+        // Before the servers' clients stop: a change of a server's place waits a moment to go there.
+        await flushServerPreferences()
         await reviews?.saveNotes()
         await saveBacklogs()
         await services.sessions.saveIndex()

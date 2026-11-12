@@ -42,6 +42,8 @@ package final class ReplicaRunner {
     /// The following of each machine's changes, by its host id, with the client it follows through.
     private var following: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     private var isStarted = false
+    /// How many changes the machines told, a following's first word too: a test waits for one to be heard.
+    private(set) var heard = 0
 
     /// The syncs of one project.
     private struct Lane {
@@ -149,6 +151,7 @@ package final class ReplicaRunner {
             }
             schedule(project.root, [data])
         }
+        heard += 1
     }
 
     // MARK: - Running
