@@ -43,14 +43,15 @@ typedef struct {
   const drakkar_spawn_request *request;
   /// The PATH a name is looked up on: the host's own, as posix_spawnp's.
   const char *path;
-  /// How many descriptors the host may hold, for a kernel with neither close_range nor /proc.
+  /// Where to stop closing descriptors one by one, on a kernel with neither close_range nor /proc.
   long descriptor_limit;
   volatile int error;
 } spawn_child;
 
 // The child runs on the host's memory until it runs the program (CLONE_VM), and another thread of the host may hold
-// any lock of libc: it makes system calls only and writes nothing but its own stack and `error`. Signal sets are the
-// kernel's, 64 bits.
+// any lock of libc: it makes system calls only, through libc's thin wrappers, and writes nothing but its own stack,
+// `error` and the errno of the calling thread, which sleeps until the child is done. Signal sets are the kernel's, 64
+// bits.
 
 /// Sets every signal back to its default: a handler would run on the host's memory, and what the host ignores goes
 /// back to its default for the program too.
@@ -207,8 +208,10 @@ int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid) {
     const char *path = getenv("PATH");
     child.path = path != NULL ? path : "/usr/local/bin:/usr/bin:/bin";
   }
+  // A descriptor is the lowest one free, so the host's stay below the count it holds: a limit of 2^30, as some
+  // containers set, would take a close for each.
   struct rlimit limit;
-  if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
+  if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur < (rlim_t)child.descriptor_limit) {
     child.descriptor_limit = (long)limit.rlim_cur;
   }
   // The child's own stack: a name looked up takes PATH_MAX of it.
