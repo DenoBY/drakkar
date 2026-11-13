@@ -431,20 +431,20 @@ enum ScratchScenario {
         let (s, window, scratchWindow, project) = (run.s, run.window, run.scratchWindow, run.project)
         let agent = try run.agent()
 
-        try await s.step("Press ⌘5 with the keyboard in Scratch: it stops short of the project") {
+        try await s.step("Press ⇧⌘E with the keyboard in Scratch: it stops short of the project") {
         } expect: {
             var refusal: ScenarioCheckFailure?
             do throws(ScenarioCheckFailure) {
-                try s.user.press("5", .command, in: scratchWindow)
+                try s.user.press("e", [.command, .shift], in: scratchWindow)
             } catch {
                 refusal = error
             }
-            try ScenarioCheckFailure.requireEqual(refusal?.actual, "none in the responder chain", "⌘5 in Scratch")
+            try ScenarioCheckFailure.requireEqual(refusal?.actual, "none in the responder chain", "⇧⌘E in Scratch")
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
         }
 
-        try await s.step("Press ⌘5 in the project: Files beside the window") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E in the project: Files beside the window") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")

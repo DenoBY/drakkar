@@ -47,7 +47,7 @@ package final class FilesStatusBar: Surface {
     }
 
     // The bar shows only while a file tab is in front: a server installed meanwhile (Install in terminal) is
-    // looked for again when Files is shown (⌘5) or its window comes to the front.
+    // looked for again when Files is shown (⇧⌘E) or its window comes to the front.
     override package func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         NotificationCenter.default.removeObserver(self, name: NSWindow.didBecomeKeyNotification, object: nil)

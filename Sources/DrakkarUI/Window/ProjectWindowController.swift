@@ -447,7 +447,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.pick(.sessions)
     }
 
-    /// Shows or hides the Files panel (⌘5); from another mode, goes to Workspaces with it shown.
+    /// Shows or hides the Files panel (⇧⌘E); from another mode, goes to Workspaces with it shown.
     @objc package func showFiles(_ sender: Any?) {
         project?.toggleFilesPanel()
     }

@@ -207,7 +207,7 @@ extension UIProbe {
 // MARK: - Steps in Files
 
 extension ScenarioContext {
-    /// Makes shop with `file` holding `text`, opens it, then ⌘5 and `file` in the tree; `opened` says what the
+    /// Makes shop with `file` holding `text`, opens it, then ⇧⌘E and `file` in the tree; `opened` says what the
     /// editor has to show besides `text`.
     func openNewFile(
         _ file: String,
@@ -222,8 +222,8 @@ extension ScenarioContext {
         }
         let window = try await openProject(repo)
 
-        try await step("Press ⌘5 (Files)") {
-            try user.press("5", .command, in: window)
+        try await step("Press ⇧⌘E (Files)") {
+            try user.press("e", [.command, .shift], in: window)
         } expect: {
             _ = try ui.treeRow(file, in: window)
         }
@@ -238,15 +238,15 @@ extension ScenarioContext {
         return window
     }
 
-    /// ⌘5, `file` in the tree, Merge… over it; `opened` says what the open Merge… has to show.
+    /// ⇧⌘E, `file` in the tree, Merge… over it; `opened` says what the open Merge… has to show.
     func openMerge(
         of file: String,
         project: ProjectStore,
         in window: NSWindow,
         opened: (DialogView) throws -> Void
     ) async throws {
-        try await step("Press ⌘5 (Files)") {
-            try user.press("5", .command, in: window)
+        try await step("Press ⇧⌘E (Files)") {
+            try user.press("e", [.command, .shift], in: window)
         } expect: {
             try check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
             _ = try ui.treeRow(startingWith: file, in: window)

@@ -98,8 +98,8 @@ enum FilesEditorScenario {
         let mode = try s.ui.files(of: project)
         // Ignored ones show by default, named and drawn as ignored; excluded ones only with the eye pressed.
         let byDefault = shown.visible + shown.ignored.map { "\($0) · ignored" }
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
             try ScenarioCheckFailure.requireEqual(
@@ -394,8 +394,8 @@ enum FilesEditorScenario {
         }
         await s.shot("review-no-final-newline", of: window)
 
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
             _ = try s.ui.treeRow(row, in: window)
@@ -830,8 +830,8 @@ enum FilesEditorScenario {
         let window = try await s.openProject(blank)
         let project = try s.ui.project(at: blank)
 
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
             // The tree of an empty project is on screen before ⇧⌘O.

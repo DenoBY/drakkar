@@ -14,7 +14,7 @@ struct ModeRailTests {
         #expect(!project.isSidebarHidden)
     }
 
-    @Test("⌘5 shows and hides the Files panel in Workspaces; from another mode it goes to Workspaces with it shown")
+    @Test("⇧⌘E shows and hides the Files panel in Workspaces; from another mode it goes to Workspaces with it shown")
     func filesPanel() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()
         #expect(!project.isFilesPanelShown)

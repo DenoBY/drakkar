@@ -10,7 +10,7 @@ import Foundation
 /// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
 /// list of workspaces is on screen. Files on the right rail shows its tree in a panel on the right, the list staying
 /// on the left; a file clicked there opens as a tab of the strip, the split buttons gone while it is in front, the
-/// panel staying and the editor ending at its divider, at the right rail while ⌘5 hides it; ⌘W closes the tab, ⌘5 hides the panel. The panel names no mode: the first row of Workspaces
+/// panel staying and the editor ending at its divider, at the right rail while ⇧⌘E hides it; ⌘W closes the tab, ⇧⌘E hides the panel. The panel names no mode: the first row of Workspaces
 /// (YOUR BRANCH), Review (the target) and the Files panel (`Project | Changes` and the tree buttons) sits on its top
 /// padding in each, and with a workspace the copy of the tab in front, a plain label, takes its own row under the
 /// Files header. View › Review in Review hides and shows its panel; Files on the right rail there
@@ -36,7 +36,7 @@ enum ModeRailScenario {
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
             + "panel and then shows the status dot, gone again with the list; Files on the right rail shows its tree "
             + "on the right, a file there opens as a tab of the strip without split buttons, its editor ending at the "
-            + "panel's divider, ⌘W closes it, ⌘5 hides the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
+            + "panel's divider, ⌘W closes it, ⇧⌘E hides the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
             + "copy of the tab in front on its own row under it; View › Review in Review hides and shows its panel, "
             + "and Files on the right rail there goes to Workspaces; View › Hide Sidebar is off in "
             + "Sessions; ⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit "
@@ -242,7 +242,7 @@ enum ModeRailScenario {
         }
     }
 
-    /// Files on the right rail: the tree on the right of the list, a file of it as a tab of the strip, ⌘W, ⌘5.
+    /// Files on the right rail: the tree on the right of the list, a file of it as a tab of the strip, ⌘W, ⇧⌘E.
     private static func filesPanel(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
         try await s.step("Click Files in the right rail") {
             try s.user.press(try s.ui.railButton("Files", in: window))
@@ -273,7 +273,7 @@ enum ModeRailScenario {
             try requireFirstRow(try s.ui.treeButton("Expand all", in: window), in: window, s: s)
             let button = try s.ui.railButton("Files", in: window)
             try s.check(button.isAccessibilitySelected(), "the Files icon lit", got: "not lit")
-            try ScenarioCheckFailure.requireEqual(button.toolTip, "Files (⌘5)", "the Files icon's tooltip")
+            try ScenarioCheckFailure.requireEqual(button.toolTip, "Files (⇧⌘E)", "the Files icon's tooltip")
             let left = s.ui.views(in: window).filter { $0 is ModeRail }.flatMap(UIProbe.subtree)
             let modes = left.compactMap { $0.accessibilityLabel() }.filter { $0 == "Files" || $0 == "Review" }
             try s.check(modes.isEmpty, "no Files or Review on the left rail", got: modes.joined(separator: ", "))
@@ -295,8 +295,8 @@ enum ModeRailScenario {
         }
         await s.shot("file-tab", of: window)
 
-        try await s.step("Press ⌘5 with the file in front: the panel hides, the editor reaches the right rail") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E with the file in front: the panel hides, the editor reaches the right rail") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
             let editor = try s.ui.editorText(in: window)
@@ -307,8 +307,8 @@ enum ModeRailScenario {
             try s.check(abs(right - railLeft) <= 0.5, "the editor ending at the right rail, \(railLeft)", got: "\(right)")
         }
 
-        try await s.step("Press ⌘5 again: the panel back, the editor ends at its divider") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E again: the panel back, the editor ends at its divider") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try requireEditorBesideFiles(in: window, s: s)
@@ -322,8 +322,8 @@ enum ModeRailScenario {
             try s.check(project.isFilesPanelShown, "the Files panel left shown", got: "hidden")
         }
 
-        try await s.step("Press ⌘5: the Files panel hides") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E: the Files panel hides") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
             try s.check(

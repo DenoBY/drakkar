@@ -100,7 +100,7 @@ package final class ProjectStore: Identifiable {
     /// while Drakkar runs.
     var commitUnversionedFolds = CopyFolds()
     package var isSidebarHidden = false
-    /// The Files panel right of the Workspaces work area (⌘5); hidden at launch, and only ⌘5 and its button change it.
+    /// The Files panel right of the Workspaces work area (⇧⌘E); hidden at launch, and only ⇧⌘E and its button change it.
     package var isFilesPanelShown = false
     /// The Git log panel at the bottom of the work area (⌘9).
     package var isGitLogOpen = false
@@ -597,7 +597,7 @@ package final class ProjectStore: Identifiable {
         }
     }
 
-    /// Shows or hides the Files panel (⌘5) of the Workspaces mode; from another mode, goes to Workspaces with it shown.
+    /// Shows or hides the Files panel (⇧⌘E) of the Workspaces mode; from another mode, goes to Workspaces with it shown.
     package func toggleFilesPanel() {
         if mode != .workspaces || isInboxOpen {
             show(.workspaces)

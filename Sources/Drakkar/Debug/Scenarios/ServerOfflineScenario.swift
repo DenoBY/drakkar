@@ -185,8 +185,8 @@ enum ServerOfflineScenario {
             let path = workspace.path.path(percentEncoded: false)
             _ = try await server.run("printf 'alpha\\nbeta\\n\(changed)\\n' > '\(path)/\(file)'")
         }
-        try await s.step("Press ⌘5 (Files)", within: .seconds(30)) {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)", within: .seconds(30)) {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             _ = try s.ui.treeRow(startingWith: other, in: window)
         }
@@ -301,8 +301,8 @@ enum ServerOfflineScenario {
             try s.check(review.heldNotes != nil, "the note held on this Mac", got: "sent")
         }
 
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             let strip = try s.found(strip(in: window), "the offline strip over Files")
             try s.check(

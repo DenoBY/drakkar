@@ -34,7 +34,7 @@ extension FilesActions {
     func machine(of copy: URL, in project: ProjectStore) -> MachineSummary? { nil }
 }
 
-/// The files of every project window: the tree of the Files panel (⌘5), the editor of the file tabs, Open file and
+/// The files of every project window: the tree of the Files panel (⇧⌘E), the editor of the file tabs, Open file and
 /// Find in files.
 ///
 /// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,

@@ -33,8 +33,8 @@ enum ScrollersScenario {
         setShowScrollBars("Automatic")
         let window = try await s.openProject(repo)
 
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             let scroller = try treeScroller(in: window, s: s)
             try s.check(scroller.isScrollable, "a tree too long for the panel", got: "it fits")

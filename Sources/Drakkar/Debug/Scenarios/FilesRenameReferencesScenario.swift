@@ -59,8 +59,8 @@ enum FilesRenameReferencesScenario {
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
         let mode = try s.ui.files(of: project)
-        try await s.step("Press ⌘5 (Files)") {
-            try s.user.press("5", .command, in: window)
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: window)
         } expect: {
             _ = try s.ui.treeRow(opened, in: window)
         }
