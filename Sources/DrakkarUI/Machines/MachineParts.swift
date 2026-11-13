@@ -165,11 +165,12 @@ struct Spinner: View {
                 .stroke(Theme.Color.statusWorking.color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .padding(0.75)
                 .rotationEffect(.degrees(turning ? 360 : 0))
+                // Only the turn animates: a transaction around the start would also move the ring with its line's
+                // layout, off the middle of the text.
+                .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: turning)
         }
         .frame(width: MachineMetrics.spinner, height: MachineMetrics.spinner)
-        .onAppear {
-            withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { turning = true }
-        }
+        .onAppear { turning = true }
     }
 }
 

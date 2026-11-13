@@ -187,21 +187,26 @@ private struct MachinePane: View {
     private var detail: MachineDetail { machines.details[machine.name] ?? MachineDetail() }
     /// Actions wait for the machine's host to be connected: until then its links and switches are grey.
     private var takesActions: Bool { machine.takesActions }
+    /// A server can be removed; this Mac cannot.
+    private var removesMachine: Bool { machine.kind == .server }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    HStack(spacing: DesignTokens.Space.s8) {
-                        Text(machine.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-                        Spacer(minLength: 0)
-                        // Offline too: Remove machine then asks whether to wait for the host to stop.
-                        if machine.kind == .server {
-                            SettingsIconButton(icon: .trash, name: "Remove machine…") {
-                                machines.askToRemove(machine.name)
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                    // The trash button lies over the end of the name's line, so the line keeps the height of the
+                    // name.
+                    Text(machine.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, removesMachine ? DesignTokens.Size.controlSm + DesignTokens.Space.s8 : 0)
+                        .overlay(alignment: .trailing) {
+                            // Offline too: Remove machine then asks whether to wait for the host to stop.
+                            if removesMachine {
+                                SettingsIconButton(icon: .trash, name: "Remove machine…") {
+                                    machines.askToRemove(machine.name)
+                                }
                             }
                         }
-                    }
                     HStack(spacing: DesignTokens.Space.s6) {
                         if machine.kind == .server {
                             MachineDot(health: machine.health)
@@ -212,6 +217,7 @@ private struct MachinePane: View {
                             .foregroundStyle(Theme.Color.textMuted.color)
                     }
                 }
+                .padding(.bottom, DesignTokens.Space.s4)
                 if let banner = machine.banner(detail) { bannerView(banner) }
                 VStack(spacing: 0) {
                     ForEach(machine.rows(detail)) { row in factRow(row) }
