@@ -39,7 +39,7 @@ struct BranchTypesField: View {
                     .focused($addFocused)
                     .padding(.horizontal, WorkspacesSettingsMetrics.chipLeading)
                     .frame(width: WorkspacesSettingsMetrics.addWidth, height: WorkspacesSettingsMetrics.chipHeight)
-                    .modifier(SettingsFieldBackground())
+                    .modifier(SettingsFieldBackground(focused: addFocused))
                     .onSubmit(commitNew)
                     .onExitCommand { adding = false }
                     .onChange(of: addFocused) { _, focused in if !focused { commitNew() } }

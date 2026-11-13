@@ -203,10 +203,13 @@ extension View {
     }
 }
 
-/// The box look of fields: terminal surface, control border, 6-point corners.
+/// The box look of fields: terminal surface, control border, 6-point corners; the accent border while the field has
+/// the keyboard.
 struct SettingsFieldBackground: ViewModifier {
     var highlighted = false
-    /// `prompt-border` around a field whose text waits for Allow.
+    /// Whether the field in the box has the keyboard: the caller's `@FocusState`, for the box may hold more than it.
+    var focused = false
+    /// `prompt-border` around a field whose text waits for Allow, before the keyboard's accent.
     var waits = false
 
     func body(content: Content) -> some View {
@@ -216,9 +219,13 @@ struct SettingsFieldBackground: ViewModifier {
                     .fill((highlighted ? Theme.Color.surfaceSelected : Theme.Color.surfaceTerminal).color)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                    .strokeBorder((waits ? Theme.Color.promptBorder : Theme.Color.borderControl).color, lineWidth: 1)
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(border.color, lineWidth: 1)
             )
+    }
+
+    private var border: RGBA {
+        if waits { return Theme.Color.promptBorder }
+        return focused ? Theme.Color.accent : Theme.Color.borderControl
     }
 }
 
@@ -316,7 +323,7 @@ struct SettingsSearchField: View {
         }
         .padding(.horizontal, DesignTokens.Space.s8)
         .frame(height: SettingsMetrics.searchHeight)
-        .modifier(SettingsFieldBackground())
+        .modifier(SettingsFieldBackground(focused: focus.wrappedValue))
     }
 }
 
@@ -862,7 +869,7 @@ struct SettingsTextField: View {
             .frame(height: DesignTokens.Size.control)
             .frame(width: width)
             .frame(maxWidth: width == nil ? .infinity : nil)
-            .modifier(SettingsFieldBackground())
+            .modifier(SettingsFieldBackground(focused: focused))
             .onAppear { text = value }
             .onChange(of: value) { _, new in if !focused { text = new } }
             .onChange(of: focused) { _, isFocused in if !isFocused { commit(text) } }

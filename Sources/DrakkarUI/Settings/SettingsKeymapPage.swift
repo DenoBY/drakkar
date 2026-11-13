@@ -118,7 +118,7 @@ struct KeymapPage: View {
         .lineLimit(1)
         .padding(.horizontal, DesignTokens.Space.s8)
         .frame(height: SettingsMetrics.searchHeight)
-        .modifier(SettingsFieldBackground(highlighted: isRecording))
+        .modifier(SettingsFieldBackground(highlighted: isRecording, focused: searchFocused && !isRecording))
     }
 
     private var clearKeysButton: some View {

@@ -119,6 +119,8 @@ struct WorkspaceSettingsView: View {
     @Environment(\.settingsFonts) private var fonts
     /// The view under Add file or folder, for its menu to open under it.
     @State private var addAnchor = MenuAnchorBox()
+    /// The label of the command field with the keyboard.
+    @FocusState private var focusedField: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -482,6 +484,7 @@ struct WorkspaceSettingsView: View {
                             TextEditor(text: text)
                                 .scrollContentBackground(.hidden)
                                 .scrollDisabled(true)
+                                .focused($focusedField, equals: label)
                                 .padding(
                                     .horizontal,
                                     WorkspaceSettingsMetrics.fieldInsets.leading - DesignTokens.Space.s4
@@ -495,7 +498,7 @@ struct WorkspaceSettingsView: View {
             .foregroundStyle(Theme.Color.textPrimary.color)
             .frame(minHeight: WorkspaceSettingsMetrics.fieldMinHeight, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(SettingsFieldBackground(waits: waits))
+            .modifier(SettingsFieldBackground(focused: focusedField == label, waits: waits))
         }
     }
 

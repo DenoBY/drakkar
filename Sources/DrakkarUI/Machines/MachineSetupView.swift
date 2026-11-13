@@ -34,6 +34,12 @@ enum MachineSetupMetrics {
 struct MachineSetupView: View {
     @Bindable var model: MachineSetupModel
     @Environment(\.settingsFonts) private var fonts
+    /// The field with the keyboard, whose box has the accent border.
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable {
+        case sudoPassword, secret, commitName, commitEmail
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -143,10 +149,11 @@ struct MachineSetupView: View {
                     SecureField("", text: $model.sudoPassword)
                         .textFieldStyle(.plain)
                         .font(fonts.mono)
+                        .focused($focus, equals: .sudoPassword)
                         .onSubmit { model.runFix(requirement.kind) }
                         .padding(.horizontal, DesignTokens.Space.s10)
                         .frame(height: MachineMetrics.smallFieldHeight)
-                        .modifier(SettingsFieldBackground())
+                        .modifier(SettingsFieldBackground(focused: focus == .sudoPassword))
                     MachineButton(title: "Cancel", kind: .plain, small: true) { model.cancelFix(requirement.kind) }
                     MachineButton(title: "Run", kind: .primary, isEnabled: !model.sudoPassword.isEmpty, small: true) {
                         model.runFix(requirement.kind)
@@ -382,11 +389,12 @@ struct MachineSetupView: View {
             .textFieldStyle(.plain)
             .font(fonts.mono)
             .foregroundStyle(Theme.Color.textPrimary.color)
+            .focused($focus, equals: .secret)
             .onSubmit { model.confirm() }
             .id(model.secretFieldID)
             .padding(.horizontal, DesignTokens.Space.s10)
             .frame(height: DesignTokens.Size.field)
-            .modifier(SettingsFieldBackground())
+            .modifier(SettingsFieldBackground(focused: focus == .secret))
         }
     }
 
@@ -433,8 +441,8 @@ struct MachineSetupView: View {
             Theme.Color.borderDivider.color.frame(height: 1)
             Text("Commits on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             HStack(spacing: DesignTokens.Space.s10) {
-                identityField("Name", text: $model.commitName)
-                identityField("Email", text: $model.commitEmail)
+                identityField("Name", text: $model.commitName, field: .commitName)
+                identityField("Email", text: $model.commitEmail, field: .commitEmail)
             }
             note("From this Mac's git config. Set on the server only where it's empty (`git config --global`).")
         }
@@ -534,16 +542,17 @@ struct MachineSetupView: View {
         }
     }
 
-    private func identityField(_ label: String, text: Binding<String>) -> some View {
+    private func identityField(_ label: String, text: Binding<String>, field: Field) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
             Text(label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             TextField("", text: text)
                 .textFieldStyle(.plain)
                 .font(fonts.mono)
                 .foregroundStyle(Theme.Color.textPrimary.color)
+                .focused($focus, equals: field)
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(height: DesignTokens.Size.field)
-                .modifier(SettingsFieldBackground())
+                .modifier(SettingsFieldBackground(focused: focus == field))
         }
     }
 
@@ -771,7 +780,9 @@ struct SetupStepList: View {
                             if step.isOptional {
                                 Text("optional")
                                     .font(fonts.font(DesignTokens.Text.caption))
-                                    .foregroundStyle((model == nil ? Theme.Color.textFaint : Theme.Color.textMuted).color)
+                                    .foregroundStyle(
+                                        (model == nil ? Theme.Color.textFaint : Theme.Color.textMuted).color
+                                    )
                                     .lineLimit(1)
                             }
                         }

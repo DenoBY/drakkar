@@ -62,7 +62,7 @@ private struct AutomationShortField: View {
             .disabled(!isEnabled)
             .padding(.horizontal, DesignTokens.Space.s8)
             .frame(width: width, height: DesignTokens.Size.control)
-            .modifier(SettingsFieldBackground())
+            .modifier(SettingsFieldBackground(focused: focused))
             .accessibilityLabel(label)
             .onAppear { text = value }
             .onChange(of: value) { _, new in if !focused { text = new } }

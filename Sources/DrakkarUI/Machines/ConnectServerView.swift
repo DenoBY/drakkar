@@ -168,14 +168,7 @@ struct ConnectServerView: View {
                 }
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(height: ConnectServerMetrics.fieldHeight)
-                // The fill of every field, as Port's beside it; the accent border while the field has the keyboard.
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder((focus == .query ? Theme.Color.accent : Theme.Color.borderControl).color)
-                )
+                .modifier(SettingsFieldBackground(focused: focus == .query))
                 HStack(spacing: DesignTokens.Space.s8) {
                     Text("Port").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
                     TextField("", text: $model.port)
@@ -186,7 +179,7 @@ struct ConnectServerView: View {
                 }
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(width: ConnectServerMetrics.portWidth, height: ConnectServerMetrics.fieldHeight)
-                .modifier(SettingsFieldBackground())
+                .modifier(SettingsFieldBackground(focused: focus == .port))
             }
             if model.hosts.isEmpty {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
@@ -295,7 +288,7 @@ struct ConnectServerView: View {
                 .onSubmit { model.confirm() }
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(height: ConnectServerMetrics.fieldHeight)
-                .modifier(SettingsFieldBackground())
+                .modifier(SettingsFieldBackground(focused: focus == .secret))
         }
     }
 
