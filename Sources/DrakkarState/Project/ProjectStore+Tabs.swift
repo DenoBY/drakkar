@@ -81,6 +81,24 @@ extension ProjectStore {
         return tab
     }
 
+    /// Puts the tab of a file opened in the editor into the strip, its id the document's: at the end, or right after
+    /// the tab `after` when it is open.
+    func addFileTab(id: UUID, copy: URL, title: String, after: UUID? = nil) {
+        guard tab(id: id) == nil else { return }
+        let content = CustomTabContent(kind: CustomTabContent.fileKind, key: id.uuidString, title: title)
+        let tab = TabModel(id: id, workspacePath: copy, content: .custom(content))
+        if let after, let index = tabs.firstIndex(where: { $0.id == after }) {
+            tabs.insert(tab, at: index + 1)
+        } else {
+            tabs.append(tab)
+        }
+    }
+
+    /// Takes the tab of a file the editor closed out of the strip.
+    func removeFileTab(id: UUID) {
+        if let tab = tab(id: id), tab.isFile { removeTab(tab) }
+    }
+
     @discardableResult
     func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool = true) -> TabModel {
         let tab = TabModel(workspacePath: path)
@@ -384,6 +402,11 @@ extension ProjectStore {
 
     /// Closes a tab: kept running in the background, or stopped with its processes.
     func close(_ tab: TabModel, answer: CloseAnswer) {
+        // A file's tab closes once its edits are on disk, as the editor decides.
+        if tab.isFile, let files, let document = files.document(id: tab.id) {
+            files.closeTab(document)
+            return
+        }
         let workspace = workspace(of: tab)
         let busy = tab.isBusy
         if answer == .keepRunning, tab.content == .panes {
@@ -405,6 +428,8 @@ extension ProjectStore {
 
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
+        // A file's tab gone another way, with its copy, takes its editor document along.
+        if tab.isFile { files?.forgetTab(id: tab.id) }
         let forgetting = dropFromCloseQuestions(tab)
         // Close other tabs of another place of the strip may ask about it there.
         for store in placeGroup where store !== self { _ = store.dropFromCloseQuestions(tab) }

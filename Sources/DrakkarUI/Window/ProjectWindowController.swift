@@ -421,7 +421,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         showNewWorkspaceDialog(for: project, filledWith: request)
     }
 
-    /// Closes the focused pane, or its tab when it is the last (⌘W).
+    /// Closes the focused pane, or its tab when it is the last, or the file tab in front (⌘W).
     @objc package func closePane(_ sender: Any?) {
         guard let project, project.mode == .workspaces else { return }
         pool.closeFocusedPane(in: project)
@@ -447,9 +447,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         project?.pick(.sessions)
     }
 
-    /// Switches to the Files mode (⌘5); in it, shows or hides its panel.
+    /// Shows or hides the Files panel (⌘5); from another mode, goes to Workspaces with it shown.
     @objc package func showFiles(_ sender: Any?) {
-        project?.pick(.files)
+        project?.toggleFilesPanel()
     }
 
     /// Switches to the Backlog mode (⌘3); in it, shows or hides its panel.
@@ -464,7 +464,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         BacklogAddDialog.show(for: project, in: window, screen: screen)
     }
 
-    /// Switches to the Review mode (⌘4) on the current copy: the active tab's in Workspaces, the shown one in Files.
+    /// Switches to the Review mode (⌘4) on the current copy: the active tab's in Workspaces, a file tab's too.
     ///
     /// In the Review mode it shows or hides the panel: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {
@@ -636,7 +636,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         }
         switch menuItem.action {
         case #selector(closePane(_:)):
-            // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
+            // Only the tabs of Workspaces close: a hidden terminal pane must not close from another mode.
             return project.mode == .workspaces
         case #selector(movePaneToNewTab(_:)):
             guard project.mode == .workspaces, let pane = project.activeTab?.focusedPane else { return false }

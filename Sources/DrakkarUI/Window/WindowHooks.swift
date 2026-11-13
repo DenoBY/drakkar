@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// A work area another part of the app draws: the Sessions, Files, Review and Backlog modes.
+/// A work area another part of the app draws: the Sessions, Review and Backlog modes, and the files of the Files panel
+/// and the file tabs.
 @MainActor
 package protocol WorkAreaProvider: AnyObject {
     /// Content of the side panel, its first row on the panel's top padding; `nil` for a mode without a panel
@@ -102,7 +103,7 @@ package final class WindowHooks {
 
     /// The Sessions mode (⌘2).
     package var sessions: (any WorkAreaProvider)?
-    /// The Files mode (⌘5).
+    /// The Files panel (⌘5) and the file tabs of the Workspaces mode: the tree, the editor and its status bar.
     package var files: (any WorkAreaProvider)?
     /// The Review mode (⌘4).
     package var reviewMode: (any WorkAreaProvider)?
@@ -114,7 +115,7 @@ package final class WindowHooks {
     package var tabIcons: [String: Icon] = [:]
     /// Open file ⇧⌘O.
     package var openFile: ((ProjectStore) -> Void)?
-    /// Opens an absolute file URL in an editor tab of the Files mode, at a one-based line when given.
+    /// Opens an absolute file URL in a file tab, at a one-based line when given.
     package var openFileInEditor: ((ProjectStore, URL, Int?) -> Void)?
     /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has
     /// it; false when none has it, for the caller to say "File not found".
@@ -168,19 +169,18 @@ package final class WindowHooks {
         switch mode {
         case .workspaces: nil
         case .sessions: sessions
-        case .files: files
         case .review: reviewMode
         case .backlog: backlog
         }
     }
 
-    /// The copy of the current context, for Commit ⌘K: the active tab's in Workspaces, the shown one
-    /// in Files and Review, else the main checkout.
+    /// The copy of the current context, for Commit ⌘K: the active tab's in Workspaces, a file tab's too, the shown
+    /// one in Review, else the main checkout.
     package func currentCopy(of project: ProjectStore) -> WorkspaceModel {
         switch project.mode {
         case .workspaces: project.activeTab.map(project.workspace(of:)) ?? project.main
         case .sessions, .backlog: project.main
-        case .files, .review: provider(for: project.mode)?.shownCopy(of: project) ?? project.main
+        case .review: provider(for: project.mode)?.shownCopy(of: project) ?? project.main
         }
     }
 }

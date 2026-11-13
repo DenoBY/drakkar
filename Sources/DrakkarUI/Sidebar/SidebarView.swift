@@ -13,10 +13,10 @@ private enum SidebarMetrics {
 
 /// The side panel right of the mode rail, with the mode's content from its top padding.
 ///
-/// It names no mode, the rail shows it; Review and Files head their content with their own row (the target,
-/// `Project | Changes`).
+/// It names no mode, the rail shows it; Review heads its content with its own row (the target).
 ///
-/// Only Workspaces, Review and Files have a panel (`WorkMode.hasPanel`); the window hides it in the others.
+/// Only Workspaces and Review have a panel (`WorkMode.hasPanel`); the window hides it in the others. The Files panel
+/// is another one, on the right (``FilesPanelView``).
 package final class SidebarView: Surface {
     private weak var project: ProjectStore?
     private let hooks: WindowHooks
@@ -79,7 +79,7 @@ package final class SidebarView: Surface {
         switch mode {
         case .workspaces:
             return workspaces
-        case .sessions, .files, .review, .backlog:
+        case .sessions, .review, .backlog:
             if let view = providedSidebars[mode] { return view }
             let view = hooks.provider(for: mode)?.makeSidebar(for: project)
             providedSidebars[mode] = view
@@ -127,7 +127,7 @@ package final class StatusBarView: Surface {
     private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// Review: the file shown in the diff, relative to the copy, after the counts as in Files.
+    /// Review: the file shown in the diff, relative to the copy, after the counts as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
     private var loop: ObservationLoop?

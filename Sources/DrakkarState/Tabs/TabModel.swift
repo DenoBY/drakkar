@@ -15,6 +15,9 @@ package enum TabContent: Sendable, Hashable {
 ///
 /// Opening the same kind and key again switches to the open tab instead of adding one.
 package struct CustomTabContent: Sendable, Hashable {
+    /// The kind of a file's tab: its key and the tab's id are the editor document's id.
+    package static let fileKind = "file"
+
     /// Which provider draws the tab, such as `commit-diff`.
     package var kind: String
     /// What it shows, such as a commit hash and path.
@@ -52,6 +55,12 @@ package final class TabModel: Identifiable {
         self.id = id
         self.workspacePath = workspacePath
         self.content = content
+    }
+
+    /// True for the tab of a file open in the editor, which has the editor document's id.
+    package var isFile: Bool {
+        if case .custom(let content) = content { return content.kind == CustomTabContent.fileKind }
+        return false
     }
 
     /// Panes top-left to bottom-right.

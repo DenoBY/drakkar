@@ -5,10 +5,11 @@ import Foundation
 import Observation
 import os
 
-/// The Files mode of one project: the tree of one copy, editor tabs, Open file and Find in files.
+/// The files of one project: the tree of the Files panel, the file tabs of the strip, Open file and Find in files.
 ///
 /// A copy is the project's own checkout or a workspace worktree. The tree shows one copy at a
-/// time and follows the active editor tab; a tab is one file in one copy.
+/// time and follows the copy of the tab in front; a file tab is one file in one copy, a tab of the project's strip
+/// with the document's id.
 @MainActor
 @Observable
 package final class FilesStore {
@@ -53,9 +54,12 @@ package final class FilesStore {
     package internal(set) var ignoredFiles: [URL: [String]] = [:]
     /// Folders opened in Changes per copy; like Project, everything starts closed.
     package internal(set) var expandedChanges: [URL: Set<String>] = [:]
-    /// Editor tabs, left to right.
+    /// The files open in tabs, in the order they opened; the project's strip orders their tabs.
     package internal(set) var tabs: [EditorDocument] = []
-    /// Showing another tab, or the tree showing the copy of the active tab again, opens the folders above its file.
+    /// The file tab in front, `nil` while another tab is.
+    ///
+    /// Showing another file, or the tree showing the copy of the active file again, opens the folders above it
+    /// while the Files panel is on screen.
     package internal(set) var activeID: UUID? {
         didSet { if activeID != oldValue { revealActiveParents() } }
     }
@@ -116,7 +120,7 @@ package final class FilesStore {
     /// Wait after the last change on disk before listing again: a checkout touches many files.
     static let refreshDelay = Duration.milliseconds(250)
 
-    /// Creates the Files mode of `project`.
+    /// Creates the files of `project`.
     package init(project: ProjectStore, services: FilesServices) {
         self.project = project
         self.services = project.services
@@ -178,7 +182,7 @@ package final class FilesStore {
     }
 
     private func revealActiveParents() {
-        guard let document = active, document.copy == copyPath else { return }
+        guard let document = active, document.copy == copyPath, project?.isFilesPanelShown != false else { return }
         expandParents(of: document.path)
         treeReveal = TreeReveal(copy: copyPath, path: document.path)
     }
@@ -191,7 +195,7 @@ package final class FilesStore {
 
     // MARK: - Lifecycle
 
-    /// Lists the shown copy and starts following changes on disk; called when the mode appears.
+    /// Lists the shown copy and starts following changes on disk; called when the tree or a file tab appears.
     package func start() {
         if let project, project.workspace(at: copyPath) == nil { copyPath = project.main.path }
         if listings[copyPath]?.isLoaded != true { Task { await refresh(copyPath) } }
@@ -568,7 +572,6 @@ package final class FilesStore {
         at place: TextReveal.Place? = nil,
         mode: OpenMode = .tab
     ) -> EditorDocument {
-        project?.show(.files)
         let existing = tabs.first { $0.copy == copy && $0.path == path }
         let wasShown = mode != .newTab && existing != nil && existing === active && copyPath == copy
         let document: EditorDocument
@@ -576,17 +579,14 @@ package final class FilesStore {
             document = existing
         } else {
             document = EditorDocument(copy: copy, path: path)
+            tabs.append(document)
             // A tab with edits not on disk yet is never replaced: they would be lost with it.
-            if mode == .replacingActive, let active, !active.isDirty, active.conflict == nil,
-                let index = tabs.firstIndex(where: { $0 === active })
-            {
-                tabs[index] = document
-                close(active)
-            } else if let active, let index = tabs.firstIndex(where: { $0 === active }) {
-                tabs.insert(document, at: index + 1)
-            } else {
-                tabs.append(document)
+            let replaced = active.flatMap { active in
+                mode == .replacingActive && !active.isDirty && active.conflict == nil ? active : nil
             }
+            // A new tab goes to the end of the strip; one in place of the active file next to it.
+            project?.addFileTab(id: document.id, copy: copy, title: document.name, after: replaced?.id)
+            if let replaced { removeTab(replaced) }
             Task { await load(document) }
         }
         activate(document)
@@ -612,12 +612,44 @@ package final class FilesStore {
         return true
     }
 
-    /// Shows a tab; the tree follows its copy.
+    /// Brings a file's tab in front, in the Workspaces mode; the tree follows its copy.
     package func activate(_ document: EditorDocument) {
+        guard let project, let tab = project.tab(id: document.id) else {
+            show(document)
+            return
+        }
+        if project.mode != .workspaces || project.isInboxOpen { project.show(.workspaces) }
+        project.activate(tab)
+        // The project's tab may be in front already.
+        if activeID != document.id { show(document) }
+    }
+
+    /// Makes `document` the file in front and shows its copy in the tree.
+    private func show(_ document: EditorDocument) {
         if copyPath != document.copy { showCopy(document.copy) }
         activeID = document.id
         // Showing the tab is use of its server, and brings back one the pool stopped or that failed.
         Task { _ = await liveServer(of: document, restartingFailed: true) }
+    }
+
+    /// Follows the project's tab in front: a file tab shows its file, any tab its copy in the tree.
+    func followActiveTab() {
+        guard let project, let tab = project.activeTab else {
+            activeID = nil
+            return
+        }
+        if let document = document(id: tab.id) {
+            if activeID != document.id || copyPath != document.copy { show(document) }
+            return
+        }
+        activeID = nil
+        let copy = project.workspace(of: tab).path
+        if copyPath != copy, tab.retirement == nil { showCopy(copy) }
+    }
+
+    /// The open file whose tab has `id`.
+    package func document(id: UUID) -> EditorDocument? {
+        tabs.first { $0.id == id }
     }
 
     /// Closes a tab (⌘W) once its edits are on disk.
@@ -659,15 +691,20 @@ package final class FilesStore {
         }
     }
 
-    /// Takes a tab away without saving it.
+    /// Takes a tab away without saving it; the strip shows its neighbour.
     func removeTab(_ document: EditorDocument) {
         guard let index = tabs.firstIndex(where: { $0 === document }) else { return }
         tabs.remove(at: index)
-        if activeID == document.id {
-            let next = tabs.isEmpty ? nil : tabs[min(index, tabs.count - 1)]
-            if let next, next.copy != copyPath { showCopy(next.copy) }
-            activeID = next?.id
-        }
+        if activeID == document.id { activeID = nil }
+        close(document)
+        project?.removeFileTab(id: document.id)
+    }
+
+    /// Lets go of the file of a tab the project took away, such as with its copy, without saving it.
+    func forgetTab(id: UUID) {
+        guard let document = document(id: id) else { return }
+        tabs.removeAll { $0 === document }
+        if activeID == id { activeID = nil }
         close(document)
     }
 
@@ -679,13 +716,6 @@ package final class FilesStore {
         watchTasks = [:]
         refreshTasks.values.forEach { $0.cancel() }
         await stopLanguageServers()
-    }
-
-    /// Shows the tab `offset` places from the active one.
-    package func selectTab(by offset: Int) {
-        guard !tabs.isEmpty else { return }
-        let index = tabs.firstIndex { $0.id == activeID } ?? 0
-        activate(tabs[(index + offset + tabs.count) % tabs.count])
     }
 
     private func close(_ document: EditorDocument) {

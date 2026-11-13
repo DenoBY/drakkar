@@ -128,7 +128,8 @@ package final class TabStripView: Surface {
             )
             if isOwn {
                 button.onSelect = { [weak project] in project?.activate(tab) }
-                button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
+                // A file's tab has no menu: × closes it, and it neither splits nor takes a pane.
+                if !tab.isFile { button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) } }
                 button.onClose = { [weak self] in self?.close(tab) }
                 button.onPress = { [weak self] event in self?.trackPress(on: tab, from: event) }
             } else {
@@ -145,6 +146,10 @@ package final class TabStripView: Surface {
         let hasPanes = project.activeTab?.content == .panes && project.activeTab?.retirement == nil
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
+        // A file's tab does not split: the buttons go while it is in front.
+        let showsFile = project.activeTab?.isFile == true
+        splitRightButton.isHidden = showsFile
+        splitDownButton.isHidden = showsFile
         applyPaneDrag()
         if let raised = tabDrag?.tab ?? landing?.tab, let button = tabButtons.first(where: { $0.tab === raised }) {
             // Above the others it slides over; the buttons are made again on every change.
@@ -677,6 +682,20 @@ package final class TabStripView: Surface {
                 item.titleCount = (mark.text, mark.color)
                 item.hint = mark.tip
             }
+            if tab.isFile, let files = entry.store.files, let document = files.document(id: tab.id) {
+                // A file as its tab shows it: its type's icon, its copy, the dot of its edits.
+                let content = FileIconContent(fileName: document.name)
+                item.makeLeading = {
+                    FileIconView(content, outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textBody)
+                }
+                let dirty = FileTabLook.dirtyDot(of: document)
+                item.titleDot = dirty == .hidden ? nil : dirty
+                let copy = FileTabLook.copyName(of: document, in: files)
+                item.detail = copy.isEmpty ? nil : copy
+                item.monoDetail = true
+                entries.append(.item(item))
+                continue
+            }
             switch tab.content {
             case .custom(let content):
                 item.glyph = content.glyph
@@ -906,7 +925,14 @@ private final class TabButton: Surface {
         let nameColor =
             isSelected
             ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
+        let document = tab.isFile ? project.files?.document(id: tab.id) : nil
         switch tab.content {
+        case .custom where document != nil:
+            icon = FileIconView(
+                FileIconContent(fileName: document?.name ?? ""),
+                outlineSize: FilesMetrics.tabIcon,
+                outlineColor: nameColor
+            )
         case .custom(let content):
             // A custom tab's icon takes the colour of its name.
             if let symbol = hooks.tabIcons[content.kind] {
@@ -930,7 +956,12 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         let unseen = project.unseenEvent(of: tab)
-        dot.style = tab.agentPane == nil ? .hidden : Self.dot(of: tab, in: project, marks: hooks.machines)
+        dot.style =
+            if let document {
+                FileTabLook.dirtyDot(of: document)
+            } else {
+                tab.agentPane == nil ? .hidden : Self.dot(of: tab, in: project, marks: hooks.machines)
+            }
         // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
         dot.unseenRing = unseen?.dotStyle
         dot.toolTip =
@@ -941,7 +972,13 @@ private final class TabButton: Surface {
         let keymap = keyClosesTab ? project.app?.settings.keymap : nil
         close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
-        showMachine(of: project, marks: hooks.machines)
+        if let document, let files = project.files {
+            // The copy after the file's name, as on the row of the tree's copy.
+            machine.stringValue = FileTabLook.copyName(of: document, in: files)
+            toolTip = "\(FileTabLook.place(of: document, in: files)) · \(document.path)"
+        } else {
+            showMachine(of: project, marks: hooks.machines)
+        }
         [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
         hoverBar.isHidden = true
@@ -1007,11 +1044,16 @@ private final class TabButton: Surface {
         }
     }
 
+    /// The column of the icon: a file's type icon takes its own slot, as in the tree.
+    private var iconColumn: CGFloat {
+        icon is FileIconView ? FileIcon.slot : StripMetrics.glyphColumn
+    }
+
     var fittingWidth: CGFloat {
         typealias Dims = StripMetrics
         // The × keeps its room on every tab, so names do not move when it shows.
         var width =
-            Dims.tabPadding + Dims.glyphColumn + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
+            Dims.tabPadding + iconColumn + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
             + Dims.closeButton + Dims.closeRightPadding
         if !machine.stringValue.isEmpty { width += DesignTokens.Space.s6 + machine.fittingWidth }
         if dot.style != .hidden { width += DesignTokens.Space.s8 + Metrics.dotMedium }
@@ -1028,13 +1070,13 @@ private final class TabButton: Surface {
         hoverBar.frame = NSRect(x: 0, y: height - bar, width: bounds.width * (hoverFraction ?? 0), height: bar)
         typealias Dims = StripMetrics
         var x = Dims.tabPadding
-        let iconSize = icon is IconView ? Dims.icon : Dims.glyphColumn
+        let iconSize = icon is IconView ? Dims.icon : iconColumn
         if let label = icon as? TextLabel {
             place(label, x: x, height: height, width: Dims.glyphColumn)
         } else {
             icon.frame = NSRect(x: x, y: (height - iconSize) / 2, width: iconSize, height: iconSize)
         }
-        x += Dims.glyphColumn + DesignTokens.Space.s8
+        x += iconColumn + DesignTokens.Space.s8
         let closeX = bounds.width - Dims.closeRightPadding - Dims.closeButton
         close.frame = NSRect(
             x: closeX,

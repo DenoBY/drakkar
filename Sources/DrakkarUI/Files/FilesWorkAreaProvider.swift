@@ -34,7 +34,8 @@ extension FilesActions {
     func machine(of copy: URL, in project: ProjectStore) -> MachineSummary? { nil }
 }
 
-/// The Files mode (⌘5) of every project window: tree, editor tabs, Open file and Find in files.
+/// The files of every project window: the tree of the Files panel (⌘5), the editor of the file tabs, Open file and
+/// Find in files.
 ///
 /// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
 /// ``WindowHooks/findInFiles``, ``WindowHooks/openFileInEditor`` and ``WindowHooks/openFileReference``.
@@ -50,7 +51,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         self.hooks = hooks
     }
 
-    /// Fills the window hooks of the Files mode.
+    /// Fills the window hooks of the files.
     package func install() {
         hooks?.files = self
         hooks?.openFile = { [weak self] project in self?.openQuickly(project) }
@@ -136,12 +137,6 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
 
     // MARK: - WorkAreaProvider
 
-    /// The copy of the active editor tab, else the tree's, as Find in files picks it.
-    package func shownCopy(of project: ProjectStore) -> WorkspaceModel? {
-        let store = store(for: project)
-        return project.workspace(at: store.active?.copy ?? store.copyPath)
-    }
-
     package func makeSidebar(for project: ProjectStore) -> NSView? {
         FilesSidebarView(store: store(for: project), actions: self)
     }
@@ -152,9 +147,20 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
         return area
     }
 
-    /// The window that shows the project: where its Files area is, else the key window.
+    /// The window that shows the project: where its file editor or its view is, else the key window.
     private func window(of project: ProjectStore) -> NSWindow? {
-        workAreas[project.id]?.view?.window ?? NSApp.keyWindow ?? NSApp.mainWindow
+        // Before any file tab the editor is not made yet: the window is the one whose view shows the project.
+        workAreas[project.id]?.view?.window
+            ?? NSApp.windows.first { window in
+                window.contentView.map { Self.showsProject(project, in: $0) } ?? false
+            }
+            ?? NSApp.keyWindow ?? NSApp.mainWindow
+    }
+
+    /// True when `view` or a view inside it is the view of `project`.
+    private static func showsProject(_ project: ProjectStore, in view: NSView) -> Bool {
+        if let shown = view as? ProjectView { return shown.project === project }
+        return view.subviews.contains { showsProject(project, in: $0) }
     }
 
     private struct WeakView {

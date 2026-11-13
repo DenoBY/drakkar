@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarState
 
 /// Everything of one project below the title bar: mode rail, side panel of the current mode, its work
-/// area with the Git log under it, status bar.
+/// area with the Git log under it, in Workspaces and Review the right rail with the Files panel, status bar.
 ///
 /// The Workspaces area stays alive in the other modes, hidden, so the project's terminals keep
 /// running and keep their size. The Git log belongs to the project, not to a mode: it stays open
@@ -15,8 +15,22 @@ package final class ProjectView: FlippedView {
     private let sidebar: SidebarView
     private let workspaces: WorkspacesArea
     private var provided: [WorkMode: NSView] = [:]
-    /// Status bars the Sessions and Files modes draw instead of the project's.
+    /// Status bars the Sessions mode draws instead of the project's.
     private var providedBars: [WorkMode: NSView] = [:]
+    /// The editor's status bar while a file tab is in front, made with the first one.
+    private var filesBar: NSView?
+    private let panelRail: PanelRail
+    /// The Files panel right of the Workspaces work area, made the first time it shows.
+    private var filesPanel: FilesPanelView?
+    private let filesEdge = DividerHandle(.horizontal)
+    /// Width of the Files panel when the current drag of its edge began.
+    private var dragStartFilesWidth: CGFloat = 0
+    /// Width the user dragged the Files panel to, `nil` for the default; the layout keeps it in limits.
+    private var wantedFilesWidth: Double?
+    /// The right rail is on screen: Workspaces and Review, unless the Inbox covers them.
+    private var isPanelRailShown = false
+    /// The Files panel is on screen.
+    private var isFilesPanelShown = false
     private let statusBar: StatusBarView
     private let sidebarEdge = DividerHandle(.horizontal)
     /// Width of the sidebar when the current drag of its edge began.
@@ -56,10 +70,16 @@ package final class ProjectView: FlippedView {
         sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project, machines: hooks.machines)
+        panelRail = PanelRail(project: project) { [weak project, weak hooks] in
+            guard let project, let hooks else { return }
+            Self.review(project, hooks: hooks)
+        }
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
         addSubview(rail)
+        addSubview(panelRail)
+        addSubview(filesEdge)
         addSubview(statusBar)
         addSubview(logEdge)
         addSubview(sidebarEdge)
@@ -79,6 +99,7 @@ package final class ProjectView: FlippedView {
             project.app?.resizeSidebar(to: wantedSidebarWidth)
         }
         sidebarEdge.onReset = { [weak project] in project?.app?.resizeSidebar(to: nil) }
+        wireFilesEdge()
         logEdge.isHidden = true
         logEdge.onBegin = { [weak self] in
             guard let self else { return }
@@ -104,6 +125,7 @@ package final class ProjectView: FlippedView {
         sizeLoop = ObservationLoop { [weak self] in
             guard let self else { return }
             wantedSidebarWidth = project.app?.sidebarWidth
+            wantedFilesWidth = project.app?.filesPanelWidth
             wantedLogHeight = project.app?.gitLogHeight
             needsLayout = true
         }
@@ -114,6 +136,26 @@ package final class ProjectView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Lets the Files panel's left edge be dragged, as the side panel's right one; other windows follow at the end.
+    private func wireFilesEdge() {
+        filesEdge.onBegin = { [weak self] in
+            guard let self else { return }
+            dragStartFilesWidth = filesPanel?.frame.width ?? 0
+        }
+        filesEdge.onDrag = { [weak self] offset in
+            guard let self else { return }
+            // The edge is the panel's left one: dragged left, the panel grows.
+            let width = PanelLimits.sidebarWidth(Double(dragStartFilesWidth - offset), totalWidth: filesRoomWidth)
+            wantedFilesWidth = Double(width)
+            needsLayout = true
+        }
+        filesEdge.onEnd = { [weak self] in
+            guard let self else { return }
+            project.app?.resizeFilesPanel(to: wantedFilesWidth)
+        }
+        filesEdge.onReset = { [weak project] in project?.app?.resizeFilesPanel(to: nil) }
+    }
+
     /// The Workspaces area, for menu commands on tabs and panes.
     package var workspacesArea: WorkspacesArea { workspaces }
 
@@ -122,9 +164,24 @@ package final class ProjectView: FlippedView {
         if project.mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
     }
 
-    /// Width right of the rail, which the side panel and the work area share.
+    /// Width between the rails, which the side panels and the work area share.
     private var panelsWidth: CGFloat {
-        bounds.width - DesignTokens.Size.rail
+        bounds.width - DesignTokens.Size.rail - (isPanelRailShown ? DesignTokens.Size.rail : 0)
+    }
+
+    /// Width the Files panel and the work area share: right of the side panel.
+    private var filesRoomWidth: CGFloat {
+        panelsWidth - (isPanelShown ? PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panelsWidth) : 0)
+    }
+
+    /// Opens Review as ⌘4 does: on the current copy, or in Review its panel shown or hidden.
+    private static func review(_ project: ProjectStore, hooks: WindowHooks) {
+        guard project.repository.hasRepositories else { return }
+        if project.mode == .review {
+            project.pick(.review)
+        } else {
+            hooks.review?(project, hooks.currentCopy(of: project))
+        }
     }
 
     /// Height of the work area and the Git log together: everything above the status bar.
@@ -147,9 +204,23 @@ package final class ProjectView: FlippedView {
                 providedBars[mode] = bar
             }
         }
+        let isCovered = project.isInboxOpen
+        isPanelRailShown = (mode == .workspaces || mode == .review) && !isCovered
+        isFilesPanelShown = mode == .workspaces && project.isFilesPanelShown && !isCovered
+        if isFilesPanelShown, filesPanel == nil, let content = hooks.files?.makeSidebar(for: project) {
+            let panel = FilesPanelView(content: content)
+            addSubview(panel, positioned: .below, relativeTo: panelRail)
+            filesPanel = panel
+        }
+        let showsFile = mode == .workspaces && project.activeTab?.isFile == true
+        if showsFile, filesBar == nil, let bar = hooks.files?.makeStatusBar(for: project) {
+            addSubview(bar, positioned: .below, relativeTo: logEdge)
+            filesBar = bar
+        }
         hideCovered()
         for (key, bar) in providedBars { bar.isHidden = key != mode }
-        statusBar.isHidden = providedBars[mode] != nil
+        filesBar?.isHidden = !showsFile
+        statusBar.isHidden = providedBars[mode] != nil || showsFile
         if mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
         needsLayout = true
     }
@@ -159,7 +230,6 @@ package final class ProjectView: FlippedView {
         case .workspaces: "Workspaces"
         case .sessions: "Sessions"
         case .review: "Review"
-        case .files: "Files"
         case .backlog: "Backlog"
         }
     }
@@ -190,9 +260,9 @@ package final class ProjectView: FlippedView {
         needsLayout = true
     }
 
-    /// Everything right of the rail, above the status bar.
+    /// Everything right of the mode rail, above the status bar: the right rail and the Files panel too.
     private var inboxFrame: NSRect {
-        NSRect(x: DesignTokens.Size.rail, y: 0, width: panelsWidth, height: workHeight)
+        NSRect(x: DesignTokens.Size.rail, y: 0, width: bounds.width - DesignTokens.Size.rail, height: workHeight)
     }
 
     private func updateGitLog() {
@@ -222,6 +292,9 @@ package final class ProjectView: FlippedView {
         sidebarEdge.isHidden = !isPanelShown || isCovered
         workspaces.isHidden = mode != .workspaces || isCovered
         for (key, view) in provided { view.isHidden = key != mode || isCovered }
+        panelRail.isHidden = !isPanelRailShown
+        filesPanel?.isHidden = !isFilesPanelShown
+        filesEdge.isHidden = !isFilesPanelShown
         gitLog?.isHidden = isCovered
         logEdge.isHidden = gitLog == nil || isCovered
     }
@@ -231,6 +304,7 @@ package final class ProjectView: FlippedView {
         let barHeight = Metrics.statusBarHeight
         statusBar.frame = NSRect(x: 0, y: bounds.height - barHeight, width: bounds.width, height: barHeight)
         for bar in providedBars.values { bar.frame = statusBar.frame }
+        filesBar?.frame = statusBar.frame
         let height = workHeight
         let railWidth = DesignTokens.Size.rail
         rail.frame = NSRect(x: 0, y: 0, width: railWidth, height: height)
@@ -238,8 +312,16 @@ package final class ProjectView: FlippedView {
         sidebar.frame = NSRect(x: railWidth, y: 0, width: width, height: height)
         let thickness = Metrics.resizeHandleThickness
         sidebarEdge.frame = NSRect(x: railWidth + width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
+        panelRail.frame = NSRect(x: bounds.width - railWidth, y: 0, width: railWidth, height: height)
         let areaX = railWidth + (isPanelShown ? width : 0)
-        let areaWidth = bounds.width - areaX
+        var areaRight = bounds.width - (isPanelRailShown ? railWidth : 0)
+        if isFilesPanelShown, let filesPanel {
+            let filesWidth = PanelLimits.sidebarWidth(wantedFilesWidth, totalWidth: areaRight - areaX)
+            areaRight -= filesWidth
+            filesPanel.frame = NSRect(x: areaRight, y: 0, width: filesWidth, height: height)
+            filesEdge.frame = NSRect(x: areaRight - (thickness - 1) / 2, y: 0, width: thickness, height: height)
+        }
+        let areaWidth = max(0, areaRight - areaX)
         let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)
         gitLog?.frame = NSRect(x: areaX, y: height - logHeight, width: areaWidth, height: logHeight)
         // Centred on the panel's top divider, its first point.
@@ -254,5 +336,30 @@ package final class ProjectView: FlippedView {
         for view in provided.values { view.frame = area }
         inbox?.frame = inboxFrame
         inbox?.statusBar.frame = statusBar.frame
+    }
+}
+
+/// The Files panel at the right of the Workspaces work area, left of the right rail: the Files tree, its divider on
+/// the left.
+private final class FilesPanelView: Surface {
+    private let content: NSView
+
+    init(content: NSView) {
+        self.content = content
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.left]
+        addSubview(content)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        // From the panel's top padding, as the side panel's content; the tree's scroller reaches the window's edge.
+        let padding = Metrics.sidebarPadding
+        content.frame = NSRect(x: 1, y: padding, width: bounds.width - 1, height: max(0, bounds.height - padding * 2))
     }
 }

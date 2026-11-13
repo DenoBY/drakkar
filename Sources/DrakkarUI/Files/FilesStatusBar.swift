@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The status bar in Files mode: the copy, the file with its changes and save state, then the caret,
+/// The status bar while a file tab is in front: the copy, the file with its changes and save state, then the caret,
 /// language, format and the language server on the right.
 ///
 /// In a narrow window the items give way in the order of ``StatusBarFit``.
@@ -46,7 +46,7 @@ package final class FilesStatusBar: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    // The bar shows only in Files mode: a server installed meanwhile (Install in terminal) is
+    // The bar shows only while a file tab is in front: a server installed meanwhile (Install in terminal) is
     // looked for again when Files is shown (⌘5) or its window comes to the front.
     override package func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)

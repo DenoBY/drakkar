@@ -4,13 +4,13 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-// MARK: - Files mode
+// MARK: - Files panel and file tabs
 
 extension UIProbe {
-    /// The Files mode of `project`: its tree, editor tabs and searches.
+    /// The files of `project`: its tree, file tabs and searches.
     func files(of project: ProjectStore) throws(ScenarioCheckFailure) -> FilesStore {
         guard let provider = app.launched.files else {
-            throw ScenarioCheckFailure(expected: "the Files mode installed", actual: "none")
+            throw ScenarioCheckFailure(expected: "the files installed", actual: "none")
         }
         return provider.store(for: project)
     }
@@ -248,7 +248,7 @@ extension ScenarioContext {
         try await step("Press ⌘5 (Files)") {
             try user.press("5", .command, in: window)
         } expect: {
-            try check(project.mode == .files, "the Files mode", got: "\(project.mode)")
+            try check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
             _ = try ui.treeRow(startingWith: file, in: window)
         }
 

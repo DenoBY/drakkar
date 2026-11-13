@@ -3,7 +3,7 @@ import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
 
-/// The Workspaces work area: the tab strip and the active tab's panes.
+/// The Workspaces work area: the tab strip and the active tab's panes, or the editor of a file tab.
 ///
 /// Every tab of the project keeps its view in the window, hidden when not shown, so its terminals
 /// keep running and keep their size: tabs in the background, and tabs not opened since launch.
@@ -14,6 +14,8 @@ package final class WorkspacesArea: FlippedView {
     private let strip: TabStripView
     private let content = FlippedView()
     private var tabViews: [UUID: TabContentView] = [:]
+    /// The editor every file tab shows its file in, made with the first one.
+    private var fileArea: NSView?
     private var empty: EmptyStateView?
     /// The message of ``empty``: it names New tab's shortcut, which Settings › Keymap may change.
     private var emptyMessage = ""
@@ -48,6 +50,10 @@ package final class WorkspacesArea: FlippedView {
     /// Focuses the active tab's terminal.
     package func focusActiveTab() {
         guard let id = project?.activeTabID else { return }
+        if project?.activeTab?.isFile == true {
+            (fileArea as? FilesWorkArea)?.takeKeyboard()
+            return
+        }
         tabViews[id]?.focus()
     }
 
@@ -94,7 +100,12 @@ package final class WorkspacesArea: FlippedView {
             view.removeFromSuperview()
             tabViews[id] = nil
         }
-        for tab in tabs where tabViews[tab.id] == nil {
+        if fileArea == nil, tabs.contains(where: \.isFile), let view = hooks.files?.makeWorkArea(for: project) {
+            view.frame = content.bounds
+            content.addSubview(view)
+            fileArea = view
+        }
+        for tab in tabs where tabViews[tab.id] == nil && !tab.isFile {
             let view = TabContentView(tab: tab, project: project, pool: pool, hooks: hooks)
             view.paneDelegate = self
             view.frame = content.bounds
@@ -104,10 +115,14 @@ package final class WorkspacesArea: FlippedView {
         }
         let active = project.activeTabID
         for (id, view) in tabViews { view.isHidden = id != active }
+        let showsFile = project.activeTab?.isFile == true
+        fileArea?.isHidden = !showsFile
         if active != shownTabID {
             shownTabID = active
             if let active, let view = tabViews[active] {
                 DispatchQueue.main.async { [weak view] in view?.focus() }
+            } else if showsFile, let area = fileArea as? FilesWorkArea {
+                DispatchQueue.main.async { [weak area] in area?.takeKeyboard() }
             }
         }
         updateEmptyState(project, hasTab: active != nil)
@@ -150,6 +165,7 @@ package final class WorkspacesArea: FlippedView {
             height: max(0, bounds.height - Metrics.tabStripHeight)
         )
         for view in tabViews.values { view.frame = content.bounds }
+        fileArea?.frame = content.bounds
         empty?.frame = content.bounds
         dropOverlay.frame = content.frame
     }

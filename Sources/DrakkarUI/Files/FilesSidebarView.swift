@@ -2,12 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The Files sidebar: its header row with `Project | Changes` and the tree buttons, the copy picker under it (only
-/// with workspaces, on its own row), and the tree of the copy.
+/// The Files panel's content: its header row with `Project | Changes` and the tree buttons, the copy the tree shows
+/// under it (only with workspaces, on its own row: the copy of the tab in front), and the tree of the copy.
 package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private let store: FilesStore
     private let actions: FilesActions
-    private let copyButton = CopyPickerButton()
+    private let copyButton = CopyLabel()
     private let filter = SegmentedControl(
         [
             Segment("Project"),
@@ -36,7 +36,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         self.store = store
         self.actions = actions
         super.init(frame: .zero)
-        copyButton.onPress = { [weak self] in self?.showCopyMenu() }
         filter.onChange = { [weak store] index in store?.filter = index == 0 ? .project : .changes }
         controls.onLocate = { [weak self] in self?.revealActiveFile() }
         controls.onExpandAll = { [weak store] in store?.expandAll() }
@@ -357,25 +356,6 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         if let index { table.scrollRowToVisible(index) }
     }
 
-    private func showCopyMenu() {
-        guard let window else { return }
-        let entries: [MenuEntry] = store.copies.map { copy in
-            var item = MenuItem(store.name(of: copy.path), icon: .branch) { [weak store] in
-                store?.showCopy(copy.path)
-            }
-            item.iconColor = Theme.Color.statusRemote
-            item.monoTitle = true
-            item.note = copy.isMain ? "your tab" : "agent"
-            item.tick = copy.path == store.copyPath
-            return .item(item)
-        }
-        let menu = PopupMenu(entries, width: FilesMetrics.pickerMenuWidth)
-        copyButton.isOn = true
-        let closed: () -> Void = { [weak self] in self?.copyButton.isOn = false }
-        let anchor = copyButton.convert(copyButton.bounds, to: nil)
-        menu.show(in: window, anchor: anchor, placement: .belowLeading, onClose: closed)
-    }
-
     fileprivate func showMenu(for row: FileTreeRow, at point: NSPoint) {
         guard let window else { return }
         let entries = row.isFolder ? folderMenu(row) : fileMenu(row)
@@ -679,7 +659,7 @@ final class TreeCell: Surface {
                 height: Dims.treeNoteIcon
             )
             if !icon.isHidden { x += Dims.treeNoteIcon + Dims.treeGap }
-            place(label, x: x, height: height, width: bounds.width - x - Dims.tabRightPadding)
+            place(label, x: x, height: height, width: bounds.width - x - Dims.treeRowRightPadding)
             return
         }
         let slot = FileIcon.slot
@@ -693,7 +673,7 @@ final class TreeCell: Surface {
         )
         linkArrow.frame = linkBadge.bounds
         x += slot + FileIcon.nameGap
-        let available = bounds.width - x - Dims.tabRightPadding
+        let available = bounds.width - x - Dims.treeRowRightPadding
         guard !target.isHidden else {
             place(label, x: x, height: height, width: available)
             return
@@ -723,17 +703,13 @@ final class TreeCell: Surface {
     }
 }
 
-/// The copy picker above the tree: branch icon, the copy's name in mono, a chevron.
-private final class CopyPickerButton: Surface {
-    var onPress: (() -> Void)?
+/// The copy above the tree: branch icon and the copy's name in mono; the list of workspaces picks it.
+private final class CopyLabel: FlippedView {
     var title = "" {
         didSet {
             label.stringValue = title
             needsLayout = true
         }
-    }
-    var isOn = false {
-        didSet { background = isOn ? Theme.Color.surfaceSelected : nil }
     }
     /// The server of a copy there, labelled after its name.
     var machine: MachineSummary? {
@@ -750,13 +726,11 @@ private final class CopyPickerButton: Surface {
     private let icon = IconView(.branch, size: FilesMetrics.pickerIcon, color: Theme.Color.statusRemote)
     private let label = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     private let machineLabel = MachineLabelView(name: "", tone: .normal)
-    private let chevron = IconView(.chevronDown, size: FilesMetrics.pickerChevron, color: Theme.Color.textMuted)
 
     init() {
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        showsPointingHand = true
+        super.init(frame: .zero)
         machineLabel.isHidden = true
-        [icon, label, machineLabel, chevron].forEach(addSubview)
+        [icon, label, machineLabel].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -773,7 +747,7 @@ private final class CopyPickerButton: Surface {
         x += Dims.pickerIcon + DesignTokens.Space.s6
         let machineWidth = machineLabel.isHidden ? 0 : machineLabel.fittingWidth
         let machineRoom = machineLabel.isHidden ? 0 : machineWidth + DesignTokens.Space.s6
-        let available = bounds.width - x - machineRoom - Dims.pickerChevron - DesignTokens.Space.s6 * 2
+        let available = bounds.width - x - machineRoom - DesignTokens.Space.s6
         let width = min(label.fittingWidth, available)
         place(label, x: x, height: height, width: width)
         x += width
@@ -781,18 +755,6 @@ private final class CopyPickerButton: Surface {
             x += DesignTokens.Space.s6
             let side = MachineLabelView.height
             machineLabel.frame = NSRect(x: x, y: (height - side) / 2, width: machineWidth, height: side)
-            x += machineWidth
         }
-        x += DesignTokens.Space.s2
-        chevron.frame = NSRect(
-            x: x,
-            y: (height - Dims.pickerChevron) / 2,
-            width: Dims.pickerChevron,
-            height: Dims.pickerChevron
-        )
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        onPress?()
     }
 }

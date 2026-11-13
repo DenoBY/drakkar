@@ -446,7 +446,8 @@ enum ScratchScenario {
         try await s.step("Press ⌘5 in the project: Files beside the window") {
             try s.user.press("5", .command, in: window)
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .files, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try run.requireOpen()
             try s.requireTyping(into: agent, in: scratchWindow)
         }

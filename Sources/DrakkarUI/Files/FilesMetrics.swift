@@ -1,18 +1,20 @@
 import AppKit
 import DrakkarCore
 
-/// Sizes of the Files mode: tree, tabs, code, Open file and Find in files.
+/// Sizes of the files: the tree of the Files panel, file tabs, code, Open file and Find in files.
 enum FilesMetrics {
-    // MARK: - Tree (sidebar)
+    // MARK: - Tree (Files panel)
 
     /// The header row, `Project | Changes` and the tree buttons, is `size-panel-header` high; the tree starts 4 under
-    /// it or under the copy picker.
+    /// it or under the copy's row.
     static let treeHeaderGap = Scale.length(4)
-    /// The copy picker's own row under the header, only with workspaces: 28 high, 2 under the header.
+    /// The row of the copy the tree shows, under the header, only with workspaces: 28 high, 2 under the header.
     static let pickerRowHeight = Scale.length(28)
     static let pickerRowGap = Scale.length(2)
     /// Tree rows: 26 high, 28 apart, `padding-left: 6px` plus 16 per level.
     static let treeRowHeight = Scale.length(26)
+    /// Room a tree row leaves after its name: `padding-right: 8px`.
+    static let treeRowRightPadding = Scale.length(8)
     static let treeRowSpacing = Scale.length(2)
     static let treeIndent = Scale.length(16)
     static let treeLeftPadding = Scale.length(6)
@@ -31,23 +33,14 @@ enum FilesMetrics {
     static let ignoredChipHeight = Scale.length(17)
     static let ignoredChipRadius: CGFloat = 4
     static let ignoredChipFont = CGFloat(Scale.font(10.5))
-    /// The copy picker's branch icon and chevron.
+    /// The branch icon of the copy above the tree.
     static let pickerIcon: CGFloat = 13
-    static let pickerChevron: CGFloat = 10
-    /// Width of the copy picker menu: the sidebar's content width.
-    static let pickerMenuWidth: CGFloat = 256
 
     // MARK: - Tabs, banners and the find strip
 
-    /// File tab: `padding: 0 8px 0 14px; gap: 6px`, close button 20.
-    static let tabLeftPadding = Scale.length(14)
-    static let tabRightPadding = Scale.length(8)
-    static let tabGap = Scale.length(8)
+    /// The line icon of a file's tab, and of the terminal's find card.
     static let tabIcon: CGFloat = 13
-    static let tabClose: CGFloat = 20
     static let tabCloseIcon: CGFloat = 12
-    /// The ▾ after file tabs that scroll: 28×26.
-    static let overflowButtonHeight = Scale.length(26)
     /// The find strip's (Find ⌘F) first row: `height: 38px`.
     static let findRowHeight = Scale.length(38)
     /// Bars under the tabs: `padding: 0 16px; gap: 10px`.
@@ -60,15 +53,6 @@ enum FilesMetrics {
     static let bannerIcon: CGFloat = 14
     /// Delete… confirmation: `width: 440px`.
     static let deleteDialogWidth = Scale.length(440)
-    /// "No file open": the mark 56 x 40, 24 above two 30 high rows in a 220 column (10 padding),
-    /// the block 36 above the middle.
-    static let emptyMarkWidth: CGFloat = 56
-    static let emptyMarkHeight: CGFloat = 40
-    static let emptyMarkGap = Scale.length(24)
-    static let emptyColumn = Scale.length(220)
-    static let emptyRow = Scale.length(30)
-    static let emptyRowPadding = Scale.length(10)
-    static let emptyRise = Scale.length(36)
     /// The "can't be read" label in the middle of the work area.
     static let emptyTitleHeight = Scale.length(20)
 
@@ -214,7 +198,7 @@ enum FilesMetrics {
     static let svgErrorDelay = Duration.milliseconds(500)
 }
 
-/// Fonts of the Files mode built from the type tokens.
+/// Fonts of the tree and the editor built from the type tokens.
 enum FilesFonts {
     /// The editor's code font: the code style at 13 pt.
     static var code: NSFont { DesignTokens.Text.code.resized(to: FilesMetrics.codeFontSize) }

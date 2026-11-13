@@ -4,17 +4,21 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The mode rail at the window's left edge, and the View menu's modes.
+/// The mode rail at the window's left edge, the right rail with Files and Review, and the View menu's modes.
 ///
 /// A click on an icon switches the mode; Sessions and Backlog have no side panel; a click on the current
 /// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
-/// list of workspaces is on screen; Files shows its tree in the panel. The panel names no mode: the first row of
-/// Workspaces (YOUR BRANCH), Review (the target) and Files (`Project | Changes` and the tree buttons) sits on its top
-/// padding in each, and with a workspace the copy picker of Files takes its own row under the header. View › Review in
-/// Review hides and shows its panel; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog, the third icon.
-/// The Git log icon at the rail's bottom, under Files and Scratch, opens and closes the log without changing the mode
-/// and is lit while the log is open; the title bar has no Git log button. The Scratch icon, no mode either, shows and
-/// hides the Scratch window without changing the mode and is lit while the window is shown.
+/// list of workspaces is on screen. Files on the right rail shows its tree in a panel on the right, the list staying
+/// on the left; a file clicked there opens as a tab of the strip, the split buttons gone while it is in front, the
+/// panel staying; ⌘W closes the tab, ⌘5 hides the panel. The panel names no mode: the first row of Workspaces
+/// (YOUR BRANCH), Review (the target) and the Files panel (`Project | Changes` and the tree buttons) sits on its top
+/// padding in each, and with a workspace the copy of the tab in front, a plain label, takes its own row under the
+/// Files header. View › Review in Review hides and shows its panel, the Review icon of the right rail lit; Files there
+/// goes back to Workspaces with the Files panel shown; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog,
+/// the third icon. The Git log icon at the left rail's bottom, under Scratch and the Inbox, opens and closes the log
+/// without changing the mode and is lit while the log is open; the title bar has no Git log button. The Scratch icon,
+/// no mode either, shows and hides the Scratch window without changing the mode and is lit while the window is
+/// shown.
 enum ModeRailScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -22,17 +26,21 @@ enum ModeRailScenario {
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Sidebar/SidebarView.swift",
             "Sources/DrakkarUI/Files/FilesSidebarView.swift",
+            "Sources/DrakkarUI/Window/ProjectView.swift",
+            "Sources/DrakkarUI/Tabs/WorkspacesArea.swift",
             "Sources/DrakkarUI/Sessions/SessionsMode.swift",
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
             "Sources/DrakkarUI/App/Keymap.swift",
         ),
         summary:
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
-            + "panel and then shows the status dot, gone again with the list; Files shows its tree; the panel names "
-            + "no mode and its first row is level in Workspaces, Review and Files, the copy picker of Files on its own "
-            + "row under it; View › Review in Review hides and shows its panel; View › Hide Sidebar is off in Sessions; "
-            + "⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit while it "
-            + "is open; the Scratch icon shows and hides the Scratch window in place, lit while it is shown"
+            + "panel and then shows the status dot, gone again with the list; Files on the right rail shows its tree "
+            + "on the right, a file there opens as a tab of the strip without split buttons, ⌘W closes it, ⌘5 hides "
+            + "the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
+            + "copy of the tab in front on its own row under it; View › Review in Review hides and shows its panel, "
+            + "Review lit on the right rail, and Files there goes to Workspaces; View › Hide Sidebar is off in "
+            + "Sessions; ⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit "
+            + "while it is open; the Scratch icon shows and hides the Scratch window in place, lit while it is shown"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -82,39 +90,27 @@ enum ModeRailScenario {
             try requireDot(project.status.dotStyle, in: window, s: s)
         }
 
-        try await s.step("Click Files in the rail") {
-            try s.user.press(try s.ui.railButton("Files", in: window))
-        } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .files, "the mode")
-            try s.check(!project.isSidebarHidden, "the panel shown", got: "hidden")
-            try s.check(
-                s.ui.views(in: window).contains { $0 is FilesSidebarView },
-                "the Files tree in the panel",
-                got: s.ui.summary(of: window)
-            )
-            try s.check(
-                s.ui.treeRowNames(in: window).contains("README.md"),
-                "README.md in the tree",
-                got: s.ui.treeRowNames(in: window).joined(separator: " | ")
-            )
-            let files = s.ui.views(in: window).compactMap { $0 as? FilesSidebarView }.flatMap(UIProbe.subtree)
-            let segment = try s.found(files.lazy.compactMap { $0 as? SegmentedControl }.first, "Project | Changes")
-            try requireFirstRow(segment, in: window, s: s)
-            try requireFirstRow(try s.ui.treeButton("Expand all", in: window), in: window, s: s)
-        }
-        await s.shot("files", of: window)
-
-        try await s.step("Click Workspaces in the rail") {
+        try await s.step("Click Workspaces in the rail: the list back") {
             try s.user.press(try s.ui.railButton("Workspaces", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
         }
 
+        try await filesPanel(window: window, project: project, s: s)
+
         try await s.step("Choose View › Review") {
             try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            let review = try s.ui.railButton("Review", in: window)
+            try s.check(review.isAccessibilitySelected(), "the Review icon of the right rail lit", got: "not lit")
+            try ScenarioCheckFailure.requireEqual(review.toolTip, "Review (⌘4)", "the Review icon's tooltip")
+            try s.check(
+                !s.ui.views(in: window).contains { $0 is FilesSidebarView },
+                "no Files panel in Review",
+                got: "the Files tree"
+            )
             try s.check(s.ui.views(in: window).contains { $0 is SidebarView }, "the side panel on screen", got: "none")
             let chip = s.ui.views(in: window).first { $0 is ReviewTargetChip && !$0.isHiddenOrHasHiddenAncestor }
             try requireFirstRow(try s.found(chip, "the review target"), in: window, s: s)
@@ -133,6 +129,18 @@ enum ModeRailScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             try s.check(s.ui.views(in: window).contains { $0 is SidebarView }, "the side panel on screen", got: "none")
+        }
+
+        try await s.step("Click Files in the right rail in Review: Workspaces with the Files panel") {
+            try s.user.press(try s.ui.railButton("Files", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try s.check(
+                s.ui.views(in: window).contains { $0 is FilesSidebarView },
+                "the Files tree on screen",
+                got: s.ui.summary(of: window)
+            )
         }
 
         try await s.step("Choose View › Sessions") {
@@ -177,12 +185,11 @@ enum ModeRailScenario {
             let icon = try s.ui.railButton("Git log", in: window)
             try s.check(icon.isAccessibilitySelected(), "the Git log icon lit", got: "not lit")
             try ScenarioCheckFailure.requireEqual(icon.toolTip, "Git log (⌘9)", "the Git log icon's tooltip")
-            // Window coordinates grow upwards: under Files is a lower maxY.
-            let files = try s.ui.railButton("Files", in: window)
+            // Window coordinates grow upwards: under the Inbox is a lower maxY.
             let scratch = try s.ui.railButton("Scratch", in: window)
             let scratchFrame = scratch.convert(scratch.bounds, to: nil)
-            let gap = files.convert(files.bounds, to: nil).minY - scratchFrame.maxY
-            try s.check(gap >= DesignTokens.Space.s12, "the Scratch icon set apart under Files", got: "\(gap) under it")
+            let inbox = try s.ui.railButton("Inbox", in: window).convert(NSRect.zero, to: nil)
+            try s.check(scratchFrame.minY > inbox.minY, "the Scratch icon over the Inbox", got: "under it")
             try s.check(
                 icon.convert(icon.bounds, to: nil).maxY <= scratchFrame.minY,
                 "the Git log icon under the Scratch icon",
@@ -233,7 +240,77 @@ enum ModeRailScenario {
         }
     }
 
-    /// With a workspace, Files shows the copy picker on its own row under its header row.
+    /// Files on the right rail: the tree on the right of the list, a file of it as a tab of the strip, ⌘W, ⌘5.
+    private static func filesPanel(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
+        try await s.step("Click Files in the right rail") {
+            try s.user.press(try s.ui.railButton("Files", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try requireList(in: window, s: s)
+            let views = s.ui.views(in: window)
+            let tree = try s.found(views.first { $0 is FilesSidebarView }, "the Files tree", got: s.ui.summary(of: window))
+            let list = try s.found(views.first { $0 is SidebarView }, "the side panel")
+            try s.check(
+                tree.convert(tree.bounds, to: nil).minX > list.convert(list.bounds, to: nil).maxX,
+                "the Files tree right of the list",
+                got: "left of it"
+            )
+            try s.check(
+                s.ui.treeRowNames(in: window).contains("README.md"),
+                "README.md in the tree",
+                got: s.ui.treeRowNames(in: window).joined(separator: " | ")
+            )
+            let files = UIProbe.subtree(tree)
+            let segment = try s.found(files.lazy.compactMap { $0 as? SegmentedControl }.first, "Project | Changes")
+            try requireFirstRow(segment, in: window, s: s)
+            try requireFirstRow(try s.ui.treeButton("Expand all", in: window), in: window, s: s)
+            let button = try s.ui.railButton("Files", in: window)
+            try s.check(button.isAccessibilitySelected(), "the Files icon lit", got: "not lit")
+            try ScenarioCheckFailure.requireEqual(button.toolTip, "Files (⌘5)", "the Files icon's tooltip")
+            let left = s.ui.views(in: window).filter { $0 is ModeRail }.flatMap(UIProbe.subtree)
+            let modes = left.compactMap { $0.accessibilityLabel() }.filter { $0 == "Files" || $0 == "Review" }
+            try s.check(modes.isEmpty, "no Files or Review on the left rail", got: modes.joined(separator: ", "))
+        }
+        await s.shot("files", of: window)
+
+        try await s.step("Click README.md in the tree") {
+            try s.user.press(try s.ui.treeRow("README.md", in: window))
+        } expect: {
+            let tab = try s.found(project.activeTab, "a tab in front")
+            try s.check(tab.isFile, "README.md's tab in front", got: project.title(of: tab))
+            try ScenarioCheckFailure.requireEqual(project.title(of: tab), "README.md", "the tab in front")
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, 2, "the open tabs")
+            try s.check(project.openTabs.last === tab, "the file's tab at the end", got: "elsewhere")
+            try s.check(project.isFilesPanelShown, "the Files panel left shown", got: "hidden")
+            let split = s.ui.views(in: window).filter { $0.toolTip?.hasPrefix("Split right") == true }
+            try s.check(split.isEmpty, "no split buttons", got: "\(split.count)")
+            _ = try s.ui.editorText(in: window)
+        }
+        await s.shot("file-tab", of: window)
+
+        try await s.step("Press ⌘W: the file's tab closes") {
+            try s.user.press("w", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.openTabs.count, 1, "the open tabs")
+            try s.check(project.activeTab?.isFile == false, "the shell's tab in front", got: "a file's")
+            try s.check(project.isFilesPanelShown, "the Files panel left shown", got: "hidden")
+        }
+
+        try await s.step("Press ⌘5: the Files panel hides") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
+            try s.check(
+                !s.ui.views(in: window).contains { $0 is FilesSidebarView },
+                "no Files tree on screen",
+                got: "the tree"
+            )
+            try requireList(in: window, s: s)
+        }
+    }
+
+    /// With a workspace, the Files panel shows the copy of the tab in front, a label on its own row under the header.
     private static func copyPickerRow(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws {
         let question = "Set up workspaces for shop?"
         try await s.step("Press ⌘N (claude in a new workspace)") {
@@ -246,32 +323,37 @@ enum ModeRailScenario {
             let dialog = try s.ui.requireDialog(question, in: window)
             try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
         } expect: {
-            _ = try s.found(project.workspaces.first, "a workspace")
+            let workspace = try s.found(project.workspaces.first, "a workspace")
+            try s.check(
+                project.activeTab.map(project.workspace(of:)) === workspace,
+                "the workspace's tab in front",
+                got: project.activeTab.map(project.title(of:)) ?? "none"
+            )
         }
 
-        try await s.step("Click Files in the rail") {
-            try s.user.press(try s.ui.railButton("Files", in: window))
+        try await s.step("Look at the Files panel: the workspace's copy over the tree") {
         } expect: {
-            try ScenarioCheckFailure.requireEqual(project.mode, .files, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             let views = s.ui.views(in: window)
             let panel = try s.found(views.lazy.compactMap { $0 as? SidebarView }.first, "the side panel")
             let files = views.compactMap { $0 as? FilesSidebarView }.flatMap(UIProbe.subtree)
             let segment = try s.found(files.lazy.compactMap { $0 as? SegmentedControl }.first, "Project | Changes")
             try requireFirstRow(segment, in: window, s: s)
-            let name = project.mainName
+            let name = try s.found(project.workspaces.first, "a workspace").name
             let label = files.first { ($0 as? TextLabel)?.stringValue == name && !$0.isHiddenOrHasHiddenAncestor }
-            let picker = try s.found(label?.superview, "the copy picker showing \(name)", got: s.ui.summary(of: window))
+            let row = try s.found(label?.superview, "the copy \(name) over the tree", got: s.ui.summary(of: window))
+            try s.check(!row.isAccessibilityElement(), "the copy's row a label, not a button", got: "a button")
             // Window coordinates grow upwards: a top is a frame's maxY.
             let headerBottom = Metrics.sidebarPadding + DesignTokens.Size.panelHeader
-            let pickerTop = panel.convert(panel.bounds, to: nil).maxY - picker.convert(picker.bounds, to: nil).maxY
-            let gap = pickerTop - headerBottom
+            let rowTop = panel.convert(panel.bounds, to: nil).maxY - row.convert(row.bounds, to: nil).maxY
+            let gap = rowTop - headerBottom
             try s.check(
                 (0...DesignTokens.Space.s4).contains(gap),
-                "the copy picker on its own row just under the header row",
+                "the copy's row just under the header row",
                 got: "\(gap) under it"
             )
         }
-        await s.shot("files-copy-picker", of: window)
+        await s.shot("files-copy-row", of: window)
     }
 
     /// Fails unless the panel shows the list of workspaces and the Workspaces icon has no dot.

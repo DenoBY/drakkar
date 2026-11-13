@@ -8,7 +8,7 @@ import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
-/// The Files mode on a real repository, in the states listed below.
+/// The Files panel and file tabs on a real repository, in the states listed below.
 ///
 /// Run with `DRAKKAR_HARNESS=files`, `DRAKKAR_DEMO_ROOT=<a git repository with a
 /// .worktrees/fix-reattach worktree>`, `DRAKKAR_SUPPORT_DIR=<scratch folder>` and
@@ -130,7 +130,7 @@ final class FilesHarness {
         await store.start(launchDirectory: nil)
         let project = await store.open(root)
         await settle(1.0)
-        project.show(.files)
+        project.isFilesPanelShown = true
         let files = provider.store(for: project)
         // The other states show a running server; `serveroff` shows the question,
         // even when an earlier run with the same support folder saved Start.

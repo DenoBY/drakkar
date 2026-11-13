@@ -107,6 +107,8 @@ package final class AppStore {
     }
     /// Width the user dragged the sidebar to, the same in every window; `nil` for the default.
     package internal(set) var sidebarWidth: Double?
+    /// Width the user dragged the Files panel to, `nil` for the default.
+    package internal(set) var filesPanelWidth: Double?
     /// Height the user dragged the Git log to, the same in every window; `nil` for the default.
     package internal(set) var gitLogHeight: Double?
     /// Width the user dragged the Git log's branches column to, the same in every window; `nil` for the default.
@@ -668,6 +670,15 @@ package final class AppStore {
     package func resizeSidebar(to width: Double?) {
         guard sidebarWidth != width else { return }
         sidebarWidth = width
+        scheduleSave()
+    }
+
+    /// Keeps the Files panel width the user dragged to, for every window and the next launch.
+    ///
+    /// - Parameter width: Width in points, already within limits; `nil` goes back to the default.
+    package func resizeFilesPanel(to width: Double?) {
+        guard filesPanelWidth != width else { return }
+        filesPanelWidth = width
         scheduleSave()
     }
 
@@ -1324,6 +1335,7 @@ package final class AppStore {
             },
             panels: PanelSizes(
                 sidebarWidth: sidebarWidth,
+                filesPanelWidth: filesPanelWidth,
                 gitLogHeight: gitLogHeight,
                 gitTreeWidth: gitTreeWidth,
                 gitDetailsWidth: gitDetailsWidth,
@@ -1524,6 +1536,7 @@ package final class AppStore {
         knownProjects = state.projects
         groups = state.groups
         sidebarWidth = state.panels.sidebarWidth
+        filesPanelWidth = state.panels.filesPanelWidth
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
         gitDetailsWidth = state.panels.gitDetailsWidth

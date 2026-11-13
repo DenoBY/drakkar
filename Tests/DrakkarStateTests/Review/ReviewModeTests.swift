@@ -22,9 +22,9 @@ struct ReviewModeTests {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, review) = await harness.open()
         let fix = try #require(project.workspaces.first)
-        project.show(.files)
+        project.show(.sessions)
         review.pick(fix)
-        #expect(project.mode == .files)
+        #expect(project.mode == .sessions)
         review.review(fix)
         #expect(project.mode == .review)
         #expect(await loaded(review))
@@ -95,12 +95,12 @@ struct ReviewModeTests {
         #expect(project.mode == .workspaces)
     }
 
-    @Test("A saved layout without a mode, with an unknown one, or from before Review was a mode opens Workspaces")
+    @Test("A saved layout without a mode, with an unknown one, from before Review, or of Files opens Workspaces")
     func oldLayouts() async {
         let harness = ReviewHarness(Self.twoFiles)
         let (project, _) = await harness.open()
-        for mode in [nil, "inbox"] {
-            project.show(.files)
+        for mode in [nil, "inbox", "files"] {
+            project.show(.sessions)
             project.restore(ProjectLayout(root: project.project.root, mode: mode))
             #expect(project.mode == .workspaces)
             #expect(project.tabs.allSatisfy { $0.content == .panes })

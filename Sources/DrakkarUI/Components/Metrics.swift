@@ -58,8 +58,6 @@ package enum Metrics {
     package static let branchMenuWidth = Scale.length(400)
     /// Width of the ▾ list of a scrolling strip of window or project tabs.
     package static let allTabsMenuWidth = Scale.length(280)
-    /// Width of the ▾ list of the file tabs in Files.
-    package static let allFilesMenuWidth = Scale.length(320)
 
     // MARK: - Dialogs and notices
 

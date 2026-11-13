@@ -59,7 +59,10 @@ package final class ProjectStore: Identifiable {
     /// Every tab, open or running in the background, in creation order as the user reordered it
     /// (``moveTab(_:to:)``).
     package internal(set) var tabs: [TabModel] = []
-    package internal(set) var activeTabID: UUID?
+    package internal(set) var activeTabID: UUID? {
+        // The Files tree follows the copy of the tab in front, and a file tab shows its file.
+        didSet { if activeTabID != oldValue { files?.followActiveTab() } }
+    }
     /// What agents did while the user did not look: the rows and the project tab ring their dots.
     var unseen = UnseenEvents()
     /// Commits the main branch is ahead of and behind its upstream.
@@ -97,6 +100,8 @@ package final class ProjectStore: Identifiable {
     /// while Drakkar runs.
     var commitUnversionedFolds = CopyFolds()
     package var isSidebarHidden = false
+    /// The Files panel right of the Workspaces work area (⌘5); hidden at launch, and only ⌘5 and its button change it.
+    package var isFilesPanelShown = false
     /// The Git log panel at the bottom of the work area (⌘9).
     package var isGitLogOpen = false
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
@@ -297,8 +302,8 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var shownRefresh = 0
     /// The project's Review, once it was made; it keeps notes and choices by the path of each copy.
     @ObservationIgnored weak var review: ReviewStore?
-    /// The project's Files mode, once it was made; it runs the language servers.
-    @ObservationIgnored weak var files: FilesStore?
+    /// The project's files: the tree, the file tabs and the language servers, once they were made.
+    @ObservationIgnored package internal(set) weak var files: FilesStore?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "project")
 
@@ -459,7 +464,7 @@ package final class ProjectStore: Identifiable {
     /// The title of a tab in the strip.
     package func title(of tab: TabModel) -> String {
         if let customTitle = tab.customTitle { return customTitle }
-        if case .custom(let content) = tab.content { return content.title }
+        if case .custom(let content) = tab.content { return files?.document(id: tab.id)?.name ?? content.title }
         // Its workspace is gone: the tab keeps the name it had.
         if let retirement = tab.retirement { return tab.agentPane?.sessionTitle ?? retirement.workspace }
         let workspace = workspace(of: tab)
@@ -600,6 +605,16 @@ package final class ProjectStore: Identifiable {
             toggleSidebar()
         } else {
             show(mode)
+        }
+    }
+
+    /// Shows or hides the Files panel (⌘5) of the Workspaces mode; from another mode, goes to Workspaces with it shown.
+    package func toggleFilesPanel() {
+        if mode != .workspaces || isInboxOpen {
+            show(.workspaces)
+            isFilesPanelShown = true
+        } else {
+            isFilesPanelShown.toggle()
         }
     }
 

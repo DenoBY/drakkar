@@ -9,9 +9,25 @@ struct ModeRailTests {
     func otherModeShowsPanel() async {
         let (project, _) = await ReviewHarness(ReviewRepository()).open()
         project.isSidebarHidden = true
-        project.pick(.files)
-        #expect(project.mode == .files)
+        project.pick(.review)
+        #expect(project.mode == .review)
         #expect(!project.isSidebarHidden)
+    }
+
+    @Test("⌘5 shows and hides the Files panel in Workspaces; from another mode it goes to Workspaces with it shown")
+    func filesPanel() async {
+        let (project, _) = await ReviewHarness(ReviewRepository()).open()
+        #expect(!project.isFilesPanelShown)
+        project.toggleFilesPanel()
+        #expect(project.mode == .workspaces && project.isFilesPanelShown)
+        project.toggleFilesPanel()
+        #expect(!project.isFilesPanelShown)
+        project.pick(.review)
+        project.toggleFilesPanel()
+        #expect(project.mode == .workspaces && project.isFilesPanelShown)
+        project.pick(.sessions)
+        project.toggleFilesPanel()
+        #expect(project.mode == .workspaces && project.isFilesPanelShown)
     }
 
     @Test("Picking the current mode with a panel hides and shows the panel")

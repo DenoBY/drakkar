@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 import DrakkarHost
 import DrakkarServices
 import Testing
@@ -9,26 +9,7 @@ import Testing
 @MainActor
 @Suite("File tabs: the copy's name")
 struct FileTabCopyTests {
-    /// Every view under `view`, depth first.
-    private func descendants(of view: NSView) -> [NSView] {
-        view.subviews.flatMap { [$0] + descendants(of: $0) }
-    }
-
-    /// The texts the strip shows: labels not hidden and not empty.
-    private func shownTexts(in strip: NSView) -> Set<String> {
-        Set(
-            descendants(of: strip).compactMap { $0 as? TextLabel }
-                .filter { !$0.isHiddenOrHasHiddenAncestor && !$0.stringValue.isEmpty }
-                .map(\.stringValue)
-        )
-    }
-
-    /// The tab whose tooltip ends with `path`.
-    private func tab(_ path: String, in strip: NSView) throws -> NSView {
-        try #require(descendants(of: strip).first { $0.toolTip?.hasSuffix(" · \(path)") == true })
-    }
-
-    @Test("A tab names its copy unless it is the main checkout, whatever the tree shows; the tooltip always does")
+    @Test("A file's tab names its copy unless it is the main checkout, whatever the tree shows; the tooltip always does")
     func copyUnlessMain() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -49,25 +30,15 @@ struct FileTabCopyTests {
             )
         )
         let mainName = files.name(of: project.root)
-        files.tabs = [
-            EditorDocument(copy: project.root, path: "a.swift"),
-            EditorDocument(copy: other, path: "b.swift"),
-        ]
-        let strip = FileTabStrip(store: files)
-        let window = Bench.window(with: strip, size: NSSize(width: 900, height: 36))
-        defer { window.close() }
-        Bench.settle(window)
-
+        let own = EditorDocument(copy: project.root, path: "a.swift")
+        let others = EditorDocument(copy: other, path: "b.swift")
         for shownCopy in [project.root, other] {
             files.showCopy(shownCopy)
             await Bench.drain()
-            Bench.settle(window)
-            let shown = shownTexts(in: strip)
-            #expect(shown.contains("a.swift") && shown.contains("b.swift"))
-            #expect(!shown.contains(mainName))
-            #expect(shown.contains("other-copy"))
-            #expect(try tab("a.swift", in: strip).toolTip == "\(mainName) · a.swift")
-            #expect(try tab("b.swift", in: strip).toolTip == "other-copy · b.swift")
+            #expect(FileTabLook.copyName(of: own, in: files).isEmpty)
+            #expect(FileTabLook.copyName(of: others, in: files) == "other-copy")
+            #expect(FileTabLook.place(of: own, in: files) == mainName)
+            #expect(FileTabLook.place(of: others, in: files) == "other-copy")
         }
     }
 }

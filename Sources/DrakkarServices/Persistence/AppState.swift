@@ -126,6 +126,8 @@ package struct ScratchSessionTitle: Sendable, Hashable, Codable {
 package struct PanelSizes: Sendable, Hashable, Codable {
     /// Width of the sidebar in points, one width in every mode so it does not jump.
     package var sidebarWidth: Double?
+    /// Width of the Files panel right of the Workspaces work area in points, its own apart from the sidebar's.
+    package var filesPanelWidth: Double?
     /// Height of the Git log panel in points.
     package var gitLogHeight: Double?
     /// Width of the branches column of the Git log panel in points.
@@ -145,12 +147,13 @@ package struct PanelSizes: Sendable, Hashable, Codable {
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
+        case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
         case sessionPromptsWidth, dialogs, scratchWindow
     }
 
     package init(
         sidebarWidth: Double? = nil,
+        filesPanelWidth: Double? = nil,
         gitLogHeight: Double? = nil,
         gitTreeWidth: Double? = nil,
         gitDetailsWidth: Double? = nil,
@@ -161,6 +164,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         scratchWindow: ScratchWindowSavedFrame? = nil
     ) {
         self.sidebarWidth = sidebarWidth
+        self.filesPanelWidth = filesPanelWidth
         self.gitLogHeight = gitLogHeight
         self.gitTreeWidth = gitTreeWidth
         self.gitDetailsWidth = gitDetailsWidth
@@ -175,6 +179,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         // A size this Drakkar cannot read is the default size, not a broken file.
         sidebarWidth = try? container.decodeIfPresent(Double.self, forKey: .sidebarWidth)
+        filesPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .filesPanelWidth)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
         gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)

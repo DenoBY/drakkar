@@ -179,7 +179,7 @@ enum MergeInProgressScenario {
         try await s.step("Press ⌘5 (Files)") {
             try s.user.press("5", .command, in: window)
         } expect: {
-            try s.check(project.mode == .files, "the Files mode", got: "\(project.mode)")
+            try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
             _ = try treeRow(file, in: window, s: s)
         }
         let files = try s.ui.files(of: project)

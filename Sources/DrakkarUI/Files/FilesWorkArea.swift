@@ -3,11 +3,11 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Files work area: file tabs, then right under them the agent's or the failed save's
-/// banner, the question whether the project's language servers may start, the find bar while
-/// finding, and the editor; or "No file open".
+/// The content of the file tab in front, under the project's tab strip: the agent's or the failed save's banner, the
+/// question whether the project's language servers may start, the find bar while finding, and the editor.
 ///
-/// No bar stands over the code: the path, the changes and the save state live in the status bar.
+/// One view serves every file tab of the project; the Workspaces area shows it while a file tab is in front. No bar
+/// stands over the code: the path, the changes and the save state live in the status bar.
 final class FilesWorkArea: FlippedView {
     /// Pause in typing in the file before the open find bar searches it again: each search reads
     /// the whole text.
@@ -15,7 +15,6 @@ final class FilesWorkArea: FlippedView {
 
     let store: FilesStore
     private weak var actions: (any FilesActions)?
-    private let tabStrip: FileTabStrip
     private let banner = ConflictBanner()
     private let failedBanner = SaveFailedBanner()
     /// Over the editor while the place's server does not answer: read-only, Reconnect.
@@ -25,7 +24,6 @@ final class FilesWorkArea: FlippedView {
     private let conflictBar = ConflictFileBar()
     private let permissionBar = ServerPermissionBar()
     let findBar = FindBar()
-    private let noFile = NoFileView()
     private let unreadable = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
     private var panes: [UUID: EditorPane] = [:]
     private var viewers: [UUID: PictureViewer] = [:]
@@ -47,7 +45,6 @@ final class FilesWorkArea: FlippedView {
     init(store: FilesStore, actions: any FilesActions) {
         self.store = store
         self.actions = actions
-        tabStrip = FileTabStrip(store: store)
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
@@ -57,17 +54,8 @@ final class FilesWorkArea: FlippedView {
             guard let self, let offline = self.offline else { return }
             self.actions?.reconnect(offline.name)
         }
-        [tabStrip, offlineStrip, banner, failedBanner, conflictBar, permissionBar, findBar, noFile, unreadable]
-            .forEach(addSubview)
+        [offlineStrip, banner, failedBanner, conflictBar, permissionBar, findBar, unreadable].forEach(addSubview)
         wireBars()
-        noFile.onOpenFile = { [weak self] in
-            guard let self, let project = self.store.project else { return }
-            self.actions?.openQuickly(project)
-        }
-        noFile.onFindInFiles = { [weak self] in
-            guard let self, let project = self.store.project else { return }
-            self.actions?.findInFiles(project)
-        }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -171,10 +159,9 @@ final class FilesWorkArea: FlippedView {
 
     // MARK: - Render
 
-    /// The shortcuts Settings › Keymap gives Open file, Find in files, Replace and the find options, where they show.
+    /// The shortcuts Settings › Keymap gives Replace and the find options, where they show.
     private func showKeys() {
         let keymap = store.project?.app?.settings.keymap ?? [:]
-        noFile.showKeys(keymap: keymap)
         findBar.replaceKeys = Keymap.keys(ofCommand: "replaceInFile", in: keymap)
         findBar.keymap = keymap
     }
@@ -183,9 +170,6 @@ final class FilesWorkArea: FlippedView {
         dropViews(keeping: Set(store.tabs.map(\.id)))
         closeStaleDiskMerge()
         let active = store.active
-        let hasTabs = active != nil
-        tabStrip.isHidden = !hasTabs
-        noFile.isHidden = hasTabs
         showKeys()
         // Merge… over the window answers the banner while it is open.
         let isMerging = active?.diskMerge != nil
@@ -297,6 +281,12 @@ final class FilesWorkArea: FlippedView {
         return sequence(first: view, next: \.superview).contains { $0 is any KeyboardPanel }
     }
 
+    /// Puts the keyboard into the file in front as its tab comes in front, unless the tree or a panel has it.
+    func takeKeyboard() {
+        guard let window, !Self.keepsKeyboard(window.firstResponder) else { return }
+        focusActiveEditor()
+    }
+
     /// Puts the keyboard into the active tab, its code or its picture; a tab not shown yet takes it when
     /// it appears, since the tree no longer holds the keyboard.
     func focusActiveEditor() {
@@ -336,7 +326,7 @@ final class FilesWorkArea: FlippedView {
         pane.owner = self
         pane.language = EditorLanguageController(pane: pane)
         pane.isHidden = true
-        addSubview(pane, positioned: .below, relativeTo: tabStrip)
+        addSubview(pane, positioned: .below, relativeTo: offlineStrip)
         panes[document.id] = pane
         return pane
     }
@@ -352,7 +342,7 @@ final class FilesWorkArea: FlippedView {
             self.store.viewerShowed(facts, in: document)
         }
         viewer.isHidden = true
-        addSubview(viewer, positioned: .below, relativeTo: tabStrip)
+        addSubview(viewer, positioned: .below, relativeTo: offlineStrip)
         viewers[document.id] = viewer
         needsLayout = true
         return viewer
@@ -401,10 +391,6 @@ final class FilesWorkArea: FlippedView {
         super.layout()
         var y: CGFloat = 0
         let width = bounds.width
-        if !tabStrip.isHidden {
-            tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
-            y += Metrics.tabStripHeight
-        }
         if !offlineStrip.isHidden {
             let height = offlineStrip.height(forWidth: width)
             offlineStrip.frame = NSRect(x: 0, y: y, width: width, height: height)
@@ -425,26 +411,6 @@ final class FilesWorkArea: FlippedView {
         for viewer in viewers.values { viewer.frame = content }
         let labelHeight = FilesMetrics.emptyTitleHeight
         unreadable.frame = NSRect(x: 0, y: content.midY - labelHeight / 2, width: width, height: labelHeight)
-        noFile.frame = bounds
-    }
-
-    // MARK: - Keys
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard !isHiddenOrHasHiddenAncestor, window?.isKeyWindow == true else { return false }
-        // Close pane closes the file tab in front, Next tab and Previous tab walk the file tabs, with the
-        // keys Settings › Keymap gives them.
-        let keymap = store.project?.app?.settings.keymap ?? [:]
-        if Keymap.command("closep", isPressedBy: event, in: keymap) {
-            store.closeActiveTab()
-            return true
-        }
-        for (id, offset) in [("nextTab", 1), ("previousTab", -1)]
-        where Keymap.command(id, isPressedBy: event, in: keymap) {
-            store.selectTab(by: offset)
-            return true
-        }
-        return super.performKeyEquivalent(with: event)
     }
 
     // MARK: - Find in file
@@ -663,111 +629,6 @@ private struct FindSearch: Equatable {
 enum FilesKeyCode {
     static let escape = 53
     static let enter = 36
-}
-
-/// "No file open": every tab closed.
-///
-/// The mark over two quiet rows, 36 points above the middle.
-private final class NoFileView: FlippedView {
-    var onOpenFile: (() -> Void)? {
-        didSet { openRow.onPress = onOpenFile }
-    }
-    var onFindInFiles: (() -> Void)? {
-        didSet { findRow.onPress = onFindInFiles }
-    }
-    private let mark = MarkView()
-    private let openRow = NoFileRow(label: "Open file")
-    private let findRow = NoFileRow(label: "Find in files")
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        mark.tint = Theme.Color.borderControl
-        [mark, openRow, findRow].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// Shows the shortcuts Settings › Keymap gives Open file and Find in files.
-    func showKeys(keymap: [String: String]) {
-        openRow.key = Keymap.keys(ofCommand: "openFile", in: keymap) ?? ""
-        findRow.key = Keymap.keys(ofCommand: "findInFiles", in: keymap) ?? ""
-    }
-
-    override func layout() {
-        super.layout()
-        typealias Dims = FilesMetrics
-        let total = Dims.emptyMarkHeight + Dims.emptyMarkGap + Dims.emptyRow * 2
-        var y = ((bounds.height - total) / 2 - Dims.emptyRise).rounded()
-        mark.frame = NSRect(
-            x: ((bounds.width - Dims.emptyMarkWidth) / 2).rounded(),
-            y: y,
-            width: Dims.emptyMarkWidth,
-            height: Dims.emptyMarkHeight
-        )
-        y += Dims.emptyMarkHeight + Dims.emptyMarkGap
-        let x = ((bounds.width - Dims.emptyColumn) / 2).rounded()
-        for row in [openRow, findRow] {
-            row.frame = NSRect(x: x, y: y, width: Dims.emptyColumn, height: Dims.emptyRow)
-            y += Dims.emptyRow
-        }
-    }
-}
-
-/// One row of "No file open": label left, shortcut right, filled and brightened under the mouse.
-private final class NoFileRow: Surface {
-    var onPress: (() -> Void)?
-    /// The shortcut on the right; empty for none.
-    var key = "" {
-        didSet {
-            guard key != oldValue else { return }
-            keyLabel.stringValue = key
-            needsLayout = true
-        }
-    }
-    private let label: TextLabel
-    private let keyLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private var pressing = false
-
-    init(label: String) {
-        self.label = TextLabel(label, style: DesignTokens.Text.body, color: Theme.Color.textBody)
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        showsPointingHand = true
-        keyLabel.alignment = .right
-        addSubview(self.label)
-        addSubview(keyLabel)
-    }
-
-    override func layout() {
-        super.layout()
-        let pad = FilesMetrics.emptyRowPadding
-        let keyWidth = keyLabel.fittingWidth
-        place(label, x: pad, height: bounds.height, width: max(0, bounds.width - pad * 2 - keyWidth))
-        place(keyLabel, x: bounds.width - pad - keyWidth, height: bounds.height, width: keyWidth)
-    }
-
-    override func updateTrackingAreas() {
-        resetTrackingArea()
-        super.updateTrackingAreas()
-    }
-
-    override func mouseEntered(with event: NSEvent) { setHover(true) }
-
-    override func mouseExited(with event: NSEvent) { setHover(false) }
-
-    override func mouseDown(with event: NSEvent) { pressing = true }
-
-    override func mouseUp(with event: NSEvent) {
-        defer { pressing = false }
-        if pressing, bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
-    }
-
-    private func setHover(_ hovering: Bool) {
-        background = hovering ? Theme.Color.surfaceChrome : nil
-        label.color = hovering ? Theme.Color.textPrimary : Theme.Color.textBody
-    }
 }
 
 /// Edit › Find… and Replace… while the find bar's fields hold focus: the fields are not the

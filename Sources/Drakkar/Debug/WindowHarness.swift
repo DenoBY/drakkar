@@ -686,7 +686,7 @@ final class WindowHarness {
             store.resizeSidebar(to: 360)
             store.resizeGitLog(to: 480)
             project.toggleGitLog()
-            if state == "resized-files" { project.show(.files) }
+            if state == "resized-files" { project.isFilesPanelShown = true }
         default:
             return changeWorkspaceTab(state, project: project)
         }
@@ -825,7 +825,7 @@ final class WindowHarness {
     private func showGitLogState(_ state: String, project: ProjectStore) {
         switch state {
         case "gitlog-sessions": project.show(.sessions)
-        case "gitlog-files": project.show(.files)
+        case "gitlog-files": project.isFilesPanelShown = true
         case "gitlog-nosidebar": project.toggleSidebar()
         default: break
         }

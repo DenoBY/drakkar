@@ -133,7 +133,7 @@ struct UIProbe {
 
     /// The button of the mode rail that VoiceOver names `name`, such as `Workspaces`.
     func railButton(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
-        let buttons = views(in: window).compactMap { $0 as? ModeRail }.flatMap(Self.subtree)
+        let buttons = views(in: window).filter { $0 is ModeRail || $0 is PanelRail }.flatMap(Self.subtree)
             .filter { $0.isAccessibilityElement() && $0.accessibilityRole() == .button && Self.isOnScreen($0) }
         guard let button = buttons.first(where: { $0.accessibilityLabel() == name }) else {
             throw ScenarioCheckFailure(

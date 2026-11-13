@@ -13,16 +13,16 @@ private enum RailMetrics {
     static let dotCutout: CGFloat = 2
 }
 
-/// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top,
-/// Review and Files at the bottom, and under them, set apart, the Scratch, Inbox and Git log buttons.
+/// The rail of mode buttons at the window's left edge: Workspaces, Sessions and Backlog at the top, the Scratch, Inbox
+/// and Git log buttons at the bottom.
 ///
-/// It stays on screen in every mode, also while the side panel is hidden. The Scratch, Inbox and Git log buttons are
-/// no modes: the first shows and hides the Scratch window, the others open and close the Inbox and the log over the
-/// current mode. A folder without repositories has neither Review nor Git log, but keeps Scratch and the Inbox.
+/// It stays on screen in every mode, also while the side panel is hidden. Review is a mode without a button here: the
+/// right rail (``PanelRail``) has it. The Scratch, Inbox and Git log buttons are no modes: the first shows and hides
+/// the Scratch window, the others open and close the Inbox and the log over the current mode. A folder without
+/// repositories has no Git log, but keeps Scratch and the Inbox.
 package final class ModeRail: Surface {
     private weak var project: ProjectStore?
     private let top: [RailButton]
-    private let bottom: [RailButton]
     private let scratch = RailButton(nil, name: ScratchStore.name, icon: .scratch, command: "scratch")
     private let inbox = RailButton(nil, name: "Inbox", icon: .inbox, command: "inbox")
     private let gitLog = RailButton(nil, name: "Git log", icon: .commit, command: "gitlog")
@@ -36,13 +36,9 @@ package final class ModeRail: Surface {
             RailButton(.sessions, name: "Sessions", icon: .sessions, command: "sessions"),
             RailButton(.backlog, name: "Backlog", icon: .backlog, command: "backlog"),
         ]
-        bottom = [
-            RailButton(.review, name: "Review", icon: .review, command: "reviewMode"),
-            RailButton(.files, name: "Files", icon: .folder, command: "files"),
-        ]
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.right]
-        for button in top + bottom {
+        for button in top {
             guard let mode = button.mode else { continue }
             button.onPick = { [weak project] in project?.pick(mode) }
             addSubview(button)
@@ -66,7 +62,7 @@ package final class ModeRail: Surface {
         guard let project else { return }
         let keymap = project.app?.settings.keymap ?? [:]
         let panelShown = !project.isSidebarHidden
-        for button in top + bottom {
+        for button in top {
             guard let mode = button.mode else { continue }
             // The Inbox stands in for the mode while it is open: only its own button is lit.
             let current = project.mode == mode && !project.isInboxOpen
@@ -86,7 +82,6 @@ package final class ModeRail: Surface {
             dot: status?.dotStyle ?? .hidden,
             unseen: status == nil ? nil : project.stripUnseenEvent?.dotStyle
         )
-        bottom.first?.isHidden = !project.repository.hasRepositories
         gitLog.isHidden = !project.repository.hasRepositories
         needsLayout = true
     }
@@ -138,7 +133,7 @@ package final class ModeRail: Surface {
         let side = DesignTokens.Size.railButton
         let padding = Metrics.sidebarPadding
         let gap = DesignTokens.Space.s4
-        let x = ((bounds.width - 1 - side) / 2).rounded()
+        let x = RailButton.leadingInset(railWidth: bounds.width)
         var y = padding
         for button in top {
             button.frame = NSRect(x: x, y: y, width: side, height: side)
@@ -152,11 +147,59 @@ package final class ModeRail: Surface {
         inbox.frame = NSRect(x: x, y: y, width: side, height: side)
         y -= side + gap
         scratch.frame = NSRect(x: x, y: y, width: side, height: side)
-        // A wider gap sets Scratch, the Inbox and the Git log, which are no modes, apart from the mode buttons.
-        y -= side + DesignTokens.Space.s12
-        for button in bottom.reversed() where !button.isHidden {
+    }
+}
+
+/// The rail at the window's right edge, a mirror of the mode rail: Files, which shows and hides the Files panel, and
+/// Review.
+///
+/// It is on screen in the Workspaces and Review modes; the Files panel is the Workspaces mode's only, so Files from
+/// Review goes to Workspaces with the panel shown. A folder without repositories has no Review.
+package final class PanelRail: Surface {
+    private weak var project: ProjectStore?
+    private let files = RailButton(nil, name: "Files", icon: .folder, command: "files")
+    private let review = RailButton(nil, name: "Review", icon: .review, command: "reviewMode")
+    private var loop: ObservationLoop?
+
+    /// Creates the rail of `project`; `onReview` is Review's button, as ⌘4.
+    package init(project: ProjectStore, onReview: @escaping () -> Void) {
+        self.project = project
+        super.init(background: Theme.Color.surfaceSidebar)
+        dividers = [.left]
+        files.onPick = { [weak project] in project?.toggleFilesPanel() }
+        review.onPick = onReview
+        addSubview(files)
+        addSubview(review)
+        loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    private func render() {
+        guard let project else { return }
+        let keymap = project.app?.settings.keymap ?? [:]
+        let isCovered = project.isInboxOpen
+        files.selection = project.mode == .workspaces && project.isFilesPanelShown && !isCovered ? .on : .off
+        files.toolTip = Keymap.tip(files.name, command: files.command, in: keymap)
+        let inReview = project.mode == .review && !isCovered
+        review.selection = inReview ? (project.isSidebarHidden ? .panelHidden : .on) : .off
+        review.toolTip = Keymap.tip(review.name, command: review.command, in: keymap)
+        review.isHidden = !project.repository.hasRepositories
+        needsLayout = true
+    }
+
+    override package func layout() {
+        super.layout()
+        let side = DesignTokens.Size.railButton
+        // The mirror of the mode rail: as far from the divider, now on the left, as there from its right one.
+        let x = bounds.width - side - RailButton.leadingInset(railWidth: bounds.width)
+        var y = Metrics.sidebarPadding
+        for button in [files, review] where !button.isHidden {
             button.frame = NSRect(x: x, y: y, width: side, height: side)
-            y -= side + gap
+            y += side + DesignTokens.Space.s4
         }
     }
 }
@@ -173,7 +216,7 @@ private final class RailButton: Surface {
         case panelHidden
     }
 
-    /// The mode the button shows; `nil` for Scratch, the Inbox and the Git log, which open over every mode.
+    /// The mode the button picks; `nil` for Scratch, the Inbox, the Git log and the right rail's buttons.
     let mode: WorkMode?
     let name: String
     /// The Keymap command of the button, whose shortcut the tooltip names.
@@ -189,6 +232,11 @@ private final class RailButton: Surface {
     private let icon: IconView
     private let cutout = Surface()
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
+
+    /// Where a button starts from the rail's outer edge: centred in the rail without its divider.
+    static func leadingInset(railWidth: CGFloat) -> CGFloat {
+        ((railWidth - 1 - DesignTokens.Size.railButton) / 2).rounded()
+    }
 
     init(_ mode: WorkMode?, name: String, icon: Icon, command: String) {
         self.mode = mode
