@@ -144,7 +144,7 @@ struct LiveMachineSetupTests {
                 ]
             },
             settings: { try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settingsFile)) },
-            origins: ["https://github.com/octocat/Hello-World.git"],
+            origins: [ProjectOrigin(project: "Hello-World", origin: "https://github.com/octocat/Hello-World.git")],
             commitName: "Drakkar Live",
             commitEmail: "live@example.com"
         )

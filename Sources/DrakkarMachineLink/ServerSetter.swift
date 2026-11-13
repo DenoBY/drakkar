@@ -13,8 +13,8 @@ package struct MacSide: Sendable {
     package var instructions: @Sendable () async throws -> [ClaudeInstructionFile]
     /// The user's `settings.json` of Claude Code, `nil` without one.
     package var settings: @Sendable () async throws -> JSONValue?
-    /// The origins of this Mac's projects: their hostings are where the server's key goes.
-    package var origins: [String]
+    /// This Mac's projects with their origins: their hostings, with the common ones, are where the server's key goes.
+    package var origins: [ProjectOrigin]
     /// The projects the setup offers to put on the server first.
     package var projects: [SetupProjectChoice]
     /// This Mac's git `user.name` and `user.email`.
@@ -25,7 +25,7 @@ package struct MacSide: Sendable {
         claudeVersion: ClaudeVersion?,
         instructions: @escaping @Sendable () async throws -> [ClaudeInstructionFile],
         settings: @escaping @Sendable () async throws -> JSONValue?,
-        origins: [String] = [],
+        origins: [ProjectOrigin] = [],
         projects: [SetupProjectChoice] = [],
         commitName: String = "",
         commitEmail: String = ""
@@ -54,8 +54,6 @@ package final class ServerSetter: MachineSetting {
     package var onSyncKept: ((_ instructions: Bool, _ connections: Bool) -> Void)?
     /// Add <project>… of the first project.
     package var onAddProject: ((String) -> Void)?
-    /// New workspace on <machine> of Done.
-    package var onNewWorkspace: (() -> Void)?
     /// Runs once the install put Claude Code on the server, or found it there.
     package var onClaudeInstalled: (() -> Void)?
     /// Runs once a Check access found how the server's git reaches a hosting: Settings › Machines shows it too.
@@ -413,14 +411,21 @@ package final class ServerSetter: MachineSetting {
     }
 
     package func checkAccess(_ hosting: String) {
-        guard let origin = mac.origins.first(where: { GitHostings.host(of: $0) == hosting }) else {
+        let origin = mac.origins.first { GitHostings.host(of: $0.origin) == hosting }?.origin
+        // A common hosting none of the projects is on greets the key's account instead.
+        guard origin != nil || GitAccessCall.greetingHostings.contains(hosting) else {
             model?.accessChecked(hosting, .denied("No project's origin is on \(hosting)."))
             return
         }
         Task {
             let access: GitHosting.Access
             do {
-                access = GitHostings.access(try await git.status(checking: origin).remote)
+                access =
+                    if let origin {
+                        GitHostings.access(try await git.status(checking: origin).remote)
+                    } else {
+                        GitHostings.access(try await git.checkHosting(hosting), greeting: true)
+                    }
             } catch {
                 access = .denied(MachineWords.of(error))
             }
@@ -485,10 +490,6 @@ package final class ServerSetter: MachineSetting {
 
     package func addProject(_ name: String) {
         onAddProject?(name)
-    }
-
-    package func newWorkspace() {
-        onNewWorkspace?()
     }
 
     package func close() {

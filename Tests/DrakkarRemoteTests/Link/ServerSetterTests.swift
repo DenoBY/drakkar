@@ -63,6 +63,7 @@ struct ServerSetterTests {
         )
         try await host.answer("gitAccess.createKey", with: GitAccessKey(publicKey: "ssh-ed25519 AAAAsrv drakkar@dev-4"))
         try await host.answer("gitAccess.identity.set", with: GitIdentity(name: "Me", email: "srv@example.com"))
+        try await host.answer("gitAccess.hosting.check", with: GitRemoteAccess.reachable)
     }
 
     func setter() throws -> ServerSetter {
@@ -76,7 +77,11 @@ struct ServerSetterTests {
             claudeVersion: ClaudeVersion("2.1.90"),
             instructions: { Self.instructions },
             settings: { .object(["model": .string("opus"), "hooks": .object([:])]) },
-            origins: ["git@github.com:me/a.git", "https://github.com/me/b", "ssh://git@git.home.lan:2222/me/c"],
+            origins: [
+                ProjectOrigin(project: "a", origin: "git@github.com:me/a.git"),
+                ProjectOrigin(project: "b", origin: "https://github.com/me/b"),
+                ProjectOrigin(project: "c", origin: "ssh://git@git.home.lan:2222/me/c"),
+            ],
             commitName: "Me",
             commitEmail: "me@mac.example.com"
         )
@@ -90,8 +95,9 @@ struct ServerSetterTests {
         setter.onSignedIn = { method, _ in signedIn = method }
         setter.onSyncKept = { kept = ($0, $1) }
         let model = setter.makeModel()
-        #expect(model.hostings.map(\.host) == ["github.com", "git.home.lan:2222"])
-        #expect(model.hostings.map(\.projects) == [2, 1])
+        // The common hostings come first, with or without projects; then the projects' own.
+        #expect(model.hostings.map(\.host) == ["github.com", "gitlab.com", "bitbucket.org", "git.home.lan:2222"])
+        #expect(model.hostings.map(\.projects) == [["a", "b"], [], [], ["c"]])
         #expect(model.hostings.first?.keysPage == "https://github.com/settings/keys")
 
         model.confirm()
@@ -133,6 +139,11 @@ struct ServerSetterTests {
         #expect(await eventually { model.hostings.first?.access == .fetchAndPush })
         let checked = await host.params(of: "gitAccess.status").last ?? nil
         #expect(checked?.objectValue?["status"]?.objectValue?["remote"] == .string("git@github.com:me/a.git"))
+        // A common hosting with no project is asked by its ssh greeting.
+        model.checkAccess("gitlab.com")
+        #expect(await eventually { model.hostings[1].access == .keyAccepted })
+        let greeted = await host.params(of: "gitAccess.hosting.check").last ?? nil
+        #expect(greeted?.objectValue?["hostingCheck"]?.objectValue?["host"] == .string("gitlab.com"))
         model.confirm()
         #expect(await eventually { await !host.params(of: "gitAccess.identity.set").isEmpty })
         #expect(model.step == .project)

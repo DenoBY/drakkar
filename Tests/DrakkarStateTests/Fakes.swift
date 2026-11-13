@@ -65,6 +65,8 @@ struct FakeRepository: Sendable {
     var choiceFailure: GitError?
     /// What a choice that goes through comes to.
     var choiceOutcome = ConflictChoiceOutcome.resolved
+    /// The URL of `origin` in a folder, by folder name; a folder not set has none.
+    var origins: [String: String] = [:]
 }
 
 /// Git that answers from a ``FakeRepository``; workspaces live in `<root>/.worktrees`.
@@ -103,6 +105,10 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func hasCommits(in repository: URL) async throws -> Bool { self.repository.withLock { $0.hasCommits } }
+
+    func remoteURL(name: String, in repository: URL) async throws -> String? {
+        name == "origin" ? self.repository.withLock { $0.origins[repository.lastPathComponent] } : nil
+    }
     func gitPath(_ path: String, in repository: URL) async throws -> URL { repository.appending(path: ".git/\(path)") }
 
     func status(in repository: URL) async throws -> StatusSnapshot {

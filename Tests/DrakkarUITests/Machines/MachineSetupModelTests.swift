@@ -16,7 +16,6 @@ private final class RecordingSetting: MachineSetting {
     func checkAccess(_ hosting: String) { calls.append("access \(hosting)") }
     func setIdentity(name: String, email: String) { calls.append("identity \(name) \(email)") }
     func addProject(_ name: String) { calls.append("add \(name)") }
-    func newWorkspace() { calls.append("newWorkspace") }
     func close() { calls.append("close") }
 }
 
@@ -42,7 +41,7 @@ struct MachineSetupModelTests {
             setting: setting
         )
         model.installItems = [InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done)]
-        model.hostings = [GitHosting(host: "github.com", projects: 2)]
+        model.hostings = [GitHosting(host: "github.com", projects: ["drakkar", "familiar"])]
         model.projects = [SetupProjectChoice(name: "drakkar", origin: "github.com:me/drakkar", note: "")]
         return model
     }
@@ -214,10 +213,17 @@ struct MachineSetupModelTests {
         #expect(setting.calls.last == "add drakkar")
         model.placed("drakkar", path: "~/projects/drakkar")
         #expect(model.step == .done)
-        #expect(model.actionTitle == "New workspace on dev-4")
+        #expect(model.actionTitle == "Done")
+        #expect(model.hints.map(\.action) == ["done", "close"])
+        // Git access was left unchecked: no hosting took the key, so it has no tick.
+        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .project])
+        model.accessChecked("github.com", .keyAccepted)
         #expect(SetupStep.listed.allSatisfy(model.isPassed))
+        var closed = 0
+        model.onClose = { closed += 1 }
         model.confirm()
-        #expect(setting.calls.last == "newWorkspace")
+        #expect(setting.calls.last == "close")
+        #expect(closed == 1)
     }
 
     @Test func skippingTheProjectEndsTheSetup() {
@@ -226,6 +232,23 @@ struct MachineSetupModelTests {
         for _ in 0..<4 { model.confirm() }
         model.skip()
         #expect(model.step == .done)
+    }
+
+    @Test func skippedOptionalStepsHaveNoTick() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.confirm()
+        model.confirm()
+        model.confirm()
+        model.accessChecked("github.com", .denied("Permission denied (publickey)"))
+        model.skip()
+        model.skip()
+        #expect(model.step == .done)
+        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
+        #expect(!model.isDone(.git) && !model.isDone(.project))
+        // A project the server had before the card opened counts.
+        model.hadProject = true
+        #expect(model.isPassed(.project))
     }
 
     @Test func anotherProjectEndsTheSetupAndShowsWelcome() {

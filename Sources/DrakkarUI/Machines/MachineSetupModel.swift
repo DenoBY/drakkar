@@ -182,27 +182,34 @@ package struct ClaudeSignedIn: Hashable, Sendable {
     }
 }
 
-/// A git hosting of the projects' origins and whether the server reaches it.
+/// A git hosting, a common one or one of the projects' origins, and whether the server reaches it.
 package struct GitHosting: Identifiable, Hashable, Sendable {
     /// What the server's git can do with the hosting.
     package enum Access: Hashable, Sendable {
         case unchecked
         case checking
+        /// `git ls-remote` of a project's origin there answered.
         case fetchAndPush
-        /// What git said.
+        /// The hosting's ssh greeted the account of the server's key: it holds none of the projects to ask.
+        case keyAccepted
+        /// What git or ssh said.
         case denied(String)
+
+        /// Whether the server's key works there.
+        package var isReached: Bool { self == .fetchAndPush || self == .keyAccepted }
     }
 
     /// `github.com`, or `git.home.lan:2222` for one of the user's own.
     package var host: String
     /// Where the server's key is added, `nil` for a hosting of the user's own.
     package var keysPage: String?
-    package var projects: Int
+    /// The names of the user's projects whose origin is there.
+    package var projects: [String]
     package var access: Access
 
     package var id: String { host }
 
-    package init(host: String, keysPage: String? = nil, projects: Int, access: Access = .unchecked) {
+    package init(host: String, keysPage: String? = nil, projects: [String] = [], access: Access = .unchecked) {
         self.host = host
         self.keysPage = keysPage
         self.projects = projects
@@ -255,8 +262,6 @@ package protocol MachineSetting: AnyObject {
     func setIdentity(name: String, email: String)
     /// Puts the project on the server: the sheet of how it gets there follows.
     func addProject(_ name: String)
-    /// Opens New workspace on the server.
-    func newWorkspace()
     /// The card closes: what waits for the user, such as a sign-in, stops; an install goes on.
     func close()
 }
@@ -328,6 +333,8 @@ package final class MachineSetupModel {
     @ObservationIgnored package var onOpenInTab: ((String) -> Void)?
     /// The project put on the server, for the summary.
     package private(set) var placedProject: (name: String, path: String)?
+    /// Whether the server had a project before the card opened: First project counts as done.
+    package var hadProject = false
 
     /// Closes the card; the machine stays in Settings › Machines.
     @ObservationIgnored package var onClose: (() -> Void)?
@@ -371,9 +378,21 @@ package final class MachineSetupModel {
         advance(to: step)
     }
 
-    /// Whether the step's tick shows in the list: passed, and not the one shown.
+    /// Whether the step's tick shows in the list: passed, and not the one shown; an optional one only once done, not
+    /// when it was skipped.
     package func isPassed(_ step: SetupStep) -> Bool {
-        step < reached || (reached == .done && step != .done)
+        let passed = step < reached || (reached == .done && step != .done)
+        return passed && (!step.isOptional || isDone(step))
+    }
+
+    /// Whether an optional step did its job: Git access once a hosting takes the server's key, First project once the
+    /// server has a project.
+    package func isDone(_ step: SetupStep) -> Bool {
+        switch step {
+        case .git: hostings.contains { $0.access.isReached }
+        case .project: placedProject != nil || hadProject
+        default: step < reached
+        }
     }
 
     private func advance(to next: SetupStep) {
@@ -403,7 +422,7 @@ package final class MachineSetupModel {
         case .install, .git: "Continue"
         case .signIn: choosesSignIn ? "Sign in" : "Continue"
         case .project: pickedProject == Self.anotherProject ? "Continue" : "Add \(pickedProject ?? "project")…"
-        case .done: "New workspace on \(machine)"
+        case .done: "Done"
         }
     }
 
@@ -439,7 +458,7 @@ package final class MachineSetupModel {
         case .install: return [close]
         case .signIn: return [KeyHint("↵", choosesSignIn ? "sign in" : "continue"), close]
         case .git, .project: return [KeyHint("↵", "continue"), close]
-        case .done: return [KeyHint("↵", "new workspace"), close]
+        case .done: return [KeyHint("↵", "done"), close]
         }
     }
 
@@ -465,7 +484,7 @@ package final class MachineSetupModel {
         case .project:
             confirmProject(setting)
         case .done:
-            setting.newWorkspace()
+            close()
         }
     }
 

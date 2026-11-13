@@ -17,6 +17,12 @@ package enum GitAccessCall: Codable, Hashable, Sendable {
     /// Gives the host's git the commits' name and email where its global config has none, or in place of what it has
     /// with `replacing`, as Change… of Settings › Machines: ``GitIdentity``, as it is after the call.
     case identitySet(name: String, email: String, replacing: Bool? = nil)
+    /// Whether one of ``greetingHostings`` takes the host's key, by its ssh greeting rather than a repository's
+    /// `ls-remote`: ``GitRemoteAccess``, `reachable` once the hosting greets the key's account.
+    case hostingCheck(host: String)
+
+    /// The hostings whose ssh greets the account of a key it knows, so a check needs none of their repositories.
+    package static let greetingHostings = ["github.com", "gitlab.com", "bitbucket.org"]
 
     /// The method's name.
     package var method: String {
@@ -24,6 +30,7 @@ package enum GitAccessCall: Codable, Hashable, Sendable {
         case .status: "gitAccess.status"
         case .createKey: "gitAccess.createKey"
         case .identitySet: "gitAccess.identity.set"
+        case .hostingCheck: "gitAccess.hosting.check"
         }
     }
 
@@ -31,7 +38,7 @@ package enum GitAccessCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .createKey, .identitySet: true
-        case .status: false
+        case .status, .hostingCheck: false
         }
     }
 }

@@ -219,7 +219,6 @@ extension ServerMachines {
             self?.closeSetup()
             self?.onAddProject?(name, project)
         }
-        setter.onNewWorkspace = { [weak self] in self?.closeSetup() }
         setter.onClaudeInstalled = { [weak self] in
             self?.lookAtClaudeVersion(name)
             self?.onClaudeInstalled?(name)
@@ -227,6 +226,9 @@ extension ServerMachines {
         setter.onAccessChecked = { [weak self] hosting, access in self?.noteAccess(name, hosting, access) }
         setter.onIdentitySet = { [weak self] identity in self?.noteIdentity(name, identity) }
         let model = setter.makeModel()
+        // What this run knows of the server: a hosting that took its key and a project there tick their steps.
+        for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
+        model.hadProject = !(projects[name] ?? []).isEmpty
         model.onClose = { [weak self] in self?.closeSetup() }
         model.offersCancel = store.server(named: name)?.setupFinished == false
         model.onCancelSetup = { [weak self] in self?.cancelSetup() }

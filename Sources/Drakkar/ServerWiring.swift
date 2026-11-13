@@ -84,13 +84,13 @@ struct ServerWiring {
             mac: { [weak store] in
                 // git config outside a repository is the user's own, as the commits of a new clone take it.
                 let home = environment.home
-                let projects = await places.setupChoices()
+                let known = await store?.projectsWithOrigin() ?? []
                 return MacSide(
                     claudeVersion: await facts.claudeVersion(),
                     instructions: { try await claude.instructionFiles() },
                     settings: { try await claude.settings() },
-                    origins: await store?.projectOrigins() ?? [],
-                    projects: projects,
+                    origins: known.map { ProjectOrigin(project: $0.project.name, origin: $0.origin) },
+                    projects: places.setupChoices(of: known),
                     commitName: (try? await git.userName(in: home)) ?? "",
                     commitEmail: (try? await git.userEmail(in: home)) ?? ""
                 )
@@ -102,7 +102,9 @@ struct ServerWiring {
             }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
-        kit.origins = { [weak store] in await store?.projectOrigins() ?? [] }
+        kit.origins = { [weak store] in
+            (await store?.projectsWithOrigin() ?? []).map { ProjectOrigin(project: $0.project.name, origin: $0.origin) }
+        }
         kit.macClaudeVersion = { await facts.claudeVersion() }
         kit.placedOrigins = { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
         let machines = ServerMachines(

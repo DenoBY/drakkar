@@ -148,14 +148,14 @@ package final class PlaceSheets {
         )
     }
 
-    /// The projects of this Mac the setup offers to put on a server first: those with an origin, the last opened first,
-    /// one of each name.
-    package func setupChoices() async -> [SetupProjectChoice] {
-        guard let app else { return [] }
+    /// The projects of this Mac the setup offers to put on a server first, one of each name.
+    ///
+    /// - Parameter projects: This Mac's projects with an origin, in the order to offer them, as
+    ///   `AppStore.projectsWithOrigin()` gives them.
+    package func setupChoices(of projects: [(project: Project, origin: String)]) -> [SetupProjectChoice] {
         var choices: [SetupProjectChoice] = []
         var offered: [String: URL] = [:]
-        for project in app.knownProjects.lastOpenedFirst where offered[project.name] == nil {
-            guard let origin = await app.origin(ofProjectAt: project.root) else { continue }
+        for (project, origin) in projects where offered[project.name] == nil {
             offered[project.name] = project.root
             let path = "~/projects/\(project.root.lastPathComponent)"
             choices.append(

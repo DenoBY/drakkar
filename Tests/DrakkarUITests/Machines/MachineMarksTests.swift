@@ -190,7 +190,7 @@ struct MachineMarksTests {
         let unfinished = MachineSummary(name: "dev-4", address: "me@dev-4", health: .attention(.setupUnfinished))
         let machines = MachinesModel(thisMac: Self.thisMac, servers: [dev3, Self.dev2, unfinished])
         var detail = MachineDetail()
-        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 1, access: .denied("refused"))])
+        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: ["drakkar"], access: .denied("refused"))])
         machines.details["dev-3"] = detail
         let bell = MachineBell(machines: machines)
         var told: [String] = []

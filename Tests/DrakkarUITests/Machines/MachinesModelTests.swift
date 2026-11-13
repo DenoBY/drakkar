@@ -192,7 +192,7 @@ struct MachinesModelTests {
         detail.hostVersion = "0.1.0 (1842)"
         detail.claude = ClaudeFacts(version: "2.1.96")
         detail.signIn = SignInFacts(method: .account, account: "me@example.com")
-        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 1, access: .fetchAndPush)])
+        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: ["drakkar"], access: .fetchAndPush)])
         detail.commits = "Novak.J · deno@example.com"
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2)]
         let online = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8")
@@ -359,8 +359,8 @@ struct MachinesModelTests {
         #expect(!Self.dev1.rows(detail).contains { $0.label == "Setup" })
         // Checked and refused, or not checked yet, is not access.
         detail.git = GitFacts(hostings: [
-            GitHosting(host: "github.com", projects: 2, access: .denied("Permission denied (publickey)")),
-            GitHosting(host: "gitlab.com", projects: 1),
+            GitHosting(host: "github.com", projects: ["drakkar", "familiar"], access: .denied("Permission denied (publickey)")),
+            GitHosting(host: "gitlab.com", projects: ["drakkar"]),
         ])
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 0)]
         #expect(left(detail)?.text == "Git access left")

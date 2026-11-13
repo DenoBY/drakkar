@@ -119,9 +119,9 @@ enum MachinesHarnessFixture {
         dev1.claude = ClaudeFacts(version: "2.1.96", updatingTo: "2.1.97")
         dev1.signIn = SignInFacts(method: .account, account: "deno@example.com")
         dev1.git = GitFacts(hostings: [
-            GitHosting(host: "github.com", projects: 2, access: .fetchAndPush),
-            GitHosting(host: "gitlab.com", projects: 1, access: .denied("Permission denied (publickey)")),
-            GitHosting(host: "git.home.lan", projects: 1),
+            GitHosting(host: "github.com", projects: ["drakkar", "familiar"], access: .fetchAndPush),
+            GitHosting(host: "gitlab.com", projects: ["drakkar"], access: .denied("Permission denied (publickey)")),
+            GitHosting(host: "git.home.lan", projects: ["drakkar"]),
         ])
         dev1.commits = "Novak.J · deno@example.com"
         dev1.projects = [
@@ -378,9 +378,9 @@ enum MachinesHarnessFixture {
         model.signInURL = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c…&state=Xk2p"
         model.serverKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGk2…r7Qw drakkar@dev-4"
         model.hostings = [
-            GitHosting(host: "github.com", keysPage: "https://github.com/settings/keys", projects: 2),
-            GitHosting(host: "gitlab.com", keysPage: "https://gitlab.com/-/user_settings/ssh_keys", projects: 1),
-            GitHosting(host: "git.home.lan:2222", projects: 1),
+            GitHosting(host: "github.com", keysPage: "https://github.com/settings/keys", projects: ["drakkar", "familiar"]),
+            GitHosting(host: "gitlab.com", keysPage: "https://gitlab.com/-/user_settings/ssh_keys", projects: ["drakkar"]),
+            GitHosting(host: "git.home.lan:2222", projects: ["drakkar"]),
         ]
         model.commitName = "Novak.J"
         model.commitEmail = "deno@example.com"
@@ -495,6 +495,5 @@ final class SampleSetting: MachineSetting {
     func checkAccess(_ hosting: String) {}
     func setIdentity(name: String, email: String) {}
     func addProject(_ name: String) {}
-    func newWorkspace() {}
     func close() {}
 }

@@ -2,7 +2,19 @@ import DrakkarProtocol
 import DrakkarUI
 import Foundation
 
-/// The git hostings of the projects' origins, where a server's key goes.
+/// A project of this Mac and its origin, as the git hostings of a server count them.
+package struct ProjectOrigin: Hashable, Sendable {
+    /// Its name, as Welcome shows it.
+    package var project: String
+    package var origin: String
+
+    package init(project: String, origin: String) {
+        self.project = project
+        self.origin = origin
+    }
+}
+
+/// The git hostings a server's key goes to: the common ones and those of the projects' origins.
 package enum GitHostings {
     /// The pages where a user adds an ssh key, by hosting.
     static let keysPages = [
@@ -11,14 +23,16 @@ package enum GitHostings {
         "bitbucket.org": "https://bitbucket.org/account/settings/ssh-keys/",
     ]
 
-    /// The hostings of `origins`, in their first order, each with how many projects it holds.
-    package static func of(_ origins: [String]) -> [GitHosting] {
-        var hostings: [GitHosting] = []
-        for host in origins.compactMap(host(of:)) {
+    /// The common hostings, then the others of `projects`' origins in their first order, each with the names of the
+    /// projects there, each name once.
+    package static func of(_ projects: [ProjectOrigin]) -> [GitHosting] {
+        var hostings = GitAccessCall.greetingHostings.map { GitHosting(host: $0, keysPage: keysPages[$0]) }
+        for project in projects {
+            guard let host = host(of: project.origin) else { continue }
             if let index = hostings.firstIndex(where: { $0.host == host }) {
-                hostings[index].projects += 1
+                if !hostings[index].projects.contains(project.project) { hostings[index].projects.append(project.project) }
             } else {
-                hostings.append(GitHosting(host: host, keysPage: keysPages[host], projects: 1))
+                hostings.append(GitHosting(host: host, keysPage: keysPages[host], projects: [project.project]))
             }
         }
         return hostings
@@ -41,10 +55,10 @@ package enum GitHostings {
         return host.isEmpty ? nil : host.lowercased()
     }
 
-    /// What Check access shows of the server's `git ls-remote`.
-    package static func access(_ remote: GitRemoteAccess?) -> GitHosting.Access {
+    /// What Check access shows of the server's `git ls-remote`, or with `greeting` of a hosting's ssh greeting.
+    package static func access(_ remote: GitRemoteAccess?, greeting: Bool = false) -> GitHosting.Access {
         switch remote {
-        case .reachable: .fetchAndPush
+        case .reachable: greeting ? .keyAccepted : .fetchAndPush
         case .denied(let message), .unreachable(let message), .failed(let message): .denied(message)
         case nil: .unchecked
         }

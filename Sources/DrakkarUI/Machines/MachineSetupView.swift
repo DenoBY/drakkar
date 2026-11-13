@@ -17,6 +17,9 @@ enum MachineSetupMetrics {
         bottom: Scale.length(8),
         trailing: Scale.length(10)
     )
+    /// The tallest the projects of First project stand before they scroll: with the rest of the step, the body's
+    /// least height.
+    static let projectsMaxHeight = Scale.length(280)
     static let hostingWidth = Scale.length(160)
     static let hostingRowHeight = Scale.length(40)
     static let pageWidth = Scale.length(100)
@@ -417,9 +420,9 @@ struct MachineSetupView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
             )
             note(
-                "Hostings from the origins of your projects. Check access runs `git ls-remote` on the server "
-                    + "against one of their origins. A hosting without access only blocks putting its projects on "
-                    + "the server."
+                "The common hostings and those of your projects' origins. Check access runs `git ls-remote` on the "
+                    + "server against one of their origins, or asks the hosting's ssh whether it knows the key. A "
+                    + "hosting without access only blocks putting its projects on the server."
             )
             Theme.Color.borderDivider.color.frame(height: 1)
             Text("Commits on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
@@ -445,8 +448,13 @@ struct MachineSetupView: View {
 
     private func hostingLine(_ hosting: GitHosting) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
-            Text(hosting.host).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
-                .frame(width: MachineSetupMetrics.hostingWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(hosting.host).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
+                Text(Self.count(of: hosting)).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+            }
+            .frame(width: MachineSetupMetrics.hostingWidth, alignment: .leading)
+            .lineLimit(1)
+            .help(hosting.projects.joined(separator: ", "))
             Group {
                 if let page = hosting.keysPage {
                     SettingsLink(title: "SSH keys ↗", font: fonts.field) {
@@ -464,25 +472,37 @@ struct MachineSetupView: View {
                 MachineButton(title: "Check access", small: true) { model.checkAccess(hosting.host) }
             case .checking:
                 Spinner()
-            case .fetchAndPush, .denied:
+            case .fetchAndPush, .keyAccepted, .denied:
                 SettingsLink(title: "Check again", font: fonts.field) { model.checkAccess(hosting.host) }
             }
         }
         .padding(.horizontal, DesignTokens.Space.s12)
+        .padding(.vertical, DesignTokens.Space.s4)
         .frame(minHeight: MachineSetupMetrics.hostingRowHeight)
+    }
+
+    /// How many of the user's projects are on `hosting`: `2 projects`, `no projects`.
+    static func count(of hosting: GitHosting) -> String {
+        switch hosting.projects.count {
+        case 0: "no projects"
+        case 1: "1 project"
+        case let count: "\(count) projects"
+        }
     }
 
     @ViewBuilder
     private func accessText(_ hosting: GitHosting) -> some View {
         switch hosting.access {
         case .unchecked, .checking:
-            Text(hosting.projects == 1 ? "1 project" : "\(hosting.projects) projects").font(fonts.field)
-                .foregroundStyle(Theme.Color.textMuted.color)
-        case .fetchAndPush:
+            EmptyView()
+        case .fetchAndPush, .keyAccepted:
             MachineText.spans(
                 [
                     .init(text: "✓ ", color: Theme.Color.statusDone),
-                    .init(text: "fetch and push", color: Theme.Color.textMuted),
+                    .init(
+                        text: hosting.access == .keyAccepted ? "key accepted" : "fetch and push",
+                        color: Theme.Color.textMuted
+                    ),
                 ],
                 font: fonts.field
             )
@@ -515,35 +535,45 @@ struct MachineSetupView: View {
     private var project: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
             Text("Put a project on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            ForEach(model.projects) { choice in
-                let isOn = model.pickedProject == choice.name
-                HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
-                    MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
-                    VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                        HStack(spacing: DesignTokens.Space.s8) {
-                            Text(choice.name).font(fonts.field).fontWeight(.semibold)
-                                .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                            Text(choice.origin).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
-                        }
-                        Text(choice.note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-                    }
-                    Spacer(minLength: 0)
+            // Welcome may list dozens: they scroll inside the card rather than grow it past the window.
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+                    ForEach(model.projects) { choice in projectRow(choice) }
                 }
-                .padding(MachineSetupMetrics.optionInsets)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(isOn ? Theme.Color.surfaceSelected.color : .clear)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
-                )
-                .contentShape(Rectangle())
-                .onTapGesture { model.pickedProject = choice.name }
+                .chromeScrollers()
             }
+            .frame(maxHeight: MachineSetupMetrics.projectsMaxHeight)
+            .fixedSize(horizontal: false, vertical: true)
             anotherProject
             note("How it gets there is the next sheet: clone, send from this Mac, or a folder that's there.")
         }
+    }
+
+    private func projectRow(_ choice: SetupProjectChoice) -> some View {
+        let isOn = model.pickedProject == choice.name
+        return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
+            MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                HStack(spacing: DesignTokens.Space.s8) {
+                    Text(choice.name).font(fonts.field).fontWeight(.semibold)
+                        .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                    Text(choice.origin).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+                }
+                Text(choice.note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(MachineSetupMetrics.optionInsets)
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .fill(isOn ? Theme.Color.surfaceSelected.color : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { model.pickedProject = choice.name }
     }
 
     /// Another project or folder…: Welcome, whose projects' menus add any of them, or a folder already there.
@@ -604,7 +634,8 @@ struct MachineSetupView: View {
                 .frame(height: MachineSetupMetrics.rowHeight)
             }
             note(
-                "The server is in Settings › Machines. New workspace in \(model.placedProject?.name ?? "a project") now offers it."
+                model.placedProject.map { "New workspace in \($0.name) now offers the server as a place to run." }
+                    ?? "Add a project from the server's page in Settings › Machines when you need one."
             )
             .padding(.top, DesignTokens.Space.s6)
         }
@@ -627,12 +658,14 @@ struct MachineSetupView: View {
         }
         let access = model.hostings.compactMap { hosting -> String? in
             switch hosting.access {
-            case .fetchAndPush: "✓ \(hosting.host)"
+            case .fetchAndPush, .keyAccepted: "✓ \(hosting.host)"
             case .denied: "✕ \(hosting.host)"
             case .unchecked, .checking: nil
             }
         }
-        lines.append(SummaryLine(icon: .key, text: (["Key for this server"] + access).joined(separator: " · ")))
+        if !model.serverKey.isEmpty {
+            lines.append(SummaryLine(icon: .key, text: (["Key for this server"] + access).joined(separator: " · ")))
+        }
         if let placed = model.placedProject {
             lines.append(SummaryLine(icon: .folder, text: "\(placed.name) · \(placed.path)"))
         }
@@ -656,9 +689,6 @@ struct MachineSetupView: View {
             }
             if model.hasBack {
                 MachineButton(title: "Back", kind: .plain) { model.back() }
-            }
-            if model.step == .done {
-                MachineButton(title: "Close", kind: .secondary) { model.close() }
             }
             MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canConfirm) { model.confirm() }
                 .keyboardShortcut(.defaultAction)

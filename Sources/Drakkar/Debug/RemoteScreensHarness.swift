@@ -194,7 +194,7 @@ final class RemoteScreensHarness {
     private func fillBell() {
         bell.cameBack(AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"]))
         var dev1 = MachineDetail()
-        dev1.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 2, access: .denied("denied"))])
+        dev1.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: ["drakkar", "familiar"], access: .denied("denied"))])
         var dev3 = MachineDetail()
         dev3.signIn = SignInFacts(method: .token, until: "11 Nov")
         marks.machines.details["dev-1"] = dev1

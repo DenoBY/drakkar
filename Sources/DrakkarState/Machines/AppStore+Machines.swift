@@ -5,29 +5,55 @@ import DrakkarServices
 import Foundation
 
 extension AppStore {
-    /// The origins of the open projects, each once: a server's setup offers their hostings for its git key.
-    package func projectOrigins() async -> [String] {
-        var origins: [String] = []
-        for root in Set(projects.map(\.project.root)) {
-            if let origin = try? await services.git.remoteURL(name: "origin", in: root), !origins.contains(origin) {
-                origins.append(origin)
+    /// How many `origin` lookups run at once: Welcome may list dozens of projects, each a git process.
+    private static let originReads = 8
+
+    /// This Mac's projects with an `origin`, each with it: the open ones first, then the rest of Welcome's list, the
+    /// last opened first. Projects that live only on servers, have no folder or no origin are left out.
+    ///
+    /// A server's setup offers their hostings for its git key, and them as its first project.
+    package func projectsWithOrigin() async -> [(project: Project, origin: String)] {
+        var candidates: [Project] = []
+        var seen: Set<String> = []
+        let open = projects.filter { !$0.isServerPlace }.map { knownProject(at: $0.project.root) ?? $0.project }
+        for project in open + knownProjects.lastOpenedFirst where !project.livesOnServers {
+            if seen.insert(PathKey.normalized(project.root)).inserted { candidates.append(project) }
+        }
+        let origins = await origins(of: candidates.map(\.root))
+        return zip(candidates, origins).compactMap { project, origin in origin.map { (project, $0) } }
+    }
+
+    /// The origins of the projects at `roots`, in their order, ``originReads`` lookups at a time.
+    private func origins(of roots: [URL]) async -> [String?] {
+        let git = services.git
+        var found = [String?](repeating: nil, count: roots.count)
+        await withTaskGroup(of: (Int, String?).self) { group in
+            var next = 0
+            func addRead() {
+                guard next < roots.count else { return }
+                let index = next
+                let root = roots[index]
+                group.addTask { (index, try? await git.remoteURL(name: "origin", in: root)) }
+                next += 1
+            }
+            for _ in 0..<Self.originReads { addRead() }
+            for await (index, origin) in group {
+                found[index] = origin
+                addRead()
             }
         }
-        return origins
+        return found
     }
 
     /// The origins of the known projects with a place on the machine of `host`, each once, as their folders on this
     /// Mac name them.
     package func placedOrigins(on host: HostID) async -> [String] {
-        var origins: [String] = []
-        for project in knownProjects where project.places.contains(where: { $0.hostId == host }) {
-            if let origin = try? await services.git.remoteURL(name: "origin", in: project.root),
-                !origins.contains(origin)
-            {
-                origins.append(origin)
-            }
+        let placed = knownProjects.filter { project in project.places.contains { $0.hostId == host } }
+        var distinct: [String] = []
+        for origin in await origins(of: placed.map(\.root)).compactMap(\.self) where !distinct.contains(origin) {
+            distinct.append(origin)
         }
-        return origins
+        return distinct
     }
 
     /// Posts the one macOS notification of what the servers did while this Mac was away, as the other notifications

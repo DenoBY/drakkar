@@ -14,6 +14,12 @@ package struct HostGitAccess: Sendable {
         try await call(.status(remote: remote), as: GitAccessStatus.self)
     }
 
+    /// Whether `host`, one of ``GitAccessCall/greetingHostings``, takes the host's key: its ssh greeting, with no
+    /// repository of the user's to ask.
+    package func checkHosting(_ host: String) async throws(HostError) -> GitRemoteAccess {
+        try await call(.hostingCheck(host: host), as: GitRemoteAccess.self)
+    }
+
     /// Makes the host's key when it has none, and gives its public part for the user to add to a hosting.
     package func createKey() async throws(HostError) -> GitAccessKey {
         try await call(.createKey, as: GitAccessKey.self)

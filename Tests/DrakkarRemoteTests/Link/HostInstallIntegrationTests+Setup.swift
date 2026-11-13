@@ -67,7 +67,7 @@ extension HostInstallIntegrationTests {
                 claudeVersion: nil,
                 instructions: { [] },
                 settings: { nil },
-                origins: ["https://github.com/DenoBY/drakkar.git"]
+                origins: [ProjectOrigin(project: "drakkar", origin: "https://github.com/DenoBY/drakkar.git")]
             )
         )
         let setup = setter.makeModel()

@@ -161,6 +161,37 @@ package actor GitAccess {
         return GitRemoteAccess.reading(status: result.status, errors: result.stderrText)
     }
 
+    /// Whether `host`, one of ``GitAccessCall/greetingHostings``, takes the key: `ssh -T git@<host>`, which such a
+    /// hosting answers with a greeting of the key's account and no shell.
+    func checkHosting(_ host: String) async throws(HostError) -> GitRemoteAccess {
+        guard GitAccessCall.greetingHostings.contains(host) else { throw .refused(.invalidRemote) }
+        // The same way to ssh as the remotes' when the user has none of their own: no prompt, the host's key, and a
+        // hosting's key taken the first time.
+        let options = [
+            "BatchMode=yes", "StrictHostKeyChecking=accept-new", "ConnectTimeout=20", "IdentityFile=\(keyFile)",
+            "UserKnownHostsFile=\(home)/.ssh/known_hosts",
+        ]
+        let result: ProcessResult
+        do {
+            result = try await runner.run(
+                request(
+                    "ssh",
+                    ["-T"] + options.flatMap { ["-o", $0] } + ["git@\(host)"],
+                    environment: ["LC_ALL": "C"],
+                    limit: Self.checkLimit
+                )
+            )
+        } catch ProcessError.timedOut {
+            return .unreachable(message: "ssh did not end within \(Self.checkLimit.components.seconds) s")
+        } catch ProcessError.executableNotFound {
+            return .failed(message: "The server has no ssh.")
+        } catch {
+            log.error("ssh to a hosting did not run", detail: "\(error)")
+            throw .internal
+        }
+        return GitRemoteAccess.greeting(status: result.status, output: result.stdoutText + "\n" + result.stderrText)
+    }
+
     /// What git runs with to reach a remote by itself, a clone's origin too: the agents' proxy, no prompt that would
     /// wait for an answer nobody gives, and the host's key.
     func remoteEnvironment() async -> [String: String] {
@@ -267,6 +298,22 @@ extension GitRemoteAccess {
         }
         return .failed(message: message)
     }
+
+    /// What `ssh -T git@<hosting>` tells by its status and what it printed: GitHub greets and ends with 1, GitLab and
+    /// Bitbucket with 0, and a key none of them knows is `Permission denied (publickey)`.
+    static func greeting(status: Int32, output: String) -> GitRemoteAccess {
+        let lowered = output.lowercased()
+        if Self.greetingSigns.contains(where: lowered.contains) { return .reachable }
+        let message = Self.lastLines(of: output)
+        if Self.deniedSigns.contains(where: lowered.contains) { return .denied(message: message) }
+        if Self.unreachableSigns.contains(where: lowered.contains) { return .unreachable(message: message) }
+        return .failed(message: message.isEmpty ? "ssh ended with \(status) and no greeting." : message)
+    }
+
+    /// What the hostings greet a key they know with.
+    static let greetingSigns = [
+        "successfully authenticated", "welcome to gitlab", "authenticated via ssh key", "logged in as",
+    ]
 
     /// What git and ssh say when the remote refuses the host.
     static let deniedSigns = [

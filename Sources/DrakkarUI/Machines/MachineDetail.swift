@@ -49,7 +49,7 @@ package struct MachineDetail: Hashable, Sendable {
     package var stepsLeft: [SetupStep] {
         // A key with no hosting to check is all Git access can make.
         let gitLeft = git.map { git in
-            !git.hasKey || (!git.hostings.isEmpty && !git.hostings.contains { $0.access == .fetchAndPush })
+            !git.hasKey || (!git.hostings.isEmpty && !git.hostings.contains { $0.access.isReached })
         }
         return [gitLeft == true ? .git : nil, projects.isEmpty ? .project : nil].compactMap(\.self)
     }
@@ -531,7 +531,7 @@ extension MachineSummary {
         for (index, hosting) in git.hostings.enumerated() {
             if index > 0 { line.append(.init(" · ", .muted)) }
             switch hosting.access {
-            case .fetchAndPush: line += [.init("✓ ", .ok), .init(hosting.host)]
+            case .fetchAndPush, .keyAccepted: line += [.init("✓ ", .ok), .init(hosting.host)]
             case .denied: line += [.init("✕ ", .attention), .init(hosting.host)]
             case .unchecked, .checking: line.append(.init("\(hosting.host) not checked", .muted))
             }
