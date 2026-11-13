@@ -220,7 +220,9 @@ private struct MachinePane: View {
                 .padding(.bottom, DesignTokens.Space.s4)
                 if let banner = machine.banner(detail) { bannerView(banner) }
                 VStack(spacing: 0) {
-                    ForEach(machine.rows(detail)) { row in factRow(row) }
+                    // Lines only between rows: the last one closes nothing.
+                    let rows = machine.rows(detail)
+                    ForEach(rows) { row in factRow(row, divided: row.id != rows.last?.id || detail.sync != nil) }
                     // A setup not finished has the row too: turned on there, the connections go once the host
                     // is up.
                     if let sync = detail.sync { syncRow(sync) }
@@ -306,7 +308,7 @@ private struct MachinePane: View {
         )
     }
 
-    private func factRow(_ row: MachineFactRow) -> some View {
+    private func factRow(_ row: MachineFactRow, divided: Bool) -> some View {
         HStack(alignment: .top, spacing: 0) {
             Text(row.label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 .frame(width: MachinesSettingsMetrics.labelWidth, alignment: .leading)
@@ -328,7 +330,7 @@ private struct MachinePane: View {
             }
         }
         .padding(.vertical, MachinesSettingsMetrics.factPadding)
-        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: divided ? 1 : 0) }
     }
 
     /// A link of the panel: grey and still while the machine's host is not connected.
@@ -406,7 +408,6 @@ private struct MachinePane: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, MachinesSettingsMetrics.factPadding)
-        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 
     private func warning(title: String, text: String) -> some View {
