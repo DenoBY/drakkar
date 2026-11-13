@@ -10,7 +10,7 @@ import Foundation
 /// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
 /// list of workspaces is on screen. Files on the right rail shows its tree in a panel on the right, the list staying
 /// on the left; a file clicked there opens as a tab of the strip, the split buttons gone while it is in front, the
-/// panel staying; ⌘W closes the tab, ⌘5 hides the panel. The panel names no mode: the first row of Workspaces
+/// panel staying and the editor ending at its divider, at the right rail while ⌘5 hides it; ⌘W closes the tab, ⌘5 hides the panel. The panel names no mode: the first row of Workspaces
 /// (YOUR BRANCH), Review (the target) and the Files panel (`Project | Changes` and the tree buttons) sits on its top
 /// padding in each, and with a workspace the copy of the tab in front, a plain label, takes its own row under the
 /// Files header. View › Review in Review hides and shows its panel; Files on the right rail there
@@ -35,8 +35,8 @@ enum ModeRailScenario {
         summary:
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
             + "panel and then shows the status dot, gone again with the list; Files on the right rail shows its tree "
-            + "on the right, a file there opens as a tab of the strip without split buttons, ⌘W closes it, ⌘5 hides "
-            + "the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
+            + "on the right, a file there opens as a tab of the strip without split buttons, its editor ending at the "
+            + "panel's divider, ⌘W closes it, ⌘5 hides the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
             + "copy of the tab in front on its own row under it; View › Review in Review hides and shows its panel, "
             + "and Files on the right rail there goes to Workspaces; View › Hide Sidebar is off in "
             + "Sessions; ⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit "
@@ -291,9 +291,28 @@ enum ModeRailScenario {
             try s.check(project.isFilesPanelShown, "the Files panel left shown", got: "hidden")
             let split = s.ui.views(in: window).filter { $0.toolTip?.hasPrefix("Split right") == true }
             try s.check(split.isEmpty, "no split buttons", got: "\(split.count)")
-            _ = try s.ui.editorText(in: window)
+            try requireEditorBesideFiles(in: window, s: s)
         }
         await s.shot("file-tab", of: window)
+
+        try await s.step("Press ⌘5 with the file in front: the panel hides, the editor reaches the right rail") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try s.check(!project.isFilesPanelShown, "the Files panel hidden", got: "shown")
+            let editor = try s.ui.editorText(in: window)
+            let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
+            let rail = try s.found(s.ui.views(in: window).first { $0 is PanelRail }, "the right rail")
+            let right = scroll.convert(scroll.bounds, to: nil).maxX
+            let railLeft = rail.convert(rail.bounds, to: nil).minX
+            try s.check(abs(right - railLeft) <= 0.5, "the editor ending at the right rail, \(railLeft)", got: "\(right)")
+        }
+
+        try await s.step("Press ⌘5 again: the panel back, the editor ends at its divider") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
+            try requireEditorBesideFiles(in: window, s: s)
+        }
 
         try await s.step("Press ⌘W: the file's tab closes") {
             try s.user.press("w", .command, in: window)
@@ -360,6 +379,18 @@ enum ModeRailScenario {
             )
         }
         await s.shot("files-copy-row", of: window)
+    }
+
+    /// Fails unless the editor of the file in front ends where the Files panel begins, at the panel's divider: none of
+    /// its text, scroller or change map under the panel.
+    private static func requireEditorBesideFiles(in window: NSWindow, s: ScenarioContext) throws {
+        let editor = try s.ui.editorText(in: window)
+        let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
+        let tree = try s.found(s.ui.views(in: window).first { $0 is FilesSidebarView }, "the Files tree")
+        let panel = try s.found(tree.superview, "the Files panel")
+        let right = scroll.convert(scroll.bounds, to: nil).maxX
+        let divider = panel.convert(panel.bounds, to: nil).minX
+        try s.check(abs(right - divider) <= 0.5, "the editor ending at the Files panel's divider, \(divider)", got: "\(right)")
     }
 
     /// Fails unless the panel shows the list of workspaces and the Workspaces icon has no dot.
