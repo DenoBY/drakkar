@@ -20,6 +20,9 @@ package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
         }
     }
 
+    /// Whether the server works without it: the setup counts as finished after Claude sign-in, these may stay undone.
+    package var isOptional: Bool { self == .git || self == .project }
+
     /// The step's name as the machine list keeps it: `requirements`, `signIn`.
     package var key: String {
         switch self {

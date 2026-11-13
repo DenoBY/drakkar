@@ -78,12 +78,25 @@ struct MachineSetupView: View {
                             }
                         }
                         .frame(width: MachineMetrics.icon)
-                        Text(step.title)
-                            .font(fonts.field)
-                            .foregroundStyle((isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                        Spacer(minLength: 0)
+                        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s4) {
+                            Text(step.title)
+                                .font(fonts.field)
+                                .foregroundStyle((isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            if step.isOptional {
+                                Text("optional")
+                                    .font(fonts.font(DesignTokens.Text.caption))
+                                    .foregroundStyle(Theme.Color.textMuted.color)
+                                    .lineLimit(1)
+                            }
+                        }
+                        // Filling the row rather than a Spacer, whose gap of the stack `First project optional` needs.
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.horizontal, DesignTokens.Space.s10)
+                    // A narrower right edge: `First project optional` needs the room, and nothing stands there.
+                    .padding(.leading, DesignTokens.Space.s10)
+                    .padding(.trailing, DesignTokens.Space.s6)
                     .frame(height: MachineSetupMetrics.stepHeight)
                     .background(
                         RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)

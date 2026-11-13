@@ -41,6 +41,16 @@ package struct MachineDetail: Hashable, Sendable {
     package var timeZone: String?
 
     package init() {}
+
+    /// The steps a setup may leave undone that this server still lacks, in the setup's order: Git access while it
+    /// has no key, or reaches none of the hostings with it; First project while it has none.
+    package var stepsLeft: [SetupStep] {
+        // A key with no hosting to check is all Git access can make.
+        let gitLeft = git.map { git in
+            !git.hasKey || (!git.hostings.isEmpty && !git.hostings.contains { $0.access == .fetchAndPush })
+        }
+        return [gitLeft == true ? .git : nil, projects.isEmpty ? .project : nil].compactMap(\.self)
+    }
 }
 
 /// What keeps automations' commands from Claude Code's sandbox on a server, as its panel says it.
@@ -261,7 +271,8 @@ extension MachineSummary {
         case .offline(let since):
             return "Offline since \(since)"
         case .updating:
-            return detail.updating.map { "Updating Drakkar on the server to \($0.to)" } ?? "Updating Drakkar on the server"
+            let updating = "Updating Drakkar on the server"
+            return detail.updating.map { "\(updating) to \($0.to)" } ?? updating
         case .failed(.signInExpired):
             return detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired"
         case .attention, .failed:
@@ -373,9 +384,12 @@ extension MachineSummary {
                 )
             )
         }
-        if !detail.projects.isEmpty, !failed, detail.updating == nil {
+        // Shown with none yet too while it answers: Add a project… is where a server set up without one gets its
+        // first.
+        if !failed, detail.updating == nil, !detail.projects.isEmpty || health.isReachable {
             rows.append(projectsRow(detail.projects))
         }
+        rows += [setupRow(detail)].compactMap(\.self)
         if let sync = detail.sync, !health.isReachable {
             let on = [sync.connections ? "Connections" : nil, sync.instructions ? "Claude instructions" : nil]
                 .compactMap(\.self)
@@ -386,28 +400,49 @@ extension MachineSummary {
     }
 
     /// Each project's place there with Remove… after it, `drakkar ~/projects/drakkar · 2 workspaces`, and Add a
-    /// project… at the end; a project not open dimmed, `not open` on its name, without its workspaces.
+    /// project… at the end; a project not open dimmed, `not open` on its name, without its workspaces; `none yet`
+    /// without one.
     private func projectsRow(_ projects: [MachineProject]) -> MachineFactRow {
         var row = MachineFactRow(
             "Projects",
-            lines: projects.map { project in
-                guard let workspaces = project.workspaces else {
-                    return [.init(project.name, .faint, tip: "not open"), .init(" \(project.path)", .faintMono)]
-                }
-                let count =
-                    switch workspaces {
-                    case 0: ""
-                    case 1: " · 1 workspace"
-                    default: " · \(workspaces) workspaces"
-                    }
-                return [.init(project.name), .init(" \(project.path)\(count)", .mono)]
-            },
+            lines: projects.isEmpty ? [[.init("none yet", .muted)]] : projects.map(projectLine),
             links: [.init("Add a project…", .addProject(name))]
         )
         row.lineLinks = projects.map { project in
             project.root.map { .init("Remove…", .removeFrom(project: $0, machine: name)) }
         }
         return row
+    }
+
+    private func projectLine(_ project: MachineProject) -> [MachineFactRow.Span] {
+        guard let workspaces = project.workspaces else {
+            return [.init(project.name, .faint, tip: "not open"), .init(" \(project.path)", .faintMono)]
+        }
+        let count =
+            switch workspaces {
+            case 0: ""
+            case 1: " · 1 workspace"
+            default: " · \(workspaces) workspaces"
+            }
+        return [.init(project.name), .init(" \(project.path)\(count)", .mono)]
+    }
+
+    /// `Git access and First project left` with Continue setup… opening the setup at the first of them, while a server
+    /// that answers lacks a step its finished setup left undone.
+    private func setupRow(_ detail: MachineDetail) -> MachineFactRow? {
+        switch health {
+        case .online, .attention: break
+        case .connecting, .offline, .updating, .failed: return nil
+        }
+        let left = detail.stepsLeft
+        guard let first = left.first else { return nil }
+        // Show key opens the setup at Git access, Add a project… at First project.
+        let action: MachineAction = first == .git ? .showKey(name) : .addProject(name)
+        return MachineFactRow(
+            "Setup",
+            lines: [[.init("\(left.map(\.title).joined(separator: " and ")) left", .muted)]],
+            links: [.init("Continue setup…", action)]
+        )
     }
 
     /// The lines of a server whose setup was closed before its end: what the setup made, then `not yet` in grey and
