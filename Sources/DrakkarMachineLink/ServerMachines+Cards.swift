@@ -209,18 +209,21 @@ extension ServerMachines {
 
     /// Closes the setup's card; its install, if under way, goes on.
     ///
-    /// - Parameter startingLink: Whether the server's link starts: a setup closed before its install still gets the
-    ///   host, as the link installs this build when it finds none.
+    /// - Parameter startingLink: Whether the server's link starts, once its setup finished or Install ran: a setup
+    ///   closed before Install puts nothing on the server, not even an update of a host left there before, until
+    ///   Install or Continue setup… asks for it.
     func closeSetup(startingLink: Bool = true) {
         guard let open = setup else { return }
         setup = nil
         open.shown.close()
         // Where Continue setup… picks it up, and what Settings › Machines says it stopped at.
-        if store.server(named: open.name)?.setupFinished == false {
+        let finished = store.server(named: open.name)?.setupFinished != false
+        if !finished {
             store.update(open.name) { $0.setupStep = open.model.step.key }
             refresh()
         }
-        if startingLink, let remote = remotes[open.name] { Task { await remote.start() } }
+        let installed = !open.model.installItems.isEmpty
+        if startingLink, finished || installed, let remote = remotes[open.name] { Task { await remote.start() } }
         // Its git step may have made the key or set the commits' name and email.
         lookAtGit(open.name)
     }
