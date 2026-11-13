@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarState
 
-/// Plugs Review into the project window: the Review mode (⌘4), the workspace row's Merge, Push and
+/// Plugs Review into the project window: the Review mode (View › Review), the workspace row's Merge, Push and
 /// Delete, and the dialogs and notices of each project's ``ReviewStore``.
 @MainActor
 package final class ReviewCoordinator {
@@ -52,7 +52,7 @@ package final class ReviewCoordinator {
         }
         hooks.reviewCommit = { [weak self] project, commit, file in
             guard let self, let hooks = self.hooks else { return }
-            // The copy in front, as ⌘4 picks it: the shown one in Review.
+            // The copy in front, as View › Review picks it: the shown one in Review.
             self.store(for: project).review(hooks.currentCopy(of: project), commit: commit, file: file)
         }
         hooks.rollback = { [weak self] project, workspace, scope in

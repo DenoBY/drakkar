@@ -9,7 +9,7 @@ import os
 /// workspace ends (merge, push, delete); changed files are rolled back, added to git or
 /// deleted from CHANGED FILES.
 ///
-/// One review per project; the target picker in its sidebar and ⌘4 point it at another copy.
+/// One review per project; the target picker in its sidebar and View › Review point it at another copy.
 @Observable
 package final class ReviewStore {
     /// Lines of context around changes, as `git diff` gives by default.
@@ -551,7 +551,7 @@ package final class ReviewStore {
             let keptForNotes = keptForNotes(of: workspace, found: found, agent: agent, unreadable: noted.unreadable)
             found += keptForNotes
             let anchored = await anchoredNotes(of: workspace, found: found, lines: lines, agent: agent)
-            // Re-check after await: the target picker or ⌘4 may have pointed the review elsewhere.
+            // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             foundBases[key] = base
             foundBase = base

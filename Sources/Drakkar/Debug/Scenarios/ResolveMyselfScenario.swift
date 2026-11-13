@@ -120,7 +120,7 @@ enum ResolveMyselfScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             try s.check(!pane.displayStatus.isBusy, "claude idle", got: "\(pane.displayStatus)")
@@ -366,7 +366,7 @@ enum ResolveMyselfScenario {
         await s.shot("stopped-row", of: window)
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             _ = try s.ui.button("Resolve…", in: window, inside: try s.ui.requireOperationBar(bar, in: window))

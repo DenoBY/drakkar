@@ -259,7 +259,7 @@ package struct RootProject: Sendable, Hashable {
     }
 }
 
-/// The area the window shows: each mode replaces the whole work area (⌘1 Workspaces, ⌘2 Sessions, ⌘3 Backlog, ⌘4 Review).
+/// The area the window shows: each mode replaces the whole work area (⌘1 Workspaces, ⌘2 Sessions, ⌘3 Backlog, Review from View › Review).
 ///
 /// The raw value is saved with the project; a value this Drakkar does not know opens Workspaces.
 package enum WorkMode: String, Sendable, Hashable, CaseIterable {

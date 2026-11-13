@@ -89,7 +89,7 @@ extension ReviewStore {
                 diff.change = place.prefixed(diff.change)
                 return diff
             }
-            // Re-check after await: the target picker, ⌘4 or the chip's × may have moved the review on.
+            // Re-check after await: the target picker, View › Review or the chip's × may have moved the review on.
             guard !Task.isCancelled, target === workspace, comparison.commit == commit else { return }
             if agentFiles != ReviewAgentFiles() { take(nil) }
             projects = []

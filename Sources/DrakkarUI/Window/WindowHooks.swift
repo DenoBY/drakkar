@@ -110,7 +110,7 @@ package final class WindowHooks {
     package var sessions: (any WorkAreaProvider)?
     /// The Files panel (⇧⌘E) and the file tabs of the Workspaces mode: the tree, the editor and its status bar.
     package var files: (any WorkAreaProvider)?
-    /// The Review mode (⌘4).
+    /// The Review mode (View › Review).
     package var reviewMode: (any WorkAreaProvider)?
     /// The Backlog mode (⌘3).
     package var backlog: (any WorkAreaProvider)?

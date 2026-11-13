@@ -82,7 +82,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)") {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try s.check(project.mode == .review, "the Review mode", got: "\(project.mode)")
             _ = try s.ui.label("SYNCED FILES", in: window)
@@ -244,7 +244,7 @@ enum AgentFilesScenario {
         s: ScenarioContext
     ) async throws {
         try await s.step("Press ⌘4 (Review of the workspace)", within: limit) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             if let label { _ = try s.ui.label(label, in: window) }
@@ -318,7 +318,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             _ = try s.ui.label("Not carried: \(file) still has conflict markers", in: window)
@@ -384,7 +384,7 @@ enum AgentFilesScenario {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: locked) }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let row = try s.ui.agentFilesRow(in: window)
@@ -438,7 +438,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let row = try s.ui.agentFilesRow(in: window)
@@ -631,7 +631,7 @@ enum AgentFilesScenario {
         }
 
         try await s.step("Press ⌘4 (Review of the workspace)", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             // On once Review has read the commit the workspace is ahead with.

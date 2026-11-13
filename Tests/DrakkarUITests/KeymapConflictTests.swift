@@ -25,8 +25,8 @@ struct KeymapConflictTests {
     @Test("The default shortcuts do not clash within a scope")
     func defaultsDoNotClash() {
         let shortcuts = Keymap.shortcuts(in: [:], fixed: [])
-        // Open folder, the project list and Notifications have no default shortcut.
-        #expect(shortcuts.count == Keymap.commands.count - 3)
+        // Open folder, the project list, Notifications and Review have no default shortcut.
+        #expect(shortcuts.count == Keymap.commands.count - 4)
         for command in Keymap.commands {
             let clashing = Keymap.commands.filter { other in
                 other.id != command.id && other.scope == command.scope
@@ -36,11 +36,11 @@ struct KeymapConflictTests {
         }
     }
 
-    @Test("The modes take ⌘1 to ⌘4 in the rail's order, the Files panel ⇧⌘E")
+    @Test("The modes take ⌘1 to ⌘3 in the rail's order; Review has no key, the Files panel ⇧⌘E")
     func modesInRailOrder() {
         let modes = ["workspaces", "sessions", "backlog", "reviewMode", "files"]
         let keys = modes.map { Keymap.keys(ofCommand: $0, in: [:], fixed: []) }
-        #expect(keys == ["⌘1", "⌘2", "⌘3", "⌘4", "⇧⌘E"])
+        #expect(keys == ["⌘1", "⌘2", "⌘3", nil, "⇧⌘E"])
     }
 
     @Test("A shortcut another command of the window menu uses names that command")

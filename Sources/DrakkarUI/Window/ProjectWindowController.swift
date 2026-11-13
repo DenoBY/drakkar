@@ -464,7 +464,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         BacklogAddDialog.show(for: project, in: window, screen: screen)
     }
 
-    /// Switches to the Review mode (⌘4) on the current copy: the active tab's in Workspaces, a file tab's too.
+    /// Switches to the Review mode (View › Review) on the current copy: the active tab's in Workspaces, a file tab's too.
     ///
     /// In the Review mode it shows or hides the panel: the review stays on its copy, file and line.
     @objc package func showReview(_ sender: Any?) {

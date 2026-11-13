@@ -405,7 +405,7 @@ enum BacklogScenario {
         }
 
         try await s.step("Press ⌘4 (Review of \(workspace.name))", within: .seconds(30)) {
-            try s.user.press("4", .command, in: window)
+            try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
             let merge = try s.ui.button("Merge into main…", in: window)
