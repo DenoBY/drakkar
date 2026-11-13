@@ -51,6 +51,12 @@ package struct DiffExcerpt: Sendable, Hashable, Codable {
         return label.isEmpty ? "@\(path)" : "@\(path)#\(label)"
     }
 
+    /// The reference of rows of the file in a commit, which names it: `@daemon/conn.py#L47-49 (a41c9e2)`; the plain
+    /// ``reference`` without one.
+    package func reference(revision: String?) -> String {
+        revision.map { "\(reference) (\($0))" } ?? reference
+    }
+
     /// True when a row is added or removed.
     package var hasChanges: Bool {
         rows.contains { $0.kind != .context }

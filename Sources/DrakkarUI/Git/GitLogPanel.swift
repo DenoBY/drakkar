@@ -42,7 +42,6 @@ private enum LogPanelMetrics {
 /// The Git log panel ⌘9: branches, the log with its graph and filters, and the selected commit.
 final class GitLogPanel: FlippedView {
     private let store: GitLogStore
-    private let diff: CommitDiffStore
     private weak var feature: GitFeature?
     private let tree = BranchTree()
     private let treeScroll = ChromeScrollView()
@@ -108,10 +107,9 @@ final class GitLogPanel: FlippedView {
     private var wantedTreeWidth: Double?
     private var wantedDetailsWidth: Double?
 
-    init(store: GitLogStore, diff: CommitDiffStore, project: ProjectStore, feature: GitFeature) {
+    init(store: GitLogStore, project: ProjectStore, feature: GitFeature) {
         self.store = store
         self.project = project
-        self.diff = diff
         self.feature = feature
         commitLink.textFont = Typography.row
         empty = EmptyStateView(
@@ -160,6 +158,8 @@ final class GitLogPanel: FlippedView {
             self.render()
         }
         table.onSelect = { [weak self] commit in self?.store.select(commit) }
+        table.onOpen = { [weak self] commit in self?.openInReview(commit) }
+        table.onMenu = { [weak self] commit in self?.showMenu(of: commit) }
         setUpFiles()
         bar.dividers = [.bottom]
         search.field.delegate = self
@@ -356,17 +356,9 @@ final class GitLogPanel: FlippedView {
         noMatch.isHidden = !hasCommits || !store.commits.isEmpty || store.isLoading
         noMatchText.stringValue = filters.isActive ? "No commits match these filters" : (store.error ?? "No commits")
         clearFilters.isHidden = !filters.isActive
-        let selected = store.selected
-        var current: String?
-        if let path = diff.path, let selected, diff.commit?.hash == selected.hash,
-            diff.commit?.project == selected.project
-        {
-            current = store.shownPath(of: path, in: selected)
-        }
         details.show(
             commit: store.selected,
             files: store.selectedFiles,
-            current: current,
             body: store.selectedBody,
             branches: store.selectedBranches
         )
@@ -1043,8 +1035,8 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Files of the commit
 
-    /// The files of the selected commit: a click or Return opens the file's diff in a tab, the arrows only
-    /// move, as in the Files tree.
+    /// The files of the selected commit: a click or Return opens Review on the commit at that file, the arrows
+    /// only move, as in the Files tree.
     private func setUpFiles() {
         let files = details.tree
         files.selectsOnMove = false
@@ -1099,7 +1091,36 @@ final class GitLogPanel: FlippedView {
 
     private func openFile(_ path: String) {
         guard let commit = store.selected, let project = store.project else { return }
-        feature?.openDiff(project, commit: commit, path: store.repositoryPath(of: path, in: commit))
+        feature?.openInReview(project, commit: commit, path: store.repositoryPath(of: path, in: commit))
+    }
+
+    /// Open in Review of a commit row: its double-click, ↵ and menu.
+    private func openInReview(_ commit: Commit) {
+        guard let project = store.project else { return }
+        feature?.openInReview(project, commit: commit)
+    }
+
+    /// The right-click menu of a commit row, which the click selected: Open in Review and Copy hash.
+    private func showMenu(of commit: Commit) {
+        guard let window else { return }
+        let entries = Self.menuEntries(
+            of: commit,
+            open: { [weak self] in self?.openInReview(commit) },
+            copyHash: { [weak window] in CopyNotice.copy(commit.hash, as: .hash, in: window) }
+        )
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
+    }
+
+    /// The menu of a commit row: `COMMIT a41c9e2`, Open in Review (↵), Copy hash (the whole hash).
+    static func menuEntries(of commit: Commit, open: @escaping () -> Void, copyHash: @escaping () -> Void)
+        -> [MenuEntry]
+    {
+        [
+            .header("COMMIT", trailing: GitText.short(commit.hash)),
+            .item(MenuItem("Open in Review", icon: .review, key: "↵", action: open)),
+            .item(MenuItem("Copy hash", icon: .copy, action: copyHash)),
+        ]
     }
 
     private func commitFirst() {
@@ -1615,7 +1636,6 @@ private final class CommitDetails: FlippedView {
     private struct Shown: Equatable {
         var commit: Commit?
         var files: [GitFileEntry]
-        var current: String?
         var body: String
         var branches: [String]
     }
@@ -1646,9 +1666,9 @@ private final class CommitDetails: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(commit: Commit?, files: [GitFileEntry], current: String?, body: String, branches: [String]) {
+    func show(commit: Commit?, files: [GitFileEntry], body: String, branches: [String]) {
         isHidden = commit == nil
-        let next = Shown(commit: commit, files: files, current: current, body: body, branches: branches)
+        let next = Shown(commit: commit, files: files, body: body, branches: branches)
         guard shown != next else { return }
         let otherCommit = shown?.commit?.hash != commit?.hash
         shown = next
@@ -1659,7 +1679,7 @@ private final class CommitDetails: FlippedView {
         }
         filesLabel.stringValue = files.count == 1 ? "1 FILE" : "\(files.count) FILES"
         // Every folder opens again for another commit: the folds are not kept.
-        tree.show(files.map(ReviewFile.init), selected: current, resetFolds: otherCommit)
+        tree.show(files.map(ReviewFile.init), selected: nil, resetFolds: otherCommit)
         message.show(commit: commit, body: body, branches: branches, showsAll: showsAllBranches)
         needsLayout = true
     }

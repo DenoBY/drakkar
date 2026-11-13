@@ -13,9 +13,11 @@ extension ReviewStore {
         return project.isServerPlace && !project.isPlaceLive
     }
 
-    /// True when the target's notes wait for its server to answer before they go to its agent.
+    /// True when the target's notes wait for its server to answer before they go to its agent; notes on a commit
+    /// shown are not queued.
     package var isTargetQueued: Bool {
-        target.map { queuedCopies.contains(Self.key($0)) } ?? false
+        guard comparison.commit == nil else { return false }
+        return target.map { queuedCopies.contains(Self.key($0)) } ?? false
     }
 
     /// The notes that wait on this Mac for the server, as the cache of the server keeps them; `nil` when none do.
@@ -27,7 +29,8 @@ extension ReviewStore {
     /// Send when … is back: the target's notes go to its agent once its server answers; at once when it does now.
     package func queueNotes() {
         guard let target, notesMarkdown != nil else { return }
-        guard isPlaceOffline else {
+        // Notes on a commit live only in this window: they go now or stay.
+        guard isPlaceOffline, comparison.commit == nil else {
             sendNotes()
             return
         }

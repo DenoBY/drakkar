@@ -3,14 +3,21 @@ import DrakkarModel
 import Foundation
 
 extension ReviewStore {
-    /// Drafts on the target's files, by path.
+    /// Drafts on the files shown, by path: the target's, or those on the commit it shows.
     package var drafts: [String: NoteDraft.Place] {
-        target.flatMap { draftPlaces[Self.key($0)] } ?? [:]
+        guard let target else { return [:] }
+        guard let commit = comparison.commit else { return draftPlaces[Self.key(target)] ?? [:] }
+        return commitDraftPlaces[Self.commitKey(target, commit.hash)] ?? [:]
     }
 
-    /// The draft on a file of the target.
+    /// The draft on a file shown.
     package func draft(inFile path: String) -> NoteDraft? {
         guard let target else { return nil }
+        if let commit = comparison.commit {
+            let key = Self.commitKey(target, commit.hash)
+            guard let place = commitDraftPlaces[key]?[path], let text = commitDraftTexts[key]?[path] else { return nil }
+            return NoteDraft(place: place, text: text)
+        }
         let key = Self.key(target)
         guard let place = draftPlaces[key]?[path], let text = draftTexts[key]?[path] else { return nil }
         return NoteDraft(place: place, text: text)
@@ -27,6 +34,15 @@ extension ReviewStore {
             discardDraft(inFile: path)
             return
         }
+        if let commit = comparison.commit {
+            let key = Self.commitKey(target, commit.hash)
+            guard commitDraftTexts[key]?[path] != draft.text || commitDraftPlaces[key]?[path] != draft.place else {
+                return
+            }
+            commitDraftTexts[key, default: [:]][path] = draft.text
+            if commitDraftPlaces[key]?[path] != draft.place { commitDraftPlaces[key, default: [:]][path] = draft.place }
+            return
+        }
         let key = Self.key(target)
         guard draftTexts[key]?[path] != draft.text || draftPlaces[key]?[path] != draft.place else { return }
         draftTexts[key, default: [:]][path] = draft.text
@@ -35,9 +51,15 @@ extension ReviewStore {
         notesChanged()
     }
 
-    /// Forgets the draft on a file of the target: it was saved or cancelled.
+    /// Forgets the draft on a file shown: it was saved or cancelled.
     package func discardDraft(inFile path: String) {
         guard let target else { return }
+        if let commit = comparison.commit {
+            let key = Self.commitKey(target, commit.hash)
+            commitDraftTexts[key]?[path] = nil
+            if commitDraftPlaces[key]?[path] != nil { commitDraftPlaces[key]?[path] = nil }
+            return
+        }
         let key = Self.key(target)
         guard draftTexts[key]?[path] != nil || draftPlaces[key]?[path] != nil else { return }
         draftTexts[key]?[path] = nil

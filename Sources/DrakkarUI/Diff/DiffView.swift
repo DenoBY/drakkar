@@ -62,9 +62,7 @@ package final class DiffView: NSView {
     package enum Lines: Sendable {
         /// No cursor: the keys scroll (the Commit dialog).
         case none
-        /// Cursor, selection, copy keys and the menu without notes (the commit diff tab).
-        case copy
-        /// Also notes on lines and ranges, and opening the editor (Review).
+        /// Cursor, selection, copy keys, notes on lines and ranges, and opening the editor (Review).
         case review
     }
 
@@ -111,7 +109,10 @@ package final class DiffView: NSView {
     /// caller set them.
     package var document: DiffDocument? {
         didSet {
-            let isSameFile = oldValue != nil && oldValue?.diff.change.path == document?.diff.change.path
+            let left = oldValue.map { Self.place($0.diff.change.path, revision: documentRevision) }
+            let shown = document.map { Self.place($0.diff.change.path, revision: revision) }
+            documentRevision = revision
+            let isSameFile = left != nil && left == shown
             let top = isSameFile ? topLine() : nil
             // Gaps are numbered by the hunks around them: with as many hunks they are the same gaps.
             if !isSameFile || oldValue?.diff.hunks.count != document?.diff.hunks.count {
@@ -131,12 +132,23 @@ package final class DiffView: NSView {
             cutAnchors = document?.diff.cutAnchors ?? [:]
             changeBlocks = document?.diff.changeBlocks ?? []
             startColouring(keepingCurrent: isSameFile)
-            switchCursor(from: oldValue?.diff.change.path, to: document?.diff.change.path)
+            switchCursor(from: left, to: shown)
             reloadRows()
             restoreTopLine(top)
             // The cursor stays where it is in the same file: a write must not scroll the view to it.
             if !isSameFile { placeCursorOnFocus() }
         }
+    }
+
+    /// The commit the next ``document`` is from, `nil` for the working copy: a copied reference names it,
+    /// `@a.py#L17 (a41c9e2)`, and the same path from another revision is another file, with a cursor of its own.
+    package var revision: String?
+    /// The ``revision`` of the document shown.
+    private var documentRevision: String?
+
+    /// What tells files apart for the cursor and for a file read again: the path, and the commit it is from.
+    private static func place(_ path: String, revision: String?) -> String {
+        revision.map { "\($0)\u{0}\(path)" } ?? path
     }
 
     /// The layout; keeps the line at the top in place when it changes.
@@ -300,7 +312,6 @@ package final class DiffView: NSView {
         rollbackButton.onPress = { [weak self] in self?.rollBackHoveredBlock() }
         content.addSubview(rollbackButton)
         content.selectsText = options.lines != .none
-        content.gutterTakesClicks = options.lines != .copy
         changeMap.onClick = { [weak self] y in self?.centre(onY: y) }
         sticky.onClick = { [weak self] definition in self?.scroll(to: .new(definition.line)) }
     }

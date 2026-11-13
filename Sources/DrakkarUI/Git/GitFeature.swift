@@ -3,10 +3,10 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The Git screens: Commit, the branch menu's actions, the Git log panel and the commit diff tab.
+/// The Git screens: Commit, the branch menu's actions and the Git log panel, whose commits open in Review.
 ///
 /// The composition root creates one and installs it into the window hooks; each project gets
-/// its own log and diff models, made when first needed.
+/// its own log model, made when first needed.
 @MainActor
 package final class GitFeature {
     private let services: GitScreenServices
@@ -52,7 +52,7 @@ package final class GitFeature {
         hooks.gitLogPanel = { [weak self] project in
             guard let self else { return NSView() }
             let state = self.state(of: project)
-            return GitLogPanel(store: state.log, diff: state.diff, project: project, feature: self)
+            return GitLogPanel(store: state.log, project: project, feature: self)
         }
         hooks.showGitLog = { [weak self] project, focus in
             self?.showLog(project, focus: focus)
@@ -62,11 +62,6 @@ package final class GitFeature {
         }
         hooks.retryBranchRename = { [weak self] project, retry in
             await self?.retryBranchRename(retry, in: project) ?? false
-        }
-        hooks.tabIcons[CommitDiffStore.tabKind] = .commit
-        hooks.tabContent[CommitDiffStore.tabKind] = { [weak self] project, _ in
-            guard let self else { return NSView() }
-            return CommitDiffTab(store: self.state(of: project).diff)
         }
     }
 
@@ -191,16 +186,10 @@ package final class GitFeature {
         }
     }
 
-    /// Shows what `commit` did to `path` in the project's commit diff tab, opening it when needed.
-    package func openDiff(_ project: ProjectStore, commit: Commit, path: String) {
-        let title = CommitDiffStore.title(path: path, hash: commit.hash)
-        let tab = project.openCustomTab(
-            CustomTabContent(kind: CommitDiffStore.tabKind, key: CommitDiffStore.tabKind, title: title, glyph: "⊶")
-        )
-        // One tab serves every commit diff; its title follows the file shown.
-        if project.title(of: tab) != title { project.rename(tab, to: title) }
-        let diff = state(of: project).diff
-        Task { await diff.open(commit, path: path) }
+    /// Open in Review: `commit` in the Review of the copy in front, at `path` of it when given, a path in the
+    /// commit's repository; the Git log stays open.
+    package func openInReview(_ project: ProjectStore, commit: Commit, path: String? = nil) {
+        hooks?.reviewCommit?(host(of: project), commit, path)
     }
 
     /// The Git log of a project, for the harness and the panel.
@@ -753,7 +742,6 @@ package final class GitFeature {
 private final class ProjectGit {
     weak var project: ProjectStore?
     let log: GitLogStore
-    let diff: CommitDiffStore
     /// The last Update project choice, offered again.
     var updateMode = UpdateMode.merge
     /// The Git dialog open for the project.
@@ -779,6 +767,5 @@ private final class ProjectGit {
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project
         log = GitLogStore(project: project, services: services)
-        diff = CommitDiffStore(project: project)
     }
 }

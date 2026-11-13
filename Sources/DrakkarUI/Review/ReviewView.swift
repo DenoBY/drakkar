@@ -128,6 +128,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.status.onPress = { [weak store] in store?.openAgentTab() }
         header.compare.onUncommitted = { [weak store] in store?.compare(.uncommitted) }
         header.compare.onBase = { [weak self] anchor in self?.pressBase(anchor) }
+        header.compare.onCloseCommit = { [weak store] in store?.closeCommit() }
         fileList.onProjectBase = { [weak self] prefix, anchor in
             Task { await self?.showBaseMenu(from: anchor, project: prefix) }
         }
@@ -239,7 +240,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             drafts: draftHints,
             isOpen: store.isAgentFilesOpen
         )
-        if let stopped = store.stoppedInTargetProject {
+        if store.shownCommit != nil {
+            // A commit is read-only: what stopped in the copy is the copy's view's.
+            showOperation(nil)
+        } else if let stopped = store.stoppedInTargetProject {
             showOperation(stopped.operation, project: stopped.name)
         } else {
             showOperation(store.canMerge(target) ? target.stoppedOperation : nil)
@@ -255,13 +259,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             openUnversioned: store.openUnversioned,
             isLoading: store.isLoading
         )
-        footer.show(
-            store: store,
-            target: target,
-            notes: notes,
-            drafts: drafts.count,
-            server: (offline?.name, offline?.name ?? queuedMachine(of: project))
-        )
+        // Notes on a commit go now or stay: they never wait for the server.
+        let server: (offline: String?, queuedOn: String?) =
+            store.shownCommit == nil ? (offline?.name, offline?.name ?? queuedMachine(of: project)) : (nil, nil)
+        footer.show(store: store, target: target, notes: notes, drafts: drafts.count, server: server)
         footer.isHidden = !store.showsFooter
         diffView.rollsBackBlocks = store.rollsBackBlocks
         diffView.rollbackRefusal = offline?.refusal ?? store.blockRollbackRefusal
@@ -318,13 +319,17 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private func show(_ selection: ReviewSelection?) {
         // The same file read again (an agent's write, a rollback, Add to git) keeps its notes and the
         // note being written: the diff keeps the views below its lines.
-        let isSameFile = shownSelection != nil && selection?.file.path == shownSelection?.file.path
+        // The same path in a commit and in the copy's changes is two files.
+        let isSameFile =
+            shownSelection != nil && selection?.file.path == shownSelection?.file.path
+            && selection?.commit == shownSelection?.commit
         shownSelection = selection
         if !isSameFile {
             editing = nil
             noteViews = [:]
             notes = [:]
         }
+        diffView.revision = selection?.commit.map(GitText.short)
         diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
         if isSameFile {
             // More lines may widen the number column the kept notes line up with.
@@ -378,11 +383,15 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             store.isGroup(target) && !branches.isEmpty
             ? branches.joined(separator: " and ") : store.mergeTarget(of: target).name
         let reason =
-            target.isMerged && !target.isMain
-            ? "Everything in \(name) is in \(into) now."
-            : (store.comparison == .sinceBase
-                ? "\(name) has no changes against \(base)."
-                : "\(name) has no uncommitted changes.")
+            if let commit = store.shownCommit {
+                "\(GitText.short(commit.hash)) changes no files."
+            } else if target.isMerged && !target.isMain {
+                "Everything in \(name) is in \(into) now."
+            } else if store.comparison == .sinceBase {
+                "\(name) has no changes against \(base)."
+            } else {
+                "\(name) has no uncommitted changes."
+            }
         emptyLine.stringValue = reason
         emptyLine.isHidden = !isEmpty || store.loadError != nil
         guard let error = store.loadError else {
@@ -584,7 +593,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     func diffView(_ diffView: DiffView, openInEditorAt line: Int) {
         guard let target = store.target, let file = shownSelection?.file, file.kind != .deleted else { return }
-        actions.openFile(target.path.appending(path: file.path), line)
+        // A commit's line is not the working copy's: the file opens as it is now.
+        actions.openFile(target.path.appending(path: file.path), shownSelection?.commit == nil ? line : nil)
     }
 
     func diffView(_ diffView: DiffView, stepFileBy offset: Int) {
@@ -629,6 +639,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             text: text,
             agent: target.isMain && store.targetAgent == nil ? nil : store.targetAgent?.kind ?? .defaultAgent,
             lines: lines,
+            commit: store.shownCommit.map { NoteCommit(copy: store.name(of: target), hash: GitText.short($0.hash)) },
             inset: noteInset
         )
         editor.showChanged(outdated)
@@ -1051,8 +1062,11 @@ private final class ReviewHeader: Surface {
         parent.isHidden = madeFrom == nil
         let base = store.compareBase
         // Without a base there is nothing but uncommitted changes to show.
-        compare.isHidden = !store.canCompareWithBase
-        if let base {
+        compare.isHidden = !store.canCompareWithBase && store.shownCommit == nil
+        if let commit = store.shownCommit {
+            // The commit's chip stands in for the switch until its ×.
+            compare.showCommit(commit)
+        } else if let base {
             let found = store.foundBase
             compare.show(store.comparison, base: base, label: found?.name == base ? found?.label : nil)
         } else if store.canCompareWithBase {
@@ -1395,7 +1409,8 @@ private final class ReviewFooter: Surface {
     var noteCopy: ChromeButton { kind == .main ? copyMain : copy }
 
     private static func kind(of target: WorkspaceModel, store: ReviewStore) -> Kind {
-        if target.isMain { return .main }
+        // A commit shown has only its notes, as your branch does: nothing of it merges or goes.
+        if target.isMain || store.shownCommit != nil { return .main }
         if !store.canMerge(target) { return .copy }
         guard store.isGroup(target) else { return store.isTargetMerged ? .merged : .workspace }
         if store.groupMergedSummary(of: target) != nil { return .merged }

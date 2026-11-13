@@ -22,6 +22,7 @@ enum ReviewTreeMenu {
     ) -> [MenuEntry] {
         let files = store.files(in: scope)
         guard let first = files.first else { return [] }
+        if store.shownCommit != nil { return commitEntries(scope, store: store, links: links, keymap: keymap) }
         let untracked = ReviewFileActions.untracked(files)
         var rollback = rollbackItem(scope, store: store, files: files)
         if let rollbackRefusal {
@@ -70,8 +71,35 @@ enum ReviewTreeMenu {
         return entries
     }
 
-    /// A tree command on the row of `scope`, from its menu or its shortcut; Rename… has no place here.
+    /// The menu of a row of a commit shown, read-only as the Git log's files are: Copy path and Copy @path; the file
+    /// may be gone since the commit, so there is no Reveal in Finder.
+    private static func commitEntries(
+        _ scope: ReviewScope,
+        store: ReviewStore,
+        links: Links,
+        keymap: [String: String]
+    ) -> [MenuEntry] {
+        guard let path = scope.path, let url = store.url(of: path) else { return [] }
+        func item(_ command: TreeCommand, _ icon: Icon, hint: String) -> MenuEntry {
+            let key = Keymap.keys(of: command, in: keymap)
+            return .item(
+                MenuItem(command.command.name, icon: icon, key: key, hint: hint) { [weak store] in
+                    guard let store else { return }
+                    perform(command, scope, store: store, window: links.window())
+                }
+            )
+        }
+        let reference = TreeActions.reference(path, isFolder: isFolder(scope))
+        return [
+            item(.copyPath, .copy, hint: url.path(percentEncoded: false)),
+            item(.copyReference, .at, hint: "Copies \(reference) for an agent prompt"),
+        ]
+    }
+
+    /// A tree command on the row of `scope`, from its menu or its shortcut; Rename… has no place here, and a commit
+    /// shown is only copied from.
     static func perform(_ command: TreeCommand, _ scope: ReviewScope, store: ReviewStore, window: NSWindow?) {
+        if store.shownCommit != nil, command != .copyPath, command != .copyReference { return }
         if command == .delete {
             if store.files(in: scope).contains(where: { $0.kind != .deleted }) { store.beginTrash(scope) }
             return

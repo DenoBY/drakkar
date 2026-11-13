@@ -100,8 +100,16 @@ package final class SavedNoteView: Surface {
     }
 }
 
+/// The commit a note is written on, as the note editor's caption names it.
+struct NoteCommit: Equatable {
+    /// The copy whose agent reads the note: `main`.
+    var copy: String
+    /// The commit's short hash.
+    var hash: String
+}
+
 /// The note being written below its line: a growing text box, `✻ claude · line 53` (or
-/// `lines 47–49` for a range), Cancel and Save.
+/// `lines 47–49` for a range; `✻ claude in main · line 17 of a41c9e2` on a commit), Cancel and Save.
 ///
 /// Editing an outdated note keeps its ring, caption and quote above the box (``showChanged(_:)``).
 ///
@@ -121,11 +129,13 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     var lines: String {
         didSet {
             guard lines != oldValue else { return }
-            caption.attributedStringValue = Self.caption(agent: agent, lines: lines)
+            caption.attributedStringValue = Self.caption(agent: agent, lines: lines, commit: noteCommit)
             needsLayout = true
         }
     }
     private let agent: AgentKind?
+    /// The commit a note on a commit is written on, and the copy whose agent reads it.
+    private let noteCommit: NoteCommit?
     private let box = Surface(
         background: Theme.Color.surfaceChrome,
         border: Theme.Color.borderControl,
@@ -146,13 +156,16 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     ///   - text: Text of the note being edited, empty for a new one.
     ///   - agent: Who reads it, such as claude; `nil` for your own branch without an agent.
     ///   - lines: What the note is on, as the caption says it: `line 53`, `lines 47–49`.
+    ///   - commit: The commit a note on a commit is written on: the caption reads
+    ///     `claude in main · line 17 of a41c9e2`.
     ///   - inset: Where the box starts.
-    init(text: String, agent: AgentKind?, lines: String, inset: CGFloat) {
+    init(text: String, agent: AgentKind?, lines: String, commit: NoteCommit? = nil, inset: CGFloat) {
         self.inset = inset
         self.agent = agent
         self.lines = lines
+        self.noteCommit = commit
         let caption = RichText().label()
-        caption.attributedStringValue = Self.caption(agent: agent, lines: lines)
+        caption.attributedStringValue = Self.caption(agent: agent, lines: lines, commit: commit)
         self.caption = caption
         super.init(background: Theme.Color.surfaceSidebar)
         textView.string = text
@@ -197,13 +210,17 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         fatalError("init(coder:) is not supported")
     }
 
-    private static func caption(agent: AgentKind?, lines: String) -> NSAttributedString {
+    private static func caption(agent: AgentKind?, lines: String, commit: NoteCommit?) -> NSAttributedString {
         let font = DesignTokens.Text.caption.resized(to: ReviewMetrics.editorCaption)
         let rich = RichText()
         if let agent {
-            rich.add("\(agent.mark) ", font, agent.markColor).add("\(agent.name) · ", font, Theme.Color.textMuted)
+            let reader = commit.map { "\(agent.name) in \($0.copy)" } ?? agent.name
+            rich.add("\(agent.mark) ", font, agent.markColor).add("\(reader) · ", font, Theme.Color.textMuted)
         }
-        return rich.add(lines, font, Theme.Color.textMuted).value
+        rich.add(lines, font, Theme.Color.textMuted)
+        guard let commit else { return rich.value }
+        let mono = DesignTokens.Text.monoSmall.resized(to: ReviewMetrics.editorCaption)
+        return rich.add(" of ", font, Theme.Color.textMuted).add(commit.hash, mono, Theme.Color.textMuted).value
     }
 
     /// The text typed so far.

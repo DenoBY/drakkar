@@ -58,6 +58,9 @@ package final class WindowHooks {
     package var review: ((ProjectStore, WorkspaceModel) -> Void)?
     /// The Review mode on one file of a workspace's or main checkout's changes.
     package var reviewFile: ((ProjectStore, WorkspaceModel, String) -> Void)?
+    /// Open in Review of the Git log: a commit in the Review of the copy in front, at a file of it, a path in the
+    /// commit's repository, when given.
+    package var reviewCommit: ((ProjectStore, Commit, String?) -> Void)?
     /// Rollback Changes on a copy's uncommitted changes, the files of a scope checked: Rollback… in the Files tree.
     package var rollback: ((ProjectStore, WorkspaceModel, ReviewScope) -> Void)?
     /// Merge into main… from a workspace row.
@@ -109,7 +112,7 @@ package final class WindowHooks {
     package var reviewMode: (any WorkAreaProvider)?
     /// The Backlog mode (⌘3).
     package var backlog: (any WorkAreaProvider)?
-    /// Views of custom tabs by ``CustomTabContent/kind``, such as a commit diff or all sessions.
+    /// Views of custom tabs by ``CustomTabContent/kind``, for a part of the app that draws a tab of its own.
     package var tabContent: [String: (ProjectStore, TabModel) -> NSView] = [:]
     /// Icons of custom tabs by ``CustomTabContent/kind``; a kind without one shows its text glyph.
     package var tabIcons: [String: Icon] = [:]

@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// Sizes shared by the Git screens: the Commit window, the branch actions and the commit diff tab.
+/// Sizes shared by the Git screens: the Commit window and the branch actions.
 enum GitMetrics {
     /// The branch icon in titles: 13 points, 6 before the name.
     static let titleIcon: CGFloat = 13
@@ -22,8 +22,6 @@ enum GitMetrics {
     static let tickWidth: CGFloat = 1.8
     /// The dash of a partly checked group.
     static let dashInset: CGFloat = 0.27
-    /// Small icons of chips and links.
-    static let smallIcon: CGFloat = 12
 }
 
 extension ProjectStore {
@@ -74,7 +72,7 @@ enum GitColors {
         kind == .deleted ? .outline(.file) : FileIconContent(fileName: name)
     }
 
-    /// The kind letter of the Git log and the commit diff tab: `A`, `M`, `D`.
+    /// The kind letter of the Git log: `A`, `M`, `D`.
     static func letter(_ kind: FileChangeKind) -> String {
         switch kind {
         case .added: "A"
@@ -416,75 +414,4 @@ package class ClickableSurface: Surface {
         onClick?()
         return onClick != nil
     }
-}
-
-/// Text with an icon before or after it, as `‹ Prev file` and `Next file ›`; text-disabled when off.
-package final class TextIconButton: ClickableSurface {
-    private let label: TextLabel
-    private let icon: GitIconView
-    private let iconFirst: Bool
-    var isEnabled = true {
-        didSet {
-            label.color = isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled
-            icon.color = label.color
-            window?.invalidateCursorRects(for: self)
-        }
-    }
-
-    init(_ title: String, icon: GitIcon, iconFirst: Bool) {
-        label = TextLabel(title, style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
-        self.icon = GitIconView(icon, color: Theme.Color.textPrimary)
-        self.iconFirst = iconFirst
-        super.init(cornerRadius: DesignTokens.Radius.sm)
-        addSubview(label)
-        addSubview(self.icon)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    var fittingWidth: CGFloat {
-        DesignTokens.Space.s8 * 2 + label.fittingWidth + DesignTokens.Space.s4 + GitMetrics.smallIcon
-    }
-
-    override package func layout() {
-        super.layout()
-        let size = GitMetrics.smallIcon
-        let iconY = (bounds.height - size) / 2
-        if iconFirst {
-            icon.frame = NSRect(x: DesignTokens.Space.s8, y: iconY, width: size, height: size)
-            place(
-                label,
-                x: DesignTokens.Space.s8 + size + DesignTokens.Space.s4,
-                height: bounds.height,
-                width: label.fittingWidth
-            )
-        } else {
-            place(label, x: DesignTokens.Space.s8, height: bounds.height, width: label.fittingWidth)
-            icon.frame = NSRect(
-                x: DesignTokens.Space.s8 + label.fittingWidth + DesignTokens.Space.s4,
-                y: iconY,
-                width: size,
-                height: size
-            )
-        }
-    }
-
-    override package func resetCursorRects() {
-        if isEnabled { super.resetCursorRects() }
-    }
-
-    override package func mouseUp(with event: NSEvent) {
-        guard isEnabled else { return }
-        super.mouseUp(with: event)
-    }
-
-    override package func accessibilityPerformPress() -> Bool {
-        guard isEnabled else { return false }
-        return super.accessibilityPerformPress()
-    }
-
-    override package func isAccessibilityEnabled() -> Bool { isEnabled }
 }

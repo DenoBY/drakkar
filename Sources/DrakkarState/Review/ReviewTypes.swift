@@ -469,8 +469,10 @@ private nonisolated final class ReviewFolder {
 package nonisolated struct ReviewSelection: Sendable, Hashable {
     package var file: ReviewFile
     package var diff: FileDiff
-    /// Lines of the file in the working copy; `nil` when unknown (binary, unreadable).
+    /// Lines of the file in the working copy, or in the commit shown; `nil` when unknown (binary, unreadable).
     package var newFileLines: [String]?
+    /// The commit the file is shown from, `nil` for the copy's own changes.
+    package var commit: String?
 }
 
 /// What the Merge dialog shows about a workspace.

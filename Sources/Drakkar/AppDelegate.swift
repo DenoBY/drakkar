@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
     private let sounds = NotificationSoundPlayer()
-    /// Commit, branch actions, the Git log and commit diffs; made with the stores, on this Mac's git.
+    /// Commit, branch actions and the Git log; made with the stores, on this Mac's git.
     private var git: GitFeature?
     /// The servers of the machine list, their screens and their ssh.
     private var servers: ServerWiring?

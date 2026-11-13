@@ -351,7 +351,7 @@ package final class ProjectStore: Identifiable {
     // MARK: - Derived
 
     /// Tabs in strip order: the main checkout's terminal tabs, then each workspace's in sidebar
-    /// order, then custom tabs such as a commit diff in the order they opened.
+    /// order, then custom tabs in the order they opened.
     package var orderedTabs: [TabModel] {
         let workspaceTabs = workspaces.flatMap { workspace in
             tabs.filter { $0.workspacePath == workspace.path && $0.content == .panes }
@@ -372,7 +372,7 @@ package final class ProjectStore: Identifiable {
 
     /// Terminal tabs of the main checkout, open or in the background.
     ///
-    /// Tabs another part of the app draws (a commit diff) are not counted or listed under
+    /// Tabs another part of the app draws are not counted or listed under
     /// YOUR BRANCH.
     package var mainTabs: [TabModel] {
         tabs.filter { $0.workspacePath == main.path && $0.content == .panes }

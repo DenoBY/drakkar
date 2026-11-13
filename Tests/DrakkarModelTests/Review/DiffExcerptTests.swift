@@ -25,6 +25,13 @@ struct DiffExcerptTests {
         #expect(excerpt.reference == "@daemon/conn.py#L48")
     }
 
+    @Test("Rows of a commit name it after the reference; the working copy's do not")
+    func referenceOfCommit() {
+        let excerpt = DiffExcerpt(path: "daemon/session.py", rows: [.init(kind: .context, text: "x", line: 17)])
+        #expect(excerpt.reference(revision: "a41c9e2") == "@daemon/session.py#L17 (a41c9e2)")
+        #expect(excerpt.reference(revision: nil) == "@daemon/session.py#L17")
+    }
+
     @Test("Code is the new file's lines from the first to the last new row, folded lines included")
     func codeFromNewFile() {
         let lines = (1...60).map { "line \($0)" }

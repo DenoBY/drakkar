@@ -35,9 +35,10 @@ extension DiffExcerpt {
     /// - Parameters:
     ///   - showsChanges: False in Final, which shows the code as it will be.
     ///   - newFileLines: Lines of the new file.
+    ///   - revision: The commit the rows are from, named after the reference; `nil` for the working copy.
     /// - Returns: The reference, a newline and the block.
-    package func referenceWithCode(showsChanges: Bool, newFileLines: [String]?) -> String {
-        reference + "\n" + block(asDiff: showsChanges && hasChanges, newFileLines: newFileLines)
+    package func referenceWithCode(showsChanges: Bool, newFileLines: [String]?, revision: String? = nil) -> String {
+        reference(revision: revision) + "\n" + block(asDiff: showsChanges && hasChanges, newFileLines: newFileLines)
     }
 
     /// Three backticks, or one more than the longest run of backticks anywhere inside.

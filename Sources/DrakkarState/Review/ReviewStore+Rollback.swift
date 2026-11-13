@@ -8,10 +8,10 @@ extension ReviewStore {
     ///
     /// Your branch has only the note actions there; a workspace keeps Merge and Delete workspace while
     /// it has changes or commits to merge, whatever the review compares with, and Delete workspace once
-    /// merged; any copy shows it while it has notes.
+    /// merged; any copy shows it while it has notes. A commit shown is read-only: only its notes.
     package var showsFooter: Bool {
         guard let target else { return false }
-        if target.isMain { return !notes.isEmpty }
+        if target.isMain || comparison.commit != nil { return !notes.isEmpty }
         let hasCommits = !(targetFacts?.commits.isEmpty ?? true) || projects.contains { !$0.facts.commits.isEmpty }
         let isClean = changedFiles.isEmpty && !hasCommits && !isLoading && loadError == nil
         return !isClean || isTargetMerged || !notes.isEmpty
@@ -37,8 +37,10 @@ extension ReviewStore {
     /// The files of `files` Rollback can take back: what is not committed, untracked files left out.
     ///
     /// Rollback only ever discards uncommitted changes. In "vs" a file changed only in commits has
-    /// nothing to roll back, and one with uncommitted changes is listed as git status has it.
+    /// nothing to roll back, and one with uncommitted changes is listed as git status has it. A commit shown has
+    /// nothing either: it is read-only.
     package func rollbackable(_ files: [ReviewFile]) -> [ReviewFile] {
+        guard comparison.commit == nil else { return [] }
         let files = files.filter { !$0.isKeptForNotes }
         guard comparison == .sinceBase else { return ReviewFileActions.rollbackable(files) }
         return Self.uncommitted(files, changes: targetFacts?.status.changes ?? projectChanges)
@@ -226,7 +228,7 @@ extension ReviewStore {
 
     /// Starts tracking the untracked files of `scope`.
     package func addToGit(_ scope: ReviewScope) async {
-        guard let project, let workspace = target, !isRunning else { return }
+        guard let project, let workspace = target, !isRunning, comparison.commit == nil else { return }
         let untracked = ReviewFileActions.untracked(files(in: scope))
         guard !untracked.isEmpty else { return }
         isRunning = true
@@ -243,9 +245,10 @@ extension ReviewStore {
 
     // MARK: - Delete
 
-    /// Asks before moving the changed files of `scope` to the Trash.
+    /// Asks before moving the changed files of `scope` to the Trash; the files of a commit shown are not the copy's
+    /// to delete.
     package func beginTrash(_ scope: ReviewScope) {
-        guard let workspace = target, !isRunning else { return }
+        guard let workspace = target, !isRunning, comparison.commit == nil else { return }
         let found = files(in: scope).filter { $0.kind != .deleted }
         guard !found.isEmpty else { return }
         let folder: String? =

@@ -1,13 +1,13 @@
 import AppKit
 
-/// Geometry and fonts of diff rows, shared by Review, the commit diff tab, the Commit dialog and the
+/// Geometry and fonts of diff rows, shared by Review, the Commit dialog and the
 /// edits in a session transcript.
 ///
 /// Rows, gutter and fold strips are code, so they keep the base sizes whatever Interface font size is.
 package struct DiffMetrics {
     /// Which line numbers the gutter shows.
     package nonisolated enum NumberColumns: Sendable, Equatable {
-        /// Old and new numbers side by side, as in Review and the commit diff tab.
+        /// Old and new numbers side by side, as in Review.
         case oldAndNew
         /// The new number only, as in the Commit dialog.
         case newOnly
