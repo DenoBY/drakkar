@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import Testing
 
-@testable import DrakkarCore
 @testable import DrakkarState
 @testable import DrakkarUI
 

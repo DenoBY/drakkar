@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Rename branch besides ``NewBranchMetrics``, whose form it has.
@@ -160,8 +161,7 @@ private final class RenameBranchBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         return line.add(" to origin, deletes ", small, muted).add(old, mono, body)
             .add(
-                " there and tracks the new one. The old branch goes for everyone using origin; an open pull request"
-                    + " from it closes on GitHub.",
+                " there and tracks the new one. The old branch goes for everyone using origin.",
                 small,
                 muted
             ).value

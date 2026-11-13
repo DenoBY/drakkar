@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// How the Settings editor previews its text as Markdown; an editor without one has no switch and no page.

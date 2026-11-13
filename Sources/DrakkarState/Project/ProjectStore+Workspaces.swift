@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -357,13 +359,12 @@ extension ProjectStore {
         }
     }
 
-    /// The folder to show for a failed workspace: the workspaces folder, or the project when there is none.
-    package func workspacesFolderToReveal() -> URL {
-        let folder = project.root.appending(
+    /// The folder new workspaces go to inside the project, which may not be made yet.
+    package var workspacesFolder: URL {
+        project.root.appending(
             path: app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder,
             directoryHint: .isDirectory
         )
-        return services.files.kind(of: folder) == .folder ? folder : project.root
     }
 
     /// The branch type of the project's last new workspace, `nil` before the first or when it had none.
@@ -417,45 +418,16 @@ extension ProjectStore {
         agent: AgentKind,
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
-        let gitMessage: String?
-        let explanation: String
-        var cause = WorkspaceRefusalCause.name
-        switch error {
-        case WorktreeError.nameTaken:
-            gitMessage = nil
-            explanation = "A workspace with this name exists. Nothing was created."
-        case WorktreeError.branchTaken(let branch):
-            gitMessage = nil
-            explanation = "A branch named \(branch) exists. Nothing was created."
-        case WorktreeError.invalidBranch(let branch):
-            gitMessage = nil
-            explanation = "\(branch) is not a usable branch name. Nothing was created."
-        case WorktreeError.fileOperationFailed(_, let reason):
-            gitMessage = reason
-            explanation = "The folder could not be made. Nothing was created."
-            cause = .other
-        default:
-            let message = message(of: error)
-            gitMessage = message
-            // Git says only in words that the branch or the folder is someone else's.
-            if message.contains("already checked out") || message.contains("already used by worktree") {
-                explanation = "The branch is in use by another folder. Nothing was created."
-            } else if message.contains("already exists") {
-                explanation = "Git found the branch or the folder there already. Nothing was created."
-            } else {
-                explanation = "Git refused to create it. Nothing was created."
-                cause = .other
-            }
-        }
+        let words = CreationFailureWords(error as? WorktreeError, message: message(of: error))
         var card = WorkspaceCreationError(
             name: name,
-            explanation: explanation,
-            gitMessage: gitMessage,
+            explanation: words.explanation,
+            gitMessage: words.gitMessage,
             suggestedName: nextName(after: request.branchName ?? name),
             agent: agent,
             request: request
         )
-        card.cause = cause
+        card.cause = words.refusesName ? .name : .other
         return card
     }
 
@@ -493,8 +465,39 @@ extension ProjectStore {
             selectedWorkspace: activeTab.map(\.workspacePath),
             mode: mode.rawValue,
             review: reviewPosition,
-            backlogCardWidth: backlogCardWidth
+            backlogCardWidth: backlogCardWidth,
+            places: placeLayouts(),
+            // A server's place on show, or the one still waiting to be shown again.
+            shownPlace: home == nil ? (shownPlace?.place.hostId ?? placeToShow)?.rawValue : nil
         )
+    }
+
+    /// The tabs of the project's places on servers: those of their stores, and those still waiting for theirs.
+    private func placeLayouts() -> [PlaceLayout]? {
+        guard home == nil else { return nil }
+        let open = placeStores.map { store in
+            PlaceLayout(
+                hostId: store.place.hostId.rawValue,
+                root: store.project.root,
+                workspaces: store.layout().workspaces
+            )
+        }
+        let made = Set(open.map { PathKey.normalized($0.root) + "@" + $0.hostId })
+        let waiting = pendingPlaceLayouts.filter { !made.contains(PathKey.normalized($0.root) + "@" + $0.hostId) }
+        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty }
+        return layouts.isEmpty ? nil : layouts
+    }
+
+    /// Takes the saved tabs of the place on `host` at `root`, for its store to open once it reads the place.
+    func takePlaceLayout(on host: HostID, at root: URL) -> ProjectLayout? {
+        let key = PathKey.normalized(root)
+        guard
+            let index = pendingPlaceLayouts.firstIndex(where: {
+                $0.hostId == host.rawValue && PathKey.normalized($0.root) == key
+            })
+        else { return nil }
+        let saved = pendingPlaceLayouts.remove(at: index)
+        return ProjectLayout(root: root, workspaces: saved.workspaces)
     }
 
     /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
@@ -502,23 +505,33 @@ extension ProjectStore {
     ///
     /// Only terminal tabs were ever saved, so a Review tab of an older Drakkar never comes back:
     /// Review is a mode now, restored from `mode` and `review`.
-    func restore(_ layout: ProjectLayout) {
+    ///
+    /// - Parameters:
+    ///   - layout: The saved tabs and mode.
+    ///   - startingPanes: Whether the panes start now; a place whose server does not answer shows its tabs, and its
+    ///     panes start once the server answers (``startWaitingPanes()``).
+    func restore(_ layout: ProjectLayout, startingPanes: Bool = true) {
         layoutToRestore = nil
-        restoreTabs(layout)
+        // Unless a server answered while the project loaded, and its place took its tabs already.
+        if home == nil, placeStores.isEmpty { pendingPlaceLayouts = layout.places ?? [] }
+        if home == nil, shownPlace == nil, let shown = layout.shownPlace { placeToShow = HostID(rawValue: shown) }
+        restoreTabs(layout, startingPanes: startingPanes)
         reviewPosition = layout.review
         backlogCardWidth = layout.backlogCardWidth
         // After the tabs: activating one switches to Workspaces.
         show(layout.mode.flatMap(WorkMode.init(rawValue:)) ?? .workspaces)
+        // In that mode: the place takes the mode of the one on show.
+        app?.showWaitingPlace(of: self)
     }
 
-    private func restoreTabs(_ layout: ProjectLayout) {
+    private func restoreTabs(_ layout: ProjectLayout, startingPanes: Bool) {
         var activeCandidate: TabModel?
         for workspaceLayout in layout.workspaces {
             guard let path = workspace(at: workspaceLayout.path)?.path else {
                 unplacedLayouts.append(workspaceLayout)
                 continue
             }
-            let restored = reopenTabs(of: workspaceLayout, in: path)
+            let restored = reopenTabs(of: workspaceLayout, in: path, startingPanes: startingPanes)
             if workspaceLayout.path == layout.selectedWorkspace, let selected = workspaceLayout.selectedTab,
                 restored.indices.contains(selected)
             {
@@ -544,16 +557,23 @@ extension ProjectStore {
         if unplacedLayouts.count != waiting.count { app?.scheduleSave() }
     }
 
-    /// Opens the tabs of one saved workspace, agents resuming their sessions.
+    /// Opens the tabs of one saved workspace, agents resuming their sessions, or waiting for their server to answer
+    /// unless `startingPanes`.
     ///
     /// - Returns: The tabs, in the saved order.
-    private func reopenTabs(of workspaceLayout: WorkspaceLayout, in path: URL) -> [TabModel] {
+    private func reopenTabs(
+        of workspaceLayout: WorkspaceLayout,
+        in path: URL,
+        startingPanes: Bool = true
+    ) -> [TabModel] {
         var restored: [TabModel] = []
         for tabLayout in workspaceLayout.tabs {
             let tab = TabModel(workspacePath: path)
             var panes: [(PaneModel, PaneState)] = []
             tab.tree = PaneTree.restore(tabLayout.content) { state in
-                let pane = PaneModel(kind: state.kind, directory: state.directory)
+                // The agent of a server's session reports with the id of the pane that started it.
+                let id = isServerPlace ? state.agentID.flatMap(UUID.init(uuidString:)) : nil
+                let pane = PaneModel(id: id ?? UUID(), kind: state.kind, directory: state.directory)
                 pane.lastActivity = state.lastActivity
                 tab.panes[pane.id] = pane
                 panes.append((pane, state))
@@ -565,10 +585,34 @@ extension ProjectStore {
             tabs.append(tab)
             for (pane, state) in panes {
                 pane.isQuietAfterRestore = pane.kind.isAgent
-                launch(pane, start: pane.kind.isAgent ? state.sessionID.map { .resume(sessionID: $0) } : nil)
+                if startingPanes {
+                    startRestored(pane, as: state)
+                } else {
+                    pane.waitingStart = state
+                }
             }
             restored.append(tab)
         }
         return restored
+    }
+
+    /// Starts the panes brought back while the place's server did not answer, as they were saved.
+    func startWaitingPanes() {
+        for pane in tabs.flatMap(\.orderedPanes) {
+            guard let state = pane.waitingStart else { continue }
+            pane.waitingStart = nil
+            startRestored(pane, as: state)
+        }
+    }
+
+    /// Starts `pane` as it was saved: an agent of a server's session attaches to it again, any other resumes its
+    /// session or starts anew.
+    private func startRestored(_ pane: PaneModel, as state: PaneState) {
+        let resume = pane.kind.isAgent ? state.sessionID.map { AgentStart.resume(sessionID: $0) } : nil
+        if isServerPlace, pane.kind.isAgent, let session = state.serverSession, let app {
+            app.reattachServerAgent(in: pane, to: TerminalSessionID(rawValue: session), or: resume, of: self)
+        } else {
+            launch(pane, start: resume)
+        }
     }
 }

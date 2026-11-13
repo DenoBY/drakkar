@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads `mcpServers` from another program's settings, in the format ``DrakkarCore/Connection`` pastes; it only reads.

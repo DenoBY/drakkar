@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What agents did while the user did not look: an agent finished, needs them or failed out of sight.

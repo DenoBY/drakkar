@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The transcript as blocks with fold state, laid out for one width; no drawing.

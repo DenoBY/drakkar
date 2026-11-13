@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -389,11 +390,11 @@ extension FilesStore {
         // Its folder goes by where links lead, itself by its name: a link that is renamed stays a link to the same
         // file, whose edits stay that file's. A folder at the copy's root is no place inside the copy.
         let folder = (plan.oldPath as NSString).deletingLastPathComponent
-        let parent = locate(URL(filePath: Self.normalizedAsFarAsItExists(folder)))
+        let parent = locate(URL(filePath: normalizedAsFarAsItExists(folder)))
         let old = parent.map { $0.path + "/" + plan.oldName } ?? plan.path
         let place = { [self] (uri: DocumentURI) -> String? in
             guard let path = uri.path else { return nil }
-            let found = locate(URL(filePath: Self.normalizedAsFarAsItExists(path)))
+            let found = locate(URL(filePath: normalizedAsFarAsItExists(path)))
             guard let found, found.copy == plan.copy else { return nil }
             if found.path == old { return plan.target }
             return found.path.hasPrefix(old + "/") ? plan.target + found.path.dropFirst(old.count) : found.path
@@ -425,10 +426,13 @@ extension FilesStore {
         return PreparedEdit(steps: steps, askedAt: answer.askedAt, sent: answer.sent, encoding: answer.encoding)
     }
 
-    /// A path with its links resolved as far as it exists: ``normalized(_:)`` leaves a path that does not exist
-    /// yet as written, links and all.
-    nonisolated static func normalizedAsFarAsItExists(_ path: String) -> String {
-        path.split(separator: "/").reduce("") { normalized($0 + "/" + $1) }
+    /// A path with its links resolved as far as it exists.
+    ///
+    /// ``normalized(_:onThisMac:)`` leaves a path that does not exist yet as written, links and all. A server's path is
+    /// only spelled plainly: this Mac cannot see its links.
+    func normalizedAsFarAsItExists(_ path: String) -> String {
+        guard !isServerPlace else { return normalized(path) }
+        return path.split(separator: "/").reduce("") { Self.normalized($0 + "/" + $1, onThisMac: true) }
     }
 
     /// A URI's path relative to the copy where it reads so, for the words of a notice.

@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -133,10 +135,10 @@ package final class AppStore {
     package internal(set) var postponedLanguageServers: Set<String> = []
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter = NoticeCenter()
+    /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
+    package let hostNotices = HostNoticeRelay()
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
-    /// Runs the checks of the flows when the agents' hooks post them.
-    @ObservationIgnored let flowChecks: FlowCheckRunner
     /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
     /// True while the Settings window has the keyboard: what is told then goes in its stack.
@@ -149,9 +151,63 @@ package final class AppStore {
     package let inbox: InboxStore
     /// The sessions of `Continue in terminal`.
     package let inboxPanes: InboxPanes
+    /// The hosts' logs of servers no open project has a place on, in windows of their own.
+    package let hostLogs = HostLogPanes()
+    /// The shells of Open terminal on <server> of a move, for a server no open project has a place on.
+    package let hostShells = HostLogPanes(program: .shell)
+    /// The machines and the clients of their hosts.
+    package let machines: MachineStore
+    /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
+    package let connectionsSync: ConnectionsSyncRunner?
+    /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
+    package let replicas: ReplicaRunner
+    /// Ends the moves of workspaces left in the machines' journals.
+    package let moveCleanup: MoveCleanupRunner
+    /// Tells this Mac's host where the agent of each pane works.
+    let agentPlacements: AgentPlacements
+    /// Tells each server's host where the agents of its places' panes work, by host.
+    @ObservationIgnored var serverPlacements: [HostID: (client: HostClient, placements: AgentPlacements)] = [:]
+    /// Follows what each server's host tells of its agents, by host, with the client it follows through.
+    @ObservationIgnored var serverAgentFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// Tells each server's host the Mac's settings its agents go by, by host.
+    @ObservationIgnored var settingsFollowing: [HostID: FollowedSettingsHost] = [:]
+    /// True once a change of the settings servers' agents go by is told to every followed server.
+    @ObservationIgnored var observesAgentSettings = false
+    /// Follows the agents each server's host starts itself and the setups that wait before it does, by host.
+    @ObservationIgnored var startsFollowing: [HostID: FollowedStartsHost] = [:]
+    /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
+    /// as setting up, with Stop setup.
+    package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
+    /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
+    @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
+    @ObservationIgnored var cacheWrites: [HostID: Task<Void, Never>] = [:]
+    /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.
+    @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
+    /// How long a place taken from a server can be put back.
+    @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
+    /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
+    @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
+    /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
+    /// can open.
+    @ObservationIgnored var serverCachesRead = false
+    /// The panes whose sessions ended with their server lately, by host, gathered into one notice
+    /// (``sessionEndedWithMachine(_:of:at:)``).
+    @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
+    /// Tells that a server's host started anew under the sessions of the panes, the first one's at the time; the
+    /// connection sets it.
+    @ObservationIgnored package var onSessionsEndedWithMachine:
+        ((HostID, [(store: ProjectStore, tab: TabModel)], Date) -> Void)?
+    /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
+    let groupRecords: HostWorkspaceGroups
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
+    /// What each server keeps about the projects' places there, by its host id, as last read from it: the settings
+    /// the project's machines share and the server's own (``preferences(for:)``).
+    @ObservationIgnored var placePreferences: [HostID: [ProjectPreferences]] = [:]
+    /// The one way to each server's preferences of its places, by host (``ServerPreferences``).
+    @ObservationIgnored var serverPreferences: [HostID: ServerPreferences] = [:]
     /// The launchers of new agents; Restart listening replaces them with ones for the new port.
     @ObservationIgnored var launcher: Task<AgentLaunchers?, Never>?
     /// The tokens of this launch's hook endpoints, Restart listening's new ones too.
@@ -169,10 +225,12 @@ package final class AppStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The last write of the state; the next one waits for it, so the newest state lands last.
     @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
-    @ObservationIgnored private var restoring = false
-    /// Processes of agents whose panes Drakkar closed, while the registry still lists them.
-    @ObservationIgnored private(set) var stoppedAgentPIDs: Set<Int32> = []
-    @ObservationIgnored let sleepKeeper: SleepKeeper
+    @ObservationIgnored var restoring = false
+    /// Processes of agents whose panes Drakkar closed, with the session each ran, while the registry still lists
+    /// them: a pid that comes back on another session is another process.
+    @ObservationIgnored var stoppedAgents: [Int32: String] = [:]
+    /// This Mac's host keeping the Mac awake while its own agents and automation runs work.
+    @ObservationIgnored package let thisMacAwake: ThisMacAwake
     /// Deleted worktrees waiting for Undo or the purge.
     @ObservationIgnored let trash: TrashKeeper
     /// What the hooks told about subagents and sessions this run, so Drakkar never removes the copy
@@ -193,6 +251,9 @@ package final class AppStore {
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
+    /// The windows opened before the host's lists of workspaces were followed: the start of the following reads
+    /// every list again.
+    @ObservationIgnored private var listsMissedFollowing = false
     /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
     ///
     /// One set for all projects: a workspace of a folder of several repositories takes its name in each of
@@ -200,58 +261,38 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
-    /// Replaces every agent's ``AgentTimings/wakeGrace`` when set, for tests and scenarios that need
-    /// another pace; `nil` keeps each agent's own (``wakeGrace(of:)``).
-    @ObservationIgnored package var agentWakeGrace: Duration?
-    /// Replaces every agent's ``AgentTimings/promptGrace`` when set, for tests; `nil` keeps each agent's own.
-    @ObservationIgnored var promptGrace: Duration?
-    /// How often the background shells of an agent that waits for them are checked for servers.
-    @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
-    /// How long after its first check a background shell may still turn out a server: servers bind within
-    /// seconds, and a long check or a watcher is not checked for ever.
-    @ObservationIgnored var serverBindWindow = Duration.seconds(60)
-    /// How long a background shell listens on a port of its own, its processes quiet, before it counts as a
-    /// server: a check that runs tests listens for a moment, such as for a test of servers, and still ends.
-    @ObservationIgnored package var serverSettle = Duration.seconds(10)
-    /// The share of one processor the processes of a listening background shell may use and still count as
-    /// waiting for requests: a test run that serves on a port of its own works, a server idles.
-    @ObservationIgnored package var serverBusyShare = 0.5
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
-    /// The agent panes whose background shells are being checked for servers.
-    @ObservationIgnored var serverProbedPanes: Set<UUID> = []
-    /// The current time for the deadlines of background tasks, the end of the usage limit and when a project
+    /// The current time an agent's turn ends at, when the usage limit of an event starts over and when a project
     /// opens; tests move it on instead of waiting.
-    @ObservationIgnored var now: () -> Date = { Date() }
-    /// The longest wait between checks of the deadlines of an agent's background tasks and of the end of its usage
-    /// limit: the wall clock they go by can jump, such as after the Mac slept.
-    @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
-    /// The agent panes whose background tasks' deadlines are being watched.
-    @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
-    /// The watch of the end of each agent pane's usage limit, by the pane's id: a newer limit's watch replaces the
-    /// one before, which may sleep past the newer limit's end.
-    @ObservationIgnored var limitWatches: [UUID: UUID] = [:]
+    @ObservationIgnored package var now: () -> Date = { Date() }
     /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
     /// and an agent without updates of its own, such as the Scratch one, goes by it.
     @ObservationIgnored var lastLimits: AgentUsage?
-    /// The last report of each workspace an agent created whose work ended or paused, by its key in
-    /// ``WorkspaceHolds``; in memory only.
-    @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
-    /// The workspaces an agent created whose work goes on, by their keys in ``WorkspaceHolds``.
-    @ObservationIgnored var busyChildren: [String: BusyChild] = [:]
-    /// The ends of turns waiting for reports of the workspaces their agent created, by the agent's pane.
-    @ObservationIgnored var reportWaits: [UUID: ReportWait] = [:]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
 
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
-    package init(services: StoreServices) {
+    ///
+    /// - Parameters:
+    ///   - services: The services the stores call.
+    ///   - thisMac: This Mac's host, which only ``machines`` connects to.
+    package init(services: StoreServices, thisMac: LocalHost) {
+        var services = services
+        services.thisMacId = thisMac.hostId
         self.services = services
+        let machines = MachineStore(thisMac: thisMac)
+        self.machines = machines
+        agentPlacements = AgentPlacements(client: machines.thisMac.client)
+        let groupLog = Logger(subsystem: "dev.drakkar", category: "storage")
+        groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
+            groupLog.error("\(method, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+        }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
-        sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
-        trash = TrashKeeper(services: services)
+        thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
+        trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
@@ -260,7 +301,6 @@ package final class AppStore {
             reservedNames: services.adapters.reservedFlowNames,
             loading: services.adapters.flowLoadCommands
         )
-        flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         scratch = ScratchStore(services: services)
         automations = AutomationsStore(
             services: services.automations,
@@ -279,32 +319,30 @@ package final class AppStore {
             createFolder: services.createFolder
         )
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
+        connectionsSync = services.connectionsSource.map { ConnectionsSyncRunner(machines: machines, source: $0) }
+        replicas = ReplicaRunner(machines: machines)
+        moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
         flows.app = self
-        flowChecks.app = self
         scratch.app = self
         automations.app = self
         connections.app = self
+        connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
+        replicas.projects = { [weak self] in self?.replicatedProjects() ?? [] }
+        replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self
+        hostLogs.app = self
+        hostShells.app = self
+        hostNotices.app = self
+        moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
+        moveCleanup.listedEveryMachine = { [weak self] listed in self?.forgetEndedStayed(keeping: listed) }
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in
             self?.noteBatchPurgedInBacklogs(batch)
             self?.inbox.record(.batchPurged(batch))
         }
         connectNoticeCenter()
-    }
-
-    /// How long the agent of `kind` whose last background subagent stopped, or whose end of turn was sent the
-    /// reports of its workspaces, has to take them up before its turn counts as over.
-    func wakeGrace(of kind: AgentKind) -> Duration {
-        agentWakeGrace ?? services.adapters.timings(of: kind).wakeGrace
-    }
-
-    /// How long the agent of `kind` launched with its prompt may start after its session started before that
-    /// prompt is submitted.
-    func promptGrace(of kind: AgentKind) -> Duration {
-        promptGrace ?? services.adapters.timings(of: kind).promptGrace
     }
 
     /// All open projects, window by window.
@@ -335,7 +373,7 @@ package final class AppStore {
 
     // MARK: - Start
 
-    /// Loads settings, starts the hook server, restores the saved windows.
+    /// Connects to this Mac's host, loads settings, starts the hook server, restores the saved windows.
     ///
     /// - Parameters:
     ///   - launchDirectory: The working directory the app was started in; on a first launch a
@@ -343,59 +381,45 @@ package final class AppStore {
     ///   - settingsLoaded: Runs as soon as ``settings`` holds the saved ones, before any window is
     ///     restored, e.g. so restored terminals start with them.
     package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
+        followPlaces()
+        machines.start()
         settings = await services.settings.load()
         settingsLoaded()
+        followAwake()
         launcher = Task { [weak self, services, flows] in
             let made = await Self.makeLauncher(services, flows: flows)
             if let made { self?.agentTokens.insert(made.token) }
             return made
         }
         await flows.start()
-        await services.hookServer.provideSessionContext { [weak self] agentID, event in
-            guard let moment = event.contextMoment else { return nil }
-            var reason: SessionStartReason?
-            if case .sessionStarted(let started, _) = event.kind { reason = started }
-            return await self?.sessionStartContext(
-                forAgent: agentID,
-                agent: event.agent,
-                event: moment,
-                session: event.sessionID,
-                reason: reason
-            )
-        }
-        await services.hookServer.provideEditScopes { [weak self] agentID in
-            await self?.editScope(ofAgent: agentID)
-        }
+        // The context of a starting session, the checks of the flows and the waits for the reports of workspaces are
+        // this Mac's host's.
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
-        await services.hookServer.provideStatusLine { [weak self] agentID, status in
-            await self?.statusLine(status, fromAgent: agentID) ?? ""
-        }
-        await services.hookServer.provideFlowChecks { [weak self] request in
-            await self?.flowChecks.reply(to: request)
-        }
-        await services.hookServer.provideAgentCopyFiles { [weak self] request in
-            await self?.copyWorkspaceFiles(into: request) ?? false
-        }
-        await services.hookServer.provideWorkspaceReports { [weak self] agentID in
-            await self?.waitForReports(ofAgent: agentID)
+        await services.hookServer.provideStatusLine { [weak self] _, status in
+            await self?.statusLine(status) ?? ""
         }
         listenForHooks()
+        hostNotices.start()
         listenForHookOutages()
         listenForUnexpandedHeaders()
-        listenForRegistry()
         listenForSettings()
         listenForNotifications()
+        listenForStorageChanges()
+        listenForHostDeletes()
+        // The projects open, and read their lists, once the host's word on them is followed.
+        for await _ in listenForWorkspaceLists() {}
         await restore()
+        syncAllPlaces()
+        replicas.start()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
         }
         // The projects' flows are known once their preferences are restored.
         flows.scheduleSync()
         restartFetch()
-        watchAgentsForSleep()
-        watchWorkspaceHolds()
+        tellWorkspaceWork()
         trash.startSweeping { [weak self] in
-            (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
+            self?.allStores.map { ($0.project.root, $0.worktreeLayout?.root) } ?? []
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.failedTeardowns() })
@@ -408,6 +432,8 @@ package final class AppStore {
         // after that, by the new names.
         await automations.start(startsProgram: false)
         await connections.start()
+        // After the connections took their folders into their names: the servers get the names that stay.
+        connectionsSync?.start()
         await automations.startProgram()
         await inbox.start()
     }
@@ -417,17 +443,27 @@ package final class AppStore {
         tasks.forEach { $0.cancel() }
         fetchTask?.cancel()
         saveTask?.cancel()
-        sleepKeeper.stop()
+        hostNotices.stop()
+        thisMacAwake.stop()
         trash.stop()
         flows.stop()
         automations.stop()
         connections.stop()
+        connectionsSync?.stop()
+        replicas.stop()
         inbox.stop()
         inboxPanes.endAll()
         await save()
+        await keepPlaceCaches()
+        await endServerShells()
+        await purgeRemovedPlaces()
+        await services.preferences?.flush()
+        // Before the servers' clients stop: a change of a server's place waits a moment to go there.
+        await flushServerPreferences()
         await reviews?.saveNotes()
         await saveBacklogs()
         await services.sessions.saveIndex()
+        await machines.stop()
     }
 
     /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.
@@ -480,7 +516,7 @@ package final class AppStore {
     ///
     /// They come from `open -a`, the Dock and later launches; what is not a folder is passed over.
     package func openRequested(_ folders: [URL]) async {
-        for folder in folders where folderExists(folder) {
+        for folder in folders where await folderExists(folder) {
             select(await open(folder))
         }
     }
@@ -524,6 +560,7 @@ package final class AppStore {
         await store.load()
         if let layout, store.layoutToRestore != nil { store.restore(layout) }
         store.finishOpening()
+        syncPlaces(of: store)
         scheduleSave()
         // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.
         inbox.noteAgentStatusChanged()
@@ -540,9 +577,10 @@ package final class AppStore {
         project(at: root) ?? stores(at: root).first
     }
 
-    /// The window that holds `project`.
+    /// The window that holds `project`, or the tab of the project whose place on a server it reads.
     package func window(of project: ProjectStore) -> WindowModel? {
-        windows.first { $0.projects.contains { $0 === project } }
+        let tab = project.tabStore
+        return windows.first { $0.projects.contains { $0 === tab } }
     }
 
     /// Shows `project` in its window and brings the window forward.
@@ -710,18 +748,20 @@ package final class AppStore {
         windowToFocus = nil
     }
 
-    private func makeWindow(frame: WindowGeometry?) -> WindowModel {
+    func makeWindow(frame: WindowGeometry?) -> WindowModel {
         let window = WindowModel(frame: frame)
         windows.append(window)
         return window
     }
 
-    private func remember(_ project: Project) {
+    func remember(_ project: Project) {
         var entry = project
-        // The name and group the user gave it on Welcome outlive the open.
+        // The name and group the user gave it on Welcome outlive the open, and so do its id and its places on servers.
         if let known = knownProject(at: project.root) {
             entry.name = known.name
             entry.group = known.group
+            entry.projectId = known.projectId
+            entry.places = known.places
         }
         entry.lastOpened = now()
         knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(project.root) }
@@ -773,7 +813,7 @@ package final class AppStore {
     }
 
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
-        for project in projects {
+        for project in projects + placeStores {
             if let tab = project.tabs.first(where: { $0.panes[pane.id] === pane }) { return (project, tab) }
         }
         return nil
@@ -787,7 +827,7 @@ package final class AppStore {
     }
 
     func place(ofAgent agentID: String) -> AgentPlace? {
-        for project in projects {
+        for project in projects + placeStores {
             for tab in project.tabs {
                 if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) {
                     return AgentPlace(project: project, tab: tab, pane: pane)
@@ -797,79 +837,59 @@ package final class AppStore {
         return nil
     }
 
+    /// Follows what this Mac's host tells of its agents: the events of their hooks, what their status lines
+    /// report and what its waits and checks found of their turns, and the last of each agent when the host's journal
+    /// lost what came between.
     private func listenForHooks() {
-        let events = services.hookServer.events
-        tasks.append(
-            Task { [weak self] in
-                for await event in events {
-                    self?.handle(event)
-                }
-            }
-        )
+        tasks.append(followAgents(of: services.thisMacId, client: machines.thisMac.client))
     }
 
-    /// Follows the status the agents write to their session registry, for what their events never tell.
-    private func listenForRegistry() {
-        let updates = services.sessions.liveSessionUpdates()
-        tasks.append(
-            Task { [weak self] in
-                for await live in updates {
-                    self?.adoptRegistry(live)
-                }
-            }
-        )
-    }
-
-    /// Updates the agents in panes from the running agent processes; a session that two processes
-    /// run says nothing about either.
-    func adoptRegistry(_ live: [AgentPresence]) {
-        let bySession = Dictionary(grouping: live, by: \.sessionID)
-        // A pid gone from the registry can come back as another process.
-        stoppedAgentPIDs.formIntersection(live.map(\.pid))
-        for project in projects {
-            for tab in project.tabs {
-                for pane in tab.orderedPanes {
-                    let place = AgentPlace(project: project, tab: tab, pane: pane)
-                    adopt(bySession, in: RunningAgent(pane: pane, place: place))
+    /// Follows what the host `host` tells of its agents, into the panes that run them.
+    func followAgents(of host: HostID, client: HostClient) -> Task<Void, Never> {
+        let notices = client.agentNotices(of: host)
+        let own = client.connectionID.uuidString
+        return Task { [weak self] in
+            for await delivery in notices {
+                switch delivery {
+                case .notice(.event(let event)): self?.handle(event)
+                case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
+                // What this window told, its pane has already.
+                case .notice(.turn(let agentID, let fact, let origin)) where origin != own:
+                    self?.take(fact, ofAgent: agentID)
+                case .notice(.turn): break
+                case .snapshot(let records): self?.adoptAgentRecords(records)
+                case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
                 }
             }
         }
-        for pane in panesOutsideTabs { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
     }
 
-    /// Updates `agent` from the running agent processes, by session.
-    private func adopt(_ bySession: [String: [AgentPresence]], in agent: RunningAgent) {
-        let pane = agent.pane
-        guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else { return }
-        let before = pane.displayStatus
-        // A starting pane may share its session with an agent outside Drakkar for a moment.
-        if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
-        pane.adopt(entries[0])
-        if pane.status == .idle, before.isBusy { settleIdle(of: pane) }
-        statusChanged(of: agent, from: before)
-    }
+    private static let hookLog = Logger(subsystem: "dev.drakkar", category: "hooks")
 
-    /// Keeps the agent in `pane`, made idle by the registry, holding the agent that created its workspace for
-    /// its ``wakeGrace(of:)``, unless an agent event comes first: the registry may tell of the end of a turn
-    /// before the agent does.
-    private func settleIdle(of pane: PaneModel) {
-        let id = UUID()
-        pane.idleSettle = id
-        let grace = wakeGrace(of: pane.kind)
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
-            guard pane.idleSettle == id else { return }
-            pane.idleSettle = nil
-            // No end of turn came: the idle is what the agent was stopped at, which the Inbox waited to know.
-            self?.inbox.noteAgentStatusChanged()
+    /// Takes the status and usage the host last knew of each agent in a pane, for the notices its journal no
+    /// longer holds: an agent whose status changed meanwhile would otherwise stay as it was.
+    ///
+    /// A record of a session the pane no longer runs, or of a pane whose process ended, changes no status.
+    func adoptAgentRecords(_ records: [AgentRecord]) {
+        for record in records {
+            guard let agentID = record.agentID, let agent = runningAgent(agentID) else { continue }
+            let pane = agent.pane
+            // A record of the pane's last session, or of an agent that exited since, is not this one's.
+            guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
+            if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
+            guard let status = record.status, pane.status != status else { continue }
+            let before = pane.displayStatus
+            pane.status = status
+            statusChanged(of: agent, from: before)
         }
     }
 
     /// Remembers the processes of agents whose panes closed: until they are gone, their registry
     /// entries do not count as the session running elsewhere.
     func agentsStopped(_ panes: [PaneModel]) {
+        endServerSessions(of: panes)
         for pane in panes where pane.kind.isAgent && pane.exit == nil {
-            if let pid = pane.processID { stoppedAgentPIDs.insert(pid) }
+            if let pid = pane.processID, let session = pane.sessionID { stoppedAgents[pid] = session }
         }
         endSubagentSessions(of: panes.filter { $0.exit == nil })
     }
@@ -883,25 +903,27 @@ package final class AppStore {
             return
         }
         let before = pane.displayStatus
-        let statusBefore = pane.status
         let wasInShell = pane.isInShell
         let sessionBefore = pane.sessionID
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
-        if pane.exit == nil, pane.admit(event) { pane.apply(event, limitResetsAt: limitReset(of: pane)) }
+        if pane.exit == nil, pane.admit(event) {
+            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()))
+        }
         if event.subagentID == nil { followTurn(event, of: pane) }
-        let outcome = before.isBusy ? endTurn(of: pane) : .goesOn
+        if before.isBusy { endTurn(of: pane) }
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        // A limit a workspace brought ends the turn as done would: only a failure drops the deferred Delete.
-        if let place = agent.place { followInProject(event, of: place, turnFailed: outcome == .error) }
+        if let place = agent.place { followInProject(event, of: place) }
         followSubagentCopies(event)
-        watchServerShells(of: pane)
-        watchTaskDeadlines(of: pane)
-        if wasInShell != pane.isInShell { scheduleSave() }
+        followShell(of: pane, wasInShell: wasInShell)
         statusChanged(of: agent, from: before)
-        if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
-        if pane.status.isLimit, statusBefore != pane.status { scheduleLimitReset(of: pane) }
-        if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
+    }
+
+    /// Saves a pane whose agent typed in its shell came or went, and tells this Mac's host of one that went.
+    private func followShell(of pane: PaneModel, wasInShell: Bool) {
+        guard wasInShell != pane.isInShell else { return }
+        if wasInShell { tellTurn(.shellLeft, of: pane) }
+        scheduleSave()
     }
 
     /// Follows a session the pane does not take, such as a background copy its agent forked, only as far as
@@ -915,159 +937,52 @@ package final class AppStore {
     }
 
     /// What an agent's `event` means for the project it runs in.
-    private func followInProject(_ event: AgentEvent, of place: AgentPlace, turnFailed: Bool) {
+    private func followInProject(_ event: AgentEvent, of place: AgentPlace) {
         let project = place.project
         // An agent's child that stopped working may be merged into its parent already.
         if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: place.tab)]) }
         if event.subagentID == nil, event.endsTurn, !isVisible(place.tab, in: project) {
             place.pane.answeredSinceSeen = true
         }
-        followDeferredDelete(event, of: place.pane, in: project, turnFailed: turnFailed)
     }
 
     /// Keeps what the reports of the workspaces the agent in `pane` created know of its turn, after its own
     /// `event`.
     private func followTurn(_ event: AgentEvent, of pane: PaneModel) {
         if event.endsSession || event.isUserPrompt {
-            // Another turn: what failed or ran into the usage limit in the last one is not its news.
-            pane.childFailedInTurn = false
-            pane.childLimitInTurn = nil
-            if event.isUserPrompt { pane.userPromptedAt = Date() }
             pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
         }
-        // Its turn goes on or another starts: the next end of turn waits again.
         if event.isPrompt {
             if !event.isUserPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
             if event.isUserPrompt { pane.wokenByReports = false }
-            endReportWait(of: pane.id)
-            // Woken with the reports it was sent, or given another prompt.
-            pane.awaitedReportWake = nil
         }
-        guard pane.exit == nil else { return }
-        pane.reportWakeLapsed = false
-        switch event.kind {
-        // Its end of turn asks for the reports next, unless they are on their way already.
-        case .turnEnded: pane.reportWakeOpen = pane.awaitedReportWake == nil
-        // `/clear` ends the session but not the wait for the reports.
-        case .promptSubmitted, .turnFailed, .limitReached, .sessionEnded:
-            pane.reportWakeOpen = reportWaits[pane.id] != nil
-        default: break
-        }
+        // As this Mac's host's turn of the agent does, which ends its wait for reports at a prompt.
+        pane.changeTurn { $0.followHold(event, now: Date()) }
     }
 
-    /// Ends the start of an agent launched with its prompt when the prompt is not submitted within
-    /// ``promptGrace(of:)`` of its session start, such as one stopped at a question in its terminal: it shows
-    /// idle and holds the agent that created its workspace no more.
-    private func awaitPrompt(of pane: PaneModel) {
-        let agentID = pane.agentID
-        let generation = pane.generation
-        let grace = promptGrace(of: pane.kind)
-        Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(for: grace)
-            // Re-check after the wait: the prompt may have come, the pane relaunched or closed.
-            guard let agent = runningAgent(agentID), agent.pane.generation == generation,
-                agent.pane.startsWithPrompt
-            else { return }
-            let before = agent.pane.displayStatus
-            agent.pane.isStarting = false
-            agent.pane.startsWithPrompt = false
-            statusChanged(of: agent, from: before)
-        }
-    }
-
-    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
-    ///
-    /// The turn is over when it ended or failed with no background subagent or other task it waits for
-    /// running, and after an ended turn once no workspace it created holds it; the user's new prompt or the end
-    /// of the session first means the turn ended otherwise. The prompt that wakes the agent with a background
-    /// task's result continues the turn. A turn that a failed child made an error (``endTurn(of:)``) drops the
-    /// deletion instead.
-    private func followDeferredDelete(
-        _ event: AgentEvent,
-        of pane: PaneModel,
-        in project: ProjectStore,
-        turnFailed: Bool
-    ) {
-        let agentID = pane.agentID
-        guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
-        else { return }
-        switch event.kind {
-        case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork,
-            .limitReached where pane.subagents.hasWork:
-            // Deleting the workspace would end them: the last subagent's end ends the turn
-            // (``awaitWake(of:)``), or the agent's next end of turn after it takes up their results.
-            break
-        case .turnEnded where pane.holdingWorkspaces > 0:
-            // The agent waits for the workspaces it created: the last one's release ends the turn
-            // (``watchWorkspaceHolds()``).
-            break
-        case .turnEnded, .turnFailed, .limitReached:
-            endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
-        case .promptSubmitted(by: .user, _), .sessionEnded:
-            review.dropDeferredDelete(of: agentID)
-        default:
-            break
-        }
-    }
-
-    /// Ends the turn of an agent whose last background subagent stopped, unless the agent takes up the
-    /// result within its ``wakeGrace(of:)``: the agent is woken with a prompt of its own, and its next end of
-    /// turn ends it instead, with the one "Finished" — or "Failed" when a workspace it created failed
-    /// meanwhile (``endTurn(of:)``).
-    func awaitWake(of pane: PaneModel) {
-        let agentID = pane.agentID
-        // Every later status of the pane's hooks has a later date: this wait is over then.
-        let since = pane.hookStatusDate
-        let grace = wakeGrace(of: pane.kind)
-        Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(for: grace)
-            // Re-check after the wait: the agent may work again, the tab may have closed.
-            guard let agent = runningAgent(agentID), agent.pane.status == .waiting(agents: 0),
-                agent.pane.hookStatusDate == since
-            else { return }
-            let before = agent.pane.displayStatus
-            agent.pane.finishWaiting()
-            let outcome = endTurn(of: agent.pane)
-            statusChanged(of: agent, from: before)
-            // While workspaces it created hold it, their release ends the turn.
-            if let place = agent.place, agent.pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: agent.pane, in: place.project, turnFailed: outcome == .error)
-            }
-        }
-    }
-
-    /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a
-    /// hook, the registry or the agent's exit changed the pane's.
+    /// Rings the dots of an event the user does not see, after a hook, the registry or the agent's exit changed the
+    /// pane's; the agent's host tells what needs a notice (``HostNoticeRelay``).
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         inbox.noteAgentStatusChanged()
         reportStatus(of: pane, from: before) {
             noteUnseen(of: pane, in: tab, of: project, from: before)
-        } notify: { kind in
-            notify(kind, project: project, tab: tab, pane: pane)
         }
     }
 
-    /// Notifies a status of the Scratch agent that needs it, and rings the rail's dot, as for an agent of a tab.
+    /// Rings the rail's dot of the Scratch agent, as for an agent of a tab.
     func scratchStatusChanged(of pane: PaneModel, from before: AgentStatus) {
         reportStatus(of: pane, from: before) {
             scratch.noteUnseen(of: pane, from: before)
-        } notify: { kind in
-            notifyScratch(kind, pane: pane)
         }
     }
 
-    private func reportStatus(
-        of pane: PaneModel,
-        from before: AgentStatus,
-        noteUnseen: () -> Void,
-        notify: (AgentStateNotice.Kind) -> Void
-    ) {
+    private func reportStatus(of pane: PaneModel, from before: AgentStatus, noteUnseen: () -> Void) {
+        defer { hostNotices.paneChanged(pane) }
         let after = pane.displayStatus
         // Only the agent's own limit is news: a limit its workspaces brought it was told by each of them.
         let reachedLimit = pane.reachedLimit
         pane.reachedLimit = false
+        // The answer to the user's prompt while the workspaces the agent created hold it is an event of its own.
         var answeredWhileHeld = false
         let own = pane.ownDisplayStatus
         let turnEnded = own == .done || own == .error || own.isLimit
@@ -1075,23 +990,9 @@ package final class AppStore {
             pane.answersUserWhileHeld = false
             answeredWhileHeld = after.isBusy || (after.isLimit && !reachedLimit)
         }
-        // Each workspace told of its own end: the answer to their reports is not news of its own.
-        let answeredReports = pane.wokenByReports && turnEnded
-        if answeredReports { pane.wokenByReports = false }
+        if pane.wokenByReports, turnEnded { pane.wokenByReports = false }
         guard before != after || answeredWhileHeld else { return }
         noteUnseen()
-        if after == .needsYou {
-            notify(.needsYou)
-        } else if after == .done, before.isBusy, !answeredReports {
-            notify(.finished)
-        } else if after == .error {
-            notify(.failed)
-        } else if after.isLimit, reachedLimit {
-            notify(.limit)
-        } else if answeredWhileHeld {
-            // The answer to the user's prompt, though the workspaces the agent created still hold it.
-            notify(.finished)
-        }
         scheduleSave()
     }
 
@@ -1105,27 +1006,38 @@ package final class AppStore {
         return project.activeTabID == tab.id
     }
 
-    /// Notifies a status of the agent of an Inbox session that needs it; the row and the rail read its state themselves.
+    /// Follows the status of the agent of an Inbox session; the row and the rail read its state themselves.
     func inboxSessionStatusChanged(of pane: PaneModel, from before: AgentStatus) {
-        reportStatus(of: pane, from: before) {
-        } notify: { kind in
-            inboxPanes.notify(kind, pane: pane)
-        }
+        reportStatus(of: pane, from: before) {}
     }
 
-    /// Tells the user that the agent of `tab` needs them, finished or failed, unless they look at its tab.
+    /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
+    /// it: in its tab, Scratch or the Inbox.
     ///
     /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
     /// only the history.
+    ///
+    /// - Returns: The notice; `nil` when none was posted, as the user sees the agent or it is a restored session's
+    ///   old news.
+    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID? {
+        guard let agent = runningAgent(pane.agentID) else { return nil }
+        if let place = agent.place {
+            return notify(kind, project: place.project, tab: place.tab, pane: place.pane)
+        } else if inboxPanes.item(of: pane) != nil {
+            return inboxPanes.notify(kind, pane: pane)
+        }
+        return notifyScratch(kind, pane: pane)
+    }
+
     private func notify(
         _ kind: AgentStateNotice.Kind,
         project: ProjectStore,
         tab: TabModel,
         pane: PaneModel
-    ) {
-        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return }
+    ) -> UUID? {
+        guard !pane.isQuietAfterRestore, !isVisible(tab, in: project) else { return nil }
         notifiedPanes[tab.id.uuidString] = pane.id
-        post(
+        return post(
             kind,
             of: pane,
             place: project.noticeTitle(of: tab),
@@ -1135,9 +1047,9 @@ package final class AppStore {
     }
 
     /// Tells the user that the Scratch agent needs them, finished or failed, unless they can see the window.
-    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) {
-        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return }
-        post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
+    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
+        guard !pane.isQuietAfterRestore, !scratch.isVisible else { return nil }
+        return post(kind, of: pane, place: ScratchStore.name, from: .scratch(agent: pane.kind), in: appNoticeWindow)
     }
 
     private func post(
@@ -1146,7 +1058,7 @@ package final class AppStore {
         place: String,
         from source: NoticeSource,
         in window: NoticeWindow?
-    ) {
+    ) -> UUID {
         let ask = kind == .needsYou ? pane.ask : nil
         let detail =
             switch kind {
@@ -1155,7 +1067,7 @@ package final class AppStore {
             case .finished, .failed, .workspacesCreated: pane.statusDetail
             }
         let body = Self.notificationBody(kind, detail: detail)
-        noticeCenter.post(
+        return noticeCenter.post(
             .agent(AgentStateNotice(kind: kind, place: place, body: body, ask: ask)),
             category: kind.category,
             from: source,
@@ -1289,6 +1201,16 @@ package final class AppStore {
             project.activate(tab)
             return
         }
+        // A tab of a project's place on a server: its tab shows that place.
+        for place in placeStores {
+            guard let tab = place.tabs.first(where: { $0.id.uuidString == id }) else { continue }
+            let home = place.tabStore
+            select(home)
+            home.showPlace(place)
+            place.closeInbox()
+            place.activate(tab)
+            return
+        }
     }
 
     /// Re-reads which notifications are still in Notification Center, once Drakkar is in front.
@@ -1374,6 +1296,8 @@ package final class AppStore {
 
     /// Saves the windows and tabs a moment after the last change.
     func scheduleSave() {
+        // Every change of the panes a window keeps comes here: a pane opened, moved or closed.
+        placeAgents()
         guard !restoring else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
@@ -1395,7 +1319,6 @@ package final class AppStore {
                     selectedProject: window.selectedProject?.project.root
                 )
             },
-            projectPreferences: preferences,
             closedProjects: savedLayouts.values.sorted {
                 $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
             },
@@ -1416,9 +1339,13 @@ package final class AppStore {
     }
 
     /// What was saved about the project at `root`; empty for a project seen for the first time.
+    ///
+    /// A server's place reads what its server keeps: the settings the project's machines share, which come there by
+    /// its replica, and the server's own, such as its setup; empty until the server first answers this run.
     func preferences(for root: URL) -> ProjectPreferences {
         let key = PathKey.normalized(root)
-        return preferences.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
+        let entries = serverPlace(at: key).map { placePreferences[$0.id] ?? [] } ?? preferences
+        return entries.first { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: root)
     }
 
     /// Roots of the projects whose preferences name the flow `slug`.
@@ -1431,13 +1358,132 @@ package final class AppStore {
         Set(preferences.compactMap(\.flow)).union([settings.defaultFlow])
     }
 
-    /// Replaces what is kept about a project, for this and later launches.
+    /// Replaces what is kept about a project, for this and later launches; a server's place keeps it on its server.
     func remember(_ entry: ProjectPreferences) {
         let key = PathKey.normalized(entry.root)
+        if let place = serverPlace(at: key) {
+            rememberOnServer(entry, of: place)
+            dropNotSetUpNotice(of: entry)
+            return
+        }
+        let previous = preferences.last { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: entry.root)
         preferences.removeAll { PathKey.normalized($0.root) == key }
         if !entry.isEmpty { preferences.append(entry) }
-        scheduleSave()
+        var kept = entry
+        // The host finds the entry by the root it is kept under.
+        kept.root = previous.root
+        services.preferences?.keep(kept, previous: previous)
         dropNotSetUpNotice(of: entry)
+    }
+
+    /// Reads the workspaces of several repositories again after another client changed them.
+    func reloadGroups() async {
+        while true {
+            let before = workspaceGroups
+            let read = await groupRecords.load()
+            // Re-check after await: a change made meanwhile went out after the read began.
+            guard workspaceGroups == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading the workspace groups again failed; they stay as they are")
+            }
+            workspaceGroups = read
+            return
+        }
+    }
+
+    /// Reads the projects' preferences again after another client changed them on the host.
+    ///
+    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
+    /// them as they are.
+    private func reloadPreferences() async {
+        guard let storage = services.preferences else { return }
+        while true {
+            let before = preferences
+            let read = await storage.load()
+            // Re-check after await: a change made meanwhile went out after the read began.
+            guard preferences == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading the projects' preferences again failed; they stay as they are")
+            }
+            guard read != before else { return }
+            preferences = read
+            // Another machine's shared settings, such as starred branches, show without a relaunch.
+            for store in allStores { store.takeSavedPreferences() }
+            return
+        }
+    }
+
+    /// Follows the host's lists of workspaces: a workspace made or deleted past the app, as with `git worktree` in a
+    /// terminal, shows as the host sees it.
+    ///
+    /// - Returns: A stream that ends once the following has started, or could not: a project that reads its list
+    ///   before then misses what the host tells between the read and the start. It ends too once this Mac's host did
+    ///   not connect at the first attempt: the windows open without the following, and its start, once it comes,
+    ///   reads every list again.
+    private func listenForWorkspaceLists() -> AsyncStream<Never> {
+        let listChanges = HostWorkspaceLists(client: machines.thisMac.client).changes()
+        let (started, start) = AsyncStream.makeStream(of: Never.self)
+        tasks.append(
+            Task { [weak self] in
+                guard let self, await !self.machines.firstAttempt() else { return }
+                self.listsMissedFollowing = true
+                start.finish()
+            }
+        )
+        tasks.append(
+            Task { [weak self] in
+                defer { start.finish() }
+                var following = false
+                for await project in listChanges {
+                    start.finish()
+                    guard let self else { return }
+                    // The start of following tells nothing new: each project reads its list after it, as it opens.
+                    // A gap after it, as when the host was out of reach, may hide any change.
+                    defer { following = true }
+                    if project == nil, !following, !self.listsMissedFollowing { continue }
+                    let key = project.map(PathKey.normalized)
+                    for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
+                        store.scheduleRefresh()
+                    }
+                }
+            }
+        )
+        return started
+    }
+
+    /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
+    private func listenForStorageChanges() {
+        let groupChanges = groupRecords.changes()
+        tasks.append(
+            Task { [weak self] in
+                for await _ in groupChanges { await self?.reloadGroups() }
+            }
+        )
+        if let changes = services.preferences?.changes() {
+            tasks.append(
+                Task { [weak self] in
+                    for await _ in changes { await self?.reloadPreferences() }
+                }
+            )
+        }
+        if let changes = services.backlog?.changes() {
+            tasks.append(
+                Task { [weak self] in
+                    for await root in changes {
+                        guard let self else { return }
+                        let backlogs = root.map { self.backlogs[$0].map { [$0] } ?? [] } ?? Array(self.backlogs.values)
+                        for backlog in backlogs { await backlog.reload() }
+                    }
+                }
+            )
+        }
+        if let changes = reviews?.notesChanges() {
+            tasks.append(
+                Task { [weak self] in
+                    for await root in changes { await self?.reviews?.reloadNotes(ofProject: root) }
+                }
+            )
+        }
     }
 
     private func save() async {
@@ -1461,6 +1507,8 @@ package final class AppStore {
     }
 
     private func restore() async {
+        // The app's state first: on this Mac the preferences are in the same file, and their read would set a
+        // broken file aside before the app hears of it.
         let state: AppState?
         do {
             state = try await services.appState.load()
@@ -1468,13 +1516,13 @@ package final class AppStore {
             Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
             state = nil
         }
+        preferences = await services.preferences?.load() ?? []
         guard let state else {
             scratch.restore(nil)
             return
         }
         knownProjects = state.projects
         groups = state.groups
-        preferences = state.projectPreferences
         sidebarWidth = state.panels.sidebarWidth
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
@@ -1484,32 +1532,46 @@ package final class AppStore {
         sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
         scratchWindowFrame = state.panels.scratchWindow
-        workspaceGroups = state.workspaceGroups
+        // The host keeps them; the app's own copy of the file is what is left when it cannot be asked.
+        workspaceGroups = await groupRecords.load() ?? state.workspaceGroups
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
-        let listed = Set(knownProjects.map { PathKey.normalized($0.root) })
-        keepLayouts(
-            state.closedProjects.filter { layout in
-                listed.contains(PathKey.normalized(layout.root)) || services.files.kind(of: layout.root) == .folder
-            }
-        )
+        keepLayouts(await layoutsThatWait(state.closedProjects))
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)
             return
         }
         restoring = true
         defer { restoring = false }
-        for windowLayout in state.windows {
+        for (windowIndex, windowLayout) in state.windows.enumerated() {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
             for projectLayout in windowLayout.projects {
+                // A project that lives only on a server opens once its server is known (``restoreServerTabs()``).
+                if serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
+                    // Its tabs wait on Welcome until then: a save meanwhile keeps them.
+                    keepLayouts([projectLayout])
+                    serverTabsToRestore.append(
+                        ServerTabToRestore(
+                            window: window,
+                            windowIndex: windowIndex,
+                            frame: windowLayout.frame.map(WindowGeometry.init),
+                            index: window.projects.count,
+                            layout: projectLayout,
+                            wasSelected: windowLayout.selectedProject.map(PathKey.normalized)
+                                == PathKey.normalized(projectLayout.root)
+                        )
+                    )
+                    continue
+                }
                 // A folder on a disk that is not mounted yet: its tabs wait on Welcome.
-                guard services.files.kind(of: projectLayout.root) == .folder else {
+                guard await services.files.isFolder(projectLayout.root) == true else {
                     keepLayouts([projectLayout])
                     continue
                 }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
                 store.layoutToRestore = projectLayout
+                store.pendingPlaceLayouts = projectLayout.places ?? []
                 window.projects.append(store)
                 await store.load()
                 if store.layoutToRestore != nil { store.restore(projectLayout) }
@@ -1517,6 +1579,26 @@ package final class AppStore {
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }
         }
+        // The servers' caches may be read already: the tabs waiting for them open now.
+        restoring = false
+        restoreServerTabs()
+    }
+}
+
+extension AppStore {
+    /// The tabs of closed projects that wait for Open folder: a listed project's, and those whose folder is still
+    /// there or whose machine cannot tell.
+    private func layoutsThatWait(_ closed: [ProjectLayout]) async -> [ProjectLayout] {
+        let listed = Set(knownProjects.map { PathKey.normalized($0.root) })
+        var waiting: [ProjectLayout] = []
+        for layout in closed {
+            if listed.contains(PathKey.normalized(layout.root)) {
+                waiting.append(layout)
+            } else if await services.files.isFolder(layout.root) != false {
+                waiting.append(layout)
+            }
+        }
+        return waiting
     }
 }
 
@@ -1527,51 +1609,17 @@ extension PaneModel {
     /// Updates status, session, title and what the agent asks from one of its events; `limitResetsAt` is when the
     /// usage limit that ends a turn starts over, `nil` when unknown.
     func apply(_ event: AgentEvent, limitResetsAt: Date? = nil) {
-        // An event says what the registry's idle only guessed.
-        idleSettle = nil
-        limitEnded = false
-        // Idle between its session's start and its prompt, a workspace's agent would release the agent that
-        // created the workspace for a moment, and that agent's wait for the report would end with nothing.
-        if !event.startsSession || !startsWithPrompt {
-            isStarting = false
-            startsWithPrompt = false
-        }
         var ask: AgentAsk?
         if case .needsUser(_, let draft) = event.kind {
             ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
         }
-        applyStatus(of: event, ask: ask, limitResetsAt: limitResetsAt)
-        // What a subagent runs is not the agent's; its question set its own detail.
+        changeTurn { $0.apply(event, ask: ask, limitResetsAt: limitResetsAt, now: Date()) }
         if event.subagentID != nil { return }
-        applyOwn(event)
-        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
-    }
-
-    /// Takes the session, what the agent runs and how its turn ended from one of its own events.
-    private func applyOwn(_ event: AgentEvent) {
         switch event.kind {
-        case .sessionStarted(let reason, _):
-            sessionID = event.sessionID
-            if reason == .resume || reason == .compact { hasTranscript = true }
-        case .sessionEnded(let reason) where reason.agentGoesOn:
-            leftSession = event.sessionID
-        case .promptSubmitted:
-            hasTranscript = true
-            sessionID = event.sessionID
-        case .working(let activity?), .needsUser(let activity?, _):
-            statusDetail = activity
-        case .turnEnded(let message, _):
-            statusDetail = nil
-            lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
-        case .turnFailed(let error, let details, let message, _):
-            statusDetail = error
-            lastTurnEnd = TurnEnd(message: message, failure: details ?? error, date: Date())
-        case .limitReached(let message, _):
-            statusDetail = nil
-            lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
-            reachedLimit = true
-        default:
-            break
+        case .sessionStarted(let reason, _) where reason == .resume || reason == .compact: hasTranscript = true
+        case .promptSubmitted: hasTranscript = true
+        default: break
         }
+        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
     }
 }

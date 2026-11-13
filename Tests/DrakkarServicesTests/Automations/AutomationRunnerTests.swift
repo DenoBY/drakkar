@@ -1,8 +1,11 @@
 import DrakkarCore
+import DrakkarHostDarwin
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The background program's runs")
@@ -98,7 +101,7 @@ struct AutomationRunnerTests {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make(ticked: false)
         let id = try fixture.id(of: entry)
-        let schedule = FileAutomationScheduleStore(folder: fixture.support)
+        let schedule = FileAutomationScheduleStore(places: AutomationPlaces(folder: fixture.support.url))
         let enabledMoment = Date()
         // The last run was days ago, and an hour's firing has passed since then.
         try await schedule.recordRun(of: id, at: enabledMoment.addingTimeInterval(-86400 * 3))
@@ -128,7 +131,10 @@ struct AutomationRunnerTests {
         await runner.waitForRuns()
         let started = try #require(try fixture.records(of: entry).first?.startedAt)
         #expect(
-            try await FileAutomationScheduleStore(folder: fixture.support).since(of: fixture.id(of: entry), now: Date())
+            try await FileAutomationScheduleStore(places: AutomationPlaces(folder: fixture.support.url)).since(
+                of: fixture.id(of: entry),
+                now: Date()
+            )
                 == started
         )
     }
@@ -220,7 +226,7 @@ struct AutomationRunnerTests {
         let id = try fixture.id(of: entry)
         let stale = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: fixture.clock.now)
         try fixture.runs.write(stale)
-        let leftover = AutomationPlaces(folder: fixture.support).runFiles(of: stale.id)
+        let leftover = AutomationPlaces(folder: fixture.support.url).runFiles(of: stale.id)
         try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
         try Data("secret".utf8).write(to: leftover.appending(path: "mcp.json"))
 
@@ -273,7 +279,7 @@ struct AutomationRunnerTests {
         #expect(
             await eventually {
                 guard
-                    case .value(let value) = SystemProcessCommandLines()
+                    case .value(let value) = DarwinProcessTable()
                         .environmentValue(DrakkarEnvironment.automationRun, of: ourPID)
                 else { return false }
                 return value == mark
@@ -281,7 +287,7 @@ struct AutomationRunnerTests {
         )
 
         let runner = fixture.runner(
-            leftBehind: SystemLeftBehindProcesses(),
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
             allPIDs: [ourPID, otherRun.processIdentifier, unmarked.processIdentifier]
         )
         await runner.recover()
@@ -310,15 +316,17 @@ struct AutomationRunnerTests {
         await runner.tick()
         await runner.waitForRuns()
 
-        let record = try #require(try fixture.records(of: entry).first)
+        // The hourly firing that came during the run starts once it ended, in this tick when the stopped run ends
+        // while the tick waits: the run that went past the limit is the first one, the last of the newest-first list.
+        let record = try #require(try fixture.records(of: entry).last)
         #expect(record.status == .failed)
-        #expect(record.reason == AutomationRunSteps.timeoutReason)
+        #expect(record.reason == AutomationRunner.timeoutReason)
         #expect(fixture.leftBehind.stoppedMarks == [[record.id.uuidString.lowercased()]])
         guard case .failure(let reason, _, let code)? = try fixture.items(of: entry).first?.kind else {
             Issue.record("No failure item")
             return
         }
-        #expect(reason == AutomationRunSteps.timeoutReason)
+        #expect(reason == AutomationRunner.timeoutReason)
         #expect(code == RunFailureCode.timeout)
         #expect(code.flatMap(RunFailureExplanation.ofDrakkar)?.title == "Stopped: no result after 1 hour")
     }
@@ -331,7 +339,7 @@ struct AutomationRunnerTests {
         let runner = fixture.runner()
         await fixture.tickUntilFiring(runner)
         await runner.waitForRuns()
-        #expect(try fixture.records(of: entry).first?.reason == AutomationRunSteps.timeoutReason)
+        #expect(try fixture.records(of: entry).first?.reason == AutomationRunner.timeoutReason)
         guard case .failure(_, _, let code)? = try fixture.items(of: entry).first?.kind else {
             Issue.record("No failure item")
             return
@@ -422,7 +430,7 @@ struct AutomationRunnerTests {
         }
         await runner.tick()
         #expect(await eventually { fixture.agent.requests.count == 3 })
-        #expect(fixture.sleepGuard.isHeld)
+        #expect(fixture.hold.isHeld)
 
         let firstRun = try #require(try fixture.records(of: first).first)
         try fixture.requests.submit(.stop(runID: firstRun.id), now: fixture.clock.now)
@@ -439,8 +447,8 @@ struct AutomationRunnerTests {
         #expect(try fixture.records(of: third).first?.status == .stopped)
         #expect(fixture.inbox.all().isEmpty)
         // The last run to end lets go of the guard after its record is gone, which ends the wait above.
-        #expect(await eventually { !fixture.sleepGuard.isHeld })
-        #expect(fixture.sleepGuard.holdCount > 0)
+        #expect(await eventually { !fixture.hold.isHeld })
+        #expect(fixture.hold.holdCount > 0)
     }
 
     @Test("The Mac may sleep when the setting says so")
@@ -451,7 +459,7 @@ struct AutomationRunnerTests {
         fixture.agent.plan(FakeHeadlessAgent.hanging)
         let runner = fixture.runner()
         await fixture.tickUntilFiring(runner)
-        #expect(!fixture.sleepGuard.isHeld)
+        #expect(!fixture.hold.isHeld)
         try fixture.requests.submit(.stopAll, now: fixture.clock.now)
         await runner.tick()
         await runner.waitForRuns()
@@ -487,7 +495,7 @@ struct AutomationRunnerTests {
         #expect(try fixture.records(of: entry).first?.status == .done)
         // The next copy takes what this one left.
         #expect(fixture.requests.pending().count == 1)
-        #expect(await runner.serve(watcher: fixture.watcher) == 0)
+        #expect(await runner.serve() == 0)
     }
 
     @Test("SIGTERM in Always is a logout or a shutdown: runs stop at once and say why")
@@ -527,7 +535,7 @@ struct AutomationRunnerTests {
     @Test("schedule:run exits with 0 when nothing runs, also on an empty folder")
     func exitsWhenIdle() async throws {
         let fixture = try AutomationRunnerFixture()
-        #expect(await AutomationBackgroundProgram.run(services: fixture.services(), watcher: fixture.watcher) == 0)
+        #expect(await fixture.backgroundProgram() == 0)
     }
 
     @Test("A second copy leaves at once with 0 while the first holds the lock")
@@ -536,7 +544,7 @@ struct AutomationRunnerTests {
         let entry = try await fixture.make(ticked: false)
         let lock = try #require(try AutomationBackgroundLock.claim(fixture.support))
         try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
-        #expect(await AutomationBackgroundProgram.run(services: fixture.services(), watcher: fixture.watcher) == 0)
+        #expect(await fixture.backgroundProgram() == 0)
         #expect(fixture.agent.requests.isEmpty)
         withExtendedLifetime(lock) {}
     }
@@ -546,7 +554,7 @@ struct AutomationRunnerTests {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make(ticked: false)
         try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
-        #expect(await fixture.runner().serve(watcher: fixture.watcher, interval: .milliseconds(20)) == 0)
+        #expect(await fixture.runner().serve(interval: .milliseconds(20)) == 0)
         #expect(fixture.agent.requests.count == 1)
         #expect(try fixture.records(of: entry).first?.status == .done)
     }
@@ -675,7 +683,7 @@ struct AutomationRunnerTests {
         #expect(run.status == .running)
 
         let output = fixture.runs.outputFile(of: run)
-        var chunks = SystemFileWatcher().appends(to: output, from: 0).makeAsyncIterator()
+        var chunks = SystemFileWatcher(folders: FakeFileWatcher()).appends(to: output, from: 0).makeAsyncIterator()
         #expect(fixture.runs.output(of: run).isEmpty)
         speak.continuation.finish()
         #expect(try await chunks.next() == .appended(Data("first words\n".utf8), offset: 0))
@@ -701,15 +709,13 @@ struct AutomationRunnerTests {
         .appending(path: "Scripts/fake-claude.sh")
         .path(percentEncoded: false)
 
-    private func realAdapter() -> ClaudeAdapter {
-        ClaudeAdapter(
-            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
-            writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
-            statusLineCommand: { nil },
-            runner: SystemProcessRunner(),
-            // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
-            versionTimeout: .seconds(600)
-        )
+    /// Claude without a terminal as the background program runs it, which finds `claude` as the app does.
+    private func realAgent() -> ClaudeHeadlessRunner {
+        let locator = LoginShellClaudeLocator(runner: FakeProcessRunner())
+        // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
+        return ClaudeHeadlessRunner(runner: SystemProcessRunner(), versionTimeout: .seconds(600)) {
+            await locator.locate(configuredPath: $0)
+        }
     }
 
     @Test("Through the adapter a run's tools go under Drakkar's server name, its files stay outside the folder and go")
@@ -722,7 +728,7 @@ struct AutomationRunnerTests {
             $0.tools = [AutomationInboxTools.startTaskName]
             $0.showInInbox = .always
         }
-        let runner = AutomationRunner(services: fixture.services(adapter: realAdapter()))
+        let runner = fixture.runner(agent: realAgent())
         await fixture.tickUntilFiring(runner)
         await runner.waitForRuns()
 
@@ -739,7 +745,7 @@ struct AutomationRunnerTests {
         #expect(config.contains(run.id.uuidString.lowercased()))
         #expect(try String(contentsOf: record.appending(path: "mcp-config-mode"), encoding: .utf8).hasPrefix("600"))
 
-        let files = AutomationPlaces(folder: fixture.support).runFiles
+        let files = AutomationPlaces(folder: fixture.support.url).runFiles
         let left = try? FileManager.default.contentsOfDirectory(atPath: files.path(percentEncoded: false))
         #expect(left?.isEmpty != false)
         // The folder stays what was allowed, so the next run needs no Allow.
@@ -753,7 +759,7 @@ struct AutomationRunnerTests {
         fixture.setEnvironment(["PATH": "/usr/bin:/bin", "FAKE_CLAUDE_HANG": "1"])
         fixture.changeSettings { $0.agentPaths[.claude] = Self.fakeClaude }
         let entry = try await fixture.make(ticked: false)
-        let runner = AutomationRunner(services: fixture.services(adapter: realAdapter()))
+        let runner = fixture.runner(agent: realAgent())
         try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
         await runner.tick()
         let run = try #require(try fixture.records(of: entry).first)
@@ -1243,7 +1249,7 @@ struct AutomationRunnerTests {
         let task = AutomationTaskRequest(runID: UUID(), title: "Fix", prompt: "Fix it")
         try fixture.requests.submit(.startTask(task), now: fixture.clock.now)
         try fixture.requests.submit(.showItem(UUID()), now: fixture.clock.now)
-        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(await fixture.runner().serve() == 0)
         #expect(fixture.requests.pending().count == 2)
     }
 
@@ -1580,16 +1586,16 @@ struct AutomationRunnerTests {
         let later = try fixture.failure(of: id, createdAt: good.addingTimeInterval(1800))
         // No good run at all: nothing has answered its failure.
         let unanswered = try fixture.failure(of: fixture.id(of: quiet), createdAt: good.addingTimeInterval(-60))
-        let marker = AutomationPlaces(folder: fixture.support).staleFailuresSwept
+        let marker = AutomationPlaces(folder: fixture.support.url).staleFailuresSwept
 
-        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(await fixture.runner().serve() == 0)
         #expect(fixture.inbox.item(stale.id)?.archivedAt != nil)
         #expect(fixture.inbox.item(later.id)?.archivedAt == nil)
         #expect(fixture.inbox.item(unanswered.id)?.archivedAt == nil)
         #expect(FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
 
         try await fixture.inbox.update(stale.id) { $0.archivedAt = nil }
-        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(await fixture.runner().serve() == 0)
         #expect(fixture.inbox.item(stale.id)?.archivedAt == nil)
     }
 
@@ -1601,17 +1607,17 @@ struct AutomationRunnerTests {
         let good = fixture.clock.now.addingTimeInterval(-3600)
         try fixture.record(of: id, status: .nothingToDo, startedAt: good)
         let stale = try fixture.failure(of: id, createdAt: good.addingTimeInterval(-60))
-        let marker = AutomationPlaces(folder: fixture.support).staleFailuresSwept
+        let marker = AutomationPlaces(folder: fixture.support.url).staleFailuresSwept
         let inbox = fixture.inbox.url.path(percentEncoded: false)
 
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: inbox)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: inbox) }
-        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(await fixture.runner().serve() == 0)
         #expect(fixture.inbox.item(stale.id)?.archivedAt == nil)
         #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
 
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: inbox)
-        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(await fixture.runner().serve() == 0)
         #expect(fixture.inbox.item(stale.id)?.archivedAt != nil)
         #expect(FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
     }

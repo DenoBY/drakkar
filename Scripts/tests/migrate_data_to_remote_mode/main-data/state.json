@@ -1,0 +1,191 @@
+{
+  "closedProjects" : [
+    {
+      "root" : "file:///Users/dev/notes/",
+      "workspaces" : [
+        {
+          "path" : "file:///Users/dev/notes/",
+          "tabs" : []
+        }
+      ]
+    }
+  ],
+  "groups" : [
+    {
+      "isCollapsed" : false,
+      "name" : "Work"
+    },
+    {
+      "isCollapsed" : true,
+      "name" : "Empty"
+    }
+  ],
+  "panels" : {
+    "dialogs" : {
+      "commit" : {
+        "height" : 500,
+        "width" : 700
+      }
+    },
+    "gitLogHeight" : 300,
+    "sidebarWidth" : 260
+  },
+  "projectPreferences" : [
+    {
+      "approvedCommands" : [
+        {
+          "files" : {},
+          "setup" : "npm ci"
+        }
+      ],
+      "commandsCheckScripts" : false,
+      "copyPaths" : [
+        ".env"
+      ],
+      "drakkarFolderKeptLocal" : false,
+      "favouriteBranches" : [
+        "refs/heads/main"
+      ],
+      "favouriteSessions" : [
+        "5f0c1d7e-0b7a-4f53-9d8e-2a1b3c4d5e6f"
+      ],
+      "favouritesOnly" : false,
+      "hideSharedDatabaseWarning" : false,
+      "languageServersAllowed" : false,
+      "lastBranchType" : "fix",
+      "pendingSyncPaths" : [],
+      "removedPresets" : [],
+      "root" : "file:///Users/dev/Projects/sundial/",
+      "setupCommand" : "npm ci",
+      "skippedCommands" : [],
+      "syncPaths" : [
+        ".env"
+      ],
+      "unstarredBranches" : [],
+      "workspaceNames" : {
+        "/Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/" : "fix noon"
+      },
+      "workspaceSetupAnswered" : true
+    }
+  ],
+  "projects" : [
+    {
+      "group" : "Work",
+      "lastOpened" : 814692800,
+      "name" : "sundial",
+      "root" : "file:///Users/dev/Projects/sundial/"
+    },
+    {
+      "name" : "notes",
+      "root" : "file:///Users/dev/notes/"
+    },
+    {
+      "group" : "Work",
+      "name" : "stack",
+      "root" : "file:///Users/dev/Projects/stack/"
+    },
+    {
+      "lastOpened" : 814692850.25,
+      "name" : "café",
+      "root" : "file:///Users/dev/My%20Projects/caf%C3%A9/"
+    },
+    {
+      "name" : "broken",
+      "root" : 7
+    }
+  ],
+  "scratch" : {
+    "currentSession" : "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d",
+    "sessions" : [
+      {
+        "folder" : "file:///Users/dev/Library/Application%20Support/Drakkar/Scratch/",
+        "id" : "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d"
+      }
+    ]
+  },
+  "version" : 3,
+  "windows" : [
+    {
+      "frame" : {
+        "height" : 900,
+        "width" : 1400,
+        "x" : 10,
+        "y" : 20
+      },
+      "projects" : [
+        {
+          "backlogCardWidth" : 420,
+          "mode" : "review",
+          "review" : {
+            "file" : "Sources/Clock.swift",
+            "target" : "file:///Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/"
+          },
+          "root" : "file:///Users/dev/Projects/sundial/",
+          "selectedWorkspace" : "file:///Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/",
+          "workspaces" : [
+            {
+              "path" : "file:///Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/",
+              "selectedTab" : 0,
+              "tabs" : [
+                {
+                  "content" : {
+                    "split" : {
+                      "axis" : "sideBySide",
+                      "first" : {
+                        "pane" : {
+                          "directory" : "file:///Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/",
+                          "kind" : "claude",
+                          "lastActivity" : 814692900,
+                          "sessionID" : "5f0c1d7e-0b7a-4f53-9d8e-2a1b3c4d5e6f"
+                        }
+                      },
+                      "ratio" : 0.6,
+                      "second" : {
+                        "pane" : {
+                          "directory" : "file:///Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/",
+                          "kind" : "shell"
+                        }
+                      }
+                    }
+                  },
+                  "title" : "fix noon"
+                },
+                {
+                  "content" : {
+                    "pane" : {
+                      "directory" : "file:///Users/dev/.drakkar/worktrees/sundial-1a2b3c4d/ws-1/",
+                      "kind" : "shell"
+                    }
+                  },
+                  "inBackground" : true
+                }
+              ]
+            },
+            {
+              "path" : "file:///Users/dev/Projects/sundial/",
+              "tabs" : []
+            }
+          ]
+        }
+      ],
+      "selectedProject" : "file:///Users/dev/Projects/sundial/"
+    }
+  ],
+  "workspaceGroups" : [
+    {
+      "branch" : "ws-1",
+      "createdBy" : "user",
+      "folder" : "file:///Users/dev/.drakkar/worktrees/stack-9f8e7d6c/ws-1/",
+      "id" : "0F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F1",
+      "members" : [
+        {
+          "base" : "main",
+          "project" : "file:///Users/dev/Projects/stack/api/",
+          "worktree" : "file:///Users/dev/.drakkar/worktrees/stack-9f8e7d6c/ws-1/api/"
+        }
+      ],
+      "name" : "ws-1",
+      "root" : "file:///Users/dev/Projects/stack/"
+    }
+  ]
+}

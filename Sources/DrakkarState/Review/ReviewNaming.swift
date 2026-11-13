@@ -1,28 +1,11 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
-/// Names Review shows or sends: the branch name on origin, the repository, messages for the agent.
+/// Names Review shows or sends: the branch name on origin, messages for the agent.
 package nonisolated enum ReviewNaming {
     /// The branch name on the remote from an upstream such as `origin/fix-reattach`.
     package static func remoteBranch(fromUpstream upstream: String, remote: String = "origin") -> String {
         upstream.hasPrefix(remote + "/") ? String(upstream.dropFirst(remote.count + 1)) : upstream
-    }
-
-    /// `host/owner/repo` of a remote URL.
-    package static func displayName(ofRemoteURL url: String) -> String {
-        var text = url
-        if let scheme = text.range(of: "://") {
-            text = String(text[scheme.upperBound...])
-        } else if let colon = text.firstIndex(of: ":") {
-            // scp-like `git@host:owner/repo`.
-            text = String(text[..<colon]) + "/" + String(text[text.index(after: colon)...])
-        }
-        if let at = text.firstIndex(of: "@"), at < (text.firstIndex(of: "/") ?? text.endIndex) {
-            text = String(text[text.index(after: at)...])
-        }
-        if text.hasSuffix(".git") { text.removeLast(4) }
-        while text.hasSuffix("/") { text.removeLast() }
-        return text
     }
 
     /// The prompt that asks the agent to resolve merge conflicts inside its workspace.
@@ -61,20 +44,12 @@ package nonisolated enum ReviewNaming {
 
     /// Message of a squash commit: the session title (or the only commit's subject) and the commits.
     package static func squashMessage(title: String?, commits: [Commit], branch: String) -> String {
-        let subjects = commits.reversed().map(\.subject)
-        let heading = title ?? (subjects.count == 1 ? subjects[0] : "Squash \(branch)")
-        guard subjects.count > 1 || title != nil else { return heading }
-        return heading + "\n\n" + subjects.map { "- \($0)" }.joined(separator: "\n")
-    }
-
-    /// Description of a new pull request: the commits as a list, oldest first.
-    package static func pullRequestBody(commits: [Commit]) -> String {
-        commits.reversed().map { "- \($0.subject)" }.joined(separator: "\n")
+        ChildMergeMessage.squash(title: title, commits: commits, branch: branch)
     }
 
     /// Counts conflict regions (`<<<<<<<` lines) in a file git wrote with conflict markers.
     package static func conflictCount(in text: String) -> Int {
-        text.components(separatedBy: "\n").count(where: { $0.hasPrefix("<<<<<<<") })
+        ChildMergeMessage.conflictCount(in: text)
     }
 
     /// The tooltip of a deleted file in a changed-files list: `Deleted · 12 lines`; a binary file has

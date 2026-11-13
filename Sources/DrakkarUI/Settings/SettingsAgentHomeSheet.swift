@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Sizes of the Import › Agents and skills sheet: the width of the flow menus' lists (Projects… is

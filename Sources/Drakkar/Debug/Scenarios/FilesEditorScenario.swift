@@ -69,7 +69,7 @@ enum FilesEditorScenario {
             "Sources/DrakkarUI/Components/InlineRename.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarCore/Highlight/",
-        ),
+        ).adding(Scenarios.hostFiles),
         summary:
             "Files: the tree is the disk, ignored in its colour, the eye shows excluded; edit and ⌘S; "
             + "⇧⌘O opens by name or path:line; ⇧⌘F opens a match; Rename… and New file… of the tree: popup, "

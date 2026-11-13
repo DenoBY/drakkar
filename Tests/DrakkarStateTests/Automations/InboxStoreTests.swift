@@ -1,8 +1,10 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 /// A session of `Continue in terminal` as a test says it is.
@@ -148,7 +150,7 @@ struct InboxStoreTests {
         // The run ended and its answer has not gone yet: a terminal would still be a second agent of the session.
         #expect(await reason(fixture.inbox.continueInTerminal(question.id))?.contains("on its way") == true)
 
-        answerRequests(fixture).forEach(fixture.requests.remove)
+        answerRequests(fixture).forEach { fixture.requests.remove($0) }
         guard case .ready(let session) = await fixture.inbox.continueInTerminal(question.id) else {
             Issue.record("Continue in terminal stays refused after the run")
             return
@@ -266,14 +268,14 @@ struct InboxStoreTests {
         fixture.harness.files.add(old, .folder)
         fixture.harness.files.add(new, .folder)
         fixture.app.knownProjects = []
-        #expect(fixture.app.projectToOpenForInbox == nil)
+        #expect(await fixture.app.projectToOpenForInbox() == nil)
         let now = Date()
         fixture.app.knownProjects = [
             Project(root: old, lastOpened: now.addingTimeInterval(-100)),
             Project(root: gone, lastOpened: now),
             Project(root: new, lastOpened: now.addingTimeInterval(-10)),
         ]
-        #expect(fixture.app.projectToOpenForInbox == new)
+        #expect(await fixture.app.projectToOpenForInbox() == new)
     }
 
     @Test("A second click sends one answer; a label that is not offered or a closed question sends none")
@@ -883,7 +885,8 @@ struct InboxStoreTests {
 
         let report = try fixture.item(.report(plan: [], startedTasks: []))
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .done, isUnseen: true))
+        // A read the host's own word on the new file started meanwhile may land after this one: wait for the item.
+        #expect(await eventually { fixture.inbox.railDot == InboxRailDot(status: .done, isUnseen: true) })
         fixture.inbox.markSeen(report.id)
         #expect(fixture.inbox.railDot == nil)
 
@@ -894,11 +897,11 @@ struct InboxStoreTests {
         let entry = try #require(fixture.automations.entries.first)
         let question = try fixture.question(of: entry)
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
+        #expect(await eventually { fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true) })
 
         let failure = try fixture.item(.failure(reason: "No result", lastOutput: nil))
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .error, isUnseen: true))
+        #expect(await eventually { fixture.inbox.railDot == InboxRailDot(status: .error, isUnseen: true) })
         fixture.inbox.markSeen(failure.id)
         #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
         fixture.inbox.markSeen(question.id)

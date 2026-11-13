@@ -3,6 +3,8 @@ import DrakkarCore
 
 /// Sizes of Welcome and the first run (1200×760 window).
 enum WelcomeMetrics {
+    /// The chevron of Open folder ▾.
+    static let openChevron: CGFloat = 10
     static let windowSize = NSSize(width: 1200, height: 760)
     static let minimumSize = NSSize(width: 820, height: 520)
 
@@ -21,6 +23,8 @@ enum WelcomeMetrics {
     static let navHeight = Scale.length(32)
     static let navPadding = Scale.length(10)
     static let navIcon: CGFloat = 15
+    /// Between Projects and the MACHINES group.
+    static let machinesTop = Scale.length(8)
     static let settingsIcon: CGFloat = 16
     /// The Settings row sits under a divider: `padding-top: 8px`.
     static let footerTop = Scale.length(8)

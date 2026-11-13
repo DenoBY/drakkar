@@ -24,10 +24,66 @@ opt_in_rules:
   - weak_delegate
 
 custom_rules:
+  model_imports:
+    included: "Sources/DrakkarModel/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|Dispatch|os)\\b"
+    message: "ARCH-11: DrakkarModel imports only FoundationEssentials, Synchronization and libc"
+    severity: error
+  model_foundation:
+    included: "Sources/DrakkarModel/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-11: DrakkarModel takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  host_imports:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]+)\\b"
+    message: "ARCH-14: DrakkarHost builds on Linux and reaches the machine through HostPlatform: DrakkarModel, DrakkarProtocol, FoundationEssentials, Synchronization"
+    severity: error
+  host_foundation:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-14: DrakkarHost takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  host_darwin_imports:
+    included: "Sources/DrakkarHostDarwin/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
+    message: "ARCH-15: DrakkarHostDarwin is the host's macOS platform: DrakkarHost and system frameworks, no app layer"
+    severity: error
+  host_linux_imports:
+    included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|Darwin|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHostDarwin)\\b"
+    message: "ARCH-17: the Linux host is one static binary: DrakkarHost, DrakkarProtocol, DrakkarModel, CDrakkarPTY, CGhosttyVT, NIO, swift-log, FoundationEssentials, Glibc/Musl"
+    severity: error
+  host_linux_foundation:
+    included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-17: the Linux host takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
   core_imports:
     included: "Sources/DrakkarCore/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
     message: "ARCH-2: DrakkarCore imports no UI, terminal or outer layer"
+    severity: error
+  protocol_imports:
+    included: "Sources/DrakkarProtocol/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
+    message: "ARCH-13: DrakkarProtocol has no I/O and builds on Linux: DrakkarModel, FoundationEssentials, Synchronization"
+    severity: error
+  remote_imports:
+    included: "Sources/DrakkarRemote/.*\\.swift"
+    regex: "^\\s*import\\s+(Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
+    message: "REM-1: DrakkarRemote reaches a machine only through DrakkarProtocol: no app layer, terminal or host engine"
+    severity: error
+  remote_appkit:
+    included: "Sources/DrakkarRemote/.*\\.swift"
+    excluded: "Sources/DrakkarRemote/Connection/SystemEvents\\.swift"
+    regex: "^\\s*import\\s+AppKit\\b"
+    message: "REM-1: AppKit in DrakkarRemote only for wake notifications (MacSystemEvents)"
+    severity: error
+  protocol_foundation:
+    included: "Sources/DrakkarProtocol/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-13: DrakkarProtocol takes Foundation only in the #else of #if canImport(FoundationEssentials)"
     severity: error
   services_imports:
     included: "Sources/DrakkarServices/.*\\.swift"
@@ -36,18 +92,37 @@ custom_rules:
     severity: error
   state_imports:
     included: "Sources/DrakkarState/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI)\\b"
-    message: "ARCH-3: DrakkarState does not import UI or GhosttyKit"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
+    message: "ARCH-3: DrakkarState does not import UI, GhosttyKit or the host's engine: machines only through HostClient"
+    severity: error
+  state_project_data:
+    included: "Sources/DrakkarState/.*\\.swift"
+    regex: "(\\.(write\\((to|toFile):|resourceValues\\()|\\b(FileManager\\.default\\.(?!homeDirectoryForCurrentUser\\b|temporaryDirectory\\b)[a-z]\\w*|(Data|String|FileHandle|InputStream|OutputStream)\\((contentsOf|contentsOfFile|forReadingFrom|forWritingTo|forUpdating|forReadingAtPath|forWritingAtPath|url|fileAtPath)\\b|Process\\(\\)|SystemProcessRunner|SystemFileWatcher|FSEventsWatcher|CLIGitClient|DiskFiles|opendir|fopen|l?stat\\())"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "ARCH-16: DrakkarState reaches the projects' files, git and processes only through its machine's HostClient, never the disk or a process directly"
     severity: error
   ui_imports:
     included: "Sources/DrakkarUI/.*\\.swift"
-    regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit)\\b"
+    regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
     message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
     severity: error
+  ui_remote_imports:
+    included: "Sources/(DrakkarUI|DrakkarState)/.*\\.swift"
+    regex: "^\\s*import\\s+(DrakkarRemote|DrakkarMachineLink)\\b"
+    message: "REM-3: UI and State reach ssh and the servers' hosts only through DrakkarMachineLink, which imports them"
+    severity: error
+  machine_link_imports:
+    included: "Sources/DrakkarMachineLink/.*\\.swift"
+    regex: "^\\s*import\\s+(DrakkarServices|DrakkarTerminal|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
+    message: "REM-3: DrakkarMachineLink joins the machine screens to DrakkarRemote and DrakkarProtocol, nothing else"
+    severity: error
   ghostty_outside_terminal:
-    excluded: "Sources/DrakkarTerminal/.*"
+    excluded: "(Sources/DrakkarTerminal|Sources/DrakkarHostLinux/Terminal|Tests/DrakkarHostLinuxTests/Terminal)/.*"
     regex: "\\bghostty_[a-z_]+\\s*\\("
-    message: "ARCH-4: ghostty_* is called only in DrakkarTerminal"
+    message: "ARCH-4: ghostty_* is called only in DrakkarTerminal, libghostty-vt only in DrakkarHostLinux/Terminal"
     severity: error
   todo_needs_issue:
     regex: "\\b(TODO|FIXME)\\b(?!\\(#\\d+\\))"

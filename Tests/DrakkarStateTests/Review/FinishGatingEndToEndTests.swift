@@ -1,11 +1,11 @@
-import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarServices
 import Foundation
 import Testing
 
 @testable import DrakkarState
 
-/// Merge, Push and Create pull request offered or refused with a reason, as the workspace menu, the
+/// Merge and Push offered or refused with a reason, as the workspace menu, the
 /// Review footer and its menu read them (``WorkspaceModel/mergeBlock``, ``WorkspaceModel/pushBlock``), on
 /// real repositories whose changes reach the app only through FSEvents, as when the user commits, merges
 /// or resets in a terminal.
@@ -23,7 +23,10 @@ struct FinishGatingEndToEndTests {
     }
 
     private func watched(_ repositories: [String] = ["repo"]) async throws -> Watched {
-        let disk = try await DiskWorkspaces(repositories: repositories, fileWatcher: SystemFileWatcher())
+        let disk = try await DiskWorkspaces(
+            repositories: repositories,
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+        )
         await disk.app.start(launchDirectory: nil)
         var projects: [ProjectStore] = []
         for name in repositories { projects.append(await disk.open(disk.repo(name))) }
@@ -87,7 +90,7 @@ struct FinishGatingEndToEndTests {
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: false)
         #expect(workspace.isMerged)
-        // Nothing of the branch is outside main: there is nothing to push or open a PR for either.
+        // Nothing of the branch is outside main: there is nothing to push either.
         #expect(blocks(workspace) == [.merged, .merged])
 
         try disk.write("more.txt", "more\n", in: workspace.path)

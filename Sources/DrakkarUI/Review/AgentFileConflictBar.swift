@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The yellow strip over the diff of an agent file that was not carried: why, and Update project,

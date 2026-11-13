@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 /// What the title bar's branch says about its upstream.
 package enum UpstreamText {

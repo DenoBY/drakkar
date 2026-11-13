@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The diff Review shows for an agent file: the copy's version against the one it last agreed on with

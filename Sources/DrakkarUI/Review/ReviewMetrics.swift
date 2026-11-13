@@ -8,9 +8,6 @@ enum ReviewMetrics {
     /// `min-height: 48px; padding: 8px 16px`, items 10 apart.
     static let headerHeight = Scale.length(48)
     static let headerGap = Scale.length(10)
-    /// The PR chip: 22 points tall, 12-point icon.
-    static let prChipHeight = Scale.length(22)
-    static let prChipIcon: CGFloat = 12
     /// The view switch: 26-point segments in a 2-point padded track with 8-point corners.
     static let modeHeight = Scale.length(26)
     static let modePadding = Scale.length(2)
@@ -149,6 +146,10 @@ enum ReviewMetrics {
     static let footerHeight = Scale.length(52)
     static let footerButtonHeight = Scale.length(32)
     static let footerGap = Scale.length(8)
+    /// Notes waiting for the place's server: a 12-point spinner with a 1.5-point ring, its parts 10 apart.
+    static let queuedSpinner = Scale.length(12)
+    static let queuedSpinnerLine = Scale.length(1.5)
+    static let queuedGap = Scale.length(10)
     /// The `▾` part of the split button.
     static let splitChevronWidth = Scale.length(28)
     static let splitChevronIcon: CGFloat = 10
@@ -169,13 +170,12 @@ enum ReviewMetrics {
     /// Conflicts: 720 wide; its questions before starting 440.
     static let conflictsWidth = Scale.length(720)
     static let conflictsQuestionWidth = Scale.length(440)
-    static let pullRequestWidth = Scale.length(720)
     /// Grey boxes inside dialogs: 8-point corners, `padding: 8px 10px`.
     static let boxPadding = Scale.length(10)
     static let boxPaddingTop = Scale.length(8)
     static let boxRow = Scale.length(28)
     static let commitRow = Scale.length(24)
-    /// A project's row in the Merge and Create pull requests dialogs of a workspace of several repositories.
+    /// A project's row in the Merge dialog of a workspace of several repositories.
     static let groupProjectRow = Scale.length(36)
     /// Merge lists this many commits until Show all.
     static let foldedCommits = 5
@@ -188,20 +188,6 @@ enum ReviewMetrics {
     static let checkboxHint = Scale.length(22)
     static let iconColumn: CGFloat = 16
     static let dialogIcon: CGFloat = 14
-    /// The pull request form: a 112-point label column, fields 30 tall, description at least 140.
-    static let formLabelWidth = Scale.length(112)
-    static let formRowGap = Scale.length(10)
-    static let formFieldHeight = Scale.length(30)
-    static let remoteFieldHeight = Scale.length(28)
-    static let descriptionHeight = Scale.length(140)
-    static let basePickerWidth = Scale.length(300)
-    /// The form's padding: `padding: 14px 16px 4px`.
-    static let formInsets = NSEdgeInsets(
-        top: Scale.length(14),
-        left: Scale.length(16),
-        bottom: Scale.length(4),
-        right: Scale.length(16)
-    )
     /// A checkbox row in a dialog: `height: 26px`.
     static let checkboxRow = Scale.length(26)
     /// The branch icon next to a name in a dialog title.
@@ -273,7 +259,7 @@ enum ReviewMetrics {
     /// The tree menus: `width: 240px`.
     static let treeMenuWidth = Scale.length(240)
 
-    // MARK: - Worktrees: Delete, Create PR and Push branch
+    // MARK: - Worktrees: Delete and Push branch
 
     /// The busy banner of Delete: `padding: 10px 12px`, `#FFC66D14` fill, `#FFC66D55` border, radius 8.
     static let bannerInsets = NSEdgeInsets(
@@ -289,8 +275,9 @@ enum ReviewMetrics {
     static let sectionTitleHeight = Scale.length(16)
     /// The agent's copy icon in Delete rows: 13 points.
     static let forkIcon: CGFloat = 13
-    /// The Name row of Create PR and Push branch: type select 112 wide, `/`, then the name.
+    /// The Name row of Push branch: type select 112 wide, `/`, then the name, 28 tall.
     static let typeSelectWidth = Scale.length(112)
+    static let nameRowHeight = Scale.length(28)
     static let nameSlashWidth = Scale.length(20)
     /// Push branch: a 480-wide card.
     static let pushDialogWidth = Scale.length(480)

@@ -18,7 +18,7 @@ nonisolated enum GitRefreshScope: Sendable, Hashable {
 
 /// The part of a project a batch of changed paths touches.
 nonisolated struct GitRefreshTargets: Sendable, Hashable {
-    /// True when only the whole pass will do: worktrees came or went, or a path is unknown.
+    /// True when only the whole pass will do: a copy's folder came or went, or a path is unknown.
     var needsFullPass = false
     /// True when the main checkout's status and counts are to be read again.
     var main = false
@@ -29,10 +29,11 @@ nonisolated struct GitRefreshTargets: Sendable, Hashable {
 /// Sends changed paths to the copies they belong to, so a refresh reads only those.
 ///
 /// Changes inside a copy's folder or its gitdir touch that copy; a branch's ref touches the copies on
-/// it and those counted against it. Git's records of worktrees
-/// (`<common dir>/worktrees`, their `locked` and `gitdir` files), a workspaces folder outside any
-/// copy, a moved main branch and `packed-refs` touch the list or every copy: the whole pass runs.
-/// Other files of the common dir (`HEAD`, `index`, objects) touch the main checkout.
+/// it and those counted against it. A copy's folder coming or going, a moved main branch and `packed-refs`
+/// touch the list or every copy: the whole pass runs. Git's records of worktrees (`<common dir>/worktrees`,
+/// their `locked`, `gitdir` and marker files) and what comes or goes in a workspaces folder touch nothing
+/// here: the host follows them and tells the list's changes (``HostWorkspaceLists``). Other files of the
+/// common dir (`HEAD`, `index`, objects) touch the main checkout.
 nonisolated struct GitRefreshRouter: Sendable {
     /// A copy of the project: its folder and its gitdir, as keys.
     struct Copy: Sendable, Hashable {
@@ -51,7 +52,7 @@ nonisolated struct GitRefreshRouter: Sendable {
         }
     }
 
-    /// Git's records of a worktree whose change means the list itself is to be read again.
+    /// Git's records of a worktree whose change changes the list, which the host reads again.
     private static let recordFiles: Set<String> = ["locked", "gitdir", "drakkar.json"]
     /// The folders macOS links into `/private`; FSEvents reports the `/private` spelling.
     private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
@@ -107,8 +108,11 @@ nonisolated struct GitRefreshRouter: Sendable {
         } else if let copy = copies.first(where: { path.hasPrefix($0.folder) }) {
             // The copy's own folder came or went: its row changes, not just its counts.
             if path == copy.folder { targets.needsFullPass = true } else { targets.copies.insert(copy.folder) }
-        } else if workspacesFolders.contains(where: path.hasPrefix) || path == mainRoot {
+        } else if path == mainRoot {
             targets.needsFullPass = true
+        } else if workspacesFolders.contains(where: path.hasPrefix) {
+            // A workspace that came or went: the host tells.
+            return
         } else if path.hasPrefix(mainRoot) {
             targets.main = true
         } else {
@@ -120,17 +124,13 @@ nonisolated struct GitRefreshRouter: Sendable {
     private func routeGitFile(_ relative: String, into targets: inout GitRefreshTargets) {
         let parts = relative.split(separator: "/").map(String.init)
         if parts.first == "worktrees" {
-            guard parts.count > 2, !Self.recordFiles.contains(parts[2]), let commonDir else {
-                targets.needsFullPass = true
-                return
-            }
+            // The records, and the gitdirs of worktrees not listed yet, are the list's: the host tells.
+            guard parts.count > 2, !Self.recordFiles.contains(parts[2]), let commonDir else { return }
             let gitdir = Self.key(commonDir + "worktrees/" + parts[1])
             if gitdir == mainGitdir {
                 targets.main = true
             } else if let copy = copies.first(where: { $0.gitdir == gitdir }) {
                 targets.copies.insert(copy.folder)
-            } else {
-                targets.needsFullPass = true
             }
             return
         }

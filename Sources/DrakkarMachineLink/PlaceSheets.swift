@@ -1,0 +1,176 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// Add <project> to <server> as the window shows it: the sheet over the hosts of this Mac and the server, the place
+/// kept with the project once the server has it.
+@MainActor
+package final class PlaceSheets {
+    private(set) weak var app: AppStore?
+    private(set) weak var machines: ServerMachines?
+    /// The sheet up and the adder filling it: the sheet holds the adder, the adder the sheet weakly.
+    var open: (model: AddToMachineModel, adder: PlaceAdder)?
+    /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
+    private var offered: [String: URL] = [:]
+    /// The windows' hooks, which open the Push window of a branch New workspace asks to push first.
+    package weak var hooks: WindowHooks?
+    /// The Move sheets open or under way, by the workspace's folder: a move goes on with its sheet closed, and its
+    /// row in the sidebar opens the sheet again.
+    var moves: [URL: (model: MoveWorkspaceModel, runner: WorkspaceMoveRunner)] = [:]
+    /// The window the user works in, as the notices name it: Settings or Welcome in front, `nil` for a project's.
+    package var frontNoticeWindow: () -> NoticeWindow? = { nil }
+
+    static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    package init(app: AppStore) {
+        self.app = app
+        // A move this window runs is in the journals of both machines until it ends: the cleanup leaves it alone.
+        app.moveCleanup.excluding = { [weak self] in self?.runningMoveIDs ?? [] }
+    }
+
+    /// Takes the setup's last step, Add <project>…, from `machines`, whose cards show the sheet.
+    package func attach(to machines: ServerMachines) {
+        self.machines = machines
+        machines.onAddProject = { [weak self] server, project in self?.addTo(offered: project, on: server) }
+        machines.onOpenLogs = { [weak self] server in self?.openLogs(on: server) ?? false }
+        machines.onAddTo = { [weak self] root, server in self?.addTo(projectAt: root, on: server) }
+        machines.onRemoveFrom = { [weak self] root, server in self?.removeFrom(projectAt: root, on: server) }
+        machines.onClaudeInstalled = { [weak self] server in
+            guard let app = self?.app, let hostId = app.machines.server(named: server)?.hostId else { return }
+            app.startAgentsThatLackedClaude(on: HostID(rawValue: hostId))
+        }
+    }
+
+    /// The program of Logs: the host's log as it grows, its last lines first; `-F` follows the file the log's rotation
+    /// starts anew.
+    static let followHostLog = [
+        "/bin/sh", "-c", "exec tail -F -n 200 \"$HOME/.drakkar-host/logs/drakkar-host.log\"",
+    ]
+
+    /// Logs of Settings › Machines: a tab `drakkar-host log · <server>` on the server named `server` that follows the
+    /// host's log, in the place there of the project shown, else of the first open project with one, whose window comes
+    /// to the front; without one, a window of its own (``WindowHooks/openHostLog``).
+    ///
+    /// - Returns: False while the server does not answer.
+    private func openLogs(on server: String) -> Bool {
+        guard let app, let hostId = app.machines.server(named: server)?.hostId else { return false }
+        let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
+        let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
+        guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
+        else { return hooks?.openHostLog?(server) ?? false }
+        let tab = place.tabStore
+        tab.showPlace(place)
+        app.select(tab)
+        place.openServerProgram(Self.followHostLog, title: HostLogPanes.title(of: server))
+        return true
+    }
+
+    /// Open terminal on <machine> of a move: a shell on the machine named `machine`.
+    ///
+    /// It opens in the main checkout of the place there of the project at `root`, else of the project shown, else of
+    /// the first open one; on a server without an open place, in a window of its own in its home
+    /// (``WindowHooks/openHostShell``). The window holding it comes to the front.
+    ///
+    /// - Returns: False when nothing opened: the server does not answer, or this Mac has no open project.
+    @discardableResult
+    package func openShell(on machine: String, project root: URL?) -> Bool {
+        guard let app else { return false }
+        let stores: [ProjectStore]
+        if let server = app.machines.server(named: machine) {
+            // A server not seen yet has no place of a project: only its own window.
+            guard let hostId = server.hostId else { return hooks?.openHostShell?(machine) ?? false }
+            stores = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
+        } else {
+            stores = app.projects
+        }
+        let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
+        let store =
+            stores.first { root != nil && $0.project.root.standardizedFileURL == root?.standardizedFileURL }
+            ?? stores.first { shown.contains(ObjectIdentifier($0.tabStore)) } ?? stores.first
+        guard let store, let main = store.workspaces.first(where: \.isMain) else {
+            guard app.machines.server(named: machine) != nil else { return false }
+            return hooks?.openHostShell?(machine) ?? false
+        }
+        let tab = store.tabStore
+        tab.showPlace(store)
+        app.select(tab)
+        store.openShell(in: main)
+        return true
+    }
+
+    /// Shows Add <project> to <server> for the project the setup offered as `name`.
+    private func addTo(offered name: String, on server: String) {
+        guard let root = offered[name] else {
+            Self.log.error("Add to: the setup offered no project \(name, privacy: .private)")
+            return
+        }
+        addTo(projectAt: root, on: server)
+    }
+
+    /// Shows Add <project> to <server> for the project at `root` on this Mac.
+    package func addTo(projectAt root: URL, on server: String) {
+        guard let app, let target = target(root, on: server, in: app) else { return }
+        Task { [weak self] in
+            let sheet = await PlaceAdder.sheet(for: target) { [weak app] place in
+                app?.addPlace(place, toProjectAt: root)
+            }
+            guard let self, let (model, adder) = sheet else {
+                Self.log.error(
+                    "Add to: this Mac's host did not read \(root.path(percentEncoded: false), privacy: .private)"
+                )
+                return
+            }
+            adder.actions = actions(ofProjectAt: root, on: target.server, hostId: target.hostId)
+            open = (model, adder)
+            let card = MachineSheets.card(of: model)
+            let close = model.onClose
+            model.onClose = { [weak self] in
+                close()
+                self?.open = nil
+            }
+            machines?.kit.show(card)
+        }
+    }
+
+    /// The project at `root` and the server named `server`; `nil` while the server has not answered once.
+    private func target(_ root: URL, on server: String, in app: AppStore) -> PlaceAdder.Target? {
+        guard let link = app.machines.link(of: server), let hostId = app.machines.server(named: server)?.hostId else {
+            Self.log.error("Add to: \(server, privacy: .private) has not answered yet")
+            return nil
+        }
+        return PlaceAdder.Target(
+            root: root,
+            project: app.projectId(ofProjectAt: root),
+            name: app.knownProject(at: root)?.name ?? root.lastPathComponent,
+            server: server,
+            hostId: HostID(rawValue: hostId),
+            client: link.client,
+            thisMac: app.machines.thisMac.client
+        )
+    }
+
+    /// The projects of this Mac the setup offers to put on a server first: those with an origin, the last opened first,
+    /// one of each name.
+    package func setupChoices() async -> [SetupProjectChoice] {
+        guard let app else { return [] }
+        var choices: [SetupProjectChoice] = []
+        var offered: [String: URL] = [:]
+        for project in app.knownProjects.lastOpenedFirst where offered[project.name] == nil {
+            guard let origin = await app.origin(ofProjectAt: project.root) else { continue }
+            offered[project.name] = project.root
+            let path = "~/projects/\(project.root.lastPathComponent)"
+            choices.append(
+                SetupProjectChoice(
+                    name: project.name,
+                    origin: PlaceAdder.shown(origin: origin),
+                    note: "Clone from origin into \(path). Its Backlog and shared settings come along."
+                )
+            )
+        }
+        self.offered = offered
+        return choices
+    }
+}

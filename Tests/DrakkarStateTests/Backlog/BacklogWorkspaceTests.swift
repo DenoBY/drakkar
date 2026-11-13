@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -58,6 +59,30 @@ struct BacklogWorkspaceTests {
         #expect(task.status == .done)
         #expect(task.commit == (try await disk.git("rev-parse", "main", in: disk.repo())))
         #expect(task.doneAt != nil)
+    }
+
+    @Test(
+        "A refresh while Drakkar's own merge holds the workspace leaves its task to that merge, which knows its commit"
+    )
+    func refreshDuringOwnMerge() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let backlog = try await backlog(of: project, workingIn: workspace)
+        try await commit("count.txt", in: workspace.path, project, disk)
+        let branch = try #require(workspace.branch)
+        // The merge has gone into git; its own Merge has not told the backlog yet.
+        let key = PathKey.normalized(workspace.path)
+        project.finishingByUser.insert(key)
+        _ = try await disk.git("merge", "--no-ff", "-m", "Merge \(branch)", branch, in: disk.repo())
+        await project.refreshGit()
+        #expect(backlog.task(1)?.status == .inProgress)
+        #expect(!workspace.isMerged)
+
+        // Once no merge of Drakkar's holds it, a merge it did not make is noted.
+        project.finishingByUser.remove(key)
+        await project.refreshGit()
+        #expect(backlog.task(1)?.status == .done)
     }
 
     @Test("An agent's merge_workspace into main makes the task done too")
@@ -189,11 +214,11 @@ struct BacklogWorkspaceTests {
 
         let rows = root.groupMembers(of: model)
         try #require(rows.first { $0.place.name == "api" }).worktree.markMerged(tip: apiTip)
-        root.syncGroupModels()
+        await root.syncGroupModels()
         #expect(backlog.task(1)?.status == .inProgress)
 
         try #require(rows.first { $0.place.name == "web" }).worktree.markMerged(tip: webTip)
-        root.syncGroupModels()
+        await root.syncGroupModels()
         #expect(backlog.task(1)?.status == .done)
     }
 
@@ -295,7 +320,7 @@ struct BacklogWorkspaceTests {
             kind: .report(plan: [InboxPlanPoint(title: "Show the Todo count", taken: taken)], startedTasks: [])
         )
         let support = AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
-        try InboxFolder(folder: support).write(item)
+        try InboxFolder(folder: support.url).write(item)
         await disk.app.inbox.reload()
         return item.id
     }
@@ -496,7 +521,7 @@ struct BacklogWorkspaceTests {
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
 
-        project.forgetMissing(row)
+        await project.forgetMissing(row)
         #expect(try point(id, disk).taken == nil)
         #expect(try point(id, disk).released == nil)
     }

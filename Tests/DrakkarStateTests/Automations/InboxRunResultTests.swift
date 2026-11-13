@@ -1,8 +1,9 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 @Suite("A run's result in the Inbox", .serialized)
@@ -31,10 +32,10 @@ struct InboxRunResultTests {
         try fixture.item(.digest)
         await fixture.inbox.reload()
 
-        #expect(fixture.inbox.showResult(of: ofReport))
+        #expect(await fixture.inbox.showResult(of: ofReport))
         #expect(fixture.inbox.itemToShow == reported.id)
         #expect(fixture.inbox.selectedID == reported.id)
-        #expect(fixture.inbox.showResult(of: ofDigest))
+        #expect(await fixture.inbox.showResult(of: ofDigest))
         #expect(fixture.inbox.itemToShow == digest.id)
     }
 
@@ -74,7 +75,7 @@ struct InboxRunResultTests {
         _ = fixture.inbox.archive(item.id)
         await fixture.inbox.writesEnded()
 
-        #expect(fixture.inbox.showResult(of: finished))
+        #expect(await fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.view == .archive)
         #expect(fixture.inbox.filter == .any)
         #expect(fixture.inbox.itemToShow == item.id)
@@ -88,7 +89,7 @@ struct InboxRunResultTests {
         await fixture.inbox.reload()
         fixture.inbox.setView(.archive)
 
-        #expect(fixture.inbox.showResult(of: finished))
+        #expect(await fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.view == .inbox)
     }
 
@@ -101,7 +102,7 @@ struct InboxRunResultTests {
         fixture.folder.remove(item.id)
         await fixture.inbox.reload()
 
-        #expect(!fixture.inbox.showResult(of: finished))
+        #expect(await !fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.itemToShow == nil)
     }
 
@@ -111,7 +112,7 @@ struct InboxRunResultTests {
         try fixture.item(report)
         await fixture.inbox.reload()
 
-        #expect(!fixture.inbox.showResult(of: run()))
+        #expect(await !fixture.inbox.showResult(of: run()))
         #expect(fixture.inbox.itemToShow == nil)
     }
 
@@ -122,7 +123,7 @@ struct InboxRunResultTests {
             let other = run(status)
             try fixture.item(.digest, run: other.id)
             await fixture.inbox.reload()
-            #expect(!fixture.inbox.showResult(of: other), "\(status)")
+            #expect(await !fixture.inbox.showResult(of: other), "\(status)")
         }
         #expect(fixture.inbox.itemToShow == nil)
     }
@@ -138,12 +139,12 @@ struct InboxRunResultTests {
         let known = fixture.app.knownProjects
 
         fixture.app.knownProjects = []
-        #expect(!fixture.inbox.showResult(of: finished))
+        #expect(await !fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.itemToShow == nil)
 
         fixture.app.knownProjects = known
         fixture.harness.files.add(fixture.harness.root, .folder)
-        #expect(fixture.inbox.showResult(of: finished))
+        #expect(await fixture.inbox.showResult(of: finished))
         #expect(fixture.inbox.itemToShow == item.id)
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Turns a notice of the center into what it shows, and runs its links.
@@ -37,6 +38,7 @@ package final class NoticePresenter {
         face.count = notice.count
         if face.project == nil { face.project = notice.source.projectName }
         if face.tab == nil { face.tab = notice.source.tabTitle }
+        if face.machine == nil { face.machine = machine(of: notice) }
         if let text = face.text {
             let lines = text.count { $0 == "\n" } + 1
             face.textLines = max(face.textLines, lines)
@@ -77,6 +79,7 @@ package final class NoticePresenter {
         case .hookServer(let kind): return hookFace(kind, of: notice, inHistory: inHistory)
         case .languageServer(let server): return serverFace(server, of: notice, inHistory: inHistory)
         case .burst(let burst): return burstFace(burst, of: notice, inHistory: inHistory)
+        case .machine(let news): return machineFace(news, of: notice, inHistory: inHistory)
         default: return outcomeFace(of: notice, inHistory: inHistory) ?? appFace(of: notice, inHistory: inHistory)
         }
     }
@@ -186,6 +189,13 @@ package final class NoticePresenter {
             }
             face.links = links([undo], of: notice, inHistory)
             return face
+        case .placeRemoved(let removed):
+            var face = NoticeFace(mark: .dot(.done), title: removed.title)
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { await store.undoPlaceRemovalTellingFailure(removed) }
+            }
+            face.links = links([undo], of: notice, inHistory)
+            return face
         case .tasksDeleted(let items):
             return deletedTasksFace(items, of: notice, inHistory: inHistory)
         case .automation(let told):
@@ -210,6 +220,14 @@ package final class NoticePresenter {
     }
 
     // MARK: - Agents
+
+    /// The server of the workspace whose tab the notice comes from; `nil` on this Mac.
+    private func machine(of notice: Notice) -> MachineSummary? {
+        guard let marks = hooks?.machines, let root = notice.source.project, let id = notice.source.tab,
+            let project = store.project(at: root), let tab = project.tabs.first(where: { $0.id == id })
+        else { return nil }
+        return marks.machine(of: .workspace(project.workspace(of: tab).path.path))
+    }
 
     private func agentName(of notice: Notice) -> String {
         (notice.source.agent ?? .defaultAgent).name
@@ -251,6 +269,47 @@ package final class NoticePresenter {
         let title = state.kind == .workspacesCreated ? "Show" : "Go to tab"
         face.links = links(goToTab(of: notice, inHistory: inHistory, title: title), of: notice, inHistory)
         return face
+    }
+
+    /// A machine's news: a moved workspace and a restart with Show, an expired sign-in with Sign in…, a concern with
+    /// the link that fixes it.
+    private func machineFace(_ news: MachineNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        let words = news.words
+        var face: NoticeFace
+        var actions: [NoticeAction] = []
+        switch news {
+        case .moved, .restarted:
+            face = NoticeFace(mark: .dot(news.isMoved ? .done : .error), title: words.title, text: words.detail)
+            actions = goToTab(of: notice, inHistory: inHistory, title: "Show")
+        case .signInExpired(let machine, _):
+            face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            actions = [open("Sign in…", of: notice) { [weak self] in self?.perform(.signIn(machine), on: machine) }]
+        case .attention(let concern):
+            face = NoticeFace(mark: .dot(.waiting), title: words.title, text: words.detail)
+            let request: MachineAction? =
+                switch concern.fix {
+                case .signIn: .signIn(concern.machine)
+                case .gitAccess: .showKey(concern.machine)
+                case .settings: nil
+                }
+            actions = [open(concern.link, of: notice) { [weak self] in self?.perform(request, on: concern.machine) }]
+        }
+        // A machine's news is Drakkar's own: no project or tab line.
+        face.project = ""
+        face.tab = ""
+        face.links = links(actions, of: notice, inHistory)
+        return face
+    }
+
+    /// Asks `machine` for `request`; `nil` opens Settings › Machines on it.
+    private func perform(_ request: MachineAction?, on machine: String) {
+        guard let machines = hooks?.machines?.machines else { return }
+        if let request {
+            machines.perform(request)
+        } else {
+            machines.selected = machine
+            hooks?.openSettings?(SettingsPage.machines.rawValue)
+        }
     }
 
     /// Go to tab on a notice of a tab: opens it; in the history only while the tab is still there.
@@ -298,6 +357,8 @@ package final class NoticePresenter {
         guard let last = changes.last else { return NoticeFace(mark: .agent(.defaultAgent), title: "") }
         // The place line already names the agent's project and tab; a follow-up says what to do.
         var face = NoticeFace(mark: .agent(last.agent), title: last.title, text: last.isProblem ? last.detail : nil)
+        // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
+        if last.machine != nil, !last.isProblem { face.tab = last.detail }
         var actions: [NoticeAction] = []
         // Allow approves the command the title shows, so the title must show it uncut.
         if last.awaitsAllow, NoticeView.titleFits(last.title) {

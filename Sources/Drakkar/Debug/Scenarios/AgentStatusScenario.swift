@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -29,15 +30,20 @@ enum AgentStatusScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarCore/Hooks/AgentAsk.swift",
-            "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
-            "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",
-            "Sources/DrakkarState/Tabs/PaneSubagents.swift",
+            "Sources/DrakkarUI/Components/AgentMark.swift",
+            "Sources/DrakkarModel/Agents/",
+            "Sources/DrakkarModel/Hooks/",
+            "Sources/DrakkarModel/Project/AbsolutePath.swift",
+            "Sources/DrakkarState/Agents/AppStore+TurnFacts.swift",
+            "Sources/DrakkarState/Tabs/PaneModel+Turn.swift",
+            "Sources/DrakkarHost/Agents/AgentTurns.swift",
+            "Sources/DrakkarHost/HostEngine+Turns.swift",
             "Sources/DrakkarState/Tabs/PaneModel.swift",
-            "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
-            "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
-            "Sources/DrakkarCore/Hooks/BackgroundTasks.swift",
-            "Sources/DrakkarServices/Process/ServerProbe.swift",
+            "Sources/DrakkarModel/Claude/Hooks/BackgroundTaskOwners.swift",
+            "Sources/DrakkarModel/Claude/Hooks/ClaudeHookTranslator.swift",
+            // The deadlines of an agent's background tasks.
+            "Sources/DrakkarModel/Process/DurationSeconds.swift",
+            "Sources/DrakkarModel/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
             "Sources/DrakkarState/Agents/AppStore+UsageLimit.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
@@ -541,7 +547,7 @@ enum AgentStatusScenario {
                 + "limit (status line, UserPromptSubmit, StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            s.app.store.playUsage(usage, ofAgent: agent.agentID)
             send(.userPromptSubmit, from: agent, s: s)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
@@ -571,20 +577,22 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
         }
         let soon = Date().addingTimeInterval(3)
+        let before = limitNotices(s).count
         try await s.prepare(
             "The status line shows the limit used up for 3 s more; tab 1's claude runs into it again (status line, "
                 + "StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: soon))
-            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            s.app.store.playUsage(usage, ofAgent: agent.agentID)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
-        var told = 0
-        try await s.step("Look at tab 1 at the limit") {
+        var told: [String] = []
+        try await s.step("Look at tab 1 at the limit, and its one new notice") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.limit(resetsAt: soon), "tab 1")
+            // The notice comes after the status, from the host: the count is read once it is in.
             told = limitNotices(s)
-            try s.check(told >= 1, "a notice of the limit", got: "none")
+            try ScenarioCheckFailure.requireEqual(told.count, before + 1, "the notices of the limit: \(told)")
         }
         try await s.step("Wait until the limit starts over: tab 1's dot is idle, with no notice of that") {
         } expect: {
@@ -603,14 +611,15 @@ enum AgentStatusScenario {
         }
     }
 
-    /// How many notices of the usage limit the stacks and the history hold.
+    /// The notices of the usage limit the stacks and the history hold, by what each says, sorted.
     @MainActor
-    private static func limitNotices(_ s: ScenarioContext) -> Int {
+    private static func limitNotices(_ s: ScenarioContext) -> [String] {
         let center = s.app.store.noticeCenter
-        return (Array(center.stacks.values.joined()) + center.history).count { notice in
-            if case .agent(let state) = notice.content { return state.kind == .limit }
-            return false
+        return (Array(center.stacks.values.joined()) + center.history).compactMap { notice in
+            guard case .agent(let state) = notice.content, state.kind == .limit else { return nil }
+            return "\(notice.id): \(state.body)"
         }
+        .sorted()
     }
 
     /// The labels on a tab's row reading `text`.

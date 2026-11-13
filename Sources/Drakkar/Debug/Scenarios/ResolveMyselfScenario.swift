@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -58,17 +59,26 @@ enum ResolveMyselfScenario {
             "Sources/DrakkarState/Review/ReviewStore+Conflicts.swift",
             "Sources/DrakkarState/Review/ConflictsTypes.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
+            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",
+            "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
             "Sources/DrakkarState/Review/ReviewTypes.swift",
             "Sources/DrakkarState/Review/FinishAvailability.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Files/MergeEditorModel.swift",
-            "Sources/DrakkarState/Files/ThreeWayMerge.swift",
+            "Sources/DrakkarModel/Text/ThreeWayMerge.swift",
             "Sources/DrakkarState/Git/OperationText.swift",
             "Sources/DrakkarState/Project/ProjectStore+GitOperation.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Resolve.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Operation.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Resolve.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Operation.swift",
+            "Sources/DrakkarHost/Git/OperationCache.swift",
+            "Sources/DrakkarHost/Git/WorkTreeFile.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Merge.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/ConflictChoicesScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),

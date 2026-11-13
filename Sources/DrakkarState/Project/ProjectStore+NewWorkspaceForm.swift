@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 extension ProjectStore {

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What an agent of an automation works with, in a run or in a session that goes on from one.

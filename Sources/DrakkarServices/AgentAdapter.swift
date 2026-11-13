@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// How Drakkar runs one agent: finds its program, starts its sessions and reads the user's own status line.
@@ -168,36 +169,6 @@ package struct AgentAdapterSet: Sendable {
     }
 }
 
-/// Where an agent's program is.
-package enum AgentLocation: Sendable, Hashable {
-    case found(URL)
-    /// No program; `configuredPath` is the path from Settings when that one is wrong.
-    case notFound(configuredPath: String?)
-}
-
-/// Finds an agent's program.
-package protocol AgentLocator: Sendable {
-    /// How the program is looked up, as a pane that found none tells it, such as
-    /// `zsh -l -c 'command -v claude'`.
-    var lookupDescription: String { get }
-
-    /// Finds the program: the path from Settings when set, otherwise a lookup; a lookup that found it is
-    /// cached until `forget()`.
-    ///
-    /// - Parameter configuredPath: The path from Settings; `~` is expanded.
-    /// - Returns: The executable, or why there is none.
-    func locate(configuredPath: String?) async -> AgentLocation
-
-    /// Drops the cached lookup, after the user installed the program or changed their shell setup.
-    func forget() async
-
-    /// Asks the program for its version, such as `2.1.303`.
-    ///
-    /// - Parameter program: The executable ``locate(configuredPath:)`` found.
-    /// - Returns: The version, `nil` when the program did not tell one.
-    func version(of program: URL) async -> String?
-}
-
 extension AgentLocator {
     /// A locator that runs no program, such as a fake in a harness, knows no version.
     package func version(of program: URL) async -> String? { nil }
@@ -216,6 +187,16 @@ package enum AgentStart: Sendable, Hashable {
     case resume(sessionID: String)
     /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
     case fork(sessionID: String, newSessionID: UUID)
+
+    /// The start as a host is asked for it, new ids in lowercase as the agent writes them.
+    package var session: AgentSessionStart {
+        switch self {
+        case .new(let id): .new(sessionID: id.uuidString.lowercased())
+        case .request(let id, let prompt): .request(sessionID: id.uuidString.lowercased(), prompt: prompt)
+        case .resume(let id): .resume(sessionID: id)
+        case .fork(let id, let newID): .fork(sessionID: id, newSessionID: newID.uuidString.lowercased())
+        }
+    }
 
     /// Resumes the most recent session that ran in `directory` and runs nowhere now.
     ///
@@ -318,41 +299,5 @@ package struct AgentLaunchPlace: Sendable, Hashable {
         self.additionalDirectories = additionalDirectories
         self.pluginFolder = pluginFolder
         self.profile = profile
-    }
-}
-
-/// A folder an agent has worked in, from the sessions it keeps.
-package struct AgentProject: Sendable, Hashable {
-    /// The working directory of the sessions.
-    package var folder: URL
-    /// Number of sessions.
-    package var sessions: Int
-    /// When the newest session was last written.
-    package var lastActivity: Date
-
-    package init(folder: URL, sessions: Int, lastActivity: Date) {
-        self.folder = folder
-        self.sessions = sessions
-        self.lastActivity = lastActivity
-    }
-}
-
-/// Lists the folders an agent has worked in.
-package protocol AgentProjectFinder: Sendable {
-    /// Folders that still exist on disk, most recently active first.
-    func projects() async -> [AgentProject]
-}
-
-/// Quoting for POSIX shells.
-enum ShellQuote {
-    /// `word` as one shell word: unchanged when it is safe, single-quoted otherwise.
-    static func word(_ word: String) -> String {
-        let safe = CharacterSet(
-            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,"
-        )
-        if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) {
-            return word
-        }
-        return "'" + word.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 }

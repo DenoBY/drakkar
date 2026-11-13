@@ -1,0 +1,172 @@
+import DrakkarModel
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The project's one tab strip: the tabs of this Mac's place and of its servers' places side by side, a tab of any of
+/// them shown by showing its place.
+@MainActor
+@Suite(.hangGuard)
+struct PlaceStripTests {
+    @Test func aProjectOnThisMacAloneHasItsOwnTabsInItsStrip() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["fix-reattach"]))
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        let shell = project.newTab(.shell)
+        let workspaceTab = project.addTab(in: workspace.path, kind: .shell, start: nil)
+        let second = project.newTab(.shell)
+
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids(project.openTabs))
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids([shell, second, workspaceTab]))
+        #expect(project.strip.tabs.allSatisfy { $0.store === project })
+
+        project.activate(try #require(project.strip.tabs.first))
+        #expect(project.activeTab === shell)
+        #expect(project.shownPlace == nil)
+    }
+
+    @Test func theStripLinesUpTheTabsOfEveryPlaceAsTheSidebarListsTheirCopies() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(repository: FakeRepository(workspaces: ["fix-reattach"]), servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let fix = try #require(project.workspaces.first { $0.folderName == "fix-reattach" })
+        let ring = try #require(place.workspaces.first { $0.folderName == "ring-buffer" })
+
+        let ringTab = place.addTab(in: ring.path, kind: .shell, start: nil)
+        let fixTab = project.addTab(in: fix.path, kind: .shell, start: nil)
+        let placeMain = place.newTab(.shell)
+        let macMain = project.newTab(.shell)
+
+        // YOUR BRANCH's tabs of each place, this Mac's first, then each place's workspaces' tabs.
+        let order = ids([macMain, placeMain, fixTab, ringTab])
+        #expect(ids(project.strip.tabs.map(\.tab)) == order)
+        let stores = [project, place, project, place].map(ObjectIdentifier.init)
+        #expect(project.strip.tabs.map { ObjectIdentifier($0.store) } == stores)
+        // Every store of the project's tab lines them up alike.
+        #expect(ids(place.strip.tabs.map(\.tab)) == order)
+        await server.client.disconnect()
+    }
+
+    @Test func aTabOfAnotherPlaceShowsThatPlaceWithTheTabInFront() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let macTab = project.newTab(.shell)
+        let placeTab = place.newTab(.shell)
+        _ = place.newTab(.shell)
+        project.show(.review)
+
+        project.activate(try #require(project.strip.tabs.first { $0.tab === placeTab }))
+        #expect(project.shownStore === place)
+        #expect(place.activeTab === placeTab)
+        #expect(place.mode == .workspaces)
+        // This Mac's place keeps its tab in front, for when it is shown again.
+        #expect(project.activeTab === macTab)
+
+        place.activate(try #require(place.strip.tabs.first { $0.tab === macTab }))
+        #expect(project.shownStore === project)
+        #expect(project.activeTab === macTab)
+        #expect(place.activeTab === placeTab)
+        await server.client.disconnect()
+    }
+
+    @Test func aTabMovesAmongTheTabsOfItsCopyInItsOwnPlace() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let macFirst = project.newTab(.shell)
+        let macSecond = project.newTab(.shell)
+        let placeFirst = place.newTab(.shell)
+        let placeSecond = place.newTab(.shell)
+        let strip = project.strip
+        #expect(ids(strip.tabs.map(\.tab)) == ids([macFirst, macSecond, placeFirst, placeSecond]))
+
+        // The server's main checkout's tabs, not this Mac's beside them.
+        #expect(strip.span(of: placeSecond) == 2...3)
+        #expect(strip.span(of: macFirst) == 0...1)
+        strip.move(placeSecond, to: 0)
+        #expect(ids(place.openTabs) == ids([placeSecond, placeFirst]))
+        #expect(ids(project.openTabs) == ids([macFirst, macSecond]))
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids([macFirst, macSecond, placeSecond, placeFirst]))
+        await server.client.disconnect()
+    }
+
+    @Test func closeOtherTabsClosesTheTabsOfEveryPlace() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let kept = place.newTab(.shell)
+        _ = place.newTab(.shell)
+        _ = project.newTab(.shell)
+        _ = project.newTab(.shell)
+
+        place.closeOtherTabs(than: kept)
+        #expect(ids(project.strip.tabs.map(\.tab)) == ids([kept]))
+        #expect(project.openTabs.isEmpty)
+        #expect(place.dialog == nil)
+        await server.client.disconnect()
+    }
+
+    @Test func theProjectTabRingsWhatTheAgentsOfAnyPlaceDidUnseen() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let tab = place.newTab(.shell)
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(project.stripUnseenEvent == nil)
+        // The Workspaces item and the project tab count the tabs of every place: the server's alone gives the dot.
+        #expect(project.tabs.isEmpty)
+        #expect(project.stripStatus == tab.status)
+        #expect(place.stripStatus == tab.status)
+        place.noteUnseen(.done, of: tab, from: pane)
+        #expect(project.stripUnseenEvent == .done)
+        #expect(place.stripUnseenEvent == .done)
+        #expect(project.unseenEvent == nil)
+        await server.client.disconnect()
+    }
+
+    @Test func theLayoutKeepsThePlaceOnShowAndBringsItBack() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        #expect(project.layout().shownPlace == nil)
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        project.showPlace(place)
+        let saved = project.layout()
+        #expect(saved.shownPlace == place.place.hostId.rawValue)
+
+        // The next launch: the place comes back on show once its store is made.
+        project.showPlace(project)
+        project.restore(saved)
+        #expect(project.shownStore === place)
+        // A place the user picks since wins over the one waiting.
+        project.showPlace(project)
+        project.placeToShow = place.place.hostId
+        project.showPlace(project)
+        #expect(project.placeToShow == nil)
+        await server.client.disconnect()
+    }
+
+    private func ids(_ tabs: [TabModel]) -> [UUID] {
+        tabs.map(\.id)
+    }
+}

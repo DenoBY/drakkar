@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 import os
@@ -752,6 +753,6 @@ private struct FlowsPageHead: View {
 extension SettingsModel {
     /// Shows a flow file in Finder, or the nearest folder of it that exists.
     func reveal(_ url: URL) {
-        NSWorkspace.shared.activateFileViewerSelecting([app.flows.nearestExisting(to: url)])
+        NSWorkspace.shared.activateFileViewerSelecting([FinderPaths.nearestItem(to: url)])
     }
 }

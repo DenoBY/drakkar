@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -102,8 +104,10 @@ package struct InboxContinuation: Sendable, Hashable {
     package var itemID: UUID
     package var sessionID: String
     package var automation: Automation
-    /// The automation's folder, where the session began.
+    /// The automation's folder, where the session began, on its machine.
     package var folder: URL
+    /// The server the session goes on on, `nil` for this Mac: its host starts the agent with what the run had there.
+    package var server: HostID?
 }
 
 /// What `Continue in terminal` said.
@@ -166,8 +170,14 @@ package final class InboxStore {
     /// How long after it was made a click on a banner still counts, or a `Run again` still waits for its run.
     private static let showRequestLifetime: TimeInterval = 300
 
-    /// Every item, newest first.
+    /// Every item of every machine, newest first: each machine's in its own order, the machines' by time.
     package internal(set) var items: [InboxItem] = []
+    /// The server of each item from one, by item; this Mac's items have none.
+    package internal(set) var itemMachines: [UUID: HostID] = [:]
+    /// The servers whose host answers and whose Inbox was not read yet this run: the list says their items load.
+    package internal(set) var loadingServers: Set<HostID> = []
+    /// The servers' Inboxes, by host id.
+    @ObservationIgnored var serverInboxes: [HostID: ServerInbox] = [:]
     /// True once the folder is read.
     package private(set) var isLoaded = false
     /// The item the screen shows.
@@ -181,7 +191,7 @@ package final class InboxStore {
     /// What another part of the app wants the screen to show; the UI opens it and calls ``showHandled()``.
     package private(set) var itemToShow: UUID?
     /// The answers sent that the program has not taken up yet, by item.
-    package private(set) var pendingAnswers: [UUID: String] = [:]
+    package internal(set) var pendingAnswers: [UUID: String] = [:]
     /// The points on their way to an agent or the backlog, whose buttons take no second click.
     package internal(set) var pointsBeingTaken: Set<InboxPointRef> = []
     /// The failed items whose `Run again` was asked for, whose cards say a new item comes when the run ends.
@@ -218,7 +228,9 @@ package final class InboxStore {
     /// Deleted tasks whose agent is still to be ended, by item: each keeps its place until then.
     @ObservationIgnored var endingTasks: [UUID: EndingTask] = [:]
     /// Deleted items that Undo can bring back, by item: where the Trash holds each, `nil` while it goes there.
-    @ObservationIgnored var trashedItems: [UUID: URL?] = [:]
+    @ObservationIgnored var trashedItems: [UUID: String?] = [:]
+    /// The server of each deleted item from one, by item, whose Undo goes there.
+    @ObservationIgnored var trashedMachines: [UUID: HostID?] = [:]
     @ObservationIgnored var followScheduled = false
     /// Events of workspaces that came before the items were read.
     @ObservationIgnored var waitingEvents: [BacklogEvent] = []
@@ -236,8 +248,9 @@ package final class InboxStore {
         self.createFolder = createFolder
     }
 
-    var folder: InboxFolder? {
-        services.map { InboxFolder(folder: $0.folder) }
+    /// The Inbox on this Mac's host; `nil` without automations.
+    var hostInbox: HostInbox? {
+        services?.inbox
     }
 
     /// Drakkar's Application Support folder, where the background program's files are; `nil` without automations.
@@ -251,19 +264,18 @@ package final class InboxStore {
     func start() async {
         guard let services, watching.isEmpty else { return }
         await reload()
-        reconcileTakenPoints()
+        await reconcileTakenPoints()
         await restorePendingAnswers(services)
         failTasksLeftBehind()
         startWatching(services)
         await takeRequests()
         followStartedTasks()
-        followTakenPoints()
+        await followTakenPoints()
     }
 
     /// Shows as sent what waits for the program to take it: an answer that waits for its run outlives the app.
     private func restorePendingAnswers(_ services: AutomationServices) async {
-        let folder = AutomationRequestFolder(folder: services.folder)
-        let waiting = await readingFiles { folder.pending() }
+        let waiting = await services.host.pendingRequests() ?? []
         for request in waiting {
             guard case .answer(let id, let label) = request.action, pendingAnswers[id] == nil,
                 case .question(let options, nil)? = item(id)?.kind, options.contains(where: { $0.label == label })
@@ -276,28 +288,20 @@ package final class InboxStore {
     func stop() {
         watching.forEach { $0.cancel() }
         watching = []
+        stopServers()
     }
 
     private func startWatching(_ services: AutomationServices) {
-        let inbox = InboxFolder(folder: services.folder).url
-        let requests = AutomationRequestFolder(folder: services.folder).url
-        for folder in [inbox, requests] {
-            do {
-                try createFolder(folder)
-            } catch {
-                Self.log.error("A folder to follow was not made: \(String(describing: error), privacy: .private)")
-            }
-        }
-        let itemEvents = watcher.changes(under: inbox, latency: .seconds(1))
+        let itemChanges = services.inbox.changes()
         watching.append(
             Task { [weak self] in
-                for await _ in itemEvents { await self?.reload() }
+                for await _ in itemChanges { await self?.reload() }
             }
         )
-        let requestEvents = watcher.changes(under: requests, latency: .seconds(1))
+        let requestChanges = services.host.requestChanges()
         watching.append(
             Task { [weak self] in
-                for await _ in requestEvents { await self?.takeRequests() }
+                for await _ in requestChanges { await self?.takeRequests() }
             }
         )
     }
@@ -305,20 +309,23 @@ package final class InboxStore {
     /// The app's minute: what no event tells, such as a workspace that went away.
     func tick() async {
         await reload()
-        reconcileTakenPoints()
+        await reconcileTakenPoints()
         await takeRequests()
+        for host in serverInboxes.keys { await takeServerRequests(host) }
         followStartedTasks()
-        followTakenPoints()
+        await followTakenPoints()
     }
 
     /// Reads the folder again and tells of what is new.
     package func reload() async {
-        guard let folder else { return }
+        guard let hostInbox else { return }
         await writesEnded()
         reads += 1
         let current = reads
         let changes = localChanges
-        let read = await readingFiles { folder.all().sorted(by: InboxStore.isNewer) }
+        // A host that did not answer changes nothing here.
+        guard let all = await hostInbox.all() else { return }
+        let read = all.sorted(by: InboxStore.isNewer)
         // Re-check after await: a later read is newer, and a change made meanwhile may not be in this one.
         guard current == reads else { return }
         guard changes == localChanges else {
@@ -328,7 +335,8 @@ package final class InboxStore {
         let isFirst = !isLoaded
         let newItems = read.filter { !known.contains($0.id) }
         known = Set(read.map(\.id))
-        if read != items { items = read }
+        let merged = mergedWithServers(read)
+        if merged != items { items = merged }
         isLoaded = true
         replaceRerunFailures()
         if isFirst { applyWaitingEvents() }
@@ -337,14 +345,14 @@ package final class InboxStore {
         pickVisible()
     }
 
-    private nonisolated static func isNewer(_ first: InboxItem, than second: InboxItem) -> Bool {
+    nonisolated static func isNewer(_ first: InboxItem, than second: InboxItem) -> Bool {
         first.createdAt == second.createdAt
             ? first.id.uuidString < second.id.uuidString
             : first.createdAt > second.createdAt
     }
 
     /// Tells of an item that came while the app is open; with the app closed the program posts a banner instead.
-    private func tellOf(_ item: InboxItem) {
+    func tellOf(_ item: InboxItem) {
         guard item.archivedAt == nil, let app else { return }
         var category = NoticeCategory.finished
         var tone = NoticeMessage.Tone.done
@@ -602,8 +610,11 @@ package final class InboxStore {
     ///
     /// - Parameter run: The run.
     /// - Returns: False when nothing opens, and the run's own page is the place to look.
-    package func showResult(of run: AutomationRun) -> Bool {
-        guard run.status == .done, app?.canShowInbox == true, let result = result(ofRun: run.id) else { return false }
+    package func showResult(of run: AutomationRun) async -> Bool {
+        guard run.status == .done, result(ofRun: run.id) != nil, await app?.canShowInbox() == true,
+            // Re-check after await: the result may have gone meanwhile.
+            let result = result(ofRun: run.id)
+        else { return false }
         show(result.id)
         return true
     }
@@ -639,11 +650,13 @@ package final class InboxStore {
 
     /// Changes an item here at once and in its file, under the folder's lock.
     func change(_ id: UUID, _ edit: @escaping @Sendable (inout InboxItem) -> Void) {
-        guard let index = items.firstIndex(where: { $0.id == id }), folder != nil else { return }
+        // A server that does not answer takes no change: its item stays as it was read.
+        guard let index = items.firstIndex(where: { $0.id == id }), let target = inbox(of: id) else { return }
         edit(&items[index])
-        afterWrites { folder in
-            do throws(PersistenceError) {
-                try await folder.update(id, edit)
+        changeServerCopy(id, edit)
+        afterWrites(on: target) { inbox in
+            do throws(AutomationStoreError) {
+                try await inbox.update(id, edit)
             } catch {
                 Self.log.error("An Inbox item was not saved: \(String(describing: error), privacy: .private)")
             }
@@ -651,14 +664,18 @@ package final class InboxStore {
     }
 
     /// Runs `write` on the files once the writes before it are done: a change made here, which a read would miss.
-    func afterWrites(_ write: @escaping (InboxFolder) async -> Void) {
-        guard let folder else { return }
+    ///
+    /// - Parameters:
+    ///   - target: The Inbox of the item's machine; this Mac's when `nil`.
+    ///   - write: The write.
+    func afterWrites(on target: HostInbox? = nil, _ write: @escaping (HostInbox) async -> Void) {
+        guard let inbox = target ?? hostInbox else { return }
         localChanges += 1
         writesUnderWay += 1
         let previous = lastWrite
         lastWrite = Task { [weak self] in
             await previous?.value
-            await write(folder)
+            await write(inbox)
             self?.writesUnderWay -= 1
         }
     }
@@ -666,6 +683,7 @@ package final class InboxStore {
     /// Takes an item out of the list here, as Delete does; its file is the caller's.
     func removeHere(_ id: UUID) {
         localChanges += 1
+        removeServerCopy(id)
         items.removeAll { $0.id == id }
         rerunAsked[id] = nil
         rerunRuns[id] = nil
@@ -697,16 +715,28 @@ package final class InboxStore {
         while writesUnderWay > 0, let lastWrite { await lastWrite.value }
     }
 
-    /// Adds an item here and writes its file.
-    func add(_ item: InboxItem) {
-        guard let folder else { return }
-        localChanges += 1
+    /// Adds an item here and writes its file on its machine.
+    ///
+    /// - Parameters:
+    ///   - item: The item.
+    ///   - server: The server whose Inbox holds it, `nil` for this Mac's; one that does not answer takes nothing.
+    func add(_ item: InboxItem, on server: HostID? = nil) {
+        var target: HostInbox?
+        if let server {
+            guard let client = client(ofServer: server) else { return }
+            target = HostInbox(client: client)
+            putBack(item, on: server)
+        } else {
+            guard hostInbox != nil else { return }
+        }
         known.insert(item.id)
         items.insert(item, at: items.firstIndex { Self.isNewer(item, than: $0) } ?? items.endIndex)
-        do throws(PersistenceError) {
-            try folder.write(item)
-        } catch {
-            Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+        afterWrites(on: target) { inbox in
+            do throws(AutomationStoreError) {
+                try await inbox.write(item)
+            } catch {
+                Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+            }
         }
     }
 
@@ -720,7 +750,7 @@ package final class InboxStore {
     /// - Returns: Whether it went, or the UI has to ask.
     @discardableResult
     package func archive(_ id: UUID, confirmed: Bool = false) -> InboxArchiveOutcome {
-        guard let item = item(id) else { return .archived }
+        guard let item = item(id), !isOffline(id) else { return .archived }
         switch sessions?.state(ofItem: id) ?? .noSession {
         case .busy where !confirmed, .needsYou where !confirmed:
             return .asksFirst
@@ -801,7 +831,8 @@ package final class InboxStore {
         else {
             return .blocked(InboxResumeBlock(reason: "This question can't be answered any more."))
         }
-        switch await resumeCheck(of: item, services) {
+        if let host = itemMachines[id] { return await answer(id, label: label, on: host) }
+        switch await resumeCheck(of: item, store: services.store, host: services.host) {
         case .failure(let block):
             await app?.automations.refresh()
             return .blocked(block)
@@ -811,13 +842,14 @@ package final class InboxStore {
         // Re-check after await: a second click may have sent it.
         guard pendingAnswers[id] == nil else { return .sent }
         pendingAnswers[id] = label
-        do throws(PersistenceError) {
-            try await services.background.answer(id, label: label)
-            return .sent
+        do throws(AutomationStoreError) {
+            _ = try await services.host.request(.answer(itemID: id, label: label))
         } catch {
             pendingAnswers[id] = nil
             return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(error)"))
         }
+        await services.background.wakeProgram()
+        return .sent
     }
 
     /// `Continue in terminal`: says what the session starts with, unless the automation changed or an agent has it.
@@ -828,14 +860,16 @@ package final class InboxStore {
         guard let services, let item = item(id) else {
             return .blocked(InboxResumeBlock(reason: "This item is gone."))
         }
-        switch await resumeCheck(of: item, services) {
+        guard let machine = machine(ofItem: id, services) else { return .blocked(Self.offlineBlock) }
+        switch await resumeCheck(of: item, store: machine.store, host: machine.host) {
         case .failure(let block):
-            await app?.automations.refresh()
+            await app?.reloadAutomations(on: machine.server)
             return .blocked(block)
         case .success(let ready):
             if ready.session.hasWaitingAnswer {
-                // A copy on its way out left it for the next one, and with no schedule nothing else starts one.
-                await services.background.startProgram()
+                // A copy on its way out left it for the next one, and with no schedule nothing else starts one; a
+                // server's daemon takes it itself.
+                if machine.server == nil { await services.background.startProgram() }
                 return .blocked(
                     InboxResumeBlock(reason: "Your answer is on its way to the agent, so it can't go on in a terminal.")
                 )
@@ -847,7 +881,13 @@ package final class InboxStore {
                 )
             }
             return .ready(
-                InboxContinuation(itemID: id, sessionID: session, automation: ready.automation, folder: ready.folder)
+                InboxContinuation(
+                    itemID: id,
+                    sessionID: session,
+                    automation: ready.automation,
+                    folder: ready.folder,
+                    server: machine.server
+                )
             )
         }
     }
@@ -873,16 +913,32 @@ package final class InboxStore {
         case failure(InboxResumeBlock)
     }
 
-    /// Checks on the disk, right before anything starts, that the agent of `item` may go on.
-    private func resumeCheck(of item: InboxItem, _ services: AutomationServices) async -> ResumeResult {
-        let session = await session(of: item, services.folder)
+    /// Why nothing goes to the machine of an item that does not answer.
+    static let offlineBlock = InboxResumeBlock(reason: "The item's machine does not answer; try again.")
+
+    /// The automations of the machine of item `id`: its server's while it answers, this Mac's for its own items;
+    /// `nil` for a server's that does not answer.
+    private func machine(ofItem id: UUID, _ services: AutomationServices) -> AutomationHome? {
+        automationsOf(itemMachines[id], services)
+    }
+
+    /// Checks on the disk of the item's machine, right before anything starts, that the agent of `item` may go on.
+    private func resumeCheck(
+        of item: InboxItem,
+        store: any AutomationStore,
+        host: HostAutomations
+    ) async -> ResumeResult {
+        guard let session = await session(of: item, host) else {
+            let reason = "Drakkar couldn't read the state of \(item.automationName)'s run."
+            return .failure(InboxResumeBlock(reason: reason))
+        }
         guard session.id != nil || session.isInUse else {
             return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
         }
-        guard let entry = await services.store.list().first(where: { $0.automation?.id == item.automationID }) else {
+        guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
             return .failure(InboxResumeBlock(reason: "\(item.automationName) is gone."))
         }
-        switch await services.store.check(item.automationID, inFolder: entry.slug) {
+        switch await store.check(item.automationID, inFolder: entry.slug) {
         case .ready(let automation, let folder, _):
             return .success(ReadyResume(session: session, automation: automation, folder: folder))
         case .waitsForAllow:
@@ -892,23 +948,20 @@ package final class InboxStore {
         }
     }
 
-    private func session(of item: InboxItem, _ folder: AppSupportFolder) async -> ResumeSession {
+    /// What the host says of the session; `nil` when it did not answer, which lets nothing go on.
+    private func session(of item: InboxItem, _ host: HostAutomations) async -> ResumeSession? {
         let itemID = item.id
         let runID = item.runID
-        let known = item.sessionID
-        return await readingFiles {
-            let runs = AutomationRunStore(folder: folder)
-            let session = known ?? runID.flatMap { runs.find($0)?.sessionID }
-            let hasAnswer = AutomationRequestFolder(folder: folder).pending().contains { request in
-                if case .answer(itemID, _) = request.action { return true }
-                return false
-            }
-            return ResumeSession(
-                id: session,
-                isInUse: runs.holdsSession(run: runID, session: session) && AutomationBackgroundLock.isHeld(folder),
-                hasWaitingAnswer: hasAnswer
-            )
+        var session = item.sessionID
+        if session == nil, let runID { session = await host.find(runID)?.sessionID }
+        guard let pending = await host.pendingRequests(),
+            let isInUse = await host.sessionInUse(run: runID, session: session)
+        else { return nil }
+        let hasAnswer = pending.contains { request in
+            if case .answer(itemID, _) = request.action { return true }
+            return false
         }
+        return ResumeSession(id: session, isInUse: isInUse, hasWaitingAnswer: hasAnswer)
     }
 
     /// `Run again` of a failure: a task starts anew, a run of the automation goes as `Run now` does.
@@ -919,6 +972,7 @@ package final class InboxStore {
         guard let item = item(id), let app else {
             return .blocked(InboxResumeBlock(reason: "This item is gone."))
         }
+        if isOffline(id) { return .blocked(Self.offlineBlock) }
         if item.taskRequest != nil { return retryTask(item) }
         do throws(AutomationActionError) {
             try await app.automations.runNow(item.automationID)
@@ -945,18 +999,17 @@ package final class InboxStore {
         }
         isTakingRequests = true
         defer { isTakingRequests = false }
-        let folder = AutomationRequestFolder(folder: services.folder)
         repeat {
             takeAgain = false
-            let waiting = await readingFiles { folder.pending().filter { !$0.action.isForBackgroundProgram } }
+            let waiting = (await services.host.pendingRequests() ?? []).filter { !$0.action.isForBackgroundProgram }
             for request in waiting {
-                folder.remove(request)
+                // Taken once: a request another look took meanwhile is not done twice.
+                guard await services.host.take(request.id) else { continue }
                 switch request.action {
                 case .startTask(let task):
                     await accept(task)
                 case .showItem(let id):
-                    let age = services.now().timeIntervalSince(request.createdAt)
-                    if age <= Self.showRequestLifetime { _ = showFromBanner(id) }
+                    if isFresh(request, on: nil) { _ = await showFromBanner(id) }
                 default:
                     break
                 }
@@ -964,15 +1017,36 @@ package final class InboxStore {
         } while takeAgain
     }
 
-    /// Answers a banner the program posted: its `notice` is an item, or for `X changed` an automation.
+    /// Whether a request to show an item is recent enough to be shown.
+    ///
+    /// One older than a few minutes is no click the user waits on. A server's is timed by its clock, as far ahead of
+    /// this Mac's as its handshake told.
+    func isFresh(_ request: AutomationRequest, on server: HostID?) -> Bool {
+        let offset = server.flatMap { serverInboxes[$0]?.offset } ?? 0
+        let now = (services?.now() ?? Date()).addingTimeInterval(offset)
+        return now.timeIntervalSince(request.createdAt) <= Self.showRequestLifetime
+    }
+
+    /// Answers a banner the program posted: its `notice` is an item, or for `X changed` an automation; one not
+    /// read yet is looked for on the host.
     ///
     /// - Returns: False when `id` names neither.
-    func showFromBanner(_ id: UUID) -> Bool {
+    func showFromBanner(_ id: UUID) async -> Bool {
+        if showKnownFromBanner(id) { return true }
+        guard await hostInbox?.item(id) != nil else { return false }
+        show(id)
+        return true
+    }
+
+    /// Answers a banner the program posted, as ``showFromBanner(_:)`` does, at once for what is read already.
+    ///
+    /// - Returns: False when `id` names nothing read yet.
+    func showKnownFromBanner(_ id: UUID) -> Bool {
         if app?.automations.entry(id: id) != nil {
             app?.automations.show(id, page: .general)
             return true
         }
-        guard item(id) != nil || folder?.item(id) != nil else { return false }
+        guard item(id) != nil else { return false }
         show(id)
         return true
     }
@@ -1049,7 +1123,7 @@ package final class InboxStore {
         Task { [weak self] in
             self?.followScheduled = false
             self?.followStartedTasks()
-            self?.followTakenPoints()
+            await self?.followTakenPoints()
         }
     }
 }

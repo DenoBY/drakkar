@@ -23,6 +23,7 @@ enum FilesRenameReferencesScenario {
     static let scenario = Scenario(
         block: .files,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Files/FileNameRules.swift",
             "Sources/DrakkarUI/Files/FileNameDialog.swift",
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",

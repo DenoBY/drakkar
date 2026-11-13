@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -28,6 +29,14 @@ enum WorkspaceSettingsScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift",
+            "Sources/DrakkarModel/Project/ProjectPreferences.swift",
+            "Sources/DrakkarModel/Storage/ProjectPreferencesStorage.swift",
+            "Sources/DrakkarServices/Persistence/AppStateStore.swift",
+            "Sources/DrakkarProtocol/Storage/",
+            "Sources/DrakkarHost/Storage/",
+            "Sources/Drakkar/ThisMacHost.swift",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
@@ -40,13 +49,18 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
-            "Sources/DrakkarState/Project/CopyListFacts.swift",
-            "Sources/DrakkarCore/Worktrees/WorkspaceCopyList.swift",
-            "Sources/DrakkarServices/Worktree/ProjectWorkspaceSettings.swift",
+            "Sources/DrakkarModel/Worktrees/CopyListFacts.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceCopyList.swift",
+            "Sources/DrakkarModel/Worktrees/ProjectWorkspaceSettings.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceSettingsFiles.swift",
+            "Sources/DrakkarModel/Worktrees/DrakkarFolder.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceScripts.swift",
+            "Sources/DrakkarHost/Workspaces/",
+            "Sources/DrakkarProtocol/Workspaces/",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
-            "Sources/DrakkarCore/Worktrees/WorkspaceConfig.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceConfig.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:

@@ -17,7 +17,11 @@ extension NoticePresenter {
     /// it follows, and rows that say the same one after another show as one with ×N.
     func historyRows(of notices: [Notice]) -> [NoticeHistoryRow] {
         var rows: [NoticeHistoryRow] = []
-        for row in rowsWithMergesTakenIn(notices) {
+        // A machine's concern has the bell's row of its own while it lasts (``MachineBell``).
+        let told = notices.filter { notice in
+            if case .machine(.attention) = notice.content { false } else { true }
+        }
+        for row in rowsWithMergesTakenIn(told) {
             if let last = rows.last, Self.saySame(last.face, row.face) {
                 rows[rows.count - 1].face.count += row.face.count
                 rows[rows.count - 1].isMissed = last.isMissed || row.isMissed

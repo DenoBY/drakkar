@@ -1,8 +1,10 @@
-import DrakkarCore
+import DrakkarHostDarwin
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// The path as git prints it: not standardized, as Foundation drops `/private` only once the folder exists.
@@ -13,7 +15,7 @@ private func plainPath(_ url: URL) -> String {
 
 /// The `WorktreeCreate` and `WorktreeRemove` scripts run against a repository on disk, with the hook
 /// input Claude Code sends (claude 2.1.301).
-@Suite("Worktree hooks")
+@Suite("Worktree hooks", .hangGuard)
 struct WorktreeHooksTests {
     private final class Setup: Sendable {
         let temp: TempFolder
@@ -24,7 +26,7 @@ struct WorktreeHooksTests {
         init() async throws {
             temp = try TempFolder()
             repo = try temp.folder("my repo")
-            scripts = try WorktreeHooks.write(in: AppSupportFolder(url: try temp.folder("support dir")))
+            scripts = try WorktreeHooks.write(in: try temp.folder("support dir"))
             var environment = TestEnvironment.inherited
             environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
             environment["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -55,6 +57,9 @@ struct WorktreeHooksTests {
         }
 
         /// Runs `worktree-create` with the input Claude Code sends.
+        ///
+        /// No time limit, here or in ``remove(_:)``: the script runs git and copies, which under load outlast
+        /// any short limit; a hang is the suite's hang guard's to catch.
         func create(
             name: String,
             cwd: URL? = nil,
@@ -89,8 +94,7 @@ struct WorktreeHooksTests {
                     executable: "/bin/sh",
                     arguments: ["-c", WorktreeHooks.command(scripts.create)],
                     environment: environment,
-                    input: Data(input.utf8),
-                    timeout: .seconds(30)
+                    input: Data(input.utf8)
                 )
             )
         }
@@ -104,8 +108,7 @@ struct WorktreeHooksTests {
                 ProcessRequest(
                     executable: "/bin/sh",
                     arguments: ["-c", WorktreeHooks.command(scripts.remove)],
-                    input: Data(input.utf8),
-                    timeout: .seconds(30)
+                    input: Data(input.utf8)
                 )
             )
         }
@@ -307,6 +310,7 @@ struct WorktreeHooksTests {
         let setup = try await Setup()
         let manager = GitWorktreeManager(
             git: CLIGitClient(runner: setup.runner),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: setup.runner,
             shell: "/bin/sh"
         )
@@ -314,7 +318,9 @@ struct WorktreeHooksTests {
             root: setup.temp.url.appending(path: "root", directoryHint: .isDirectory),
             repoKey: "r-1"
         )
-        #expect(try await manager.usedNames(in: setup.repo, layout: layout).contains(WorktreeLocation.agentsFolder))
+        #expect(
+            try await manager.disk.usedNames(in: setup.repo, layout: layout).contains(WorktreeLocation.agentsFolder)
+        )
     }
 
     // MARK: - Remove
@@ -465,7 +471,7 @@ struct WorktreeHooksTests {
             into: URL(filePath: path),
             roots: ClaudeAgent.files.roots,
             files: ClaudeAgent.files,
-            runner: setup.runner
+            platform: DarwinPlatform(processes: setup.runner)
         )
         #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: path)) != nil)
         return path
@@ -680,7 +686,7 @@ struct WorktreeHooksTests {
             into: workspace,
             roots: ClaudeAgent.files.roots,
             files: ClaudeAgent.files,
-            runner: setup.runner
+            platform: DarwinPlatform(processes: setup.runner)
         )
         try setup.temp.write("skill\nin the workspace\n", to: "ws-1/.claude/skills/build/SKILL.md")
 
@@ -711,35 +717,49 @@ struct WorktreeHooksTests {
 
     // MARK: - Copy list
 
+    /// The host's filler of agents' copies, with no preferences: `shell` runs its link script.
+    private static func filler(runner: any ProcessRunner, shell: (any ProcessRunner)? = nil) -> AgentCopyFiller {
+        AgentCopyFiller(
+            git: CLIGitClient(runner: runner),
+            platform: DarwinPlatform(processes: shell ?? runner),
+            agents: AgentAdapters.registry,
+            preferences: PreferencesStore(
+                backing: PreferencesFile(folder: nil, log: SilentLog()),
+                replicas: ProjectFileStore(folder: nil, log: SilentLog())
+            )
+        )
+    }
+
     @Test("Drakkar links a new copy's synced files, then copies the list, never through them; a reused copy gets links")
     func asksForCopyList() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         try setup.temp.write("lib\n", to: "my repo/vendor.txt")
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        let asked = Mutex<[AgentCopyRequest]>([])
-        let tools = LocalWorkspaceFileTools(runner: setup.runner)
-        let repo = setup.repo
-        await server.provideAgentCopyFiles { request in
-            asked.withLock { $0.append(request) }
-            _ = try? await tools.copyIntoAgentCopy(
-                AgentCopyFiles(
-                    copy: request.copy,
-                    project: repo,
-                    patterns: [".claude/settings.local.json", "vendor.txt"],
-                    synced: ClaudeAgent.files.roots,
-                    reused: request.reused
+        let asked = Mutex<[AgentCopyPost]>([])
+        let filler = Self.filler(runner: setup.runner)
+        receiver.fill.withLock {
+            $0 = { post in
+                asked.withLock { $0.append(post) }
+                _ = try? await filler.fill(
+                    post.copy,
+                    from: filler.origin(of: post.copy).parent,
+                    lists: AgentCopyFiller.Lists(
+                        patterns: [".claude/settings.local.json", "vendor.txt"],
+                        synced: ClaudeAgent.files.roots
+                    ),
+                    reused: post.reused
                 )
-            )
-            return true
+                return true
+            }
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-p1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
         #expect(made.succeeded, "\(made.stderrText)")
         let path = Self.lastLine(made)
         #expect(made.stdoutText == path + "\n")
-        #expect(asked.withLock { $0.map(\.agentID) } == ["pane-1"])
         #expect(asked.withLock { $0.map { plainPath($0.copy) } } == [path])
         #expect(asked.withLock { $0.map(\.reused) } == [false])
 
@@ -762,9 +782,9 @@ struct WorktreeHooksTests {
     func linksWhenDrakkarDidNot() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideAgentCopyFiles { _ in false }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-f1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
         #expect(made.succeeded, "\(made.stderrText)")
@@ -779,19 +799,24 @@ struct WorktreeHooksTests {
     func linksWhenDrakkarCouldNot() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(setup.runner))
-        let repo = setup.repo
-        // As the app's provider: a copy that throws is one Drakkar did not do.
-        await server.provideAgentCopyFiles { request in
-            do {
-                _ = try await tools.copyIntoAgentCopy(
-                    AgentCopyFiles(copy: request.copy, project: repo, patterns: [], synced: ClaudeAgent.files.roots)
-                )
-                return true
-            } catch {
-                return false
+        let filler = Self.filler(runner: setup.runner, shell: NoShellRunner(setup.runner))
+        // As the host: a copy that throws is one Drakkar did not do.
+        receiver.fill.withLock {
+            $0 = { post in
+                do {
+                    _ = try await filler.fill(
+                        post.copy,
+                        from: filler.origin(of: post.copy).parent,
+                        lists: AgentCopyFiller.Lists(patterns: [], synced: ClaudeAgent.files.roots),
+                        reused: post.reused
+                    )
+                    return true
+                } catch {
+                    return false
+                }
             }
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
@@ -816,16 +841,23 @@ struct WorktreeHooksTests {
         #expect(text.contains(deadline))
         try text.replacingOccurrences(of: deadline, with: "-m 3600 ")
             .write(toFile: script, atomically: true, encoding: .utf8)
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .seconds(1)))
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            timing: HookServerTiming(copyDeadline: .seconds(1))
+        )
         let endpoint = try await server.start()
         let stopped = Mutex(false)
-        await server.provideAgentCopyFiles { _ in
-            do {
-                try await Task.sleep(for: .seconds(3600))
-            } catch {
-                stopped.withLock { $0 = true }
+        receiver.fill.withLock {
+            $0 = { _ in
+                do {
+                    try await Task.sleep(for: .seconds(3600))
+                } catch {
+                    stopped.withLock { $0 = true }
+                }
+                return true
             }
-            return true
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-d1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
@@ -848,11 +880,14 @@ struct WorktreeHooksTests {
         #expect(text.contains(deadline))
         let short = text.replacingOccurrences(of: deadline, with: "-m 1 ")
         try short.write(toFile: script, atomically: true, encoding: .utf8)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideAgentCopyFiles { _ in
-            try? await Task.sleep(for: .seconds(3))
-            return true
+        receiver.fill.withLock {
+            $0 = { _ in
+                try? await Task.sleep(for: .seconds(3))
+                return true
+            }
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-t1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
@@ -872,15 +907,20 @@ struct WorktreeHooksTests {
         try await setup.git("commit", "--quiet", "-m", "ignore")
         try setup.temp.write("secret\n", to: "my repo/docs/private/plan.md")
         try setup.temp.write("todo\n", to: "my repo/notes/todo.md")
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        let tools = LocalWorkspaceFileTools(runner: setup.runner)
-        let repo = setup.repo
-        await server.provideAgentCopyFiles { request in
-            _ = try? await tools.copyIntoAgentCopy(
-                AgentCopyFiles(copy: request.copy, project: repo, patterns: [], synced: ["docs/private", "notes"])
-            )
-            return true
+        let filler = Self.filler(runner: setup.runner)
+        receiver.fill.withLock {
+            $0 = { post in
+                _ = try? await filler.fill(
+                    post.copy,
+                    from: filler.origin(of: post.copy).parent,
+                    lists: AgentCopyFiller.Lists(patterns: [], synced: ["docs/private", "notes"]),
+                    reused: post.reused
+                )
+                return true
+            }
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
         let made = try await setup.create(name: "agent-n1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
@@ -899,7 +939,8 @@ struct WorktreeHooksTests {
     func copyListWithoutDrakkar() async throws {
         let setup = try await Setup()
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let gone = try await server.start()
         await server.stop()
         let hooks: [(String, HookEndpoint?)] = [("agent-q1", nil), ("agent-q2", gone)]

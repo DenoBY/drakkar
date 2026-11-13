@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -27,6 +28,7 @@ private final class CountedDetails: GitDetails {
         try await git.branches(containing: commit, in: repository)
     }
     func userName(in repository: URL) async throws -> String? { try await git.userName(in: repository) }
+    func userEmail(in repository: URL) async throws -> String? { try await git.userEmail(in: repository) }
     func trackedFiles(in repository: URL) async throws -> [String] { try await git.trackedFiles(in: repository) }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] {
         try await git.numstat(from: base, to: tip, in: repository)

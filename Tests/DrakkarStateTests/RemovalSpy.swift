@@ -1,19 +1,28 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
 
-/// The real manager that lets a test look at Drakkar, or change the disk, before each removal plan runs.
-final class RemovalSpy: WorktreeManager {
+/// The real manager that lets a test look at Drakkar, or change the disk, before each removal plan runs; the remover of
+/// this Mac's in-process host too, so a Delete the host runs steps through the same hooks.
+final class RemovalSpy: WorktreeManager, WorkspaceRemover {
     let inner: GitWorktreeManager
+    /// The maker `inner` removes with, which keeps the trash on disk.
+    let remover: any WorkspaceRemover
     /// Called with the repository before its plan runs.
     let beforeRemove = Mutex<(@Sendable (URL) async -> Void)?>(nil)
     /// Called once before the next purge runs.
     let beforePurge = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// Makes the next restore one that does not reach the machine: nothing moves.
+    let nextRestoreUnreached = Mutex(false)
     /// Called once after the next read of the trash, before it returns.
     let afterTrashRead = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// The plans removed, in order, the app's and the host's alike.
+    let plans = Mutex<[[RemovalStep]]>([])
 
-    init(_ inner: GitWorktreeManager) {
+    init(_ inner: GitWorktreeManager, remover: any WorkspaceRemover) {
+        self.remover = remover
         self.inner = inner
     }
 
@@ -75,11 +84,17 @@ final class RemovalSpy: WorktreeManager {
         projects: [String]?
     ) async -> RemovalResult {
         if let hook = beforeRemove.withLock({ $0 }) { await hook(project) }
+        plans.withLock { $0.append(steps) }
         return await inner.remove(plan: steps, in: project, preferences: preferences, trash: trash, projects: projects)
     }
 
     func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
-        await inner.restore(trashed)
+        if nextRestoreUnreached.withLock({ unreached in
+            defer { unreached = false }; return unreached
+        }) {
+            return trashed.map { RestoreFailure(record: $0, reason: "not connected to its machine", notReached: true) }
+        }
+        return await inner.restore(trashed)
     }
 
     func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
@@ -99,6 +114,10 @@ final class RemovalSpy: WorktreeManager {
             await hook()
         }
         return read
+    }
+
+    func trashedWorktrees(root: URL?, projects: [URL]) async -> [TrashedWorktree] {
+        await remover.trashedWorktrees(root: root, projects: projects)
     }
 
     func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
@@ -138,10 +157,6 @@ final class RemovalSpy: WorktreeManager {
         try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
     }
 
-    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String] {
-        try await inner.rootFileNames(root, leaving: leaving, preferences: preferences)
-    }
-
     func linkRootFiles(
         _ root: URL,
         into folder: URL,
@@ -162,6 +177,10 @@ final class RemovalSpy: WorktreeManager {
 
     func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
         try await inner.unlinkRootFiles(root, in: folder)
+    }
+
+    func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async -> [String] {
+        await inner.refusedRootCopies(of: root, projects: projects, settings: settings)
     }
 
     func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> {

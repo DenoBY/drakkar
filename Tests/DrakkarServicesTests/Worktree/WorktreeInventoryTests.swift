@@ -1,7 +1,8 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A repository with a workspace under a Drakkar root, a Claude copy in the main checkout made from
@@ -39,10 +40,13 @@ struct WorktreeFixture {
     }
 
     func inventory(isAlive: @escaping @Sendable (Int32) -> Bool = { _ in false }) async throws -> Inventory {
-        let inventory = GitWorktreeInventory(
+        let inventory = DiskWorktreeInventory(
             git: TempRepository.client,
-            probes: [.claude: ClaudeCopyProbe(home: claudeHome, isAlive: isAlive)],
-            home: repo.sibling("home")
+            agents: AgentAdapters.registry,
+            probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: claudeHome.root), isAlive: isAlive)],
+            home: repo.sibling("home"),
+            creationDate: FileCreationDate.of,
+            log: SilentLog()
         )
         return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
     }
@@ -77,7 +81,7 @@ extension Inventory {
     }
 }
 
-@Suite("GitWorktreeInventory", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+@Suite("Worktree inventory", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorktreeInventoryTests {
     @Test("Classifies main, a Drakkar workspace, a Claude copy and an external worktree")
     func classifies() async throws {

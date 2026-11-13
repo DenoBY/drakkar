@@ -18,11 +18,13 @@ enum EditScopeScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarState/Agents/AppStore+EditScope.swift",
-            "Sources/DrakkarServices/Claude/Hooks/EditGuard.swift",
-            "Sources/DrakkarServices/HookServer/EditScopeCheck.swift",
+            "Sources/DrakkarHost/Agents/EditScopes.swift",
+            "Sources/DrakkarHost/Agents/EditScopeFacts.swift",
+            "Sources/DrakkarHost/Agents/EditScopeCheck.swift",
+            "Sources/DrakkarHost/Claude/EditGuard.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
-            "Sources/DrakkarCore/Worktrees/AgentEditScope.swift",
+            "Sources/DrakkarState/Agents/AgentPlacements.swift",
+            "Sources/DrakkarModel/Worktrees/AgentEditScope.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "The main checkout's claude may write \(file) in the main checkout; the claude of a new workspace is "

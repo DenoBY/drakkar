@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -28,12 +29,7 @@ package struct SkippedSetup: Sendable, Hashable {
     package var isRunning = false
 
     /// The commands on one line, as the strip lists them: `uv sync, cp .env.example .env`.
-    package var summary: String {
-        command.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
-    }
+    package var summary: String { WorkspaceSettingsWords.summary(of: command) }
 }
 
 /// A setup or full setup that exited with an error, did not start or was stopped.
@@ -222,6 +218,7 @@ extension ProjectStore {
                     agent: waiter.agent,
                     startsAgent: waiter.startsAgent,
                     runs: waiter.runs,
+                    startsOnHost: waiter.startsOnHost,
                     origin: origin,
                     changedFiles: changedFiles(of: commands)
                 )
@@ -410,6 +407,7 @@ extension ProjectStore {
     package func runningSetup(at path: URL) -> String? {
         let key = PathKey.normalized(path)
         if let command = runningSetups[key] { return command }
+        if let server = serverSetup(at: path), !server.isFull { return server.command }
         guard groupSetups[key]?.phase == .running else { return nil }
         return runningGroupProject(at: path)?.command ?? ""
     }
@@ -500,6 +498,12 @@ extension ProjectStore {
             projects: projects
         )
         removingWorktrees.subtract(added)
+        noteRemoval(result)
+        return result
+    }
+
+    /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
+    func noteRemoval(_ result: RemovalResult) {
         let removed = Set(
             result.steps.compactMap { done -> String? in
                 if case .remove(let worktree, _, _) = done.step, !done.failed { return PathKey.normalized(worktree) }
@@ -521,7 +525,6 @@ extension ProjectStore {
             }
         }
         noteWorkspaceRemoved()
-        return result
     }
 
     /// The first line of a setup, for `setting up · uv sync`; empty without one.
@@ -536,6 +539,8 @@ extension ProjectStore {
     /// Run setup now on the Setup skipped and Setup ready strips: runs the setup in the background under the running
     /// agent, asking "Run this setup?" again first.
     package func runSkippedSetup(in path: URL) async {
+        // Whether the commands may run is told by the files as they are now.
+        await reloadWorkspaceSettings()
         var skipped: SkippedSetup
         let isReady: Bool
         switch setupStatus(at: path) {
@@ -570,6 +575,7 @@ extension ProjectStore {
     /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the user's
     /// approval, the folder's "Run this setup?" asks first and its answer runs them.
     package func runFailedSetupAgain(in path: URL) async {
+        await reloadWorkspaceSettings()
         switch setupStatus(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
             await runFullSetup(in: path)
@@ -688,9 +694,22 @@ extension ProjectStore {
             _ = await group.value
             return
         }
-        guard let task = setupTasks[key] else { return }
+        guard let task = setupTasks[key] else {
+            // A setup its server runs itself: the server stops it.
+            if serverSetup(at: path) != nil, let host = services.server?.id {
+                await app?.stopServerSetup(at: path, on: host)
+            }
+            return
+        }
         task.cancel()
         _ = await task.value
+    }
+
+    /// The setup the server of this place runs itself in the workspace at `path`, for its agent; `nil` for none, and
+    /// for this Mac's places.
+    func serverSetup(at path: URL) -> HostRunningSetup? {
+        guard let host = services.server?.id else { return nil }
+        return app?.serverSetup(at: path, on: host)
     }
 
     /// Stop setup in the menu of a "creating…" row: stops the setup of the workspace being created as

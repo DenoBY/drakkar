@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -202,7 +202,7 @@ enum FlowsHarnessFixture {
             }
         }
         writePlugin(
-            into: FlowPluginWriter.root(in: AppSupportFolder(url: folder.deletingLastPathComponent())),
+            into: ClaudeFlowPlugins.root(in: AppSupportFolder(url: folder.deletingLastPathComponent())),
             copy: plugin
         )
     }

@@ -1,12 +1,8 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Network
 import Synchronization
 import os
-
-/// Text added to the agent's context when a session or a subagent starts in the pane `agentID`; `nil`
-/// adds nothing. `event` is the start of a session or a subagent (``AgentEvent/contextMoment``).
-package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: AgentEvent) async -> String?
 
 /// Waits for reports of the workspaces the agent in the pane `agentID` created and returns the answer that
 /// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
@@ -31,10 +27,6 @@ package struct WorkspaceReportAnswer: Sendable {
 /// Takes what the agent passed to the status line of the pane `agentID` (`nil` when the request
 /// named none) and returns Drakkar's line for it, ANSI colours included.
 package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: AgentUsage) async -> String
-
-/// Returns the folders the agent in the pane `agentID` may edit files in; `nil` lets it edit anywhere,
-/// as the main checkout's agent does.
-package typealias EditScopeProvider = @Sendable (_ agentID: String) async -> AgentEditScope?
 
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
@@ -62,35 +54,9 @@ package struct FlowCheckRequest: Sendable, Hashable {
 /// Runs the check of a flow line and returns the hook's JSON output, `nil` for an empty reply.
 package typealias FlowCheckProvider = @Sendable (FlowCheckRequest) async -> Data?
 
-/// An agent's copy the agent's hook just made or reused, posted to `/copy` for the
-/// project's synced and copied files.
-package struct AgentCopyRequest: Sendable, Hashable {
-    /// The pane from `X-Drakkar-Agent`, `nil` when the request named none.
-    package var agentID: String?
-    /// The copy, an absolute path from the body; nothing has checked yet that it is one.
-    package var copy: URL
-    /// True when the hook reused a copy it made before: it gets the links, not the copied files again.
-    package var reused: Bool
-
-    package init(agentID: String?, copy: URL, reused: Bool = false) {
-        self.agentID = agentID
-        self.copy = copy
-        self.reused = reused
-    }
-}
-
-/// Links the project's synced files into an agent's copy and copies its copy list; the hook waits until
-/// it returns.
-///
-/// Returns false when it did nothing for the copy, such as for a pane Drakkar does not know or links that
-/// failed: the hook then links the agent's own files itself.
-package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async -> Bool
-
-/// Receives the hook events of the agents Drakkar started.
+/// Receives the hooks of the agents Drakkar started and answers them; their events go to this Mac's host
+/// (``HookReceiver``), whose `agents` topic tells them.
 package protocol HookServer: Sendable {
-    /// The agents' events, translated from their hooks, in arrival order; one consumer.
-    var events: AsyncStream<AgentEvent> { get }
-
     /// Yields each time the listener failed and its port could not be had back: agents no longer
     /// reach Drakkar until ``listenAgain()`` binds a new port and the hook settings are written
     /// again. One consumer.
@@ -124,18 +90,6 @@ package protocol HookServer: Sendable {
     /// Stops listening for good; `events` ends, and the server cannot be started again.
     func stop() async
 
-    /// Sets where the context of a starting session comes from.
-    ///
-    /// Only replies to `SessionStart` carry it; every other event still gets an empty reply.
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async
-
-    /// Sets where the edit scope of a workspace's agent comes from.
-    ///
-    /// A `PreToolUse` of a file-editing tool then waits for it, and its reply refuses a file outside
-    /// the scope (``AgentHookDialect/editRefusal(for:scope:)``); until then, and for an agent without a
-    /// scope, the reply is empty.
-    func provideEditScopes(_ provider: @escaping EditScopeProvider) async
-
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
     func provideMCPTools(_ handler: any MCPToolHandler) async
 
@@ -143,19 +97,8 @@ package protocol HookServer: Sendable {
     /// the reply is empty.
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async
 
-    /// Sets who runs the checks of flow lines posted to `/flow`; until then the reply is empty.
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
-
-    /// Sets who gives the agents' copies posted to `/copy` their synced and copied files; until then the
-    /// reply is 503 and the hook links the agent's own files itself.
-    func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async
-
-    /// Sets who answers the waits for workspace reports posted to `/reports`; until then the reply is
-    /// empty, and the agent is not woken.
-    func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async
-
-    /// Forgets what it keeps of the session `session`, whose process is gone without telling, such as one of a
-    /// pane that closed or exited.
+    /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
+    /// a pane that closed or exited.
     func forget(session: String)
 }
 
@@ -171,15 +114,6 @@ extension HookServer {
         try await start()
     }
 
-    /// A server no hook script reaches, such as a fake in a harness, has no copies to fill.
-    package func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {}
-
-    /// A server no agent's hooks reach, such as a fake in a harness, has no edits to refuse.
-    package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {}
-
-    /// A server no hook script reaches, such as a fake in a harness, wakes no agent.
-    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {}
-
     /// A server that keeps nothing of the sessions, such as a fake in a harness, has nothing to forget.
     package func forget(session: String) {}
 }
@@ -192,24 +126,24 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// `HookServer` on HTTP over TCP on 127.0.0.1, at a port the system picks.
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
-/// fake agent status or call tools. `POST /hook` takes hook events, read in the dialect of the agent
-/// `X-Drakkar-Agent-Kind` names (``AgentHookDialect``): every one gets an empty reply, Drakkar watches and
-/// never decides, except the start of a session or a subagent, whose reply may carry context for the agent,
-/// such as the projects of a workspace of a folder of several, and a file edit, whose reply refuses a file
-/// outside the workspace of the agent. `POST /mcp`
+/// fake agent status or call tools. `POST /hook` takes hook events, which the receiver reads
+/// (``HookReceiver``) and answers: every one gets an empty reply, Drakkar watches and never decides, except the start
+/// of a session, whose reply may carry context for the agent, such as the projects of a workspace of a folder of
+/// several or the reports it missed, and a file edit, whose reply refuses a file outside the workspace of the agent;
+/// the receiver writes both in the agent's dialect. `POST /mcp`
 /// is Drakkar's MCP server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
-/// stream of server messages. `POST /statusline` takes the status line input of an agent and answers
-/// with Drakkar's line as plain text.
+/// stream of server messages. `POST /statusline` takes the status line input of an agent, hands it to the
+/// receiver, and answers with Drakkar's line as plain text.
 ///
-/// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`) and
-/// answers with its decision. It is not a hook event: nothing reaches `events`. A check may run a test
+/// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`, this Mac's
+/// host) and answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
 /// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
 /// and once its head is read it moves to a pool of its own: busy checks never take the slots status
 /// hooks need.
 ///
 /// `POST /copy` with `{"copy": "<absolute path>", "reused": false}` comes from the hook that made an agent's
-/// copy: the reply, empty, waits until the agent copy has the project's synced and copied
-/// files (`AgentCopyFilesProvider`); 404 says Drakkar did nothing for it. At `HookServerTiming.copyDeadline`,
+/// copy: the reply, empty, waits until this Mac's host gave the agent copy the project's synced and copied
+/// files (``HookReceiver/fillAgentCopy(_:)``); 404 says it did nothing for it. At `HookServerTiming.copyDeadline`,
 /// before the hook's curl gives up, the copy stops and the reply is 202: the links come first, so the hook
 /// links nothing itself. Copying a large folder takes a while, so it shares the flow checks' pool, and it
 /// is not a hook event either.
@@ -221,9 +155,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
-    package nonisolated let events: AsyncStream<AgentEvent>
-    private let continuation: AsyncStream<AgentEvent>.Continuation
-    private let feed: AgentEventFeed
+    private let receiver: any HookReceiver
     package nonisolated let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
     package nonisolated let unexpandedMCPHeaders: AsyncStream<AgentKind>
@@ -233,12 +165,9 @@ package actor LocalHookServer: HookServer {
     private let slots: ConnectionSlots
     private let longSlots: ConnectionSlots
     private let reportSlots: ConnectionSlots
-    private let contexts = SessionContextSource()
-    private let editScopes = EditScopeSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
-    private let agentCopies = AgentCopySource()
     private let workspaceReports = WorkspaceReportSource()
     private let timing: HookServerTiming
     private let version: String
@@ -251,6 +180,7 @@ package actor LocalHookServer: HookServer {
     /// Creates a stopped server.
     ///
     /// - Parameters:
+    ///   - receiver: Reads the hooks and status lines, this Mac's host.
     ///   - token: Secret the requests must carry; a fresh random one by default.
     ///   - maxConnections: Connections served at once; more are closed as they arrive.
     ///   - maxLongRequests: Flow checks and copies answered at once, apart from `maxConnections`; more
@@ -259,15 +189,24 @@ package actor LocalHookServer: HookServer {
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
     ///   - dialects: How each agent's hooks read and are answered.
+    ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
+    ///     waking no agent.
+    ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
     package init(
+        receiver: any HookReceiver,
         token: String = LocalHookServer.makeToken(),
         maxConnections: Int = 32,
         maxLongRequests: Int = 16,
         maxReportWaits: Int = 64,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
-        dialects: AgentHookDialects = AgentAdapters.hookDialects
+        dialects: AgentHookDialects = AgentAdapters.hookDialects,
+        workspaceReports: WorkspaceReportsProvider? = nil,
+        flowChecks: FlowCheckProvider? = nil
     ) {
+        if let workspaceReports { self.workspaceReports.set(workspaceReports) }
+        if let flowChecks { self.flowChecks.set(flowChecks) }
+        self.receiver = receiver
         self.token = token
         self.version = version
         self.dialects = dialects
@@ -275,8 +214,6 @@ package actor LocalHookServer: HookServer {
         slots = ConnectionSlots(limit: maxConnections)
         longSlots = ConnectionSlots(limit: maxLongRequests)
         reportSlots = ConnectionSlots(limit: maxReportWaits)
-        (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self, bufferingPolicy: .bufferingNewest(1024))
-        feed = AgentEventFeed(translations: dialects.translations(), continuation: continuation)
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(
             of: AgentKind.self,
@@ -286,7 +223,6 @@ package actor LocalHookServer: HookServer {
 
     deinit {
         listener?.cancel()
-        continuation.finish()
         outageSink.finish()
         unexpandedSink.finish()
     }
@@ -353,13 +289,10 @@ package actor LocalHookServer: HookServer {
         }
         let handler = RequestHandler(
             token: token,
-            feed: feed,
+            receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink,
-            contexts: contexts,
-            editScopes: editScopes,
             statusLines: statusLines,
             flowChecks: flowChecks,
-            agentCopies: agentCopies,
             workspaceReports: workspaceReports,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version),
             dialects: dialects,
@@ -389,14 +322,6 @@ package actor LocalHookServer: HookServer {
         }
     }
 
-    package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
-        contexts.set(provider)
-    }
-
-    package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {
-        editScopes.set(provider)
-    }
-
     package func provideMCPTools(_ handler: any MCPToolHandler) {
         mcpTools.set(handler)
     }
@@ -405,23 +330,18 @@ package actor LocalHookServer: HookServer {
         statusLines.set(provider)
     }
 
+    /// Sets who runs the checks of flow lines posted to `/flow` in place of the one it was made with.
     package func provideFlowChecks(_ provider: @escaping FlowCheckProvider) {
         flowChecks.set(provider)
     }
 
-    // Async as the requirement is: a synchronous one loses to the protocol extension's empty default
-    // when called from outside the actor.
-    package func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {
-        agentCopies.set(provider)
-    }
-
-    // Async for the same reason.
-    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
+    /// Sets who answers the waits for workspace reports posted to `/reports` in place of the one it was made with.
+    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) {
         workspaceReports.set(provider)
     }
 
     package nonisolated func forget(session: String) {
-        feed.forget(session: session)
+        receiver.queueForget(session: session)
     }
 
     /// Flow checks and copies being answered now.
@@ -439,7 +359,6 @@ package actor LocalHookServer: HookServer {
         listener?.cancel()
         listener = nil
         endpoint = nil
-        continuation.finish()
         outageSink.finish()
         unexpandedSink.finish()
     }
@@ -565,13 +484,11 @@ struct RequestHandler: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
     let token: String
-    let feed: AgentEventFeed
+    /// Reads the hooks and status lines in the order they were queued.
+    let receiver: any HookReceiver
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
-    let contexts: SessionContextSource
-    let editScopes: EditScopeSource
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
-    let agentCopies: AgentCopySource
     let workspaceReports: WorkspaceReportSource
     let mcp: MCPResponder
     let dialects: AgentHookDialects
@@ -583,19 +500,18 @@ struct RequestHandler: Sendable {
         /// A flow line's check; the reply is its decision, given within `deadline`.
         case flow(FlowCheckRequest, deadline: Duration)
         /// An agent's copy to give the copy list; the empty reply comes once it is copied, within `deadline`.
-        case copy(AgentCopyRequest, deadline: Duration)
+        case copy(AgentCopyPost, deadline: Duration)
         /// A wait for reports of the workspaces the agent in the pane `agentID` created; the reply holds
         /// them, or is empty by `deadline`.
         case reports(agentID: String, deadline: Duration)
-        /// A session or subagent of `agent` started in the pane `agentID` (`event` has a
-        /// ``AgentEvent/contextMoment``); the reply may carry context for it.
-        case sessionStart(agent: AgentKind, agentID: String, event: AgentEvent)
-        /// A file-editing tool of `agent` is about to run in the pane `agentID`; the reply may refuse it.
-        case editGuard(agent: AgentKind, agentID: String, body: Data)
+        /// A hook of `agent` in the pane `agentID`; the reply may carry context for a session that starts, or
+        /// refuse a file edit.
+        case hook(agent: AgentKind, agentID: String?, body: Data)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
-        /// The status line input of the pane `agentID`; the reply is Drakkar's line.
-        case statusLine(agentID: String?, status: AgentUsage)
+        /// The status line input `body` of `agent` in the pane `agentID`, which reads as `status`; the reply is
+        /// Drakkar's line.
+        case statusLine(agent: AgentKind, agentID: String?, body: Data, status: AgentUsage)
     }
 
     /// Refuses a request by its head, before its body is read.
@@ -634,7 +550,7 @@ struct RequestHandler: Sendable {
         unexpandedMCPHeaders.yield(head.agentKind)
     }
 
-    /// Publishes the event in a request that passed `check(_:)` and returns what to answer with.
+    /// Returns what to answer a request that passed `check(_:)` with.
     func handle(_ request: HTTPRequest) -> Reply {
         let route = Route(target: request.head.path)
         if route == .mcp {
@@ -648,11 +564,8 @@ struct RequestHandler: Sendable {
             return flowCheck(request, of: kind, agentID: agent)
         }
         if route == .copy {
-            guard let body = Self.agentCopy(in: request.body) else { return .status(.badRequest) }
-            return .copy(
-                AgentCopyRequest(agentID: agent, copy: body.copy, reused: body.reused),
-                deadline: timing.copyDeadline
-            )
+            guard let post = AgentCopyPost(json: request.body) else { return .status(.badRequest) }
+            return .copy(post, deadline: timing.copyDeadline)
         }
         if route == .reports {
             // Not a hook event either: the agent's Stop came to `/hook` on its own.
@@ -661,29 +574,32 @@ struct RequestHandler: Sendable {
         }
         if route == .statusLine {
             guard let status = try? dialect.usage(statusLine: request.body) else { return .status(.badRequest) }
-            return .statusLine(agentID: agent, status: status)
+            return .statusLine(agent: kind, agentID: agent, body: request.body, status: status)
         }
-        do {
-            let reading = try feed.publish(request.body, of: kind, agentID: agent, receivedAt: Date())
-            return reply(to: reading, of: kind, agentID: agent, body: request.body)
-        } catch {
-            Self.log.error("Unreadable hook event: \(String(describing: error), privacy: .public)")
-            return .status(.badRequest)
-        }
+        return .hook(agent: kind, agentID: agent, body: request.body)
     }
 
-    /// The reply to a published hook event: context for a starting session, a check of a file edit,
-    /// an empty reply for the rest.
-    private func reply(to reading: AgentHookReading, of kind: AgentKind, agentID: String?, body: Data) -> Reply {
-        guard let agentID else { return .status(.ok) }
+    /// The reply to a hook once the receiver read it in its turn (`read`): context for a starting session, the
+    /// receiver's answer to a file edit, an empty reply for the rest; 400 for a body that is not a hook of the agent.
+    func hookResponse(
+        agent: AgentKind,
+        agentID: String?,
+        read: @Sendable () async -> AgentHookReading?
+    ) async -> Data {
+        guard let reading = await read() else {
+            Self.log.error("Unreadable hook event")
+            return HTTPStatus.badRequest.response
+        }
+        guard agentID != nil else { return HTTPStatus.ok.response }
         switch reading.reply {
-        case .context where contexts.isSet:
-            guard let event = reading.event else { return .status(.ok) }
-            return .sessionStart(agent: kind, agentID: agentID, event: event)
-        case .editCheck where editScopes.isSet:
-            return .editGuard(agent: kind, agentID: agentID, body: body)
-        default:
-            return .status(.ok)
+        // The host gave a starting session its context as it read the hook, in order with the hooks before: the
+        // reports it missed count as given there.
+        case .context,
+            // The host checked the edit against the agent's scope as it read the hook.
+            .editCheck:
+            return reading.output.map { HTTPStatus.ok.response(json: $0) } ?? HTTPStatus.ok.response
+        case .empty:
+            return HTTPStatus.ok.response
         }
     }
 
@@ -706,31 +622,6 @@ struct RequestHandler: Sendable {
             FlowCheckRequest(agent: agent, agentID: agentID, line: line, check: value("check"), body: request.body),
             deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
         )
-    }
-
-    /// The copy a `/copy` body names, and whether it was reused: `{"copy": "<absolute path>", "reused":
-    /// true}`, `reused` false when left out; `nil` for anything else.
-    static func agentCopy(in body: Data) -> (copy: URL, reused: Bool)? {
-        guard let decoded = try? JSONDecoder().decode(AgentCopyBody.self, from: body),
-            decoded.copy.hasPrefix("/"), !decoded.copy.contains("\0")
-        else { return nil }
-        return (URL(filePath: decoded.copy, directoryHint: .isDirectory), decoded.reused ?? false)
-    }
-
-    private struct AgentCopyBody: Decodable {
-        let copy: String
-        let reused: Bool?
-    }
-
-    /// The reply to the start of a session or a subagent of `agent` in the pane `agentID`: the context as the
-    /// hook's output in the agent's dialect, or an empty reply when there is none.
-    func sessionStartResponse(agent: AgentKind, agentID: String, event: AgentEvent) async -> Data {
-        guard let moment = event.contextMoment,
-            let context = await contexts.context(for: agentID, event: event), !context.isEmpty
-        else {
-            return HTTPStatus.ok.response
-        }
-        return HTTPStatus.ok.response(json: dialects[agent].contextOutput(context, at: moment))
     }
 
     /// Compares without stopping at the first difference, so timing does not reveal the token.
@@ -757,7 +648,7 @@ final class StatusLineSource: Sendable {
     }
 }
 
-/// The flow check provider, set once the app store is ready and read by every connection.
+/// The flow check provider, this Mac's host, read by every connection.
 final class FlowCheckSource: Sendable {
     private let provider = Mutex<FlowCheckProvider?>(nil)
 
@@ -771,22 +662,6 @@ final class FlowCheckSource: Sendable {
             return HTTPStatus.ok.response
         }
         return HTTPStatus.ok.response(json: output)
-    }
-}
-
-/// The agent copy provider, set once the app store is ready and read by every connection.
-final class AgentCopySource: Sendable {
-    private let provider = Mutex<AgentCopyFilesProvider?>(nil)
-
-    func set(_ provider: @escaping AgentCopyFilesProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    /// Gives `request.copy` the synced and copied files and returns the reply: 404 when the provider did
-    /// nothing for it, 503 until a provider is set; either way the hook links the agent's files itself.
-    func copy(_ request: AgentCopyRequest) async -> Data {
-        guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.serviceUnavailable.response }
-        return await provider(request) ? HTTPStatus.ok.response : HTTPStatus.notFound.response
     }
 }
 
@@ -816,79 +691,6 @@ struct LongAnswer: Sendable {
     init(_ response: Data, settle: (@Sendable (_ sent: Bool) -> Void)? = nil) {
         self.response = response
         self.settle = settle
-    }
-}
-
-/// Translates the hook events of every connection in the order they are read and publishes them.
-final class AgentEventFeed: Sendable {
-    private let translations: [AgentKind: any AgentHookTranslation]
-    private let continuation: AsyncStream<AgentEvent>.Continuation
-
-    /// Makes a feed of `translations` into `continuation`; the default agent's translation takes the hooks
-    /// of a kind without one.
-    init(translations: [AgentKind: any AgentHookTranslation], continuation: AsyncStream<AgentEvent>.Continuation) {
-        self.translations = translations
-        self.continuation = continuation
-    }
-
-    /// Forgets what the translations keep of `session`.
-    func forget(session: String) {
-        for translation in translations.values {
-            translation.forget(session: session)
-        }
-    }
-
-    /// Reads the hook `body` of `agent`, publishes the agent event it tells, if any, and returns it with what
-    /// the reply holds.
-    ///
-    /// - Throws: When the body is not a hook of the agent.
-    func publish(_ body: Data, of agent: AgentKind, agentID: String?, receivedAt: Date) throws -> AgentHookReading {
-        guard let translation = translations[agent] ?? translations[.defaultAgent] else {
-            return AgentHookReading(event: nil, reply: .empty)
-        }
-        // Yields under the translation's lock: the stream keeps the order of the translation.
-        return try translation.translate(body, agentID: agentID, receivedAt: receivedAt) { event in
-            continuation.yield(event)
-        }
-    }
-}
-
-/// The provider of session context, set once the app store is ready and read by every connection.
-final class SessionContextSource: Sendable {
-    private let provider = Mutex<SessionContextProvider?>(nil)
-
-    func set(_ provider: @escaping SessionContextProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    var isSet: Bool {
-        provider.withLock { $0 != nil }
-    }
-
-    func context(for agentID: String, event: AgentEvent) async -> String? {
-        guard let provider = provider.withLock({ $0 }) else { return nil }
-        return await provider(agentID, event)
-    }
-}
-
-/// The edit scope provider, set once the app store is ready and read by every connection.
-final class EditScopeSource: Sendable {
-    private let provider = Mutex<EditScopeProvider?>(nil)
-
-    func set(_ provider: @escaping EditScopeProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    var isSet: Bool {
-        provider.withLock { $0 != nil }
-    }
-
-    /// The reply to the file edit `body` of the pane `agentID`: a refusal in `dialect`, or an empty reply.
-    func response(agentID: String, body: Data, dialect: any AgentHookDialect) async -> Data {
-        guard let provider = provider.withLock({ $0 }), let scope = await provider(agentID),
-            let output = dialect.editRefusal(for: body, scope: scope)
-        else { return HTTPStatus.ok.response }
-        return HTTPStatus.ok.response(json: output)
     }
 }
 
@@ -977,12 +779,12 @@ package struct HookServerTiming: Sendable, Hashable {
     package var relistenDelays: [Duration]
 
     /// Seconds a wait for workspace reports takes at most by default; the agent's hook waits a little longer.
-    package static let reportWaitSeconds = 86_400
+    package static let reportWaitSeconds = HookAddress.reportWaitSeconds
 
     package init(
         requestTimeout: Duration = .seconds(10),
         flowCheckMargin: Duration = .seconds(5),
-        copyDeadline: Duration = .seconds(300),
+        copyDeadline: Duration = AgentCopyPost.deadline,
         reportWait: Duration = .seconds(reportWaitSeconds),
         relistenDelays: [Duration] = [.milliseconds(250), .seconds(1), .seconds(4), .seconds(15)]
     ) {
@@ -1080,21 +882,18 @@ private final class HookConnection: Sendable {
         switch reply {
         case .status(let status):
             respond(status.response)
-        case .sessionStart(let agent, let agentID, let event):
+        case .hook(let agent, let agentID, let body):
             let handler = self.handler
+            // Queued here, on the serial queue, in the order the requests were read.
+            let read = handler.receiver.queueHook(body, of: agent, agentID: agentID)
             Task {
-                let reply = await handler.sessionStartResponse(agent: agent, agentID: agentID, event: event)
-                self.respond(reply)
+                self.respond(await handler.hookResponse(agent: agent, agentID: agentID, read: read))
             }
-        case .editGuard(let agent, let agentID, let body):
-            let source = handler.editScopes
-            let dialect = handler.dialects[agent]
-            Task {
-                self.respond(await source.response(agentID: agentID, body: body, dialect: dialect))
-            }
-        case .statusLine(let agentID, let status):
+        case .statusLine(let agent, let agentID, let body, let status):
             let source = handler.statusLines
+            let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
             Task {
+                await read()
                 self.respond(await source.response(agentID: agentID, status: status))
             }
         case .mcp(let request):
@@ -1110,9 +909,10 @@ private final class HookConnection: Sendable {
             let source = handler.flowChecks
             answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }
         case .copy(let request, let deadline):
-            let source = handler.agentCopies
+            let receiver = handler.receiver
             answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.accepted.response) {
-                LongAnswer(await source.copy(request))
+                let filled = await receiver.fillAgentCopy(request)
+                return LongAnswer(filled ? HTTPStatus.ok.response : HTTPStatus.notFound.response)
             }
         case .reports(let agentID, let deadline):
             let source = handler.workspaceReports

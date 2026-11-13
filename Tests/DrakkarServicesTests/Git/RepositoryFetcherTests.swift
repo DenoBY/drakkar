@@ -1,8 +1,9 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("RepositoryFetcher")

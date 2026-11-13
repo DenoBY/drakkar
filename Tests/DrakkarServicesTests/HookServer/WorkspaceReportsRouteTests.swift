@@ -1,7 +1,9 @@
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 private let testSession = "1b6e0004-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
@@ -59,7 +61,7 @@ struct WorkspaceReportsRouteTests {
 
     @Test("Reports come back as text; an agent with none, or a request without a pane, gets an empty reply")
     func immediateAnswers() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
         let endpoint = try await server.start()
         let held = HeldReports()
         await server.provideWorkspaceReports { agentID in
@@ -76,7 +78,13 @@ struct WorkspaceReportsRouteTests {
 
     @Test("A held wait answers once its reports are in, and takes no slot that hooks or flow checks need")
     func heldWait() async throws {
-        let server = LocalHookServer(token: "t0k", maxConnections: 2, maxLongRequests: 1, maxReportWaits: 2)
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            maxConnections: 2,
+            maxLongRequests: 1,
+            maxReportWaits: 2
+        )
         let endpoint = try await server.start()
         let held = HeldReports()
         await server.provideWorkspaceReports { await held.wait($0) }
@@ -100,7 +108,7 @@ struct WorkspaceReportsRouteTests {
 
     @Test("A caller that hangs up ends its wait")
     func hangUp() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
         let endpoint = try await server.start()
         let held = HeldReports()
         await server.provideWorkspaceReports { await held.wait($0) }
@@ -116,7 +124,11 @@ struct WorkspaceReportsRouteTests {
 
     @Test("At its deadline a wait gets an empty reply; reports that come after it are not sent")
     func deadline() async throws {
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(reportWait: .milliseconds(300)))
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            timing: HookServerTiming(reportWait: .milliseconds(300))
+        )
         let endpoint = try await server.start()
         let held = HeldReports()
         await server.provideWorkspaceReports { await held.wait($0) }
@@ -137,7 +149,7 @@ struct WorkspaceReportsRouteTests {
 
     @Test("The Stop command wakes the agent with the reports on stderr and exit 2; with none it exits 0 silently")
     func stopCommand() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
         let endpoint = try await server.start()
         let held = HeldReports()
         await server.provideWorkspaceReports { agentID in

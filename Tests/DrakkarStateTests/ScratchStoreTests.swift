@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -67,9 +69,13 @@ struct ScratchStoreTests {
     ) -> Harness {
         let harness = Harness(
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings) },
-            supportFolder: Self.support
+            supportFolder: Self.support,
+            turns: .harness(
+                wakeGrace: .milliseconds(50),
+                probeInterval: .milliseconds(20),
+                checkInterval: .milliseconds(20)
+            )
         )
-        harness.store.agentWakeGrace = .milliseconds(50)
         harness.settings.current.withLock { $0.scratch = settings }
         if let saved { harness.appState.saved.withLock { $0 = AppState(scratch: saved) } }
         harness.files.add(Self.notes, .folder)
@@ -107,11 +113,11 @@ struct ScratchStoreTests {
     func firstOpen() async throws {
         let fixture = try await fixture()
         #expect(fixture.scratch.pane == nil)
-        #expect(fixture.harness.files.kind(of: Self.defaultFolder) == nil)
+        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
 
         let pane = try await fixture.openWindow()
 
-        #expect(fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
+        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
         #expect(pane.directory == Self.defaultFolder)
         let command = try #require(pane.command?.command)
         #expect(command.contains("--permission-mode default"))
@@ -129,10 +135,10 @@ struct ScratchStoreTests {
     func outsideProjects() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
-        let context = await fixture.app.sessionStartContext(
-            forAgent: pane.agentID,
-            event: .sessionStart,
-            session: pane.sessionID
+        let context = await fixture.harness.hooks.sessionStartContext(
+            ofAgent: pane.agentID,
+            session: pane.sessionID ?? "",
+            reason: .startup
         )
         #expect(context == nil)
         try fixture.sessionStarted()
@@ -267,8 +273,8 @@ struct ScratchStoreTests {
 
         let data = try JSONEncoder().encode(fixture.app.snapshot())
         #expect(try JSONDecoder().decode(AppState.self, from: data).scratch == saved)
-        let older = #"{"version":3,"projects":[],"groups":[],"windows":[]}"#
-        #expect(try JSONDecoder().decode(AppState.self, from: Data(older.utf8)).scratch == nil)
+        let withoutScratch = #"{"version":4,"projects":[],"groups":[],"windows":[]}"#
+        #expect(try JSONDecoder().decode(AppState.self, from: Data(withoutScratch.utf8)).scratch == nil)
     }
 
     // MARK: - Sessions
@@ -297,6 +303,35 @@ struct ScratchStoreTests {
         // The old one keeps its folder, for a resume.
         let sessions = try #require(fixture.app.snapshot().scratch?.sessions)
         #expect(sessions.contains(record(session, in: Self.defaultFolder)))
+    }
+
+    @Test("A start whose folder is still looked for when another start comes gives way to it")
+    func newerStartWins() async throws {
+        let fixture = try await fixture()
+        let first = try await fixture.openWindow()
+        var settings = fixture.app.settings
+        settings.scratch.folder = Self.notes.path(percentEncoded: false)
+        await fixture.app.saveSettings(settings)
+        let app = fixture.app
+        let notes = Self.notes.standardizedFileURL.path(percentEncoded: false)
+        fixture.harness.files.beforeAnswer.withLock { hook in
+            hook = { url in
+                guard url.standardizedFileURL.path(percentEncoded: false) == notes else { return }
+                // While the folder of the first New is looked for, the settings go back and New comes again.
+                await Task { @MainActor in
+                    var settings = app.settings
+                    settings.scratch.folder = nil
+                    await app.saveSettings(settings)
+                    app.scratch.new()
+                }.value
+            }
+        }
+
+        fixture.scratch.new()
+        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
+        let started = try #require(fixture.scratch.pane)
+        #expect(started.directory == Self.defaultFolder)
+        #expect(fixture.app.snapshot().scratch?.sessions.contains { $0.folder == Self.notes } != true)
     }
 
     @Test("New drops a session that never got a prompt: nothing can resume it")
@@ -533,6 +568,7 @@ struct ScratchStoreTests {
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(!stackHolds(fixture))
         #expect(scratch.unseenEvent == nil)
 
@@ -540,6 +576,7 @@ struct ScratchStoreTests {
         onDesktop = false
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(stackHolds(fixture))
         #expect(scratch.unseenEvent == .done)
 
@@ -567,6 +604,7 @@ struct ScratchStoreTests {
         scratch.desktopChanged()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(stackHolds(fixture))
         #expect(scratch.unseenEvent == .done)
 
@@ -635,7 +673,7 @@ struct ScratchStoreTests {
         fixture.scratch.show()
         let folder = URL(filePath: missing, directoryHint: .isDirectory)
         #expect(await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(folder)) })
-        #expect(fixture.harness.files.kind(of: folder) == nil)
+        #expect(await fixture.harness.files.kind(of: folder) == nil)
     }
 
     @Test("Without the settings of a clean start the agent does not start, and a project's agent does")
@@ -747,6 +785,31 @@ struct ScratchStoreTests {
         #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
     }
 
+    @Test(
+        "Resume while the machine cannot tell whether the conversation is there keeps it and says so; Try again resumes it"
+    )
+    func resumeWithoutConnection() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        let session = try #require(pane.sessionID)
+        try fixture.sessionStarted()
+        try fixture.post(Hook.prompt(session))
+        try fixture.post(Hook.stop(session, tasks: "[]"))
+        fixture.scratch.paneExited(pane, code: 0)
+        fixture.harness.sessions.transcriptsUnknown.withLock { $0 = true }
+
+        fixture.scratch.resumeEnded()
+        #expect(await eventually { fixture.scratch.screen == .didNotStart(.notConnected) })
+        #expect(ScratchStartFailure.notConnected.reason == "Not connected — couldn't check this conversation.")
+        #expect(fixture.scratch.pane == nil)
+        #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
+
+        fixture.harness.sessions.transcriptsUnknown.withLock { $0 = false }
+        fixture.scratch.retry()
+        #expect(await eventually { fixture.scratch.pane?.command != nil })
+        #expect(fixture.scratch.pane?.sessionID == session)
+    }
+
     @Test("Resume after the exit of a session that never got a prompt starts a new one")
     func resumeWithoutConversation() async throws {
         let fixture = try await fixture()
@@ -829,9 +892,7 @@ struct ScratchStoreTests {
     @Test("A background task past its deadline ends the wait")
     func taskDeadline() async throws {
         let fixture = try await fixture()
-        let clock = TaskClock()
-        fixture.app.now = { clock.date }
-        fixture.app.taskDeadlineCheckInterval = .milliseconds(20)
+        let clock = fixture.harness.clock.stop()
         let pane = try await fixture.openWindow()
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
@@ -840,18 +901,18 @@ struct ScratchStoreTests {
         #expect(pane.statusWord == "waiting · 1 monitor")
         clock.date += 700
         #expect(await eventually { pane.status == .done })
-        #expect(!fixture.app.isAnyAgentWorking)
+        #expect(await eventually { await fixture.harness.hostAwake()?.agents == 0 })
     }
 
     @Test("A background shell found to serve is not waited for, and the turn ends")
     func serverShell() async throws {
         let fixture = try await fixture()
-        fixture.app.serverProbeInterval = .milliseconds(20)
         fixture.harness.serverProbe.serving.withLock { $0 = ["make"] }
         let pane = try await fixture.openWindow()
-        pane.processID = 4242
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
+        #expect(await fixture.harness.list([AgentPresence(pid: 4242, sessionID: try #require(session))]))
+        #expect(await eventually { pane.processID == 4242 })
         try fixture.post(Hook.stop(session, tasks: Hook.shells(["b1"])))
         #expect(await eventually { pane.status == .done })
     }
@@ -863,11 +924,18 @@ struct ScratchStoreTests {
         let session = try #require(pane.sessionID)
         try fixture.sessionStarted()
         try fixture.post(Hook.prompt(session))
-        fixture.app.adoptRegistry([
-            AgentPresence(pid: 4242, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(5))
-        ])
-        #expect(pane.processID == 4242)
-        #expect(pane.status == .idle)
+        #expect(
+            await fixture.harness.list([
+                AgentPresence(
+                    pid: 4242,
+                    sessionID: session,
+                    status: .idle,
+                    statusUpdatedAt: Date().addingTimeInterval(5)
+                )
+            ])
+        )
+        #expect(await eventually { pane.processID == 4242 })
+        #expect(await eventually { pane.status == .idle })
     }
 
     @Test("Quit counts a busy agent of the window; an idle one no")
@@ -886,7 +954,8 @@ struct ScratchStoreTests {
         #expect(place.status == .working)
         #expect(fixture.scratch.isBusy)
         #expect(fixture.app.shouldConfirmQuit)
-        #expect(fixture.app.isAnyAgentWorking)
+        // The Scratch agent works on this Mac: it keeps the Mac awake as any other there.
+        #expect(await eventually { await fixture.harness.hostAwake()?.agents == 1 })
     }
 
     // MARK: - Notices
@@ -902,12 +971,14 @@ struct ScratchStoreTests {
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(!stackHolds(fixture))
         #expect(fixture.scratch.unseenEvent == nil)
 
         fixture.scratch.hide()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(stackHolds(fixture))
         #expect(fixture.scratch.unseenEvent == .done)
         let notice = try #require(
@@ -959,6 +1030,7 @@ struct ScratchStoreTests {
         fixture.scratch.hide()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         let notice = try #require(
             fixture.app.noticeCenter.stack(in: .project(fixture.window.id)).first { $0.source.isScratch }
         )

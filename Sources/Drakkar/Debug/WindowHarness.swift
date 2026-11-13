@@ -1,5 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -14,7 +18,8 @@ import Synchronization
 /// close, closepane (Close the pane? over a shell
 /// running `npm run dev`), closepane-live (⌘W on real shells, see `closeLivePanes`), closetab, closetab-two,
 /// closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
-/// nwname, created, exited (ring-buffer's claude exited with 1), exited-clean (the same with 0), notfound, wserror,
+/// nwname, nw-machines (-menu, -dev, -only: ``MachinesHarnessFixture``), created, exited (ring-buffer's claude
+/// exited with 1), exited-clean (the same with 0), notfound, wserror,
 /// nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added, multi-branch, multi-log, multi-runsetup,
 /// multi-setupfailed (a folder of several repositories, see `multiRepo(in:)`),
 /// gitlog, gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search,
@@ -47,7 +52,8 @@ import Synchronization
 /// fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over its scroller),
 /// tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53% working and a shell), for
 /// the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the first claude's copies open under
-/// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
+/// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
+/// with servers (``RemoteScreensHarness``).
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -62,6 +68,8 @@ final class WindowHarness {
     /// The Git screens of the states that show them: the root's branch menu and its Git log.
     private let gitFeature: GitFeature?
     private let backlog: BacklogMode
+    /// The servers of the remote states (``RemoteScreensHarness``).
+    private let remote: RemoteScreensHarness?
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -69,9 +77,12 @@ final class WindowHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
         manyCopies = state == "worktrees-many" || state == "worktrees-cleanup"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
+        // This Mac's host serves the services that are its, as the app's does.
+        let thisMac = AppDelegate.makeThisMac(storage: .inMemory)
         demo = DemoServices(
             root: root,
             claude: claude,
+            thisMac: thisMac.client,
             withCopies: state.hasPrefix("worktrees") || state == "tabrows-copies",
             manyCopies: manyCopies,
             withSessions: state.hasPrefix("rowmenu"),
@@ -82,16 +93,22 @@ final class WindowHarness {
             losesHookServer: state == "notices-history"
         )
         var services = demo.services
-        if state == "inbox" { services.automations = InboxHarnessServices.make(root: root) }
-        store = AppStore(services: services)
+        if state == "inbox" || state.hasPrefix("remote-inbox") {
+            services.automations = InboxHarnessServices.make(root: root)
+        }
+        // The "+" menu with servers lists the projects that live only on them.
+        if state == "remote-picker" { services.appState = DemoAppState(projects: RemoteScreensHarness.serverProjects) }
+        store = AppStore(services: services, thisMac: thisMac)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
         let hooks = WindowHooks()
         backlog = BacklogMode(hooks: hooks)
         hooks.backlog = backlog
+        remote = state.hasPrefix("remote") ? RemoteScreensHarness(state: state) : nil
+        remote?.install(in: hooks)
         if state == "multi-branch" || state == "multi-log" {
-            let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: SystemFileReader()))
+            let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()))
             feature.install(in: hooks)
             gitFeature = feature
         } else {
@@ -145,6 +162,8 @@ final class WindowHarness {
             return
         }
         prepareWorkspaceFiles()
+        // The project read its settings before they were written, and the demo's folder tells it of no change.
+        await drakkar.reloadWorkspaceSettings()
         store.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
@@ -153,6 +172,10 @@ final class WindowHarness {
         await settle()
         if state.hasPrefix("picker") {
             await showPicker(drakkar)
+            return
+        }
+        if let remote {
+            await showRemote(remote, drakkar)
             return
         }
         if await showSetup(drakkar) { return }
@@ -260,7 +283,7 @@ final class WindowHarness {
                     windowSize: 1_000_000,
                     percent: percent
                 )
-                _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
+                store.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
             }
         }
         // No events left unseen, except in the notices state.
@@ -365,7 +388,7 @@ final class WindowHarness {
     private func showTabRows(_ project: ProjectStore) async {
         func report(_ percent: Int, for pane: PaneModel) {
             let context = AgentUsage.Context(usedTokens: percent * 10_000, windowSize: 1_000_000, percent: percent)
-            _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
+            store.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
         }
         func send(
             _ pane: PaneModel,
@@ -583,6 +606,42 @@ final class WindowHarness {
         return true
     }
 
+    /// New workspace of a project on this Mac and dev-1 (``MachinesHarnessFixture``), its Machine menu open for
+    /// nw-machines-menu.
+    private func showNewWorkspaceMachines(
+        _ state: String,
+        controller: ProjectWindowController,
+        window: NSWindow
+    ) async {
+        controller.newWorkspaceMachines = { project in
+            MachinesHarnessFixture.newWorkspace(project: project.project.name, state: state)
+        }
+        if state == "nw-machines-only" {
+            controller.newWorkspace(filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login"))
+        } else {
+            controller.newWorkspaceWithOptions(nil)
+        }
+        guard state == "nw-machines-menu" else { return }
+        await settle()
+        // The Machine select opens its menu on a press, as a click does.
+        let select = views(of: NSView.self, in: window.contentView).first { $0.accessibilityLabel() == "Machine" }
+        if let select,
+            let press = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: select.convert(NSPoint(x: 4, y: 4), to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        {
+            select.mouseDown(with: press)
+        }
+    }
+
     /// Runs the store actions that lead to a state: dialogs, errors, new workspaces.
     private func runFlow(
         _ state: String,
@@ -595,6 +654,8 @@ final class WindowHarness {
             controller.newWorkspaceWithOptions(nil)
         case "shareddb-strip":
             await project.newWorkspace(agent: .claude)
+        case "nw-machines", "nw-machines-menu", "nw-machines-dev", "nw-machines-only":
+            await showNewWorkspaceMachines(state, controller: controller, window: window)
         case "nw", "nwtaken", "nwname":
             controller.newWorkspaceWithOptions(nil)
             guard state != "nw" else { return }
@@ -1100,6 +1161,49 @@ final class WindowHarness {
         _ = button?.press()
     }
 
+    /// The remote states: the Inbox, the Backlog, the "+" menu and the bell first where they need them, then the
+    /// machines (``RemoteScreensHarness``).
+    private func showRemote(_ remote: RemoteScreensHarness, _ drakkar: ProjectStore) async {
+        guard let controller = coordinator.frontController ?? anyController(), let window = controller.window else {
+            return
+        }
+        if remote.state.hasPrefix("remote-inbox") {
+            InboxHarnessServices.fill(store, project: drakkar)
+            for _ in 0..<40 where store.inbox.visibleItems.isEmpty {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        if remote.state == "remote-backlog" {
+            drakkar.show(.backlog)
+            await BacklogHarness.show("backlog", project: drakkar, mode: backlog, window: window)
+            remote.markBacklog(of: drakkar)
+        }
+        let sidebar = views(of: WorkspacesSidebar.self, in: window.contentView).first
+        await remote.apply(
+            to: drakkar,
+            window: window,
+            sidebar: sidebar,
+            scratch: coordinator.scratch,
+            store: store
+        )
+        await settle()
+        if remote.state.hasPrefix("remote-sessions") { remote.showSessions(of: drakkar) }
+        // Its tab came forward meanwhile: the Backlog again.
+        if remote.state == "remote-backlog" { drakkar.show(.backlog) }
+        if remote.state == "remote-picker" { controller.openProjectPicker(nil) }
+        if remote.state.hasPrefix("remote-scratch"), let scratch = coordinator.scratch?.window {
+            // The snapshot draws the largest window on screen: the Scratch window alone.
+            window.orderOut(nil)
+            await settle()
+            if remote.state == "remote-scratch-menu" {
+                views(of: ScratchMachineButton.self, in: scratch.contentView).first?.onPress?()
+            }
+        }
+        if remote.state == "remote-bell" {
+            press(in: window) { $0.accessibilityIdentifier() == TitleBarView.bellIdentifier }
+        }
+    }
+
     private func anyController() -> ProjectWindowController? {
         NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
     }
@@ -1221,6 +1325,8 @@ final class WindowHarness {
                 contents: Self.json(settings).map { Data($0.utf8) }
             )
         }
+        // The projects read their settings before these were written, and the demo's folder tells them of no change.
+        for member in ivroshe.members { await member.reloadWorkspaceSettings() }
         let projects = files.map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0.project)")) }
         await ivroshe.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
@@ -1437,6 +1543,7 @@ private final class DemoServices: Sendable {
     init(
         root: URL,
         claude: URL,
+        thisMac client: HostClient,
         withCopies: Bool,
         manyCopies: Bool = false,
         withSessions: Bool,
@@ -1468,11 +1575,19 @@ private final class DemoServices: Sendable {
             appState: DemoAppState(),
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
-            files: SystemFileProbe(),
+            folderWatcher: DemoWatcher(),
+            files: HostFileProbe {
+                DiskFiles.kind(of: $0)
+            } nestedRepositories: {
+                NestedRepositories.firstLevel(in: $0)
+            },
+            workspaceSettings: HostWorkspaceSettings(client: client),
+            agentFiles: HostAgentFiles(client: client),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,
-            commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
+            commandLines: realCommandLines ? DarwinProcessTable() : DemoCommandLines(),
+            leftBehind: HostWorktrees(client: client),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
         )
@@ -1949,6 +2064,8 @@ private actor DemoWorktrees: WorktreeManager {
 }
 
 extension DemoWorktrees: WorktreeInventory {
+    func forgetEntry(gitdir: URL) async throws {}
+
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         if let entries = DemoMultiRepo.entries(of: repository, demo: root) {
             let made = madeGroupWorktrees[repository.standardizedFileURL.lastPathComponent] ?? []
@@ -2023,17 +2140,13 @@ private actor DemoHookServer: HookServer {
         }
     }
 
-    nonisolated var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
-
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")
     }
 
     func stop() async {}
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async { tools = handler }
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 
     func callTool(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult? {
         await tools?.call(tool: tool, arguments: arguments, agentID: agentID)
@@ -2090,8 +2203,6 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
     }
 
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }
-
-    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
 
     private static func exists(_ name: String, in project: URL) -> Bool {
         FileManager.default.fileExists(atPath: project.appending(path: name).path(percentEncoded: false))
@@ -2161,7 +2272,7 @@ private struct DemoSessions: SessionStore {
     func liveSessions() async -> [AgentPresence] { [] }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 }
 
 private actor DemoSettings: SettingsStore {
@@ -2177,7 +2288,13 @@ private actor DemoSettings: SettingsStore {
 }
 
 private struct DemoAppState: AppStateStore {
-    func load() async throws(PersistenceError) -> AppState? { nil }
+    /// The projects Welcome lists before any opens.
+    var projects: [Project] = []
+
+    func load() async throws(PersistenceError) -> AppState? {
+        projects.isEmpty ? nil : AppState(projects: projects)
+    }
+
     func save(_ state: AppState) async throws(PersistenceError) {}
 }
 
@@ -2188,6 +2305,11 @@ private struct DemoNotifier: Notifier {
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
+}
+
+/// No files outside a repository: the demo's Git log has none untracked.
+private struct DemoFileReader: FileReader {
+    func read(_ file: URL, limit: Int) async -> Data? { nil }
 }
 
 private struct DemoWatcher: FileWatcher {
@@ -2524,6 +2646,7 @@ nonisolated private struct DemoGitDetails: GitDetails {
     func commitMessage(of commit: String, in repository: URL) async throws -> String { "" }
     func branches(containing commit: String, in repository: URL) async throws -> [String] { [] }
     func userName(in repository: URL) async throws -> String? { "Novak.J" }
+    func userEmail(in repository: URL) async throws -> String? { "deno@example.com" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }

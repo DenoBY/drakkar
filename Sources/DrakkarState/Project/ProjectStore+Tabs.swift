@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -120,8 +120,15 @@ extension ProjectStore {
                 ) ?? [:]
             let workspace = tab.map(workspaceEnvironment(of:)) ?? [:]
             let environment = integration.merging(workspace) { _, own in own }
-            pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
-            pane.generation += 1
+            if isServerPlace {
+                openServerShell(in: pane, environment: environment)
+            } else {
+                pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
+                pane.generation += 1
+            }
+        } else if isServerPlace {
+            // The server's host launches it with its own program and files.
+            app?.launchServerAgent(in: pane, start: start, of: self)
         } else {
             app?.launchAgent(in: pane, start: start)
         }
@@ -194,8 +201,8 @@ extension ProjectStore {
             return
         }
         let isShell = pane.kind == .shell || pane.isInShell
-        if isShell, case .program(let pid) = foreground, askBeforeClosingRunningPane {
-            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: programName(pid)))
+        if isShell, askBeforeClosingRunningPane, let program = runningProgram(foreground) {
+            dialog = .closePane(PaneCloseRequest(tabID: tab.id, paneID: pane.id, program: program.name))
             return
         }
         if isAlone { requestClose(tab) } else { removePane(pane, from: tab) }
@@ -206,6 +213,15 @@ extension ProjectStore {
     private func programName(_ pid: Int32?) -> String? {
         guard let pid, !services.commandLines.isSessionShell(pid) else { return nil }
         return services.commandLines.arguments(of: pid).flatMap { ProcessArguments.commandLine($0) }
+    }
+
+    /// The program in front of a shell; `nil` while the shell waits at its prompt.
+    private func runningProgram(_ foreground: PaneForeground?) -> ShellProgram? {
+        switch foreground {
+        case .program(let pid): ShellProgram(name: programName(pid))
+        case .serverProgram(let line): ShellProgram(name: line)
+        case .prompt, nil: nil
+        }
     }
 
     /// Applies the answer of "Close the pane?": closes the pane and stops its program, or keeps it.
@@ -260,8 +276,8 @@ extension ProjectStore {
     package func runningPrograms(in tab: TabModel, foregrounds: [UUID: PaneForeground]) -> TabPrograms? {
         var programs = TabPrograms(tabID: tab.id, names: [], unnamed: 0)
         for pane in tab.orderedPanes where pane.kind == .shell || pane.isInShell {
-            guard case .program(let pid) = foregrounds[pane.id] else { continue }
-            if let name = programName(pid) { programs.names.append(name) } else { programs.unnamed += 1 }
+            guard let program = runningProgram(foregrounds[pane.id]) else { continue }
+            if let name = program.name { programs.names.append(name) } else { programs.unnamed += 1 }
         }
         return programs.names.isEmpty && programs.unnamed == 0 ? nil : programs
     }
@@ -276,23 +292,27 @@ extension ProjectStore {
         app?.settings.askBeforeClosingRunningPane ?? true
     }
 
-    /// Closes every open tab but `tab`: idle ones at once, those with running programs and busy ones
-    /// after their questions, the programs' first.
+    /// Closes every open tab of the project's strip but `tab`, those of its other places too.
+    ///
+    /// Idle ones close at once, those with running programs and busy ones after their questions, the programs' first.
+    /// The questions are this store's, the place on show.
     ///
     /// - Parameters:
     ///   - tab: The tab that stays.
     ///   - foregrounds: What runs in the terminals of the panes, by pane id.
     package func closeOtherTabs(than tab: TabModel, foregrounds: [UUID: PaneForeground] = [:]) {
-        let others = openTabs.filter { $0 !== tab }
+        let others = strip.tabs.filter { $0.tab !== tab }
         let askAgent = askBeforeClosingWorkingAgent
-        let busy = others.filter(\.isBusy)
+        let busy = others.map(\.tab).filter(\.isBusy)
         let running =
             askBeforeClosingRunningPane
-            ? others.filter { !$0.isBusy }.compactMap { runningPrograms(in: $0, foregrounds: foregrounds) }
+            ? others.filter { !$0.tab.isBusy }.compactMap {
+                $0.store.runningPrograms(in: $0.tab, foregrounds: foregrounds)
+            }
             : []
         let asked = Set(running.map(\.tabID))
-        for other in others where (!other.isBusy || !askAgent) && !asked.contains(other.id) {
-            close(other, answer: other.isBusy ? .keepRunning : .stop)
+        for other in others where (!other.tab.isBusy || !askAgent) && !asked.contains(other.tab.id) {
+            other.store.close(other.tab, answer: other.tab.isBusy ? .keepRunning : .stop)
         }
         activate(tab)
         let agentQuestion = askAgent && !busy.isEmpty ? CloseRequest(tabIDs: busy.map(\.id)) : nil
@@ -319,10 +339,11 @@ extension ProjectStore {
             return
         }
         if dontAskAgain { app?.stopAskingBeforeClosingPane() }
-        let tabs = request.tabs.compactMap { tab(id: $0.tabID) }
+        // Close other tabs asks about the tabs of every place of the strip.
+        let tabs = request.tabs.compactMap { stripTab(id: $0.tabID) }
         let askAgent = askBeforeClosingWorkingAgent
         var next = request.then
-        let nowBusy = askAgent ? tabs.filter(\.isBusy).map(\.id) : []
+        let nowBusy = askAgent ? tabs.map(\.tab).filter(\.isBusy).map(\.id) : []
         if !nowBusy.isEmpty {
             var asked = next ?? CloseRequest(tabIDs: [])
             asked.tabIDs += nowBusy
@@ -330,8 +351,8 @@ extension ProjectStore {
         }
         // The next question first: closing the tabs below leaves it alone, as it does not name them.
         dialog = next.map { .close($0) }
-        for tab in tabs where !nowBusy.contains(tab.id) {
-            self.close(tab, answer: tab.isBusy ? .keepRunning : .stop)
+        for entry in tabs where !nowBusy.contains(entry.tab.id) {
+            entry.store.close(entry.tab, answer: entry.tab.isBusy ? .keepRunning : .stop)
         }
     }
 
@@ -346,16 +367,17 @@ extension ProjectStore {
         guard answer != .cancel else { return }
         if dontAskAgain { app?.stopAskingBeforeClosingTab() }
         if let path = request.forgetting {
-            if let copy = workspace(at: path) { forgetMissing(copy) }
+            if let copy = workspace(at: path) { Task { await forgetMissing(copy) } }
             return
         }
         for id in request.tabIDs {
-            guard let tab = tab(id: id) else { continue }
+            // Close other tabs asks about the busy tabs of every place of the strip.
+            guard let entry = stripTab(id: id) else { continue }
             if let paneID = request.paneID {
                 // A pane gone meanwhile leaves the rest of its tab open: the question was about it alone.
-                if let pane = tab.panes[paneID] { removePane(pane, from: tab) }
+                if let pane = entry.tab.panes[paneID] { entry.store.removePane(pane, from: entry.tab) }
             } else {
-                close(tab, answer: answer)
+                entry.store.close(entry.tab, answer: answer)
             }
         }
     }
@@ -384,8 +406,10 @@ extension ProjectStore {
     /// Removes a tab and its panes; their terminals stop when the views let go of them.
     func removeTab(_ tab: TabModel) {
         let forgetting = dropFromCloseQuestions(tab)
+        // Close other tabs of another place of the strip may ask about it there.
+        for store in placeGroup where store !== self { _ = store.dropFromCloseQuestions(tab) }
         app?.agentsStopped(tab.orderedPanes)
-        for pane in tab.orderedPanes { review?.dropDeferredDelete(of: pane.agentID, tells: false) }
+        for pane in tab.orderedPanes { review?.forgetDeferredDelete(of: pane.agentID) }
         if activeTabID == tab.id { activateNeighbor(of: tab) }
         tabs.removeAll { $0 === tab }
         if lastTabIDs[tab.workspacePath] == tab.id { lastTabIDs[tab.workspacePath] = nil }
@@ -401,7 +425,7 @@ extension ProjectStore {
         scheduleSubagentCopyChecks(of: freed)
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
         // removal: Forget closes the copy's other tabs.
-        if let forgetting, let copy = workspace(at: forgetting) { forgetMissing(copy) }
+        if let forgetting, let copy = workspace(at: forgetting) { Task { await forgetMissing(copy) } }
         app?.inbox.noteAgentStatusChanged()
     }
 
@@ -441,7 +465,7 @@ extension ProjectStore {
         // Its shell exited, or its agent, while a question about it was open: nothing is left to ask about.
         dropQuestions(aboutPane: pane.id)
         app?.agentsStopped([pane])
-        review?.dropDeferredDelete(of: pane.agentID, tells: false)
+        review?.forgetDeferredDelete(of: pane.agentID)
         if !tab.remove(pane.id) {
             if !workspace(of: tab).isMain, pane.kind.isAgent {
                 workspace(of: tab).lastSessionID = pane.hasTranscript ? pane.sessionID : nil
@@ -554,19 +578,43 @@ extension ProjectStore {
         // The meter of an agent that is gone would only mislead.
         pane.usage = nil
         guard pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
-        // Its turn ended with the process: a deletion waiting for its Stop waits no more.
-        review?.dropDeferredDelete(of: pane.agentID)
+        guard isServerPlace, let terminals = services.serverTerminals else {
+            noteExit(of: pane, code: code)
+            return
+        }
+        // A server's session may have ended with its machine: the pane tells Lost rather than an exit, and one
+        // notice tells the restart for all its panes.
+        let (generation, id) = (pane.generation, pane.id)
+        Task { [weak self, weak pane] in
+            let ended = await terminals.endedWithMachine(pane: id)
+            // Re-check after await: the pane may have closed or started again meanwhile.
+            guard let self, let pane, pane.generation == generation, pane.exit == nil else { return }
+            pane.endedWithMachine = ended
+            if let ended { self.app?.sessionEndedWithMachine(pane, of: self, at: ended) }
+            self.noteExit(of: pane, code: code)
+        }
+    }
+
+    private func noteExit(of pane: PaneModel, code: Int32) {
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        pane.noteExit(code: code)
+        // A session that ended with its machine is no exit of its agent: the host that started anew knows nothing of
+        // it, and the restart's one notice tells it, not a notice of each agent.
+        if let app, pane.endedWithMachine == nil {
+            app.agentExited(pane, code: code)
+        } else {
+            pane.noteExit(code: code)
+        }
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }
 
     /// The pane's terminal could not be created: the strip under it offers Retry, with the time of
     /// this attempt.
-    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date()) {
+    package func paneDidNotStart(_ pane: PaneModel, at date: Date = Date(), onServer failure: ServerStartFailure? = nil)
+    {
         pane.startFailure = date
+        pane.serverStartFailure = failure
         app?.inbox.noteAgentStatusChanged()
     }
 
@@ -599,6 +647,7 @@ extension ProjectStore {
         guard pane.isInShell, pane.retirement == nil else { return }
         app?.endSubagentSessions(of: [pane])
         pane.leaveShell()
+        app?.tellTurn(.shellLeft, of: pane)
         app?.scheduleSave()
     }
 
@@ -607,7 +656,6 @@ extension ProjectStore {
     package func restart(_ pane: PaneModel) {
         // Its folder is gone: nothing can run there.
         guard pane.retirement == nil else { return }
-        review?.dropDeferredDelete(of: pane.agentID)
         if !pane.kind.isAgent { pane.kind = .defaultAgent }
         let start: AgentStart =
             if let unlaunched = pane.unlaunchedStart {
@@ -724,4 +772,10 @@ struct ClosedTab {
     var right: UUID?
     /// Its index among ``ProjectStore/mainTabs`` when it closed.
     var index: Int
+}
+
+/// A program in front of a shell, as a close dialog names it.
+private struct ShellProgram {
+    /// Its command line; `nil` when it can't be read, or the shell itself runs a builtin, a loop or a function.
+    var name: String?
 }

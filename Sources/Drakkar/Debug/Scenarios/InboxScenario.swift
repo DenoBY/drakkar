@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -23,7 +25,7 @@ enum InboxScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Inbox/",
-            "Sources/DrakkarCore/Automations/InboxItem.swift",
+            "Sources/DrakkarModel/Automations/InboxItem.swift",
             "Sources/DrakkarCore/Design/TagPalette.swift",
             "Sources/DrakkarState/Automations/InboxPanes.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",
@@ -628,7 +630,7 @@ enum InboxScenario {
             _ = try await automations.create(InboxSample.siteCheck(id: check, project: run.repoPath), prompt: "Check.")
             await automations.refresh()
             let item = InboxSample.blockedRun(check: check, project: run.repoPath, now: Date())
-            try InboxFolder(folder: try s.found(run.inbox.supportFolder, "the data folder")).write(item)
+            try InboxFolder(folder: try s.found(run.inbox.supportFolder, "the data folder").url).write(item)
             await run.inbox.reload()
             return item
         }
@@ -713,7 +715,7 @@ enum InboxScenario {
     /// Delete of a row's menu sends the item's file to the Trash, and the notice's Undo brings both back.
     private static func deleteAndUndo(_ run: InboxRun, item: InboxItem, automation: String) async throws {
         let (s, window) = (run.s, run.window)
-        let folder = InboxFolder(folder: try s.found(run.inbox.supportFolder, "the data folder"))
+        let folder = InboxFolder(folder: try s.found(run.inbox.supportFolder, "the data folder").url)
         try await s.step("Right-click its row: Continue in terminal, Archive, Delete") {
             try s.user.rightClick(try run.row(item.title, of: automation))
         } expect: {
@@ -1247,7 +1249,7 @@ enum InboxScenario {
     /// Delete of the row's menu asks about a busy agent as Archive does; Cancel leaves the item and its session.
     private static func deleteBusy(_ run: InboxRun, item: InboxItem) async throws {
         let (s, window) = (run.s, run.window)
-        let inbox = InboxFolder(folder: try s.found(run.inbox.supportFolder, "the data folder"))
+        let inbox = InboxFolder(folder: try s.found(run.inbox.supportFolder, "the data folder").url)
         try await s.step("Right-click the row of the busy session: Back to terminal, Archive, Delete") {
             try s.user.rightClick(try run.row(item.title))
         } expect: {
@@ -1327,10 +1329,10 @@ enum InboxScenario {
             _ = try await s.app.store.automations.create(automation, prompt: "Fix what the logs show.")
             await s.app.store.automations.refresh()
             let runID = UUID()
-            try AutomationRunStore(folder: folder).write(
+            try AutomationRunStore(folder: folder.url).write(
                 AutomationRun(id: runID, automationID: id, status: .running, startedAt: Date())
             )
-            let requests = AutomationRequestFolder(folder: folder)
+            let requests = AutomationRequestFolder(folder: folder.url)
             for title in titles {
                 try requests.submit(
                     .startTask(AutomationTaskRequest(runID: runID, title: title, prompt: "Do: \(title)")),
@@ -1376,7 +1378,7 @@ enum InboxScenario {
                 + "works and runs into the limit (status line, SessionStart, UserPromptSubmit, StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            _ = s.app.store.statusLine(usage, fromAgent: pane.agentID)
+            s.app.store.playUsage(usage, ofAgent: pane.agentID)
             // The session Drakkar launched the agent with: hooks of another one would not reach its pane.
             let session = try s.found(pane.sessionID, "the session Drakkar started the agent with")
             for (name, error) in [
@@ -1485,11 +1487,8 @@ enum InboxScenario {
         } expect: {
             let window = try s.found(s.app.store.windows.first, "a project window")
             let project = try s.found(window.selectedProject, "the project in it")
-            try ScenarioCheckFailure.requireEqual(
-                project.project.root,
-                s.app.store.projectToOpenForInbox,
-                "the last project opened"
-            )
+            let last = await s.app.store.projectToOpenForInbox()
+            try ScenarioCheckFailure.requireEqual(project.project.root, last, "the last project opened")
             try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, item.id, "the record selected")
             try s.check(run.inbox.itemToShow == nil, "the request handled", got: "still waiting")
@@ -1539,7 +1538,7 @@ struct InboxRun {
 
     func addItems() async throws {
         try await s.prepare("The background program left its results") {
-            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder").url)
             let items = InboxSample.items(morning: morningID, chats: chatsID, project: repoPath, now: Date())
             for item in items { try folder.write(item) }
             await inbox.reload()
@@ -1566,7 +1565,7 @@ struct InboxRun {
 
     func addProblemReports() async throws {
         try await s.prepare("The background program left two reports of problems, their text in lines") {
-            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder").url)
             let now = Date()
             var report = InboxSample.problemsReport(morning: morningID, project: repoPath, now: now)
             report.body = Self.linedBody
@@ -1584,7 +1583,7 @@ struct InboxRun {
 
     func addAgentsReport() async throws -> InboxItem {
         try await s.prepare("The background program left a report for the agents") {
-            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder").url)
             let item = InboxSample.agentsReport(morning: morningID, project: repoPath, now: Date())
             try folder.write(item)
             await inbox.reload()

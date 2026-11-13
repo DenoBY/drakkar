@@ -1,8 +1,10 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// What the status line input of Claude Code looks like, trimmed to what the tests read.
@@ -32,7 +34,7 @@ struct StatusLineScriptTests {
         let support: AppSupportFolder
         let script: URL
         let claudeConfig: URL
-        let server = LocalHookServer(token: "t0k")
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
         let received = Received()
 
         /// Writes the proxy waiting `seconds` for the server's line.
@@ -43,7 +45,7 @@ struct StatusLineScriptTests {
         init(answerWithin seconds: Int = 30) async throws {
             temp = try TempFolder()
             support = AppSupportFolder(url: try temp.folder("support dir"))
-            script = try StatusLineScript.write(in: support, answerWithin: seconds)
+            script = try StatusLineScript.write(in: support.url, mode: MacAgentFiles.mode, answerWithin: seconds)
             claudeConfig = try temp.folder("claude config")
             let received = self.received
             await server.provideStatusLine { agent, status in

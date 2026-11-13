@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Files work area: file tabs, then right under them the agent's or the failed save's
@@ -17,6 +18,10 @@ final class FilesWorkArea: FlippedView {
     private let tabStrip: FileTabStrip
     private let banner = ConflictBanner()
     private let failedBanner = SaveFailedBanner()
+    /// Over the editor while the place's server does not answer: read-only, Reconnect.
+    private let offlineStrip = OfflineStrip()
+    /// The place's server while it does not answer.
+    private var offline: OfflineMachine?
     private let conflictBar = ConflictFileBar()
     private let permissionBar = ServerPermissionBar()
     let findBar = FindBar()
@@ -47,7 +52,12 @@ final class FilesWorkArea: FlippedView {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         unreadable.alignment = .center
-        [tabStrip, banner, failedBanner, conflictBar, permissionBar, findBar, noFile, unreadable]
+        offlineStrip.isHidden = true
+        offlineStrip.onReconnect = { [weak self] in
+            guard let self, let offline = self.offline else { return }
+            self.actions?.reconnect(offline.name)
+        }
+        [tabStrip, offlineStrip, banner, failedBanner, conflictBar, permissionBar, findBar, noFile, unreadable]
             .forEach(addSubview)
         wireBars()
         noFile.onOpenFile = { [weak self] in
@@ -194,6 +204,8 @@ final class FilesWorkArea: FlippedView {
         findBar.isHidden =
             !findBar.isOpen || active == nil || active?.content != .text || showsSVGPreview(active)
         let view = contentView(for: active)
+        // After the editor of the tab is made: it opens read-only too.
+        showOffline(store.project.flatMap { actions?.offline($0) }, active: active)
         let switched = shown !== view
         if switched {
             shown?.isHidden = true
@@ -216,6 +228,20 @@ final class FilesWorkArea: FlippedView {
         presentDeleteDialog()
         presentNameDialog()
         needsLayout = true
+    }
+
+    /// The strip over the editor while the place's server does not answer, every editor read-only meanwhile.
+    private func showOffline(_ machine: OfflineMachine?, active: EditorDocument?) {
+        offline = machine
+        offlineStrip.isHidden = machine == nil || active == nil
+        for pane in panes.values where pane.codeView.isEditable != (machine == nil) {
+            pane.codeView.isEditable = machine == nil
+        }
+        guard let machine, let active else { return }
+        offlineStrip.show(
+            lead: "Read-only: no connection to \(machine.name) since \(machine.since).",
+            rest: active.isDirty ? "Your unsaved edit stays here and is saved when \(machine.name) is back." : ""
+        )
     }
 
     /// True for an SVG shown as its picture alone: the find bar has no text there, and ⌘F moves to Split.
@@ -378,6 +404,11 @@ final class FilesWorkArea: FlippedView {
         if !tabStrip.isHidden {
             tabStrip.frame = NSRect(x: 0, y: y, width: width, height: Metrics.tabStripHeight)
             y += Metrics.tabStripHeight
+        }
+        if !offlineStrip.isHidden {
+            let height = offlineStrip.height(forWidth: width)
+            offlineStrip.frame = NSRect(x: 0, y: y, width: width, height: height)
+            y += height
         }
         for bar in [banner, failedBanner, conflictBar, permissionBar] as [NSView]
         where !bar.isHidden {

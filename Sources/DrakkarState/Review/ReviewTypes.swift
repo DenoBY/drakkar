@@ -1,11 +1,12 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// Services Review needs beyond the project's: GitHub, reading files of a working copy, moving
-/// them to the Trash, rolling back blocks of changes and keeping notes between launches.
+/// Services Review needs beyond the project's: reading files of a working copy, moving them to the Trash,
+/// rolling back blocks of changes and keeping notes between launches.
 package nonisolated struct ReviewServices: Sendable {
-    package var github: any GitHubClient
     /// Moves a file of a working copy to the Trash.
     package var trash: @Sendable (URL) async throws -> Void
     /// Reads a file of a working copy, `nil` when there is none.
@@ -18,14 +19,12 @@ package nonisolated struct ReviewServices: Sendable {
     package var notes: (any ReviewNotesStore)?
 
     package init(
-        github: any GitHubClient,
         trash: @escaping @Sendable (URL) async throws -> Void,
         readFile: @escaping @Sendable (URL) async throws -> Data?,
         fileSize: @escaping @Sendable (URL) async throws -> Int?,
         rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome,
         notes: (any ReviewNotesStore)? = nil
     ) {
-        self.github = github
         self.trash = trash
         self.readFile = readFile
         self.fileSize = fileSize
@@ -474,53 +473,6 @@ package nonisolated struct ReviewSelection: Sendable, Hashable {
     package var newFileLines: [String]?
 }
 
-/// A pull request of a workspace branch.
-package nonisolated struct ReviewPullRequest: Sendable, Hashable {
-    package enum State: Sendable, Hashable {
-        case open
-        case draft
-        case closed
-        case merged
-    }
-
-    package var number: Int
-    package var url: URL
-    package var state: State
-
-    package init(number: Int, url: URL, state: State) {
-        self.number = number
-        self.url = url
-        self.state = state
-    }
-
-    /// The word after the number in the chip: `open`, `draft`.
-    package var word: String {
-        switch state {
-        case .open: "open"
-        case .draft: "draft"
-        case .closed: "closed"
-        case .merged: "merged"
-        }
-    }
-}
-
-/// Whether pull requests can be made, as far as Review knows.
-package nonisolated enum GitHubState: Sendable, Hashable {
-    case checking
-    case notInstalled
-    case signedOut
-    case ready
-    /// `gh` could not be asked, such as after a timeout; the text says why.
-    case failed(String)
-}
-
-/// How Merge into main puts the branch in.
-package nonisolated enum MergeWay: Sendable, Hashable, CaseIterable {
-    case mergeCommit
-    case squash
-    case rebase
-}
-
 /// What the Merge dialog shows about a workspace.
 package struct MergeFacts {
     package var workspace: WorkspaceModel
@@ -551,15 +503,33 @@ package struct MergeFacts {
     package var uncommittedInWorkspace: [String]
     /// Tip of the workspace branch when the dialog opened; a squash deletes the branch only at this tip.
     package var tip: String?
+    /// The key of what this Mac's host read (``MergeDialogFacts/key``), which the merge the user confirms carries.
+    var key: String
 }
 
-/// A file the merge stops on.
-package nonisolated struct ConflictFile: Sendable, Hashable {
-    package var path: String
-    /// Conflicting places in the file, `nil` when unknown.
-    package var conflicts: Int?
-    /// True for an agent file (`CLAUDE.md`, `.claude/…`), which git does not merge: Drakkar carries it.
-    package var isAgentFile = false
+extension MergeFacts {
+    /// The facts this Mac's host read of `workspace`, with what only the window knows.
+    init(read: MergeDialogFacts, of workspace: WorkspaceModel, unsentNotes: Int) {
+        self.init(
+            workspace: workspace,
+            branch: read.branch,
+            target: read.into.branch,
+            into: read.into,
+            commits: read.commits,
+            fileCount: read.fileCount,
+            additions: read.additions,
+            deletions: read.deletions,
+            uncommittedInTarget: read.uncommittedInTarget,
+            refusal: read.refusal,
+            message: read.message,
+            squashMessage: read.squashMessage,
+            task: read.task,
+            unsentNotes: unsentNotes,
+            uncommittedInWorkspace: read.uncommittedInWorkspace,
+            tip: read.tip,
+            key: read.key
+        )
+    }
 }
 
 /// What the "Can't merge cleanly" dialog shows.
@@ -590,36 +560,6 @@ package struct ConflictFacts {
     package var putBack: [String] = []
     /// The projects of that workspace with commits the merge never reached: `api`.
     package var notMerged: [String] = []
-}
-
-/// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
-/// them, so they go with its folder.
-package struct LostAgentFiles: Hashable {
-    /// The worktree that holds them.
-    package var worktree: URL
-    /// Its name, as the rows name it: `agent-7c02`, `ws-4`.
-    package var name: String
-    /// True for the worktree the user deletes, which the row does not name.
-    package var isTarget: Bool
-    /// The edits, never none.
-    package var edits: AgentFileEdits
-    /// The name of the checkout they were not carried to: `main`, `ws-4`.
-    package var base: String
-
-    /// The row's words for these edits, before their paths.
-    ///
-    /// `2 synced files not carried to main`, `2 synced files in agent-7c02 not carried to ws-4`,
-    /// `Synced files could not be read`, `Synced files in agent-7c02 could not be read`.
-    package var summary: String {
-        let place = isTarget ? "" : " in \(name)"
-        guard let count = edits.count else { return "Synced files\(place) could not be read" }
-        return ReviewNaming.plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
-    }
-
-    /// The edited files' paths; empty when they could not be read.
-    package var paths: [String] {
-        if case .files(let paths) = edits { paths } else { [] }
-    }
 }
 
 /// What the Delete workspace dialog shows.
@@ -653,13 +593,9 @@ package struct DeleteFacts {
     /// The agent-file edits the removal loses, the worktrees inside first, which "Delete this work too"
     /// must agree to; empty when it loses none (a merged worktree's are carried first).
     package var lostAgentFiles: [LostAgentFiles] = []
-
-    /// The agent-file edits of the worktrees in the workspace's own repository: those a removal of its
-    /// ``snapshot`` alone loses.
-    var ownLostAgentFiles: [LostAgentFiles] {
-        let own = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        return lostAgentFiles.filter { own.contains(PathKey.normalized($0.worktree)) }
-    }
+    /// The key of what this Mac's host read for the dialog, which a Delete the user confirms carries; `nil` for facts
+    /// the window read itself (an agent's copy, an external worktree).
+    var hostKey: String?
 
     /// Commits `Delete the branch too` would lose: those of the branch and of the agents' copies inside,
     /// whose branches go with it, on no other branch and not on origin.
@@ -681,33 +617,10 @@ package struct DeleteFacts {
         snapshot.outcome(choice)
     }
 
-    /// Returns the agent-file edits these facts lose that `old`, the facts the dialog showed, did not,
-    /// `nil` when there are none: the user has not agreed to lose them.
-    func agentFilesChange(since old: DeleteFacts) -> String? {
-        for lost in lostAgentFiles {
-            let key = PathKey.normalized(lost.worktree)
-            let before = old.lostAgentFiles.first { PathKey.normalized($0.worktree) == key }
-            guard let count = lost.edits.count else {
-                if before?.edits == .unreadable { continue }
-                return "Synced files of \(lost.name) could not be read."
-            }
-            let shown = Set(before?.paths ?? [])
-            let added = lost.paths.filter { !shown.contains($0) }
-            if !added.isEmpty { return "New synced-file edits in \(lost.name): " + added.joined(separator: ", ") }
-            if count > before?.edits.count ?? 0 { return "\(lost.name) has new synced-file edits." }
-        }
-        return nil
-    }
-
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
     /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
     func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
-        guard case .needsConfirmation(let summary) = outcome(for: choice) else { return choice }
-        var confirmed = choice
-        confirmed.confirmedLosingWork = summary.entries.allSatisfy { entry in
-            entry.isTarget || (entry.uncommittedFiles == 0 && entry.lostCommits == 0)
-        }
-        return confirmed
+        snapshot.confirmingOwnWork(choice)
     }
 }
 
@@ -729,9 +642,6 @@ package struct ProjectRemoval {
     /// True while that agent works or waits.
     package var agentBusy: Bool
     var snapshot: RemovalSnapshot
-    /// The worktree a subagent's copy was made from, which `branch -d` asks about its branch; `nil` for a
-    /// workspace's worktree.
-    var madeFrom: URL?
 
     /// The repository's folder name, such as `frontend`.
     package var repository: String { projectRoot.standardizedFileURL.lastPathComponent }
@@ -746,42 +656,6 @@ package struct ProjectRemoval {
     package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
         snapshot.outcome(choice)
     }
-}
-
-/// One worktree a Delete removes, with what removing it costs.
-package nonisolated struct RemovedWorktree: Sendable, Hashable {
-    package var path: URL
-    package var kind: WorktreeKind
-    package var branch: String?
-    /// The lock git keeps on it; Delete clears it with `git worktree unlock`.
-    package var lock: WorktreeLock?
-    /// True when its folder is already gone: only git's entry is dropped.
-    package var isMissing: Bool
-    /// What keeps it busy; the workspace's own tabs are left out, they close with it.
-    package var busy: [BusyReason]
-    /// Uncommitted files, untracked ones included, nested worktrees left out.
-    package var uncommitted: [String]
-    /// Commits on no other branch and not on origin; for a detached HEAD, the commits not in the main branch.
-    package var uniqueCommits: Int
-    /// True when its branch is in the main branch, so `git branch -d` deletes it.
-    package var mergedIntoBase: Bool
-    /// Tip of its branch, or its HEAD when detached.
-    package var head: String?
-
-    /// Folder name, such as `agent-7c02`.
-    package var name: String { path.lastPathComponent }
-    /// True when something other than an agent's dead lock holds it.
-    package var isBusy: Bool { busy.contains(where: \.needsConfirmation) }
-}
-
-/// What a Delete needs before it runs.
-package nonisolated enum DeleteOutcome: Sendable, Hashable {
-    /// Nothing is lost and nothing is busy: Delete runs as is.
-    case ready
-    /// Work would be lost or a worktree is busy; the summary lists each and the user confirms.
-    case needsConfirmation(RemovalSummary)
-    /// The removal cannot be planned; the text says why.
-    case blocked(String)
 }
 
 /// What the Rollback Changes dialog shows.
@@ -812,29 +686,10 @@ package struct TrashFacts {
     package var folder: String?
 }
 
-/// A branch a pull request can go into.
+/// A branch the base list offers.
 package nonisolated struct BaseBranch: Sendable, Hashable {
     package var name: String
     package var isRemote: Bool
-    /// The main checkout's branch: the default base.
-    package var isDefault: Bool
-}
-
-/// What the Create pull request dialog starts with.
-package struct PullRequestFacts {
-    package var workspace: WorkspaceModel
-    package var localBranch: String
-    /// Name of the branch on origin: fixed once pushed, otherwise made from the session title.
-    package var remoteBranch: String
-    package var isPushed: Bool
-    package var title: String
-    package var body: String
-    package var bases: [BaseBranch]
-    package var defaultBase: String
-    /// `github.com/owner/repo` of origin, when known.
-    package var repository: String?
-    /// The name offered for a `ws-N` branch that is not pushed yet; `nil` once it has a name.
-    package var proposal: BranchProposal?
 }
 
 /// The name offered for a workspace branch that has none yet (`ws-N`) before its first push.
@@ -892,11 +747,8 @@ package enum ReviewDialog {
     case delete(DeleteFacts)
     case rollback(RollbackFacts)
     case trash(TrashFacts)
-    case pullRequest(PullRequestFacts)
     /// Merge of a workspace of several repositories: every project with commits, all or none.
     case groupMerge(GroupMergeFacts)
-    /// Create pull requests of a workspace of several repositories: one per project with commits.
-    case groupPullRequest(GroupPullRequestFacts)
 }
 
 /// What Undo on a Delete notice brings back.
@@ -925,8 +777,7 @@ package nonisolated struct TeardownOutput: Sendable, Hashable {
 /// A notice Review shows at the bottom right of the window.
 package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Push branch went through.
-    case pushed(remoteBranch: String, localBranch: String, workspace: URL)
-    case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
+    case pushed(remoteBranch: String, localBranch: String)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the
     /// trash, as Undo of a Delete does; the merge stays. `nil` when nothing was deleted or the folders
@@ -960,7 +811,9 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     case rolledBack(title: String, detail: String)
     /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.
     case changedOnDisk(path: String)
-    /// Merge, Push or pull requests of a workspace of several repositories: a line per project, Retry for
+    /// Merge or Push of a workspace of several repositories: a line per project, Retry for
     /// what failed.
     case groupFinished(GroupFinishReport)
+    /// Merge of a workspace whose server does not answer: nothing is queued, Reconnect.
+    case mergeOffline(machine: String)
 }

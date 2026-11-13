@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -22,6 +24,11 @@ enum WorkspaceScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
+            "Sources/DrakkarState/Agents/AgentLaunchers.swift",
+            "Sources/DrakkarState/App/ProjectPicker.swift",
+            "Sources/DrakkarModel/Worktrees/",
+            // A new workspace waits for the host's worktree add to its end.
+            "Sources/DrakkarModel/Process/ChangeToItsEnd.swift",
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Welcome/",
             "Sources/DrakkarState/App/WelcomeStore.swift",
@@ -33,6 +40,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
+            "Sources/DrakkarUI/Components/FinderPaths.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
             "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
@@ -41,11 +49,16 @@ enum WorkspaceScenario {
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Scripts/fake-claude.sh",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
+            // This Mac's host beyond the handshake, which every scenario goes through.
+            "Sources/DrakkarProtocol/",
+            "Sources/DrakkarHost/",
+            "Sources/DrakkarHostDarwin/",
+            "Sources/DrakkarModel/Hosts/",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "Open a repository: + lists it in OPEN PROJECTS, a search shows Esc clear, Esc clears it and Esc again "
-            + "closes; New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
-            + "form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
+            "Open a repository: this Mac online; + lists it in OPEN PROJECTS, a search shows Esc clear, Esc "
+            + "clears it and Esc again closes; New claude tab runs the stand-in claude, branch main; New workspace "
+            + "fix-login from the form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
             + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash and keeps "
@@ -57,6 +70,14 @@ enum WorkspaceScenario {
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
+
+        try await s.step("Look at this Mac") {
+        } expect: {
+            let state = await s.app.store.machines.thisMac.client.state
+            var online = false
+            if case .connected(_, .compatible) = state { online = true }
+            try s.check(online, "this Mac online", got: "\(state)")
+        }
 
         await s.shot("opened", of: window)
 
@@ -533,6 +554,11 @@ enum WorkspaceScenario {
             let links = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }
                 .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
             try ScenarioCheckFailure.requireEqual(links, ["Forget", "Show where it was"], "the links in the block")
+            // The nearest folder still there on this Mac: the one the workspace was in.
+            let shown = try s.ui.button("Show where it was", in: window, inside: row).toolTip ?? ""
+            let above = (workspace.path.deletingLastPathComponent().path(percentEncoded: false) as NSString)
+                .abbreviatingWithTildeInPath
+            try s.check(shown.hasSuffix(above), "the hint names \(above)", got: shown)
             let nameX = try s.found(nameLabel(name, in: row), "the name on the row").frame.minX
             let forget = try s.ui.button("Forget", in: window, inside: row)
             try ScenarioCheckFailure.requireEqual(

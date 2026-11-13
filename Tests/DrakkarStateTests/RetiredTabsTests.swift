@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -234,6 +234,71 @@ struct RetiredTabsTests {
         fixture.project.paneRequestedClose(agent)
         #expect(await eventually { agent.retirement == nil })
         #expect(fixture.project.tabs.contains { $0 === fixture.tab })
+    }
+
+    @Test("A transcript that cannot be looked for keeps the tab retired, with a notice that says so")
+    func resumeWithoutConnection() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let agent = fixture.agent
+        _ = try await delete(fixture)
+        project.paneExited(agent, code: 129)
+        fixture.sessions.transcriptsUnknown.withLock { $0 = true }
+
+        await project.resumeRetired(agent)
+        #expect(
+            project.notice
+                == .failure(
+                    title: "Not resumed",
+                    detail: "Not connected — couldn't find this conversation's transcript. Try again."
+                )
+        )
+        #expect(agent.retirement != nil)
+    }
+
+    @Test("A folder to resume in that cannot be looked for keeps the tab retired, with a notice that says so")
+    func resumeWithoutFolder() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let agent = fixture.agent
+        _ = try await delete(fixture)
+        project.paneExited(agent, code: 129)
+        fixture.disk.files.unknown.withLock { $0 = [PathKey.normalized(project.main.path)] }
+
+        await project.resumeRetired(agent)
+        #expect(
+            project.notice
+                == .failure(
+                    title: "Not resumed",
+                    detail: "Not connected — couldn't find the folder to resume in. Try again."
+                )
+        )
+        #expect(agent.retirement != nil)
+    }
+
+    @Test("A tab closed while the folder to resume in is looked for is not resumed")
+    func tabClosedWhileFolderIsLookedFor() async throws {
+        let fixture = try await fixture()
+        let project = fixture.project
+        let agent = fixture.agent
+        let tab = fixture.tab
+        _ = try await delete(fixture)
+        project.paneExited(agent, code: 129)
+        let main = PathKey.normalized(project.main.path)
+        fixture.disk.files.beforeAnswer.withLock { hook in
+            hook = { url in
+                guard PathKey.normalized(url) == main else { return }
+                await MainActor.run {
+                    project.activate(tab)
+                    project.requestCloseFocusedPane(.prompt)
+                }
+            }
+        }
+
+        await project.resumeRetired(agent)
+        #expect(!project.tabs.contains { $0 === tab })
+        #expect(agent.retirement != nil)
+        #expect(project.notice == nil)
     }
 
     @Test("A transcript that is not found keeps the tab retired, with the Not resumed notice")

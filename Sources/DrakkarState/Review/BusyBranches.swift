@@ -1,5 +1,3 @@
-import DrakkarCore
-
 /// Branches checked out in the project's workspaces and in agents' copies, which base lists leave out.
 struct BusyBranches: Sendable, Hashable {
     var workspaces: Set<String> = []

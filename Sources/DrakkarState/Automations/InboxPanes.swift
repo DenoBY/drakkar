@@ -1,7 +1,16 @@
-import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
+
+/// A pane of `Continue in terminal` whose session goes on on a server.
+struct InboxServerPane {
+    let pane: PaneModel
+    let host: HostID
+    /// The client of the server's host.
+    let client: HostClient
+}
 
 /// The sessions of `Continue in terminal`: a pane per Inbox item, in no tab and no project.
 ///
@@ -23,6 +32,8 @@ package final class InboxPanes: InboxSessions {
     @ObservationIgnored private let adapters: AgentAdapterSet
     /// Where each pane's agent starts, by pane.
     @ObservationIgnored private var places: [UUID: AgentLaunchPlace] = [:]
+    /// The server of each pane whose session goes on there, by pane, with the client of its host.
+    @ObservationIgnored private var servers: [UUID: InboxServerPane] = [:]
 
     init(services: AutomationServices?, adapters: AgentAdapterSet) {
         self.services = services
@@ -70,6 +81,11 @@ package final class InboxPanes: InboxSessions {
         places[pane.id]
     }
 
+    /// The panes whose sessions go on on servers, each with its server and the client of its host.
+    var serverPanes: [InboxServerPane] {
+        panes.values.compactMap { servers[$0.id] }
+    }
+
     package func state(ofItem id: UUID) -> InboxSessionState {
         guard let pane = panes[id], pane.exit == nil, !pane.isStarting else {
             return panes[id] == nil ? .noSession : .idle
@@ -110,6 +126,7 @@ package final class InboxPanes: InboxSessions {
         guard UUID(uuidString: session.sessionID) != nil else {
             return InboxResumeBlock(reason: "This session can't be continued.")
         }
+        if let server = session.server { return startOnServer(session, server) }
         guard let services, let folder, let app, let adapter = adapters[automation.agent] else {
             return InboxResumeBlock(reason: "\(automation.agent.name) can't go on in a terminal.")
         }
@@ -142,6 +159,21 @@ package final class InboxPanes: InboxSessions {
         panes[id] = pane
         showingTerminal.insert(id)
         app.launchAgent(in: pane, start: .resume(sessionID: session.sessionID))
+        return nil
+    }
+
+    /// Starts the session on its server: its host writes the session's files there and starts the agent.
+    private func startOnServer(_ session: InboxContinuation, _ server: HostID) -> InboxResumeBlock? {
+        let automation = session.automation
+        guard let app, let client = app.inbox.client(ofServer: server) else { return InboxStore.offlineBlock }
+        let id = session.itemID
+        let pane = PaneModel(kind: automation.agent, directory: session.folder)
+        // What a resumed session reports before its first work is old news.
+        pane.isQuietAfterRestore = true
+        servers[pane.id] = InboxServerPane(pane: pane, host: server, client: client)
+        panes[id] = pane
+        showingTerminal.insert(id)
+        app.launchInboxServerAgent(in: pane, item: id, session: session.sessionID, on: server, client: client)
         return nil
     }
 
@@ -198,6 +230,8 @@ package final class InboxPanes: InboxSessions {
         showingTerminal.remove(id)
         places[pane.id] = nil
         folder?.remove(ofItem: id)
+        // Its server forgets it, and with it the files of its session there.
+        if servers.removeValue(forKey: pane.id) != nil { app?.placeServerAgents() }
     }
 
     /// Starts the session of an item over, after the program its agent needs was found or the terminal refused.
@@ -238,7 +272,7 @@ package final class InboxPanes: InboxSessions {
         guard let id = item(of: pane), pane.command != nil, pane.exit == nil, let app else { return }
         let didNotStart = pane.isStarting
         app.endSubagentSessions(of: [pane])
-        pane.noteExit(code: code)
+        app.agentExited(pane, code: code)
         let title = app.inbox.item(id)?.title
         remove(pane, ofItem: id)
         let message =
@@ -249,10 +283,12 @@ package final class InboxPanes: InboxSessions {
     }
 
     /// Tells the user that the agent of `pane` needs them, finished or failed, unless they look at its terminal.
-    func notify(_ kind: AgentStateNotice.Kind, pane: PaneModel) {
-        guard !pane.isQuietAfterRestore, let app, let id = item(of: pane), let item = app.inbox.item(id) else { return }
+    func notify(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
+        guard !pane.isQuietAfterRestore, let app, let id = item(of: pane), let item = app.inbox.item(id) else {
+            return nil
+        }
         let inSight = app.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id && showsTerminal(ofItem: id)
-        guard !inSight else { return }
+        guard !inSight else { return nil }
         let tone: NoticeMessage.Tone =
             switch kind {
             case .needsYou: .waiting
@@ -260,7 +296,7 @@ package final class InboxPanes: InboxSessions {
             case .limit: .limit
             case .finished, .workspacesCreated: .done
             }
-        app.noticeCenter.post(
+        return app.noticeCenter.post(
             .automation(.inboxItem(item: id, automation: item.automationName, title: item.title, tone: tone)),
             category: kind.category,
             in: app.appNoticeWindow

@@ -1,0 +1,113 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Review notes as the markdown sent to the agent.
+package enum ReviewMarkdown {
+    /// First line of the markdown when the caller gives none.
+    package static let defaultTitle = "# Review comments"
+
+    /// Renders notes grouped by file, files and lines sorted.
+    ///
+    /// ```
+    /// # Review comments
+    ///
+    /// ## Sources/App.swift
+    /// - **L42** `let x = 1`
+    ///   Why not a constant?
+    /// ```
+    ///
+    /// A note on a range starts `- **L47-49**` and quotes its rows in a fenced block before the text; a
+    /// note on a removed line starts `- **L42 (removed, old file)**`.
+    ///
+    /// - Parameters:
+    ///   - notes: Notes to render; the order does not matter.
+    ///   - title: First line, which tells what was reviewed.
+    /// - Returns: The markdown, or `nil` when there are no notes.
+    package static func render(_ notes: [ReviewNote], title: String = defaultTitle) -> String? {
+        render(notes.map { LineNote(note: $0, onRemovedLine: $0.isOnRemovedLine) }, title: title)
+    }
+
+    /// Renders notes with the rows they show under; an outdated note goes by the line it shows
+    /// under now and says its code changed, quoting the code it was written on.
+    ///
+    /// ```
+    /// - **L54 (line changed; the note was on)** `let x = 1`
+    /// - **L50 (lines changed; the note was on L47-49)**
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - notes: Notes to render; the order does not matter.
+    ///   - title: First line, which tells what was reviewed.
+    /// - Returns: The markdown, or `nil` when there are no notes.
+    package static func render(_ notes: [LineNote], title: String = defaultTitle) -> String? {
+        guard !notes.isEmpty else { return nil }
+        let byPath = Dictionary(grouping: notes, by: \.note.path)
+        // Byte order of UTF-8 is code point order, the order familiar sorted paths in.
+        let paths = byPath.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var lines = [title, ""]
+        for path in paths {
+            lines.append("## \(path)")
+            // Notes on the same line keep the order they were written in.
+            let sorted = (byPath[path] ?? []).enumerated().sorted {
+                (line(of: $0.element), $0.offset) < (line(of: $1.element), $1.offset)
+            }
+            for shown in sorted.map(\.element) {
+                let note = shown.note
+                let code = note.code.trimming(.whitespacesAndNewlines)
+                if let endLine = note.endLine {
+                    let range = DiffExcerpt.label(note.line...max(note.line, endLine))
+                    let label =
+                        shown.isOutdated
+                        ? "\(row(of: shown)) (\(shown.changeWording); the note was on \(range))" : range
+                    lines.append("- **\(label)**")
+                    lines += indented(note.block ?? "")
+                } else {
+                    // A removed line is numbered in the old file, which the agent no longer has open.
+                    // Without code there is nothing the note was on to quote: the caption ends at the change.
+                    let outdated =
+                        code.isEmpty ? shown.changeWording : "\(shown.changeWording); the note was on"
+                    let label =
+                        shown.isOutdated
+                        ? "\(row(of: shown)) (\(outdated))"
+                        : note.isOnRemovedLine ? "L\(note.line) (removed, old file)" : "L\(note.line)"
+                    lines.append(code.isEmpty ? "- **\(label)**" : "- **\(label)** \(inlineCode(code))")
+                }
+                lines += indented(note.text)
+            }
+            lines.append("")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The line a note is listed by: where it shows when outdated, else where it is.
+    private static func line(of note: LineNote) -> Int {
+        note.isOutdated ? note.rowLine : note.note.line
+    }
+
+    /// `L54` for the row an outdated note shows under, `L54, old file` for a removed row.
+    private static func row(of note: LineNote) -> String {
+        note.onRemovedLine ? "L\(note.rowLine), old file" : "L\(note.rowLine)"
+    }
+
+    /// The lines of `text` as the body of a list item; empty lines stay empty.
+    private static func indented(_ text: String) -> [String] {
+        guard !text.isEmpty else { return [] }
+        return text.components(separatedBy: "\n").map { $0.isEmpty ? "" : "  \($0)" }
+    }
+
+    /// `code` in backticks; a fence longer than any run of backticks inside keeps it intact.
+    private static func inlineCode(_ code: String) -> String {
+        var longest = 0
+        var run = 0
+        for character in code {
+            run = character == "`" ? run + 1 : 0
+            longest = max(longest, run)
+        }
+        guard longest > 0 else { return "`\(code)`" }
+        let fence = String(repeating: "`", count: longest + 1)
+        return "\(fence) \(code) \(fence)"
+    }
+}

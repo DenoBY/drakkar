@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -20,16 +21,24 @@ enum MergeSafetyScenario {
         block: .review,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
+            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",
+            "Sources/DrakkarHost/Workspaces/MergeStops.swift",
+            "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
-            "Sources/DrakkarServices/Git/GitClient.swift",
-            "Sources/DrakkarServices/Git/GitClientTypes.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Merge.swift",
+            "Sources/DrakkarModel/Git/GitClient.swift",
+            "Sources/DrakkarModel/Git/GitClientTypes.swift",
             "Sources/DrakkarUI/Review/ReviewDialogs.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
-        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
+        ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.hostGit),
         summary:
             "A stash a merge left in shop is told on open: Uncommitted changes kept in stash, git stash pop "
             + "--index; Rebase and merge while the workspace's claude works and while it has uncommitted changes: "

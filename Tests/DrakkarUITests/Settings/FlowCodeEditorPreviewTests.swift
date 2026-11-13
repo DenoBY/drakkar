@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import SwiftUI
 import Testing
@@ -445,7 +446,7 @@ struct FlowCodeEditorLinkTests {
 
     private func settingsWindow() throws -> (SettingsWindowController, BenchProject) {
         let bench = try BenchProject(name: "settings-markdown")
-        let app = AppStore(services: bench.store.services)
+        let app = AppStore(services: bench.store.services, thisMac: .inProcess())
         let model = SettingsModel(
             app: app,
             updates: UpdateChecker(feed: FlowCodeEditorNoReleases(), currentVersion: "0.1.0", app: app),

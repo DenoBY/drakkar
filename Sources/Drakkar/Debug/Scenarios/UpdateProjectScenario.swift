@@ -18,7 +18,7 @@ enum UpdateProjectScenario {
             "Sources/DrakkarUI/Git/UpdateDialog.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarState/Git/UpdateStore.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient.swift",
         ),
         summary:
             "⌥⌘T on a branch behind origin with untracked files only: the counts come without waiting for the "

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// What the card asks of the screen around it.
@@ -55,6 +56,10 @@ struct InboxCardContent: Equatable {
     var output: [RunOutputLine] = []
     /// Why a task waits in the queue, `nil` for anything else.
     var queueWait: InboxQueueWait?
+    /// The server the item comes from, `nil` for this Mac's.
+    var machine: String?
+    /// The item's server while it does not answer: the item is as last read, and nothing goes to it.
+    var offline: OfflineMachine?
 }
 
 /// The card of an item, read from top to bottom in a column at the left of the window: whose result it is and when,
@@ -177,6 +182,10 @@ package final class InboxCardView: FlippedView {
             addFailure(reason: reason, lastOutput: lastOutput, content)
         }
         addBlock(content.block)
+        if let offline = content.offline {
+            let line = "\(offline.refusal): Continue in terminal, Archive and Delete come back when it's connected."
+            addText(line, style: DesignTokens.Text.small, color: Theme.Color.textMuted, gap: InboxMetrics.boxGap)
+        }
     }
 
     // MARK: - Head
@@ -219,6 +228,8 @@ package final class InboxCardView: FlippedView {
             restore.toolTip = "Restore to Inbox"
             buttons.append(restore)
         }
+        // A server that does not answer takes nothing: the line under the card says when they come back.
+        if content.offline != nil { buttons.forEach { $0.isEnabled = false } }
         return buttons
     }
 
@@ -455,7 +466,8 @@ package final class InboxCardView: FlippedView {
             again.toolTip =
                 item.taskRequest != nil
                 ? "Starts the task again in a new workspace" : "Starts a new run with the same prompt and tools"
-            again.isEnabled = !content.isRerunning
+            // A server that does not answer takes no run: the line under the card says when it comes back.
+            again.isEnabled = !content.isRerunning && content.offline == nil
             buttons.append(again)
         }
         if let path = item.taskRequest?.setupNotAllowedIn {

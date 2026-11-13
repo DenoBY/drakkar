@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Synchronization
 
@@ -13,6 +14,7 @@ final class FakeFileWatcher: FileWatcher {
     }
 
     private let appendStreams = Mutex<[Follow]>([])
+    private let ended = Mutex((changes: 0, follows: 0))
 
     /// Roots passed to `changes(under:latency:)`.
     let watchedRoots = Mutex<[URL]>([])
@@ -20,12 +22,14 @@ final class FakeFileWatcher: FileWatcher {
     func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
         watchedRoots.withLock { $0.append(root) }
         let (stream, continuation) = AsyncStream.makeStream(of: [FileEvent].self)
+        continuation.onTermination = { [weak self] _ in self?.ended.withLock { $0.changes += 1 } }
         changeStreams.withLock { $0.append(continuation) }
         return stream
     }
 
     func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
         let (stream, continuation) = AsyncThrowingStream.makeStream(of: FileAppend.self, throwing: (any Error).self)
+        continuation.onTermination = { [weak self] _ in self?.ended.withLock { $0.follows += 1 } }
         appendStreams.withLock { $0.append(Follow(file: file, offset: offset, continuation: continuation)) }
         return stream
     }
@@ -33,6 +37,16 @@ final class FakeFileWatcher: FileWatcher {
     /// Number of `changes` streams opened so far.
     var changeStreamCount: Int {
         changeStreams.withLock { $0.count }
+    }
+
+    /// Number of `changes` streams their consumer let go of.
+    var endedChangeStreamCount: Int {
+        ended.withLock { $0.changes }
+    }
+
+    /// Number of `appends` streams their consumer let go of.
+    var endedFollowCount: Int {
+        ended.withLock { $0.follows }
     }
 
     /// File and offset of every `appends` call so far.

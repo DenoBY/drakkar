@@ -1,14 +1,15 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
-/// Plugs Review into the project window: the Review mode (⌘4), the workspace row's Merge, Push,
-/// PR and Delete, and the dialogs and notices of each project's ``ReviewStore``.
+/// Plugs Review into the project window: the Review mode (⌘4), the workspace row's Merge, Push and
+/// Delete, and the dialogs and notices of each project's ``ReviewStore``.
 @MainActor
 package final class ReviewCoordinator {
     private let center: ReviewCenter
     private let pool: TerminalPool
     private weak var hooks: WindowHooks?
+    /// What lives on which machine, for the labels of copies on servers.
+    var machines: MachineMarks? { hooks?.machines }
     private var presenters: [ObjectIdentifier: Presenter] = [:]
     /// The open Push branch dialog of a `ws-N` workspace; held here, as Review's store does not show it.
     private var pushDialog: PushBranchDialog?
@@ -35,7 +36,8 @@ package final class ReviewCoordinator {
             self?.pool.existingTerminal(for: pane.id)?.hangUp()
         }
         center.foregrounds = { [weak self] tabs in
-            self?.pool.foregrounds(in: tabs) ?? [:]
+            // A server's session not asked about yet keeps its workspace: what runs there is not known.
+            self?.pool.foregrounds(in: tabs, unasked: .serverProgram(nil)) ?? [:]
         }
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
@@ -59,9 +61,6 @@ package final class ReviewCoordinator {
         hooks.pushWorkspace = { [weak self] project, workspace in
             guard let self else { return }
             self.push(workspace, store: self.store(for: project), in: ReviewCoordinator.window(of: project))
-        }
-        hooks.pullRequest = { [weak self] project, workspace in
-            self?.pullRequest(project, workspace)
         }
         hooks.deleteWorkspace = { [weak self] project, workspace in
             guard let store = self?.store(for: project) else { return }
@@ -139,15 +138,6 @@ package final class ReviewCoordinator {
         dialog.show(in: window)
     }
 
-    private func pullRequest(_ project: ProjectStore, _ workspace: WorkspaceModel) {
-        let store = store(for: project)
-        if let open = store.openPullRequest(of: workspace) {
-            NSWorkspace.shared.open(open.url)
-            return
-        }
-        Task { await store.beginPullRequest(workspace) }
-    }
-
     fileprivate func actions(for project: ProjectStore) -> ReviewActions {
         ReviewActions(
             showEndMenu: { [weak self] store, workspace, anchor in
@@ -157,11 +147,11 @@ package final class ReviewCoordinator {
                 guard let project else { return }
                 self?.hooks?.openFileInEditor?(project, url, line)
             },
-            openURL: { url in NSWorkspace.shared.open(url) },
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
                 self?.hooks?.showGitLog?(project, branch.map(GitLogFocus.branch))
-            }
+            },
+            machines: { [weak self] in self?.hooks?.machines }
         )
     }
 
@@ -173,7 +163,7 @@ package final class ReviewCoordinator {
         commit(project, CommitRequest(copy: copy, allFiles: false, message: nil, completion: completion))
     }
 
-    /// Merge into main… / Push branch / Push and create PR…, opening upward from the split button.
+    /// Merge into main… / Push branch, opening upward from the split button.
     private func showEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView) {
         guard let window = anchor.window else { return }
         if store.isGroup(workspace) {
@@ -201,39 +191,17 @@ package final class ReviewCoordinator {
             self?.push(workspace, store: store, in: window)
         }
         push.note = upToDate ? "Up to date" : "origin"
-        let proposal = facts?.status.upstream == nil ? store.proposedBranchName(for: workspace) : nil
-        let remote = proposal?.branch ?? store.plannedRemoteBranch(of: workspace)
-        let existing = store.openPullRequest(of: workspace)
-        var pullRequest = MenuItem(
-            existing.map { "PR #\($0.number) is open" } ?? "Push and create PR…",
-            icon: .pullRequest
-        ) {
-            if let existing {
-                NSWorkspace.shared.open(existing.url)
-            } else {
-                Task { await store.beginPullRequest(workspace) }
-            }
-        }
-        pullRequest.note = "GitHub"
-        pullRequest.hint =
-            existing.map { "This branch already has PR #\($0.number); Push branch updates it" }
-            ?? "Push as \(remote) and open a pull request into \(main)"
         if let block = workspace.pushBlock {
             push.isEnabled = false
             push.note = block.note
             push.hint = block.reason
-            if existing == nil {
-                pullRequest.isEnabled = false
-                pullRequest.note = block.note
-                pullRequest.hint = block.reason
-            }
         } else if upToDate {
             push.isEnabled = false
         }
-        showEndMenu(merge: merge, push: push, pullRequest: pullRequest, anchor: anchor, window: window)
+        showEndMenu(merge: merge, push: push, anchor: anchor, window: window)
     }
 
-    /// Merge N projects… / Push branch / Push and create N PRs… of a workspace of several repositories.
+    /// Merge N projects… / Push branch of a workspace of several repositories.
     private func showGroupEndMenu(store: ReviewStore, workspace: WorkspaceModel, anchor: NSView, in window: NSWindow) {
         let ahead = store.target === workspace ? store.projectsWithCommits : []
         let count = store.groupFinishCount
@@ -247,10 +215,6 @@ package final class ReviewCoordinator {
             self?.pushGroup(workspace, store: store, in: window)
         }
         push.note = ahead.isEmpty ? "origin" : "in " + ahead.map(\.project.name).joined(separator: ", ")
-        var pullRequest = MenuItem(GroupFinishTitle.pullRequests(single ? 1 : count), icon: .pullRequest) {
-            Task { await store.beginGroupPullRequests(workspace) }
-        }
-        pullRequest.note = "GitHub"
         if let block = store.groupMergeBlock(of: workspace) {
             merge.isEnabled = false
             merge.note = block.note
@@ -260,19 +224,16 @@ package final class ReviewCoordinator {
             push.isEnabled = false
             push.note = block.note
             push.hint = block.reason
-            pullRequest.isEnabled = false
-            pullRequest.note = block.note
-            pullRequest.hint = block.reason
         }
-        showEndMenu(merge: merge, push: push, pullRequest: pullRequest, anchor: anchor, window: window)
+        showEndMenu(merge: merge, push: push, anchor: anchor, window: window)
     }
 
     /// Opens the end menu above `anchor`, its right edge on the anchor's.
-    private func showEndMenu(merge: MenuItem, push: MenuItem, pullRequest: MenuItem, anchor: NSView, window: NSWindow) {
-        let entries: [MenuEntry] = [.item(merge), .divider, .item(push), .item(pullRequest)]
+    private func showEndMenu(merge: MenuItem, push: MenuItem, anchor: NSView, window: NSWindow) {
+        let entries: [MenuEntry] = [.item(merge), .divider, .item(push)]
         let menu = PopupMenu(entries, width: ReviewMetrics.endMenuWidth)
         let rect = anchor.convert(anchor.bounds, to: nil)
-        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 3 + ReviewMetrics.menuDivider
+        let height = ReviewMetrics.menuPadding * 2 + Metrics.menuRowHeight * 2 + ReviewMetrics.menuDivider
         let top = NSPoint(x: rect.maxX - ReviewMetrics.endMenuWidth, y: rect.maxY + ReviewMetrics.endMenuGap + height)
         if let split = anchor as? FooterSplitButton { split.more.isOn = true }
         menu.show(in: window, anchor: nil, placement: .at(top)) {
@@ -318,7 +279,12 @@ private final class ReviewModeProvider: WorkAreaProvider {
         guard let coordinator else { return nil }
         let store = coordinator.store(for: project)
         store.resume()
-        return ReviewSidebarView(store: store, project: project, fileList: fileList(for: project))
+        return ReviewSidebarView(
+            store: store,
+            project: project,
+            fileList: fileList(for: project),
+            machines: { [weak coordinator] in coordinator?.machines }
+        )
     }
 
     func makeWorkArea(for project: ProjectStore) -> NSView {
@@ -379,10 +345,9 @@ private final class Presenter {
         }
     }
 
-    /// The view that takes the keyboard in a dialog: the first field, the Rollback tree; else the dialog.
+    /// The view that takes the keyboard in a dialog: the Rollback tree; else the dialog.
     private static func focus(of owner: AnyObject?) -> NSView? {
-        (owner as? PullRequestDialog)?.firstField ?? (owner as? GroupPullRequestDialog)?.firstField
-            ?? (owner as? RollbackDialog)?.tree
+        (owner as? RollbackDialog)?.tree
     }
 
     private func links(_ project: ProjectStore) -> ReviewDialogs.Links {

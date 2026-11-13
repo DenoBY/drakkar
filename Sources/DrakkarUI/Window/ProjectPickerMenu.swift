@@ -23,6 +23,8 @@ private enum PickerMetrics {
     static let checkColumn: CGFloat = 14
     /// `min-width` of the age of a recent project.
     static let whenMinWidth = Scale.length(22)
+    /// Between a project's name and the label of its server.
+    static let labelGap = Scale.length(6)
     /// The `window 2` tag: `padding: 0 6px`, 4-point corners.
     static let tagPadding = Scale.length(6)
     /// Divider: `height: 1px; margin: 5px 4px`.
@@ -54,12 +56,17 @@ private enum PickerKey {
 final class ProjectPickerMenu: Surface, OverlayMenu {
     /// Open folder…: the macOS folder panel.
     var onOpenFolder: (() -> Void)?
+    /// Open folder on a server…: the folder picker over the servers; `nil` hides the row.
+    private let onOpenOnServer: (() -> Void)?
+    private let openOnServer: MenuRowView?
     /// A project of OPEN PROJECTS, by root.
     var onShowOpen: ((URL) -> Void)?
     /// A project of RECENT PROJECTS, by root.
     var onOpenRecent: ((URL) -> Void)?
 
     private let list: ProjectPickerList
+    /// The server of a project that lives only on servers, by its root: its row names it.
+    private let serverOf: (URL) -> MachinePlace?
     private let searchIcon = IconView(.search, size: PickerMetrics.searchIcon, color: Theme.Color.textMuted)
     private let searchField = NSTextField()
     private let clearHint = KeyHintLine([KeyHint("Esc", "clear")])
@@ -77,11 +84,22 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
 
-    init(list: ProjectPickerList) {
+    init(
+        list: ProjectPickerList,
+        openOnServer: (() -> Void)? = nil,
+        serverOf: @escaping (URL) -> MachinePlace? = { _ in nil }
+    ) {
         self.list = list
+        self.serverOf = serverOf
         var folderItem = MenuItem("Open folder…", icon: .folder)
         folderItem.iconColor = Theme.Color.textBody
         openFolder = MenuRowView(item: folderItem, entryIndex: 0)
+        onOpenOnServer = openOnServer
+        self.openOnServer = openOnServer.map { _ in
+            var item = MenuItem("Open folder on a server…", icon: .server)
+            item.iconColor = Theme.Color.textBody
+            return MenuRowView(item: item, entryIndex: 1)
+        }
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
@@ -112,6 +130,11 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         [searchIcon, searchField, clearHint, openFolder, divider, listArea].forEach(addSubview)
         openFolder.onHover = { [weak self] in self?.highlight(0) }
         openFolder.onPick = { [weak self] _ in self?.targets.first?.pick() }
+        if let row = self.openOnServer {
+            addSubview(row)
+            row.onHover = { [weak self] in self?.highlight(1) }
+            row.onPick = { [weak self] _ in self?.targets[1].pick() }
+        }
         build(query: "")
     }
 
@@ -159,7 +182,8 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
 
     /// Search row, Open folder… and the divider under it.
     private var fixedHeight: CGFloat {
-        PickerMetrics.searchHeight + Metrics.menuRowHeight + PickerMetrics.dividerMargin * 2 + 1
+        PickerMetrics.searchHeight + Metrics.menuRowHeight * (openOnServer == nil ? 1 : 2)
+            + PickerMetrics.dividerMargin * 2 + 1
     }
 
     /// Fills the list with the projects matching `query`.
@@ -167,6 +191,10 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         content.subviews.forEach { $0.removeFromSuperview() }
         headers = []
         targets = [(openFolder, { [weak self] in self?.pick { $0.onOpenFolder?() } })]
+        if let openOnServer {
+            targets.append((openOnServer, { [weak self] in self?.pick { $0.onOpenOnServer?() } }))
+            openOnServer.isHighlighted = false
+        }
         highlighted = nil
         openFolder.isHighlighted = false
         let shown = list.filtered(by: query)
@@ -185,7 +213,8 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         scrollView.contentView.scroll(to: .zero)
         scrollView.reflectScrolledClipView(scrollView.contentView)
         // A search picks its best row at once: ↵ opens it.
-        if !query.isEmpty, targets.count > 1 { highlight(1) }
+        let fixedRows = openOnServer == nil ? 1 : 2
+        if !query.isEmpty, targets.count > fixedRows { highlight(fixedRows) }
         needsLayout = true
     }
 
@@ -193,7 +222,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         guard !projects.isEmpty else { return top }
         var y = addHeader("OPEN PROJECTS", width: width, top: top)
         for entry in projects {
-            let row = PickerRowView(open: entry)
+            let row = PickerRowView(open: entry, server: serverOf(entry.project.root))
             let root = entry.project.root
             y = addRow(row, width: width, top: y) { $0.onShowOpen?(root) }
         }
@@ -227,7 +256,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
                 y += PickerMetrics.groupHeight
             }
             group = entry.group
-            let row = PickerRowView(recent: entry)
+            let row = PickerRowView(recent: entry, server: serverOf(entry.project.root))
             let root = entry.project.root
             y = addRow(row, width: width, top: y) { $0.onOpenRecent?(root) }
         }
@@ -327,7 +356,12 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         )
         y += PickerMetrics.searchHeight
         openFolder.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuRowHeight)
-        y += Metrics.menuRowHeight + PickerMetrics.dividerMargin
+        y += Metrics.menuRowHeight
+        if let openOnServer {
+            openOnServer.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuRowHeight)
+            y += Metrics.menuRowHeight
+        }
+        y += PickerMetrics.dividerMargin
         let inset = PickerMetrics.dividerInset
         divider.frame = NSRect(x: padding + inset, y: y, width: inner - inset * 2, height: 1)
         y += 1 + PickerMetrics.dividerMargin
@@ -536,12 +570,15 @@ private final class PickerRowView: Surface, PickerHighlightable {
     private let dot: StatusDotView?
     private let when: TextLabel?
     private let check: IconView?
+    /// The server of a project that lives only on servers, after its name.
+    private let label: MachineLabelView?
 
-    convenience init(open entry: PickerOpenProject) {
+    convenience init(open entry: PickerOpenProject, server: MachinePlace?) {
         var status = entry.status
         if status == .stopped { status = .idle }
         self.init(
             entry.project,
+            server: entry.project.livesOnServers ? server : nil,
             left: DesignTokens.Space.s8,
             isCurrent: entry.isCurrent,
             tag: entry.otherWindow.map { "window \($0)" },
@@ -551,9 +588,10 @@ private final class PickerRowView: Surface, PickerHighlightable {
         toolTip = Self.agents(entry)
     }
 
-    convenience init(recent entry: PickerRecentProject) {
+    convenience init(recent entry: PickerRecentProject, server: MachinePlace?) {
         self.init(
             entry.project,
+            server: entry.project.livesOnServers ? server : nil,
             left: entry.group == nil ? DesignTokens.Space.s8 : PickerMetrics.groupedLeft,
             isCurrent: false,
             tag: nil,
@@ -564,6 +602,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
 
     private init(
         _ project: PickerProject,
+        server: MachinePlace?,
         left: CGFloat,
         isCurrent: Bool,
         tag: String?,
@@ -574,20 +613,21 @@ private final class PickerRowView: Surface, PickerHighlightable {
         tile = ProjectTile(initials: project.initials, tint: project.tint, font: PickerMetrics.tileFont.nsFont)
         let nameStyle =
             isCurrent ? DesignTokens.Text.title.resizedStyle(DesignTokens.Text.body.size) : DesignTokens.Text.body
-        name = TextLabel(project.name, style: nameStyle, color: Theme.Color.textPrimary)
-        name.attributedStringValue = Self.marked(
-            project.name,
-            project.nameMatch,
-            style: nameStyle,
-            color: Theme.Color.textPrimary
-        )
-        path = TextLabel(project.path, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        // A project on a server that is offline is muted, and its path says since when.
+        var offlineSince: String?
+        if case .offline(let since)? = server?.machine.health { offlineSince = since }
+        let nameColor = offlineSince == nil ? Theme.Color.textPrimary : Theme.Color.textMuted
+        name = TextLabel(project.name, style: nameStyle, color: nameColor)
+        name.attributedStringValue = Self.marked(project.name, project.nameMatch, style: nameStyle, color: nameColor)
+        let shownPath = project.path + (offlineSince.map { " · offline since \($0)" } ?? "")
+        path = TextLabel(shownPath, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         path.attributedStringValue = Self.marked(
-            project.path,
+            shownPath,
             project.pathMatch,
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
+        label = server.map { MachineLabelView(name: $0.machine.name, tone: $0.machine.health.tone) }
         windowTag = tag.map(WindowTag.init)
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.when = when.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
@@ -595,7 +635,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         check = isCurrent ? IconView(.check, size: PickerMetrics.checkColumn, color: Theme.Color.textBody) : nil
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
-        [tile, name, path, windowTag, self.dot, self.when, check].compactMap(\.self).forEach(addSubview)
+        [tile, name, path, windowTag, self.dot, self.when, check, label].compactMap(\.self).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -679,7 +719,21 @@ private final class PickerRowView: Surface, PickerHighlightable {
         let nameHeight = DesignTokens.Text.body.lineHeight
         let pathHeight = DesignTokens.Text.monoSmall.lineHeight
         let top = (height - nameHeight - pathHeight) / 2
-        name.frame = NSRect(x: x, y: top, width: textWidth, height: nameHeight)
+        if let label {
+            // The label follows the name; the name gives way first.
+            let labelWidth = label.fittingWidth
+            let nameWidth = min(name.fittingWidth, max(0, textWidth - labelWidth - Dims.labelGap))
+            name.frame = NSRect(x: x, y: top, width: nameWidth, height: nameHeight)
+            let labelHeight = MachineLabelView.height
+            label.frame = NSRect(
+                x: x + nameWidth + Dims.labelGap,
+                y: top + (nameHeight - labelHeight) / 2,
+                width: labelWidth,
+                height: labelHeight
+            )
+        } else {
+            name.frame = NSRect(x: x, y: top, width: textWidth, height: nameHeight)
+        }
         path.frame = NSRect(x: x, y: top + nameHeight, width: textWidth, height: pathHeight)
     }
 

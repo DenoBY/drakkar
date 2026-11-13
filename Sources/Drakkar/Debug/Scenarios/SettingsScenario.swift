@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// The Settings window: ⌘, opens it, each page in the list shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes.
+/// The Settings window: ⌘, opens it, each page in the list shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes; Keep this Mac awake reaches this Mac's host, and the line under it tells why the Mac is kept awake now.
 enum SettingsScenario {
     /// The pages walked, as the list names them; Flows has a scenario of its own.
     static let pages = [
@@ -12,10 +12,15 @@ enum SettingsScenario {
     ]
     /// General › CLOSING › Close pane.
     static let closePane = "Ask before closing a pane or tab with a running program"
+    /// General › SLEEP.
+    static let keepAwake = "Keep this Mac awake while its agents work"
+    /// The line under it while no agent of this Mac works.
+    static let nothingWorks = "Now: nothing works on this Mac."
 
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Settings/",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
             "Sources/DrakkarUI/Settings/SettingsModel.swift",
             "Sources/DrakkarUI/Settings/SettingsPages.swift",
@@ -31,8 +36,15 @@ enum SettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsScratch.swift",
             "Sources/DrakkarState/App/LanguageServersStore.swift",
             "Sources/DrakkarState/App/UpdateChecker.swift",
+            "Sources/DrakkarState/App/ThisMacAwake.swift",
+            "Sources/DrakkarMachineLink/SettingsAwake.swift",
+            "Sources/DrakkarUI/Machines/AwakeNow.swift",
+            "Sources/DrakkarProtocol/Power/",
+            "Sources/DrakkarHost/HostEngine+Awake.swift",
+            "Sources/DrakkarHost/Power/",
         ),
-        summary: "Settings: ⌘, walks nine pages by their titles; a switch flipped is saved and outlives the window"
+        summary: "Settings: ⌘, walks nine pages by their titles; a switch flipped is saved and outlives the window; "
+            + "Keep this Mac awake reaches this Mac's host and tells why under it"
     ) { s in
         let repo = try await s.prepare("Make the repository shop") { try await s.disk.makeRepository("shop") }
         let projectWindow = try await s.openProject(repo)
@@ -84,6 +96,48 @@ enum SettingsScenario {
         }
         await s.shot("switched-off", of: window)
 
+        try await s.step("Look at SLEEP: nothing works on this Mac") {
+        } expect: {
+            try s.check(
+                s.app.store.thisMacAwake.status?.enabled == true,
+                "this Mac's host keeping it awake while its agents work",
+                got: "\(String(describing: s.app.store.thisMacAwake.status))"
+            )
+            try s.check(s.ui.showsText(nothingWorks, in: window), "the line \(nothingWorks)", got: "none")
+        }
+
+        try await s.step("Click the Keep this Mac awake switch") {
+            try s.user.press(try s.ui.accessibleSwitch(keepAwake, in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.accessibleSwitch(keepAwake, in: window).isOn,
+                false,
+                "the switch"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try saved("keepAwakeWhileWorking", in: settingsFile),
+                false,
+                "keepAwakeWhileWorking in settings.json"
+            )
+            try s.check(
+                s.app.store.thisMacAwake.status?.enabled == false,
+                "this Mac's host told the setting is off",
+                got: "\(String(describing: s.app.store.thisMacAwake.status))"
+            )
+            try s.check(!s.ui.showsText(nothingWorks, in: window), "no line Now: …", got: "still shown")
+        }
+
+        try await s.step("Click the Keep this Mac awake switch again") {
+            try s.user.press(try s.ui.accessibleSwitch(keepAwake, in: window))
+        } expect: {
+            try s.check(
+                s.app.store.thisMacAwake.status?.enabled == true,
+                "this Mac's host told the setting is on",
+                got: "\(String(describing: s.app.store.thisMacAwake.status))"
+            )
+            try s.check(s.ui.showsText(nothingWorks, in: window), "the line \(nothingWorks)", got: "none")
+        }
+
         try await s.step("Press ⇧⌘W (Close Window)") {
             try s.user.press("W", .command, in: window)
         } expect: {
@@ -111,8 +165,13 @@ enum SettingsScenario {
 
     /// `askBeforeClosingRunningPane` as `settings.json` holds it; `nil` when the file leaves it out.
     private static func savedClosePane(_ file: URL) throws -> Bool? {
+        try saved("askBeforeClosingRunningPane", in: file)
+    }
+
+    /// The switch `key` as `settings.json` holds it; `nil` when the file leaves it out.
+    private static func saved(_ key: String, in file: URL) throws -> Bool? {
         let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
-        return object?["askBeforeClosingRunningPane"] as? Bool
+        return object?[key] as? Bool
     }
 }
 

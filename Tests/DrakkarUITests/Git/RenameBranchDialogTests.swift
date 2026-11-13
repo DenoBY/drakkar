@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Testing
 
@@ -55,7 +55,7 @@ struct RenameBranchDialogTests {
     private func form(in bench: BenchProject, _ branch: String) async throws -> Form {
         let log = GitLogStore(
             project: bench.store,
-            services: GitScreenServices(details: bench.git, files: SystemFileReader())
+            services: GitScreenServices(details: bench.git, files: DiskFiles(runner: SystemProcessRunner()))
         )
         let store = BranchRenameStore(log: log, key: BranchKey(project: nil, ref: "refs/heads/\(branch)"))
         await store.load()

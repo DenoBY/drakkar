@@ -1,0 +1,123 @@
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// A folder of a server opened as a project that lives only there, and its tab back after a relaunch.
+///
+/// After Connect a server, Welcome's Open folder asks for the machine; dev-1… opens the picker of its folders, a click
+/// lights `backend`, a git repository there, and Open opens it as a project of its own: one tab whose store is the
+/// server's place, kept on Welcome with its server. The next launch opens its tab again once the server answers.
+enum ServerOpenFolderScenario {
+    static let scenario = Scenario(
+        block: .machines,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Machines/AppStore+ServerProjects.swift",
+            "Sources/DrakkarMachineLink/RemoteFolders.swift",
+            "Sources/DrakkarUI/Machines/RemoteFolderView.swift",
+            "Sources/DrakkarUI/Welcome/WelcomeListView.swift",
+            "Sources/DrakkarMachineLink/PlaceSheets+AddTo.swift",
+        ),
+        summary:
+            "A folder of a Docker server opened from Welcome's Open folder ▾ › dev-1…: the picker lists the server's "
+            + "folders, Open opens backend as a project that lives only there, its tab a store of the server's "
+            + "place, kept on Welcome with its server; the next launch opens the tab again once the server answers",
+        launches: 3,
+        needsServer: true
+    ) { s in
+        let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
+        s.ui.exposeSwiftUIAccessibility()
+        switch s.launch {
+        case 1: try await ServerConnectScenario.connect(server, s: s)
+        case 2: try await openFolder(on: server, s: s)
+        default: try await tabAgain(on: server, s: s)
+        }
+    }
+
+    /// The repository on the server the scenario opens.
+    private static let folder = "backend"
+
+    /// Whether the store read its repository on the server.
+    private static func isRead(_ project: ProjectStore) -> Bool {
+        if case .unknown = project.repository { return false }
+        return true
+    }
+
+    // MARK: - Second launch
+
+    private static func openFolder(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let home = try await s.prepare("A repository \(folder) in the server's home") {
+            try await server.run(
+                "mkdir -p ~/\(folder) && cd ~/\(folder) && git init -q && "
+                    + "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && echo $HOME"
+            )
+        }
+        let root = URL(filePath: home, directoryHint: .isDirectory).appending(path: folder, directoryHint: .isDirectory)
+        var shown: NSWindow?
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
+        } expect: {
+            shown = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is WelcomeWindowController },
+                "the Welcome window"
+            )
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answers", got: "not yet")
+        }
+        let welcome = try s.found(shown, "the Welcome window")
+        try await s.step("Click Open folder: it asks for the machine") {
+            // Welcome without projects shows its first run, whose Open folder asks the same.
+            let open = s.ui.views(in: welcome).first { view in
+                view.accessibilityRole() == .button && view.accessibilityLabel()?.hasPrefix("Open folder") == true
+            }
+            try s.user.press(try s.found(open, "Open folder"))
+        } expect: {
+            _ = try s.ui.menuItem("This Mac…", in: welcome)
+            _ = try s.ui.menuItem("\(server.name)…", in: welcome)
+        }
+        await s.shot("open-folder-menu", of: welcome)
+        try await s.step("Click \(server.name)…: its folders", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("\(server.name)…", in: welcome))
+        } expect: {
+            _ = try s.ui.accessibleButton(folder, in: welcome)
+        }
+        await s.shot("picker", of: welcome)
+        try await s.step("Click \(folder)") {
+            try s.user.press(try s.ui.accessibleButton(folder, in: welcome))
+        } expect: {
+            let open = try s.found(s.ui.accessibleButtons("Open", in: welcome).last, "Open")
+            try s.check(open.isEnabled, "Open on", got: "off")
+        }
+        try await s.step("Click Open: \(folder) opens as a project of \(server.name)", within: .seconds(30)) {
+            let open = try s.found(s.ui.accessibleButtons("Open", in: welcome).last, "Open")
+            try s.user.press(open)
+        } expect: {
+            let project = try s.found(store.project(at: root), "\(folder) open")
+            try s.check(project.isServerPlace, "its tab on \(server.name)", got: "on this Mac")
+            try s.check(isRead(project), "read from \(server.name)", got: "not yet")
+            let known = try s.found(store.knownProject(at: root), "\(folder) on Welcome")
+            try s.check(known.livesOnServers, "it lives only on \(server.name)", got: "on this Mac")
+        }
+        let window = try s.ui.projectWindow(of: root)
+        await s.shot("opened", of: window)
+        try await s.quitForNextLaunch(from: window)
+    }
+
+    // MARK: - Third launch
+
+    private static func tabAgain(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        try await s.step("Wait for \(folder)'s tab to come back from \(server.name)", within: .seconds(60)) {
+        } expect: {
+            let project = try s.found(
+                store.projects.first { $0.project.livesOnServers },
+                "a project that lives only on \(server.name)"
+            )
+            try s.check(project.project.name == folder, folder, got: project.project.name)
+            try s.check(isRead(project), "read from \(server.name)", got: "not yet")
+        }
+        let project = try s.found(store.projects.first { $0.project.livesOnServers }, folder)
+        await s.shot("tab-again", of: try s.ui.projectWindow(of: project.project.root))
+    }
+}

@@ -1,7 +1,8 @@
-import DrakkarCore
 import Foundation
 import Testing
 
+@testable import DrakkarHost
+@testable import DrakkarModel
 @testable import DrakkarServices
 
 private typealias Lines = TranscriptLines
@@ -33,8 +34,10 @@ private struct Fixture {
         try temp.write(lines.joined(separator: "\n") + "\n", to: "claude/projects/\(folderName(path))/\(id).jsonl")
     }
 
-    func store(alive: Set<Int32> = []) -> ClaudeSessionStore {
-        ClaudeSessionStore(home: home, watcher: watcher) { alive.contains($0.pid) }
+    func store(alive: Set<Int32> = []) -> ClaudeSessions {
+        ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) {
+            alive.contains($0.pid)
+        }
     }
 }
 
@@ -77,6 +80,11 @@ struct SessionStoreTests {
             ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "relative"], home: home).root
                 == home.appending(path: ".claude", directoryHint: .isDirectory)
         )
+        // As the hosts' ClaudeFolders reads it: `~/` is the home.
+        let tilde = ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
+        #expect(tilde.root.path(percentEncoded: false) == "/Users/dev/agents/")
+        let file = ClaudeHome.userSettingsFile(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
+        #expect(file.path(percentEncoded: false) == "/Users/dev/agents/.claude.json")
     }
 
     @Test("Project folders cover the real path and the path as given")
@@ -161,7 +169,8 @@ struct SessionStoreTests {
         let real = fixture.home.projects.deletingLastPathComponent()
         let link = real.deletingLastPathComponent().appending(path: "claude-link", directoryHint: .isDirectory)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
-        let store = ClaudeSessionStore(home: ClaudeHome(root: link), watcher: fixture.watcher) { _ in false }
+        let store = ClaudeSessions(home: ClaudeFolders(root: link), watcher: fixture.watcher, follower: fixture.watcher)
+        { _ in false }
         let workspaces = fixture.root.appending(path: ".worktrees", directoryHint: .isDirectory)
         let scope = SessionScope(directories: [fixture.worktree], workspacesFolders: [workspaces])
         #expect(await store.sessions(in: scope).map(\.id) == ["live"])
@@ -262,7 +271,12 @@ struct SessionStoreTests {
             try fixture.transcript(id, in: fixture.rootPath, lines: lines)
         }
         let gate = ReadGate(holding: 2)
-        let store = ClaudeSessionStore(home: fixture.home, watcher: fixture.watcher, willRead: gate.read)
+        let store = ClaudeSessions(
+            home: ClaudeFolders(root: fixture.home.root),
+            watcher: fixture.watcher,
+            follower: fixture.watcher,
+            willRead: gate.read
+        )
         let first = Task { await store.sessions(in: [fixture.root]) }
         #expect(await eventually { await gate.reads.count == 2 })
         try fixture.transcript("c", in: fixture.rootPath, lines: [Lines.user("u1", "Task c", cwd: fixture.rootPath)])
@@ -290,7 +304,12 @@ struct SessionStoreTests {
             lines: [Lines.user("u1", "Start", cwd: fixture.rootPath)]
         )
         let gate = ReadGate(holding: 1)
-        let store = ClaudeSessionStore(home: fixture.home, watcher: fixture.watcher, willRead: gate.read)
+        let store = ClaudeSessions(
+            home: ClaudeFolders(root: fixture.home.root),
+            watcher: fixture.watcher,
+            follower: fixture.watcher,
+            willRead: gate.read
+        )
         let early = Task { await store.sessions(in: [fixture.root]) }
         #expect(await eventually { await gate.reads.count == 1 })
 
@@ -356,7 +375,8 @@ struct SessionStoreTests {
         var updates = store.followTranscript(at: file).makeAsyncIterator()
 
         #expect(try await updates.next()?.count == 1)
-        #expect(fixture.watcher.follows.map(\.1) == [UInt64(first.utf8.count)])
+        // The existing part is given before the follow starts: an append sent sooner would reach no stream.
+        #expect(await eventually { fixture.watcher.follows.map(\.1) == [UInt64(first.utf8.count)] })
         let reply = Lines.assistant("a1", parent: "u1", "Hi", cwd: fixture.rootPath) + "\n"
         fixture.watcher.send(.appended(Data(reply.utf8), offset: UInt64(first.utf8.count)))
         #expect(try await updates.next()?.last == .answer(markdown: "Hi"))
@@ -404,7 +424,11 @@ struct SessionStoreTests {
         #expect(live.map(\.sessionID) == ["alive"])
         #expect(live.first?.status == .busy)
         #expect(
-            await ClaudeSessionStore(home: ClaudeHome(root: fixture.root), watcher: fixture.watcher).liveSessions()
+            await ClaudeSessions(
+                home: ClaudeFolders(root: fixture.root),
+                watcher: fixture.watcher,
+                follower: fixture.watcher
+            ).liveSessions()
                 .isEmpty
         )
     }
@@ -419,9 +443,9 @@ struct SessionStoreTests {
         // The working directory is gone, as a deleted workspace's is.
         try FileManager.default.removeItem(at: fixture.worktree)
         let store = fixture.store()
-        #expect(await store.hasTranscript(ofSession: id))
-        #expect(!(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b")))
-        #expect(!(await store.hasTranscript(ofSession: "../escape")))
+        #expect(await store.hasTranscript(ofSession: id) == true)
+        #expect(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b") == false)
+        #expect(await store.hasTranscript(ofSession: "../escape") == false)
     }
 }
 
@@ -441,10 +465,11 @@ struct SessionIndexTests {
             gate: ReadGate? = nil,
             build: String = "1.0 build",
             quiet: Duration = .seconds(60)
-        ) -> ClaudeSessionStore {
-            ClaudeSessionStore(
-                home: fixture.home,
+        ) -> ClaudeSessions {
+            ClaudeSessions(
+                home: ClaudeFolders(root: fixture.home.root),
                 watcher: fixture.watcher,
+                follower: fixture.watcher,
                 index: SessionIndexFile(url: file, build: build, quiet: quiet),
                 willRead: { await gate?.read($0) }
             )

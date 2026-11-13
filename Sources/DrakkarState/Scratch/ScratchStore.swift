@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -14,12 +16,16 @@ package enum ScratchStartFailure: Sendable, Hashable {
     case terminalRefused
     /// Its settings could not be written, or the hook server does not listen.
     case hooksUnavailable
+    /// Whether its conversation can go on could not be told: the machine is not connected.
+    case notConnected
+    /// The server refused to start it, as its host told why.
+    case refused(String)
 
     /// True when the settings of Scratch can be behind it: the folder they name, or a mode the agent refuses.
     package var isAboutSettings: Bool {
         switch self {
         case .folderNotFound, .exited: true
-        case .terminalRefused, .hooksUnavailable: false
+        case .terminalRefused, .hooksUnavailable, .notConnected, .refused: false
         }
     }
 
@@ -32,6 +38,8 @@ package enum ScratchStartFailure: Sendable, Hashable {
         case .exited(let code): code == 0 ? "exited" : "exited with code \(code)"
         case .terminalRefused: "the terminal could not start"
         case .hooksUnavailable: "hook settings not available"
+        case .notConnected: "Not connected — couldn't check this conversation."
+        case .refused(let words): words
         }
     }
 }
@@ -59,6 +67,8 @@ package struct ScratchHistoryRow: Identifiable, Sendable, Hashable {
     package var date: Date?
     /// True for the session in the window.
     package var isCurrent: Bool
+    /// The machine it runs on, where it resumes; `nil` for this Mac.
+    package var machine: HostID?
 }
 
 /// The agent of the Scratch window: one session beside every project window, which hiding the window leaves running
@@ -98,8 +108,16 @@ package final class ScratchStore {
     package private(set) var unseenEvent: AgentStatus?
     /// The session the window continues.
     package private(set) var currentSession: String?
+    /// The machine the window's agent runs on, and new sessions start on: the one picked last, or the one of the
+    /// session resumed; `nil` for this Mac.
+    package private(set) var machine: HostID?
+    /// When the connection to its server dropped, for an agent whose session ended with that machine, as one that
+    /// restarted: the window offers Resume; `nil` for any other end.
+    package private(set) var endedWithMachine: Date?
     private var startFailure: ScratchStartFailure?
     private var sessions: [ScratchSessionRecord] = []
+    /// The server the agent's pane runs on, with the client of its host; `nil` for this Mac.
+    @ObservationIgnored private(set) var server: (host: HostID, client: HostClient)?
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let services: StoreServices
@@ -110,6 +128,8 @@ package final class ScratchStore {
     @ObservationIgnored private var isRestored = false
     /// True when the window was asked for before the saved sessions were read.
     @ObservationIgnored private var showsOnceRestored = false
+    /// How long a start on a server waits for it to answer, as at a launch, before it says it is not connected.
+    @ObservationIgnored var serverWait = Duration.seconds(15)
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
 
@@ -182,26 +202,78 @@ package final class ScratchStore {
             .appending(path: ScratchSettings.defaultFolderName, directoryHint: .isDirectory)
     }
 
-    /// The sessions of the window: the current one first, the others newest first, without those the agent
-    /// does not know any more.
+    /// The machine of each session of a server, by the session's id: this Mac's are not listed.
+    package var sessionMachines: [String: HostID] {
+        var machines: [String: HostID] = [:]
+        for session in sessions { if let machine = session.machine { machines[session.id] = machine } }
+        return machines
+    }
+
+    /// The sessions of the window on every machine: the current one first, the others newest first.
+    ///
+    /// Those their machine does not know any more are left out; a server that does not answer lists its sessions as it
+    /// last did.
     package func history() async -> [ScratchHistoryRow] {
-        let folders = Set(sessions.map(\.folder))
-        let summaries = await services.sessions.sessions(in: SessionScope(directories: Array(folders)))
-        let byID = Dictionary(summaries.map { ($0.id, $0) }) { first, _ in first }
-        // Read after the await: the current session may have changed meanwhile.
+        var byID: [String: SessionSummary] = [:]
+        var answered: Set<HostID?> = []
+        for (machine, records) in Dictionary(grouping: sessions, by: \.machine) {
+            guard let store = sessionStore(of: machine) else { continue }
+            let folders = Array(Set(records.map(\.folder)))
+            let listed = await store.sessions(in: SessionScope(directories: folders))
+            // A server whose list failed answers none: its sessions show as it last told them.
+            if machine == nil || !listed.isEmpty { answered.insert(machine) }
+            for summary in listed where byID[summary.id] == nil { byID[summary.id] = summary }
+        }
+        // Read after the awaits: the sessions and the current one may have changed meanwhile.
+        rememberTitles(byID)
         let current = currentSession
-        let earlier = sessions.filter { $0.id != current }.compactMap { byID[$0.id] }
-            .sorted { $0.updatedAt > $1.updatedAt }
-            .map { ScratchHistoryRow(id: $0.id, title: $0.title, date: $0.updatedAt, isCurrent: false) }
+        let rows: [ScratchHistoryRow] = sessions.compactMap { record in
+            if let summary = byID[record.id] {
+                return ScratchHistoryRow(
+                    id: record.id,
+                    title: summary.title,
+                    date: summary.updatedAt,
+                    isCurrent: record.id == current,
+                    machine: record.machine
+                )
+            }
+            // A machine that answered without it no longer knows it; one that did not answer shows what it told.
+            guard !answered.contains(record.machine) || record.id == current else { return nil }
+            return ScratchHistoryRow(
+                id: record.id,
+                title: record.known?.title ?? Self.newSessionTitle,
+                date: record.known?.date,
+                isCurrent: record.id == current,
+                machine: record.machine
+            )
+        }
+        let earlier = rows.filter { !$0.isCurrent && $0.date != nil }
+            .sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) }
         guard let current else { return earlier }
-        let summary = byID[current]
-        let row = ScratchHistoryRow(
-            id: current,
-            title: summary?.title ?? Self.newSessionTitle,
-            date: summary?.updatedAt,
-            isCurrent: true
-        )
+        let row =
+            rows.first(where: \.isCurrent)
+            ?? ScratchHistoryRow(id: current, title: Self.newSessionTitle, date: nil, isCurrent: true, machine: machine)
         return [row] + earlier
+    }
+
+    /// The sessions of `machine`, this Mac's for `nil`; `nil` while that server does not answer.
+    private func sessionStore(of machine: HostID?) -> (any SessionStore)? {
+        guard let machine else { return services.sessions }
+        return answering(machine)?.sessions
+    }
+
+    /// Keeps the title and time each server's session was listed with, for while its server does not answer.
+    private func rememberTitles(_ summaries: [String: SessionSummary]) {
+        var changed = false
+        for index in sessions.indices where sessions[index].machine != nil {
+            guard let summary = summaries[sessions[index].id] else { continue }
+            let known = ScratchSessionTitle(title: summary.title, date: summary.updatedAt)
+            if sessions[index].known != known {
+                sessions[index].known = known
+                changed = true
+            }
+        }
+        if changed { app?.scheduleSave() }
     }
 
     // MARK: - Showing
@@ -274,6 +346,15 @@ package final class ScratchStore {
         begin(.new)
     }
 
+    /// Stops the agent and starts a new session on `host`, the machine picked in the header; `nil` for this Mac.
+    ///
+    /// New sessions start there from now on, also after a relaunch.
+    package func start(on host: HostID?) {
+        if machine != host { machine = host }
+        app?.scheduleSave()
+        begin(.new)
+    }
+
     /// Stops the agent and continues session `id` of the history, in its own folder.
     package func resume(_ id: String) {
         guard id != currentSession || pane == nil || pane?.exit != nil,
@@ -303,16 +384,32 @@ package final class ScratchStore {
             let target = await target(of: request)
             // Re-check after await: a newer request may have replaced this one.
             guard preparingID == id else { return }
-            start(target)
+            guard let target else {
+                // The session stays: its transcript may well be there.
+                preparingID = nil
+                startFailure = .notConnected
+                return
+            }
+            // A server's host makes its Scratch folder as it starts the agent there.
+            let isReady = target.server == nil ? await folderIsReady(target.folder) : true
+            // Re-check after await: a newer request may have replaced this one.
+            guard preparingID == id else { return }
+            start(target, folderIsReady: isReady)
         }
     }
 
     /// Replaces the agent of the window: the terminal of its pane stops once the pane is gone.
     private func stopAgent() {
+        if endedWithMachine != nil { endedWithMachine = nil }
         guard let pane else { return }
         app?.agentsStopped([pane])
         if !pane.hasTranscript, let session = pane.sessionID { forget(session) }
         self.pane = nil
+        if server != nil {
+            server = nil
+            // Its server forgets where it ran.
+            app?.placeServerAgents()
+        }
     }
 
     /// Takes off a session whose agent never got a prompt: nothing can resume it.
@@ -321,22 +418,111 @@ package final class ScratchStore {
         if currentSession == session { currentSession = nil }
     }
 
-    private func target(of request: Request) async -> ScratchTarget {
+    /// What a request starts; `nil` when whether the current session can go on cannot be told, or its server does not
+    /// answer.
+    private func target(of request: Request) async -> ScratchTarget? {
         switch request {
         case .continueCurrent:
-            guard let session = sessions.first(where: { $0.id == currentSession }) else { return newTarget }
-            if await services.sessions.hasTranscript(ofSession: session.id) {
-                return ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder)
+            guard let session = sessions.first(where: { $0.id == currentSession }) else {
+                return await newTarget(on: machine)
             }
-            var target = newTarget
-            target.replacedEmptySession = session.id
-            return target
+            return await continueTarget(of: session)
         case .new:
-            return newTarget
+            return await newTarget(on: machine)
         case .resume(let session):
-            return ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder)
+            guard let machine = session.machine else { return resumeTarget(session, server: nil) }
+            guard case .answers(let server) = await reach(machine) else { return nil }
+            return resumeTarget(session, server: (machine, server.client))
         }
     }
+
+    /// The current `session` again when it has a transcript, else a new one in its place.
+    private func continueTarget(of session: ScratchSessionRecord) async -> ScratchTarget? {
+        guard let machine = session.machine else {
+            guard let found = await services.sessions.hasTranscript(ofSession: session.id) else { return nil }
+            return found ? resumeTarget(session, server: nil) : await newTarget(replacing: session, on: nil)
+        }
+        switch await reach(machine) {
+        case .gone:
+            // Its server left the list: the window goes on on this Mac.
+            return await newTarget(replacing: session, on: nil)
+        case .silent:
+            return nil
+        case .answers(let server):
+            guard let found = await server.sessions.hasTranscript(ofSession: session.id) else { return nil }
+            return found
+                ? resumeTarget(session, server: (machine, server.client))
+                : await newTarget(replacing: session, on: machine)
+        }
+    }
+
+    private func resumeTarget(_ session: ScratchSessionRecord, server: (host: HostID, client: HostClient)?)
+        -> ScratchTarget
+    {
+        ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder, server: server)
+    }
+
+    /// A new session in place of `session`, which has no transcript and goes once the start goes ahead.
+    private func newTarget(replacing session: ScratchSessionRecord, on host: HostID?) async -> ScratchTarget? {
+        var target = await newTarget(on: host)
+        target?.replacedEmptySession = session.id
+        return target
+    }
+
+    /// A new session on `host`: on this Mac in the folder the settings name now, on a server in its Scratch folder.
+    ///
+    /// - Returns: `nil` while that server does not answer; a session on this Mac for a server gone from the list.
+    private func newTarget(on host: HostID?) async -> ScratchTarget? {
+        guard let host else { return newTarget }
+        switch await reach(host) {
+        case .gone: return newTarget
+        case .silent: return nil
+        case .answers(let server):
+            return ScratchTarget(start: .new(sessionID: UUID()), folder: server.folder, server: (host, server.client))
+        }
+    }
+
+    /// How the server `host` is reached for a start.
+    private enum Reach {
+        /// It is not in the machine list any more.
+        case gone
+        /// It did not answer within ``ScratchStore/serverWait``.
+        case silent
+        /// Its host answers.
+        case answers(AnsweringServer)
+    }
+
+    /// The server `host` once it answers, waiting for it as at a launch, when it may not have connected yet.
+    private func reach(_ host: HostID) async -> Reach {
+        await app?.machines.serversLoaded()
+        let clock = ContinuousClock()
+        let deadline = clock.now + serverWait
+        while true {
+            // Re-check after await: the list and what answers change meanwhile.
+            guard let machines = app?.machines, machines.serverName(of: host) != nil else { return .gone }
+            if let answering = answering(host) { return .answers(answering) }
+            guard clock.now < deadline else { return .silent }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// The server `host` while it answers; `nil` while it does not.
+    private func answering(_ host: HostID) -> AnsweringServer? {
+        guard let machines = app?.machines, let name = machines.serverName(of: host),
+            let reach = machines.reached[name], reach.hostId == host, let client = machines.link(of: name)?.client
+        else { return nil }
+        let scratch =
+            reach.scratch
+            ?? reach.home.appending(path: ScratchStore.serverFolder, directoryHint: .isDirectory)
+        // The same sessions a place of the server reads there.
+        let sessions =
+            services.serverParts?(ServerPlace(client: client, home: reach.home, name: name)).sessions
+            ?? HostSessionStore(client: client)
+        return AnsweringServer(client: client, folder: scratch, sessions: sessions)
+    }
+
+    /// The Scratch folder of a server under its home, for a host that does not tell it.
+    static let serverFolder = ".drakkar-host/scratch"
 
     /// The value of ``ScratchSettings/folder`` that names `folder`.
     ///
@@ -361,11 +547,12 @@ package final class ScratchStore {
             ?? URL(filePath: setting, directoryHint: .isDirectory)
     }
 
-    private func start(_ target: ScratchTarget) {
+    /// Starts the agent of `target` once its folder is ready; `folderIsReady` `nil` when its machine could not tell.
+    private func start(_ target: ScratchTarget, folderIsReady: Bool?) {
         preparingID = nil
         if let empty = target.replacedEmptySession { forget(empty) }
-        guard folderIsReady(target.folder) else {
-            startFailure = .folderNotFound(target.folder)
+        guard folderIsReady == true else {
+            startFailure = folderIsReady == nil ? .notConnected : .folderNotFound(target.folder)
             // The agent it replaced may have left a session nothing can resume.
             app?.scheduleSave()
             return
@@ -381,14 +568,32 @@ package final class ScratchStore {
         }
         pane.sessionID = session
         self.pane = pane
-        makeCurrent(ScratchSessionRecord(id: session, folder: target.folder))
-        app?.launchAgent(in: pane, start: target.start)
+        let host = target.server?.host
+        // The window's machine follows its session, as one of another machine resumed.
+        if machine != host { machine = host }
+        makeCurrent(ScratchSessionRecord(id: session, folder: target.folder, machine: host))
+        if let server = target.server {
+            self.server = server
+            app?.launchScratchServerAgent(in: pane, start: target.start, on: server.host, client: server.client)
+        } else {
+            app?.launchAgent(in: pane, start: target.start)
+        }
         app?.scheduleSave()
     }
 
-    /// True when `folder` is there, the default one made if needed.
-    private func folderIsReady(_ folder: URL) -> Bool {
-        if services.files.kind(of: folder) == .folder { return true }
+    /// The server refused to start the agent of `pane`, in `words`.
+    func serverRefused(_ pane: PaneModel, _ words: String) {
+        guard pane === self.pane else { return }
+        startFailure = .refused(words)
+    }
+
+    /// True when `folder` is there, the default one made if needed; `nil` when its machine cannot tell.
+    private func folderIsReady(_ folder: URL) async -> Bool? {
+        switch await services.files.isFolder(folder) {
+        case true?: return true
+        case nil: return nil
+        case false?: break
+        }
         guard PathKey.normalized(folder) == PathKey.normalized(defaultFolder) else { return false }
         do {
             try services.createFolder(folder)
@@ -403,11 +608,16 @@ package final class ScratchStore {
     /// started it instead of the old one, which stays in the history.
     func followSession(of pane: PaneModel) {
         guard pane === self.pane, let session = pane.sessionID else { return }
-        makeCurrent(ScratchSessionRecord(id: session, folder: pane.directory))
+        makeCurrent(ScratchSessionRecord(id: session, folder: pane.directory, machine: server?.host))
         app?.scheduleSave()
     }
 
+    /// Puts `session` first as the window's, with what the history knew of it.
     private func makeCurrent(_ session: ScratchSessionRecord) {
+        var session = session
+        if let earlier = sessions.first(where: { $0.id == session.id }), earlier.machine == session.machine {
+            session.known = earlier.known
+        }
         sessions.removeAll { $0.id == session.id }
         sessions.insert(session, at: 0)
         currentSession = session.id
@@ -430,10 +640,26 @@ package final class ScratchStore {
     /// session is over.
     package func paneExited(_ pane: PaneModel, code: Int32) {
         guard pane === self.pane, pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
-        let didNotStart = pane.isStarting
+        guard server != nil, let terminals = services.serverTerminals else {
+            noteExit(of: pane, code: code)
+            return
+        }
+        // A server's session may have ended with its machine: the window tells that rather than an exit.
+        Task { [weak self] in
+            let ended = await terminals.endedWithMachine(pane: pane.id)
+            // Re-check after await: another agent may have replaced this one meanwhile.
+            guard let self, pane === self.pane, pane.exit == nil else { return }
+            endedWithMachine = ended
+            noteExit(of: pane, code: code)
+        }
+    }
+
+    private func noteExit(of pane: PaneModel, code: Int32) {
+        // A session that ended with its server was attached and ran before, whatever its agent reported.
+        let didNotStart = pane.isStarting && endedWithMachine == nil
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        pane.noteExit(code: code)
+        if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
         if didNotStart { startFailure = .exited(code: code) }
         // An `/exit` after the start is the user's own doing: no notice and no dot.
         if didNotStart || code != 0 { app?.scratchStatusChanged(of: pane, from: before) }
@@ -455,7 +681,8 @@ package final class ScratchStore {
 
     /// The sessions to save; `nil` before the first.
     var saved: ScratchState? {
-        sessions.isEmpty ? nil : ScratchState(currentSession: currentSession, sessions: sessions)
+        guard !sessions.isEmpty || machine != nil else { return nil }
+        return ScratchState(currentSession: currentSession, sessions: sessions, lastMachine: machine)
     }
 
     /// Takes the saved sessions back, `nil` when there are none; the agent starts when the window first opens.
@@ -463,6 +690,7 @@ package final class ScratchStore {
         if let state {
             sessions = state.sessions
             currentSession = state.currentSession
+            machine = state.lastMachine
         }
         isRestored = true
         if showsOnceRestored {
@@ -485,10 +713,22 @@ package final class ScratchStore {
     }
 }
 
+/// A server that answers, as a start of the Scratch agent reaches it.
+private struct AnsweringServer {
+    /// The client of its host.
+    var client: HostClient
+    /// Its Scratch folder.
+    var folder: URL
+    /// Its sessions, as a place of the server reads them there.
+    var sessions: any SessionStore
+}
+
 /// What a start of the Scratch agent runs, and where.
 private struct ScratchTarget {
     var start: AgentStart
     var folder: URL
+    /// The server it runs on, with the client of its host; `nil` for this Mac.
+    var server: (host: HostID, client: HostClient)?
     /// The session this start replaces because it has no transcript.
     ///
     /// It goes only when the start goes ahead: a newer request may be about the same session.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// How long ago something happened, in the short form of Welcome: `now`, `5m`, `2h`, `3d`, `1w`.
@@ -24,6 +25,10 @@ enum ShortAge {
 /// The first run: the mark, Open folder, folders the agent worked in and a warning without its program.
 package final class FirstRunView: FlippedView {
     var onOpenFolder: (() -> Void)?
+    /// Open folder on a server: the picker of the server named first; `nil` keeps Open folder on this Mac alone.
+    var onOpenOnServer: ((String?) -> RemoteFolderModel?)?
+    /// The servers Open folder offers besides this Mac.
+    var machines: MachinesModel?
     var onChooseAgent: (() -> Void)?
     private let welcome: WelcomeStore
     private let scroll = ChromeScrollView()
@@ -75,7 +80,7 @@ package final class FirstRunView: FlippedView {
             )
         )
         headingNote.attributedStringValue = note
-        openButton.onPress = { [weak self] in self?.onOpenFolder?() }
+        openButton.onPress = { [weak self] in self?.openFolder() }
         warning.onChoose = { [weak self] in self?.onChooseAgent?() }
         [mark, warning, openButton, heading, headingNote, nothingFound].forEach(content.addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -86,7 +91,31 @@ package final class FirstRunView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// Open folder: the Finder's panel on this Mac alone; with servers, a menu of this Mac and the servers, as on the
+    /// list.
+    private func openFolder() {
+        guard let onOpenOnServer, let machines, machines.hasServers, let window else {
+            onOpenFolder?()
+            return
+        }
+        let entries = WelcomeOpenMenu.entries(
+            servers: machines.servers,
+            onThisMac: { [weak self] in self?.onOpenFolder?() },
+            onServer: { [weak self] name in
+                guard let window = self?.window, let picker = onOpenOnServer(name) else { return }
+                MachineSheets.present(picker, over: window)
+            }
+        )
+        PopupMenu(entries, width: WelcomeMetrics.menuWidth).show(
+            in: window,
+            anchor: openButton.convert(openButton.bounds, to: nil),
+            placement: .belowTrailing,
+            onClose: nil
+        )
+    }
+
     private func render() {
+        openButton.showsChevron = onOpenOnServer != nil && machines?.hasServers == true
         warning.isHidden = !welcome.agentMissing
         warning.show(chosenIsWrong: welcome.chosenAgentIsWrong)
         let found = welcome.firstRunFound

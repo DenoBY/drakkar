@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -29,6 +30,14 @@ enum BacklogScenario {
     static let scenario = Scenario(
         block: .backlog,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Backlog/",
+            "Sources/DrakkarModel/Storage/BacklogStorage.swift",
+            "Sources/DrakkarModel/Storage/ListChange.swift",
+            "Sources/DrakkarModel/JSON/Lossy.swift",
+            "Sources/DrakkarProtocol/Storage/",
+            "Sources/DrakkarHost/Storage/",
+            "Sources/Drakkar/ThisMacHost.swift",
+            "Sources/DrakkarModel/MCP/BacklogMCPTools.swift",
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",
             "Sources/DrakkarUI/Git/GitLogFilters.swift",

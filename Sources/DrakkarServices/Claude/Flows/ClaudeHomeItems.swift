@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The agents, skills and commands of the user's `~/.claude` as the lines they can become in a flow.

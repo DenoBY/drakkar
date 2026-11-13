@@ -1,18 +1,29 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
 
-/// `FileProbe` on the real disk.
-struct DiskFileProbe: FileProbe {
-    func kind(of url: URL) -> FileKind? {
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder) else {
-            return nil
-        }
-        return isFolder.boolValue ? .folder : .file
+/// `FileProbe` on the real disk, as the host reads it; a test can act before an answer or make a path unknown.
+final class DiskFileProbe: FileProbe, Sendable {
+    /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
+    let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
+    /// The normalized paths the machine cannot tell of, as without a connection.
+    let unknown = Mutex<Set<String>>([])
+
+    func kind(of url: URL) async throws(FileProbeError) -> FileKind? {
+        if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        if unknown.withLock({ $0.contains(PathKey.normalized(url)) }) { throw .unknown }
+        return DiskFiles.kind(of: url)
+    }
+
+    func nestedRepositories(in folder: URL) async -> [URL] {
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
@@ -40,18 +51,28 @@ final class DiskWorkspaces {
     let client: CLIGitClient
     let claudeHome: ClaudeHome
     let appState = FakeAppState()
+    /// What the host keeps of each project, which outlives a relaunch as the app state does.
+    let preferences = FakePreferences()
     let settings = FakeSettings()
     /// Finds `claude` at `/bin/claude` until a test says it is missing.
     let locator = FakeLocator()
     private(set) var app: AppStore
+    /// Hands what a test plays into the app, and a hook server's hooks, to this Mac's in-process host.
+    private(set) var played: EngineHookRelay
     private(set) var center: ReviewCenter
-    /// The descriptions Review asked `gh` to set on pull requests.
-    let pullRequestEdits: PullRequestEdits
+    /// The time of the app and of this Mac's host: the real one until a test sets it.
+    let clock: TaskClock
+    /// How long this Mac's host waits, and how often it checks, for the agents' turns.
+    private let turns: AgentTurnTimings
     /// The services' hook server and sessions, process runner and file watcher; silent fakes, the
     /// harness's runner and a watcher that never reports unless a test passes its own.
     private let claude: ClaudeDoubles
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// What the stores see of the disk.
+    let files = DiskFileProbe()
+    /// Whether the stores reach git through this Mac's in-process host, as the app does, rather than directly.
+    private let gitThroughHost: Bool
     /// What tells the app's port ledger which ports are in use, and the blocks it gives out.
     private let portProbe: any PortProbe
     private let portAllocator: PortBlockAllocator
@@ -61,12 +82,14 @@ final class DiskWorkspaces {
     private(set) var removals: RemovalSpy
     /// The app's finder of what agents left running, which lets a test step in after each stop.
     let leftBehind = LeftBehindSpy()
+    /// The app's check of what keeps worktrees busy, which a test can make one whose machine is not reached.
+    let occupancy = OccupancySpy()
     private nonisolated(unsafe) var processes: [Int32] = []
 
-    /// Flows in memory and the plugins made of them.
+    /// Flows in memory and the plugins this Mac's host makes of them in `<base>/support`.
     struct Flows {
         let store: any FlowStore
-        let plugins: any FlowPlugins
+        let plugins: TestFlowPlugins
     }
 
     /// The app's flows; `nil` when the harness runs without them.
@@ -87,11 +110,17 @@ final class DiskWorkspaces {
     ///   - portProbe: Tells which ports are in use; the real sockets by default.
     ///   - portAllocator: The range and size of the workspaces' blocks of ports.
     ///   - flows: The app's flows, kept in memory; `nil` runs without.
-    ///   - flowPlugins: Makes the plugins of `flows` from the support folder `<base>/support`; plugin
-    ///     folders kept in memory by default.
     ///   - flowsOnDisk: Keeps the flows as files in `<base>/support/flows`, starting with the empty
     ///     `Default`, instead of `flows` in memory.
     ///   - hasInbox: Gives the app an Inbox over `<base>/support`.
+    ///   - gitThroughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
+    ///   - hooks: Hands the hooks of a real hook server to this Mac's in-process host, which then keeps the projects'
+    ///     preferences too, as the app's does: the host reads them for an agent's copy. `nil` for none.
+    ///   - transport: Stands between the app and this Mac's host on each connection; `nil` leaves them together.
+    ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
+    ///     the app's for the reports of workspaces too. Its clock is ``clock``.
+    ///   - hostWatchesFolders: Whether this Mac's host watches the projects' lists of workspaces on disk and tells the
+    ///     app of their changes; without, only what the test does refreshes the app, as with `fileWatcher`.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -103,10 +132,20 @@ final class DiskWorkspaces {
         portProbe: any PortProbe = SocketPortProbe(),
         portAllocator: PortBlockAllocator = .standard,
         flows: [Flow]? = nil,
-        flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() },
         flowsOnDisk: Bool = false,
-        hasInbox: Bool = false
+        hasInbox: Bool = false,
+        gitThroughHost: Bool = false,
+        hooks: EngineHookRelay? = nil,
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
+        turns: AgentTurnTimings = AgentTurnTimings(),
+        hostWatchesFolders: Bool = true
     ) async throws {
+        let clock = TaskClock()
+        self.clock = clock
+        var turns = turns
+        turns.now = { clock.date }
+        self.turns = turns
+        self.gitThroughHost = gitThroughHost
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -116,16 +155,17 @@ final class DiskWorkspaces {
         if flowsOnDisk {
             self.flows = Flows(
                 store: FileFlowStore(folder: support, watcher: FakeWatcher()),
-                plugins: flowPlugins(support)
+                plugins: TestFlowPlugins(in: support.url)
             )
         } else {
-            self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: flowPlugins(support)) }
+            self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: TestFlowPlugins(in: support.url)) }
         }
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
-        claude = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
+        let doubles = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
+        claude = doubles
         self.mover = mover
         self.portProbe = portProbe
         self.portAllocator = portAllocator
@@ -135,25 +175,66 @@ final class DiskWorkspaces {
             runner: self.serviceRunner,
             home: base
         )
+        // What a test plays straight into the app reaches the host's turns of the agents too.
+        let played = hooks ?? EngineHookRelay()
+        self.played = played
+        // The host follows the registry the app's sessions read.
+        let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = doubles.sessions] in
+            sessions.liveSessionUpdates()
+        }
+        let host: LocalHost =
+            gitThroughHost
+            ? .inProcess(
+                processes: self.serviceRunner,
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                watchesFolders: hostWatchesFolders,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
+            )
+            : .inProcess(
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                watchesFolders: hostWatchesFolders,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
+            )
+        let thisMac =
+            transport.map { wrap in
+                LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
+            } ?? host
         app = AppStore(
             services: Self.services(
                 base: base,
                 runner: self.serviceRunner,
                 claude: claude,
                 settings: settings,
-                appState: appState
+                appState: appState,
+                preferences: hooks == nil ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
+                // This Mac's host keeps the backlogs: its agents' backlog tools change them there.
+                backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
+                thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
+            .probing(with: files)
             .following(self.flows)
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
-            .automating(with: automations)
+            .occupying(with: occupancy)
+            .automating(with: automations),
+            thisMac: thisMac
         )
-        let edits = PullRequestEdits()
-        pullRequestEdits = edits
-        center = Self.reviewCenter(edits: edits)
+        // The app connects this Mac's host first thing at its start: a test that never starts it reaches the host's
+        // keeper of the trash too.
+        app.machines.start()
+        center = Self.reviewCenter()
         app.reviews = center
+        Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
             let repo = base.appending(path: name, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -168,18 +249,28 @@ final class DiskWorkspaces {
         try? FileManager.default.removeItem(at: base)
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func services(
         base: URL,
         runner: any ProcessRunner,
         claude: ClaudeDoubles,
         settings: FakeSettings,
-        appState: FakeAppState
+        appState: FakeAppState,
+        preferences: any ProjectPreferencesStorage,
+        backlog: any BacklogStorage,
+        thisMac: LocalHost?
     ) -> StoreServices {
-        let client = CLIGitClient(runner: runner)
+        let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: client,
-            worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
+            worktrees: GitWorktreeManager(
+                git: client,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                runner: runner,
+                shell: "/bin/sh",
+                home: base
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: FakeLocator(),
@@ -192,15 +283,19 @@ final class DiskWorkspaces {
             appState: appState,
             notifier: FakeNotifier(),
             fileWatcher: FakeWatcher(),
+            folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog(), git: client),
+            agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
-            inventory: GitWorktreeInventory(
-                git: client,
-                probes: AgentAdapters.copyProbes(claudeHome: claudeHome),
-                home: base
-            ),
-            occupancy: SystemWorktreeOccupancy(runner: runner),
-            flowCommands: runner,
+            // Through the host, the list is the host's, which tells when a workspace comes or goes past the app.
+            inventory: thisMac.map { HostWorktrees(client: $0.client) as any WorktreeInventory }
+                ?? DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
+            occupancy: MachineProcesses.onThisMac(claude: claudeHome),
+            backlog: backlog,
+            preferences: preferences,
+            commandLines: DarwinProcessTable(),
+            leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
     }
@@ -213,22 +308,38 @@ final class DiskWorkspaces {
         runner: any ProcessRunner,
         home: URL
     ) -> RemovalSpy {
-        RemovalSpy(
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: runner, shell: "/bin/sh"),
+            agents: AgentAdapters.registry,
+            ports: ports,
+            trash: WorktreeTrash(move: mover)
+        )
+        return RemovalSpy(
             GitWorktreeManager(
                 git: CLIGitClient(runner: runner),
-                runner: runner,
-                shell: "/bin/sh",
-                home: home,
-                trash: WorktreeTrash(move: mover),
-                ports: ports
-            )
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                maker: disk,
+                scripts: disk,
+                remover: disk,
+                home: home
+            ),
+            remover: disk
         )
     }
 
-    private static func reviewCenter(edits: PullRequestEdits) -> ReviewCenter {
+    /// What this Mac's host's own Deletes run on: the app's spies, so they remove, purge and stop processes as the
+    /// app's own removals do.
+    private static func deleteParts(
+        _ removals: RemovalSpy,
+        _ occupancy: OccupancySpy,
+        _ leftBehind: LeftBehindSpy
+    ) -> DeleteParts {
+        DeleteParts(remover: removals, occupancy: occupancy, leftBehind: leftBehind)
+    }
+
+    private static func reviewCenter() -> ReviewCenter {
         ReviewCenter(
             services: ReviewServices(
-                github: ReviewGitHub(edits: edits),
                 trash: { _ in },
                 readFile: { _ in nil },
                 fileSize: { _ in nil },
@@ -250,24 +361,61 @@ final class DiskWorkspaces {
             runner: serviceRunner,
             home: base
         )
+        let played = EngineHookRelay()
+        self.played = played
+        let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = claude.sessions] in
+            sessions.liveSessionUpdates()
+        }
+        let thisMac: LocalHost =
+            gitThroughHost
+            ? .inProcess(
+                processes: serviceRunner,
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
+            )
+            : .inProcess(
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
+            )
         app = AppStore(
             services: Self.services(
                 base: base,
                 runner: serviceRunner,
                 claude: claude,
                 settings: settings,
-                appState: appState
+                appState: appState,
+                preferences: preferences,
+                backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
+                thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
+            .probing(with: files)
             .following(flows)
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
-            .automating(with: automations)
+            .occupying(with: occupancy)
+            .automating(with: automations),
+            thisMac: thisMac
         )
-        center = Self.reviewCenter(edits: pullRequestEdits)
+        center = Self.reviewCenter()
         app.reviews = center
+        Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)
+    }
+
+    /// Has `app` play what it is played into `played` too, and go by `clock` and the wake grace of `turns`.
+    private static func follow(_ app: AppStore, _ played: EngineHookRelay, clock: TaskClock, turns: AgentTurnTimings) {
+        app.playHooks(into: played)
+        app.now = { clock.date }
     }
 
     static func realPath(_ url: URL) -> String {
@@ -518,7 +666,7 @@ final class DiskWorkspaces {
 
     /// Waits until `pid` runs as `argv0`: the shell that starts it execs it a moment later.
     private static func waitUntilStarted(_ pid: Int32, as argv0: String) async throws {
-        guard await eventually({ SystemProcessCommandLines().arguments(of: pid)?.first == argv0 }) else {
+        guard await eventually({ DarwinProcessTable().arguments(of: pid)?.first == argv0 }) else {
             throw CocoaError(.executableLoad)
         }
     }
@@ -549,6 +697,14 @@ final class DiskWorkspaces {
     func open(_ folder: URL) async -> ProjectStore {
         let project = await app.open(folder)
         await project.refreshGit()
+        // This Mac's host lists the repositories as the app's lists them, through it or not: it counts their workspaces
+        // that hold their agents.
+        if let engine = played.engine.withLock({ $0 }) {
+            for store in [project] + project.members {
+                guard let layout = store.worktreeLayout else { continue }
+                await engine.layOut(store.project.root, as: layout)
+            }
+        }
         return project
     }
 
@@ -576,10 +732,18 @@ private struct ClaudeDoubles {
 }
 
 extension StoreServices {
+    /// The services with `files` in place of theirs.
+    fileprivate func probing(with files: any FileProbe) -> StoreServices {
+        var services = self
+        services.files = files
+        return services
+    }
+
     /// The services with `watcher` in place of theirs.
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self
         services.fileWatcher = watcher
+        services.folderWatcher = watcher
         return services
     }
 
@@ -611,6 +775,14 @@ extension StoreServices {
         services.adapters = AgentAdapterSet([
             ClaudeAdapter(locator: locator, writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) })
         ])
+        return services
+    }
+
+    /// The services with `occupancy` asked first.
+    fileprivate func occupying(with occupancy: OccupancySpy) -> StoreServices {
+        var services = self
+        occupancy.inner.withLock { $0 = services.occupancy }
+        services.occupancy = occupancy
         return services
     }
 

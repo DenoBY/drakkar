@@ -1,11 +1,10 @@
 import AppKit
-import DrakkarCore
 import Testing
 
 @testable import DrakkarUI
 
 @MainActor
-@Test("The projects of the Merge and pull request dialogs of several repositories are rows with a divider between them")
+@Test("The projects of the Merge dialog of several repositories are rows with a divider between them")
 func groupFinishRowsHaveDividers() {
     let box = GroupRows.box([(name: "api", detail: []), (name: "web", detail: []), (name: "docs", detail: [])])
     box.frame = NSRect(x: 0, y: 0, width: 480, height: box.height(forWidth: 480))

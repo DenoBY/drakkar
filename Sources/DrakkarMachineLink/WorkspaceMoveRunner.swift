@@ -1,0 +1,513 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+import Observation
+import os
+
+/// Runs the Move of one workspace for its sheet: stops its agent and closes its tabs, clones the project to the
+/// machine first when it has no place there, moves the workspace with ``WorkspaceMove``, opens the tabs on the
+/// machine it went to, and runs the setup there when the sheet asked.
+///
+/// A move that did not happen opens the tabs again where the workspace stayed.
+@MainActor
+final class WorkspaceMoveRunner: WorkspaceMoving {
+    /// The two machines of a move and what the window knows of them.
+    struct Route {
+        /// The store of the project's tab, whose places the move goes between.
+        var tab: ProjectStore
+        /// The store that lists the workspace now.
+        var source: ProjectStore
+        var workspace: WorkspaceModel
+        /// The machines as the user names them.
+        var from: String
+        var to: String
+        /// The machine the workspace goes to, and its host.
+        var target: HostID
+        var targetClient: HostClient
+        /// True when the machine it goes to is a server: the move checks its host's Claude Code, else the one this Mac's
+        /// agents start.
+        var targetIsServer: Bool
+        var sourceIsServer: Bool
+    }
+
+    weak var model: MoveWorkspaceModel?
+    private let route: Route
+    private weak var places: PlaceSheets?
+    /// The move's id: Retry goes on with the same one, where both journals are.
+    let id = UUID()
+    private var relay: MoveSheetRelay?
+    private var run: Task<Void, Never>?
+    /// The tabs closed for the move, until they open again on one of the machines.
+    private var closed: [MovedTab]?
+    private var runsSetup = false
+    private var cancelled = false
+    /// The workspace is on the target: nothing of the move is taken back any more.
+    private var hasArrived = false
+    /// A machine stayed away: both journals keep the move for Retry, with the same id.
+    private var waitsForMachine = false
+    /// The look at the target's sign-in under way.
+    private var signInCheck: Task<Void, Never>?
+    /// Told once the move ended, however it did.
+    var ended: () -> Void = {}
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    /// How long a move retries the first step while the agent it stopped is still on its way out.
+    private static let agentExitWait: Duration = .seconds(10)
+    /// How long the project's new place takes to show in the window after the clone.
+    private static let placeWait: Duration = .seconds(30)
+
+    init(route: Route, places: PlaceSheets) {
+        self.route = route
+        self.places = places
+    }
+
+    /// True from Move until the move ended or was taken back, and while it waits for a machine for Retry: the
+    /// sheet may close meanwhile, and the workspace's row opens it again.
+    var holdsMove: Bool { run != nil || waitsForMachine }
+
+    // MARK: - WorkspaceMoving
+
+    func move(stopAgent: Bool, runSetup: Bool) {
+        runsSetup = runSetup
+        start(stopAgent: stopAgent)
+    }
+
+    func retry() {
+        start(stopAgent: route.source.agentWorks(in: route.workspace))
+    }
+
+    func cancel() {
+        guard let run else { return }
+        cancelled = true
+        run.cancel()
+        let move = makeMove()
+        let id = id
+        let target = HostWorkspaceMove(client: route.targetClient)
+        Task { [weak self] in
+            await run.value
+            // Re-check after await: the move may have reached the target before Cancel did.
+            guard let self, !hasArrived else { return }
+            if let status = try? await target.status(id), status.step >= .committed {
+                // The target took the workspace: the move goes on to its end instead.
+                cancelled = false
+                start(stopAgent: false)
+                return
+            }
+            await move.abort(id)
+            giveBackTabs()
+            finish()
+        }
+    }
+
+    func resolve(_ blocker: MoveBlocker) {
+        guard let machines = places?.machines else { return }
+        switch blocker {
+        case .offline: machines.model.perform(.reconnect(route.to))
+        case .signedOut: machines.model.perform(.signIn(route.to))
+        case .signedOutHere: startSignInCheck()
+        case .noSpace:
+            openTerminalOnTarget()
+        // A workspace's move does not look at connections: its agents start without them as anywhere else.
+        case .connectionsOff: break
+        }
+    }
+
+    func addOtherWays() {
+        model?.onClose()
+        places?.addTo(projectAt: route.tab.project.root, on: route.to)
+    }
+
+    // MARK: - Before the move
+
+    /// The command that signs this Mac's Claude Code in, as the blocker of a move here shows it.
+    static let signInHere = "claude /login"
+
+    /// Starts the look at the target's sign-in again, in place of the one under way.
+    func startSignInCheck() {
+        signInCheck?.cancel()
+        signInCheck = Task { [weak self] in await self?.checkSignIn() }
+    }
+
+    /// Asks the target's Claude Code whether it is signed in, and tells the sheet.
+    ///
+    /// An agent moved where it is not could not go on. While it is not, it asks again until the sheet goes or the move
+    /// starts.
+    private func checkSignIn() async {
+        guard let claude = targetClaude else { return }
+        while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self,
+            !Task.isCancelled
+        {
+            let signedIn: Bool
+            do {
+                signedIn = try await claude.isSignedIn()
+            } catch {
+                // The move checks the sign-in itself; the sheet goes without the blocker.
+                Self.log.error("A move's sign-in check failed: \(MachineWords.of(error), privacy: .private)")
+                return
+            }
+            // Re-check after await: the move may have started, the sheet gone, or a Retry asked again.
+            guard let model = self.model, model.stage == .review, !Task.isCancelled else { return }
+            var facts = model.facts
+            if !signedIn {
+                facts.blocker = route.targetIsServer ? .signedOut : .signedOutHere(command: Self.signInHere)
+            } else if facts.blocker.map(Self.isSignIn) == true {
+                facts.blocker = nil
+            }
+            if facts != model.facts { model.update(facts) }
+            guard !signedIn else { return }
+            try? await Task.sleep(for: PlaceSheets.roomRecheck)
+        }
+    }
+
+    /// True for the blockers of a sign-in, which only ``checkSignIn()`` sets and lifts.
+    private static func isSignIn(_ blocker: MoveBlocker) -> Bool {
+        switch blocker {
+        case .signedOut, .signedOutHere: true
+        case .noSpace, .offline, .connectionsOff: false
+        }
+    }
+
+    /// Reads what the move would carry from the source and the room the target has, and tells the sheet: the folders
+    /// that would stay behind, and no room as the blocker; while it lacks room, it reads the target's again until
+    /// the sheet goes or the move starts.
+    func checkRoom() async {
+        let source = HostWorkspaceMove(client: route.source.placeClient ?? route.targetClient)
+        let estimate: MoveEstimate
+        do {
+            estimate = try await source.estimate(
+                workspace: route.workspace.path,
+                copy: route.source.workspaceSettings().copy
+            )
+        } catch {
+            // The move checks the room itself once it packed; the sheet goes without the line.
+            Self.log.error("A move's estimate failed: \(MachineWords.of(error), privacy: .private)")
+            return
+        }
+        let needed = WorkspaceMove.room(for: estimate)
+        var first = true
+        while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self {
+            let free = await freeRoomOnTarget()
+            // Re-check after await: the move may have started, or the sheet gone.
+            guard let model = self.model, model.stage == .review else { return }
+            var facts = model.facts
+            if first { facts.left = estimate.left }
+            first = false
+            let lacks = free.map { $0 < needed } ?? false
+            // A sign-in the target lacks stays the blocker: it goes first.
+            if lacks, let free, facts.blocker.map(Self.isSignIn) != true {
+                facts.blocker = .noSpace(free: Self.size(free), needed: Self.size(needed))
+            } else if case .noSpace? = facts.blocker {
+                facts.blocker = nil
+            }
+            model.update(facts)
+            guard lacks else { return }
+            try? await Task.sleep(for: PlaceSheets.roomRecheck)
+        }
+    }
+
+    /// The bytes free where the workspace would go on the target, `nil` when it does not tell.
+    private func freeRoomOnTarget() async -> Int64? {
+        let folder =
+            route.tab.placeStore(on: route.target)?.project.root.path(percentEncoded: false)
+            ?? "~/projects/\(route.tab.project.root.lastPathComponent)"
+        return try? await HostPlaces(client: route.targetClient).info(folder).freeBytes
+    }
+
+    /// Open terminal on <machine> of no room: the sheet goes, and a shell opens on the target, in the project's main
+    /// checkout there when it has one (``PlaceSheets/openShell(on:project:)``); the sheet stays when nothing opened.
+    private func openTerminalOnTarget() {
+        guard places?.openShell(on: route.to, project: route.tab.project.root) == true else {
+            Self.log.notice("Open terminal on the target of a move: nothing opened")
+            return
+        }
+        model?.onClose()
+    }
+
+    private static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    // MARK: - The move
+
+    private func start(stopAgent: Bool) {
+        guard run == nil else { return }
+        cancelled = false
+        waitsForMachine = false
+        run = Task { [weak self] in
+            await self?.perform(stopAgent: stopAgent)
+            self?.run = nil
+        }
+        mark(share: nil)
+    }
+
+    private func perform(stopAgent: Bool) async {
+        if closed == nil {
+            if stopAgent { model?.started(.stopAgent) }
+            closed = route.source.closeTabsForMove(of: route.workspace)
+            if stopAgent { model?.finished(.stopAgent) }
+        }
+        guard let target = await targetPlace(), !cancelled, let model else { return }
+        // An update of the target's Claude Code shows the version it starts from.
+        let version = try? await targetClaude?.version()
+        relay = MoveSheetRelay(model: model, from: route.from, to: route.to, targetVersion: version?.description)
+        guard let layout = target.workspaceLayout else {
+            fail(.send, reason: "\(route.to) has not read \(route.tab.project.name) yet: Retry once it shows there.")
+            return
+        }
+        let plan = MovePlan(
+            id: id,
+            workspace: route.workspace.path,
+            copy: route.source.workspaceSettings().copy,
+            project: target.project.root,
+            layout: layout,
+            from: route.from,
+            to: route.to
+        )
+        let outcome = await moveWaitingForAgent(plan)
+        // The workspace on the target is the move's outcome even when Cancel came meanwhile: it is not taken back.
+        switch outcome {
+        case .success(let result):
+            let setup = await arrived(result, in: target)
+            relay?.moved()
+            show(setup)
+            tellMoved(setup, to: target, at: result.arrival.workspace.path)
+            finish()
+        case .failure(.notReleased(let result, let error)):
+            let setup = await arrived(result, in: target)
+            relay?.failed(.notReleased(result, error))
+            show(setup)
+            finish()
+        case .failure(let failure):
+            guard !cancelled else { return }
+            giveBackTabs()
+            relay?.failed(failure)
+            if case .interrupted = failure {
+                // Both journals keep the move: Retry goes on from where it stopped, its row says it waits.
+                waitsForMachine = true
+                places?.machines?.marks.moves[route.workspace.path.path] = MoveMark(target: route.to, isWaiting: true)
+                return
+            }
+            finish()
+        }
+    }
+
+    /// The store of the project's place on the target, cloned there first when it has none.
+    private func targetPlace() async -> ProjectStore? {
+        if let store = route.tab.placeStore(on: route.target) { return store }
+        model?.started(.clone)
+        let project = route.tab.project
+        guard let app = places?.app, let origin = await app.origin(ofProjectAt: project.root) else {
+            fail(.clone, reason: "\(project.name) has no origin to clone from.")
+            return nil
+        }
+        let path = "~/projects/\(project.root.lastPathComponent)"
+        do throws(HostError) {
+            let place = try await HostPlaces(client: route.targetClient).clone(
+                app.projectId(ofProjectAt: project.root),
+                origin: origin,
+                at: path
+            ) { _, _ in }
+            app.addPlace(ProjectPlace(hostId: route.target, path: place.path), toProjectAt: project.root)
+        } catch {
+            fail(.clone, reason: "\(route.to) couldn't clone \(project.name).", output: MachineWords.of(error))
+            return nil
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.placeWait
+        while clock.now < deadline, !cancelled {
+            if let store = route.tab.placeStore(on: route.target), store.workspaceLayout != nil {
+                model?.finished(.clone)
+                return store
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        fail(.clone, reason: "\(project.name) is on \(route.to), but the window has not read it yet: Retry.")
+        return nil
+    }
+
+    /// Runs the move; while the agent stopped for it is still on its way out, its session is in use, and the move
+    /// asks again.
+    private func moveWaitingForAgent(_ plan: MovePlan) async -> Result<MoveResult, MoveFailure> {
+        let move = makeMove()
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.agentExitWait
+        while true {
+            do throws(MoveFailure) {
+                let result = try await move.run(plan) { progress in
+                    Task { @MainActor [weak self] in self?.report(progress) }
+                }
+                return .success(result)
+            } catch {
+                guard case .source(.move(.sessionRunning)) = error, clock.now < deadline, !cancelled else {
+                    return .failure(error)
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+
+    private func makeMove() -> WorkspaceMove {
+        let source = route.source.placeClient ?? route.targetClient
+        return WorkspaceMove(
+            source: source,
+            target: route.targetClient,
+            sourceClaude: sourceClaude,
+            targetClaude: targetClaude
+        )
+    }
+
+    /// The Claude Code of the machine the workspace leaves: a server's host's, or this Mac's agents'.
+    private var sourceClaude: (any MoveClaude)? {
+        guard route.sourceIsServer else { return places?.app?.thisMacMoveClaude }
+        return route.source.placeClient.map(HostClaudeSetup.init(client:))
+    }
+
+    /// The Claude Code of the machine it goes to, which the move brings up to the source's version.
+    private var targetClaude: (any MoveClaude)? {
+        route.targetIsServer ? HostClaudeSetup(client: route.targetClient) : places?.app?.thisMacMoveClaude
+    }
+
+    private func report(_ progress: MoveProgress) {
+        guard !cancelled else { return }
+        relay?.report(progress)
+        if case .sending(.workspace, let sent, let total) = progress {
+            mark(share: total > 0 ? Double(sent) / Double(total) : 1)
+        }
+    }
+
+    /// Opens the tabs on the machine the workspace went to, then runs its setup there when the sheet asked.
+    ///
+    /// - Returns: How the setup ended; `nil` when the sheet asked for none.
+    private func arrived(_ result: MoveResult, in target: ProjectStore) async -> MovedSetup? {
+        hasArrived = true
+        let path = result.arrival.workspace.path
+        let moved = closed ?? []
+        closed = nil
+        if await target.waitForWorkspace(at: path) == nil {
+            // Its tabs still open there: the folder is the target's, and the list catches up with it.
+            Self.log.error("A moved workspace did not show on its machine in time")
+        }
+        if route.tab.shownStore === route.source { route.tab.showPlace(target) }
+        target.reopenMovedTabs(moved, at: path)
+        // Its Backlog tasks follow it; the agent that asked for it hears from it by its id, which the move kept.
+        route.tab.noteWorkspaceMoved(
+            from: route.workspace.path,
+            to: path,
+            branch: route.workspace.branch,
+            placeRoot: target.project.root
+        )
+        guard runsSetup, let setup = model?.facts.setup else { return nil }
+        model?.started(.setup)
+        let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent
+        // The workspace moved whatever the setup does: its strip in the window tells the rest, as for any setup.
+        let ran = await target.runMovedSetup(at: path, shown: setup, agent: agent)
+        if ran == .waits { follow(setupAt: path, in: target) }
+        return ran
+    }
+
+    /// Tells the move's end in a notice, unless the sheet is up and still says something.
+    ///
+    /// A sheet still says a setup that waits for its answer, did not run or failed there, and folders left behind; a
+    /// sheet with nothing more to say goes.
+    ///
+    /// - Parameters:
+    ///   - setup: How the setup on the target ended; `nil` when none ran.
+    ///   - target: The store of the project's place the workspace went to.
+    ///   - path: The workspace's folder there.
+    private func tellMoved(_ setup: MovedSetup?, to target: ProjectStore, at path: URL) {
+        guard let model, let app = target.app else { return }
+        if model.isShown {
+            let ranThrough = setup == nil || setup == .passed
+            guard ranThrough, model.facts.left.isEmpty else { return }
+            model.onClose()
+        }
+        let moved = MovedWorkspace(
+            workspace: model.facts.workspace,
+            machine: route.to,
+            claudeTabs: model.facts.claudeTabs,
+            setup: setup == .passed ? model.facts.setup : nil
+        )
+        // The target's path as its host spells it: this Mac's disk is not asked.
+        let spelled = { (url: URL) in
+            var spelled = url.standardizedFileURL.path(percentEncoded: false)
+            while spelled.count > 1, spelled.hasSuffix("/") { spelled.removeLast() }
+            return spelled
+        }
+        let tab = target.tabs.first { spelled($0.workspacePath) == spelled(path) }
+        app.post(.moved(moved), showing: tab, of: target)
+    }
+
+    /// Shows over the moved workspace's steps how its setup ended.
+    private func show(_ setup: MovedSetup?) {
+        switch setup {
+        case .failed?: model?.setupFailed()
+        case .notRun?: model?.setupNotRun()
+        case .waits?: model?.setupWaits()
+        case .passed?, nil: break
+        }
+    }
+
+    /// Ticks the setup's step once "Run this setup?" of the workspace at `path` was answered in the window, while the
+    /// sheet is up: the move is over, so the runner may be gone by then.
+    ///
+    /// It holds neither the sheet nor the target's store while it waits, and ends once either is gone or the target's
+    /// place leaves the window: a sheet closed meanwhile ends it at the target's next change.
+    private func follow(setupAt path: URL, in target: ProjectStore) {
+        Task { @MainActor [weak model = self.model, weak target] in
+            while model != nil, let state = Self.setupState(at: path, in: target) {
+                if let answered = state {
+                    switch answered {
+                    case .passed: model?.setupPassed()
+                    case .failed: model?.setupFailed()
+                    case .notRun, .waits: model?.setupNotRun()
+                    }
+                    return
+                }
+                await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
+                    withObservationTracking {
+                        _ = Self.setupState(at: path, in: target)
+                    } onChange: {
+                        changed.resume()
+                    }
+                }
+            }
+        }
+    }
+
+    /// How the setup of the workspace at `path` went, `.some(nil)` while it waits or runs; `nil` once `target` is gone
+    /// or no longer shown, as its answer would never come.
+    private static func setupState(at path: URL, in target: ProjectStore?) -> MovedSetup?? {
+        guard let target, let app = target.app,
+            app.placeStores.contains(where: { $0 === target })
+                || app.projects.contains(where: { $0 === target })
+        else { return nil }
+        return .some(target.answeredSetup(at: path))
+    }
+
+    /// Opens the tabs the move closed where the workspace stayed.
+    private func giveBackTabs() {
+        guard let moved = closed else { return }
+        closed = nil
+        route.source.reopenMovedTabs(moved, at: route.workspace.path)
+    }
+
+    private func fail(_ step: MoveStep, reason: String, output: String? = nil) {
+        guard !cancelled else { return }
+        giveBackTabs()
+        model?.failed(step, reason: reason, output: output)
+        finish()
+    }
+
+    // MARK: - The sidebar's row
+
+    private func mark(share: Double?) {
+        places?.machines?.marks.moves[route.workspace.path.path] = MoveMark(target: route.to, share: share)
+    }
+
+    private func finish() {
+        places?.machines?.marks.moves[route.workspace.path.path] = nil
+        ended()
+    }
+}

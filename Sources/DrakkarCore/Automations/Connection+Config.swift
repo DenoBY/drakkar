@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Why a connection's settings cannot be used: what is wrong and what to do about it.
@@ -98,6 +99,7 @@ extension Connection {
     ///   - port: The port.
     ///   - user: The user.
     ///   - key: Where the private key is.
+    ///   - machineKeys: The path of the key on each server that has one, by its host id.
     /// - Returns: The connection.
     /// - Throws: `ConnectionConfigError` with the reason.
     package static func ssh(
@@ -105,7 +107,8 @@ extension Connection {
         host: String,
         port: Int = 22,
         user: String,
-        key: SSHServer.Key
+        key: SSHServer.Key,
+        machineKeys: [String: String] = [:]
     ) throws(ConnectionConfigError) -> Connection {
         func isCommandLineWord(_ text: String) -> Bool {
             !text.isEmpty && !text.hasPrefix("-") && !text.contains(where: \.isWhitespace)
@@ -122,8 +125,16 @@ extension Connection {
         if case .file(let path) = key, path.isEmpty || path.hasPrefix("-") {
             throw ConnectionConfigError(message: "This key file can't be used.", fix: "Choose a key file.")
         }
+        // A server's path goes into its ssh's command line as the value of `-i`.
+        guard machineKeys.values.allSatisfy(SSHServer.isKeyPath) else {
+            throw ConnectionConfigError(
+                message: "This key file can't be used.",
+                fix: "Write its whole path there, from / or ~/."
+            )
+        }
         let slug = FlowSlug.make(from: name, fallback: "server", reserved: [])
-        return Connection(name: slug, kind: .ssh(SSHServer(host: host, port: port, user: user, key: key)))
+        let server = SSHServer(host: host, port: port, user: user, key: key, machineKeys: machineKeys)
+        return Connection(name: slug, kind: .ssh(server))
     }
 
     /// Makes a plain secret for scripts.
@@ -274,6 +285,7 @@ extension Connection: Codable {
     private enum CodingKeys: String, CodingKey {
         case name, kind, server, host, port, user
         case keyFile = "key_file"
+        case machineKeys = "machine_keys"
     }
 
     package init(from decoder: any Decoder) throws {
@@ -291,7 +303,8 @@ extension Connection: Codable {
                     host: try container.decode(String.self, forKey: .host),
                     port: try container.decodeIfPresent(Int.self, forKey: .port) ?? 22,
                     user: try container.decode(String.self, forKey: .user),
-                    key: keyFile.map(SSHServer.Key.file) ?? .stored
+                    key: keyFile.map(SSHServer.Key.file) ?? .stored,
+                    machineKeys: try container.decodeIfPresent([String: String].self, forKey: .machineKeys) ?? [:]
                 )
                 self = Connection(name: name, kind: checked.kind)
             case "secret":
@@ -321,6 +334,7 @@ extension Connection: Codable {
             try container.encode(server.port, forKey: .port)
             try container.encode(server.user, forKey: .user)
             if case .file(let path) = server.key { try container.encode(path, forKey: .keyFile) }
+            if !server.machineKeys.isEmpty { try container.encode(server.machineKeys, forKey: .machineKeys) }
         case .secret:
             try container.encode("secret", forKey: .kind)
         }

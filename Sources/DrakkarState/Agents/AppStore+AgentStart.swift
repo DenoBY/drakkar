@@ -1,11 +1,14 @@
-import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
+import os
 
 extension PaneModel {
     /// Forgets what the last process of the pane left behind, as a new one starts.
     func prepareForStart() {
         exit = nil
+        endedWithMachine = nil
         startFailure = nil
         agentMissing = nil
         usage = nil
@@ -44,10 +47,7 @@ extension AppStore {
     /// Starts the agent of `pane`: a new session when `start` is `nil`, a fork of a session that runs
     /// elsewhere.
     func launchAgent(in pane: PaneModel, start: AgentStart?) {
-        pane.isStarting = true
-        if case .request = start { pane.startsWithPrompt = true } else { pane.startsWithPrompt = false }
-        pane.status = .idle
-        pane.subagents = PaneSubagents()
+        if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume(let session) = start {
             pane.hasTranscript = true
             // Known before the await below, so a second resume of it started meanwhile sees this one.
@@ -67,6 +67,9 @@ extension AppStore {
     private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
         guard case .resume(let session) = start else { return start }
         let live = await services.sessions.liveSessions()
+        // A pid gone from the registry can come back as another process.
+        let listed = Set(live.map(\.pid))
+        stoppedAgents = stoppedAgents.filter { listed.contains($0.key) }
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
@@ -74,7 +77,7 @@ extension AppStore {
                 && (other.command != nil || other.isStarting)
         }
         // The agent of a pane Drakkar just closed may still be on its way out.
-        let elsewhere = live.contains { $0.sessionID == session && !stoppedAgentPIDs.contains($0.pid) }
+        let elsewhere = live.contains { $0.sessionID == session && stoppedAgents[$0.pid] != session }
         guard inPane || elsewhere else { return start }
         let fork = UUID()
         // As for any fork: the new session has a transcript once the agent reports it. The new id is
@@ -163,6 +166,7 @@ extension AppStore {
             let before = pane.displayStatus
             pane.unlaunchedStart = start
             pane.agentMissing = AgentMissing(configuredPath: configuredPath, lookup: adapter.locator.lookupDescription)
+            tellTurn(.programMissing, of: pane)
             pane.command = nil
             statusChanged(of: agent, from: before)
         case .found(let executable):
@@ -175,24 +179,101 @@ extension AppStore {
                 return
             }
             pane.unlaunchedStart = nil
+            // Known before the await below, as the start's own session.
             pane.sessionID = launch.sessionID
             pane.agentMissing = nil
-            pane.command = PaneCommand(
-                command: launch.commandLine,
-                directory: launch.workingDirectory,
-                environment: launch.environment.merging(startPlace.environment) { _, own in own }
-            )
-            pane.generation += 1
+            await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
         }
         scheduleSave()
     }
 
+    /// Has the pane's host start the agent in a terminal, and gives the pane the command its surface runs.
+    ///
+    /// - Parameters:
+    ///   - launch: The agent's program as its launcher made it.
+    ///   - pane: The pane.
+    ///   - start: What it runs, for a Restart when the host cannot start it.
+    ///   - environment: What the pane's place adds to the launcher's variables.
+    private func openTerminal(
+        of launch: AgentLaunch,
+        in pane: PaneModel,
+        start: AgentStart,
+        environment: [String: String]
+    ) async {
+        // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
+        let attempt = UUID()
+        pane.agentStartAttempt = attempt
+        let placement = agentPlacement(of: pane)
+        agentPlacements.started(placement)
+        let opened: TerminalLaunch
+        do {
+            // In order with the facts told of the pane's last run, such as its exit.
+            opened = try await agentPlacements.start(
+                AgentStartParams(
+                    agent: pane.kind,
+                    sessionID: launch.sessionID,
+                    cwd: launch.workingDirectory.path(percentEncoded: false),
+                    command: [launch.executable.path(percentEncoded: false)] + launch.arguments,
+                    commandLine: launch.commandLine,
+                    environment: launch.environment.merging(environment) { _, own in own },
+                    size: TerminalSize(grid: pane.terminalGrid),
+                    placement: placement,
+                    withPrompt: pane.startsWithPrompt
+                )
+            )
+        } catch {
+            Self.agentStartLog.error("The host did not start the agent: \(String(describing: error))")
+            if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                cannotLaunchAgent(in: pane, start: start)
+            }
+            return
+        }
+        // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
+        guard runningAgent(pane.agentID) != nil else {
+            agentPlacements.forgetAgain(pane.agentID)
+            closeDiscarded(opened)
+            return
+        }
+        guard pane.agentStartAttempt == attempt else {
+            closeDiscarded(opened)
+            return
+        }
+        // A server's session needs an attaching surface, which a pane of this Mac does not make yet.
+        guard case .direct(let direct) = opened, let commandLine = direct.commandLine else {
+            closeDiscarded(opened)
+            cannotLaunchAgent(in: pane, start: start)
+            return
+        }
+        pane.command = PaneCommand(
+            command: commandLine,
+            directory: direct.cwd.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? launch.workingDirectory,
+            environment: direct.environment
+        )
+        pane.generation += 1
+    }
+
+    private static let agentStartLog = Logger(subsystem: "dev.drakkar", category: "agents")
+
+    /// Ends the session a start no pane takes made: nothing would ever attach to it, and its agent would run on.
+    private func closeDiscarded(_ opened: TerminalLaunch) {
+        guard case .session(let session) = opened else { return }
+        let client = machines.thisMac.client
+        Task {
+            do {
+                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+            } catch {
+                Self.agentStartLog.error("The host did not end a session no pane took: \(String(describing: error))")
+            }
+        }
+    }
+
     /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
-    private func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
+    func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
         pane.unlaunchedStart = start
         pane.agentMissing = nil
         pane.isStarting = false
         pane.status = .error
+        tellTurn(.launchFailed, of: pane)
         inbox.noteAgentStatusChanged()
     }
 
@@ -205,5 +286,13 @@ extension AppStore {
         } else {
             scratchStatusChanged(of: agent.pane, from: before)
         }
+    }
+}
+
+extension TerminalSize {
+    /// The size of a pane's surface, 80×24 before it has one.
+    init(grid: TerminalGrid?) {
+        let clamp = { (cells: Int) in UInt16(clamping: max(cells, 1)) }
+        self.init(cols: grid.map { clamp($0.columns) } ?? 80, rows: grid.map { clamp($0.rows) } ?? 24)
     }
 }

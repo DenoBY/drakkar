@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -76,7 +76,16 @@ package final class CommitDiffStore {
                 in: root
             )
             .first { $0.change.path == path }
-            let data = entry?.kind == .deleted ? nil : try await git.fileContents(path, at: .ref(commit.hash), in: root)
+            // A file past what the view shows is read no further.
+            let data =
+                entry?.kind == .deleted
+                ? nil
+                : try await git.fileContents(
+                    path,
+                    at: .ref(commit.hash),
+                    in: root,
+                    readingAtMost: GitFileText.byteLimit + 1
+                )
             // Re-check after await: Prev or Next may have moved on meanwhile.
             guard current == generation else { return }
             diff = fileDiff ?? FileDiff(change: FileChange(path: path, kind: entry?.kind ?? .modified), hunks: [])

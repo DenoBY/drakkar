@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 /// Sizes of buttons: primary `padding: 0 14px`, icon buttons 32×28, the `▾` of "+ New workspace"
 /// with an 11-point chevron.
@@ -76,6 +77,8 @@ package class ChromeButton: NSControl {
     }
     /// Runs on click.
     package var onPress: (() -> Void)?
+    /// Runs on a click while the button is off, to say why it is: `Can't merge: dev-1 is offline`.
+    package var onPressWhileOff: (() -> Void)?
     /// Takes no press from the second click of a double-click: for a button that appears where the
     /// first click just opened something, such as the empty state of a project opened from a list.
     package var ignoresRepeatClicks = false
@@ -438,7 +441,11 @@ package class ChromeButton: NSControl {
     }
 
     override package func mouseDown(with event: NSEvent) {
-        guard isEnabled, !ignoresRepeatClicks || event.clickCount == 1 else { return }
+        guard isEnabled else {
+            if event.clickCount == 1 { onPressWhileOff?() }
+            return
+        }
+        guard !ignoresRepeatClicks || event.clickCount == 1 else { return }
         pressing = true
         needsDisplay = true
         watchRelease()

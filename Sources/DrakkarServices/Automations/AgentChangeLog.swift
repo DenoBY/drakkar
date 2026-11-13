@@ -1,23 +1,6 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
-
-/// What `agent-changes.json` holds: which agent saved which version, through Drakkar's tools.
-///
-/// It lives outside the automations' folders on purpose: what can write a file of a folder must not be able to name an
-/// author for it. Only the app writes it, and only when one of its tools saved. It allows nothing.
-private struct AgentChanges: Codable, Sendable {
-    struct Saved: Codable, Sendable, Hashable {
-        /// The version saved: an automation's hash, a digest of a connection's settings.
-        var version: String
-        var author: AgentChangeAuthor
-    }
-
-    var version = 1
-    /// By the automation's id in lowercase; one version each, the last one an agent saved.
-    var automations: [String: Saved] = [:]
-    /// By the connection's name.
-    var connections: [String: Saved] = [:]
-}
 
 /// Who saved what through Drakkar's tools: the yellow blocks name the agent only for the very version it saved, and
 /// any later change on disk, an agent's own tools included, makes it a change from outside again.
@@ -43,11 +26,7 @@ package struct AgentChangeLog: Sendable {
         by author: AgentChangeAuthor,
         known: Set<UUID>
     ) throws(PersistenceError) {
-        let kept = Set(known.map { $0.uuidString.lowercased() })
-        try file.update { changes in
-            changes.automations = changes.automations.filter { kept.contains($0.key) }
-            changes.automations[id.uuidString.lowercased()] = .init(version: hash, author: author)
-        }
+        try file.update { $0.noteSave(ofAutomation: id, hash: hash, by: author, known: known) }
     }
 
     /// Notes that an agent saved `connection` as it is.
@@ -91,11 +70,7 @@ package struct AgentChangeLog: Sendable {
     /// - Parameter versions: The hash of each automation.
     /// - Returns: The authors, by automation.
     package func authors(ofAutomations versions: [UUID: String]) -> [UUID: AgentChangeAuthor] {
-        let saved = file.read().automations
-        return versions.reduce(into: [:]) { authors, version in
-            guard let note = saved[version.key.uuidString.lowercased()], note.version == version.value else { return }
-            authors[version.key] = note.author
-        }
+        file.read().authors(ofAutomations: versions)
     }
 
     /// Returns who saved each of the connections, for those an agent saved as they are.

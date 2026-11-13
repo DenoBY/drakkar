@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A project row of the project picker under "+" in the title bar.
@@ -18,6 +18,8 @@ package struct PickerProject: Sendable, Hashable {
     package var nameMatch: Range<Int>?
     /// Where the search matched the path, in UTF-16 offsets.
     package var pathMatch: Range<Int>?
+    /// True for a project with no place on this Mac: its row names its server.
+    package var livesOnServers = false
 }
 
 /// A project open in a window, under OPEN PROJECTS.
@@ -121,7 +123,19 @@ extension WelcomeStore {
     /// - Returns: False when its folder is gone, and nothing opened.
     @discardableResult
     package func openRecent(_ root: URL, in window: WindowModel) async -> Bool {
-        guard app.folderExists(root) else { return false }
+        if app.serverOnlyHost(ofProjectAt: root) != nil {
+            switch app.openListedOnServer(root, in: window) {
+            case .success: return true
+            case .failure(let refusal):
+                app.noticeCenter.post(
+                    .message(NoticeMessage(.error, title: Self.words(of: refusal, root))),
+                    category: nil,
+                    in: .project(window.id)
+                )
+                return true
+            }
+        }
+        guard await app.folderExists(root) else { return false }
         let project = await app.open(root, in: window)
         app.select(project)
         return true
@@ -150,7 +164,8 @@ extension WelcomeStore {
             initials: row.initials,
             tint: row.tint,
             needsYou: row.needsYou,
-            working: row.working
+            working: row.working,
+            livesOnServers: project.livesOnServers
         )
     }
 }

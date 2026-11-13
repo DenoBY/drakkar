@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -51,9 +52,11 @@ enum ConflictChoicesScenario {
             "Sources/DrakkarState/Review/ReviewStore+Resolve.swift",
             "Sources/DrakkarState/Review/ConflictsTypes.swift",
             "Sources/DrakkarState/Review/ReviewTypes.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Resolve.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+ConflictKinds.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Operation.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Resolve.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+ConflictKinds.swift",
+            "Sources/DrakkarModel/Files/TextReadLimit.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Operation.swift",
+            "Sources/DrakkarHost/Git/WorkTreeFile.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:

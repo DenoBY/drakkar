@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 
 extension ConnectionsSnapshot {
     /// Returns the first connection named by `tools` that is not on the list.

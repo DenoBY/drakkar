@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Push branch of a `ws-N` workspace: its branch gets a name here and on origin, then goes there.
@@ -23,7 +24,6 @@ final class PushBranchDialog {
             name: proposal.name,
             current: proposal.current,
             types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
-            note: .push,
             noteGap: DesignTokens.Space.s12,
             workspace: workspace,
             store: store

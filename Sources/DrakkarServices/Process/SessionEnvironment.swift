@@ -1,44 +1,5 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
-
-/// The variables an agent's session sets for what it runs, as its adapter names them.
-package struct SessionVariables: Sendable, Hashable {
-    /// Whole names, such as `CLAUDECODE`.
-    package var names: Set<String>
-    /// The prefix of the rest, such as `CLAUDE_CODE_`.
-    package var prefix: String
-    /// Prefixed variables that are the user's own configuration, not session state, by their prefix.
-    package var keptPrefixes: [String]
-    /// Prefixed variables that are the user's own configuration, by name.
-    package var keptNames: Set<String>
-
-    package init(names: Set<String>, prefix: String, keptPrefixes: [String] = [], keptNames: Set<String> = []) {
-        self.names = names
-        self.prefix = prefix
-        self.keptPrefixes = keptPrefixes
-        self.keptNames = keptNames
-    }
-
-    /// True when `name` is one of the session's variables.
-    package func contains(_ name: String) -> Bool {
-        if names.contains(name) { return true }
-        guard name.hasPrefix(prefix), !keptNames.contains(name) else { return false }
-        return !keptPrefixes.contains { name.hasPrefix($0) }
-    }
-}
-
-/// Tells variables that hold a secret by the convention of their names.
-package enum SecretVariableName {
-    private static let secretWords = [
-        "TOKEN", "SECRET", "HEADERS", "PASSWORD", "PASSWD", "API_KEY", "APIKEY", "ACCESS_KEY", "CREDENTIAL",
-    ]
-
-    /// Returns whether the name of a variable marks it as holding a secret.
-    package static func matches(_ name: String) -> Bool {
-        let upper = name.uppercased()
-        return upper.hasSuffix("_KEY") || secretWords.contains { upper.contains($0) }
-    }
-}
 
 /// Removes from an environment what Drakkar inherits from the terminal it was started in.
 ///
@@ -70,6 +31,6 @@ package enum SessionEnvironment {
     }
 
     private static func isForeign(_ name: String) -> Bool {
-        WorkspaceEnvironment.isWorkspaceVariable(name) || AgentAdapters.sessionVariables.contains { $0.contains(name) }
+        SessionVariables.isForeign(name, sessions: AgentAdapters.sessionVariables)
     }
 }

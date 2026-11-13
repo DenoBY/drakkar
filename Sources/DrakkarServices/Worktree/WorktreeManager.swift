@@ -1,45 +1,8 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
-/// Where one repository's workspaces live (Settings → Workspaces & Git → Location).
-package struct WorktreeLayout: Sendable, Hashable {
-    /// The workspace root, such as `~/.drakkar/worktrees`; `nil` keeps workspaces inside the repository.
-    package var root: URL?
-    /// The repository's folder under the root (`WorktreeLocation.repoKey`).
-    package var repoKey: String
-    /// The folder inside the repository with in-repository workspaces: new ones when `root` is `nil`,
-    /// the ones older versions made otherwise.
-    package var legacyFolder: String
-
-    package init(root: URL?, repoKey: String, legacyFolder: String = Settings.oldDefaultWorktreesFolder) {
-        self.root = root
-        self.repoKey = repoKey
-        self.legacyFolder = legacyFolder
-    }
-
-    /// Creates the layout `settings` choose for a repository.
-    ///
-    /// - Parameters:
-    ///   - settings: The Location setting.
-    ///   - repoName: The folder name of the main checkout.
-    ///   - commonDir: The repository's common git directory, with symlinks resolved.
-    ///   - home: The user's home folder, for a setting starting with `~/`.
-    package init(settings: Settings, repoName: String, commonDir: URL, home: URL) {
-        self.init(
-            root: settings.worktreesRoot(home: home),
-            repoKey: WorktreeLocation.repoKey(name: repoName, commonDir: commonDir),
-            legacyFolder: settings.inRepositoryWorktreesFolder
-        )
-    }
-
-    /// Returns the folder that holds the repository's new workspaces.
-    package func workspacesFolder(project: URL) -> URL {
-        guard let root else {
-            return project.appending(path: legacyFolder, directoryHint: .isDirectory)
-        }
-        return root.appending(path: repoKey, directoryHint: .isDirectory)
-    }
-
+extension WorktreeLayout {
     /// Returns the folder of `project` that the root is, or lies in, when the Location points inside
     /// the repository; `nil` when the root is elsewhere or `nil`.
     ///
@@ -74,50 +37,6 @@ package struct WorktreeLayout: Sendable, Hashable {
     }
 }
 
-/// What a new workspace starts from.
-package struct WorkspaceOptions: Sendable, Hashable {
-    /// Workspace folder name, `nil` for the next free `ws-N`.
-    package var name: String?
-    /// Commit or branch the workspace branch starts at.
-    package var base: String
-    /// The new branch, such as `feature/login` from `BranchName.compose`; `nil` names it after the folder.
-    package var branch: String?
-    /// The workspace this one is made from, `nil` for the main checkout; the marker keeps it.
-    package var parent: URL?
-    /// The branch of `parent` at creation, which its Merge goes back into.
-    package var parentBranch: String?
-    /// What the workspace is made to do, kept in the marker.
-    package var task: String?
-    /// Who asked for the workspace.
-    package var createdBy: WorkspaceCreator
-    /// The pane (`DRAKKAR_AGENT_ID`) of the agent that asked, kept in the marker.
-    package var paneID: String?
-    /// The Claude Code session of the agent that asked, kept in the marker.
-    package var sessionID: String?
-
-    package init(
-        name: String? = nil,
-        base: String = "HEAD",
-        branch: String? = nil,
-        parent: URL? = nil,
-        parentBranch: String? = nil,
-        task: String? = nil,
-        createdBy: WorkspaceCreator = .user,
-        paneID: String? = nil,
-        sessionID: String? = nil
-    ) {
-        self.name = name
-        self.base = base
-        self.branch = branch
-        self.parent = parent
-        self.parentBranch = parentBranch
-        self.task = task
-        self.createdBy = createdBy
-        self.paneID = paneID
-        self.sessionID = sessionID
-    }
-}
-
 /// What a creation reports while it runs, off the main actor.
 package struct CreationReports: Sendable {
     /// Called now and then while files are copied.
@@ -137,72 +56,6 @@ package struct CreationReports: Sendable {
         self.progress = progress
         self.added = added
         self.setupStarted = setupStarted
-    }
-}
-
-/// A file or folder that could not be copied into a new workspace.
-package struct FailedCopy: Sendable, Hashable {
-    package var path: String
-    package var reason: String
-
-    package init(path: String, reason: String) {
-        self.path = path
-        self.reason = reason
-    }
-}
-
-/// How far copying files into a new workspace has got.
-package struct CopyProgress: Sendable, Hashable {
-    /// Files copied so far, the ones inside copied folders included.
-    package var files: Int
-    /// Their size in bytes; clones on APFS take no space but count their size here.
-    package var bytes: Int64
-
-    package init(files: Int = 0, bytes: Int64 = 0) {
-        self.files = files
-        self.bytes = bytes
-    }
-}
-
-/// Who wrote the commands "Run this setup?" asks about.
-package enum SetupOrigin: Sendable, Hashable {
-    /// The repository's `.drakkar/workspace/workspace.json`.
-    case repository
-    /// An agent saved them in Drakkar.
-    case agent(AgentKind)
-    /// They were moved from `.drakkar/workspace/workspace.json` to this Mac before the user approved them.
-    case projectFile
-    /// The user allowed them on this Mac, and the scripts in `.drakkar/workspace/` changed since.
-    case thisMac
-}
-
-/// How a setup or teardown command ended.
-package enum SetupOutcome: Sendable, Hashable {
-    /// The command ran; its status may still be non-zero.
-    case finished(ProcessResult)
-    /// The task was cancelled and the command was stopped with its process group.
-    ///
-    /// `output` is what it printed until then, stdout then stderr.
-    case cancelled(output: String = "")
-    /// The command ran longer than it may and was stopped with its process group.
-    case timedOut
-    /// The shell could not be started.
-    case couldNotStart(reason: String)
-    /// A file of the workspace's `.drakkar/workspace/` was changed there and is not committed: the command would
-    /// need the main checkout's over it, so it did not run and the file stays.
-    case keptChanges(path: String)
-    /// The command runs only once approved, such as one from the repository's `.drakkar/workspace/workspace.json`,
-    /// and the user has not approved it; it did not run.
-    ///
-    /// Approving means adding `commands` to `ProjectPreferences.approvedCommands`.
-    case needsApproval(command: String, commands: WorkspaceCommands, origin: SetupOrigin = .repository)
-
-    /// True when the command ran and succeeded.
-    package var succeeded: Bool {
-        if case .finished(let result) = self {
-            return result.succeeded
-        }
-        return false
     }
 }
 
@@ -240,192 +93,16 @@ package struct CreatedWorkspace: Sendable, Hashable {
     }
 }
 
-/// A workspace's own `.drakkar/workspace/` that a teardown moved aside so the main checkout's scripts could run.
-package struct SetAsideScripts: Sendable, Hashable {
-    /// The first changed file, by path from the workspace root, such as `.drakkar/workspace/teardown.sh`.
-    package var file: String
-    /// Where the folder went, such as `.drakkar.kept`.
-    package var folder: String
-}
-
-/// What happened to one step of a removal.
-package struct RemovalStepResult: Sendable, Hashable {
-    /// What the step came to.
-    package enum Outcome: Sendable, Hashable {
-        case done
-        case failed(reason: String)
-        /// The teardown command's outcome; anything but success counts as a failed step.
-        case teardown(SetupOutcome)
-        /// The teardown is readied and waits for the purge of the trashed folder.
-        case teardownAtPurge
-        /// The branch stays: it has commits that are not merged.
-        case keptBranch(uniqueCommits: Int)
+extension CreatedWorkspace {
+    /// The workspace its machine made, before its setup ran.
+    package init(_ prepared: PreparedWorkspace) {
+        self.init(
+            workspace: prepared.workspace,
+            failedCopies: prepared.failedCopies,
+            copied: prepared.copied,
+            ports: prepared.ports
+        )
     }
-
-    package var step: RemovalStep
-    package var outcome: Outcome
-    /// For a teardown: the workspace's own `.drakkar/workspace/` it moved aside first, `nil` when it moved none.
-    package var setAside: SetAsideScripts?
-    /// For a teardown that was to run: its run as the workspace run log keeps it.
-    package var run: WorkspaceCommandRun?
-
-    package init(
-        step: RemovalStep,
-        outcome: Outcome,
-        setAside: SetAsideScripts? = nil,
-        run: WorkspaceCommandRun? = nil
-    ) {
-        self.step = step
-        self.outcome = outcome
-        self.setAside = setAside
-        self.run = run
-    }
-
-    /// True when the step did not do what it should have.
-    package var failed: Bool {
-        switch outcome {
-        case .done, .keptBranch, .teardownAtPurge:
-            false
-        case .failed:
-            true
-        case .teardown(let setup):
-            !setup.succeeded
-        }
-    }
-}
-
-/// What a removal did, for the notices after Delete.
-package struct RemovalResult: Sendable, Hashable {
-    /// The steps that ran, in order.
-    package var steps: [RemovalStepResult]
-    /// The steps left out because an earlier one failed and the plan stopped there.
-    package var skipped: [RemovalStep]
-    /// The worktrees moved into the trash, in the order they went; the others were erased.
-    package var trashed: [TrashedWorktree]
-
-    package init(steps: [RemovalStepResult] = [], skipped: [RemovalStep] = [], trashed: [TrashedWorktree] = []) {
-        self.steps = steps
-        self.skipped = skipped
-        self.trashed = trashed
-    }
-
-    /// True when every step ran and none failed.
-    package var completed: Bool {
-        skipped.isEmpty && !steps.contains(where: \.failed)
-    }
-
-    /// True when the plan stopped before its end.
-    package var stopped: Bool {
-        !skipped.isEmpty
-    }
-}
-
-/// Where a removal moves worktree folders instead of erasing them.
-package struct TrashRequest: Sendable, Hashable {
-    /// The workspace root, `nil` while workspaces live in the repository.
-    package var root: URL?
-    /// Groups everything one Delete trashes, so one Undo brings it all back.
-    package var batch: UUID
-    /// The branch the removed worktrees were merged into, when their branches go with `-D` because their
-    /// tips were verified merged (a squash, a merge into a parent, Drakkar's own removal of a merged
-    /// child): the purge deletes a branch only while this one still holds its tip.
-    package var mergedInto: String?
-    /// The folder whose HEAD `git branch -d` checks the branches against at the purge: the parent of
-    /// agents' copies, which may be a workspace on another branch than the main checkout's. `nil`
-    /// checks in the main checkout.
-    package var branchCheckFolder: URL?
-
-    /// The deleted workspace's name in Drakkar's tools, kept with its teardown for the run log; `nil` names it
-    /// by its folder.
-    package var workspaceName: String?
-
-    package init(root: URL?, batch: UUID, mergedInto: String? = nil, branchCheckFolder: URL? = nil) {
-        self.root = root
-        self.batch = batch
-        self.mergedInto = mergedInto
-        self.branchCheckFolder = branchCheckFolder
-    }
-}
-
-/// A trashed worktree Undo could not bring back.
-package struct RestoreFailure: Sendable, Hashable {
-    package var record: TrashedWorktree
-    package var reason: String
-
-    package init(record: TrashedWorktree, reason: String) {
-        self.record = record
-        self.reason = reason
-    }
-}
-
-/// A trashed worktree the purge left, wholly or partly.
-package struct PurgeFailure: Sendable, Hashable {
-    /// The record as it stays, with ``TrashedWorktree/failedTeardown`` when its teardown failed.
-    package var record: TrashedWorktree
-    package var reason: String
-
-    package init(record: TrashedWorktree, reason: String) {
-        self.record = record
-        self.reason = reason
-    }
-}
-
-/// A teardown a purge ran in a trashed worktree.
-package struct PurgedTeardown: Sendable, Hashable {
-    /// The record with the teardown that ran, and with ``TrashedWorktree/failedTeardown`` when it failed.
-    package var record: TrashedWorktree
-    package var run: WorkspaceCommandRun
-
-    package init(record: TrashedWorktree, run: WorkspaceCommandRun) {
-        self.record = record
-        self.run = run
-    }
-}
-
-/// What a purge did.
-package struct PurgeResult: Sendable, Hashable {
-    /// The worktrees it left, wholly or partly, with why.
-    package var failures: [PurgeFailure]
-    /// The teardowns it ran, failed ones too.
-    package var teardowns: [PurgedTeardown]
-    /// The worktrees whose folder it erased, as they were handed to it; git's entry or the branch of one
-    /// may have stayed (``failures``).
-    package var erased: [TrashedWorktree]
-
-    package init(failures: [PurgeFailure] = [], teardowns: [PurgedTeardown] = [], erased: [TrashedWorktree] = []) {
-        self.failures = failures
-        self.teardowns = teardowns
-        self.erased = erased
-    }
-}
-
-/// What a purge does with the teardown Delete readied for a trashed worktree.
-package enum TeardownAtPurge: Sendable, Hashable {
-    /// Runs it first, stopping it with its whole process group once it runs longer than `limit`; when it
-    /// fails or is stopped so, the worktree stays in the trash, marked with the run.
-    case run(limit: Duration)
-    /// Erases the worktree without running it.
-    case skip
-}
-
-/// Why a workspace operation failed.
-package enum WorktreeError: Error, Sendable, Hashable {
-    /// The project has no commits, so a worktree has nothing to check out.
-    case needsFirstCommit
-    case nameTaken(String)
-    /// Git would not accept the name as a branch.
-    case invalidBranch(String)
-    /// A local branch with this name exists already.
-    case branchTaken(String)
-    /// The folder is not a worktree of this project.
-    case notAWorkspace(URL)
-    /// The agent copy at the URL did not get its links to the synced files: the linking script failed.
-    case syncedFilesNotLinked(URL)
-    case fileOperationFailed(path: String, reason: String)
-    /// The Location setting keeps workspaces inside the repository, where the projects of a folder of
-    /// several repositories cannot sit side by side.
-    case needsWorkspaceRoot
-    case git(GitError)
 }
 
 /// Creates, lists and removes workspaces: git worktrees under the workspace root or the project folder.
@@ -695,21 +372,10 @@ package protocol WorktreeManager: Sendable {
 
     // MARK: - Folders of workspaces of several repositories
 
-    /// Returns the names of the entries of the folder of several repositories `root` that a workspace's
-    /// folder links to, sorted: those no project holds; of a root that is a repository, only those git
-    /// ignores there, the others are its work, which no workspace takes; of a root without git, those its copy
-    /// list does not take (``provideRootFiles(_:into:leaving:preferences:)``).
-    ///
-    /// - Parameters:
-    ///   - root: The folder of several repositories.
-    ///   - leaving: Folders never linked: every project of the root and the workspace location.
-    ///   - preferences: The root's own, for the copy list of a root without git.
-    /// - Returns: The entries' names, sorted.
-    /// - Throws: The error of reading `root`, `WorktreeError.git` when git cannot tell what it ignores.
-    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String]
-
-    /// Links each entry ``rootFileNames(_:leaving:preferences:)`` names that `folder` lacks into it, by the same
-    /// name; makes `folder` first when it is gone.
+    /// Links into `folder` each entry of the folder of several repositories `root` no project holds that `folder`
+    /// lacks, by the same name; makes `folder` first when it is gone. Of a root that is a repository only what git
+    /// ignores there is linked, the rest is its work; of a root without git, what its copy list does not take
+    /// (``provideRootFiles(_:into:leaving:preferences:)``).
     ///
     /// - Parameters:
     ///   - root: The folder of several repositories.
@@ -724,6 +390,10 @@ package protocol WorktreeManager: Sendable {
         leaving: [URL],
         preferences: ProjectPreferences
     ) async throws -> [FailedCopy]
+
+    /// Returns the lines of a copy list the folder of several repositories `root`, without git, would refuse: those
+    /// naming a path below the first level of an entry its workspaces link; none when it cannot be read.
+    func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async -> [String]
 
     /// Removes the links to the files of `root` that ``linkRootFiles(_:into:leaving:preferences:)`` made in
     /// `folder`, and nothing else.
@@ -848,11 +518,6 @@ extension WorktreeManager {
     /// Keeps no group: for managers whose workspaces have no markers.
     package func setGroupID(_ id: UUID?, of worktree: URL) async throws {}
 
-    /// Names nothing: for managers that make no workspace of several repositories.
-    package func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws
-        -> [String]
-    { [] }
-
     /// Links nothing: for managers that make no workspace of several repositories.
     package func linkRootFiles(
         _ root: URL,
@@ -860,6 +525,11 @@ extension WorktreeManager {
         leaving: [URL],
         preferences: ProjectPreferences
     ) async throws -> [FailedCopy] { [] }
+
+    /// Refuses no line: for managers that make no workspace of several repositories.
+    package func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async
+        -> [String]
+    { [] }
 
     /// Has no links to remove: for managers that make no workspace of several repositories.
     package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {}

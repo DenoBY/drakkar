@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Resolve conflict and of the question a choice asks: the window 480 wide, the question 460; the

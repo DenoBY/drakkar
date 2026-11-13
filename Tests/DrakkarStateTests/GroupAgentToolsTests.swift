@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -368,6 +368,8 @@ struct GroupAgentToolsTests {
         #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
         let group = try #require(fixture.root.workspaceGroup(of: model))
+        // Asked once the projects' settings files are read again.
+        #expect(await eventually { fixture.root.groupSetupApproval != nil })
         #expect(try #require(fixture.root.groupSetupApproval).projects.map(\.name) == ["api"])
         #expect(fixture.root.tabs(for: model).isEmpty)
         let status = await fixture.call(DrakkarMCPTools.workspaceStatus, ["workspace": "form"])

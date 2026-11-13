@@ -5,7 +5,7 @@ import DrakkarState
 /// The red line under a branch name field: a dot, then why the name cannot be used with `Use name-2` for a taken
 /// one, or a sentence of why the branch must not change now.
 ///
-/// Push branch, Create pull request and Rename branch show the same words.
+/// Push branch and Rename branch show the same words.
 @MainActor
 final class BranchNameProblemLine: FlippedView {
     /// Runs with the free name `Use name-2` offers.

@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -151,7 +151,7 @@ private final class HarnessBacklogStorage: BacklogStorage {
         isEmpty = empty
     }
 
-    func load(project: String) async -> Backlog {
+    func load(project: String) async -> Backlog? {
         guard !isEmpty else { return Backlog() }
         let now = Date()
         if project.hasSuffix("/ivroshe") { return Self.folder(now: now) }
@@ -159,7 +159,7 @@ private final class HarnessBacklogStorage: BacklogStorage {
         return Backlog()
     }
 
-    func keep(_ backlog: Backlog, project: String) {}
+    func keep(_ backlog: Backlog, project: String, previous: Backlog) {}
 
     func flush() async {}
 

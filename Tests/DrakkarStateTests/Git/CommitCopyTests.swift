@@ -1,4 +1,6 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -6,13 +8,17 @@ import Testing
 @testable import DrakkarState
 
 /// `FileProbe` on the real disk.
-private struct DiskFiles: FileProbe {
+private struct DiskProbe: FileProbe {
     func kind(of url: URL) -> FileKind? {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder) else {
             return nil
         }
         return isFolder.boolValue ? .folder : .file
+    }
+
+    func nestedRepositories(in folder: URL) async -> [URL] {
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
@@ -60,7 +66,13 @@ private final class DiskRepository {
         app = AppStore(
             services: StoreServices(
                 git: client,
-                worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/zsh", home: base),
+                worktrees: GitWorktreeManager(
+                    git: client,
+                    workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                    runner: runner,
+                    shell: "/bin/zsh",
+                    home: base
+                ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: FakeLocator(),
@@ -73,15 +85,17 @@ private final class DiskRepository {
                 appState: FakeAppState(),
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
-                files: DiskFiles(),
+                folderWatcher: FakeWatcher(),
+                files: DiskProbe(),
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
-                inventory: GitWorktreeInventory(
-                    git: client,
-                    probes: AgentAdapters.copyProbes(claudeHome: claudeHome),
-                    home: base
-                ),
-                occupancy: FakeOccupancy()
-            )
+                inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
+                occupancy: FakeOccupancy(),
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
+            ),
+            thisMac: .inProcess()
         )
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try await git("init", "--quiet", "--initial-branch=main")
@@ -125,7 +139,7 @@ private final class DiskRepository {
     }
 
     var services: GitScreenServices {
-        GitScreenServices(details: client, files: SystemFileReader())
+        GitScreenServices(details: client, files: DiskFiles(runner: SystemProcessRunner()))
     }
 }
 

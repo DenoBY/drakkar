@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -9,8 +10,9 @@ import os
 /// Flows come from `FlowStore` (the files in `flows/`, edits by hand included); which flow a project
 /// follows is `ProjectPreferences.flow` (`nil` for the default), the default is `Settings.defaultFlow`.
 /// A slug that names no flow falls back: a project's to the default, the default to `Default`, then
-/// to the first flow. Every change of the flows or of that mapping rebuilds the flow plugins and the
-/// projects' plugin folders (`FlowPlugins`) in the background.
+/// to the first flow. Every change of the flows or of that mapping sends the flows to the hosts, whose
+/// checks, Always rules and plugins read them (``FlowsStore/followHosts()``), and has this Mac's host link the
+/// plugin folders of the projects of this Mac (`flows.plugins`) in the background.
 @Observable
 package final class FlowsStore {
     /// Every flow, sorted by name.
@@ -48,12 +50,16 @@ package final class FlowsStore {
     @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored let imports: (any FlowPluginImports)?
     @ObservationIgnored private var listening: Task<Void, Never>?
-    @ObservationIgnored private var syncing: Task<Void, Never>?
+    @ObservationIgnored var syncing: Task<Void, Never>?
     @ObservationIgnored private var needsSync = false
     /// Projects asked about this run that may be neither open nor on Welcome, by normalized path.
     @ObservationIgnored private var askedRoots: [String: URL] = [:]
     /// Normalized roots of the projects whose plugin folder points at their flow.
     @ObservationIgnored private var linkedRoots: Set<String> = []
+    /// The hosts that keep a copy of the flows (``followHosts()``).
+    @ObservationIgnored var hosts: [FlowsHost: FollowedFlowsHost] = [:]
+    /// The proposals of the hosts' agents applied this run, so one a host tells again is not applied twice.
+    @ObservationIgnored var takenProposals: Set<UUID> = []
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
 
@@ -61,7 +67,7 @@ package final class FlowsStore {
     ///
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
-    ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
+    ///   - plugins: Where this Mac's host builds the plugins; `nil` gives projects no plugin folder.
     ///   - imports: Imported plugins, the agent's home folder and Export; `nil` offers none.
     ///   - dialect: How the default agent runs flows.
     ///   - reservedNames: The words no flow name may start with; `nil` takes those of `dialect`.
@@ -398,6 +404,8 @@ package final class FlowsStore {
     ///
     /// - Returns: `nil` without flows, or when the folder could not be written.
     func preparePluginFolder(forProject root: URL) async -> URL? {
+        // The session's start reads its Always rules from this Mac's host's copy of the flows.
+        await sentToThisMac()
         guard let plugins else { return nil }
         let key = PathKey.normalized(root)
         let folder = plugins.projectFolder(forProject: Self.folderURL(key))
@@ -427,43 +435,13 @@ package final class FlowsStore {
         return plugins.projectFolder(forProject: Self.folderURL(key))
     }
 
-    /// The Always rules of the project's flow for a starting session, with the line about the flow
-    /// tools, cut at `limit` characters (the agent's ``FlowDialect/rulesLimit``); `nil` when the flow has no
-    /// enabled line.
-    func rulesContext(forProject root: URL, limit: Int) -> String? {
-        guard let flow = flow(forProject: root), let context = FlowRulesContext(flow: runnable(flow), limit: limit)
-        else { return nil }
-        if context.omitted > 0 {
-            Self.log.warning(
-                "Always rules cut to \(limit, privacy: .public) characters, \(context.omitted, privacy: .public) left out"
-            )
-        }
-        return context.text
-    }
-
-    // MARK: - Checks
-
-    /// Line `id` of `flow` when it may run now: it works (``Flow/isActive(_:)``) and does not wait for
-    /// the user's Allow.
-    ///
-    /// Asked on every check, so turning a line or its set off or changing its command stops it at
-    /// once, before the plugins are rebuilt.
-    func runnableLine(_ id: String, inFlow flow: String) -> FlowLine? {
-        guard let flow = self.flow(flow), let line = runnable(flow).line(id), line.enabled else { return nil }
-        return line
-    }
-
-    /// The flows as the plugins are built from them: lines that do nothing or wait for Allow are
-    /// off, so their skills, roles and hooks are left out.
-    var runnableFlows: [Flow] {
-        flows.map(runnable(_:))
-    }
+    // MARK: - Runnable
 
     /// `flow` with every line that does not run now turned off: lines waiting for Allow, and lines
     /// that do nothing (``Flow/runnable``), such as those of a set that is off or the "when the role
     /// finishes" line of a role that is off or waiting.
     func runnable(_ flow: Flow) -> Flow {
-        withoutWaiting(flow).runnable
+        FlowsCopy.runnable(flow, awaiting: awaitingApproval)
     }
 
     /// `flow` with its lines waiting for the user's Allow turned off.
@@ -475,8 +453,8 @@ package final class FlowsStore {
         return allowed
     }
 
-    /// Builds the checks of every flow against the hook server at `endpoint`, whose port is new on
-    /// every launch.
+    /// Has this Mac's host build the checks of every flow against the hook server at `endpoint`, whose port is new on
+    /// every launch; returns once it did.
     func useHookEndpoint(_ endpoint: HookEndpoint) async {
         await plugins?.useHookEndpoint(endpoint)
         scheduleSync()
@@ -495,6 +473,7 @@ package final class FlowsStore {
             await removeUnusedImports()
         }
         isLoaded = true
+        followHosts()
         scheduleSync()
         let snapshots = await store.snapshots()
         listening = Task { [weak self] in
@@ -504,15 +483,17 @@ package final class FlowsStore {
         }
     }
 
-    /// Stops following the flows.
+    /// Stops following the flows and the hosts.
     func stop() {
         listening?.cancel()
         listening = nil
+        stopFollowingHosts()
     }
 
-    /// Rebuilds the plugins and links them into every project anew soon; calls made meanwhile share one pass.
+    /// Sends the flows to the hosts and has this Mac's host link every project of this Mac anew soon; calls made
+    /// meanwhile share one pass.
     func scheduleSync() {
-        guard plugins != nil, isLoaded else { return }
+        guard isLoaded else { return }
         needsSync = true
         guard syncing == nil else { return }
         syncing = Task { [weak self] in
@@ -521,21 +502,25 @@ package final class FlowsStore {
     }
 
     private func runSyncs() async {
-        while needsSync, let plugins {
+        while needsSync {
             needsSync = false
-            var targets: [String: FlowPluginProject] = [:]
-            for (key, root) in rootsToLink() {
-                // Without a flow the project's folder goes, so no agent gets an empty plugin folder.
-                let flow = flow(forProject: root)
-                targets[key] = FlowPluginProject(
-                    root: Self.folderURL(key),
-                    flow: flow?.slug,
-                    plugins: flow.map(pluginLinks(of:)) ?? []
+            // The hosts read which flow each project follows from the projects' preferences they keep.
+            await app?.services.preferences?.flush()
+            await sendToHosts()
+            guard plugins != nil, let client = app?.machines.thisMac.client else { continue }
+            // The host builds the plugins of the copy it was just sent and points each project at the flow its
+            // preferences there name; without a flow the project's folder goes, so no agent gets an empty one.
+            let keys = Array(rootsToLink().keys)
+            do {
+                let folders = try await HostFlows(client: client).plugins(roots: keys)
+                // Re-check after await: a later change sets `needsSync` and the loop goes again.
+                linkedRoots = Set(keys.filter { (folders[$0] ?? nil) != nil })
+            } catch {
+                Self.log.error(
+                    "This Mac's host did not link the plugins: \(String(describing: error), privacy: .public)"
                 )
+                linkedRoots = []
             }
-            let done = await plugins.sync(flows: runnableFlows, projects: Array(targets.values))
-            // Re-check after await: a later change sets `needsSync` and the loop goes again.
-            linkedRoots = Set(targets.filter { done.contains($0.value.root) }.keys)
         }
         syncing = nil
     }

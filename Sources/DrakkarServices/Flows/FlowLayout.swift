@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Where the lines of one flow are on disk: files and skill folders at the root of the flow's

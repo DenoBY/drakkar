@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import os
 
@@ -97,6 +98,8 @@ package actor ConnectionsConfig {
 
     private let liveFile: URL
     private let allowedFile: URL
+    /// Drakkar's Application Support folder, where the confirmed keys of SSH hosts are.
+    private let supportFolder: AppSupportFolder
     /// The renames whose values are on their way in Keychain; it is there only until both files hold the new names.
     private let movingFile: URL
     /// The renames the move of folders into names made, which automations are still to follow.
@@ -111,6 +114,7 @@ package actor ConnectionsConfig {
     ///   - folder: Drakkar's Application Support folder.
     ///   - keychain: Where values are, refusing dialogs in anything that can run in the background.
     package init(folder: AppSupportFolder, keychain: any KeychainStore) {
+        supportFolder = folder
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
         movingFile = folder.file("connections-moving.json")
@@ -156,6 +160,37 @@ package actor ConnectionsConfig {
     private func fileChanged() -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: liveFile.path(percentEncoded: false)))?[.modificationDate]
             as? Date
+    }
+
+    /// Reads what the machines that sync connections get: the allowed copy alone, with the values Keychain holds.
+    ///
+    /// A copy that does not read fails rather than read as empty, which would remove every connection on them.
+    ///
+    /// - Parameter asking: Whether Keychain may ask the user.
+    /// - Returns: The connections and their values.
+    /// - Throws: `ConnectionsSourceError`.
+    func syncSource(asking: Bool) async throws(ConnectionsSourceError) -> AllowedConnections {
+        guard !isMoving, movingRenames() == nil else { throw .renaming }
+        let allowed: [Connection]
+        do throws(PersistenceError) {
+            allowed = try read(allowedFile)
+        } catch {
+            throw .unreadable(error)
+        }
+        let secrets = secrets
+        let support = supportFolder
+        let source = try await Self.source(
+            allowed: allowed,
+            allowedProjects: allowedProjects(),
+            liveFolders: storedLayout().folders,
+            knownHosts: { SSHKnownHosts.confirmedLines(of: $0, in: support) },
+            values: { connection, names throws(KeychainError) in
+                try await secrets.values(of: names, in: connection.name, asking: asking)
+            }
+        )
+        // Values move in Keychain ahead of the files: a rename begun during the reads may have taken some.
+        guard !isMoving, movingRenames() == nil else { throw .renaming }
+        return source
     }
 
     /// Returns the last allowed config of `name`, whatever `connections.json` says now.
@@ -208,7 +243,18 @@ package actor ConnectionsConfig {
         if live.named(connection.name) == nil, allowed.named(connection.name) == nil {
             try checkNaming(of: connection, live: live, allowed: allowed)
         }
-        live.put(connection)
+        var proposed = connection
+        // The servers' key paths are the user's alone: an agent's version keeps those the connection has.
+        if case .ssh(var server) = proposed.kind {
+            let kept = [live.named(connection.name), allowed.named(connection.name)].compactMap(\.self).first
+            if case .ssh(let current)? = kept?.kind {
+                server.machineKeys = current.machineKeys
+            } else {
+                server.machineKeys = [:]
+            }
+            proposed.kind = .ssh(server)
+        }
+        live.put(proposed)
         try write(live, to: liveFile)
     }
 

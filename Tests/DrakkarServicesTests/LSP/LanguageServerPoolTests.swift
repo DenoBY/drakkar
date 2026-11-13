@@ -1,13 +1,15 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
 @testable import DrakkarServices
 
-/// A throwaway repository with a user `lsp.json` pointing at the fake server.
+/// A throwaway repository with a user `lsp.json` pointing at the fake server, whose servers run on this Mac's host.
 private struct Sandbox {
     let root: String
     let locator: LanguageServerLocator
+    let host: ThisMacLanguageServers
 
     /// - Parameters:
     ///   - command: The server command; `$ROOT` becomes the sandbox path.
@@ -58,6 +60,12 @@ private struct Sandbox {
             userConfigPath: root + "/user-lsp.json",
             cacheDirectory: root + "/cache"
         )
+        host = ThisMacLanguageServers(home: root, cacheFolder: root + "/cache")
+    }
+
+    /// A pool of the sandbox, as the app makes one: its servers run on this Mac's host.
+    func pool() async throws -> LanguageServerPool {
+        try await .onThisMac(host, repositoryRoot: root, locator: locator)
     }
 
     func remove() {
@@ -86,7 +94,7 @@ struct LanguageServerRenameTests {
     func filters() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
         let expected = [FileOperationFilter(scheme: "file", glob: "**/*.fake", kind: .file)]
         let capabilities = await session.capabilities()
@@ -99,7 +107,7 @@ struct LanguageServerRenameTests {
     func willRename() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
         let old = sandbox.root + "/my file.fake"
         let new = sandbox.root + "/my other.fake"
@@ -121,7 +129,7 @@ struct LanguageServerRenameTests {
     func oddAnswers() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
         let root = sandbox.root
         let empty = try await session.willRenameFiles([
@@ -138,7 +146,7 @@ struct LanguageServerRenameTests {
     func cancelling() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         let slow = sandbox.root + "/slow.fake"
         let session = try await pool.session(forFile: slow, firstLine: "")
@@ -158,7 +166,7 @@ struct LanguageServerRenameTests {
     func didRename() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         let old = sandbox.root + "/a b.fake"
         let new = sandbox.root + "/c.fake"
@@ -174,7 +182,7 @@ struct LanguageServerRenameTests {
     func withoutFilters() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_NO_RENAME": "1"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         let file = sandbox.root + "/main.fake"
         let session = try await pool.session(forFile: file, firstLine: "")
@@ -203,7 +211,7 @@ struct LanguageServerPoolTests {
     func roundTrip() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         let file = sandbox.root + "/main.fake"
 
@@ -295,7 +303,7 @@ struct LanguageServerPoolTests {
     func coloursOfAChangedText() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         let file = sandbox.root + "/main.fake"
         guard case .available = await pool.availability(forFile: file, firstLine: "") else {
@@ -321,7 +329,7 @@ struct LanguageServerPoolTests {
     func notInstalled() async throws {
         let sandbox = try Sandbox(command: ["drakkar-missing-server-\(UUID().uuidString)"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let file = sandbox.root + "/main.fake"
         guard case .notInstalled(_, let message) = await pool.availability(forFile: file, firstLine: "") else {
             Issue.record("expected not installed")
@@ -338,7 +346,7 @@ struct LanguageServerPoolTests {
     func noServer() async throws {
         let sandbox = try Sandbox(command: ["python3"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         #expect(await pool.availability(forFile: sandbox.root + "/notes.unknown", firstLine: "") == .unsupported)
         await #expect(throws: LSPError.noServer("no language server configured for .unknown")) {
             try await pool.session(forFile: sandbox.root + "/notes.unknown", firstLine: "")
@@ -351,7 +359,7 @@ struct LanguageServerPoolTests {
             "python3", "-c", "import sys; sys.stderr.write('boom: no licence\\n'); sys.exit(3)",
         ])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         do {
             _ = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
             Issue.record("the start should fail")
@@ -371,7 +379,7 @@ struct LanguageServerLifecycleTests {
     func changeOrder() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let file = sandbox.root + "/main.fake"
         let session = try await pool.session(forFile: file, firstLine: "")
         try await session.synchronize(path: file, text: "start\n")
@@ -410,7 +418,7 @@ struct LanguageServerLifecycleTests {
         }
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], extraFiles: extra)
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         var sessions: [any LanguageServerSession] = []
         for project in projects.dropLast() {
@@ -438,7 +446,7 @@ struct LanguageServerLifecycleTests {
             env: ["FAKE_BREAK_FRAMING": pidFile.path(percentEncoded: false)]
         )
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let events = pool.events
         let session = try await pool.session(forFile: sandbox.root + "/main.fake", firstLine: "")
         let failed = try await waitFor(events) { event in
@@ -455,7 +463,7 @@ struct LanguageServerLifecycleTests {
     func stopWedgedServer() async throws {
         let sandbox = try Sandbox(command: ["python3", "$ROOT/server.py"], env: ["FAKE_STOP_READING": "1"])
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         let file = sandbox.root + "/main.fake"
         let session = try await pool.session(forFile: file, firstLine: "")
         // Several times a pipe buffer, so writes to the server block.
@@ -479,7 +487,7 @@ struct LanguageServerLifecycleTests {
             ]
         )
         defer { sandbox.remove() }
-        let pool = LanguageServerPool(repositoryRoot: sandbox.root, locator: sandbox.locator)
+        let pool = try await sandbox.pool()
         guard case .available(_, let executable) = await pool.availability(forFile: "main.fake", firstLine: "") else {
             Issue.record("the user's server should stay available")
             return
@@ -495,7 +503,7 @@ struct LanguageServerLifecycleTests {
 
 struct LanguageServerLocatorTests {
     @Test("The project root is the nearest marker outside dependency folders, never above the repository")
-    func projectRoot() throws {
+    func projectRoot() async throws {
         let sandbox = try Sandbox(
             command: ["python3"],
             extraFiles: [
@@ -504,66 +512,39 @@ struct LanguageServerLocatorTests {
             ]
         )
         defer { sandbox.remove() }
-        let spec = try #require(
-            LanguageServerRegistry(levels: [
-                LanguageServerConfigFile(servers: [
-                    "fake": LanguageServerConfig(command: ["x"], roots: ["fake.project"])
-                ])
-            ]).spec(for: "fake", placeholders: sandbox.locator.placeholders(language: "fake", root: sandbox.root))
-        )
-        let locator = sandbox.locator
-        let nested = locator.projectRoot(
-            for: sandbox.root + "/packages/api/src/main.fake",
-            spec: spec,
-            repositoryRoot: sandbox.root
+        let (machine, _) = try await sandbox.host.connect()
+        let markers = ["fake.project"]
+        let nested = try await machine.projectRoot(
+            of: sandbox.root + "/packages/api/src/main.fake",
+            repositoryRoot: sandbox.root,
+            markers: markers
         )
         #expect(nested == sandbox.root + "/packages/api")
-        let vendored = locator.projectRoot(
-            for: sandbox.root + "/vendor/acme/lib/src/Lib.fake",
-            spec: spec,
-            repositoryRoot: sandbox.root
+        let vendored = try await machine.projectRoot(
+            of: sandbox.root + "/vendor/acme/lib/src/Lib.fake",
+            repositoryRoot: sandbox.root,
+            markers: markers
         )
         #expect(vendored == sandbox.root)
-        let outside = locator.projectRoot(for: "/usr/lib/thing.fake", spec: spec, repositoryRoot: sandbox.root)
+        let outside = try await machine.projectRoot(
+            of: "/usr/lib/thing.fake",
+            repositoryRoot: sandbox.root,
+            markers: markers
+        )
         #expect(outside == sandbox.root)
-        var gitMode = spec
-        gitMode.rootsMode = .git
-        #expect(
-            locator.projectRoot(
-                for: sandbox.root + "/packages/api/src/main.fake",
-                spec: gitMode,
-                repositoryRoot: sandbox.root
-            ) == sandbox.root
+        let folder = try await machine.projectRoot(
+            of: sandbox.root + "/packages/api",
+            repositoryRoot: sandbox.root,
+            markers: markers
         )
-    }
-
-    @Test("PATH drops empty and relative entries and gains the Homebrew and toolchain folders that exist")
-    func searchPath() {
-        let locator = LanguageServerLocator(
-            environment: ["PATH": "/usr/bin::.:node_modules/.bin:/bin:~/bin:"],
-            homeDirectory: "/nonexistent-home",
-            userConfigPath: "",
-            cacheDirectory: ""
-        )
-        let path = locator.searchPath()
-        #expect(path.prefix(2) == ["/usr/bin", "/bin"])
-        #expect(path.allSatisfy { $0.hasPrefix("/") })
-        #expect(!path.contains("/nonexistent-home/.cargo/bin"))
-        #expect(locator.serverEnvironment(extra: ["A": "1"])["A"] == "1")
-        #expect(locator.executable(named: "/bin/sh") == "/bin/sh")
-        #expect(locator.executable(named: "sh") == "/bin/sh")
+        #expect(folder == sandbox.root + "/packages/api")
     }
 
     @Test("Index directories differ for projects with the same name")
     func indexDirectory() {
-        let locator = LanguageServerLocator(
-            environment: [:],
-            homeDirectory: "/h",
-            userConfigPath: "",
-            cacheDirectory: "/c"
-        )
-        let first = locator.indexDirectory(language: "php", root: "/a/app")
-        let second = locator.indexDirectory(language: "php", root: "/b/app")
+        let search = LanguageServerSearch(home: "/h", cacheFolder: "/c", processId: nil, programs: [:])
+        let first = search.indexDirectory(language: "php", root: "/a/app")
+        let second = search.indexDirectory(language: "php", root: "/b/app")
         #expect(first.hasPrefix("/c/index/php/app-"))
         #expect(first != second)
     }

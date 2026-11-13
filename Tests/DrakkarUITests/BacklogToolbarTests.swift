@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import Testing
 
 @testable import DrakkarState
@@ -47,7 +48,7 @@ struct BacklogToolbarTests {
     /// Opens the Backlog of `folder` with tasks of these labels, Todo in their order.
     private func open(_ folder: BenchProject, labels: [BacklogLabel?]) async throws -> Bench {
         let project = folder.store
-        let app = AppStore(services: project.services)
+        let app = AppStore(services: project.services, thisMac: .inProcess())
         project.app = app
         let backlog = try #require(project.rootBacklog)
         await backlog.load()

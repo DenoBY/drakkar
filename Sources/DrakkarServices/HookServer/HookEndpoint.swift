@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Where the agents send hook events, and the token that proves a request came from Drakkar.
@@ -9,6 +10,11 @@ package struct HookEndpoint: Sendable, Hashable {
     package init(url: URL, token: String) {
         self.url = url
         self.token = token
+    }
+
+    /// The address the agents' files name: the hooks, the MCP server and the token.
+    package var address: HookAddress {
+        HookAddress(hookURL: url.absoluteString, mcpURL: mcpURL.absoluteString, token: token)
     }
 
     /// `http://127.0.0.1:<port>/mcp`, Drakkar's MCP server on the same listener.
@@ -30,17 +36,4 @@ package struct HookEndpoint: Sendable, Hashable {
             URLQueryItem(name: "limit", value: String(limit.components.seconds)),
         ])
     }
-}
-
-/// The headers of a request to the hook server, whatever agent sends it.
-package enum HookHeader {
-    /// Header carrying `DRAKKAR_TOKEN`.
-    package static let token = "X-Drakkar-Token"
-    /// Header carrying the pane id, `DRAKKAR_AGENT_ID`.
-    package static let agent = "X-Drakkar-Agent"
-    /// Header naming the agent that sends the request, by the raw value of its `AgentKind`.
-    ///
-    /// Written as is, so it arrives even when the variables in the other headers were left unfilled.
-    /// Missing means the default agent.
-    package static let agentKind = "X-Drakkar-Agent-Kind"
 }

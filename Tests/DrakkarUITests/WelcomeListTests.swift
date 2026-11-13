@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Testing
 
@@ -17,7 +17,7 @@ struct WelcomeListTests {
     func rowsOffTheScroller() throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        let app = AppStore(services: project.store.services)
+        let app = AppStore(services: project.store.services, thisMac: .inProcess())
         app.knownProjects = (0..<30).map {
             Project(root: project.base.appending(path: "p\($0)", directoryHint: .isDirectory))
         }

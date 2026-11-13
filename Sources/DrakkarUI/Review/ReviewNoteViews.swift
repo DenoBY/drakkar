@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 private enum NoteKey {
     static let escape: UInt16 = 53

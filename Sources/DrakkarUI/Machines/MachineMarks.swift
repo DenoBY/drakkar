@@ -1,0 +1,290 @@
+import Foundation
+import Observation
+
+/// Something a mixed list shows that lives on one machine.
+package enum MarkedThing: Hashable, Sendable {
+    /// A workspace, by its path on its machine.
+    case workspace(String)
+    /// The copy the branch button of a project shows, by the project's root on this Mac.
+    case branch(String)
+    /// A Claude session, by its id.
+    case session(String)
+    /// An Inbox item, by its id.
+    case inboxItem(String)
+    /// An automation, by its id.
+    case automation(String)
+    /// A Backlog task, by its project's root and number (``backlogTask(_:root:)``): the machine of its workspace or
+    /// agent.
+    case task(String)
+    /// A Scratch session, by its id.
+    case scratchSession(String)
+}
+
+extension MarkedThing {
+    /// The task `number` of the backlog of the project at the normalized `root`: each project numbers its own.
+    package static func backlogTask(_ number: Int, root: String) -> MarkedThing {
+        .task("\(root)#\(number)")
+    }
+}
+
+/// How a pane reaches its agent on a server, when not plainly: the strip under its terminal, the word in its tab
+/// and the sidebar, the status bar.
+package enum PaneLink: Hashable, Sendable {
+    /// The connection dropped and Drakkar connects again; the agent keeps working there.
+    case reconnecting
+    /// The machine is offline since a time as the user reads it; the agent keeps running there.
+    case detached(since: String)
+    /// `drakkar-host` there is being replaced; the agent keeps running.
+    case updating
+    /// The machine restarted at a time and the session ended: Resume or Open shell here.
+    case lost(at: String)
+    /// Claude's sign-in there expired; the agent waits.
+    case signInExpired
+
+    /// True when nothing is to be done: the strip is grey, without buttons, and goes by itself.
+    package var isQuiet: Bool {
+        switch self {
+        case .reconnecting, .detached, .updating: true
+        case .lost, .signInExpired: false
+        }
+    }
+
+    /// The word of the tab and the pane's state, such as `reconnecting`.
+    package var word: String {
+        switch self {
+        case .reconnecting: "reconnecting"
+        case .detached: "detached"
+        case .updating: "updating"
+        case .lost: "lost"
+        case .signInExpired: "sign-in expired"
+        }
+    }
+
+    /// The strip's sentence on `machine`, and the muted one after it.
+    package func strip(on machine: String) -> (title: String, note: String) {
+        switch self {
+        case .reconnecting: ("Reconnecting to \(machine)…", "The agent keeps working there.")
+        case .detached(let since):
+            (
+                "Detached: \(machine) is offline since \(since).",
+                "The agent keeps running there; the pane catches up when it's back."
+            )
+        case .updating: ("Updating drakkar-host on \(machine).", "The agent keeps running.")
+        case .lost(let at): ("\(machine) restarted at \(at).", "Its last output is above.")
+        case .signInExpired: ("Claude's sign-in on \(machine) expired.", "The agent waits; nothing is lost.")
+        }
+    }
+
+    /// What the workspace's row says under its name, given what its agent did: `working · reconnecting`,
+    /// `was working`, `session lost`.
+    package func rowNote(after status: String) -> String {
+        switch self {
+        case .reconnecting: "\(status) · reconnecting"
+        case .detached: "was \(status)"
+        case .updating: status
+        case .lost: "session lost"
+        case .signInExpired: "sign-in expired"
+        }
+    }
+
+    /// What the status bar adds after the path: ` · reconnecting`, ` · offline since 14:20`; empty for none.
+    package var statusBarSuffix: String {
+        switch self {
+        case .reconnecting: " · reconnecting"
+        case .detached(let since): " · offline since \(since)"
+        case .updating, .lost, .signInExpired: ""
+        }
+    }
+}
+
+/// A move of a workspace under way, as its sidebar row says it: `moving to dev-1 · 62%`.
+package struct MoveMark: Hashable, Sendable {
+    package var target: String
+    /// The share sent, `nil` while a step without bytes runs.
+    package var share: Double?
+    /// The connection dropped: the move waits for the machine.
+    package var isWaiting: Bool
+
+    package init(target: String, share: Double? = nil, isWaiting: Bool = false) {
+        self.target = target
+        self.share = share
+        self.isWaiting = isWaiting
+    }
+
+    /// `moving to dev-1 · 62%`, `moving to dev-1 · waiting for dev-1`.
+    package var note: String {
+        if isWaiting { return "moving to \(target) · waiting for \(target)" }
+        guard let share else { return "moving to \(target)…" }
+        return "moving to \(target) · \(Int((share * 100).rounded()))%"
+    }
+}
+
+/// A machine problem shown once above a list of its things: the offline machine with Reconnect, the expired
+/// sign-in with Sign in….
+package struct MachineProblem: Hashable, Sendable {
+    package enum Kind: Hashable, Sendable {
+        case offline
+        case signInExpired
+    }
+
+    package var machine: String
+    package var kind: Kind
+    package var text: String
+
+    /// The link's title: `Reconnect`, `Sign in…`.
+    package var action: String {
+        kind == .offline ? "Reconnect" : "Sign in…"
+    }
+
+    /// What the link asks of the machine.
+    package var request: MachineAction {
+        kind == .offline ? .reconnect(machine) : .signIn(machine)
+    }
+}
+
+/// What lives on which machine in the project window's mixed lists, and how each machine is reached: the labels
+/// after names, the machine filters, the offline and lost states.
+///
+/// The connection fills it from the machines' hosts; without it, or without a server, nothing shows a machine.
+@Observable
+@MainActor
+package final class MachineMarks {
+    package let machines: MachinesModel
+    /// The machine of each thing a list shows, by its name; things of this Mac need no entry.
+    package var places: [MarkedThing: String] = [:]
+    /// How the pane of each workspace reaches its agent, by the workspace's path; a plain link has no entry.
+    package var links: [String: PaneLink] = [:]
+    /// The machines whose things are still on their way, by the list that shows them: `Loading dev-1's items…`.
+    package var loading: [MachineFilterKey: Set<String>] = [:]
+    /// The servers' places whose sessions are still on their way, by their ``MarkedThing/branch(_:)``: each project
+    /// lists its own.
+    package var loadingSessions: Set<MarkedThing> = []
+    /// Workspaces moving to another machine, by path.
+    package var moves: [String: MoveMark] = [:]
+    /// The machine each list is filtered by, by name; a list without one shows every machine.
+    package var filters: [MachineFilterKey: String] = [:]
+
+    package init(machines: MachinesModel) {
+        self.machines = machines
+    }
+
+    /// The server `thing` lives on: `nil` for this Mac's things and while there is no server, as then no label
+    /// shows.
+    package func machine(of thing: MarkedThing) -> MachineSummary? {
+        guard machines.hasServers, let name = places[thing], name != machines.thisMac.name else { return nil }
+        return machines.machine(named: name)
+    }
+
+    /// The name of the machine `thing` lives on, this Mac's included.
+    package func machineName(of thing: MarkedThing) -> String {
+        machine(of: thing)?.name ?? machines.thisMac.name
+    }
+
+    /// True when `thing` lives on a machine that does not answer: its rows are grey and read-only.
+    package func isOffline(_ thing: MarkedThing) -> Bool {
+        machine(of: thing).map { !$0.health.isReachable } ?? false
+    }
+
+    /// The server of the place whose checkout is at `root` while it does not answer: its name and since when; `nil`
+    /// while it answers, and for this Mac's.
+    package func offline(place root: String) -> OfflineMachine? {
+        guard let machine = machine(of: .branch(root)), case .offline(let since) = machine.health else { return nil }
+        return OfflineMachine(name: machine.name, since: since)
+    }
+
+    /// The servers of the places at `roots` whose sessions are still on their way, by name: `Loading sessions from
+    /// dev-1…`.
+    package func sessionsLoading(atPlaces roots: [String]) -> Set<String> {
+        Set(
+            roots.compactMap { root in
+                loadingSessions.contains(.branch(root)) ? machine(of: .branch(root))?.name : nil
+            }
+        )
+    }
+
+    /// The link of the workspace at `path`, `nil` when it is plain.
+    package func link(ofWorkspace path: String) -> PaneLink? {
+        guard machine(of: .workspace(path)) != nil else { return nil }
+        return links[path]
+    }
+
+    /// The problems of the machines of `things`, once each: offline machines first, then expired sign-ins.
+    package func banners(for things: [MarkedThing]) -> [MachineProblem] {
+        var seen = Set<String>()
+        var offline: [MachineProblem] = []
+        var signIn: [MachineProblem] = []
+        for machine in things.compactMap(machine(of:)) where seen.insert(machine.name).inserted {
+            switch machine.health {
+            case .offline(let since):
+                offline.append(
+                    MachineProblem(
+                        machine: machine.name,
+                        kind: .offline,
+                        text: "No connection to \(machine.name) since \(since)"
+                    )
+                )
+            case .failed(.signInExpired):
+                signIn.append(
+                    MachineProblem(
+                        machine: machine.name,
+                        kind: .signInExpired,
+                        text: "Claude's sign-in on \(machine.name) expired; its agents wait."
+                    )
+                )
+            default: break
+            }
+        }
+        return offline + signIn
+    }
+
+    /// The machines of a filter over `things`, with how many of them each holds: every machine that holds one,
+    /// this Mac first; empty while all of them live on one machine, as then the filter does not show.
+    package func filterChoices(for things: [MarkedThing]) -> [MachineFilterChoice] {
+        var counts: [String: Int] = [:]
+        for thing in things { counts[machineName(of: thing), default: 0] += 1 }
+        guard counts.count > 1 else { return [] }
+        return machines.all.compactMap { machine in
+            counts[machine.name].map { MachineFilterChoice(machine: machine, count: $0) }
+        }
+    }
+
+    /// True when `thing` passes the machine filter `name`; `nil` passes everything.
+    package func passes(_ thing: MarkedThing, filter name: String?) -> Bool {
+        guard let name else { return true }
+        return machineName(of: thing) == name
+    }
+}
+
+/// A server that does not answer, as the strips over its things say it: `No connection to dev-1 since 14:20`.
+package struct OfflineMachine: Hashable, Sendable {
+    package var name: String
+    /// Since when, as the user reads it: `14:20`.
+    package var since: String
+
+    package init(name: String, since: String) {
+        self.name = name
+        self.since = since
+    }
+
+    /// Why what changes the place's files waits, as greyed controls tell it: `dev-1 is offline since 14:20`.
+    package var refusal: String {
+        "\(name) is offline since \(since)"
+    }
+}
+
+/// A list with a Machine filter.
+package enum MachineFilterKey: Hashable, Sendable {
+    case sessions
+    case inbox
+}
+
+/// A machine of a filter menu: `dev-1  7`, `home-server  3 · offline`.
+package struct MachineFilterChoice: Hashable, Sendable {
+    package var machine: MachineSummary
+    package var count: Int
+
+    /// The count and, for a machine that does not answer, ` · offline`.
+    package var detail: String {
+        machine.health.isReachable ? "\(count)" : "\(count) · offline"
+    }
+}

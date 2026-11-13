@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The agent adapters of this build: the one list a new adapter joins.
@@ -12,7 +12,7 @@ package enum AgentAdapters {
     package static let sessionVariables = [ClaudeAgent.sessionVariables]
 
     /// The commands each agent puts in Drakkar's shells, whose runs report to their pane.
-    package static let shellCommands = [ClaudeShim.command]
+    package static let shellCommands = [ClaudeAdapter.shellCommand]
 
     /// How the hook server reads each agent's hooks.
     package static let hookDialects = AgentHookDialects([.claude: ClaudeHookDialect()])
@@ -23,17 +23,4 @@ package enum AgentAdapters {
 
     /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
     package static let flowLoadCommands: any FlowLoadCommands = AnyAgentLoadCommands([ClaudeFlowDialect()])
-
-    /// Returns each agent's probe of the processes behind its locks and copies.
-    ///
-    /// - Parameters:
-    ///   - claudeHome: Claude Code's folder.
-    ///   - runner: Runner for the probes' commands.
-    /// - Returns: The probes by agent.
-    package static func copyProbes(
-        claudeHome: ClaudeHome = ClaudeHome(),
-        runner: any ProcessRunner = SystemProcessRunner()
-    ) -> [AgentKind: any AgentCopyProbe] {
-        [.claude: ClaudeCopyProbe(home: claudeHome, runner: runner)]
-    }
 }

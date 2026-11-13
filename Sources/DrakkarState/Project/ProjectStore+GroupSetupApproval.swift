@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -35,6 +35,9 @@ package struct GroupSetupApproval: Sendable, Hashable {
     package var runs: [String]?
     /// True when the workspace's agent runs already: the answer starts none.
     package var agentRuns = false
+    /// True when the machine of the workspace runs its setups and starts its agent itself, once the answer reaches it
+    /// with the Mac's settings (`AppStore.followAgentSettings`): the answer only approves or skips here.
+    package var startsOnHost = false
 }
 
 extension ProjectStore {
@@ -54,7 +57,19 @@ extension ProjectStore {
     ///   - model: The workspace's row; one without a record of its projects sets up nothing.
     ///   - request: What the workspace was made for: its agent and whether it is a trial.
     func setUpNewGroup(_ model: WorkspaceModel, request: NewWorkspaceRequest) async {
-        guard let group = workspaceGroup(of: model) else { return }
+        guard var group = workspaceGroup(of: model) else { return }
+        if !request.setupTrial {
+            // Asked of the settings files as they are now, not as last read: a `workspace.json` saved a moment ago
+            // changes the commands before its machine told the change. Meanwhile the row reads as setting up, so its
+            // creator does not take it, without an agent yet, for one whose agent stopped.
+            let key = PathKey.normalized(model.path)
+            runningSetups[key] = ""
+            for project in groupSetupProjects(of: group) { await project.store.reloadWorkspaceSettings() }
+            if runningSetups[key] == "" { runningSetups[key] = nil }
+            // Re-check after await: the workspace may have gone, or its record changed, meanwhile.
+            guard workspaces.contains(where: { $0 === model }), let fresh = workspaceGroup(of: model) else { return }
+            group = fresh
+        }
         let projects = groupSetupProjects(of: group)
         let asked = request.setupTrial ? [] : projects.compactMap { question(for: $0.project, of: $0.store) }
         guard asked.isEmpty else {
@@ -138,6 +153,56 @@ extension ProjectStore {
         await settleAnswered(question)
     }
 
+    /// Asks "Run this setup?" for the project of a workspace of several repositories whose setup waits on the
+    /// machine of this place, which runs the setups and starts the agent once the answer reaches it: one question per
+    /// workspace, which each of its waiting projects joins.
+    ///
+    /// - Parameters:
+    ///   - folder: The workspace's folder.
+    ///   - root: The project's main checkout.
+    ///   - commands: The commands the machine waits to have approved or skipped.
+    ///   - origin: Who wrote them.
+    func askHostGroupSetup(at folder: URL, project root: URL, commands: WorkspaceCommands, origin: SetupOrigin) {
+        let key = PathKey.normalized(folder)
+        let rootKey = PathKey.normalized(root)
+        guard let project = repository.projects.first(where: { PathKey.normalized($0.path) == rootKey }) else { return }
+        let asked = GroupSetupQuestionProject(
+            name: project.name,
+            root: project.path,
+            commands: commands,
+            origin: origin,
+            changedFiles: projectStore(at: project.path)?.changedFiles(of: commands) ?? []
+        )
+        if let index = groupSetupApprovals.firstIndex(where: { PathKey.normalized($0.workspace) == key }) {
+            guard !groupSetupApprovals[index].projects.contains(where: { PathKey.normalized($0.root) == rootKey })
+            else { return }
+            groupSetupApprovals[index].projects.append(asked)
+            let order = repository.projects.map(\.name)
+            groupSetupApprovals[index].projects.sort {
+                (order.firstIndex(of: $0.name) ?? order.count) < (order.firstIndex(of: $1.name) ?? order.count)
+            }
+            return
+        }
+        var question = GroupSetupApproval(workspace: folder, agent: .defaultAgent, projects: [asked])
+        question.startsOnHost = true
+        groupSetupApprovals.append(question)
+    }
+
+    /// Takes the project at `root` out of the "Run this setup?" of the workspace at `folder` its machine asked.
+    ///
+    /// Its setup no longer waits there; a question with no project left goes.
+    func settleHostGroupSetup(at folder: URL, project root: URL) {
+        let key = PathKey.normalized(folder)
+        let rootKey = PathKey.normalized(root)
+        let next = groupSetupApprovals.compactMap { question -> GroupSetupApproval? in
+            guard question.startsOnHost, PathKey.normalized(question.workspace) == key else { return question }
+            var question = question
+            question.projects.removeAll { PathKey.normalized($0.root) == rootKey }
+            return question.projects.isEmpty ? nil : question
+        }
+        if next != groupSetupApprovals { groupSetupApprovals = next }
+    }
+
     /// Takes the question of the workspace at `folder` out of line, `nil` when none waits.
     private func takeGroupQuestion(at folder: URL) -> GroupSetupApproval? {
         let key = PathKey.normalized(folder)
@@ -163,7 +228,7 @@ extension ProjectStore {
             return nil
         }
         await withTaskGroup(of: Void.self) { tasks in
-            for question in [answered] + settled {
+            for question in [answered] + settled where !question.startsOnHost {
                 tasks.addTask { [self] in
                     await runNewGroupSetup(
                         at: question.workspace,

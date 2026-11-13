@@ -40,8 +40,8 @@ extension AppStore: NoticeDomain {
             trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(trash.holds) ?? true
-        case .flowDeleted(let deletion):
-            flows.deletions.holds(deletion.id)
+        case .flowDeleted, .placeRemoved:
+            undoesDeletion(content)
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
             result.retry != nil
@@ -49,6 +49,15 @@ extension AppStore: NoticeDomain {
             canAct(onAutomation: notice)
         default:
             true
+        }
+    }
+
+    /// Whether the Undo of something the user deleted still works: a part of a flow, a project's place on a server.
+    private func undoesDeletion(_ content: NoticeContent) -> Bool {
+        switch content {
+        case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
+        case .placeRemoved(let removed): placePurges[removed.id] != nil
+        default: true
         }
     }
 
@@ -148,7 +157,19 @@ extension AppStore {
             return
         }
         // The background program's banner: its `notice` names an item or an automation, not a notice.
-        if notice == nil, activation.tabID == nil, let id = activation.notice, inbox.showFromBanner(id) { return }
+        if notice == nil, activation.tabID == nil, let id = activation.notice {
+            if inbox.showKnownFromBanner(id) { return }
+            Task { [weak self] in
+                guard let self, await !inbox.showFromBanner(id) else { return }
+                openElsewhere(activation, notice: nil)
+            }
+            return
+        }
+        openElsewhere(activation, notice: notice)
+    }
+
+    /// Answers a click on a banner that names no automation's item: its tab, or the history.
+    private func openElsewhere(_ activation: BannerNotification.Activation, notice: Notice?) {
         if let notice, case .agent = notice.content, let tab = notice.source.tab {
             showTab(id: tab.uuidString)
         } else if notice == nil, let tab = activation.tabID {
@@ -200,6 +221,8 @@ extension AppStore {
     }
 
     private func goToTab(_ tabID: UUID) {
+        // A server's agent with no pane here: its project opens, and its place there shows the tab.
+        if hostNotices.goToUnplaced(tabID) { return }
         // Go to tab is looking at it, even while its window is still on its way to the front.
         for project in projects {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }

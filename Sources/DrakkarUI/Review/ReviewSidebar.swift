@@ -67,12 +67,20 @@ final class ReviewSidebarView: FlippedView, SidebarPaddedContent {
     private let chip = ReviewTargetChip()
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     let fileList: ReviewFileList
+    /// The machines of the copies, for the label of one on a server; `nil` shows none.
+    private let machines: () -> MachineMarks?
     private var loop: ObservationLoop?
 
-    init(store: ReviewStore, project: ProjectStore, fileList: ReviewFileList) {
+    init(
+        store: ReviewStore,
+        project: ProjectStore,
+        fileList: ReviewFileList,
+        machines: @escaping () -> MachineMarks? = { nil }
+    ) {
         self.store = store
         self.project = project
         self.fileList = fileList
+        self.machines = machines
         super.init(frame: .zero)
         chip.onPress = { [weak self] in self?.showTargets() }
         counts.alignment = .right
@@ -95,7 +103,8 @@ final class ReviewSidebarView: FlippedView, SidebarPaddedContent {
         look.useCounts(of: store)
         chip.isHidden = false
         counts.isHidden = false
-        chip.show(name: look.name, dot: look.dot)
+        let copy: MarkedThing = target.isMain ? .branch(project.project.root.path) : .workspace(target.path.path)
+        chip.show(name: look.name, dot: look.dot, machine: machines()?.machine(of: copy))
         counts.attributedStringValue = look.counts(font: DesignTokens.Text.monoSmall.nsFont)
         needsLayout = true
     }
@@ -144,13 +153,16 @@ package final class ReviewTargetChip: Surface {
     }
     private let dot = StatusDotView(diameter: ReviewMetrics.targetDot)
     private let label = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    /// The server of a copy there, after its name.
+    private let machineLabel = MachineLabelView(name: "", tone: .normal)
     private let chevron = IconView(.chevronDown, size: ReviewMetrics.targetChevron, color: Theme.Color.textMuted)
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
         setAccessibilityRole(.popUpButton)
-        [dot, label, chevron].forEach(addSubview)
+        machineLabel.isHidden = true
+        [dot, label, machineLabel, chevron].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -158,7 +170,16 @@ package final class ReviewTargetChip: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(name: String, dot style: DotStyle) {
+    func show(name: String, dot style: DotStyle, machine: MachineSummary? = nil) {
+        if machineLabel.isHidden != (machine == nil) {
+            machineLabel.isHidden = machine == nil
+            needsLayout = true
+        }
+        if let machine, machineLabel.name != machine.name || machineLabel.tone != machine.health.tone {
+            machineLabel.name = machine.name
+            machineLabel.tone = machine.health.tone
+            needsLayout = true
+        }
         guard label.stringValue != name || dot.style != style else { return }
         label.stringValue = name
         dot.style = style
@@ -173,10 +194,20 @@ package final class ReviewTargetChip: Surface {
         var x = Dims.targetChipPadding
         dot.frame = NSRect(x: x, y: (height - Dims.targetDot) / 2, width: Dims.targetDot, height: Dims.targetDot)
         x += Dims.targetDot + Dims.targetChipGap
-        let available = bounds.width - x - Dims.targetChevron - Dims.targetChipGap - Dims.targetChipPadding
+        let machineWidth = machineLabel.isHidden ? 0 : machineLabel.fittingWidth + DesignTokens.Space.s6
+        let available =
+            bounds.width - x - machineWidth - Dims.targetChevron - Dims.targetChipGap - Dims.targetChipPadding
         let width = min(label.fittingWidth, max(0, available))
         place(label, x: x, height: height, width: width)
-        x += width + Dims.targetChipGap
+        x += width
+        if !machineLabel.isHidden {
+            let side = MachineLabelView.height
+            x += DesignTokens.Space.s6
+            let labelWidth = machineWidth - DesignTokens.Space.s6
+            machineLabel.frame = NSRect(x: x, y: (height - side) / 2, width: labelWidth, height: side)
+            x += labelWidth
+        }
+        x += Dims.targetChipGap
         chevron.frame = NSRect(
             x: x,
             y: (height - Dims.targetChevron) / 2,

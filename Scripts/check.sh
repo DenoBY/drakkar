@@ -27,11 +27,12 @@ step() {
     name=$1
     shift
     printf '%s… ' "$name"
+    started=$(date +%s)
     if "$@" >>"$log" 2>&1; then
-        echo ok
+        echo "ok ($(($(date +%s) - started)) s)"
         return
     fi
-    echo FAILED
+    echo "FAILED ($(($(date +%s) - started)) s)"
     if [ -n "${CI:-}" ]; then
         cat "$log"
     else
@@ -46,10 +47,35 @@ step ghosttykit Scripts/build_ghosttykit.sh
 step build swift build --explicit-target-dependency-import-check error
 step lint swiftlint lint --strict --quiet
 step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+# Swift Testing starts every test of the run at once unless told a width: thousands of tests, their programs and
+# their `docker exec`s at once kept the load of an 8-core Mac near 180, and tests that only waited their turn ran out
+# their hang guards. Two tests a core keep the load near the cores and end the run sooner than more would: the
+# programs, shells and Linux daemons of more tests at once only slow each other down.
+cores=$(sysctl -n hw.ncpu 2>/dev/null || nproc)
+SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-$((cores * 2))}
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH
+
+# Suites that run on their own, one test at a time, after the others. Those that wait for a WKWebView's page: amid
+# many tests at once WebKit does not start the process's first page for minutes, and they give up. Those that measure
+# how fast something happens by the clock, which any other work on the Mac slows.
+webkit='^DrakkarUITests\.(MarkdownPreviewControlsTests|FlowCodeEditorPreviewTests|FlowCodeEditorLinkTests|FlowCodeEditorPageTests)'
+timed='^DrakkarHostTests\.HostSuites/ShapedLinkTests'
+apart="($webkit|$timed)"
+run_tests() {
+    swift test --explicit-target-dependency-import-check error "$@"
+}
 if [ $# -eq 0 ]; then
-    step test swift test --explicit-target-dependency-import-check error
+    step test run_tests --skip "$apart"
+    step timed run_tests --no-parallel --filter "$timed"
+    step webkit run_tests --no-parallel --filter "$webkit"
 else
     filter="^($(echo "$@" | tr ' ' '|'))\\."
-    step test swift test --explicit-target-dependency-import-check error --filter "$filter"
+    step test run_tests --filter "$filter" --skip "$apart"
+    case " $* " in
+    *" DrakkarHostTests "*) step timed run_tests --no-parallel --filter "$timed" ;;
+    esac
+    case " $* " in
+    *" DrakkarUITests "*) step webkit run_tests --no-parallel --filter "$webkit" ;;
+    esac
 fi
-grep -E 'Test run with [0-9]+ tests' "$log" | tail -1
+grep -E 'Test run with [0-9]+ tests' "$log" | tail -3

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Sessions list: filters row on top, sessions by day under it.
@@ -8,6 +9,8 @@ final class SessionListScreen: Panel {
     private let filters: SessionFiltersBar
     private let list: SessionListView
     private let empty: EmptyResult
+    /// `Loading sessions from dev-1…` over the rows of the other machines.
+    private let loadingLine = MachineLoadingLine()
     private var rendering: VisibleRendering?
     /// The selection last scrolled into view, so a re-render does not fight the reader's scrolling.
     private var revealedID: String?
@@ -15,15 +18,19 @@ final class SessionListScreen: Panel {
     private var answeredReveals = 0
     /// The list had the keyboard when an empty result hid it.
     private var listLostKeyboard = false
+    /// The machines of the sessions; `nil` lists this Mac's without labels.
+    private let machines: MachineMarks?
 
-    init(store: SessionsStore) {
+    init(store: SessionsStore, machines: MachineMarks? = nil) {
         self.store = store
+        self.machines = machines
         filters = SessionFiltersBar(store: store)
-        let actions = SessionRowActions(
+        filters.machines = machines
+        var actions = SessionRowActions(
             view: { [weak store] row in store?.view(row.summary) },
-            goToTab: { [weak store] row in store?.project.goToTab(of: row.liveness) },
-            continueSession: { [weak store] row in store?.continueSession(row) },
-            fork: { [weak store] row in store?.fork(row) },
+            goToTab: { [weak store] row in store?.goToTab(of: row) },
+            continueSession: { [weak store] row in Task { await store?.continueSession(row) } },
+            fork: { [weak store] row in Task { await store?.fork(row) } },
             beginRename: { [weak store] row in store?.beginRename(row.id) },
             rename: { [weak store] row, title in
                 Task { await store?.rename(row.id, to: title) }
@@ -35,12 +42,14 @@ final class SessionListScreen: Panel {
             mainName: { [weak store] in store?.project.mainName ?? "" },
             renameNote: { [weak store] in store?.renameNote ?? "" },
         )
+        actions.machine = { [weak machines] row in machines?.machine(of: .session(row.id)) }
+        actions.reconnect = { [weak machines] machine in machines?.machines.perform(.reconnect(machine.name)) }
         list = SessionListView(actions: actions)
         empty = EmptyResult()
         super.init(fill: Theme.Color.surfaceTerminal)
         empty.onClear = { [weak store] in store?.clearFilters() }
         empty.onShowAll = { [weak store] in store?.filter.favouritesOnly = false }
-        [list, empty, filters].forEach(addSubview)
+        [list, empty, filters, loadingLine].forEach(addSubview)
         list.onKey = { [weak self] event in self?.handle(event) ?? false }
         filters.onListKey = { [weak self] key in self?.handle(key) }
         rendering = VisibleRendering(self) { [weak self] in self?.render() }
@@ -65,11 +74,31 @@ final class SessionListScreen: Panel {
         let project = store.project
         // Worked out off the main actor; nothing to show until the first one is ready.
         guard let listing = store.listed else { return }
-        let rows = listing.rows
+        let picked = machines?.filter(.sessions)
+        // The rows draw their labels from the machines: a change there draws them again.
+        _ = machines.map { ($0.places, $0.machines.servers) }
+        let groups = Self.groups(of: listing, on: picked, machines: machines)
+        let rows = groups.flatMap(\.rows)
         let selected = store.selectedRow(in: rows)
         filters.show(listing, mainName: project.mainName, hasBranches: project.repository.isGit)
-        list.show(listing.groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
+        if let machines {
+            filters.showMachines(
+                machines.filterChoices(for: listing.rows.map { .session($0.id) }),
+                shown: rows.count,
+                of: listing.searched
+            )
+        }
+        list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
+        let roots = store.project.placeGroup.map(\.project.root.path)
+        let loadingNames = (machines?.sessionsLoading(atPlaces: roots) ?? []).filter { picked == nil || picked == $0 }
+            .sorted()
+        let loading = picked.map { loadingNames.contains($0) } ?? false
         let isEmpty = store.isLoaded && rows.isEmpty
+        let line = isEmpty ? nil : loadingNames.first.map { "Loading sessions from \($0)…" }
+        if loadingLine.text != line {
+            loadingLine.text = line
+            needsLayout = true
+        }
         // Hiding the list takes the keyboard to the window; it comes back with the rows.
         if isEmpty, list.hasKeyboard { listLostKeyboard = true }
         empty.isHidden = !isEmpty
@@ -78,7 +107,13 @@ final class SessionListScreen: Panel {
             listLostKeyboard = false
             if window?.firstResponder === window { list.focus() }
         }
-        if isEmpty { empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty) }
+        if isEmpty {
+            if let picked, !store.filter.narrows {
+                empty.showMachine(picked, loading: loading)
+            } else {
+                empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty)
+            }
+        }
         // Asked for a row the list may not hold yet: its turn comes with the listing that has it.
         let isAsked = store.revealRequests != answeredReveals && selected?.id == store.selectedID
         if isAsked { answeredReveals = store.revealRequests }
@@ -88,10 +123,23 @@ final class SessionListScreen: Panel {
         }
     }
 
+    /// The groups of `listing` with only the sessions of `machine`; every session for `nil`.
+    static func groups(of listing: SessionListing, on machine: String?, machines: MachineMarks?) -> [SessionGroup] {
+        guard let machine, let machines else { return listing.groups }
+        return listing.groups.compactMap { group in
+            var group = group
+            group.rows = group.rows.filter { machines.passes(.session($0.id), filter: machine) }
+            return group.rows.isEmpty ? nil : group
+        }
+    }
+
     // MARK: - Keys
 
     private func handle(_ key: SessionFiltersBar.ListKey) {
-        let rows = store.listed?.rows ?? []
+        let rows =
+            store.listed.map {
+                Self.groups(of: $0, on: machines?.filter(.sessions), machines: machines).flatMap(\.rows)
+            } ?? []
         switch key {
         case .up: store.moveSelection(by: -1, in: rows)
         case .down: store.moveSelection(by: 1, in: rows)
@@ -101,7 +149,10 @@ final class SessionListScreen: Panel {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        let rows = store.listed?.rows ?? []
+        let rows =
+            store.listed.map {
+                Self.groups(of: $0, on: machines?.filter(.sessions), machines: machines).flatMap(\.rows)
+            } ?? []
         switch event.keyCode {
         case SessionKey.upArrow:
             store.moveSelection(by: -1, in: rows)
@@ -128,9 +179,21 @@ final class SessionListScreen: Panel {
         super.layout()
         let barHeight = SessionListMetrics.filtersHeight
         filters.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
-        let body = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
+        var top = barHeight
+        if !loadingLine.isHidden {
+            typealias Dims = SessionListMetrics
+            let height = MachineLoadingLine.height + Dims.loadingPadding * 2
+            loadingLine.frame = NSRect(
+                x: Dims.loadingInset,
+                y: top + Dims.listTop,
+                width: max(0, bounds.width - Dims.loadingInset * 2),
+                height: height
+            )
+            top += Dims.listTop + height
+        }
+        let body = NSRect(x: 0, y: top, width: bounds.width, height: max(0, bounds.height - top))
         list.frame = body
-        empty.frame = body
+        empty.frame = NSRect(x: 0, y: barHeight, width: bounds.width, height: max(0, bounds.height - barHeight))
     }
 }
 
@@ -181,6 +244,19 @@ private final class EmptyResult: NSView {
     }
 
     override var isFlipped: Bool { true }
+
+    /// The sessions of `machine`, still on their way or none yet.
+    func showMachine(_ machine: String, loading: Bool) {
+        isNoFavourites = false
+        icon.data = Icon.server.pathData
+        icon.lineWidth = Icon.server.strokeWidth
+        title.stringValue = loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet"
+        hint.attributedStringValue = Self.wrapped(
+            loading ? "The list comes as \(machine) answers." : "Sessions of claude on \(machine) show up here."
+        )
+        clear.isHidden = true
+        needsLayout = true
+    }
 
     func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool) {
         isNoFavourites = filter.favouritesOnly && !hasFavourites

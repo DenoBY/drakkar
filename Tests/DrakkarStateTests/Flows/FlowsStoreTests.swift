@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -356,47 +358,6 @@ final class FakeFlowStore: FlowStore, Sendable {
     }
 }
 
-/// Plugin folders in memory: which flow each project's folder points at.
-final class FakeFlowPlugins: FlowPlugins, Sendable {
-    /// Each linked project's flow, by root path without a trailing slash.
-    let links = Mutex<[String: String]>([:])
-    /// How many syncs ran.
-    let syncs = Mutex(0)
-
-    nonisolated func projectFolder(forProject root: URL) -> URL {
-        URL(filePath: "/flow-plugins/projects" + Self.key(root), directoryHint: .isDirectory)
-    }
-
-    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL> {
-        syncs.withLock { $0 += 1 }
-        let slugs = Set(flows.map(\.slug))
-        var linked: Set<URL> = []
-        links.withLock { links in
-            for project in projects {
-                if let flow = project.flow, slugs.contains(flow) {
-                    links[Self.key(project.root)] = flow
-                    linked.insert(project.root)
-                } else {
-                    links[Self.key(project.root)] = nil
-                }
-            }
-        }
-        return linked
-    }
-
-    func useHookEndpoint(_ endpoint: HookEndpoint) async {}
-
-    /// The flow the folder of the project at `root` points at.
-    @MainActor func flow(of root: URL) -> String? {
-        links.withLock { $0[PathKey.normalized(root)] }
-    }
-
-    private static func key(_ root: URL) -> String {
-        let path = root.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-    }
-}
-
 /// Imported plugins in memory; only reading and removing them works.
 final class FakeFlowImports: FlowPluginImports, Sendable {
     let plugins: Mutex<[ImportedFlowPlugin]>
@@ -512,8 +473,9 @@ struct FlowsStoreTests {
 
     @Test("claude starts with the project's plugin folder; a change of flow links it anew")
     func pluginFolder() async throws {
-        let plugins = FakeFlowPlugins()
-        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins)
+        let plugins = TestFlowPlugins()
+        // This Mac's host links the folder to the flow its own preferences name, as in the app.
+        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins, hostPreferences: true)
         let project = await harness.open()
         let folder = plugins.projectFolder(forProject: URL(filePath: PathKey.normalized(harness.root)))
             .path(percentEncoded: false)
@@ -530,25 +492,30 @@ struct FlowsStoreTests {
         #expect(shell?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == folder)
     }
 
-    @Test("A claude in a linked project starts without waiting for another sync")
+    @Test("A claude in a linked project starts without asking the host to link it again")
     func linkedStartsAtOnce() async throws {
-        let plugins = FakeFlowPlugins()
-        let harness = Harness(flowStore: FakeFlowStore(Self.flows), flowPlugins: plugins)
+        let log = HostCallLog()
+        let harness = Harness(
+            flowStore: FakeFlowStore(Self.flows),
+            flowPlugins: TestFlowPlugins(),
+            transport: { log.wrap($0) }
+        )
         let project = await harness.open()
         let first = project.newTab(.claude).orderedPanes.first
         #expect(await eventually { first?.command != nil })
-        let syncs = plugins.syncs.withLock { $0 }
+        let links = log.sent.filter { $0.method == RPCMethod.flowsPlugins.name }.count
+        #expect(links > 0)
 
         let second = project.newTab(.claude).orderedPanes.first
         #expect(await eventually { second?.command != nil })
         #expect(second?.command?.command?.contains("--plugin-dir") == true)
-        #expect(plugins.syncs.withLock { $0 } == syncs)
+        #expect(log.sent.filter { $0.method == RPCMethod.flowsPlugins.name }.count == links)
     }
 
     @Test("With no flow left the project's folder is unlinked and claude starts without --plugin-dir")
     func noFlowLeft() async throws {
         let store = FakeFlowStore(Self.flows)
-        let plugins = FakeFlowPlugins()
+        let plugins = TestFlowPlugins()
         let harness = Harness(flowStore: store, flowPlugins: plugins)
         let project = await harness.open()
         let first = project.newTab(.claude).orderedPanes.first
@@ -573,9 +540,17 @@ struct FlowsStoreTests {
         #expect(project.newTab(.shell).orderedPanes.first?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == "")
     }
 
+    /// The hook of a subagent's start in a session.
+    private static let subagentStart = #"{"hook_event_name":"SubagentStart","session_id":"s","agent_id":"a-1"}"#
+
     @Test("A session gets its flow's Always rules, a workspace's as main's; a subagent none")
     func sessionContext() async throws {
-        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]), flowStore: FakeFlowStore(Self.flows))
+        // The host reads which flow a project follows from the preferences it keeps, as in the app.
+        let harness = Harness(
+            repository: FakeRepository(workspaces: ["ws-3"]),
+            flowStore: FakeFlowStore(Self.flows),
+            hostPreferences: true
+        )
         let project = await harness.open()
         let workspace = try #require(
             project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
@@ -590,16 +565,24 @@ struct FlowsStoreTests {
             \(FlowRulesContext.toolsLine)
             """
 
-        #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart) == rules)
-        #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .subagentStart) == nil)
-        #expect(await harness.store.sessionStartContext(forAgent: workspace.agentID, event: .sessionStart) == rules)
-        #expect(await harness.store.sessionStartContext(forAgent: workspace.agentID, event: .subagentStart) == nil)
+        // The window sends this Mac's host the flows, whose rules it gives the starting sessions.
+        let hooks = harness.hooks
+        #expect(
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: main.agentID, session: "s", reason: nil) == rules
+            }
+        )
+        #expect(await hooks.context(answering: Self.subagentStart, ofAgent: main.agentID) == nil)
+        #expect(await hooks.sessionStartContext(ofAgent: workspace.agentID, session: "s", reason: nil) == rules)
+        #expect(await hooks.context(answering: Self.subagentStart, ofAgent: workspace.agentID) == nil)
 
         // A flow without Always rules still tells the session where its flow lives.
         harness.store.flows.setFlow("work", forProject: harness.root)
         #expect(
-            await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart)
-                == FlowRulesContext.toolsLine
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: main.agentID, session: "s", reason: nil)
+                    == FlowRulesContext.toolsLine
+            }
         )
     }
 
@@ -614,8 +597,14 @@ struct FlowsStoreTests {
         let harness = Harness(flowStore: FakeFlowStore([flow]))
         let project = await harness.open()
         let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let hooks = harness.hooks
+        #expect(
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: pane.agentID, session: "s", reason: nil) != nil
+            }
+        )
         let context = try #require(
-            await harness.store.sessionStartContext(forAgent: pane.agentID, event: .sessionStart)
+            await hooks.sessionStartContext(ofAgent: pane.agentID, session: "s", reason: nil)
         )
         #expect(context.contains("Tests first"))
         #expect(!context.contains("Plan first"))

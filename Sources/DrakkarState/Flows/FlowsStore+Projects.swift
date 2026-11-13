@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Which projects use which flow, as Settings › Flows shows and changes it.
@@ -73,20 +73,5 @@ extension FlowsStore {
             app?.projects.first { PathKey.normalized($0.project.root) == key }?.project
             ?? app?.knownProjects.first { PathKey.normalized($0.root) == key }
         return known?.name ?? root.lastPathComponent
-    }
-}
-
-extension FlowsStore {
-    /// `url`, or the nearest folder above it that exists: what Reveal in Finder shows of a flow file
-    /// that is gone.
-    package func nearestExisting(to url: URL) -> URL {
-        guard let files = app?.services.files else { return url }
-        var target = url
-        // Bounded by the depth of the path; `/` always exists.
-        for _ in url.pathComponents {
-            if files.kind(of: target) != nil { return target }
-            target = target.deletingLastPathComponent()
-        }
-        return target
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 // MARK: - Rolling back one block of changes
 

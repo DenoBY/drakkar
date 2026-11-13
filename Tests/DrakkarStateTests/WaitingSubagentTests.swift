@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -32,15 +33,22 @@ struct WaitingSubagentTests {
 
         /// The bodies of the notifications posted so far.
         var posted: [String] { harness.notifier.posted.withLock { $0.map(\.body) } }
+
+        /// Has the agent's session registry list the agent's process `pid`, and waits until the pane has it.
+        func listProcess(_ pid: Int32) async -> Bool {
+            guard await harness.list([AgentPresence(pid: pid, sessionID: session)]) else { return false }
+            return await eventually { pane.processID == pid }
+        }
     }
 
-    private func agent() async throws -> Agent {
-        let harness = Harness()
-        harness.store.agentWakeGrace = .milliseconds(50)
-        harness.store.serverProbeInterval = .milliseconds(20)
+    private func agent(wakeGrace: Duration = .milliseconds(50)) async throws -> Agent {
+        let harness = Harness(
+            turns: .harness(wakeGrace: wakeGrace, probeInterval: .milliseconds(20), checkInterval: .milliseconds(20))
+        )
         let project = await harness.open()
         let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
+        try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
@@ -52,7 +60,7 @@ struct WaitingSubagentTests {
         let agent = try await agent()
         // Its shell is checked like the agent's own, and runs tests, not a server.
         agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         let shell = Hook.shell("b1", "Scripts/check.sh")
         try agent.post(Hook.prompt())
         try agent.post(Hook.subagentStart("a1"))
@@ -88,7 +96,7 @@ struct WaitingSubagentTests {
     func subagentServerHoldsNothing() async throws {
         let agent = try await agent()
         agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         let server = Hook.shell("b1", "npm run dev")
         try agent.post(Hook.prompt())
         try agent.post(Hook.subagentStart("a1"))
@@ -110,7 +118,7 @@ struct WaitingSubagentTests {
     func subagentAwaitsItsMonitor() async throws {
         let agent = try await agent()
         agent.harness.serverProbe.serving.withLock { $0 = ["tail -f app.log"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         let monitor = Hook.shell("m1", "tail -f app.log")
         try agent.post(Hook.prompt())
         try agent.post(Hook.subagentStart("a1"))
@@ -126,12 +134,9 @@ struct WaitingSubagentTests {
 
     @Test("A subagent's monitor with a time limit holds waiting · 1 agent until its deadline, then done with Finished")
     func subagentMonitorDeadline() async throws {
-        let agent = try await agent()
-        let clock = TaskClock()
         // Nothing wakes the agent for a subagent's task: it is done at once, not past a wake grace.
-        agent.harness.store.agentWakeGrace = .seconds(60)
-        agent.harness.store.now = { clock.date }
-        agent.harness.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let agent = try await agent(wakeGrace: .seconds(60))
+        let clock = agent.harness.clock.stop()
         let monitor = Hook.shell("m1", "tail -f app.log")
         try agent.post(Hook.prompt())
         try agent.post(Hook.launched("a1"))

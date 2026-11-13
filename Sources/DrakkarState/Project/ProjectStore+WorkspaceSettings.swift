@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -79,6 +80,9 @@ package struct SetupWaiter: Sendable, Hashable {
     package var startsAgent = true
     /// What Run runs there: the setup, or the full setup for Run full setup; never the teardown.
     package var runs: PendingWorkspaceCommands.Command = .setup
+    /// True for a workspace whose machine runs the setup and starts the agent itself once the answer reaches it with
+    /// the Mac's settings, as a server's agent's child: the window runs and starts nothing there.
+    package var startsOnHost = false
 }
 
 /// A setup the user did not type waiting for "Run this setup?", with every workspace that waits for the answer.
@@ -96,6 +100,8 @@ package struct SetupApproval: Sendable, Hashable {
     package var startsAgent = true
     /// What Run runs in ``workspace``: the setup, or the full setup for Run full setup.
     package var runs: PendingWorkspaceCommands.Command = .setup
+    /// True when the machine of ``workspace`` runs the setup and starts the agent itself (``SetupWaiter/startsOnHost``).
+    package var startsOnHost = false
     /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the
     /// user who allowed them on this Mac.
     package var origin: SetupOrigin = .repository
@@ -105,12 +111,26 @@ package struct SetupApproval: Sendable, Hashable {
     /// Workspaces that asked the same question after the first, in order.
     package var alsoWaiting: [SetupWaiter] = []
 
+    /// Whether the question waits for the workspace at `path`, first or after.
+    func asks(about path: URL) -> Bool {
+        let key = PathKey.normalized(path)
+        return PathKey.normalized(workspace) == key || alsoWaiting.contains { PathKey.normalized($0.workspace) == key }
+    }
+
     /// The id the dialog answers with.
     package var hash: String { commands.hash }
 
     /// Every workspace the answer covers, the first one first.
     package var waiting: [SetupWaiter] {
-        [SetupWaiter(workspace: workspace, agent: agent, startsAgent: startsAgent, runs: runs)] + alsoWaiting
+        [
+            SetupWaiter(
+                workspace: workspace,
+                agent: agent,
+                startsAgent: startsAgent,
+                runs: runs,
+                startsOnHost: startsOnHost
+            )
+        ] + alsoWaiting
     }
 
     /// How many workspaces the answer covers.
@@ -128,19 +148,70 @@ package struct SetupApproval: Sendable, Hashable {
         approval.agent = next.agent
         approval.startsAgent = next.startsAgent
         approval.runs = next.runs
+        approval.startsOnHost = next.startsOnHost
         return approval
     }
 }
 
 extension ProjectStore {
-    /// Reads the project's setup, full setup, teardown and copy list from the repository's file, else from Drakkar.
+    /// Reads the files of the project's workspace settings again from its machine; open Workspace settings reload
+    /// when they changed.
+    ///
+    /// - Returns: False when the machine could not be asked: what was read before stays.
+    @discardableResult
+    package func reloadWorkspaceSettings() async -> Bool {
+        do {
+            _ = try await readWorkspaceSettingsFiles()
+            return true
+        } catch {
+            Self.log.error("Reading the workspace settings failed: \(String(describing: error), privacy: .private)")
+            return false
+        }
+    }
+
+    /// Reads the files of the project's workspace settings from its machine as they are now, and keeps them as
+    /// ``workspaceSettingsFiles``.
+    ///
+    /// - Returns: The files read.
+    /// - Throws: When the machine cannot be asked.
+    func readWorkspaceSettingsFiles() async throws -> WorkspaceSettingsFiles {
+        workspaceSettingsReads.began += 1
+        let read = workspaceSettingsReads.began
+        let files = try await services.workspaceSettings.files(
+            of: project.root,
+            copyListFiles: services.agents.copyListFiles
+        )
+        // Re-check after await: a read that began later may have ended first.
+        guard read > workspaceSettingsReads.taken else { return files }
+        workspaceSettingsReads.taken = read
+        if files != workspaceSettingsFiles {
+            workspaceSettingsFiles = files
+            workspaceConfigRevision += 1
+        }
+        return files
+    }
+
+    /// Writes the project's `.drakkar/workspace/workspace.json` on its machine, then reads its settings files again.
+    ///
+    /// - Returns: The bytes written, `nil` when the file was deleted.
+    /// - Throws: `WorkspaceFilesError`, or the machine's error.
+    @discardableResult
+    func writeWorkspaceConfig(_ write: WorkspaceConfigWrite) async throws -> Data? {
+        let written = try await services.workspaceSettings.write(write, in: project.root)
+        await reloadWorkspaceSettings()
+        return written
+    }
+
+    /// The project's settings as its files, last read, and its preferences make them.
+    func projectWorkspaceSettings(preferences: ProjectPreferences) -> ProjectWorkspaceSettings {
+        ProjectWorkspaceSettings.read(workspaceSettingsFiles, preferences: preferences, agents: services.agents)
+    }
+
+    /// Reads the project's setup, full setup, teardown and copy list from the repository's file, else from Drakkar,
+    /// as the files were last read (``reloadWorkspaceSettings()``).
     package func workspaceSettings() -> WorkspaceSettingsSnapshot {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        let settings = ProjectWorkspaceSettings.read(
-            project: project.root,
-            preferences: preferences,
-            agents: services.agents
-        )
+        let settings = projectWorkspaceSettings(preferences: preferences)
         let approvable = settings.commandSource.approvable
         var snapshot = WorkspaceSettingsSnapshot(
             source: .drakkar,
@@ -354,6 +425,8 @@ extension ProjectStore {
     ///   or, with a notice, when the file could not be written.
     @discardableResult
     package func allowWorkspaceCommands(shown: WorkspaceCommands) async -> Bool {
+        // What is allowed is compared with the files as they are now, not as last read.
+        guard await reloadWorkspaceSettings() else { return false }
         let settings = workspaceSettings()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
@@ -424,7 +497,7 @@ extension ProjectStore {
             pending.removals.contains(command) ? .clear : .unchanged
         }
         do {
-            guard let bytes = try await WorkspaceFiles.readConfig(in: project.root) else {
+            guard let bytes = try await readWorkspaceSettingsFiles().configToChange() else {
                 workspaceConfigRevision += 1
                 return false
             }
@@ -436,13 +509,15 @@ extension ProjectStore {
                 workspaceConfigRevision += 1
                 return false
             }
-            try await WorkspaceFiles.replaceConfig(
-                setup: change(.setup),
-                teardown: change(.teardown),
-                fullSetup: change(.fullSetup),
-                copy: .unchanged,
-                in: project.root,
-                expecting: bytes
+            try await writeWorkspaceConfig(
+                .replace(
+                    WorkspaceConfigEdit(
+                        setup: change(.setup),
+                        teardown: change(.teardown),
+                        fullSetup: change(.fullSetup)
+                    ),
+                    expecting: bytes
+                )
             )
         } catch {
             notice = .failure(title: "Not allowed", detail: Self.fileMessage(of: error))
@@ -491,6 +566,7 @@ extension ProjectStore {
     /// - Returns: False, nothing allowed, when the commands or the scripts changed since they were shown.
     @discardableResult
     package func allowChangedScripts(shown: WorkspaceCommands) async -> Bool {
+        guard await reloadWorkspaceSettings() else { return false }
         let settings = workspaceSettings()
         guard !settings.changedScripts.isEmpty, settings.approvable == shown else {
             // The card shows what the refused Allow did not approve.
@@ -527,6 +603,14 @@ extension ProjectStore {
         shown: WorkspaceCommands,
         edited: [PendingWorkspaceCommands.Command: String]
     ) async -> Bool {
+        // What is allowed is compared with the files as they are now, not as last read.
+        guard await reloadWorkspaceSettings() else { return false }
+        return await allowEdited(shown: shown, edited: edited)
+    }
+
+    /// ``allowWorkspaceCommands(shown:edited:)`` once the files were read again.
+    private func allowEdited(shown: WorkspaceCommands, edited: [PendingWorkspaceCommands.Command: String]) async -> Bool
+    {
         let settings = workspaceSettings()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false
@@ -613,6 +697,8 @@ extension ProjectStore {
     ///
     /// - Parameter hash: ``SetupApproval/hash`` of the question answered.
     package func approveSetup(hash: String) async {
+        // Whether the question still holds is told by the files as they are now.
+        await reloadWorkspaceSettings()
         guard let index = setupApprovals.firstIndex(where: { $0.hash == hash }) else { return }
         let pending = setupApprovals.remove(at: index)
         let commands = pending.commands
@@ -638,7 +724,8 @@ extension ProjectStore {
     /// Starts what each workspace that waited on a "Run this setup?" asked for, side by side.
     private func startWaiters(_ waiters: [SetupWaiter]) async {
         await withTaskGroup(of: Void.self) { group in
-            for waiter in waiters {
+            // The machine of a workspace whose agent it starts itself goes on once the Mac's settings reach it.
+            for waiter in waiters where !waiter.startsOnHost {
                 // Marked before the task starts: a removal or a second run may have begun while the question waited.
                 let marked =
                     waiter.runs == .fullSetup
@@ -671,7 +758,7 @@ extension ProjectStore {
         }
         for waiter in setups {
             setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
-            if waiter.startsAgent { startAgent(in: waiter.workspace, agent: waiter.agent) }
+            if waiter.startsAgent, !waiter.startsOnHost { startAgent(in: waiter.workspace, agent: waiter.agent) }
         }
     }
 

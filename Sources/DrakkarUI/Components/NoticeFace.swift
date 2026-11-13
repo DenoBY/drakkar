@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 
 /// What stands before a notice's title: what happened.
 package enum NoticeMark: Equatable {
@@ -59,6 +59,8 @@ package struct NoticeFace {
     package var count = 1
     /// The project the notice comes from; a history row leaves it to its group's header.
     package var project: String?
+    /// The server it comes from, its label after the title; `nil` on this Mac.
+    package var machine: MachineSummary?
     /// The tab, or the part of the project, it comes from: `fix-reattach`, `Git log`.
     package var tab: String?
     /// What it tells, in muted text after the place; wraps onto up to ``textLines`` lines.

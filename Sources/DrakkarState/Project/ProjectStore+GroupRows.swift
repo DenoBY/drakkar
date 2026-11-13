@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -42,7 +42,7 @@ package struct GroupRow: Sendable, Hashable {
     package var names: [String]
     package var additions: Int
     package var deletions: Int
-    /// The projects with commits on the workspace's branch, which Merge and PR take.
+    /// The projects with commits on the workspace's branch, which Merge and Push take.
     package var withCommits: Int
     /// The projects with lines changed or uncommitted files.
     package var changed: Int
@@ -50,7 +50,7 @@ package struct GroupRow: Sendable, Hashable {
     /// The row's labels of ``names``.
     package var projects: GroupRowProjects { GroupRowProjects(names) }
 
-    /// How many projects the row's Merge and Push and create PRs name, as ``GroupFinishCount`` counts them.
+    /// How many projects the row's Merge names, as ``GroupFinishCount`` counts them.
     package var finishCount: Int {
         GroupFinishCount.of(withCommits: withCommits, changed: changed, all: names.count)
     }

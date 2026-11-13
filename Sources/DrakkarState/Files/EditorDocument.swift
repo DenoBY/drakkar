@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -28,6 +29,17 @@ package final class EditorDocument: Identifiable {
         case saving
         /// Writing failed; the message is the file system's reason in plain words.
         case failed(String)
+        /// The file is on a server that does not answer: the edit waits here and is saved once it answers.
+        case offline
+
+        /// True for a state that stays in sight while typing goes on, until a write works: a failure, the server
+        /// away.
+        var staysWhileTyping: Bool {
+            switch self {
+            case .failed, .offline: true
+            case .saved, .unsaved, .saving: false
+            }
+        }
     }
 
     package let id = UUID()
@@ -80,6 +92,8 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored package internal(set) var buffer = ""
     /// The text last read from or written to disk: the common base of both sides of a conflict.
     @ObservationIgnored var savedText = ""
+    /// The file did not open because its server did not answer: it is read again once the server does.
+    @ObservationIgnored var waitsForMachine = false
     /// The bytes on disk when the file was last read or written; a write goes through only
     /// while the disk still holds them.
     @ObservationIgnored var savedSnapshot: DiskSnapshot = .missing
@@ -415,7 +429,7 @@ package enum LanguageStatus: Sendable, Hashable {
     }
 
     /// The name of a server that runs, or ran, for the file; `nil` when none is installed or allowed.
-    var runningServerName: String? {
+    package var runningServerName: String? {
         switch self {
         case .starting(let name), .indexing(let name), .ready(let name), .failed(let name, _),
             .stoppedByPool(let name), .crashedRepeatedly(let name, _):

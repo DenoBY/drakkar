@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Testing
 
@@ -51,11 +53,13 @@ struct FileNameDialogTests {
         let files = FilesStore(
             project: bench.store,
             services: FilesServices(
-                files: SystemProjectFiles(runner: SystemProcessRunner()),
+                files: DiskFiles(runner: SystemProcessRunner()),
                 languageServers: { root in
                     LanguageServerPool(
                         repositoryRoot: root.path(percentEncoded: false),
-                        locator: LanguageServerLocator.standard()
+                        locator: LanguageServerLocator.standard(),
+                        machine: NoLanguageServerMachine(),
+                        files: DiskFiles(runner: SystemProcessRunner())
                     )
                 }
             )

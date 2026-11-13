@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The card of the selected task beside the list: `#31`, Status, Label and ✎; the projects; the title

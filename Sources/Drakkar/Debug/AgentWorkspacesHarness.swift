@@ -1,5 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -30,13 +34,24 @@ final class AgentWorkspacesHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-agents-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "nested"
-        let git = CLIGitClient(runner: runner)
+        let homes = SandboxHomes(root: root)
+        let thisMac = AppDelegate.makeThisMac(
+            storage: .inMemory,
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
+        )
+        let git = HostGitClient(client: thisMac.client)
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
-        let homes = SandboxHomes(root: root)
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                maker: HostWorkspaceMaker(client: thisMac.client),
+                scripts: HostWorkspaceMaker(client: thisMac.client),
+                remover: HostWorkspaceMaker(client: thisMac.client)
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: HarnessLocator(claude: root.appending(path: "fake-claude.sh")),
@@ -49,21 +64,26 @@ final class AgentWorkspacesHarness {
             settings: HarnessSettings(settings),
             appState: HarnessAppState(),
             notifier: HarnessNotifier(),
-            fileWatcher: SystemFileWatcher(),
-            files: SystemFileProbe(),
-            inventory: homes.inventory(git: git),
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
+            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+            agentFiles: HostAgentFiles(client: thisMac.client),
+            inventory: HostWorktrees(client: thisMac.client),
+            occupancy: HostWorktrees(client: thisMac.client),
+            commandLines: DarwinProcessTable(),
+            leftBehind: HostWorktrees(client: thisMac.client),
         )
-        store = AppStore(services: services)
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
-        let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: git, files: files)
+        let files = HostProjectFiles(client: thisMac.client)
+        let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
-                github: HarnessGitHub(mode: "ready"),
                 trash: { try await files.trash($0) },
-                readFile: AppDelegate.readFile,
+                readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )

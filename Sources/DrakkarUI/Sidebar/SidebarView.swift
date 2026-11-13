@@ -6,7 +6,7 @@ import DrakkarState
 private enum SidebarMetrics {
     /// Status bar: `gap: 18px; padding: 0 14px`.
     static let statusGap = Scale.length(18)
-    static let statusPadding = Scale.length(14)
+    static let statusPadding = Metrics.statusBarPadding
     /// Labels carry a little slack on the right; the gap takes it back.
     static let labelSlack: CGFloat = 4
 }
@@ -136,9 +136,15 @@ package final class StatusBarView: Surface {
     private var gridHider: Timer?
     private var showsGrid = false
 
+    /// The machines of the copies, for the link of a server's copy after its path; `nil` for none.
+    private weak var machines: MachineMarks?
+    /// ` · reconnecting`, ` · offline since 14:20` after the path of a server's copy.
+    private var linkSuffix = ""
+
     /// Creates the bar for `project`.
-    package init(project: ProjectStore) {
+    package init(project: ProjectStore, machines: MachineMarks? = nil) {
         self.project = project
+        self.machines = machines
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         ([location, branch] + counts + [panesLabel, gridLabel, shellLabel, fileLabel]).forEach(addSubview)
@@ -164,6 +170,7 @@ package final class StatusBarView: Surface {
             root: project.project.root,
             name: project.project.name
         )
+        linkSuffix = machines?.link(ofWorkspace: workspace.path.path)?.statusBarSuffix ?? ""
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
             project.repository.hasRepositories && workspace.isMain || retired != nil
@@ -304,10 +311,10 @@ package final class StatusBarView: Surface {
         }
         let after = ([branch] + counts).filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + Dims.statusGap - Dims.labelSlack }
-        let prefix = "This Mac · "
-        // The prefix and the path share one label, so one slack is counted twice.
-        let locationRoom = right - Dims.statusPadding - afterWidth - measure(prefix) + Dims.labelSlack
-        let shownLocation = prefix + StatusBarFit.shown(locationPath, width: locationRoom, measure: measure)
+        // Only the path: the branch button names the machine of the copy, and the link of a server's copy follows.
+        let suffix = linkSuffix
+        let locationRoom = right - Dims.statusPadding - afterWidth - (suffix.isEmpty ? 0 : measure(suffix))
+        let shownLocation = StatusBarFit.shown(locationPath, width: locationRoom, measure: measure) + suffix
         if location.stringValue != shownLocation { location.stringValue = shownLocation }
         var x = Dims.statusPadding
         for label in [location] + after {

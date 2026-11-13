@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -56,10 +56,8 @@ final class LosingHookServer: HookServer, Sendable {
     }
 
     func stop() async {}
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 /// The hook URLs the hook files were written for, in order.

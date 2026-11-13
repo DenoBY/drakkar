@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// Subagents' copies made by the real `worktree-create` script in a repository on disk, followed
 /// through the hook events Claude Code sends (claude 2.1.301) and removed once they hold nothing.
-@Suite("Subagent copies", .serialized)
+@Suite("Subagent copies", .serialized, .hangGuard)
 @MainActor
 struct SubagentCopiesTests {
     static let session = "3a651bcb-7015-4a40-884c-756d61ef59d2"
@@ -21,14 +22,22 @@ struct SubagentCopiesTests {
         let scripts: WorktreeHooks.Paths
     }
 
-    func fixture(runner: (any ProcessRunner)? = nil) async throws -> Fixture {
-        let disk = try await DiskWorkspaces(serviceRunner: runner)
+    /// A repository on disk with the app open on it, a shell tab in its main checkout, and its session started.
+    ///
+    /// - Parameters:
+    ///   - runner: The runner of the app's services; the fixture's own by default.
+    ///   - hostWatchesFolders: Whether this Mac's host tells the app of the copies git lists; a test of a copy no
+    ///     refresh has listed goes without, or the host's watch lists it, the sooner the slower the run.
+    /// - Returns: The fixture.
+    /// - Throws: When the repository or the tab cannot be made.
+    func fixture(runner: (any ProcessRunner)? = nil, hostWatchesFolders: Bool = true) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(serviceRunner: runner, hostWatchesFolders: hostWatchesFolders)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let fixture = Fixture(disk: disk, project: project, tab: tab, agent: pane.agentID, scripts: scripts)
         // The session starts: the pane now runs it.
@@ -88,8 +97,7 @@ struct SubagentCopiesTests {
             ProcessRequest(
                 executable: fixture.scripts.create.path(percentEncoded: false),
                 environment: environment,
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")
@@ -160,6 +168,24 @@ struct SubagentCopiesTests {
         #expect(await eventually { copy(fixture, at: path) == nil })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-a69a147c9ee25803e"))
+    }
+
+    @Test("A clean copy whose machine cannot be asked what runs in it stays, and goes once the machine answers")
+    func uncheckedCopyStays() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a2")
+        let path = try await makeCopy(fixture, name: "agent-a2")
+        await fixture.project.refreshGit()
+        fixture.disk.occupancy.unreached.withLock { $0 = true }
+        send(fixture, .subagentStop, subagent: "a2")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let model = try #require(copy(fixture, at: path))
+        #expect(model.removalCheckedAt == nil)
+
+        fixture.disk.occupancy.unreached.withLock { $0 = false }
+        await fixture.project.refreshGit()
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("A copy with uncommitted changes stays after its subagent stops")
@@ -348,7 +374,7 @@ struct SubagentCopiesTests {
 
     @Test("A background subagent's copy no refresh has listed goes on its SubagentStop, whose cwd is the copy")
     func unlistedCopyGoesOnStopInIt() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         // As claude 2.1.302 runs a background Agent: its PostToolUse names no copy, no folder watcher refreshed.
         send(fixture, .postToolUse, subagent: "a10", tool: "Agent", status: "async_launched")
         let path = try await makeCopy(fixture, name: "agent-a10")
@@ -364,7 +390,7 @@ struct SubagentCopiesTests {
 
     @Test("A subagent's SubagentStop in a folder inside its unlisted copy still frees the copy")
     func unlistedCopyGoesOnStopInSubfolder() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         let path = try await makeCopy(fixture, name: "agent-a11")
         send(fixture, .subagentStart, subagent: "a11", cwd: path)
         // The subagent ran `cd src`: an empty folder, which git does not see.
@@ -380,7 +406,7 @@ struct SubagentCopiesTests {
 
     @Test("An unlisted copy that is dirty or holds commits its parent lacks stays with its branch after SubagentStop")
     func unlistedCopyWithWorkStays() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         let dirty = try await makeCopy(fixture, name: "agent-a12")
         let committed = try await makeCopy(fixture, name: "agent-a13")
         send(fixture, .subagentStart, subagent: "a12", cwd: dirty)
@@ -423,7 +449,7 @@ struct SubagentCopiesTests {
 
     @Test("A SubagentStop in the main checkout asks for no refresh")
     func stopOutsideCopiesRefreshesNothing() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         #expect(await settled(fixture))
         send(fixture, .subagentStart, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
         send(fixture, .subagentStop, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
@@ -1007,8 +1033,7 @@ struct SubagentCopiesTests {
         _ = try await fixture.disk.runner.run(
             ProcessRequest(
                 executable: "/bin/chmod",
-                arguments: ["-R", "u+rwx", fixture.disk.base.path(percentEncoded: false)],
-                timeout: .seconds(30)
+                arguments: ["-R", "u+rwx", fixture.disk.base.path(percentEncoded: false)]
             )
         )
     }
@@ -1444,10 +1469,8 @@ struct SubagentCopiesTests {
         #expect(await eventually { !disk.exists(URL(filePath: inner)) })
     }
 
-    @Test(
-        "A claude in a tab of an agent's copy edits that copy, its workspace and their copies, and its copies go there"
-    )
-    func copyTabScope() async throws {
+    @Test("A claude in a tab of an agent's copy puts its copies where its workspace's go")
+    func copyTabCopies() async throws {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "scoped")
@@ -1457,22 +1480,15 @@ struct SubagentCopiesTests {
         await project.refreshGit()
         let model = try #require(copy(fixture, at: path))
         let tab = project.addTab(in: model.path, kind: .shell, start: nil)
-        let pane = try #require(tab.orderedPanes.first)
 
         #expect(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == agents)
-        let scope = try #require(disk.app.editScope(ofAgent: pane.agentID))
-        let keys = { (urls: [URL]) in Set(urls.map(PathKey.normalized)) }
-        #expect(keys(scope.folders) == keys([model.path, workspace.path]))
-        let agentsKey = PathKey.normalized(URL(filePath: agents, directoryHint: .isDirectory))
-        #expect(keys(scope.extraFolders).contains(agentsKey))
-        #expect(keys(scope.readOnly).contains(PathKey.normalized(project.main.path)))
     }
 
     @Test("Another Drakkar's clean copy stays: neither its stop nor opening the project nor Clean up removes it")
     func otherDrakkarsCopyStays() async throws {
         let fixture = try await fixture()
         let other = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory)
         )
         let foreign = Fixture(
             disk: fixture.disk,
@@ -1544,7 +1560,7 @@ struct SubagentCopiesTests {
     func reusedCopyFollowsNewSession() async throws {
         let fixture = try await fixture()
         let other = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory)
         )
         let foreign = Fixture(
             disk: fixture.disk,

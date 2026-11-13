@@ -1,5 +1,6 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import DrakkarUI
 import os

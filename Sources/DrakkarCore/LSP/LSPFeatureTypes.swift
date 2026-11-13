@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 // MARK: - Diagnostics

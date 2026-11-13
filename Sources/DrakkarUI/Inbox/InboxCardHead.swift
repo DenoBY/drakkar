@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// What the context line of an item calls its kind, with the icon and colour of it.
@@ -39,6 +40,7 @@ final class InboxContextLine: FlippedView {
             head.word,
             item.automationName,
             content.project ?? "no project",
+            content.machine,
             InboxFormat.cardTime(item.createdAt, now: Date()),
             item.durationSeconds.map(InboxFormat.duration),
             // A run that never reached the model took none: nothing to tell.

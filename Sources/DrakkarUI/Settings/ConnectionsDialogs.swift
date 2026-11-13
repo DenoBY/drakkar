@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import os
 
@@ -69,11 +70,14 @@ final class ConnectionsDialogs {
         }
     }
 
+    // One case a dialog: the switch only picks its function.
+    // swiftlint:disable:next cyclomatic_complexity
     private func show(_ dialog: ConnectionsDialog) {
         switch dialog {
         case .add(let draft): showAdd(draft, dialog)
         case .secret(let connection, let name, let isSet): showSecret(connection, name, isSet: isSet, dialog)
         case .key(let connection): showKey(connection, dialog)
+        case .machineKey(let connection, let machine): showMachineKey(connection, on: machine, dialog)
         case .trust(let connection): showTrust(connection, dialog)
         case .delete(let connection, let used): showDelete(connection, used: used, dialog)
         case .importing(let offer, let problem): showImport(offer, problem: problem, dialog)
@@ -121,6 +125,108 @@ final class ConnectionsDialogs {
             try await self?.changeKey(of: connection, server: server, shown: entry.current, input)
         }
         Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
+    }
+
+    /// Key on <machine>: the path of the connection's key on that server, which its host checks there before it is
+    /// kept; an empty path takes it away.
+    private func showMachineKey(_ connection: String, on machine: String, _ dialog: ConnectionsDialog) {
+        guard let window, let entry = store.entry(named: connection),
+            case .ssh(let server)? = entry.current?.kind,
+            let host = model.connectionsSync?.targets.first(where: { $0.machine == machine })?.hostId
+        else {
+            finish(dialog)
+            return
+        }
+        let address = model.machines?.machine(named: machine)?.address ?? ""
+        let user = address.split(separator: "@").first.map(String.init) ?? "its user"
+        let label = TextLabel("Path on \(machine)", font: Typography.row, color: Theme.Color.textBody)
+        let box = FieldBox.connectionField(
+            text: server.machineKeys[host] ?? "",
+            placeholder: "~/.ssh/id_ed25519",
+            mono: true,
+            isSecure: false,
+            label: "Path on \(machine)"
+        )
+        let problem = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
+        // Choose…: the server's files, the one chosen put in the field.
+        let choose = model.chooseMachineFile == nil ? nil : ChromeButton("Choose…", style: .secondary)
+        let body = TextDialogBody(
+            [
+                label, ConnectionFieldPart(box, trailing: choose),
+                Self.note(
+                    "A private key file on \(machine), readable only by \(user). Drakkar checks it there; the key "
+                        + "itself stays on \(machine)."
+                ),
+                problem,
+            ],
+            spacing: DesignTokens.Space.s8
+        )
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let action = ChromeButton("Save", style: .primary)
+        let view = DialogView(
+            title: "Key on \(machine)",
+            accessory: TextLabel(
+                connection,
+                font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size),
+                color: Theme.Color.textMuted
+            ),
+            width: ConnectionDialogMetrics.formWidth,
+            body: body,
+            hint: [.confirm("save"), .cancel],
+            buttons: [cancel, action]
+        )
+        let dismiss: () -> Void = { [weak self] in self?.finish(dialog) }
+        var isRunning = false
+        let confirm: () -> Void = { [weak self, weak box, weak problem, weak view] in
+            guard let self, let box, !isRunning else { return }
+            let path = box.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            isRunning = true
+            Task { [weak self] in
+                guard let self else { return }
+                if !path.isEmpty, let refused = await self.model.checkMachineKey(machine, path) {
+                    isRunning = false
+                    problem?.stringValue = refused
+                    view?.needsLayout = true
+                    return
+                }
+                // Re-check after await: Cancel may have closed the dialog meanwhile, and then nothing is kept.
+                guard self.shown?.dialog == dialog else { return }
+                do throws(AutomationActionError) {
+                    try await self.store.setMachineKey(path.isEmpty ? nil : path, on: host, of: connection)
+                    self.finish(dialog)
+                } catch {
+                    isRunning = false
+                    problem?.stringValue = error.description
+                    view?.needsLayout = true
+                }
+            }
+        }
+        let pathChanged: () -> Void = { [weak box, weak action] in
+            let path = box?.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            action?.isEnabled = path.isEmpty || SSHServer.isKeyPath(path)
+        }
+        let delegate = ConnectionFieldDelegate(onChange: pathChanged, onReturn: confirm, onCancel: dismiss)
+        if let pick = model.chooseMachineFile {
+            choose?.onPress = { [weak box, weak problem] in
+                guard let box else { return }
+                pick(machine, box.field.stringValue) { [weak box, weak problem] path in
+                    box?.field.stringValue = path
+                    problem?.stringValue = ""
+                    pathChanged()
+                }
+            }
+        }
+        box.field.delegate = delegate
+        // The field's delegate is weak; the box keeps it for as long as the dialog is up.
+        objc_setAssociatedObject(box, &ConnectionFieldDelegate.key, delegate, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        box.showsFocus = true
+        cancel.onPress = dismiss
+        action.onPress = confirm
+        view.onCancel = dismiss
+        view.onDefault = confirm
+        let focus = box.field
+        shown = Shown(dialog: dialog, view: view, focus: focus)
+        view.show(in: window, focus: focus)
     }
 
     /// Shows a form whose action may fail: the dialog then stays with the reason.
@@ -659,11 +765,15 @@ private final class ConnectionFieldDelegate: NSObject, NSTextFieldDelegate {
 /// A row as tall as a control in a text body.
 private final class ConnectionFieldPart: FlippedView, DialogBody {
     private let row: NSView
+    /// A button after the field, as Choose…, as tall as the field.
+    private let trailing: NSView?
 
-    init(_ row: NSView) {
+    init(_ row: NSView, trailing: NSView? = nil) {
         self.row = row
+        self.trailing = trailing
         super.init(frame: .zero)
         addSubview(row)
+        if let trailing { addSubview(trailing) }
     }
 
     @available(*, unavailable)
@@ -677,7 +787,14 @@ private final class ConnectionFieldPart: FlippedView, DialogBody {
 
     override func layout() {
         super.layout()
-        row.frame = bounds
+        guard let trailing else {
+            row.frame = bounds
+            return
+        }
+        let width = ceil(trailing.intrinsicContentSize.width)
+        trailing.frame = NSRect(x: bounds.width - width, y: 0, width: width, height: bounds.height)
+        let rowWidth = max(0, bounds.width - width - DesignTokens.Space.s8)
+        row.frame = NSRect(x: 0, y: 0, width: rowWidth, height: bounds.height)
     }
 }
 

@@ -1,36 +1,64 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// MCP over a server's standard input and output: one JSON message per line.
 ///
-/// It runs on ``LanguageServerProcess``, the shared long-lived process with streaming stdin.
+/// The server is a program of ``SystemProcessRunner`` whose stdin is written as it runs (``ProcessInput``); its output
+/// is read by a task of its own, whose cancel stops it.
 actor MCPStdioChannel: MCPChannel {
     /// The longest line read: a server that never ends one must not grow this without limit.
     private static let lineLimit = 16 * 1024 * 1024
     private static let stderrLines = 3
+    /// How long a server may ignore SIGTERM after close before SIGKILL.
+    private static let stopGrace: Duration = .seconds(5)
 
-    private let process: LanguageServerProcess
-    private var chunks: AsyncStream<Data>.Iterator
+    private let command: String
+    /// Lines for the server's stdin, written in order as it reads them.
+    private let lines: AsyncStream<[UInt8]>.Continuation
+    /// What the server wrote, then `nil` once it could not start.
+    private var output: AsyncStream<ProcessEvent?>.Iterator
+    /// Reads the server's output; cancelled, it stops the server.
+    private let reading: Task<Void, Never>
+    private var ended = false
+    private var errors = CommandOutputTail()
     private var buffer = Data()
 
     /// Starts the server.
     ///
-    /// - Throws: `MCPClientError.failed` when its program can't be found or started.
+    /// - Throws: `MCPClientError.failed` when its program can't be found.
     init(server: MCPStdioServer, environment: [String: String], directory: URL) throws(MCPClientError) {
         guard let program = SystemProcessRunner.resolve(server.command, searchPath: environment["PATH"]) else {
             throw .failed("\(server.command) was not found. Check the command, or install it.")
         }
-        do {
-            process = try LanguageServerProcess(
-                executable: program.path(percentEncoded: false),
-                arguments: server.args,
-                directory: directory.path(percentEncoded: false),
-                environment: environment
-            )
-        } catch {
-            throw .failed("\(server.command) could not start.")
+        command = server.command
+        let input = ProcessInput()
+        var request = ProcessRequest(
+            executable: program.path(percentEncoded: false),
+            arguments: server.args,
+            currentDirectory: directory,
+            environment: environment,
+            terminationGrace: Self.stopGrace
+        )
+        request.inheritsEnvironment = false
+        request.streamedInput = input
+        let events = SystemProcessRunner().stream(request)
+        let (received, deliver) = AsyncStream.makeStream(of: ProcessEvent?.self)
+        output = received.makeAsyncIterator()
+        reading = Task {
+            do {
+                for try await event in events { deliver.yield(event) }
+            } catch {
+                deliver.yield(nil)
+            }
+            deliver.finish()
         }
-        chunks = process.incoming.makeAsyncIterator()
+        let (queued, lines) = AsyncStream.makeStream(of: [UInt8].self)
+        self.lines = lines
+        Task {
+            for await line in queued { await input.write(line) }
+            input.close()
+        }
     }
 
     func request(id: Int, method: String, params: JSONValue?) async throws(MCPClientError) -> JSONValue {
@@ -56,7 +84,10 @@ actor MCPStdioChannel: MCPChannel {
     }
 
     func close() async {
-        await process.terminate()
+        lines.finish()
+        ended = true
+        // Leaving the output stops the server: SIGTERM, then SIGKILL after the grace.
+        reading.cancel()
     }
 
     /// Answers what a server asks during the conversation, so it does not wait for it.
@@ -72,7 +103,7 @@ actor MCPStdioChannel: MCPChannel {
         // Only strings, numbers and objects: encoding cannot fail.
         guard var line = try? JSONEncoder().encode(message.json) else { return }
         line.append(0x0A)
-        process.enqueue(line)
+        lines.yield(Array(line))
     }
 
     /// The next message; a line that is none, such as a banner some servers print, is passed over.
@@ -91,17 +122,32 @@ actor MCPStdioChannel: MCPChannel {
             guard buffer.count <= Self.lineLimit else {
                 throw .failed("The server wrote more than it should without ending a line.")
             }
-            var reader = chunks
-            let chunk = await reader.next(isolation: self)
-            chunks = reader
-            guard let chunk else { throw .failed(await stoppedReason()) }
-            buffer.append(chunk)
+            try await read()
         }
     }
 
-    private func stoppedReason() async -> String {
-        // Not while cancelled: the wait for stderr would then outlive a check that already ended.
-        let tail = Task.isCancelled ? "" : await process.stderrTail(waitingUpTo: .milliseconds(500))
+    /// Takes the server's next output: stdout into the buffer, stderr into what explains its end.
+    ///
+    /// - Throws: `MCPClientError.failed` once the server ended, could not start, or the channel was closed.
+    private func read() async throws(MCPClientError) {
+        guard !ended else { throw .failed(stoppedReason) }
+        var reader = output
+        let next = await reader.next(isolation: self)
+        output = reader
+        switch next {
+        case .some(.some(.stdout(let data))): buffer.append(data)
+        case .some(.some(.stderr(let data))): errors.append(data)
+        case .some(nil):
+            ended = true
+            throw .failed("\(command) could not start.")
+        case .some(.some(.exited)), nil:
+            ended = true
+            throw .failed(stoppedReason)
+        }
+    }
+
+    private var stoppedReason: String {
+        let tail = (String(bytes: errors.kept, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let lastLines = tail.split(separator: "\n").suffix(Self.stderrLines).joined(separator: "\n")
         return lastLines.isEmpty ? "The server stopped before answering." : "The server stopped: \(lastLines)"
     }

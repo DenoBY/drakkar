@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 
@@ -339,6 +340,40 @@ package enum AutomationsPage {
     static func nextRun(of automation: Automation, now: Date, calendar: Calendar = .current) -> String? {
         automation.schedule.nextFiring(after: now, calendar: calendar, timeZone: calendar.timeZone)
             .map { nextDate($0, now: now, calendar: calendar) }
+    }
+
+    /// What follows the next run of an automation on a server: ` this Mac's time (Europe/Minsk); dev-1 runs it at
+    /// 05:00 UTC`, the server's clock only when its zone is known.
+    ///
+    /// - Parameters:
+    ///   - automation: The automation; its schedule reads this Mac's clock, the server fires by it.
+    ///   - now: The moment of the reading.
+    ///   - machine: The server's name.
+    ///   - zone: The name of the server's own zone, `nil` when it did not tell.
+    ///   - calendar: This Mac's calendar and zone.
+    /// - Returns: The words, each with its leading space.
+    static func serverClock(
+        of automation: Automation,
+        now: Date,
+        machine: String,
+        zone: String?,
+        calendar: Calendar = .current
+    ) -> String {
+        let mine = " this Mac's time (\(calendar.timeZone.identifier))"
+        guard let zone, let theirs = TimeZone(identifier: zone),
+            let next = automation.schedule.nextFiring(after: now, calendar: calendar, timeZone: calendar.timeZone)
+        else { return mine }
+        var there = calendar
+        there.timeZone = theirs
+        return mine + "; \(machine) runs it at \(format(next, "HH:mm", calendar: there)) \(zoneName(zone))"
+    }
+
+    /// A zone as the When note names a server's: `UTC` for the names of UTC, the name otherwise.
+    static func zoneName(_ identifier: String) -> String {
+        let utc = [
+            "UTC", "Etc/UTC", "Etc/UCT", "UCT", "GMT", "Etc/GMT", "Etc/Universal", "Universal", "Etc/Zulu", "Zulu",
+        ]
+        return utc.contains(identifier) ? "UTC" : identifier
     }
 
     /// A length of time: `1s`, `3m 12s`, `1h 00m`.

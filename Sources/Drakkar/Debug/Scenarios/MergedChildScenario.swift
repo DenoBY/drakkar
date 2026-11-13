@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -33,11 +34,20 @@ enum MergedChildScenario {
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
+            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",
+            "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Review/ProjectStore+Merged.swift",
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
-            "Sources/DrakkarServices/Worktree/AgentFilesSync.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Trash.swift",
+            "Sources/DrakkarHost/Workspaces/AgentFilesSync.swift",
+            "Sources/DrakkarHost/Workspaces/AgentFileTree.swift",
+            "Sources/DrakkarProtocol/Workspaces/HostAgentFiles.swift",
+            "Sources/DrakkarModel/Worktrees/AgentFilesSyncing.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentStatusScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MergeToolScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),

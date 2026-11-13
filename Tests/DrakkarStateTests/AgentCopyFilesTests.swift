@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// The project's copy list in subagents' copies on real repositories: the real `worktree-create` hook
 /// asks the app's hook server at `/copy`, and the app copies from the workspace the copy was made from.
-@Suite("Agent copy files", .serialized)
+@Suite("Agent copy files", .serialized, .hangGuard)
 @MainActor
 struct AgentCopyFilesTests {
     /// A workspace with a shell tab, its project and the hook server the app listens on.
@@ -25,8 +26,9 @@ struct AgentCopyFilesTests {
     /// Opens a repository whose `.worktreeinclude` names `vendor/` and `.claude/settings.local.json`,
     /// both ignored by git, with a setup that leaves a trace, and makes a workspace of it.
     private func fixture(syncing notes: Bool = false) async throws -> Fixture {
-        let server = LocalHookServer(token: "t0k")
-        let disk = try await DiskWorkspaces(hookServer: server)
+        let relay = EngineHookRelay()
+        let server = LocalHookServer(receiver: relay, token: "t0k")
+        let disk = try await DiskWorkspaces(hookServer: server, hooks: relay)
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await server.start()
         let repo = disk.repo()
@@ -63,7 +65,7 @@ struct AgentCopyFilesTests {
     /// Runs the real `worktree-create` hook as the claude of pane `agentID` in the fixture's tab does.
     private func runCreateHook(_ fixture: Fixture, agentID: String, name: String) async throws -> URL {
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2",
@@ -78,8 +80,7 @@ struct AgentCopyFilesTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: environment,
-                input: input,
-                timeout: .seconds(60)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")
@@ -127,20 +128,15 @@ struct AgentCopyFilesTests {
         #expect(DiskWorkspaces.realPath(URL(filePath: link)) == DiskWorkspaces.realPath(notes))
         #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         #expect(try await fixture.disk.git("status", "--porcelain", in: copy).isEmpty)
-
-        // A pane Drakkar does not know: the hook links only the agent's own files, none here.
-        let stranger = try await runCreateHook(fixture, agentID: "not-a-pane", name: "agent-d7654321")
-        #expect(!fixture.disk.exists(stranger.appending(path: "notes")))
         await fixture.server.stop()
     }
 
-    @Test("A copy asked for by a pane Drakkar does not know gets no copy list and is still made")
+    @Test("A copy asked for by a pane Drakkar does not know gets the copy list too: its marker names its workspace")
     func unknownPane() async throws {
         let fixture = try await fixture()
         let copy = try await runCreateHook(fixture, agentID: "not-a-pane", name: "agent-b7654321")
         #expect(fixture.disk.exists(copy.appending(path: "shared.txt")))
-        #expect(!fixture.disk.exists(copy.appending(path: "vendor")))
-        #expect(!fixture.disk.exists(copy.appending(path: ".claude/settings.local.json")))
+        #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         await fixture.server.stop()
     }
 }

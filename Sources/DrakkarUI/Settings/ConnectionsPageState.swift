@@ -64,6 +64,8 @@ package enum ConnectionsDialog: Sendable, Hashable {
     case secret(connection: String, name: String, isSet: Bool)
     /// Change key of an SSH connection.
     case key(connection: String)
+    /// Key on <machine>: the path of an SSH connection's key on a server.
+    case machineKey(connection: String, machine: String)
     /// The question about the host of an SSH connection.
     case trust(connection: String)
     /// Delete of a connection automations use.

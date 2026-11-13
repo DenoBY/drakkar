@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -134,6 +135,8 @@ package enum NoticeContent: Sendable, Hashable {
     case languageServer(LanguageServerNotice)
     /// The user deleted something on Settings › Flows; Undo brings it back.
     case flowDeleted(FlowDeletion)
+    /// A project's place taken from a server into its Trash; Undo brings it back while the server keeps it.
+    case placeRemoved(RemovedPlace)
     /// The user deleted tasks in Backlog, one after another in the order of the items; Undo puts them back in the
     /// reverse order, as each index counts the tasks left by the deletes before it.
     case tasksDeleted([BacklogNotice.Item])
@@ -143,12 +146,15 @@ package enum NoticeContent: Sendable, Hashable {
     case automation(AutomationNotice)
     /// Changes of one agent's tab folded into one notice.
     case burst(NoticeBurst)
+    /// News of a machine: a workspace moved there, its host restarted, its Claude sign-in, a concern there.
+    case machine(MachineNotice)
 
     /// True when leaving without a reaction makes the notice missed: it has an action, or it is an agent's
     /// state or a terminal's notification.
     package var awaitsReaction: Bool {
         switch self {
-        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .tasksDeleted, .burst, .update:
+        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .placeRemoved, .tasksDeleted, .burst,
+            .update:
             true
         case .teardown(let notice):
             switch notice.kind {
@@ -171,15 +177,18 @@ package enum NoticeContent: Sendable, Hashable {
         case .branchRenamed(let result): result.retry != nil
         case .welcome, .branchesRestored, .copied, .message, .languageServer: false
         case .automation(let notice): notice.awaitsReaction
+        // The bell's row of a concern stands for it until the concern is gone.
+        case .machine(let notice):
+            if case .attention = notice { false } else { true }
         }
     }
 
     private static func awaitsReaction(_ notice: ReviewNotice) -> Bool {
         switch notice {
-        case .pushed, .pullRequestOpened, .merged, .keptAgentFiles: true
+        case .merged, .keptAgentFiles: true
         case .deleted(_, _, let teardownFailed, _, let undo): teardownFailed || undo != nil
         case .groupFinished(let report): !report.succeeded || report.undo != nil
-        case .failure, .done, .rolledBack, .changedOnDisk: false
+        case .pushed, .failure, .done, .rolledBack, .changedOnDisk, .mergeOffline: false
         }
     }
 
@@ -187,7 +196,7 @@ package enum NoticeContent: Sendable, Hashable {
     /// own quick action, as Copied or a rolled-back hunk, goes sooner.
     var defaultLifetime: NoticeLifetime {
         switch self {
-        case .copied, .review(.rolledBack): .reply
+        case .copied, .review(.rolledBack), .placeRemoved: .reply
         case .project(.fileRename(let outcome)): outcome.lifetime
         default: .standard
         }

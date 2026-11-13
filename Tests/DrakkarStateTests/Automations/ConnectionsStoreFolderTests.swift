@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -99,6 +100,9 @@ struct ConnectionsStoreFolderTests {
         #expect(automation.tools == ["acme.landing.exec", "bash"])
         #expect(automation.secretFrom == "acme.API_KEY")
         #expect(store.automations(using: "acme.landing") == [automation.name])
+        // A tool's connection and the one it takes its secret from both count; a tool of no connection does not.
+        #expect(Set(store.connections(usedBy: automation)) == ["acme.landing", "acme.API_KEY"])
+        #expect(store.connections(usedBy: Automation(id: UUID(), name: "Plain", tools: ["bash"])).isEmpty)
 
         try await store.deleteFolder("acme")
         automation = try #require(fixture.automations.entries.first { $0.slug == slug }?.automation)

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 /// The mark before a note's text: the accent dot, or a hollow ring of it while the note's code changed.
 package final class NoteMarkView: FlippedView {

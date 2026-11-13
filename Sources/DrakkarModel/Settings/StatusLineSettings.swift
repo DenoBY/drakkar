@@ -1,0 +1,86 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// What an agent shows under its prompt (Settings › Agents › STATUS LINE).
+package enum StatusLineMode: String, Sendable, Hashable, Codable, CaseIterable {
+    /// The line Drakkar renders from the parts the user ticked.
+    case drakkar
+    /// The user's own status line from the agent's settings, its output as is.
+    case mine
+    /// No line.
+    case off
+}
+
+/// A part of Drakkar's status line, in the order the line shows them.
+package enum StatusLineSegment: String, Sendable, Hashable, CaseIterable {
+    case model, effort, context, limits, cost
+
+    /// The checkbox label in Settings.
+    package var label: String {
+        switch self {
+        case .model: "Model"
+        case .effort: "Effort"
+        case .context: "Context"
+        case .limits: "5h / week limits"
+        case .cost: "Cost"
+        }
+    }
+}
+
+/// The parts Drakkar's status line shows; all but the cost by default.
+package struct StatusLineSegments: Sendable, Hashable, Codable {
+    package var model = true
+    package var effort = true
+    package var context = true
+    package var limits = true
+    package var cost = false
+
+    package init() {}
+
+    /// True when the line shows `segment`.
+    package func contains(_ segment: StatusLineSegment) -> Bool {
+        self[segment]
+    }
+
+    package subscript(segment: StatusLineSegment) -> Bool {
+        get {
+            switch segment {
+            case .model: model
+            case .effort: effort
+            case .context: context
+            case .limits: limits
+            case .cost: cost
+            }
+        }
+        set {
+            switch segment {
+            case .model: model = newValue
+            case .effort: effort = newValue
+            case .context: context = newValue
+            case .limits: limits = newValue
+            case .cost: cost = newValue
+            }
+        }
+    }
+
+    /// Decodes the parts by name; a missing or broken one keeps its default.
+    package init(from decoder: any Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: AnyKey.self)
+        for segment in StatusLineSegment.allCases {
+            if let shown = try? values.decodeIfPresent(Bool.self, forKey: AnyKey(stringValue: segment.rawValue)) {
+                self[segment] = shown
+            }
+        }
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: AnyKey.self)
+        for segment in StatusLineSegment.allCases {
+            try values.encode(self[segment], forKey: AnyKey(stringValue: segment.rawValue))
+        }
+    }
+}

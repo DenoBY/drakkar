@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A flow as a standalone Claude Code plugin that works without Drakkar (⋯ › Export as Claude plugin…).
@@ -38,11 +38,26 @@ package enum FlowPluginExport {
         of flow: Flow,
         imported: [ImportedFlowPlugin],
         label: FlowExportLabel? = nil
-    ) -> [String: FlowPluginWriter.PluginFile] {
+    ) -> [String: ClaudeFlowPlugin.PluginFile] {
         let text = files(of: flow, imported: imported, label: label).mapValues {
-            FlowPluginWriter.PluginFile(data: Data($0.utf8))
+            ClaudeFlowPlugin.PluginFile(data: Data($0.utf8))
         }
-        return text.merging(FlowPluginWriter.skillFiles(of: flow)) { text, _ in text }
+        return text.merging(ClaudeFlowPlugin.skillFiles(of: flow)) { text, _ in text }
+    }
+
+    /// Writes `files` under `folder`, executable ones with `rwxr-xr-x`.
+    ///
+    /// - Throws: The file system's error.
+    package static func write(_ files: [String: ClaudeFlowPlugin.PluginFile], into folder: URL) throws {
+        let manager = FileManager.default
+        for (path, file) in files {
+            let url = folder.appending(path: path, directoryHint: .notDirectory)
+            try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try file.data.write(to: url)
+            if file.executable {
+                try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path(percentEncoded: false))
+            }
+        }
     }
 
     /// The text files of the exported plugin, by path inside its folder.
@@ -58,7 +73,7 @@ package enum FlowPluginExport {
         label: FlowExportLabel? = nil
     ) -> [String: String] {
         let label = label ?? .flow(flow)
-        var files = FlowPluginWriter.files(of: flow, hooks: nil)
+        var files = ClaudeFlowPlugin.files(of: flow, hooks: nil)
         files[".claude-plugin/plugin.json"] = manifest(of: flow, description: label.description)
         var events: [String: [[String: Any]]] = [:]
         var needsChecks = false
@@ -151,7 +166,7 @@ package enum FlowPluginExport {
             case .command(let text): ("block", .run(text))
             case .reminder(let text): ("say", .say(say(.context(text), at: tool.timing.moment)))
             }
-        return FlowHooks.toolFilters(tool.tools).map { filter in
+        return ClaudeToolFilters.filters(tool.tools).map { filter in
             var hook = check(mode, line)
             if let rule = filter.rule { hook["if"] = rule }
             var group: [String: Any] = ["hooks": [hook]]
@@ -171,7 +186,7 @@ package enum FlowPluginExport {
                     "say",
                     .say(
                         say(
-                            ClaudeFlowDialect.handTo(role: role, message: message, plugin: flow.slug),
+                            ClaudeFlowChecks.handTo(role: role, message: message, plugin: flow.slug),
                             at: .beforeFinish
                         )
                     )
@@ -194,12 +209,12 @@ package enum FlowPluginExport {
     }
 
     private static func toolEvent(_ timing: FlowToolCheck.Timing) -> String {
-        ClaudeFlowDialect.event(of: timing.moment).rawName
+        ClaudeFlowChecks.event(of: timing.moment).rawName
     }
 
     /// The hook output of `verdict` at `moment`, as Drakkar would answer it.
     private static func say(_ verdict: FlowVerdict, at moment: FlowCheckMoment) -> String {
-        let output = ClaudeFlowDialect.output(verdict, at: moment, alreadyHeld: false) ?? Data()
+        let output = ClaudeFlowChecks.output(verdict, at: moment, alreadyHeld: false) ?? Data()
         return String(bytes: output, encoding: .utf8) ?? ""
     }
 

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the sidebar rows under YOUR BRANCH and WORKSPACES.
@@ -102,6 +103,10 @@ struct WorkspaceRowContent: Equatable {
     var runningSetup: String?
     /// The labels of a workspace of several repositories after the note: `api  web  +1`.
     var projects: GroupRowProjects?
+    /// The server the copy lives on, its label after the name; `nil` on this Mac.
+    var machine: MachineSummary?
+    /// The machine does not answer: the name and the note are grey.
+    var isFaint = false
 
     /// How far in the rows under a workspace at `depth` sit: as far as its own dot.
     static func indent(ofDepth depth: Int) -> CGFloat {
@@ -128,7 +133,7 @@ struct WorkspaceRowContent: Equatable {
             && lhs.diff?.deletions == rhs.diff?.deletions && lhs.hint == rhs.hint && lhs.ringColor == rhs.ringColor
             && lhs.isLocked == rhs.isLocked && lhs.depth == rhs.depth
             && lhs.context == rhs.context && lhs.runningSetup == rhs.runningSetup
-            && lhs.projects == rhs.projects
+            && lhs.projects == rhs.projects && lhs.machine == rhs.machine && lhs.isFaint == rhs.isFaint
     }
 }
 
@@ -154,6 +159,7 @@ package final class WorkspaceRowView: Surface {
     private let chip = DiffStatChip()
     private let stopSetup = ChromeButton(icon: .close, style: .tabClose)
     private let lock = IconView(.lock, size: WorktreeRowMetrics.lockSize)
+    private let machineLabel = MachineLabelView(name: "", tone: .normal)
     private let contextMeter = ContextMeterView()
     /// Links on a line of their own under the note, in the name's column.
     private let links = RowActionsView(indent: WorktreeRowMetrics.workspaceActionIndent)
@@ -175,10 +181,11 @@ package final class WorkspaceRowView: Surface {
         stopSetup.onPress = { [weak self] in self?.onStopSetup?() }
         stopSetup.isHidden = true
         lock.isHidden = true
+        machineLabel.isHidden = true
         contextMeter.isHidden = true
         links.isHidden = true
         moreProjects.isHidden = true
-        [dot, name, note, chip, stopSetup, lock, contextMeter, links, moreProjects]
+        [dot, name, note, chip, stopSetup, lock, machineLabel, contextMeter, links, moreProjects]
             .forEach(addSubview)
     }
 
@@ -219,6 +226,11 @@ package final class WorkspaceRowView: Surface {
         dot.style = content.status
         dot.ringColor = content.ringColor
         lock.isHidden = !content.isLocked
+        machineLabel.isHidden = content.machine == nil
+        if let machine = content.machine {
+            machineLabel.name = machine.name
+            machineLabel.tone = machine.health.tone
+        }
         name.stringValue = content.name
         note.stringValue = content.note
         note.color = content.noteColor
@@ -259,7 +271,9 @@ package final class WorkspaceRowView: Surface {
 
     private func applySelection() {
         let isSelected = content?.isCurrent == true || isMenuOpen
-        name.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
+        name.color =
+            content?.isFaint == true
+            ? Theme.Color.textMuted : (isSelected ? Theme.Color.textPrimary : Theme.Color.textBody)
         background = isSelected ? Theme.Color.surfaceSelected : nil
     }
 
@@ -297,6 +311,10 @@ package final class WorkspaceRowView: Surface {
         if !lock.isHidden {
             let size = NSSize(width: Worktree.lockSize, height: Worktree.lockSize)
             after.append(AfterName(lock, gap: Worktree.lockGap, size: size))
+        }
+        if !machineLabel.isHidden {
+            let size = NSSize(width: machineLabel.fittingWidth, height: MachineLabelView.height)
+            after.append(AfterName(machineLabel, gap: DesignTokens.Space.s6, size: size))
         }
         let trailing = after.reduce(0) { $0 + $1.gap + $1.size.width }
         let nameWidth = after.isEmpty ? textWidth : min(name.fittingWidth, max(0, textWidth - trailing))

@@ -1,5 +1,6 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -25,7 +26,9 @@ struct BranchActionsMenuTests {
             try await bench.run(["branch", "feature/b"])
             let held = bench.base.appending(path: "held", directoryHint: .isDirectory)
             try await bench.run(["worktree", "add", "-q", "-b", "feature/held", held.path])
-            feature = GitFeature(services: GitScreenServices(details: bench.git, files: SystemFileReader()))
+            feature = GitFeature(
+                services: GitScreenServices(details: bench.git, files: DiskFiles(runner: SystemProcessRunner()))
+            )
             await bench.store.refreshRepository()
             await bench.store.refreshGit()
             await feature.log(of: bench.store).reload()

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Sizes of Settings › Scratch: the warning sign on the first line of the hint.

@@ -17,6 +17,8 @@ enum CommitScenario {
     static let scenario = Scenario(
         block: .git,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Git/",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/Git/CommitDialog.swift",
             "Sources/DrakkarUI/Git/GitErrorView.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
@@ -26,7 +28,7 @@ enum CommitScenario {
             "Sources/DrakkarState/Git/CommitStore.swift",
             "Sources/DrakkarState/Review/FileChecks.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
-        ),
+        ).adding(Scenarios.hostGit),
         summary:
             "⌘K in a 760×420 window: three changed files ticked, one cleared, Tab and Space in the files, a message, "
             + "Commit: git has the "
@@ -166,8 +168,10 @@ enum CommitScenario {
             try s.user.press(try s.ui.button("Show all", in: window, inside: dialog))
         } expect: {
             let dialog = try s.ui.requireDialog("Commit to", in: window)
-            _ = try s.ui.label("\(hookLines) lines", in: window, inside: dialog)
-            try UIProbe.revealWhole(try s.ui.button("Show fewer", in: window, inside: dialog), "Show fewer")
+            // Every line shows: the row under them goes, Copy stays in the box's corner.
+            let folded = s.ui.labels("\(hookLines - 8) more lines", in: window)
+            try s.check(folded.isEmpty, "no “more lines” row", got: "still there")
+            try UIProbe.revealWhole(try s.ui.button("Copy", in: window, inside: dialog), "Copy")
         }
         await s.shot("commit-hook-all-lines", of: window)
 

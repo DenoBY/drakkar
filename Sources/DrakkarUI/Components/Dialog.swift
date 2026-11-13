@@ -55,7 +55,7 @@ package enum DialogHint: Equatable, Sendable {
         .key(KeyHint(keys, action))
     }
 
-    /// A note after the keys: `uses gh`.
+    /// A note after the keys: `last 3 lines`.
     package static func note(_ text: String) -> DialogHint {
         .key(KeyHint("", text))
     }

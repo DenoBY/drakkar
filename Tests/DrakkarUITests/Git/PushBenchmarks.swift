@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import QuartzCore
@@ -24,7 +24,7 @@ struct PushBenchmarks {
     func push() async throws {
         let runner = TimedRunner()
         let existing = ProcessInfo.processInfo.environment["DRAKKAR_BENCH_REPO"].map { URL(filePath: $0) }
-        let project = try BenchProject(name: "shop", existing: existing, runner: runner)
+        let project = try BenchProject(name: "shop", existing: existing, runner: runner, throughHost: true)
         defer { project.remove() }
         if existing == nil { try await Self.fill(project) }
         project.store.repository = .git(hasCommits: true)
@@ -121,7 +121,7 @@ struct PushBenchmarks {
         }
         let share = files / commits + 1
         for index in 0..<commits {
-            let own = (index * share..<min(files, (index + 1) * share)).map { paths[$0] }
+            let own = (min(files, index * share)..<min(files, (index + 1) * share)).map { paths[$0] }
             let again = index > 10 ? [paths[index * 7 % files], paths[index * 13 % files]] : []
             commit(index + 2, ref: "refs/heads/main", message: "Change \(index)\n", changes: own + again)
         }

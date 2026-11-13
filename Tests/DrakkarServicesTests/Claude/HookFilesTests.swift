@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Hook files")
@@ -13,7 +14,7 @@ struct HookFilesTests {
     func all() throws {
         let temp = try TempFolder()
         let folder = AppSupportFolder(url: temp.url)
-        let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
+        let files = try MacAgentFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
         #expect(files.settings == folder.file(HookSettings.fileName))
         #expect(files.mcpConfig == folder.file(MCPConfig.fileName))
         #expect(files.cleanSettings == folder.file(HookSettings.cleanFileName))
@@ -28,7 +29,7 @@ struct HookFilesTests {
         // A folder squatting on the file's name makes the write fail.
         _ = try temp.folder(HookSettings.cleanFileName + "/inside")
         let folder = AppSupportFolder(url: temp.url)
-        let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
+        let files = try MacAgentFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
         #expect(files.cleanSettings == nil)
         #expect(files.mcpConfig == folder.file(MCPConfig.fileName))
         #expect(FileManager.default.fileExists(atPath: files.settings.path(percentEncoded: false)))
@@ -39,7 +40,7 @@ struct HookFilesTests {
         let temp = try TempFolder()
         let folder = AppSupportFolder(url: temp.url.appending(path: "support"))
         let home = temp.url.appending(path: "home", directoryHint: .isDirectory)
-        _ = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder), home: home)
+        _ = try MacAgentFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder), home: home)
         let shim = try String(contentsOf: folder.url.appending(path: "bin/claude"), encoding: .utf8)
         #expect(shim.contains(FilePaths.plainPath(of: home) + "/.local/bin/claude"))
         let userHome = FilePaths.plainPath(of: FileManager.default.homeDirectoryForCurrentUser)
@@ -52,7 +53,7 @@ struct HookFilesTests {
         // A folder squatting on the file's name makes the write fail.
         _ = try temp.folder(MCPConfig.fileName + "/inside")
         let folder = AppSupportFolder(url: temp.url)
-        let files = try HookFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
+        let files = try MacAgentFiles.write(for: try endpoint(), in: folder, shim: ShellIntegration(folder: folder))
         #expect(files.mcpConfig == nil)
         #expect(FileManager.default.fileExists(atPath: files.settings.path(percentEncoded: false)))
         let shim = try String(contentsOf: temp.url.appending(path: "bin/claude"), encoding: .utf8)

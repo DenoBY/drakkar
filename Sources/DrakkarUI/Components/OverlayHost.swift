@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 
 /// A menu shown in an ``OverlayHost``, closed when another menu opens.
 @MainActor

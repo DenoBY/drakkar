@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Inbox of a project window: the list on the left and, on the right, a card or the terminal of its session.
@@ -36,6 +37,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         self.pool = pool
         self.hooks = hooks
         list = InboxListColumn(store: store)
+        list.machines = hooks.machines
         pane = InboxTerminalPane(store: store, pool: pool, hooks: hooks)
         statusBar = InboxStatusBar()
         super.init(frame: .zero)
@@ -122,10 +124,20 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 links: links(of: item),
                 explanation: store.automations.failureExplanation(of: item),
                 output: store.automations.readableOutput(of: item),
-                queueWait: inbox.queueWait(of: item)
+                queueWait: inbox.queueWait(of: item),
+                machine: hooks.machines?.machine(of: .inboxItem(item.id.uuidString))?.name,
+                offline: offline(of: item)
             )
         )
         if hadTerminal { takeKeyboard() }
+    }
+
+    /// The server of `item` while it does not answer, `nil` for this Mac's item and one that answers.
+    private func offline(of item: InboxItem) -> OfflineMachine? {
+        guard let machine = hooks.machines?.machine(of: .inboxItem(item.id.uuidString)),
+            case .offline(let since) = machine.health
+        else { return nil }
+        return OfflineMachine(name: machine.name, since: since)
     }
 
     /// Where the links of the points of `item` lead now, read here so that the screen renders again as tabs close.
@@ -178,7 +190,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         let now = Date()
         let next = store.automations.entries.compactMap { entry -> (String, Date)? in
             guard entry.isEnabled, let automation = entry.automation,
-                let date = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: .current)
+                let date = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: TimeZone.current)
             else { return nil }
             return (automation.name, date)
         }

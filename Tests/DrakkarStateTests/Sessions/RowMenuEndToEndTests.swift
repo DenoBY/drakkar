@@ -1,9 +1,10 @@
-import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarModel
 @testable import DrakkarState
 
 private let now = Date(timeIntervalSince1970: 1_791_900_000)
@@ -11,11 +12,11 @@ private let now = Date(timeIntervalSince1970: 1_791_900_000)
 /// Claude Code's real session store whose next listing first runs a step of the test, as other work
 /// would on the main actor while the transcripts are read.
 private final class GatedSessions: SessionStore, Sendable {
-    let inner: ClaudeSessionStore
+    let inner: ClaudeSessions
     let duringListing = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
     init(home: ClaudeHome) {
-        inner = ClaudeSessionStore(home: home, watcher: FakeWatcher())
+        inner = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher())
     }
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] {
@@ -41,7 +42,7 @@ private final class GatedSessions: SessionStore, Sendable {
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         try await inner.rename(session, to: title)
     }
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
         await inner.hasTranscript(ofSession: sessionID)
     }
 }
@@ -89,7 +90,7 @@ extension DiskWorkspaces {
 struct RowMenuEndToEndTests {
     private func disk(repositories: [String] = ["repo"]) async throws -> DiskWorkspaces {
         let disk = try await DiskWorkspaces(repositories: repositories) {
-            ClaudeSessionStore(home: $0, watcher: FakeWatcher())
+            ClaudeSessions(home: ClaudeFolders(root: $0.root), watcher: FakeWatcher(), follower: FakeWatcher())
         }
         await disk.app.start(launchDirectory: nil)
         return disk
@@ -133,7 +134,7 @@ struct RowMenuEndToEndTests {
         #expect(menu.total == 10)
 
         let first = try #require(menu.sessions.first)
-        project.continueSession(first)
+        await project.continueSession(first)
         let tab = try #require(project.tab(for: workspace))
         #expect(project.activeTab === tab)
         let pane = try #require(tab.agentPane)
@@ -288,7 +289,7 @@ struct RowMenuEndToEndTests {
         #expect(parentMenu.sessions.map(\.id) == ["parent"])
         #expect(project.tab(for: child) == nil && project.tab(for: parent) == nil)
 
-        project.continueSession(try #require(childMenu.sessions.first))
+        await project.continueSession(try #require(childMenu.sessions.first))
         let tab = try #require(project.tab(for: child))
         #expect(project.tab(for: parent) == nil)
         let pane = try #require(tab.agentPane)

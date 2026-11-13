@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import OSLog
 import Testing
@@ -19,7 +20,11 @@ private struct Fixture {
         config = ConnectionsConfig(folder: AppSupportFolder(url: temp.url), keychain: keychain)
     }
 
-    func client(timeout: Duration = .seconds(20)) -> MCPClient {
+    /// How long the client waits for a server unless a test of that wait sets it: under load the fake servers
+    /// answer later than any short limit; a hang is the suite's hang guard's to catch.
+    static let answerLimit = Duration.seconds(600)
+
+    func client(timeout: Duration = Self.answerLimit) -> MCPClient {
         MCPClient(
             timeout: timeout,
             clientVersion: "9.9",
@@ -44,7 +49,7 @@ private struct Fixture {
         _ = try await config.saveFromForm(Connection(name: "srv", kind: kind), replacing: nil)
     }
 
-    func statuses(timeout: Duration = .seconds(20)) async -> [MCPServerStatus] {
+    func statuses(timeout: Duration = Self.answerLimit) async -> [MCPServerStatus] {
         var seen: [MCPServerStatus] = []
         for await status in config.statuses(ofConnectionNamed: "srv", client: client(timeout: timeout)) {
             seen.append(status)
@@ -89,6 +94,7 @@ private func reason(_ status: MCPServerStatus?) -> String? {
     return reason
 }
 
+@Suite(.hangGuard)
 struct ConnectionMCPClientTests {
     // MARK: - Stdio
 

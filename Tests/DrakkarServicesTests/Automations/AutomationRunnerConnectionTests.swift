@@ -1,8 +1,10 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The subcommands of connections")
@@ -203,7 +205,7 @@ struct AutomationRunnerConnectionTests {
         #expect(seen.arguments.contains("UserKnownHostsFile=\"\(hosts.path(percentEncoded: false))\""))
         #expect(Array(seen.arguments.suffix(3)) == ["--", "prod.example", "uptime"])
 
-        let keys = AutomationPlaces(folder: fixture.support).ssh.appending(path: "keys", directoryHint: .isDirectory)
+        let keys = MacAutomationFiles(folder: fixture.support).ssh.appending(path: "keys", directoryHint: .isDirectory)
         #expect(try FileManager.default.contentsOfDirectory(atPath: keys.path(percentEncoded: false)).isEmpty)
     }
 
@@ -255,7 +257,7 @@ struct AutomationRunnerConnectionTests {
     }
 
     private func keysFolder(of fixture: Fixture) -> URL {
-        SSHConnectionRunner.keysFolder(in: AutomationPlaces(folder: fixture.support))
+        SSHConnectionRunner.keysFolder(in: MacAutomationFiles(folder: fixture.support))
     }
 
     private func leftovers(of fixture: Fixture) throws -> [String] {
@@ -645,7 +647,7 @@ struct AutomationRunnerConnectionTests {
         let record = try #require(try runnerFixture.records(of: entry).first)
         #expect(which.contains(record.id.uuidString.lowercased()))
         // Gone with the run.
-        let files = AutomationPlaces(folder: runnerFixture.support).runFiles(of: record.id)
+        let files = AutomationPlaces(folder: runnerFixture.support.url).runFiles(of: record.id)
         #expect(!FileManager.default.fileExists(atPath: files.path(percentEncoded: false)))
     }
 }

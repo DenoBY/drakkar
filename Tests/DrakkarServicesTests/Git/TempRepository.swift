@@ -1,6 +1,7 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A git repository in a temporary folder, deleted with the object.

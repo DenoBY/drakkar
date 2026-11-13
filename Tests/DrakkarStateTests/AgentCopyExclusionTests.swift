@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -8,7 +10,7 @@ import Testing
 /// Agents' copies kept out of the main checkout on real repositories: the `info/exclude` lines
 /// Drakkar writes, git status, the Files tree and Open file, and where the `worktree-create` hook
 /// puts a copy for each Location.
-@Suite("Agent copy exclusions end to end", .serialized)
+@Suite("Agent copy exclusions end to end", .serialized, .hangGuard)
 @MainActor
 struct AgentCopyExclusionTests {
     private func excludeText(of repo: URL) throws -> String {
@@ -24,7 +26,7 @@ struct AgentCopyExclusionTests {
         let store = FilesStore(
             project: project,
             services: FilesServices(
-                files: SystemProjectFiles(runner: disk.runner),
+                files: DiskFiles(runner: disk.runner),
                 languageServers: { _ in NoLanguageServers() }
             )
         )
@@ -42,7 +44,7 @@ struct AgentCopyExclusionTests {
         name: String
     ) async throws -> URL {
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2", "cwd": cwd.path(percentEncoded: false),
@@ -52,8 +54,7 @@ struct AgentCopyExclusionTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: project.workspaceEnvironment(of: tab),
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")

@@ -1,0 +1,432 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+// The Delete of a workspace of several repositories runs on the engine as a workspace's does: the user's as the
+// dialog showed it, an agent's by the checks of a Delete without the user — its own once its turn is over. Before the
+// folders go the engine asks the clients to retire their tabs; once the removals ran it keeps the workspace's record
+// for the projects that stayed, or forgets it, and tells every client how it ended.
+extension HostEngine {
+    /// Reads what the Delete dialog of a workspace of several repositories shows.
+    func groupDeleteFacts(_ request: GroupDeleteRequest) async -> GroupDeleteFactsAnswer {
+        guard let delete = await groupDelete(of: request) else {
+            return .refused(DeleteRefusal(reason: Self.groupGone(request)))
+        }
+        switch await readGroup(delete) {
+        case .success(let read):
+            return .facts(
+                GroupDeleteDialogFacts(read: read, group: delete.group, defaultChoice: Self.defaultChoice(delete))
+            )
+        case .failure(let refusal):
+            return .refused(refusal)
+        }
+    }
+
+    /// Reads what the Delete takes; a copy none of whose projects' copies git lists is nothing to delete.
+    private func readGroup(_ delete: WorkspaceDeleter.GroupDelete) async -> Result<GroupRemovalRead, DeleteRefusal> {
+        if let failure = delete.copy?.failure { return .failure(DeleteRefusal(reason: failure)) }
+        let read = await deleter.groupRead(delete, agents: deleteAgents)
+        if delete.copy != nil, case .success(let found) = read, found.removals.isEmpty {
+            return .failure(DeleteRefusal(reason: "No project's copy is listed in it."))
+        }
+        return read
+    }
+
+    /// What the Delete does unless the user picks otherwise: the branches as Settings say; a copy's, which Drakkar's
+    /// hook made, go once merged, as they are no branches of the user's.
+    private static func defaultChoice(_ delete: WorkspaceDeleter.GroupDelete) -> RemovalChoice {
+        RemovalChoice(deleteBranch: delete.copy == nil ? delete.told.branchChoice : .ifMerged)
+    }
+
+    /// Deletes a workspace of several repositories as the client `origin` asks: as the user confirmed it, the Delete
+    /// runs only while every project is no riskier than the dialog showed; without, as an agent asks for it, what the
+    /// dialog would ask about keeps the workspace, and the caller's own goes once its turn is over.
+    ///
+    /// - Returns: What the removals did, that it waits for the caller's turn, or why the workspace stays.
+    func groupDelete(_ params: GroupDeleteParams, origin: String) async -> GroupDeleteDone {
+        let request = params.request
+        let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        guard let delete = await groupDelete(of: request) else { return kept(Self.groupGone(request)) }
+        // Only the user deletes a subagent's copy, in the Delete dialog.
+        if delete.copy != nil, params.confirmed == nil { return kept("Only the user deletes an agent's copy.") }
+        if params.confirmed == nil, let stop = await agentStop(request, delete) { return stop }
+        let folder = PathKey.normalized(delete.folder)
+        if let busy = claimGroupRemoval(of: folder) { return kept(busy) }
+        defer { deletes.removing.remove(folder) }
+        let read: GroupRemovalRead
+        switch await readGroup(delete) {
+        case .success(let found): read = found
+        case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal))
+        }
+        let choice: RemovalChoice
+        if let confirmed = params.confirmed {
+            switch Self.confirmedChoice(confirmed, read: read, of: delete) {
+            case .success(let agreed): choice = agreed
+            case .failure(let stop): return stop.done
+            }
+        } else {
+            choice = RemovalChoice(deleteBranch: request.told.branchChoice)
+            if let reason = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice) {
+                return kept(reason)
+            }
+        }
+        return await runGroupDelete(
+            delete,
+            request: request,
+            read: read,
+            choice: choice,
+            params: params,
+            origin: origin,
+            byAgent: params.confirmed == nil
+        )
+    }
+
+    /// Why an agent's Delete of a workspace of several repositories does not run now: a dialog open about it, another
+    /// agent at work there, or the caller's own workspace, which waits for the end of its turn; `nil` when it runs.
+    func agentStop(_ request: GroupDeleteRequest, _ delete: WorkspaceDeleter.GroupDelete) async
+        -> GroupDeleteDone?
+    {
+        let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        let folder = PathKey.normalized(delete.group.folder)
+        let name = request.told.name
+        if let open = dialog(at: folder) { return kept("\(name) is open in Review's \(open) dialog.") }
+        let busy = busyStatuses(in: Self.folders(of: delete.group), besides: request.caller)
+        if !busy.isEmpty { return kept(AgentStatus.busyRefusal(of: name, statuses: busy)) }
+        // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
+        guard let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
+            own == folder || own.hasPrefix(folder + "/")
+        else { return nil }
+        return await deferGroupDelete(request, delete)
+    }
+
+    /// Why a confirmed Delete stops before it runs, with its answer.
+    private struct ConfirmedStop: Error {
+        var done: GroupDeleteDone
+    }
+
+    /// The choice the user confirmed, while every project read now is no riskier than what `confirmed` showed under
+    /// its key; otherwise the answer that stops it, with what to approve when something got riskier.
+    private static func confirmedChoice(
+        _ confirmed: GroupDeleteConfirmation,
+        read: GroupRemovalRead,
+        of delete: WorkspaceDeleter.GroupDelete
+    ) -> Result<RemovalChoice, ConfirmedStop> {
+        // What the client says it showed agrees with the key it was given under.
+        guard GroupDeleteDialogFacts.key(of: confirmed.read) == confirmed.key else {
+            let refusal = DeleteRefusal(reason: WorkspaceDeleter.changedMeanwhile)
+            return .failure(ConfirmedStop(done: GroupDeleteDone(outcome: .kept(refusal))))
+        }
+        guard let change = read.change(since: confirmed.read, choice: confirmed.choice) else {
+            return .success(confirmed.choice)
+        }
+        let facts = GroupDeleteDialogFacts(read: read, group: delete.group, defaultChoice: defaultChoice(delete))
+        let done = GroupDeleteDone(
+            outcome: .kept(DeleteRefusal(reason: change)),
+            approval: GroupDeleteApproval(facts: facts, change: change)
+        )
+        return .failure(ConfirmedStop(done: done))
+    }
+
+    /// Runs the checked Delete of a workspace of several repositories: plans every project with `choice`, removes them
+    /// once the clients retired the tabs, keeps the record of what stayed and tells every client how it ended.
+    ///
+    /// An agent's Delete (`byAgent`) has no dialog that agreed to stop the agents there.
+    func runGroupDelete(  // swiftlint:disable:this function_parameter_count
+        _ delete: WorkspaceDeleter.GroupDelete,
+        request: GroupDeleteRequest,
+        read: GroupRemovalRead,
+        choice: RemovalChoice,
+        params: GroupDeleteParams?,
+        origin: String?,
+        byAgent: Bool,
+        mergedInto: MergeTarget? = nil
+    ) async -> GroupDeleteDone {
+        let keptBranch = read.removals.first.flatMap { first in
+            first.snapshot.effective(choice).deleteBranch == .keep ? first.snapshot.targetMember?.branch : nil
+        }
+        let plans: [[RemovalStep]]
+        switch read.plans(choice) {
+        case .success(let steps): plans = steps
+        case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal), keptBranch: keptBranch)
+        }
+        let group = delete.group
+        let folder = PathKey.normalized(delete.folder)
+        let undo = params?.undoSeconds.map(EngineTrash.clientUndo(seconds:))
+        // One at the end of its turn counts its own agent as any other.
+        let besides = params == nil ? nil : request.caller
+        let working = { @Sendable () async -> String? in
+            guard byAgent else { return nil }
+            let busy = await self.busyStatuses(in: Self.folders(of: group), besides: besides)
+            return busy.isEmpty ? nil : "An agent in it is working."
+        }
+        let retire: @Sendable ([URL], UUID) async -> String? = { folders, batch in
+            // Read right before the tabs retire, as a prompt typed since the checks would start a turn there.
+            if let busy = await working() { return busy }
+            let retiring = DeleteRetiring(
+                id: UUID(),
+                project: group.root,
+                workspace: delete.folder,
+                caller: request.caller,
+                folders: folders,
+                batch: batch,
+                delete: params?.id,
+                group: group.id,
+                mergedInto: mergedInto
+            )
+            // A merged child with no client to ask goes only while what the engine places there is idle agents.
+            if mergedInto != nil, await self.subscribers(of: .workspaces).isEmpty,
+                await !self.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
+            {
+                return Self.notIdle
+            }
+            if let kept = await self.askToRetire(retiring) { return kept }
+            // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
+            // answered; the dialog of the user's own Delete closed as it started.
+            if let busy = await working() { return busy }
+            let open = await self.dialog(at: folder, besides: byAgent ? nil : origin)
+            return open.map { "It is open in Review's \($0) dialog." }
+        }
+        let ran = await runRemovals(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
+        let done: GroupDeleteDone
+        switch ran {
+        case .failure(let refusal):
+            done = GroupDeleteDone(outcome: .kept(refusal), keptBranch: keptBranch)
+        case .success(let removed):
+            // A copy's Delete leaves the workspace's record as it is.
+            var record: WorkspaceGroup? = group
+            if delete.copy == nil { record = await keepRecord(of: group, read: read, after: removed.ran) }
+            let removal = GroupRemoval(
+                batch: removed.batch,
+                parts: removed.ran.parts,
+                folder: removed.ran.folder,
+                group: record,
+                projects: read.removals.map(\.projectRoot),
+                keptFiles: read.keptFiles
+            )
+            done = GroupDeleteDone(outcome: .removed(removal), keptBranch: keptBranch)
+        }
+        tellEnd(of: request, group, done, delete: params?.id, mergedInto: mergedInto, folder: delete.folder)
+        return done
+    }
+
+    /// Runs the removals of a checked Delete of a workspace of several repositories, or of a subagent's copy of it.
+    private func runRemovals(  // swiftlint:disable:this function_parameter_count
+        _ delete: WorkspaceDeleter.GroupDelete,
+        read: GroupRemovalRead,
+        plans: [[RemovalStep]],
+        choice: RemovalChoice,
+        undo: Duration?,
+        retire: @Sendable ([URL], UUID) async -> String?
+    ) async -> Result<(ran: WorkspaceDeleter.GroupRan, batch: UUID), DeleteRefusal> {
+        guard let copy = delete.copy else {
+            return await deleter.runGroup(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
+        }
+        return await deleter.runGroupCopy(
+            delete,
+            copy: copy,
+            read: read,
+            plans: plans,
+            choice: choice,
+            undo: undo,
+            retire: retire
+        )
+    }
+
+    /// Keeps the record of a workspace of several repositories whose folder stayed with the projects that did not go,
+    /// as it is still the workspace, or forgets the one that went; clients read the records again.
+    ///
+    /// The record is read again: a project added while the Delete ran stays in it.
+    ///
+    /// - Parameters:
+    ///   - group: The record the Delete read.
+    ///   - read: What it read: a project it left out, unlisted, goes from the record.
+    ///   - ran: What the removals did.
+    /// - Returns: The record kept, `nil` once forgotten.
+    private func keepRecord(of group: WorkspaceGroup, read: GroupRemovalRead, after ran: WorkspaceDeleter.GroupRan)
+        async -> WorkspaceGroup?
+    {
+        guard let fresh = await groups.load().first(where: { $0.id == group.id }) else { return nil }
+        var rest: WorkspaceGroup?
+        if GroupRemoval(batch: UUID(), parts: ran.parts, folder: ran.folder, group: nil).folderStays {
+            let rootKey = read.root.map { PathKey.normalized($0.projectRoot) }
+            let stayed = Set(ran.kept.map { PathKey.normalized($0.project) } + (rootKey.map { [$0] } ?? []))
+            // The projects the Delete took or left out, of those it knew: one added since is not among them.
+            let gone = Set(group.members.map { PathKey.normalized($0.project) }).subtracting(stayed)
+            var stays = fresh
+            stays.members = stays.members.filter { !gone.contains(PathKey.normalized($0.project)) }
+            if !stays.members.isEmpty { rest = stays }
+        }
+        let change = WorkspaceGroupsChange(put: rest.map { [$0] } ?? [], removed: rest == nil ? [group.id] : [])
+        await groups.apply(change)
+        publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
+        return rest
+    }
+
+    /// Claims the removal of the workspace of several repositories at the folder whose normalized path is `folder`.
+    ///
+    /// - Returns: Why it may not go now, `nil` once claimed: a project an agent adds now would go with the folder and
+    ///   leave its worktree registered in git.
+    private func claimGroupRemoval(of folder: String) -> String? {
+        if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) {
+            return "A project is being added to it right now. Try again when that is done."
+        }
+        return claimRemoval(of: folder) ? nil : "It is being merged or removed right now. Try again when that is done."
+    }
+
+    /// The kind of the event that tells the clients the records of workspaces of several repositories changed.
+    static let groupsChangeKind = WorkspaceCall.groupsChange(change: WorkspaceGroupsChange()).method
+
+    // MARK: - The end of the turn
+
+    /// Checks the Delete an agent asked for of its own workspace of several repositories and keeps it for the end of
+    /// the agent's turn.
+    private func deferGroupDelete(_ request: GroupDeleteRequest, _ delete: WorkspaceDeleter.GroupDelete) async
+        -> GroupDeleteDone
+    {
+        let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
+        let read: GroupRemovalRead
+        switch await deleter.groupRead(delete, agents: deleteAgents) {
+        case .success(let found): read = found
+        case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal))
+        }
+        if let reason = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice) {
+            return GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason)))
+        }
+        // Re-check after await: the agent may have gone meanwhile.
+        guard places.isPlaced(request.caller) else {
+            return GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: "\(request.told.name)'s agent is gone.")))
+        }
+        deletes.deferred[request.caller] = nil
+        deletes.deferredGroups[request.caller] = (request, delete.group)
+        let first = read.removals.first?.snapshot
+        let keptBranch = first.flatMap { $0.effective(choice).deleteBranch == .keep ? $0.targetMember?.branch : nil }
+        return GroupDeleteDone(outcome: .deferred, keptBranch: keptBranch)
+    }
+
+    /// Deletes the workspace of several repositories an agent left to the end of its turn, after the turn settled: the
+    /// checks of the ask run again, and what changed since keeps it.
+    func runDeferredGroupDelete(_ request: GroupDeleteRequest, asked: WorkspaceGroup) async {
+        try? await Task.sleep(for: Self.turnSettle)
+        guard let delete = await groupDelete(of: request) else {
+            let gone = GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: Self.groupGone(request))))
+            return tellEnd(of: request, asked, gone, delete: nil)
+        }
+        let group = delete.group
+        let folder = PathKey.normalized(group.folder)
+        let keep = { (reason: String) in
+            self.tellEnd(
+                of: request,
+                group,
+                GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))),
+                delete: nil
+            )
+        }
+        // Re-check after the wait: a dialog may be open about it now.
+        if let open = dialog(at: folder) { return keep("It is open in Review's \(open) dialog.") }
+        guard claimRemoval(of: folder) else { return keep("It is being merged or removed right now.") }
+        defer { deletes.removing.remove(folder) }
+        let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
+        let read: GroupRemovalRead
+        switch await deleter.groupRead(delete, agents: deleteAgents) {
+        case .success(let found): read = found
+        case .failure(let refusal): return keep(refusal.reason)
+        }
+        // The agent's turn is over: it counts like any other agent there, should it work again.
+        if !busyStatuses(in: Self.folders(of: group), besides: nil).isEmpty {
+            return keep("An agent in it is working.")
+        }
+        if let reason = await deleter.groupAgentRefusal(read, of: group, choice: choice) { return keep(reason) }
+        _ = await runGroupDelete(
+            delete,
+            request: request,
+            read: read,
+            choice: choice,
+            params: nil,
+            origin: nil,
+            byAgent: true
+        )
+    }
+
+    // MARK: - Parts
+
+    /// The Delete of the workspace `request` names with its record as the engine keeps it; `nil` once it is gone.
+    func groupDelete(of request: GroupDeleteRequest) async -> WorkspaceDeleter.GroupDelete? {
+        guard let group = await groups.load().first(where: { $0.id == request.group }) else { return nil }
+        var layouts: [String: WorktreeLayout] = [:]
+        for member in group.members {
+            if let layout = await lists.layout(of: member.project) {
+                layouts[PathKey.normalized(member.project)] = layout
+            }
+        }
+        var delete = WorkspaceDeleter.GroupDelete(group: group, told: request.told, layouts: layouts)
+        if let folder = request.copy {
+            var known = layouts
+            for member in request.told.members {
+                if let layout = member.layout { known[PathKey.normalized(member.project)] = layout }
+            }
+            do {
+                delete.copy = try await deleter.groupCopy(at: folder, of: group, layouts: known)
+            } catch {
+                // Git's error is the read's refusal: no copy is read.
+                var unread = WorkspaceDeleter.GroupDelete.Copy(folder: folder, members: [], madeFrom: [:])
+                unread.failure = WorkspaceDeleter.removalMessage(error)
+                delete.copy = unread
+            }
+        }
+        return delete
+    }
+
+    /// The normalized paths of the folder of `group` and its projects' worktrees.
+    static func folders(of group: WorkspaceGroup) -> Set<String> {
+        Set(([group.folder] + group.members.map(\.worktree)).map(PathKey.normalized))
+    }
+
+    /// Why a Delete of a workspace of several repositories whose record is gone does not run.
+    static func groupGone(_ request: GroupDeleteRequest) -> String {
+        "\(request.told.name) is gone."
+    }
+
+    /// Tells the clients how the Delete of the workspace of several repositories `group` ended.
+    func tellEnd(
+        of request: GroupDeleteRequest,
+        _ group: WorkspaceGroup,
+        _ done: GroupDeleteDone,
+        delete: UUID?,
+        mergedInto: MergeTarget? = nil,
+        folder: URL? = nil
+    ) {
+        let folder = folder ?? group.folder
+        let outcome: DeleteEnded.Outcome
+        var removal: GroupRemoval?
+        var folders: [URL] = []
+        switch done.outcome {
+        case .removed(let removed):
+            removal = removed
+            let combined = removed.combined
+            outcome = .removed(result: combined, batch: removed.batch)
+            folders = combined.folders + [folder]
+        case .kept(let refusal):
+            outcome = .kept(refusal)
+        case .deferred:
+            return
+        }
+        let ended = DeleteEnded(
+            project: group.root,
+            workspace: folder,
+            name: request.told.name,
+            caller: request.caller,
+            folders: folders,
+            outcome: outcome,
+            delete: delete,
+            group: removal,
+            mergedInto: mergedInto
+        )
+        noteInBacklog(ended)
+        publish(DeleteNews.ended(ended), about: folder)
+    }
+}

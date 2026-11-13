@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// Clean up of `⑂ N agent worktrees` on a repository on disk: the count, which copies go and which
 /// stay, the re-check before each goes, one Undo for all, and copies with and without Drakkar's marker.
-@Suite("Clean up agents' copies", .serialized)
+@Suite("Clean up agents' copies", .serialized, .hangGuard)
 @MainActor
 struct CleanCopiesTests {
     private static let session = "3a651bcb-7015-4a40-884c-756d61ef59d2"
@@ -141,7 +142,7 @@ struct CleanCopiesTests {
         send(.userPromptSubmit)
         send(.subagentStart, subagent: "a7")
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "cwd": repo.path(percentEncoded: false),
@@ -151,8 +152,7 @@ struct CleanCopiesTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: project.workspaceEnvironment(of: tab),
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")

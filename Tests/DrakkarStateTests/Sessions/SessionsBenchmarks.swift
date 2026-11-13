@@ -1,4 +1,6 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -38,10 +40,17 @@ struct SessionsBenchmarks {
                 appState: FakeAppState(),
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
+                folderWatcher: FakeWatcher(),
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
-                inventory: FakeInventory(worktrees: worktrees)
-            )
+                inventory: FakeInventory(worktrees: worktrees),
+                occupancy: FakeOccupancy(),
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac()
+            ),
+            thisMac: .inProcess()
         )
         let folders = [root] + ["billing", "orders", "docs", "gone"].map { root.appending(path: ".worktrees/\($0)") }
         let now = Date()

@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -33,17 +35,19 @@ extension ProjectStore {
                     )
                 }
                 await loadMembers(added)
-                if added.isEmpty { syncGroupModels() }
-                updateFolderWatches()
+                if added.isEmpty { await syncGroupModels() }
+                await updateFolderWatches()
                 return
             }
             // Agents put their own copies in a folder of the checkout; keep those out of git status.
             if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
-                try? await WorkspaceFiles.excludeAgentCopyFolders(of: services.agents, excludeFile: exclude)
+                for folder in services.agents.copyFolders {
+                    try? await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
+                }
                 // The repositories inside are projects of their own, not untracked folders of the root's;
                 // their worktrees sit in the root's workspaces the same way.
                 for folder in nested {
-                    try? await WorkspaceFiles.excludeFolder(folder.lastPathComponent, excludeFile: exclude)
+                    try? await services.workspaceSettings.edit(.folder(folder.lastPathComponent), excludeFile: exclude)
                 }
             }
             // A project whose scripts sat in .drakkar/workspace/ before Drakkar kept them out of git, such as one set
@@ -83,7 +87,7 @@ extension ProjectStore {
         guard repository.isGit else {
             // A folder of several without git has its workspaces folder to watch all the same: the events of
             // its projects' worktrees there go to their stores.
-            if repository.hasRepositories { updateFolderWatches() }
+            if repository.hasRepositories { await updateFolderWatches() }
             return
         }
         let generation = workspaceGeneration
@@ -100,10 +104,11 @@ extension ProjectStore {
             if generation == workspaceGeneration, number > shownRefresh {
                 shownRefresh = number
                 adopt(inventory)
+                await (owner ?? self).syncGroupModels(listed: self)
             }
             // Before the counts: they measure a workspace against where it merges.
             await readLocalBranches()
-            updateFolderWatches()
+            await updateFolderWatches()
             await assignMissingPorts()
             let workRead = await refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
@@ -140,11 +145,13 @@ extension ProjectStore {
         guard !unwatched.isEmpty else { return }
         await refreshCounts(of: unwatched)
         for copy in unwatched { copy.gitRevision += 1 }
-        // Re-check after await: a copy may have left the list meanwhile.
-        let gone = unwatched.contains { copy in
-            copies.contains { $0 === copy } && services.files.kind(of: copy.path) != .folder
+        for copy in unwatched {
+            // Re-check after await: a copy may have left the list meanwhile.
+            guard copies.contains(where: { $0 === copy }), await services.files.isFolder(copy.path) == false else {
+                continue
+            }
+            return scheduleRefresh()
         }
-        if gone { scheduleRefresh() }
     }
 
     /// Reads again what `scope` covers: everything, or only the copies and the main checkout the
@@ -252,7 +259,7 @@ extension ProjectStore {
     private func excludeFromStatus(_ folder: String) async {
         do {
             let exclude = try await services.git.gitPath("info/exclude", in: project.root)
-            try await WorkspaceFiles.excludeFolder(folder, excludeFile: exclude)
+            try await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
             excludedLocationFolder = folder
         } catch WorkspaceFilesError.readFailed(let path, _) {
             // A file that is not text stays so: asking again on every refresh would only repeat this.
@@ -276,11 +283,8 @@ extension ProjectStore {
             if commonDir == nil {
                 commonDir = try await services.git.commonDir(in: root)
             }
-            return try await services.inventory.inventory(
-                of: root,
-                legacyFolder: layout.legacyFolder,
-                drakkarRoot: layout.root
-            )
+            // The host follows the list from then on and tells when it changes (``HostWorkspaceLists``).
+            return try await services.inventory.workspaces(of: root, layout: layout)
         } catch {
             Self.log.error("Worktree list failed: \(String(describing: error), privacy: .private)")
             return nil
@@ -313,21 +317,31 @@ extension ProjectStore {
         if let scope = watchFilter.refreshScope(for: events) { scheduleRefresh(scope) }
     }
 
-    /// Returns whether `path` is the project's settings file or an agent's copy-list file.
-    private func isWorkspaceConfig(_ path: String) -> Bool {
-        ([WorkspaceConfig.relativePath] + agents.copyListFiles).contains { path.hasSuffix("/" + $0) }
+    /// Returns whether `path` may be a file of workspace settings: a settings file, an agent's copy-list file, or
+    /// what is in or above a `.drakkar/workspace/`, whose scripts approvals hold.
+    private func holdsWorkspaceSettings(_ path: String) -> Bool {
+        let folder = "/" + WorkspaceConfig.folderPath
+        return path.contains(folder + "/") || path.hasSuffix(folder) || path.hasSuffix("/" + DrakkarFolder.name)
+            || agents.copyListFiles.contains { path.hasSuffix("/" + $0) } || isRootEnvFile(path)
+    }
+
+    /// True for a `.env` file of the project's root, which the machine reads with the workspace settings.
+    private func isRootEnvFile(_ path: String) -> Bool {
+        let file = URL(filePath: path)
+        return SharedDatabaseWarning.isEnvFile(file.lastPathComponent)
+            && PathKey.normalized(file.deletingLastPathComponent()) == PathKey.normalized(project.root)
     }
 
     /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream
     /// (``routeToMembers(_:)``) and counts no sessions, as no window shows it.
-    func startWatching() {
+    func startWatching() async {
         guard !isWatching else { return }
         isWatching = true
         guard owner == nil else {
-            updateFolderWatches()
+            await updateFolderWatches()
             return
         }
-        let changes = services.fileWatcher.changes(under: project.root, latency: Self.watchLatency)
+        let changes = services.folderWatcher.changes(under: project.root, latency: Self.watchLatency)
         watchTask = Task { [weak self] in
             for await events in changes {
                 guard let self else { return }
@@ -337,15 +351,17 @@ extension ProjectStore {
                 self.takeEvents(own)
             }
         }
-        updateFolderWatches()
+        await updateFolderWatches()
     }
 
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for
     /// events that were dropped.
     func takeEvents(_ events: [FileEvent]) {
-        if events.isEmpty || events.contains(where: { isWorkspaceConfig($0.path) }) {
-            workspaceConfigRevision += 1
-            promoteSharedDatabaseStrips()
+        if events.isEmpty || events.contains(where: { holdsWorkspaceSettings($0.path) }) {
+            Task {
+                await reloadWorkspaceSettings()
+                promoteSharedDatabaseStrips()
+            }
         }
         scheduleRefresh(for: events)
     }
@@ -386,6 +402,7 @@ extension ProjectStore {
         switch error {
         case let gitError as GitError: message(of: gitError)
         case WorktreeError.git(let gitError): message(of: gitError)
+        case let hostError as HostError: HostErrorText.sentence(hostError)
         default: String(describing: error)
         }
     }
@@ -409,59 +426,7 @@ extension ProjectStore {
     }
 
     private static func message(of error: GitError) -> String {
-        switch error {
-        case .commandFailed(let command, let status, let message, _):
-            message.isEmpty ? "git \(command) failed with exit status \(status)." : message
-        case .timedOut(let command): "git \(command) took too long and was stopped."
-        case .detachedHead: "HEAD is detached: check out a branch first."
-        case .pushRejected(.remote(let reason, let explanation)):
-            // The remote's own words say why; git's summary only names the hook that declined.
-            "The remote refused the push: \(explanation.isEmpty ? reason : explanation.joined(separator: " "))"
-        case .pushRejected: "The remote has commits this branch doesn’t have; nothing was pushed."
-        case .gitNotFound: "git is not installed"
-        case .noCommits: "The repository has no commits yet"
-        case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
-        case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts,
-            .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout, .holdsRepository, .trashFailed:
-            operationMessage(of: error)
-        }
-    }
-
-    /// The message of an error about a merge or rebase, stopped or undone.
-    private static func operationMessage(of error: GitError) -> String {
-        switch error {
-        case .mergeInProgress:
-            "A merge is in progress: commit all of its files together, or undo it with git merge --abort."
-        case .rebaseInProgress:
-            "A rebase is in progress: finish it with git rebase --continue or undo it with git rebase --abort."
-        case .updateConflicted(let paths):
-            "The update conflicts in \(listed(paths)); it was undone and nothing changed."
-        case .operationChanged(let isMerge):
-            "The \(isMerge ? "merge" : "rebase") changed since you looked; open it again."
-        case .unresolvedConflicts(let paths):
-            "Conflict markers are still in \(listed(paths)): resolve them before committing, or mark "
-                + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."
-        case .changedOnDisk(let path):
-            "\(path) changed on disk since Merge… opened, so nothing was written. Open Merge… again."
-        case .checkedOutElsewhere(let branch, let folder): "\(branch) is checked out in \(folder.lastPathComponent)"
-        case .rebaseNeedsCheckout(let branch): MergeTarget.rebaseRefusal(into: branch)
-        default: choiceMessage(of: error)
-        }
-    }
-
-    /// The message of an error from a choice that resolves a conflict.
-    private static func choiceMessage(of error: GitError) -> String {
-        switch error {
-        case .holdsRepository(let folder): "\(folder)/ holds a git repository: move it out first."
-        case .trashFailed(let path, let message): "\(path) could not be moved to the Trash: \(message)"
-        default: message(of: error)
-        }
-    }
-
-    /// Up to three paths, then how many more.
-    private static func listed(_ paths: [String]) -> String {
-        let shown = paths.prefix(3).joined(separator: ", ")
-        return paths.count > 3 ? "\(shown) and \(paths.count - 3) more" : shown
+        error.sentence
     }
 }
 
@@ -470,20 +435,4 @@ extension Array where Element == DiffStat {
     var additionsTotal: Int { reduce(0) { $0 + ($1.additions ?? 0) } }
     /// Lines removed in all files; binary files count as zero.
     var deletionsTotal: Int { reduce(0) { $0 + ($1.deletions ?? 0) } }
-}
-
-/// Path comparison that ignores a trailing slash and symlinks such as `/var` → `/private/var`.
-nonisolated enum PathKey {
-    /// The folders macOS links into `/private`.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
-
-    static func normalized(_ url: URL) -> String {
-        var path = url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
-        // Foundation drops `/private` only from paths that exist; a missing workspace keeps git's
-        // `/private/var/…` while its model, read when it existed, says `/var/…`.
-        if privateLinks.contains(where: { path.hasPrefix($0) }) {
-            path.removeFirst("/private".count)
-        }
-        return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-    }
 }

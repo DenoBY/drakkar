@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Nested repositories", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
@@ -17,9 +18,14 @@ struct NestedRepositoriesTests {
         try folder.write("notes/todo.md", "x\n")
         try folder.write("README.md", "x\n")
         try await TempRepository.git(["init", "--quiet", "tools/deep"], in: folder.url)
-        let found = NestedRepositories.firstLevel(in: folder.url)
+        let found = HostFileProbe.byName(NestedRepositories.firstLevel(in: folder.url))
         #expect(found.map(\.lastPathComponent) == ["api", "infra", "web"])
-        #expect(await SystemFileProbe().nestedRepositories(in: folder.url) == found)
+        let probe = HostFileProbe {
+            DiskFiles.kind(of: $0)
+        } nestedRepositories: {
+            NestedRepositories.firstLevel(in: $0)
+        }
+        #expect(await probe.nestedRepositories(in: folder.url) == found)
     }
 
     @Test("A repository lists a repository inside it that its .gitignore leaves out")

@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
 
@@ -9,27 +9,36 @@ final class ScratchWindowBody: FlippedView {
     enum Shown {
         /// An empty terminal: nothing runs yet.
         case caret
-        case terminal(TerminalView)
+        /// The agent's terminal, over the grey strip of a link to its server that comes back by itself, if any.
+        case terminal(TerminalView, link: ExitStrip.Shown? = nil)
         /// The last screen of `terminal` over the strip of the agent that exited.
         case ended(TerminalView, kind: AgentKind, exit: PaneExit)
+        /// The last screen of `terminal` over the strip of a session that ended with its server.
+        case lost(TerminalView, ExitStrip.Shown)
         /// A message in place of the terminal; `id` changes when the message does.
         case message(id: AnyHashable, make: () -> EmptyStateView)
     }
 
     let exitStrip = ExitStrip(.scratchExited)
+    let lostStrip = ExitStrip(.scratchLost)
+    private let linkStrip = ExitStrip(.linkQuiet)
 
     private let caret = Surface(background: Theme.Color.termForeground)
     private let scroller = TerminalScroller()
     private var messageView: EmptyStateView?
     private var messageID: AnyHashable?
     private weak var terminal: TerminalView?
+    /// The strip under the terminal, if any.
+    private var shownStrip: ExitStrip?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         caret.isHidden = true
         scroller.isHidden = true
         exitStrip.isHidden = true
-        [caret, scroller, exitStrip].forEach(addSubview)
+        lostStrip.isHidden = true
+        linkStrip.isHidden = true
+        [caret, scroller, exitStrip, lostStrip, linkStrip].forEach(addSubview)
         scroller.onScrollToRow = { [weak self] row in self?.terminal?.scroll(toRow: row) }
         scroller.onWheel = { [weak self] event in self?.terminal?.scrollWheel(with: event) }
     }
@@ -47,26 +56,36 @@ final class ScratchWindowBody: FlippedView {
 
     func show(_ shown: Shown) {
         var showsCaret = false
-        var showsStrip = false
+        var strip: ExitStrip?
         switch shown {
         case .caret:
             showMessage(nil, make: nil)
             adopt(nil)
             showsCaret = true
-        case .terminal(let view):
+        case .terminal(let view, let link):
             showMessage(nil, make: nil)
             adopt(view)
+            if let link {
+                linkStrip.show(link)
+                strip = linkStrip
+            }
         case .ended(let view, let kind, let exit):
             showMessage(nil, make: nil)
             adopt(view)
             exitStrip.show(.exited(exit, of: kind))
-            showsStrip = true
+            strip = exitStrip
+        case .lost(let view, let lost):
+            showMessage(nil, make: nil)
+            adopt(view)
+            lostStrip.show(lost)
+            strip = lostStrip
         case .message(let id, let make):
             adopt(nil)
             showMessage(id, make: make)
         }
         caret.isHidden = !showsCaret
-        exitStrip.isHidden = !showsStrip
+        for view in [exitStrip, lostStrip, linkStrip] { view.isHidden = view !== strip }
+        shownStrip = strip
         needsLayout = true
     }
 
@@ -107,9 +126,9 @@ final class ScratchWindowBody: FlippedView {
         typealias Dims = ScratchWindowMetrics
         caret.frame = NSRect(origin: NSPoint(x: Dims.caretX, y: Dims.caretY), size: Dims.caretSize)
         messageView?.frame = bounds
-        let stripHeight = exitStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+        let stripHeight = shownStrip == nil ? 0 : PaneMetrics.exitStripHeight
         let height = max(0, bounds.height - stripHeight)
-        exitStrip.frame = NSRect(x: 0, y: height, width: bounds.width, height: stripHeight)
+        shownStrip?.frame = NSRect(x: 0, y: height, width: bounds.width, height: stripHeight)
         let ownsTerminal = terminal?.superview === self
         scroller.isHidden = !ownsTerminal
         if ownsTerminal { terminal?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height) }

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -26,19 +27,21 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceErrorCard.swift",
             "Sources/DrakkarUI/Workspaces/GroupDeleteDialog.swift",
-            "Sources/DrakkarState/AppStore+SessionContext.swift",
+            "Sources/DrakkarHost/HostEngine+Work.swift",
             "Sources/DrakkarState/Agents/ProjectStore+GroupCopies.swift",
             "Sources/DrakkarState/Agents/ProjectStore+SubagentCopies.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupDelete.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
             "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
-            "Sources/DrakkarServices/Claude/WorktreeHooks.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Rollback.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Trash.swift",
-            "Sources/DrakkarCore/Worktrees/WorkspaceGroup.swift",
-            "Sources/DrakkarCore/Worktrees/WorkspaceEnvironment.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Groups.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Rollback.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+GroupFolders.swift",
+            "Sources/DrakkarHost/Workspaces/RootFiles.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceGroup.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceEnvironment.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSelection.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsView.swift",
             "Sources/DrakkarUI/WorkspaceSettings/RunGroupSetupDialog.swift",
@@ -47,8 +50,9 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarState/Project/ProjectStore+GroupSetupApproval.swift",
             "Sources/DrakkarState/Project/ProjectStore+Setup.swift",
             "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Environment.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Ports.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Scripts.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Ports.swift",
+            "Sources/DrakkarHost/Workspaces/PortLedger.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario+Setup.swift",
             "Scripts/fake-claude.sh",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",

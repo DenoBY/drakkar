@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -22,7 +23,7 @@ private struct BellFixture {
     init(git: Bool = false) async throws {
         bench = try BenchProject(name: "drakkar")
         if git { try await bench.fill(commits: 1, local: 1, remote: 0, tags: 0) }
-        app = AppStore(services: bench.store.services)
+        app = AppStore(services: bench.store.services, thisMac: .inProcess())
         bench.store.app = app
         model = WindowModel()
         model.projects = [bench.store]

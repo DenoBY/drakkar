@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 import os
@@ -12,7 +12,7 @@ extension SettingsModel {
 
     /// Whether a dialog of Settings › Flows or Connections is up; search and ⌘F wait for it.
     var isDialogShown: Bool {
-        flowsPage.pendingDialog != nil || connectionsPage.dialog != nil
+        flowsPage.pendingDialog != nil || connectionsPage.dialog != nil || machines?.removing != nil
     }
 
     /// Renames flow `slug` to the name typed in Rename flow; an empty or unchanged name does nothing.

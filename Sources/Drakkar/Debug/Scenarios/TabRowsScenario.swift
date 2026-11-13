@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -57,7 +58,7 @@ enum TabRowsScenario {
                 model: "Opus 5.5",
                 context: .init(usedTokens: 530_000, windowSize: 1_000_000, percent: 53)
             )
-            _ = s.app.store.statusLine(status, fromAgent: first.agentID)
+            s.app.store.playUsage(status, ofAgent: first.agentID)
         }
         var mainHeight: CGFloat = 0
         try await s.step("Look at YOUR BRANCH with one tab") {

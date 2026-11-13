@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The confirmations of Review, centred over the window: Merge, Can't merge cleanly, Conflicts, Delete, Rollback.
@@ -33,14 +34,8 @@ enum ReviewDialogs {
             return (owner.view, owner)
         case .trash(let facts):
             return (TrashFilesDialog.make(facts, store: store), nil)
-        case .pullRequest(let facts):
-            let owner = PullRequestDialog(facts, store: store)
-            return (owner.view, owner)
         case .groupMerge(let facts):
             let owner = GroupMergeDialog(facts, store: store)
-            return (owner.view, owner)
-        case .groupPullRequest(let facts):
-            let owner = GroupPullRequestDialog(facts, store: store)
             return (owner.view, owner)
         }
     }

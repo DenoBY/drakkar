@@ -1,5 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -39,7 +43,9 @@ import os
 /// -mode-menu, -open, -off, -empty, -login-items.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
-/// real support folder or projects is read or written.
+/// real support folder or projects is read or written. machines-* and settings-machines-*: the machine screens
+/// (``MachinesHarnessFixture``); settings-automations-where*, settings-connections-sync*, settings-general-awake*:
+/// Settings with servers (``RemoteSettingsHarness``).
 @MainActor
 final class AppScreensHarness {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
@@ -53,6 +59,13 @@ final class AppScreensHarness {
     private var window: WelcomeWindowController?
     /// What Settings › Automations runs on, on its own states only.
     private let automations: AutomationServices?
+    /// The sample machines of the machine states (``MachinesHarnessFixture``).
+    private var machines: MachinesModel?
+    private var machineCard: MachineCard?
+    private var connectModel: ConnectServerModel?
+    private var setupModel: MachineSetupModel?
+    private let connector = SampleConnector()
+    private let setting = SampleSetting()
 
     init(terminalApp: TerminalApp) {
         state = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_STATE"] ?? "welcome"
@@ -62,19 +75,32 @@ final class AppScreensHarness {
         )
         folder = AppSupportFolder(url: url)
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
-        let watcher = SystemFileWatcher()
+        let appState = FileAppStateStore(folder: folder)
+        homes = SandboxHomes(root: url)
+        let languageServers = LanguageServerLocator(
+            environment: SessionEnvironment.current,
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
+            userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
+            cacheDirectory: folder.file("lsp").path(percentEncoded: false)
+        )
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            storage: ThisMacHost.storage(in: folder, appState: appState),
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home,
+            languageServers: AppDelegate.languageServerSetup(languageServers)
+        )
+        let thisMacServers = HostLanguageServers(client: thisMac.client)
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
-        homes = SandboxHomes(root: url)
         let connections =
             state.hasPrefix("settings-connections")
             ? ConnectionsHarnessFixture(
                 state: state,
                 folder: folder,
                 home: homes.home,
-                runner: runner,
-                watcher: watcher
+                runner: runner
             )
             : nil
         self.connections = connections
@@ -82,7 +108,6 @@ final class AppScreensHarness {
             state.hasPrefix("settings-automations")
             ? AutomationsHarnessFixture.services(
                 folder: folder,
-                watcher: watcher,
                 trash: url.appending(path: "Trash", directoryHint: .isDirectory),
                 turnedOff: state == "settings-automations-login-items"
             ) : nil
@@ -90,7 +115,13 @@ final class AppScreensHarness {
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+                worktrees: homes.worktrees(
+                    git: git,
+                    workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                    maker: HostWorkspaceMaker(client: thisMac.client),
+                    scripts: HostWorkspaceMaker(client: thisMac.client),
+                    remover: HostWorkspaceMaker(client: thisMac.client)
+                ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: locator,
@@ -98,26 +129,34 @@ final class AppScreensHarness {
                         statusLineCommand: homes.ownStatusLine
                     )
                 ]),
-                hookServer: LocalHookServer(),
-                sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+                hookServer: LocalHookServer(receiver: thisMacHooks),
+                sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
-                appState: FileAppStateStore(folder: folder),
+                appState: appState,
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
-                files: SystemFileProbe(),
+                folderWatcher: HostFolderWatcher(client: thisMac.client),
+                files: ThisMacHost.fileProbe(of: thisMac.client),
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                agentFiles: HostAgentFiles(client: thisMac.client),
                 // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
                 environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
-                inventory: homes.inventory(git: git),
+                inventory: HostWorktrees(client: thisMac.client),
+                occupancy: HostWorktrees(client: thisMac.client),
                 flowStore: FileFlowStore(
                     folder: folder,
                     watcher: watcher,
                     trash: FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
                 ),
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
+                preferences: HostProjectPreferences(client: thisMac.client),
+                commandLines: DarwinProcessTable(),
+                leftBehind: HostWorktrees(client: thisMac.client),
                 automations: connections?.services ?? automations
-            )
+            ),
+            thisMac: thisMac
         )
-        welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
+        welcome = WelcomeStore(app: store, finder: HostProjectFinder(client: thisMac.client))
         let updates = UpdateChecker(
             feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
             currentVersion: "0.1.0",
@@ -128,14 +167,7 @@ final class AppScreensHarness {
             updates: updates,
             terminalApp: terminalApp,
             languages: LanguageServersStore(
-                scanner: SystemLanguageServerScanner(
-                    locator: LanguageServerLocator(
-                        environment: SessionEnvironment.current,
-                        homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
-                        userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
-                        cacheDirectory: folder.file("lsp").path(percentEncoded: false)
-                    )
-                )
+                scanner: SystemLanguageServerScanner(locator: languageServers, machine: thisMacServers)
             ),
             settingsPath: "~/Library/Application Support/Drakkar/settings.json",
             version: "0.1.0"
@@ -169,7 +201,10 @@ final class AppScreensHarness {
             (state == "settings-statusline"
                 ? #"{"onStart":"welcome","claudeStatusLine":"drakkar",\#(size)}"#
                 : state.hasPrefix("settings-flows")
-                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"# : #"{"onStart":"welcome",\#(size)}"#).utf8
+                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"#
+                    : state == "settings-general-awake-off"
+                        ? #"{"onStart":"welcome","keepAwakeWhileWorking":false,\#(size)}"#
+                        : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state == "settings-statusline" {
             // The user's own statusLine, so Mine can be picked.
@@ -206,8 +241,13 @@ final class AppScreensHarness {
         let appState = AppState(
             projects: state.hasPrefix("settings-automations")
                 ? AutomationsHarnessFixture.projects(in: folder)
-                : zip(folders, groups).map { Project(root: $0, group: $1) },
-            groups: [ProjectGroup(name: "Drakkar"), ProjectGroup(name: "Clients", isCollapsed: state != "search")],
+                : zip(folders, groups).map { Project(root: $0, group: $1) }
+                    // Welcome with servers lists a project that lives only on dev-1.
+                    + (state.hasPrefix("machines-welcome") ? [MachinesHarnessFixture.backend] : []),
+            groups: [
+                ProjectGroup(name: "Drakkar"),
+                ProjectGroup(name: "Clients", isCollapsed: state != "search" && !state.hasPrefix("machines")),
+            ],
             windows: [
                 WindowLayout(projects: [
                     ProjectLayout(root: kitty, workspaces: [WorkspaceLayout(path: kitty, tabs: tabs)])
@@ -228,10 +268,18 @@ final class AppScreensHarness {
         }
     }
 
+    /// With servers, Open folder asks for the machine: its picker is not drawn here.
+    private func offerServers(in controller: WelcomeWindowController) {
+        guard machines?.hasServers == true else { return }
+        controller.onOpenOnServer = { _ in nil }
+    }
+
     private func build() async {
         await writeAutomations()
         await store.start(launchDirectory: nil)
         screens.start()
+        makeMachines()
+        RemoteSettingsHarness.install(state, in: screens.settingsModel)
         if state.hasPrefix("settings") {
             await prepareSettings()
             showSettings()
@@ -241,10 +289,13 @@ final class AppScreensHarness {
             welcome: welcome,
             version: "0.1.0",
             openFolder: {},
-            openSettings: { [weak self] in self?.screens.openSettings(page: nil) }
+            openSettings: { [weak self] in self?.screens.openSettings(page: nil) },
+            machines: machines
         )
+        offerServers(in: controller)
         window = controller
         controller.present()
+        if let window = controller.window { showMachineCard(in: window) }
         let home = FileManager.default.homeDirectoryForCurrentUser.appending(
             path: "Projects",
             directoryHint: .isDirectory
@@ -269,6 +320,39 @@ final class AppScreensHarness {
         default:
             break
         }
+    }
+
+    /// The sample machines for Welcome and Settings › Machines, on the machine states only.
+    private func makeMachines() {
+        guard state.hasPrefix("machines") || state.hasPrefix("settings-machines") else { return }
+        let projects = FileManager.default.homeDirectoryForCurrentUser.appending(
+            path: "Projects",
+            directoryHint: .isDirectory
+        )
+        machines = MachinesHarnessFixture.machines(for: state, projects: projects)
+        screens.settingsModel.machines = machines
+    }
+
+    /// Shows Connect a server or the setup of a server over Welcome, for their states.
+    private func showMachineCard(in window: NSWindow) {
+        let card: MachineCard
+        if state.hasPrefix("machines-connect") {
+            let model = MachinesHarnessFixture.connect(for: state, connector: connector)
+            connectModel = model
+            card = .connectServer(model)
+        } else if state.hasPrefix("machines-reconnect") {
+            let model = MachinesHarnessFixture.reconnect(for: state, connector: connector)
+            connectModel = model
+            card = .connectServer(model)
+        } else if state.hasPrefix("machines-setup") {
+            let model = MachinesHarnessFixture.setup(for: state, setting: setting)
+            setupModel = model
+            card = .setup(model)
+        } else {
+            return
+        }
+        machineCard = card
+        card.show(in: window)
     }
 
     /// Opens the projects the PROJECTS list shows, or settles the flows; nothing is written into projects.
@@ -492,6 +576,9 @@ final class AppScreensHarness {
             await AutomationsHarnessFixture.show(state: state, store: store, page: model.automationsPage) { label in
                 Task { await self.showRowMenu(label) }
             }
+            // The remote states pick their automation and menu over the sample's.
+            if let slug = RemoteSettingsHarness.selected(in: state) { model.automationsPage.select(slug: slug) }
+            if let menu = RemoteSettingsHarness.menu(in: state) { model.openMenu = menu }
         }
     }
 

@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -10,6 +10,7 @@ struct FakeDetails: GitDetails {
     func commitMessage(of commit: String, in repository: URL) async throws -> String { "subject\n\nbody" }
     func branches(containing commit: String, in repository: URL) async throws -> [String] { ["HEAD", "main"] }
     func userName(in repository: URL) async throws -> String? { "me" }
+    func userEmail(in repository: URL) async throws -> String? { "me@example.com" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }

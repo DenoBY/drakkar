@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Show full output of a teardown that failed at the purge, from its notice or from Workspace settings.

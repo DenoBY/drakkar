@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 
 /// The launchers of every agent for one hook endpoint.

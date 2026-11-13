@@ -3,7 +3,7 @@ import Foundation
 /// The part of the app a scenario checks: `Scripts/scenarios.sh --block <name>` runs a block, and every
 /// run ends with a line per block.
 package enum ScenarioBlock: String, CaseIterable, Sendable {
-    case workspaces, review, files, git, sessions, settings, mcp, backlog
+    case workspaces, review, files, git, sessions, settings, mcp, backlog, machines
 }
 
 /// Paths from the repository root that a scenario checks: a file, or a folder that ends with `/`.
@@ -44,6 +44,7 @@ package struct ScenarioPlan: Sendable, Equatable {
     /// Folders of app code: a changed file in one of them that no scenario covers is reported.
     package static let appSources = [
         "Sources/Drakkar/", "Sources/DrakkarUI/", "Sources/DrakkarState/", "Sources/DrakkarTerminal/",
+        "Sources/DrakkarModel/", "Sources/DrakkarProtocol/", "Sources/DrakkarHost/", "Sources/DrakkarHostDarwin/",
     ]
 
     /// The folder of the snapshot harnesses, the files right in it: they draw states for pictures and

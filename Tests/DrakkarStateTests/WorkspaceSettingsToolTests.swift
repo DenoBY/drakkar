@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -729,6 +729,7 @@ struct WorkspaceSettingsToolTests {
             #"{"setup": "make hand", "teardown": "make stop"}"#,
             in: fixture.root
         )
+        await fixture.project.reloadWorkspaceSettings()
 
         let pending = try #require(fixture.project.workspaceSettings().pending)
         #expect(pending.waiting == [.teardown] && pending.commands.setup == "make hand")
@@ -857,6 +858,7 @@ struct WorkspaceSettingsToolTests {
         _ = await fixture.save(["teardown": ""])
         #expect(fixture.project.workspaceSettings().pending != nil)
         try write(WorkspaceConfig.relativePath, #"{"setup": "make up", "teardown": "make other"}"#, in: fixture.root)
+        await fixture.project.reloadWorkspaceSettings()
 
         let settings = fixture.project.workspaceSettings()
         #expect(settings.pending == nil && settings.teardown == "make other")
@@ -969,6 +971,7 @@ struct WorkspaceSettingsToolTests {
         fixture.project.updatePreferences { $0.approvedCommands = [first] }
         _ = await fixture.save(["teardown": ""])
         try write(".drakkar/workspace/s.sh", "echo two\n", in: root)
+        await fixture.project.reloadWorkspaceSettings()
 
         let settings = fixture.project.workspaceSettings()
         #expect(!settings.isApproved && settings.changedScripts == [".drakkar/workspace/s.sh"])

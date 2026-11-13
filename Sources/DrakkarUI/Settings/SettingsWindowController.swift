@@ -11,6 +11,9 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private var footer: ObservationLoop?
     private var flowsDialogs: FlowsDialogs?
     private var connectionsDialogs: ConnectionsDialogs?
+    private var removeMachine: MachineCard?
+    private var removeLoop: ObservationLoop?
+    private var automationMove: MachineCard?
     private var notices: NoticeStack?
     private let runningLinks = AutomationRunningLinks()
 
@@ -55,6 +58,41 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         notices = NoticeStack(store: model.app, window: window, place: .settings, presenter: presenter)
         flowsDialogs = FlowsDialogs(model: model, window: window)
         connectionsDialogs = ConnectionsDialogs(model: model, window: window)
+        removeLoop = ObservationLoop { [weak self] in
+            self?.showRemoveMachine()
+            self?.showAutomationMove()
+        }
+    }
+
+    /// Shows the move of an automation to another machine while Where to run asks for it.
+    private func showAutomationMove() {
+        guard let window else { return }
+        guard let move = model.automationMachines?.sheet else {
+            automationMove?.close()
+            automationMove = nil
+            return
+        }
+        guard automationMove == nil else { return }
+        let card = MachineCard.move(move)
+        automationMove = card
+        card.show(in: window)
+    }
+
+    /// Shows Remove machine while the page asks about a server, and takes it down once answered.
+    private func showRemoveMachine() {
+        guard let machines = model.machines, let window else { return }
+        guard let name = machines.removing else {
+            removeMachine?.close()
+            removeMachine = nil
+            return
+        }
+        guard removeMachine == nil else { return }
+        let card = MachineCard(width: MachineMetrics.removeWidth) {
+            AnyView(RemoveMachineView(machines: machines, name: name))
+        }
+        card.onCancel = { machines.cancelRemove() }
+        removeMachine = card
+        card.show(in: window)
     }
 
     @available(*, unavailable)

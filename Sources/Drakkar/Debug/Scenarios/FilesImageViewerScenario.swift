@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -36,6 +37,7 @@ enum FilesImageViewerScenario {
     static let scenario = Scenario(
         block: .files,
         covers: ScenarioPaths(
+            "Sources/DrakkarCore/Files/UnreadableText+Sentence.swift",
             "Sources/DrakkarUI/Files/PictureViewer.swift",
             "Sources/DrakkarUI/Files/ZoomControl.swift",
             "Sources/DrakkarUI/Files/PictureZoom.swift",
@@ -50,7 +52,7 @@ enum FilesImageViewerScenario {
             "Sources/DrakkarState/Files/FilesStore+Documents.swift",
             "Sources/DrakkarState/Files/FilesStore+Markdown.swift",
             "Sources/DrakkarCore/Files/PictureKind.swift",
-            "Sources/DrakkarCore/Files/UnreadableText.swift",
+            "Sources/DrakkarModel/Files/UnreadableText.swift",
         ),
         summary:
             "Files viewer: a PNG at 100% with its size in the bar, zoom by buttons and ⌘= ⌘− ⌘0; an SVG in "

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 
 /// What Resolve conflict, Review's Conflicts and their questions say about a conflict no edit of a file

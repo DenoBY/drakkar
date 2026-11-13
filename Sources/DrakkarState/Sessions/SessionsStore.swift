@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -6,16 +6,21 @@ import os
 
 /// The Sessions mode of one project: the list with its filters, and the session being read.
 ///
-/// Sessions come from ``SessionStore`` for the project root and its workspaces; whether they run
-/// comes from the project's panes and the agent's running processes. The store follows the
-/// files on disk only between ``resume()`` and ``pause()``, while the mode is on screen.
+/// Sessions come from ``SessionStore`` for the project root and its workspaces on every machine the project has a
+/// place on, each through its place's store; whether they run comes from that place's panes and its agent's running
+/// processes. A server that does not answer lists what it last told. The store follows the files only between
+/// ``resume()`` and ``pause()``, while the mode is on screen.
 @MainActor
 @Observable
 package final class SessionsStore {
-    /// Every session of the project's folders, newest first.
+    /// Every session of the project's folders on every machine, newest first.
     package private(set) var summaries: [SessionSummary] = []
-    /// Running agent processes.
+    /// Running agent processes of every machine.
     package private(set) var liveSessions: [AgentPresence] = []
+    /// Each place's sessions as last listed, by its machine: a project has one place on each.
+    private var listedByPlace: [HostID: [SessionSummary]] = [:]
+    /// Each place's running agent processes, by its machine.
+    private var liveByPlace: [HostID: [AgentPresence]] = [:]
     /// False until the first list arrived.
     package private(set) var isLoaded = false
     /// True while the filters give way to a session asked for: the user's choice of Favourites stays saved.
@@ -37,7 +42,7 @@ package final class SessionsStore {
     package private(set) var renamingID: String?
     /// The note under the rename field on where else the new title shows.
     package var renameNote: String {
-        services.sessions.renameNote
+        project.services.sessions.renameNote
     }
     /// The session open on the Session screen; `nil` shows the list.
     package private(set) var viewer: SessionViewer?
@@ -48,13 +53,12 @@ package final class SessionsStore {
     package private(set) var listed: SessionListing?
 
     @ObservationIgnored package let project: ProjectStore
-    @ObservationIgnored private var services: StoreServices { project.services }
-    @ObservationIgnored private var summariesTask: Task<Void, Never>?
-    @ObservationIgnored private var liveTask: Task<Void, Never>?
     @ObservationIgnored private var listingTask: Task<Void, Never>?
-    @ObservationIgnored private var followedScope: SessionScope?
-    /// The scope ``summaries`` were listed for.
-    @ObservationIgnored private var summariesScope: SessionScope?
+    /// What the list follows of each place, by its machine.
+    @ObservationIgnored private var follows: [HostID: PlaceFollow] = [:]
+    /// The machine of the place each listed session ran in: its store is looked up in the project's places when asked,
+    /// so a place that closed is not held.
+    @ObservationIgnored private var owners: [String: HostID] = [:]
     @ObservationIgnored private var isFollowing = false
     /// Changes on every resume and pause, so observations of an earlier round stop.
     @ObservationIgnored private var followGeneration = 0
@@ -74,8 +78,7 @@ package final class SessionsStore {
     // `-enable-testing` in release loses that default when a test target reads the class and then
     // rejects this deinit. Drop it once such a build passes without.
     isolated deinit {
-        summariesTask?.cancel()
-        liveTask?.cancel()
+        for follow in follows.values { follow.cancel() }
         listingTask?.cancel()
     }
 
@@ -90,13 +93,6 @@ package final class SessionsStore {
         followSessionRequest(generation: followGeneration)
         followSummaries(generation: followGeneration)
         followListing(generation: followGeneration)
-        let updates = services.sessions.liveSessionUpdates()
-        liveTask = Task { [weak self] in
-            for await live in updates {
-                guard let self else { return }
-                if self.liveSessions != live { self.liveSessions = live }
-            }
-        }
         viewer?.resume()
     }
 
@@ -152,52 +148,144 @@ package final class SessionsStore {
         isFollowing = false
         project.sessionToShow = nil
         followGeneration += 1
-        summariesTask?.cancel()
-        liveTask?.cancel()
+        for follow in follows.values { follow.cancel() }
+        follows = [:]
         listingTask?.cancel()
-        summariesTask = nil
-        liveTask = nil
         listingTask = nil
-        followedScope = nil
         viewer?.pause()
     }
 
-    /// Follows the transcripts of the project's folders, again whenever the folders change.
+    /// What the list follows of one place: its transcripts in its folders, and its agent's running processes.
+    private struct PlaceFollow {
+        var scope: SessionScope
+        /// The scope the place's list was last read for.
+        var listedScope: SessionScope?
+        var summaries: Task<Void, Never>
+        var live: Task<Void, Never>
+
+        func cancel() {
+            summaries.cancel()
+            live.cancel()
+        }
+    }
+
+    /// Follows the transcripts of the project's folders on each of its machines, again whenever its places or their
+    /// folders change.
     ///
     /// Each observation fires once; one from before the last pause or resume carries an old
     /// `generation` and stops instead of starting a second chain.
     private func followSummaries(generation: Int) {
         guard isFollowing, generation == followGeneration else { return }
-        // Workspaces come and go; the list follows their folders.
-        let scope = withObservationTracking {
-            project.sessionScope
+        // Places and workspaces come and go; the list follows their folders.
+        let places = withObservationTracking {
+            project.placeGroup.map { ($0, $0.sessionScope) }
         } onChange: { [weak self] in
             Task { @MainActor in self?.followSummaries(generation: generation) }
         }
-        guard scope != followedScope || summariesTask == nil else { return }
-        followedScope = scope
-        summariesTask?.cancel()
-        let updates = services.sessions.sessionUpdates(in: scope)
-        summariesTask = Task { [weak self] in
-            for await summaries in updates {
-                guard let self else { return }
-                self.received(summaries, in: scope)
-            }
+        let wanted = Set(places.map { $0.0.place.hostId })
+        // A place gone while the list was off screen is let go of too.
+        for key in Set(follows.keys).union(listedByPlace.keys).union(liveByPlace.keys) where !wanted.contains(key) {
+            follows.removeValue(forKey: key)?.cancel()
+            listedByPlace[key] = nil
+            liveByPlace[key] = nil
         }
+        for (store, scope) in places {
+            let key = store.place.hostId
+            if let follow = follows[key], follow.scope == scope { continue }
+            follows[key]?.cancel()
+            // Until a server answers, its place lists what it last told.
+            if listedByPlace[key] == nil, store.isServerPlace, let known = store.listedSessions {
+                listedByPlace[key] = known
+            }
+            follows[key] = follow(store, in: scope)
+        }
+        merge()
     }
 
-    private func received(_ list: [SessionSummary], in scope: SessionScope) {
-        isLoaded = true
-        if scope == summariesScope {
-            pruneFavourites(gone: summaries, keeping: list)
-        }
-        summariesScope = scope
-        guard list != summaries else { return }
-        summaries = list
-        if let viewer, let fresh = list.first(where: { $0.id == viewer.summary.id }) {
+    private func follow(_ store: ProjectStore, in scope: SessionScope) -> PlaceFollow {
+        let sessions = store.services.sessions
+        let updates = sessions.sessionUpdates(in: scope)
+        let live = sessions.liveSessionUpdates()
+        return PlaceFollow(
+            scope: scope,
+            listedScope: follows[store.place.hostId]?.listedScope,
+            summaries: Task { [weak self, weak store] in
+                for await summaries in updates {
+                    guard let self, let store else { return }
+                    self.received(summaries, of: store, in: scope)
+                }
+            },
+            live: Task { [weak self, weak store] in
+                for await presences in live {
+                    guard let self, let store else { return }
+                    let key = store.place.hostId
+                    if self.liveByPlace[key] != presences {
+                        self.liveByPlace[key] = presences
+                        self.merge()
+                    }
+                }
+            }
+        )
+    }
+
+    private func received(_ list: [SessionSummary], of store: ProjectStore, in scope: SessionScope) {
+        let key = store.place.hostId
+        // The list is there once this Mac's place listed: a server's may take its time.
+        if store === project.tabStore { isLoaded = true }
+        let sameScope = follows[key]?.listedScope == scope
+        follows[key]?.listedScope = scope
+        if store.isServerPlace { store.noteListedSessions(list) }
+        guard list != listedByPlace[key] else { return }
+        let before = summaries
+        listedByPlace[key] = list
+        merge()
+        // A session gone from one machine and listed by another, as a moved one, keeps its star.
+        if sameScope { pruneFavourites(gone: before, keeping: summaries) }
+        if let viewer, let fresh = summaries.first(where: { $0.id == viewer.summary.id }) {
             viewer.update(fresh)
         }
         takeSessionRequest()
+    }
+
+    /// The sessions and running processes of every place as one list, newest first: this Mac's place first where a
+    /// session is listed twice.
+    private func merge() {
+        var merged: [SessionSummary] = []
+        var owners: [String: HostID] = [:]
+        var live: [AgentPresence] = []
+        for store in project.placeGroup {
+            let key = store.place.hostId
+            for summary in listedByPlace[key] ?? [] where owners[summary.id] == nil {
+                owners[summary.id] = key
+                merged.append(summary)
+            }
+            live += liveByPlace[key] ?? []
+        }
+        merged.sort { $0.updatedAt > $1.updatedAt }
+        self.owners = owners
+        if summaries != merged { summaries = merged }
+        if liveSessions != live { liveSessions = live }
+    }
+
+    // MARK: - The machines of the sessions
+
+    /// The store of the place session `id` ran in, on its machine: this store's for one it does not list.
+    package func store(ofSession id: String) -> ProjectStore {
+        guard let host = owners[id] else { return project }
+        return project.placeGroup.first { $0.place.hostId == host } ?? project
+    }
+
+    /// True when session `id` ran on a server that does not answer now: its row shows what the server last told, and
+    /// nothing goes to it.
+    package func isOffline(_ id: String) -> Bool {
+        let store = store(ofSession: id)
+        return store.isServerPlace && !store.isPlaceLive
+    }
+
+    /// Shows the place of `store` in the project's tab, before something opens there.
+    private func show(_ store: ProjectStore) {
+        let tab = project.tabStore
+        if tab.shownStore !== store { tab.showPlace(store) }
     }
 
     // MARK: - The list
@@ -233,14 +321,19 @@ package final class SessionsStore {
         }
     }
 
-    /// Every session with where it ran and whether it runs, without the time column.
+    /// Every session with where it ran and whether it runs, without the time column, each on its own machine.
     func untimedRows() -> [SessionRow] {
-        var places = SessionPlaces(project: project)
+        var places: [HostID: SessionPlaces] = [:]
         return summaries.map { summary in
-            SessionRow(
+            let store = store(ofSession: summary.id)
+            let key = store.place.hostId
+            var resolver = places[key] ?? SessionPlaces(project: store)
+            let place = resolver.place(of: summary.cwd)
+            places[key] = resolver
+            return SessionRow(
                 summary: summary,
-                place: places.place(of: summary.cwd),
-                liveness: project.liveness(of: summary.id, live: liveSessions),
+                place: place,
+                liveness: store.liveness(of: summary.id, live: liveByPlace[key] ?? []),
                 when: "",
                 isFavourite: favourites.contains(summary.id)
             )
@@ -319,22 +412,34 @@ package final class SessionsStore {
     /// The default action of a row (↵): Go to tab for a session in a tab, View for the others.
     package func open(_ row: SessionRow) {
         if case .inTab = row.liveness {
-            project.goToTab(of: row.liveness)
+            goToTab(of: row)
         } else {
             view(row.summary)
         }
     }
 
-    /// Continues a session in a new tab.
-    package func continueSession(_ row: SessionRow) {
-        guard row.continueProblem == nil else { return }
-        project.reopen(row.summary, as: .continuing)
+    /// Shows the tab that runs the session of `row`, in its place.
+    package func goToTab(of row: SessionRow) {
+        let store = store(ofSession: row.id)
+        show(store)
+        store.goToTab(of: row.liveness)
     }
 
-    /// Starts a new conversation from a session in a new tab; the session stays as it is.
-    package func fork(_ row: SessionRow) {
+    /// Continues a session in a new tab of its place, on its machine.
+    package func continueSession(_ row: SessionRow) async {
+        guard row.continueProblem == nil, !isOffline(row.id) else { return }
+        let store = store(ofSession: row.id)
+        show(store)
+        await store.reopen(row.summary, as: .continuing)
+    }
+
+    /// Starts a new conversation from a session in a new tab of its place, on its machine; the session stays as it is.
+    package func fork(_ row: SessionRow) async {
         if case .removedWorkspace = row.place { return }
-        project.reopen(row.summary, as: .fork)
+        guard !isOffline(row.id) else { return }
+        let store = store(ofSession: row.id)
+        show(store)
+        await store.reopen(row.summary, as: .fork)
     }
 
     /// Turns the title of a row into a field.
@@ -348,14 +453,15 @@ package final class SessionsStore {
         renamingID = nil
     }
 
-    /// Renames a session the way the agent's own rename does (``SessionStore/rename(_:to:)``).
+    /// Renames a session the way the agent's own rename does (``SessionStore/rename(_:to:)``), on its machine.
     package func rename(_ id: String, to title: String) async {
         renamingID = nil
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let session = summaries.first(where: { $0.id == id }), !trimmed.isEmpty, trimmed != session.title
+        guard let session = summaries.first(where: { $0.id == id }), !trimmed.isEmpty, trimmed != session.title,
+            !isOffline(id)
         else { return }
         do {
-            try await services.sessions.rename(session, to: trimmed)
+            try await store(ofSession: id).services.sessions.rename(session, to: trimmed)
         } catch {
             Self.log.error("Rename failed: \(String(describing: error), privacy: .private)")
             project.notice = .failure(title: "Session not renamed", detail: error.message)
@@ -373,11 +479,13 @@ package final class SessionsStore {
 
     // MARK: - The Session screen
 
-    /// Opens a session on the Session screen (View).
+    /// Opens a session on the Session screen (View); the transcript of a session of a server that does not answer is
+    /// there alone.
     package func view(_ session: SessionSummary) {
+        guard !isOffline(session.id) else { return }
         renamingID = nil
         selectedID = session.id
-        let viewer = SessionViewer(summary: session, sessions: services.sessions)
+        let viewer = SessionViewer(summary: session, sessions: store(ofSession: session.id).services.sessions)
         self.viewer = viewer
         if isFollowing { viewer.resume() }
     }
@@ -390,11 +498,12 @@ package final class SessionsStore {
 
     /// The row of a session: where it ran, whether it runs, its time.
     package func row(of session: SessionSummary, now: Date = Date(), calendar: Calendar = .current) -> SessionRow {
-        let liveness = project.liveness(of: session.id, live: liveSessions)
+        let store = store(ofSession: session.id)
+        let liveness = store.liveness(of: session.id, live: liveByPlace[store.place.hostId] ?? [])
         let isBusy = liveness.status?.isBusy ?? false
         return SessionRow(
             summary: session,
-            place: project.place(of: session),
+            place: store.place(of: session),
             liveness: liveness,
             when: SessionDates.when(session.updatedAt, isBusy: isBusy, now: now, calendar: calendar),
             isFavourite: favourites.contains(session.id)

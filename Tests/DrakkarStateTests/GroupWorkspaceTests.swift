@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -420,6 +421,60 @@ struct GroupWorkspaceTests {
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
+    @Test("The folder's question asks of each project's settings files as they are now, not as last read")
+    func questionReadsTheFilesNow() async throws {
+        let (disk, root) = try await plainRoot()
+        let settings = disk.repo("ivroshe/api").appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        try Data(#"{"setup":"touch from-file"}"#.utf8).write(to: settings.appending(path: "workspace.json"))
+        var asked = request(disk, ["api"], in: "ivroshe")
+        asked.agent = .claude
+
+        await root.newWorkspace(asked)
+
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.projects.map(\.name) == ["api"])
+        #expect(question.projects.first?.commands.setup == "touch from-file")
+    }
+
+    @Test("A server's waiting projects join one question of the folder; the answer is kept and runs nothing here")
+    func hostAskedQuestion() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let folder = disk.repo("ivroshe").appending(path: "ws-1", directoryHint: .isDirectory)
+        let commands = WorkspaceCommands(setup: "echo api > api.txt", teardown: nil)
+        let webCommands = WorkspaceCommands(setup: "echo web > web.txt", teardown: nil)
+        root.askHostGroupSetup(
+            at: folder,
+            project: disk.repo("ivroshe/web"),
+            commands: webCommands,
+            origin: .agent(.claude)
+        )
+        root.askHostGroupSetup(
+            at: folder,
+            project: disk.repo("ivroshe/api"),
+            commands: commands,
+            origin: .agent(.claude)
+        )
+        // Told again, as after a reconnect: asked once.
+        root.askHostGroupSetup(
+            at: folder,
+            project: disk.repo("ivroshe/api"),
+            commands: commands,
+            origin: .agent(.claude)
+        )
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.startsOnHost && question.workspace == folder)
+        #expect(question.projects.map(\.name) == ["api", "web"])
+        // The server settled web: it leaves the question.
+        root.settleHostGroupSetup(at: folder, project: disk.repo("ivroshe/web"))
+        #expect(root.groupSetupApproval?.projects.map(\.name) == ["api"])
+        await root.skipGroupSetup(at: folder)
+        #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(root.groupSetup(at: folder) == nil)
+    }
+
     @Test(
         "Run again for a project whose commands wait for Allow asks the folder's Run this setup? first; Run runs them"
     )
@@ -546,7 +601,7 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let api = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }).worktree
         #expect(api.uncommittedCount == 0)
-        let folder = try #require(root.watchedFolders().values.first)
+        let folder = try #require(await root.watchedFolders().values.first)
         #expect(await eventually { watcher.watched.contains(folder.path(percentEncoded: false)) })
 
         // The refreshes the creation asked for are over: from here only an event reads the worktree again.
@@ -580,11 +635,9 @@ struct GroupWorkspaceTests {
             },
             step: { _ in
                 _ = try? await disk.git("worktree", "remove", "--force", api.worktree.path, in: api.project)
-                await MainActor.run {
-                    app.forgetGroup(group.id)
-                    // A list read now, as one scheduled after the creation lands, makes no record again.
-                    root.syncGroupModels()
-                }
+                await MainActor.run { app.forgetGroup(group.id) }
+                // A list read now, as one scheduled after the creation lands, makes no record again.
+                await root.syncGroupModels()
             }
         )
 
@@ -665,7 +718,7 @@ struct GroupWorkspaceTests {
 
         let apiRow = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }?.worktree)
         apiRow.markMerged(tip: tip)
-        root.syncGroupModels()
+        await root.syncGroupModels()
         // web has no commits: it takes no part, api went in.
         #expect(model.isMerged)
 
@@ -736,7 +789,7 @@ struct GroupWorkspaceTests {
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own")
         }
-        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        #expect(RootLink.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
         let review = disk.center.store(for: root)
         let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
         #expect(facts.keptFiles.isEmpty)
@@ -753,7 +806,7 @@ struct GroupWorkspaceTests {
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own after Undo")
         }
-        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        #expect(RootLink.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
         #expect(await disk.removals.unchangedRootCopies(in: group.folder) == [".idea"])
     }
 
@@ -837,7 +890,7 @@ struct GroupWorkspaceTests {
         #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
         // Not copied, nor linked: an untracked file of the root is its own work. What git ignores is linked.
         #expect(!disk.exists(group.folder.appending(path: "notes.txt")))
-        #expect(RootFileLinks.isLink(".env", in: group.folder, root: disk.repo("shop")))
+        #expect(RootLink.isLink(".env", in: group.folder, root: disk.repo("shop")))
         await root.refreshGit()
         for member in root.members { await member.refreshGit() }
         let facts = try #require(try await disk.center.store(for: root).groupDeleteFacts(of: try groupModel(in: root)))

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What a config will run and where its secrets go: what the yellow block lists before Allow.

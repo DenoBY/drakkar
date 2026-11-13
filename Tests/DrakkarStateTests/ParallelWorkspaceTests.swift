@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -199,17 +199,14 @@ struct TargetedRefreshTests {
         #expect(harness.git.numstatRuns.withLock { $0 } == [harness.root])
     }
 
-    @Test("Git's worktree records or the workspaces folder changing run the whole pass")
+    @Test("Git's worktree records or a new folder in the workspaces folder read nothing: the host tells")
     func adminChange() async {
         let fixture = await project()
         let (harness, project) = (fixture.harness, fixture.project)
-        let (one, two) = (fixture.one, fixture.two)
         await project.refreshGit(.paths([path(harness.root, ".git/worktrees/ws-3")]))
-        #expect(Set(harness.git.numstatRuns.withLock { $0 }).isSuperset(of: [harness.root, one, two]))
-
-        harness.git.numstatRuns.withLock { $0 = [] }
         await project.refreshGit(.paths([path(harness.root, ".worktrees/ws-3")]))
-        #expect(Set(harness.git.numstatRuns.withLock { $0 }).isSuperset(of: [harness.root, one, two]))
+        #expect(harness.git.numstatRuns.withLock { $0 }.isEmpty)
+        #expect(harness.git.statusRuns.withLock { $0 }.isEmpty)
     }
 
     @Test("Paths gathered between ticks refresh together once")
@@ -274,13 +271,21 @@ struct GitRefreshRouterTests {
         #expect(router.targets(of: ["/r/.git/logs/refs/heads/feature/c"]).copies == ["/w/repo/ws-2/"])
     }
 
-    @Test("Worktree records, a new folder, packed-refs and main's ref need the whole pass")
+    @Test("A copy's folder, packed-refs and main's ref need the whole pass")
     func fullPass() {
-        for path in [
-            "/r/.git/worktrees/ws-3", "/r/.git/worktrees/ws-1/locked", "/w/repo/ws-3", "/w/repo/ws-1",
-            "/r/.git/packed-refs", "/r/.git/refs/heads/main", "/elsewhere/file",
-        ] {
+        for path in ["/w/repo/ws-1", "/r/.git/packed-refs", "/r/.git/refs/heads/main", "/elsewhere/file"] {
             #expect(router.targets(of: [path]).needsFullPass, "\(path)")
+        }
+    }
+
+    @Test("Worktree records and what comes or goes in a workspaces folder are the host's to tell")
+    func hostTells() {
+        for path in [
+            "/r/.git/worktrees", "/r/.git/worktrees/ws-3", "/r/.git/worktrees/ws-3/HEAD",
+            "/r/.git/worktrees/ws-1/locked", "/r/.git/worktrees/ws-1/drakkar.json", "/w/repo/ws-3",
+            "/w/repo/ws-3/src/a.swift", "/r/.worktrees/old",
+        ] {
+            #expect(router.targets(of: [path]) == GitRefreshTargets(), "\(path)")
         }
     }
 

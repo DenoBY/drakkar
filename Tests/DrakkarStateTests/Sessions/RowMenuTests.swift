@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -122,7 +122,7 @@ struct RowMenuTests {
         let workspace = try #require(project.workspaces.first)
         let menu = try #require(await project.clickRow(workspace, now: now))
         let first = try #require(menu.sessions.first)
-        project.continueSession(first)
+        await project.continueSession(first)
         let tab = try #require(project.tab(for: workspace))
         #expect(project.activeTab === tab)
         let pane = try #require(tab.agentPane)

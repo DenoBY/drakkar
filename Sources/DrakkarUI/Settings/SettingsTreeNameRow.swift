@@ -1,4 +1,3 @@
-import DrakkarCore
 import SwiftUI
 
 /// The name of a new or renamed file or folder, typed in its row of a Settings list: Return gives it, Esc drops it,

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -50,7 +51,7 @@ nonisolated struct WorktreeEventFilter: Sendable, Hashable {
     @MainActor static func spellings(of folder: URL) -> [String] {
         var paths = [folder.standardizedFileURL.path(percentEncoded: false), PathKey.normalized(folder)]
         // A folder that is gone has no canonical path; the other spellings still match its events.
-        if let canonical = try? folder.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
+        if let canonical = PathKey.canonical(folder) {
             paths.append(canonical)
         }
         var unique: [String] = []

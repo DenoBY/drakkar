@@ -1,0 +1,202 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// The folder of requests, `automation-requests/`, read by whoever takes them.
+///
+/// Requests are not trusted: anything with a shell can write that folder. Whoever takes one checks it first.
+package struct AutomationRequestFolder: Sendable {
+    /// The most bytes of one request: a prompt fits, a flood does not.
+    private static let byteLimit = 256 * 1024
+    /// The most requests looked at in one pass, so a flood cannot hold a pass up.
+    private static let passLimit = 200
+
+    /// The folder, for watching.
+    let url: URL
+    let log: any HostLog
+
+    /// The requests of the data folder `folder`, for a part of the machine that is not its host, such as the app's
+    /// start.
+    package init(folder: URL, log: any HostLog = SilentLog()) {
+        self.init(places: AutomationPlaces(folder: folder), log: log)
+    }
+
+    init(places: AutomationPlaces, log: any HostLog) {
+        url = places.requests
+        self.log = log
+    }
+
+    /// Writes a request in one step.
+    ///
+    /// - Parameters:
+    ///   - action: What is asked.
+    ///   - now: The current moment.
+    /// - Returns: The request.
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    @discardableResult
+    package func submit(_ action: AutomationRequest.Action, now: Date) throws(AutomationStoreError)
+        -> AutomationRequest
+    {
+        let request = AutomationRequest(createdAt: now, action: action)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let file = file(of: request.id)
+        let data: Data
+        do {
+            try FileManager.default.createDirectory(
+                at: url,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            data = try encoder.encode(request)
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+        }
+        try AutomationDisk.write(data, to: file, mode: 0o600)
+        return request
+    }
+
+    /// Returns the requests that can be read, oldest first; what cannot be one is removed for good.
+    package func pending() -> [AutomationRequest] {
+        // A dot starts a write that has not finished.
+        let names = AutomationDisk.names(in: url).filter { !$0.hasPrefix(".") }.sorted().prefix(Self.passLimit)
+        return names.compactMap(read).sorted { $0.createdAt < $1.createdAt }
+    }
+
+    /// Removes a request that was taken.
+    ///
+    /// - Returns: False when it was gone: another look took it first.
+    @discardableResult
+    func remove(_ request: AutomationRequest) -> Bool {
+        unlink(file(of: request.id).path(percentEncoded: false)) == 0
+    }
+
+    private func read(name: String) -> AutomationRequest? {
+        let path = url.appending(path: name, directoryHint: .notDirectory).path(percentEncoded: false)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let data = AutomationDisk.readRegularFile(atPath: path, limit: Self.byteLimit),
+            let request = try? decoder.decode(AutomationRequest.self, from: data),
+            name == file(of: request.id).lastPathComponent
+        else {
+            log.info("An unreadable automation request was removed")
+            unlink(path)
+            return nil
+        }
+        return request
+    }
+
+    private func file(of id: UUID) -> URL {
+        url.appending(path: "\(id.uuidString.lowercased()).json", directoryHint: .notDirectory)
+    }
+}
+
+/// The mode file: the user's choice, read afresh at every use.
+package struct AutomationModeStore: Sendable {
+    let file: AutomationStateFile<AutomationModeContents>
+
+    /// The mode of the data folder `folder`, for a part of the machine that is not its host, such as a harness.
+    package init(folder: URL) {
+        self.init(places: AutomationPlaces(folder: folder))
+    }
+
+    init(places: AutomationPlaces) {
+        file = places.mode
+    }
+
+    /// The mode; a missing or unreadable file gives the default.
+    package func read() -> AutomationRunMode {
+        file.read().mode
+    }
+
+    /// Saves the mode the user chose.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    package func write(_ mode: AutomationRunMode) throws(AutomationStoreError) {
+        try file.update { $0.mode = mode }
+    }
+
+    /// The Mac's clock the schedules read; `nil` before a Mac told it.
+    package func timeZone() -> AutomationTimeZone? {
+        file.read().timeZone
+    }
+
+    /// Keeps the Mac's clock for the schedules.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    package func write(_ zone: AutomationTimeZone) throws(AutomationStoreError) {
+        try file.update { $0.timeZone = zone }
+    }
+}
+
+/// Which version of each automation the user was already told changed.
+///
+/// The scheduler writes its own file and banners only while no window is there; the window's side writes its own and
+/// tells while it is there.
+struct AutomationChangeLog: Sendable {
+    private let program: AutomationStateFile<AutomationChangeNotices>
+    private let app: AutomationStateFile<AutomationChangeNotices>
+
+    init(places: AutomationPlaces) {
+        program = places.changeNotices
+        app = places.appChangeNotices
+    }
+
+    /// Whether the window told of `hash` of the automation.
+    func toldByApp(_ id: UUID, hash: String) -> Bool {
+        app.read()[id] == hash
+    }
+
+    /// Whether the scheduler, which banners only while no window is there, took note of `hash` of the automation.
+    func toldByProgram(_ id: UUID, hash: String) -> Bool {
+        program.read()[id] == hash
+    }
+
+    /// Notes that the window told of `hash` of the automation.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    func noteToldByApp(_ id: UUID, hash: String) throws(AutomationStoreError) {
+        try app.update { $0[id] = hash }
+    }
+}
+
+/// ``AutomationScheduleStore`` on `automation-schedule.json`, the one file the scheduler writes.
+actor FileAutomationScheduleStore: AutomationScheduleStore {
+    private let file: AutomationStateFile<AutomationScheduleTimes>
+
+    init(places: AutomationPlaces) {
+        file = places.schedule
+    }
+
+    func since(of id: UUID, now: Date) throws(AutomationStoreError) -> Date {
+        if let since = file.read()[id].since { return since }
+        try file.update { $0[id].since = now }
+        return now
+    }
+
+    func recordRun(of id: UUID, at date: Date) throws(AutomationStoreError) {
+        try file.update {
+            $0[id].lastRun = date
+            $0[id].since = date
+        }
+    }
+
+    func recordMissed(of id: UUID, firing: Date) throws(AutomationStoreError) {
+        try file.update { $0[id].since = firing }
+    }
+
+    func adopt(_ id: UUID, lastRun: Date?, since: Date?) throws(AutomationStoreError) {
+        try file.update { $0[id] = AutomationScheduleTimes.Times(lastRun: lastRun, since: since) }
+    }
+}

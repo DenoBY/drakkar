@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of "Run this setup?" (560 wide, body `gap: 12px`, label to field 6) and Show output.

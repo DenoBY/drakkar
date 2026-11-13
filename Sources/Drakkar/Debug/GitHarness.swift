@@ -1,5 +1,7 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -40,33 +42,56 @@ final class GitHarness {
         let runner = SystemProcessRunner()
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
-        let watcher = SystemFileWatcher()
+        let appState = FileAppStateStore(folder: folder)
         let homes = SandboxHomes(root: root)
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            trash: { _ = try trash($0) },
+            storage: ThisMacHost.storage(in: folder, appState: appState),
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
+        )
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+                worktrees: homes.worktrees(
+                    git: git,
+                    workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                    maker: HostWorkspaceMaker(client: thisMac.client),
+                    scripts: HostWorkspaceMaker(client: thisMac.client),
+                    remover: HostWorkspaceMaker(client: thisMac.client)
+                ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: LoginShellClaudeLocator(runner: runner),
                         writeHookFiles: { endpoint in
-                            HookFiles(settings: try HookSettings.write(for: endpoint, in: folder))
+                            HookFiles(
+                                settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings
+                            )
                         },
                         statusLineCommand: homes.ownStatusLine
                     )
                 ]),
-                hookServer: LocalHookServer(),
-                sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+                hookServer: LocalHookServer(receiver: thisMacHooks),
+                sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
-                appState: FileAppStateStore(folder: folder),
+                appState: appState,
                 notifier: UserNotifier(),
                 fileWatcher: watcher,
-                files: SystemFileProbe(),
-                inventory: homes.inventory(git: git),
-            )
+                folderWatcher: HostFolderWatcher(client: thisMac.client),
+                files: ThisMacHost.fileProbe(of: thisMac.client),
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                agentFiles: HostAgentFiles(client: thisMac.client),
+                inventory: HostWorktrees(client: thisMac.client),
+                occupancy: HostWorktrees(client: thisMac.client),
+                preferences: HostProjectPreferences(client: thisMac.client),
+                commandLines: DarwinProcessTable(),
+                leftBehind: HostWorktrees(client: thisMac.client),
+            ),
+            thisMac: thisMac
         )
-        feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        feature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         feature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: TerminalPool(app: terminalApp, store: store), hooks: hooks)
     }

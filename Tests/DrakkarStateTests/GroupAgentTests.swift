@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -8,7 +9,7 @@ import Testing
 /// The agent of a workspace of a folder of several repositories: where it runs, what it reads and edits,
 /// and its subagents' copies, made by the real `worktree-create` script.
 @MainActor
-@Suite("Agent in a workspace of several repositories", .serialized)
+@Suite("Agent in a workspace of several repositories", .serialized, .hangGuard)
 struct GroupAgentTests {
     static let session = "5b2c7a10-3f4e-4d6a-9a8b-2c1d0e9f8a7b"
 
@@ -58,7 +59,7 @@ struct GroupAgentTests {
     /// Runs the `worktree-create` script as the workspace's agent does, in its folder, and returns the copy.
     func makeCopy(_ fixture: Fixture, name: String) async throws -> URL {
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "cwd": fixture.group.folder.path(percentEncoded: false),
@@ -68,8 +69,7 @@ struct GroupAgentTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: fixture.root.workspaceEnvironment(of: fixture.tab),
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(made.succeeded, "\(made.stderrText)")
@@ -112,8 +112,12 @@ struct GroupAgentTests {
         let docs = fixture.disk.repo("ivroshe/docs")
         #expect(root.additionalDirectories(of: tab).map(PathKey.normalized) == [PathKey.normalized(docs)])
 
+        // This Mac's host knows the pane's place once the window told it, before any hook of its agent.
+        let played = fixture.disk.played
+        let agent = fixture.agent
+        #expect(await eventually { await played.sessionStartContext(ofAgent: agent, session: "s", reason: nil) != nil })
         let context = try #require(
-            await fixture.disk.app.sessionStartContext(forAgent: fixture.agent, event: .sessionStart)
+            await played.sessionStartContext(ofAgent: fixture.agent, session: "s", reason: nil)
         )
         // Named as the sidebar names it, by its branch; the folder `ws-1` is told by its path.
         #expect(fixture.model.name == "login")
@@ -139,32 +143,8 @@ struct GroupAgentTests {
         #expect(context.contains("add_workspace_project"))
         #expect(context.contains("merge that branch in each project where it has commits"))
         // A subagent learns its own place from its copy.
-        #expect(await fixture.disk.app.sessionStartContext(forAgent: fixture.agent, event: .subagentStart) == nil)
-    }
-
-    @Test("The agent edits its folder and projects; a project left out, the root and another workspace are read-only")
-    func editScope() async throws {
-        let fixture = try await fixture()
-        let (disk, root, group) = (fixture.disk, fixture.root, fixture.group)
-        await root.newWorkspace(request(disk, ["web", "docs"], branch: "other"))
-        let other = try #require(disk.app.workspaceGroups.first { $0.id != group.id })
-        let scope = try #require(disk.app.editScope(ofAgent: fixture.agent))
-        let folders = Set(scope.folders.map(PathKey.normalized))
-        #expect(folders.contains(PathKey.normalized(group.folder)))
-        #expect(folders.isSuperset(of: group.members.map { PathKey.normalized($0.worktree) }))
-        let docs = disk.repo("ivroshe/docs")
-        #expect(scope.projectsLeftOut.map(PathKey.normalized) == [PathKey.normalized(docs)])
-        let readOnly = Set(scope.readOnly.map(PathKey.normalized))
-        #expect(readOnly.contains(PathKey.normalized(root.main.path)))
-        #expect(readOnly.contains(PathKey.normalized(docs)))
-        #expect(readOnly.contains(PathKey.normalized(other.folder)))
-        #expect(readOnly.isDisjoint(with: folders))
-        let refusal = scope.refusal(of: docs.appending(path: "README.md").path(percentEncoded: false), inProject: docs)
-        #expect(refusal.contains("is in project docs, which workspace"))
-        #expect(refusal.contains("add_workspace_project"))
-        // The root has no git: its files are links to one original.
-        #expect(scope.sharedRoot.map { PathKey.normalized($0.root) } == PathKey.normalized(root.main.path))
-        #expect(scope.sharedRoot?.projects.count == 3)
+        let subagent = #"{"hook_event_name":"SubagentStart","session_id":"s","agent_id":"a-1"}"#
+        #expect(await fixture.disk.played.context(answering: subagent, ofAgent: fixture.agent) == nil)
     }
 
     @Test("A subagent's copy holds every project, shows once under the workspace, and goes whole once all are merged")
@@ -176,8 +156,8 @@ struct GroupAgentTests {
         // A file of the folder's own, such as its copy of the root's notes, is the workspace's: edits land there.
         try disk.write("plan.md", "plan\n", in: fixture.model.path)
         let copy = try await makeCopy(fixture, name: "agent-g1")
-        #expect(RootFileLinks.isLink("plan.md", in: copy, root: fixture.model.path))
-        #expect(RootFileLinks.isLink("compose.yml", in: copy, root: disk.repo("ivroshe")))
+        #expect(RootLink.isLink("plan.md", in: copy, root: fixture.model.path))
+        #expect(RootLink.isLink("compose.yml", in: copy, root: disk.repo("ivroshe")))
         let environment = root.workspaceEnvironment(of: fixture.tab)
         #expect(
             WorkspaceEnvironment.path(of: copy) == (environment[WorkspaceEnvironment.agentWorktrees] ?? "")

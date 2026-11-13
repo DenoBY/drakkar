@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import Testing
 
 @testable import DrakkarState
@@ -69,6 +69,24 @@ struct ExitStripShownTests {
         #expect(deleted == ExitStrip.Shown(lead: .dot(.idle), title: "docs-update deleted", detail: time))
     }
 
+    @Test("Scratch reconnecting to its server leads with a grey dot and names its agent; its other links are a pane's")
+    func scratchLink() {
+        #expect(
+            ExitStrip.Shown.scratchLink(.reconnecting, on: "dev-1", agent: .claude)
+                == ExitStrip.Shown(
+                    lead: .dot(.quiet),
+                    title: "Reconnecting to dev-1…",
+                    detail: "",
+                    note: "claude keeps running there",
+                    isQuiet: true
+                )
+        )
+        #expect(
+            ExitStrip.Shown.scratchLink(.lost(at: "03:12"), on: "dev-1", agent: .claude)
+                == .link(.lost(at: "03:12"), on: "dev-1")
+        )
+    }
+
     @Test("A terminal that did not start shows the time of the failure")
     func startFailed() {
         let shown = ExitStrip.Shown.startFailed(at: date)
@@ -77,7 +95,10 @@ struct ExitStripShownTests {
 
     @Test(
         "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
-        arguments: [ExitStrip.Kind.paneExited, .retired, .startFailed, .scratchExited]
+        arguments: [
+            ExitStrip.Kind.paneExited, .retired, .startFailed, .scratchExited, .linkLost, .linkSignIn,
+            .serverStartFailed, .serverSetUp, .scratchLost,
+        ]
     )
     func clearOfButtons(kind: ExitStrip.Kind) {
         let strip = ExitStrip(kind)
@@ -86,6 +107,10 @@ struct ExitStripShownTests {
             case .retired: .retired(PaneRetirement(workspace: "docs", mergedInto: nil, date: date, batch: UUID()))
             case .startFailed: .startFailed(at: date)
             case .paneExited, .scratchExited: .exited(PaneExit(code: 1, date: date), of: .claude)
+            case .linkLost, .scratchLost: .link(.lost(at: "03:12"), on: "dev-1")
+            case .linkSignIn, .linkQuiet: .link(.signInExpired, on: "dev-1")
+            case .serverStartFailed: .startFailed(at: date, because: "dev-1: No space left on device.")
+            case .serverSetUp: .startFailed(at: date, because: "Claude Code isn't installed on dev-1.")
             }
         strip.show(shown)
         for width in stride(from: CGFloat(960), through: 380, by: -20) {

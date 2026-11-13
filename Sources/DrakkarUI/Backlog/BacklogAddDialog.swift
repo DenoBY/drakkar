@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Add to Backlog (⇧⌘B, New task) from any mode: a title, an optional description and label; the task goes

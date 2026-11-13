@@ -1,7 +1,9 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Worktree trash", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
@@ -26,6 +28,7 @@ struct WorktreeTrashTests {
             try await repo.commitAll("init")
             manager = GitWorktreeManager(
                 git: TempRepository.client,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 runner: TempRepository.runner,
                 shell: "/bin/sh",
                 trash: trash
@@ -72,10 +75,13 @@ struct WorktreeTrashTests {
         }
 
         func inventoryPaths() async throws -> [String] {
-            let inventory = GitWorktreeInventory(
+            let inventory = DiskWorktreeInventory(
                 git: TempRepository.client,
-                probes: AgentAdapters.copyProbes(claudeHome: ClaudeHome(root: repo.sibling("claude"))),
-                home: repo.sibling("home")
+                agents: AgentAdapters.registry,
+                probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: repo.sibling("claude")))],
+                home: repo.sibling("home"),
+                creationDate: FileCreationDate.of,
+                log: SilentLog()
             )
             return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
                 .entries.map(\.worktree.path.lastPathComponent)
@@ -351,7 +357,12 @@ struct WorktreeTrashTests {
         #expect(!Self.exists(planted) && fixture.teardownRan() == nil)
         #expect(Self.exists(record.trashedFolder) && Self.exists(record.recordFile))
         // Another Drakkar's data folder knows nothing of it either.
-        let other = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+        let other = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         #expect(await other.purge(result.trashed, teardown: .run(limit: .seconds(600))).teardowns.isEmpty)
         #expect(fixture.teardownRan() == nil)
     }
@@ -431,6 +442,22 @@ struct WorktreeTrashTests {
         #expect(!Self.exists(record.recordFile))
     }
 
+    @Test("Undo of an entry a purge holds leaves it in the trash, and brings it back once the purge let go")
+    func lockedEntryNotRestored() async throws {
+        let fixture = try await Fixture()
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.remove(workspace.path, force: .none)])
+        let record = try #require(result.trashed.first)
+        let lock = try #require(WorktreeTrash.lock(record))
+        let failures = await fixture.manager.restore(result.trashed)
+        WorktreeTrash.release(lock)
+        #expect(failures.map(\.reason) == ["A purge is erasing it."])
+        #expect(Self.exists(record.trashedFolder) && !Self.exists(workspace.path))
+
+        #expect(await fixture.manager.restore(result.trashed).isEmpty)
+        #expect(Self.exists(workspace.path))
+    }
+
     @Test("A purge of an entry another purge holds does nothing")
     func lockedEntrySkipped() async throws {
         var fixture = try await Fixture()
@@ -480,12 +507,12 @@ struct WorktreeTrashTests {
             let current = try #require(result.trashed.first)
             // As an earlier Drakkar left it: the folder itself named `<id>-<name>`, no teardown.
             try FileManager.default.moveItem(at: current.trashedFolder, to: current.original)
-            WorktreeTrash.forget(current)
+            WorktreeTrash.forget(current, log: SilentLog())
             try FileManager.default.removeItem(at: current.trashEntry)
             var old = current
             old.version = 1
             old.entry = "0123abcd-\(current.name)"
-            try WorktreeTrash().put(old)
+            try WorktreeTrash().put(old, log: SilentLog())
             entries.append(old)
         }
         let trash = fixture.root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)

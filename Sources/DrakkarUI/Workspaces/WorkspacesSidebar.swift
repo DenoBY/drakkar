@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the Workspaces sidebar: section labels, New workspace and the Initialize git block.
@@ -66,6 +67,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Clean up is reading the copies or asking: a second click, such as a double-click's, does nothing.
     var isAskingCleanup = false
     let externalHeader = ExternalHeader()
+    /// The problems of the machines of the workspaces, once each above the list.
+    var banners: [MachineBannerView] = []
+    /// The rows of the project's other places: their main checkouts and workspaces.
+    let placeRows = PlaceRowCache()
     private var order: [Slot] = []
     private var loop: ObservationLoop?
 
@@ -102,6 +107,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
         noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
+        placeRows.wire = { [weak self] row, store, path in self?.wirePlaceRow(row, of: store, at: path) }
         [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, noGit]
             .forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -139,13 +145,21 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         newWorkspace.main.toolTip = Keymap.tip(
             rootRow == nil
                 ? "\(AgentKind.defaultAgent.name.capitalized) in a new workspace from \(project.mainName)"
+                    + (placeMachine(of: project).map { " on \($0.name)" } ?? "")
                 : "Choose the projects of a new workspace",
             command: "newWorkspace",
             in: project.app?.settings.keymap ?? [:]
         )
-        order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
+        appendBanners(project, into: &order)
+        order.append(
+            Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, banners.isEmpty ? 0 : MachineMetrics.bannerGap)
+        )
+        let places = otherPlaces(of: project)
+        appendPlaceMains(places.before, into: &order)
         let mainTabs = project.mainTabs
-        mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
+        var mainContent = Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow)
+        mainContent.machine = placeMachine(of: project)
+        mainRow.show(mainContent)
         mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
         order.append(Slot(mainRow, mainRow.height, 0))
 
@@ -162,6 +176,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 }
             }
         }
+
+        appendPlaceMains(places.after, into: &order)
 
         noGit.isHidden = hasRepositories || project.repository == .unknown
         if !noGit.isHidden {
@@ -180,6 +196,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             tabRows[id] = nil
         }
         worktreeRows.prune(keeping: Set(order.map { ObjectIdentifier($0.view) }))
+        prunePlaceRows(keeping: order)
         openGroups.keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.app?.settings.keymap ?? [:])
@@ -193,7 +210,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// The row of the main checkout: its branch, or in a folder of several repositories the folder's name,
     /// how many projects it holds and every project's changes.
-    private static func mainContent(
+    static func mainContent(
         of project: ProjectStore,
         activeTab: TabModel?,
         rootRow: MultiRepoRootRow?
@@ -253,11 +270,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
         // One an agent in the main checkout made is listed here too, as one made with New workspace:
         // nothing stands under YOUR BRANCH.
+        let places = otherPlaces(of: project)
+        appendPlaceWorkspaces(places.before, into: &order)
         for workspace in project.topLevelWorkspaces {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
             appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
         }
         appendPending(project, into: &order)
+        appendPlaceWorkspaces(places.after, into: &order)
         // The rows this section shows, those of other projects' children and of the ones being made
         // included.
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
@@ -413,7 +433,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     /// What a workspace row shows: name, note, status and its diff against the branch it merges into.
-    private func rowContent(
+    func rowContent(
         _ workspace: WorkspaceModel,
         status: AgentStatus,
         project: ProjectStore,
@@ -444,6 +464,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.diff = nil
         }
         content.runningSetup = project.runningSetup(at: workspace.path)
+        markMachine(of: workspace, in: &content)
         // A merge or rebase stopped halfway waits for the user, whatever its agent does: `merging · 2 conflicts`.
         if workspace.stoppedOperation != nil {
             content.status = .waiting
@@ -570,7 +591,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             case .tryAgain:
                 Task { await project.retryWorkspace() }
             case .showFolder:
-                NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
+                let folder = project.workspacesFolder
+                NSWorkspace.shared.activateFileViewerSelecting([
+                    FinderPaths.isFolder(folder) ? folder : project.project.root
+                ])
             case .deleteLeftBehind:
                 self.deleteLeftBehind(of: error, from: project)
             case .dismiss:
@@ -647,6 +671,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
+        if let banner = view as? MachineBannerView { return banner.height(forWidth: bounds.width) }
         if let card = view as? WorkspaceErrorCard { return card.height(forWidth: bounds.width) }
         if let actions = view as? RowActionsView { return actions.height(forWidth: bounds.width) }
         if let row = view as? WorkspaceRowView { return row.height(forWidth: bounds.width) }
@@ -756,9 +781,24 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 )
             )
         }
-        items += revealItems(for: project.main.path)
-        let menu = PopupMenu(items, width: Metrics.rowMenuWidth)
+        // A server's folder is not on this Mac: Finder has nothing to show.
+        let reveal = revealItems(for: project.main.path)
+        items += reveal.filter { entry in
+            guard project.isServerPlace, case .item(let item) = entry else { return true }
+            return item.title != "Reveal in Finder"
+        }
+        var entries = offlineEntries(items, for: .branch(project.project.root.path))
+        let places = placeItems(for: project)
+        if !places.isEmpty { entries += [.divider] + places }
+        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
+    }
+
+    /// Opens the context menu of YOUR BRANCH's row, as a right click on it would: for the harness, and for a right
+    /// click on it in the sidebar of another place.
+    package func showMainMenu() {
+        let row = mainRow
+        showMainMenu(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
     /// Opens the context menu of the row for `folderName`, as a right click on it would; for the harness.
@@ -769,7 +809,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         showMenu(for: workspace, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
-    /// Disables a Merge, Push or PR row and says why: briefly on the right, in full in the hint.
+    /// Disables a Merge or Push row and says why: briefly on the right, in full in the hint.
     private static func finishItem(_ item: MenuItem, block: FinishBlock?) -> MenuItem {
         guard let block else { return item }
         var item = item
@@ -819,7 +859,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let fullSetup = group == nil ? Self.fullSetupItems(for: path, in: project) : []
         let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
         let mergeTitle = several.map { GroupFinishTitle.merge($0.finishCount) } ?? "Merge into \(mergeInto)…"
-        let pullRequestTitle = GroupFinishTitle.pullRequests(several?.finishCount ?? 1)
         let addProject: [MenuEntry] = group == nil ? [] : [.divider, .item(addProjectItem(to: workspace, in: project))]
         let entries: [MenuEntry] =
             stopSetup + [
@@ -854,16 +893,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         block: workspace.pushBlock
                     )
                 ),
-                .item(
-                    Self.finishItem(
-                        MenuItem(pullRequestTitle, icon: .pullRequest) { [weak project, weak workspace] in
-                            guard let project, let workspace else { return }
-                            hooks.pullRequest?(project, workspace)
-                        },
-                        block: workspace.pushBlock
-                    )
-                ),
-            ] + addProject + [
+            ] + moveItems(for: workspace, in: project) + addProject + [
                 .item(
                     MenuItem(
                         "Rename…",
@@ -887,10 +917,13 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     }()
                 ),
             ]
-        // Room for a reason on the right of "Push and create PR…" or "Run full setup".
+        // Room for a reason on the right of "Push branch" or "Run full setup".
         let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
-        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
+        let menu = PopupMenu(
+            offlineEntries(entries, for: .workspace(workspace.path.path)),
+            width: Metrics.rowMenuWidth + (blocked ? 110 : 0)
+        )
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 

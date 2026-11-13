@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -31,8 +33,10 @@ enum WorkspaceWaitScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AppStore+WorkspaceHolds.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkspaceReports.swift",
+            "Sources/DrakkarState/Agents/AppStore+WorkTold.swift",
+            "Sources/Drakkar/EngineHooks.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
-            "Sources/DrakkarServices/Claude/HookSettings.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
             "Sources/DrakkarUI/Components/StatusDot.swift",
@@ -162,7 +166,7 @@ enum WorkspaceWaitScenario {
         ) {
             AgentStatusScenario.look(at: project, s: s)
             // Longer than the steps below: until the wake prompt is sent, nothing else ends the creator's wait.
-            s.app.store.agentWakeGrace = .seconds(120)
+            await slowReportWakes(s: s)
             send(.stop, from: cartAgent, message: "Cart added; 12 tests pass.", s: s)
         }
         try await s.step("Look at the creator's terminal") {
@@ -303,7 +307,7 @@ enum WorkspaceWaitScenario {
                 + "StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            _ = s.app.store.statusLine(usage, fromAgent: child.agentID)
+            s.app.store.playUsage(usage, ofAgent: child.agentID)
             send(.stopFailure, from: child, error: "rate_limit", message: "Half the cart is done.", s: s)
         }
         try await s.step("Look at the creator's tab") {
@@ -602,6 +606,11 @@ enum WorkspaceWaitScenario {
     /// The prompt Claude Code wakes an agent with when its async `Stop` hook exits 2.
     private static let wakePrompt =
         "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>"
+
+    /// Gives the agents sent reports two minutes to wake with them in this Mac's host: longer than the steps that follow.
+    private static func slowReportWakes(s: ScenarioContext) async {
+        await s.app.launched.thisMac.engine.setReportWakeGrace(.seconds(120))
+    }
 
     /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook server
     /// hands it over: on `session`, the pane's own unless given, with the `source`, `reason`, `error`, last

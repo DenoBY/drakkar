@@ -1,0 +1,330 @@
+import DrakkarMachineLink
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarRemote
+import DrakkarState
+import DrakkarUI
+import Foundation
+import Testing
+
+/// How the servers' facts read on the machine screens.
+@MainActor
+struct MachineMappingTests {
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+    static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    static let online = RemoteHostClient.Status.online(
+        InitializeResult(
+            hostId: HostID(rawValue: "s"),
+            build: "100",
+            protocolVersion: ProtocolVersion.current,
+            capabilities: [],
+            os: "linux",
+            arch: "x86_64",
+            hostTime: Timestamp(rawValue: 0),
+            runId: UUID()
+        )
+    )
+
+    func health(_ status: RemoteHostClient.Status, _ concerns: MachineConcerns = MachineConcerns()) -> MachineHealth {
+        MachineState.health(
+            of: status,
+            concerns: concerns,
+            lastSeen: Self.now - 600,
+            now: Self.now,
+            calendar: Self.calendar
+        )
+    }
+
+    @Test func theClientsStatusIsTheMachinesHealthAndItsPanesLink() {
+        let since = MachineTime.words(Self.now - 600, now: Self.now, calendar: Self.calendar)
+        #expect(since == "07:50")
+        #expect(health(.connecting) == .connecting)
+        #expect(health(.reconnecting(since: Self.now)) == .connecting)
+        #expect(health(.offline(since: Self.now - 600)) == .offline(since: "07:50"))
+        #expect(health(.updating) == .updating)
+        #expect(health(.needsAttention(.ssh(.authenticationFailed))) == .offline(since: "07:50"))
+        #expect(MachineState.lastError(of: .needsAttention(.ssh(.authenticationFailed))) != nil)
+        #expect(
+            health(.needsAttention(.install(.noHome))) == .failed(.host("The user has no home folder on the server."))
+        )
+        #expect(health(Self.online) == .online)
+        #expect(MachineTime.words(Self.now - 86_400 * 3, now: Self.now, calendar: Self.calendar) == "12 Jan 08:00")
+
+        func link(_ status: RemoteHostClient.Status, _ concerns: MachineConcerns = MachineConcerns()) -> PaneLink? {
+            MachineState.link(
+                of: status,
+                concerns: concerns,
+                lastSeen: Self.now - 600,
+                now: Self.now,
+                calendar: Self.calendar
+            )
+        }
+        #expect(link(.reconnecting(since: Self.now)) == .reconnecting)
+        #expect(link(.offline(since: Self.now - 600)) == .detached(since: "07:50"))
+        #expect(link(.updating) == .updating)
+        #expect(link(Self.online) == nil)
+        #expect(link(Self.online, MachineConcerns(troubles: [.claudeLogin])) == .signInExpired)
+    }
+
+    @Test func whatTheHostTellsTurnsAnOnlineMachineYellowOrRed() {
+        let day: TimeInterval = 86_400
+        let token = ClaudeAuthStatus(method: .oauthToken, signedIn: true)
+        let soon = MachineConcerns(claude: token, tokenSince: Self.now - 363 * day)
+        #expect(health(Self.online, soon) == .attention(.signInExpiring(days: 2, method: .token)))
+        let gone = MachineConcerns(claude: token, tokenSince: Self.now - 366 * day)
+        #expect(health(Self.online, gone) == .failed(.signInExpired))
+        let account = ClaudeAuthStatus(method: .account, signedIn: true, expiresAt: Self.now + day / 2)
+        #expect(
+            health(Self.online, MachineConcerns(claude: account))
+                == .attention(.signInExpiring(days: 1, method: .account))
+        )
+        #expect(
+            health(Self.online, MachineConcerns(claude: ClaudeAuthStatus(method: .none, signedIn: false)))
+                == .failed(.signInExpired)
+        )
+        #expect(health(Self.online, MachineConcerns(troubles: [.gitAccess, .diskSpace])) == .attention(.noGitAccess))
+        #expect(health(Self.online, MachineConcerns(troubles: [.diskSpace])) == .attention(.lowDisk))
+        #expect(health(Self.online, MachineConcerns(setupFinished: false)) == .attention(.setupUnfinished))
+        let notices = [
+            HostNotice(at: Timestamp(rawValue: 0), kind: .machine, subject: "m", trouble: .gitAccess),
+            HostNotice(at: Timestamp(rawValue: 0), kind: .done, subject: "a"),
+        ]
+        #expect(MachineConcerns.troubles(of: notices) == [.gitAccess])
+    }
+
+    @Test func noticesAndPowerReadAsTheBellAndTheAwakeLine() {
+        let away = AwaySummary(
+            [
+                ("dev-1", NoticeSummary(events: 9, waiting: 1)),
+                ("dev-2", NoticeSummary(events: 0, waiting: 0)),
+                ("dev-3", NoticeSummary(events: 3, waiting: 1)),
+            ],
+            since: Self.now - 600,
+            now: Self.now,
+            calendar: Self.calendar
+        )
+        #expect(away == AwaySummary(since: "07:50", events: 12, waiting: 2, machines: ["dev-1", "dev-3"]))
+        #expect(away?.systemNotification.body == "12 events on your servers; 2 agents wait for an answer.")
+        #expect(AwaySummary([("dev-1", NoticeSummary(events: 0, waiting: 0))], since: Self.now) == nil)
+
+        let awake = AwakeNow(
+            AwakeStatus(enabled: true, canHold: true, holding: true, agents: 2, runs: 1),
+            serverAgents: [("dev-1", 3)]
+        )
+        #expect(awake.line == "Now: keeping this Mac awake — 2 agents working and 1 automation run going here.")
+        let idle = AwakeNow(
+            AwakeStatus(enabled: false, canHold: true, holding: false, agents: 0, runs: 0),
+            serverAgents: [("dev-1", 1)]
+        )
+        #expect(idle.line == "Now: nothing works on this Mac. 1 agent works on dev-1; it doesn't need this Mac awake.")
+    }
+
+    @Test func originsReadAsHostings() {
+        #expect(GitHostings.host(of: "git@github.com:me/a.git") == "github.com")
+        #expect(GitHostings.host(of: "https://GitHub.com/me/b") == "github.com")
+        #expect(GitHostings.host(of: "ssh://git@git.home.lan:2222/me/c") == "git.home.lan:2222")
+        #expect(GitHostings.host(of: "ssh://git@gitlab.com:22/me/c") == "gitlab.com")
+        #expect(GitHostings.host(of: "/srv/repos/x.git") == nil)
+        #expect(GitHostings.host(of: "file:///srv/repos/x.git") == nil)
+        #expect(
+            GitHostings.access(.denied(message: "Permission denied (publickey)."))
+                == .denied("Permission denied (publickey).")
+        )
+        #expect(GitHostings.access(.reachable) == .fetchAndPush)
+    }
+
+    @Test func theCheckReadsAsRequirementsWithTheirCommands() throws {
+        var alpine = ServerCheck.ready
+        alpine.cLibrary = .musl
+        alpine.systemName = "Alpine Linux v3.20"
+        alpine.user = "dev"
+        alpine.systemd = true
+        alpine.memoryBytes = 2 << 30
+        for tool in ["ssh", "git", "bash", "curl", "rg", "bwrap"] { alpine.tools[tool] = nil }
+        let requirements = ServerRequirements(alpine)
+        let lines = requirements.lines
+        #expect(lines.map(\.kind) == [.system, .disk, .memory, .tools, .ssh, .git, .linger, .sandbox])
+        #expect(lines.map(\.verdict) == [.met, .met, .warning, .warning, .warning, .warning, .warning, .warning])
+        #expect(lines[0].title == "Linux x86_64" && lines[0].detail == "Alpine Linux v3.20")
+        #expect(lines[2].title == "Memory: 2 GB — Claude Code needs 4 GB")
+        #expect(
+            lines.map(\.command) == [
+                nil, nil, nil, "sudo apk add bash curl ripgrep libgcc libstdc++", "sudo apk add openssh-client",
+                "sudo apk add git", "sudo loginctl enable-linger dev", "sudo apk add bubblewrap",
+            ]
+        )
+        #expect(requirements.subtitle(address: "dev@box") == "dev@box · Alpine Linux v3.20 · x86_64")
+
+        var ubuntu = alpine
+        ubuntu.cLibrary = .glibc
+        ubuntu.tools["gzip"] = nil
+        let blocking = ServerRequirements(ubuntu).lines.filter { $0.verdict == .blocking }
+        #expect(blocking.map(\.kind) == [.installTools])
+        #expect(blocking.first?.command == "sudo apt-get update && sudo apt-get install -y gzip coreutils")
+        let curl = try #require(ServerRequirements(ubuntu).fix(.tools))
+        #expect(curl.shown == "sudo apt-get update && sudo apt-get install -y curl")
+        // The package lists come first on a fresh image; the packages are the Mac's words, never the server's.
+        #expect(curl.runs == ["/bin/sh", "-c", "apt-get update && exec apt-get install -y \"$@\"", "sh", "curl"])
+
+        var unknown = alpine
+        unknown.cLibrary = nil
+        #expect(ServerRequirements(unknown).fix(.git) == nil)
+        var other = ServerCheck.ready
+        other.architecture = "riscv64"
+        #expect(ServerRequirements(other).lines.first?.verdict == .blocking)
+    }
+
+    @Test func theMovesProgressReadsAsTheSheetsSteps() throws {
+        var facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
+        facts.claudeUpdate = VersionChange(from: "2.1.89", to: "2.1.90")
+        let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1")
+        relay.report(.checking)
+        relay.report(.updatingClaude(try #require(ClaudeVersion("2.1.90"))))
+        #expect(model.progress[.updateClaude] == .running(0))
+        relay.report(.packing)
+        relay.report(.sending(part: .workspace, sent: 50, total: 200))
+        #expect(model.progress[.updateClaude] == .done)
+        #expect(model.progress[.send] == .running(0.25))
+        relay.failed(.interrupted)
+        #expect(
+            model.stage
+                == .failed(
+                    .send,
+                    reason: "A machine was not reached again in time: Retry goes on from here.",
+                    output: nil
+                )
+        )
+        model.press(.retry)
+        relay.report(.sending(part: .workspace, sent: 200, total: 200))
+        relay.report(.sending(part: .sessions, sent: 1, total: 2))
+        #expect(model.progress[.importing] == .running(0.5))
+        relay.report(.verifying)
+        relay.report(.switching)
+        relay.report(.cleaningUp)
+        #expect(model.progress[.switchOver] == .done)
+        relay.failed(.target(.offline))
+        #expect(
+            model.stage == .failed(.cleanUp, reason: "dev-1 stopped the move.", output: "The server is not connected.")
+        )
+
+        let other = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        let otherRelay = MoveSheetRelay(model: other, from: "This Mac", to: "dev-1")
+        otherRelay.report(.packing)
+        otherRelay.failed(.noSpace(needed: 3_000_000_000, free: 1_000_000_000))
+        #expect(other.stage == .failed(.send, reason: "dev-1 has 1 GB free; the move needs about 3 GB.", output: nil))
+    }
+
+    @Test("Claude Code the move did not update tells why with its command; one the user updates gives the command")
+    func aClaudeNotUpdatedTellsTheCommand() throws {
+        let version = try #require(ClaudeVersion("2.1.96"))
+        let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "dev-1", to: "This Mac", branch: "f")
+        let failed = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        MoveSheetRelay(model: failed, from: "dev-1", to: "This Mac").failed(
+            .claudeNotUpdated(
+                version,
+                MoveUpdateFailure(.claudeFailed("Error: download failed"), command: "claude install 2.1.96")
+            )
+        )
+        #expect(
+            failed.stage
+                == .failed(
+                    .updateClaude,
+                    reason: "Claude Code 2.1.96 could not be installed on This Mac.",
+                    output: "claude install 2.1.96\nError: download failed"
+                )
+        )
+        let theirs = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        MoveSheetRelay(model: theirs, from: "dev-1", to: "This Mac").failed(
+            .claudeNotUpdated(version, MoveUpdateFailure(nil, command: "brew upgrade --cask claude-code"))
+        )
+        #expect(
+            theirs.stage
+                == .failed(
+                    .updateClaude,
+                    reason: "Run this on This Mac to bring Claude Code to 2.1.96, then Retry.",
+                    output: "brew upgrade --cask claude-code"
+                )
+        )
+    }
+
+    @Test("A move that updates the target's Claude shows the step with both versions, and Send its bytes")
+    func theMovesFactsFollowItsProgress() throws {
+        let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
+        let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1", targetVersion: "2.1.94")
+        model.press(.confirm)
+        #expect(!model.steps.contains(.updateClaude))
+        relay.report(.updatingClaude(try #require(ClaudeVersion("2.1.96"))))
+        #expect(model.facts.claudeUpdate == VersionChange(from: "2.1.94", to: "2.1.96"))
+        #expect(model.steps.first == .updateClaude)
+        relay.report(.sending(part: .workspace, sent: 2_100_000, total: 3_500_000))
+        // The numbers are the user's locale's: the comparison takes either separator.
+        #expect(model.facts.size.replacing(",", with: ".") == "2.1 of 3.5 MB")
+        relay.report(.sending(part: .workspace, sent: 3_500_000, total: 3_500_000))
+        #expect(model.facts.size.replacing(",", with: ".") == "3.5 MB")
+    }
+
+    @Test func aSandboxThatDoesNotStartNamesItsFirstCauseAndYellowsTheMachine() {
+        let missing = SandboxCheck(bwrap: false, socat: false, userNamespaces: .deniedByAppArmor)
+        #expect(SandboxWords.reason(missing) == "bubblewrap and socat are missing")
+        #expect(SandboxWords.isFixable(missing))
+        #expect(
+            SandboxWords.why(missing, on: "dev-4").hasSuffix(
+                "Without them automations with commands don't start; agents work."
+            )
+        )
+        let profile = SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedByAppArmor)
+        #expect(SandboxWords.reason(profile) == "AppArmor blocks bubblewrap")
+        #expect(SandboxWords.why(profile, on: "dev-4").contains("this one is for bwrap alone. Without it"))
+        let sysctl = SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedBySysctl)
+        #expect(SandboxWords.reason(sysctl) == "user namespaces are off")
+        #expect(!SandboxWords.isFixable(sysctl))
+        #expect(SandboxWords.note(sysctl, on: "dev-1").hasPrefix("Turned off by the server's owner (sysctl)."))
+        let denied = SandboxCheck(bwrap: true, socat: true, userNamespaces: .denied)
+        #expect(SandboxWords.reason(denied) == "bubblewrap can't start here")
+        #expect(SandboxWords.note(denied, on: "dev-1").hasPrefix("bubblewrap fails on dev-1 for a reason"))
+        #expect(SandboxWords.reason(SandboxCheck(bwrap: true, socat: true, userNamespaces: .allowed)) == nil)
+
+        let concerns = MachineConcerns(sandbox: profile)
+        #expect(
+            health(Self.online, concerns) == .attention(.noSandbox(reason: "AppArmor blocks bubblewrap"))
+        )
+        #expect(health(Self.online, concerns).word == "Sandbox for commands: AppArmor blocks bubblewrap")
+    }
+
+    @Test func theScratchWindowsLinkFollowsItsServerWhileItRunsAndIsLostWhenItsSessionEndedWithIt() {
+        let now = Self.now
+        let calendar = Self.calendar
+        let link = { (screen: ScratchScreen, ended: Date?, health: MachineHealth?) in
+            ScratchMachines.link(
+                screen: screen,
+                endedWithMachine: ended,
+                health: health,
+                now: now,
+                calendar: calendar
+            )
+        }
+        #expect(link(.running, nil, .connecting) == .reconnecting)
+        #expect(link(.running, nil, .online) == nil)
+        // This Mac's agent has no link.
+        #expect(link(.running, nil, nil) == nil)
+        #expect(link(.ended, now.addingTimeInterval(-60), .online) == .lost(at: "07:59"))
+        // An agent that ended by itself is an exit.
+        #expect(link(.ended, nil, .online) == nil)
+        #expect(link(.starting, nil, .connecting) == nil)
+    }
+}
+
+@MainActor
+private final class IdleMover: WorkspaceMoving {
+    func move(stopAgent: Bool, runSetup: Bool) {}
+    func cancel() {}
+    func retry() {}
+    func resolve(_ blocker: MoveBlocker) {}
+    func addOtherWays() {}
+}

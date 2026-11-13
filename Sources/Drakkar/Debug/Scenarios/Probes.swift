@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -30,8 +32,9 @@ struct UIProbe {
     /// The visible project window that shows the project rooted at `root`.
     func projectWindow(of root: URL) throws(ScenarioCheckFailure) -> NSWindow {
         let project = try project(at: root)
+        // The window of the project's tab, whichever of its places it shows.
         let window = NSApp.windows.first { window in
-            window.isVisible && (window.windowController as? ProjectWindowController)?.project === project
+            window.isVisible && (window.windowController as? ProjectWindowController)?.project?.tabStore === project
         }
         guard let window else {
             let visible = NSApp.windows.filter(\.isVisible).map { $0.title.isEmpty ? "untitled" : $0.title }
@@ -426,7 +429,7 @@ struct DiskProbe {
 
     /// The command line `pid` runs, words joined by spaces; empty when it is gone.
     func commandLine(of pid: Int32) -> String {
-        SystemProcessCommandLines().arguments(of: pid)?.joined(separator: " ") ?? ""
+        DarwinProcessTable().arguments(of: pid)?.joined(separator: " ") ?? ""
     }
 
     /// The trashed folder whose record the trash mark `mark` in a gitdir names.

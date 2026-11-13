@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Review compares a copy with: the `Uncommitted | vs <base>` switch of its header.
@@ -26,8 +26,6 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
     package enum Source: Sendable, Hashable {
         /// The branch's own copy on origin: the view is what is not pushed yet.
         case notPushed
-        /// The branch the pull request of this branch goes into.
-        case pullRequest(number: Int)
         /// The repository's default branch: the one `origin/HEAD` points to, else `main` or `master`.
         case defaultBranch
         /// The branch a workspace merges into: the main checkout's, or the one it was made from.
@@ -50,11 +48,10 @@ package nonisolated struct ReviewBase: Sendable, Hashable {
         self.label = label
     }
 
-    /// Why the base was found, next to it in the base list: `not pushed yet`, `PR #12 target`.
+    /// Why the base was found, next to it in the base list: `not pushed yet`, `default branch`.
     package var note: String {
         switch source {
         case .notPushed: "not pushed yet"
-        case .pullRequest(let number): "PR #\(number) target"
         case .defaultBranch: "default branch"
         case .mainCheckout: "merges here"
         case .parentWorkspace: "parent"
@@ -79,8 +76,6 @@ nonisolated struct ReviewBaseLookup {
     var isMain: Bool
     /// The copy an agent's copy or a child workspace was made from, `nil` for any other copy.
     var parent: Parent?
-    /// The target of the branch's open pull request, as GitHub names it.
-    var pullRequest: ReviewBase?
     /// The branch `origin/HEAD` points to, without the remote; `main` or `master` when origin has no HEAD.
     var defaultBranch: String?
     /// The branch Merge goes into: the main checkout's, or the one a workspace was made from.
@@ -90,12 +85,10 @@ nonisolated struct ReviewBaseLookup {
     /// Local and remote branch names of the repository.
     var branches: Set<String>
 
-    /// Finds the base: an agent's copy or a child workspace takes its parent's branch; any other copy
-    /// the target of its pull request first.
+    /// Finds the base: an agent's copy or a child workspace takes its parent's branch.
     ///
-    /// A workspace then takes the branch Merge goes into, and the repository's default
-    /// branch last; your branch takes the default branch before the main checkout's. On the base itself,
-    /// its copy on `remote`.
+    /// A workspace takes the branch Merge goes into, and the repository's default branch last; your branch
+    /// takes the default branch before the main checkout's. On the base itself, its copy on `remote`.
     ///
     /// - Parameter remote: The remote the default branch and the copies come from.
     /// - Returns: The base, `nil` when the branch is its own base and has no copy on the remote.
@@ -106,7 +99,7 @@ nonisolated struct ReviewBaseLookup {
         if let parent, parent.ref != branch {
             return ReviewBase(name: parent.ref, source: .parentWorkspace, label: "vs \(parent.name) (parent)")
         }
-        let candidates = [pullRequest] + (isMain ? [byDefault, byMerge] : [byMerge, byDefault])
+        let candidates = isMain ? [byDefault, byMerge] : [byMerge, byDefault]
         for candidate in candidates.compactMap(\.self) {
             let remoteCopy = "\(remote)/\(candidate.name)"
             if candidate.name == branch {

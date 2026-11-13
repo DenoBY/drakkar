@@ -1,0 +1,88 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Drakkar's notes in the gitdirs of the host's worktrees, written one at a time: `drakkar.json`, a workspace's
+/// marker, and `drakkar-folder.json`, what Drakkar last copied into its `.drakkar/workspace/`.
+///
+/// Its methods have no suspension point, so each runs whole: a change's read and write never interleave with
+/// another write of the same file.
+actor WorktreeMarkers {
+    /// What Drakkar last copied into a workspace's `.drakkar/workspace/`, in its gitdir: SHA-256 by path.
+    static let copiedFolderFile = "drakkar-folder.json"
+
+    private let log: any HostLog
+
+    init(log: any HostLog) {
+        self.log = log
+    }
+
+    /// Writes a marker, replacing the old one in one step.
+    ///
+    /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be written.
+    func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {
+        try Self.write(marker, to: file)
+    }
+
+    /// Reads, edits and writes a marker in one step; a marker the edit leaves as it was is not written.
+    ///
+    /// - Returns: The marker after the change; `nil` when there is none or it does not decode, which is left alone.
+    /// - Throws: `WorktreeError.fileOperationFailed` when the file cannot be written.
+    @discardableResult
+    func update(at file: URL, _ transform: (inout DrakkarWorktreeMarker) -> Void) throws(WorktreeError)
+        -> DrakkarWorktreeMarker?
+    {
+        guard var marker = Self.read(at: file, log: log) else { return nil }
+        let old = marker
+        transform(&marker)
+        if marker != old { try Self.write(marker, to: file) }
+        return marker
+    }
+
+    /// Notes what Drakkar copied into a workspace's `.drakkar/workspace/`, SHA-256 by path.
+    ///
+    /// - Throws: When the note cannot be written.
+    func noteCopiedFolder(_ contents: [String: String], at file: URL) throws {
+        try JSONEncoder().encode(contents).write(to: file, options: .atomic)
+    }
+
+    /// Returns the marker in `file`; `nil` when there is none or it does not decode.
+    static func read(at file: URL, log: any HostLog) -> DrakkarWorktreeMarker? {
+        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
+        guard let marker = DrakkarWorktreeMarker.decode(data) else {
+            // A corrupt marker only costs the workspace its kind; the list must still load.
+            log.error("Ignoring an unreadable worktree marker")
+            return nil
+        }
+        return marker
+    }
+
+    /// Returns the marker in a gitdir already located, such as one listed under the common dir.
+    static func read(gitdir: URL, log: any HostLog) -> DrakkarWorktreeMarker? {
+        read(at: gitdir.appending(path: DrakkarWorktreeMarker.fileName), log: log)
+    }
+
+    /// Returns what Drakkar noted it copied into a workspace's `.drakkar/workspace/`; `nil` without a note that reads.
+    static func copiedFolder(at file: URL, log: any HostLog) -> [String: String]? {
+        guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
+        do {
+            return try JSONDecoder().decode([String: String].self, from: data)
+        } catch {
+            // A note that does not read is no proof the folder is Drakkar's: git decides.
+            log.error("Ignoring an unreadable \(copiedFolderFile)")
+            return nil
+        }
+    }
+
+    private static func write(_ marker: DrakkarWorktreeMarker, to file: URL) throws(WorktreeError) {
+        do {
+            try marker.encoded().write(to: file, options: .atomic)
+        } catch {
+            throw .fileOperationFailed(path: file.path(percentEncoded: false), reason: FileFailure.text(of: error))
+        }
+    }
+}

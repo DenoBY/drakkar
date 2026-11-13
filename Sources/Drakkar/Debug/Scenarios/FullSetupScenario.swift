@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -26,6 +27,10 @@ enum FullSetupScenario {
             "Sources/DrakkarUI/WorkspaceSettings/RunSetupDialog.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker+Run.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Scripts.swift",
+            "Sources/DrakkarHost/Storage/WorkspaceRunFile.swift",
+            "Sources/DrakkarProtocol/Workspaces/HostWorkspaceRunLog.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceRuns.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:

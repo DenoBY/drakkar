@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -222,6 +222,7 @@ struct SetupApprovalEndToEndTests {
         )
 
         try disk.write(".drakkar/workspace/helper.sh", "echo helped > helped.txt\n", in: repo)
+        await project.reloadWorkspaceSettings()
         try disk.write(
             ".drakkar/workspace/setup.sh",
             "sh .drakkar/workspace/helper.sh && echo two > ran.txt\n",

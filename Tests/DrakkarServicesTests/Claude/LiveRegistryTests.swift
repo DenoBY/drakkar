@@ -1,11 +1,25 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
 import Foundation
 import Testing
 
+@testable import DrakkarModel
 @testable import DrakkarServices
 
 @Suite("Live registry processes", .hangGuard)
 struct LiveRegistryTests {
+    /// This Mac's host platform, which tells when a process started.
+    private static let platform = DarwinPlatform(processes: SystemProcessRunner())
+
+    private static func start(of pid: Int32) -> ProcessStart {
+        platform.processStart(of: pid)
+    }
+
+    /// When the process `pid` started, as this Mac's host reads it.
+    private static func processStart(of pid: Int32) -> Date? {
+        if case .at(let date) = start(of: pid) { date } else { nil }
+    }
+
     /// `date` as Claude Code writes `procStart`: `ps -o lstart=` in UTC.
     private func lstart(_ date: Date) -> String {
         let formatter = DateFormatter()
@@ -17,27 +31,27 @@ struct LiveRegistryTests {
 
     @Test("A registry file counts while its own process runs, not a later one with its pid")
     func sameProcess() throws {
-        let started = try #require(ClaudeSessionStore.processStart(of: getpid()))
+        let started = try #require(Self.processStart(of: getpid()))
         let own = LiveSession(pid: getpid(), sessionID: "s", processStart: started)
-        #expect(ClaudeSessionStore.isRunning(own))
+        #expect(ClaudeSessions.isRunning(own, processStart: Self.start(of:)))
         let reused = LiveSession(pid: getpid(), sessionID: "s", processStart: started.addingTimeInterval(-60))
-        #expect(!ClaudeSessionStore.isRunning(reused))
-        #expect(ClaudeSessionStore.isRunning(LiveSession(pid: getpid(), sessionID: "s")))
+        #expect(!ClaudeSessions.isRunning(reused, processStart: Self.start(of:)))
+        #expect(ClaudeSessions.isRunning(LiveSession(pid: getpid(), sessionID: "s"), processStart: Self.start(of:)))
     }
 
     @Test("Without procStart, a process that started after the session is a later one with its pid")
     func startedAfterSession() throws {
-        let started = try #require(ClaudeSessionStore.processStart(of: getpid()))
+        let started = try #require(Self.processStart(of: getpid()))
         let own = LiveSession(pid: getpid(), sessionID: "s", startedAt: started.addingTimeInterval(3))
-        #expect(ClaudeSessionStore.isRunning(own))
+        #expect(ClaudeSessions.isRunning(own, processStart: Self.start(of:)))
         let reused = LiveSession(pid: getpid(), sessionID: "s", startedAt: started.addingTimeInterval(-60))
-        #expect(!ClaudeSessionStore.isRunning(reused))
+        #expect(!ClaudeSessions.isRunning(reused, processStart: Self.start(of:)))
     }
 
     @Test("A pid of another user's process is not a claude of ours")
     func otherUser() {
-        #expect(!ClaudeSessionStore.isRunning(LiveSession(pid: 1, sessionID: "s")))
-        #expect(!ClaudeSessionStore.isRunning(LiveSession(pid: 0, sessionID: "s")))
+        #expect(!ClaudeSessions.isRunning(LiveSession(pid: 1, sessionID: "s"), processStart: Self.start(of:)))
+        #expect(!ClaudeSessions.isRunning(LiveSession(pid: 0, sessionID: "s"), processStart: Self.start(of:)))
     }
 
     @Test("procStart is read as the time in UTC, padded days too")
@@ -67,7 +81,9 @@ struct LiveRegistryTests {
         let temp = try TempFolder()
         let home = ClaudeHome(root: try temp.folder("claude"))
         let watcher = FakeFileWatcher()
-        let store = ClaudeSessionStore(home: home, watcher: watcher) { _ in true }
+        let store = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) { _ in
+            true
+        }
         var updates = store.liveSessionUpdates().makeAsyncIterator()
         #expect(await updates.next()?.isEmpty == true)
         #expect(await eventually { watcher.watchedRoots.withLock { $0 } == [home.root] })

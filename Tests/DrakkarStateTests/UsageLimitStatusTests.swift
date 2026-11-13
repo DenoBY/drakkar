@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -78,7 +79,7 @@ struct UsageLimitStatusTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project)
         let reset = Date().addingTimeInterval(7200)
-        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: reset), fromAgent: pane.agentID)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: reset))
         #expect(pane.statusDetail == nil)
@@ -92,9 +93,9 @@ struct UsageLimitStatusTests {
         let project = await harness.open()
         let pane = try await working(harness, in: project)
         let reset = Date().addingTimeInterval(7200)
-        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: reset), fromAgent: nil)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: nil)
         // An update without limits, such as an API key's, keeps what the last one with limits told.
-        _ = harness.store.statusLine(AgentUsage(model: "Opus 5.5"), fromAgent: nil)
+        harness.store.playUsage(AgentUsage(model: "Opus 5.5"), ofAgent: nil)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: reset))
 
@@ -102,24 +103,22 @@ struct UsageLimitStatusTests {
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
         #expect(pane.displayStatus == .working)
-        _ = harness.store.statusLine(usage(fiveHour: 80, resetsAt: reset), fromAgent: pane.agentID)
+        harness.store.playUsage(usage(fiveHour: 80, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: nil))
     }
 
     @Test("At its time the limit is over: the agent is idle, with no notice and no ring of its own")
     func resetOnTime() async throws {
-        let harness = Harness()
+        let harness = Harness(turns: .harness(checkInterval: .milliseconds(20)))
         let project = await harness.open()
-        let clock = TaskClock()
-        harness.store.now = { clock.date }
-        harness.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let clock = harness.clock.stop()
         let tab = project.newTab(.claude)
         let pane = try await working(harness, in: project, tab: tab)
         project.newTab(.shell)
         harness.store.isActive = false
         let reset = clock.date.addingTimeInterval(3600)
-        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: reset), fromAgent: pane.agentID)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: reset))
         #expect(project.unseenEvent(of: tab) == .limit(resetsAt: nil))
@@ -137,25 +136,52 @@ struct UsageLimitStatusTests {
     @Test("A later limit that starts over sooner ends on its own time, not when the check of the one before wakes")
     func newerLimitOnTime() async throws {
         let harness = Harness()
+        // The host reads a limit's time at the moment it takes the hook: on the real clock a loaded run took it after
+        // the limit started over, and the limit had no time left to end on.
+        let clock = harness.clock.stop()
         let project = await harness.open()
         let pane = try await working(harness, in: project)
-        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: Date().addingTimeInterval(3600)), fromAgent: nil)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: clock.date.addingTimeInterval(3600)), ofAgent: nil)
         limit(harness, pane)
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
-        let soon = Date().addingTimeInterval(0.3)
-        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: soon), fromAgent: nil)
+        let soon = clock.date.addingTimeInterval(0.3)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: soon), ofAgent: nil)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: soon))
+        await harness.hooks.engine.withLock { $0 }?.waitForQueued()
+        clock.date = soon.addingTimeInterval(1)
         #expect(await eventually { pane.displayStatus == .idle })
+    }
+
+    @Test("A hook read after the limit it ran into started over keeps the limit's time, as of when the hook came")
+    func limitAsOfTheHooksArrival() async throws {
+        let harness = Harness()
+        let clock = harness.clock.stop()
+        let project = await harness.open()
+        let pane = try await working(harness, in: project)
+        let came = clock.date
+        let reset = came.addingTimeInterval(10)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
+        // A loaded window reads the hook after the limit started over.
+        clock.date = reset.addingTimeInterval(5)
+        var hook = ClaudeHookEvent(
+            name: .stopFailure,
+            sessionID: pane.hookSession,
+            agentID: pane.agentID,
+            error: "rate_limit",
+            lastAssistantMessage: "Half done."
+        )
+        hook.receivedAt = came
+        harness.store.handle(hook)
+        #expect(pane.displayStatus == .limit(resetsAt: reset))
     }
 
     @Test("A limit without a time lasts until the agent's next event; the user's prompt ends any limit")
     func untilNextEvent() async throws {
-        let harness = Harness()
+        let harness = Harness(turns: .harness(checkInterval: .milliseconds(20)))
         let project = await harness.open()
-        harness.store.taskDeadlineCheckInterval = .milliseconds(20)
         let pane = try await working(harness, in: project)
         limit(harness, pane)
         try await Task.sleep(for: .milliseconds(60))
@@ -191,7 +217,7 @@ struct UsageLimitStatusTests {
         project.newTab(.shell)
         harness.store.isActive = false
         let reset = Date().addingTimeInterval(7200)
-        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: reset), fromAgent: pane.agentID)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
         let body = "Usage limit · " + StatusLineRenderer.resetPhrase(reset, now: Date())
         #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == [body] })

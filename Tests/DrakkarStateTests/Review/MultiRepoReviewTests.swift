@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Testing
@@ -78,7 +78,7 @@ struct MultiRepoReviewTests {
         )
     }
 
-    @Test("Merge and PR count the projects with commits; before any, those with changes; before those, all")
+    @Test("Merge counts the projects with commits; before any, those with changes; before those, all")
     func finishCount() async throws {
         let (disk, root) = try await plainRoot(["api", "web", "docs"])
         let model = try await workspace(disk, root, ["api", "web", "docs"])
@@ -218,7 +218,7 @@ struct MultiRepoReviewTests {
         let store = CommitStore(
             project: root,
             copy: model,
-            services: GitScreenServices(details: disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: "Change both"
         )
@@ -259,7 +259,7 @@ struct MultiRepoReviewTests {
         let model = try await workspace(disk, root, ["api"], in: "shop")
         // Its untracked file is its own work; what it ignores is linked.
         #expect(!disk.exists(model.path.appending(path: "notes.txt")))
-        #expect(RootFileLinks.isLink(".env", in: model.path, root: disk.repo("shop")))
+        #expect(RootLink.isLink(".env", in: model.path, root: disk.repo("shop")))
         try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
         try disk.write("readme.md", "root\n", in: model.path)
         let review = disk.center.store(for: root)
@@ -275,7 +275,7 @@ struct MultiRepoReviewTests {
         let store = CommitStore(
             project: root,
             copy: model,
-            services: GitScreenServices(details: disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: "Root and api"
         )

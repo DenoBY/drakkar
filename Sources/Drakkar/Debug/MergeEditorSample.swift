@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarUI
 
 /// The Merge… editor of the Review harness's `merge-editor` states, on a sample file.

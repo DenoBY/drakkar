@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -39,6 +40,8 @@ package final class ConnectionsStore {
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
     /// The one look for values a delete left in Keychain, which never holds up the start.
     @ObservationIgnored private(set) var leftValues: Task<Void, Never>?
+    /// What the servers got as of the last read; a read that changes it syncs them.
+    @ObservationIgnored private var lastSynced: SyncedPart?
     @ObservationIgnored private var reads = 0
     @ObservationIgnored private var applied = 0
     /// True once the files were read: until then no connection is known to be missing.
@@ -83,13 +86,30 @@ package final class ConnectionsStore {
         users(of: name).map(\.name)
     }
 
+    /// The automations that use the connection `name`, each with its folder's slug, which names its machine.
+    package func automationUsers(of name: String) -> [(name: String, slug: String)] {
+        entries(using: name).compactMap { entry in entry.automation.map { ($0.name, entry.slug) } }
+    }
+
     private func users(of name: String) -> [Automation] {
-        let prefix = "\(name)."
-        return (app?.automations.entries ?? []).compactMap { entry in
-            guard let automation = entry.automation else { return nil }
-            let uses = automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
-            return uses ? automation : nil
+        entries(using: name).compactMap(\.automation)
+    }
+
+    /// The connections `automation` uses, with a tool on or taking its secret, by their names.
+    package func connections(usedBy automation: Automation) -> [String] {
+        snapshot.entries.map(\.name).filter { Self.uses(automation, $0) }
+    }
+
+    private func entries(using name: String) -> [AutomationEntry] {
+        (app?.automations.entries ?? []).filter { entry in
+            entry.automation.map { Self.uses($0, name) } ?? false
         }
+    }
+
+    /// Whether `automation` has a tool of the connection `name` on or takes its secret.
+    private static func uses(_ automation: Automation, _ name: String) -> Bool {
+        let prefix = "\(name)."
+        return automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
     }
 
     /// Why the automation stands, `nil` while every connection it uses is there.
@@ -269,9 +289,31 @@ package final class ConnectionsStore {
         // what they just wrote even while a newer read, such as the watcher's, is still under way.
         guard current > applied else { return }
         applied = current
+        let synced = SyncedPart(read)
         snapshot = read
         if found != authors { authors = found }
         isRead = true
+        if synced != lastSynced {
+            lastSynced = synced
+            app?.connectionsSync?.connectionsChanged()
+        }
+    }
+
+    /// What of the files the servers that sync connections get: the allowed versions, and the bindings of folders,
+    /// as either file keeps them.
+    private struct SyncedPart: Equatable {
+        var allowed: [Connection]
+        var allowedProjects: [String: String]
+        var folderProjects: [String: String]
+
+        init(_ snapshot: ConnectionsSnapshot) {
+            allowed = snapshot.entries.compactMap(\.allowed)
+            allowedProjects = snapshot.allowedProjects
+            folderProjects = Dictionary(
+                snapshot.folders.compactMap { folder in folder.project.map { (folder.name, $0) } },
+                uniquingKeysWith: { first, _ in first }
+            )
+        }
     }
 
     // MARK: - Checks
@@ -369,6 +411,26 @@ package final class ConnectionsStore {
         await refresh()
         if result == .allowed { check(connection.name) }
         return result
+    }
+
+    /// Keeps the path of an SSH connection's key on a server, or takes it away: only that server gets it.
+    ///
+    /// - Parameters:
+    ///   - path: The key's path there; `nil` takes it away.
+    ///   - host: The server's host id.
+    ///   - name: The connection.
+    /// - Throws: `AutomationActionError`.
+    package func setMachineKey(_ path: String?, on host: String, of name: String) async throws(AutomationActionError) {
+        guard let shown = entry(named: name)?.current, case .ssh(var server) = shown.kind else {
+            throw .refused(reason: "\(name) isn't an SSH connection any more.")
+        }
+        if let path, !SSHServer.isKeyPath(path) {
+            throw .refused(reason: "This key file can't be used. Write its whole path there, from / or ~/.")
+        }
+        server.machineKeys[host] = path
+        var changed = shown
+        changed.kind = .ssh(server)
+        try await save(changed, replacing: shown)
     }
 
     /// Saves what an agent proposes: only the file, so it waits for Allow and the last allowed config goes on working.
@@ -792,6 +854,7 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         check(connection)
+        app?.connectionsSync?.connectionsChanged()
     }
 
     /// Keeps a pasted SSH key and the passphrase the user typed, in Keychain.

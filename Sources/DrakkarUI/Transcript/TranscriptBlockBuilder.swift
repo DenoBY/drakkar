@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Turns transcript items into lines, in the style of the agent's terminal.

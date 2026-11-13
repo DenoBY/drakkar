@@ -1,5 +1,7 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -39,45 +41,75 @@ final class FilesHarness {
             url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-files-support")
         )
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
-        let watcher = SystemFileWatcher()
+        let appState = FileAppStateStore(folder: support)
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            storage: ThisMacHost.storage(in: support, appState: appState),
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
+        )
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                maker: HostWorkspaceMaker(client: thisMac.client),
+                scripts: HostWorkspaceMaker(client: thisMac.client),
+                remover: HostWorkspaceMaker(client: thisMac.client)
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
                     writeHookFiles: { endpoint in
-                        HookFiles(settings: try HookSettings.write(for: endpoint, in: support))
+                        HookFiles(
+                            settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: support, shim: nil).settings
+                        )
                     },
                     statusLineCommand: homes.ownStatusLine
                 )
             ]),
-            hookServer: LocalHookServer(),
-            sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+            hookServer: LocalHookServer(receiver: thisMacHooks),
+            sessions: HostSessionStore(client: thisMac.client),
             settings: FileSettingsStore(folder: support),
-            appState: FileAppStateStore(folder: support),
+            appState: appState,
             notifier: UserNotifier(),
             fileWatcher: watcher,
-            files: SystemFileProbe(),
-            inventory: homes.inventory(git: git),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
+            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+            agentFiles: HostAgentFiles(client: thisMac.client),
+            inventory: HostWorktrees(client: thisMac.client),
+            occupancy: HostWorktrees(client: thisMac.client),
+            preferences: HostProjectPreferences(client: thisMac.client),
+            commandLines: DarwinProcessTable(),
+            leftBehind: HostWorktrees(client: thisMac.client),
         )
-        store = AppStore(services: services)
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         let locator = LanguageServerLocator.standard()
+        let files = HostProjectFiles(client: thisMac.client)
+        let machine = HostLanguageServers(client: thisMac.client)
         provider = FilesWorkAreaProvider(
             services: FilesServices(
-                files: SystemProjectFiles(runner: runner),
+                files: files,
                 languageServers: { root in
-                    LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
+                    LanguageServerPool(
+                        repositoryRoot: root.path(percentEncoded: false),
+                        locator: locator,
+                        machine: machine,
+                        files: files
+                    )
                 }
             ),
             hooks: hooks
         )
         provider.install()
-        gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        gitFeature = GitFeature(
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
+        )
         gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
     }

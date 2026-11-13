@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Testing
 
@@ -22,7 +22,7 @@ struct KeymapShownKeysTests {
         defer { bench.remove() }
         try await bench.run(["init", "-q", "-b", "main"])
         let project = bench.store
-        let app = AppStore(services: project.services)
+        let app = AppStore(services: project.services, thisMac: .inProcess())
         project.app = app
         let panel = GitLogPanel(
             store: GitLogStore(project: project, services: Self.gitServices(bench)),
@@ -44,7 +44,7 @@ struct KeymapShownKeysTests {
     }
 
     private static func gitServices(_ bench: BenchProject) -> GitScreenServices {
-        GitScreenServices(details: bench.git, files: SystemFileReader())
+        GitScreenServices(details: bench.git, files: DiskFiles(runner: SystemProcessRunner()))
     }
 
     /// The key Commit… shows in the branch menu of `project`.

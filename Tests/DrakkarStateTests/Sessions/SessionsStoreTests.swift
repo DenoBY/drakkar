@@ -1,4 +1,6 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -62,7 +64,7 @@ final class ListedSessions: SessionStore, Sendable {
         renames.withLock { $0.append("\(session.id)=\(title)") }
     }
 
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
         summaries.withLock { $0.contains { $0.id == sessionID } }
     }
 }
@@ -74,14 +76,16 @@ struct SessionsHarness {
     let sessions = ListedSessions()
     let files = FakeFiles()
     let root: URL
+    let preferences: FakePreferences
 
     init(
         workspaces: [String] = [],
         branch: String = "main",
         root: URL = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory),
-        appState: FakeAppState = FakeAppState()
+        preferences: FakePreferences = FakePreferences()
     ) {
         self.root = root
+        self.preferences = preferences
         files.add(root, .folder)
         let git = FakeGit(root: root, repository: FakeRepository(branch: branch, workspaces: workspaces))
         let worktrees = FakeWorktrees(git: git)
@@ -98,13 +102,21 @@ struct SessionsHarness {
                 hookServer: FakeHookServer(),
                 sessions: sessions,
                 settings: FakeSettings(),
-                appState: appState,
+                appState: FakeAppState(),
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
+                folderWatcher: FakeWatcher(),
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
-                inventory: FakeInventory(worktrees: worktrees)
-            )
+                inventory: FakeInventory(worktrees: worktrees),
+                occupancy: FakeOccupancy(),
+                preferences: preferences,
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac()
+            ),
+            thisMac: .inProcess()
         )
     }
 
@@ -525,11 +537,11 @@ struct SessionsStoreTests {
         project.showSession("a")
         #expect(await eventually { store.selectedID == "a" })
         #expect(!store.filter.favouritesOnly)
-        #expect(harness.store.snapshot().projectPreferences.first?.favouritesOnly == true)
+        #expect(harness.preferences.first?.favouritesOnly == true)
 
         store.filter.favouritesOnly = true
         store.filter.favouritesOnly = false
-        #expect(harness.store.snapshot().projectPreferences.first?.favouritesOnly == false)
+        #expect(harness.preferences.first?.favouritesOnly == false)
         store.pause()
     }
 
@@ -549,13 +561,13 @@ struct SessionsStoreTests {
         #expect(store.summaries.map { store.row(of: $0).isFavourite } == store.summaries.map { $0.id == "b" })
         store.filter.favouritesOnly = true
         #expect(await eventually { store.listed?.rows.map(\.id) == ["b"] })
-        var saved = harness.store.snapshot().projectPreferences.first
+        var saved = harness.preferences.first
         #expect(saved?.favouriteSessions == ["b"])
         #expect(saved?.favouritesOnly == true)
         store.toggleFavourite("b")
         store.clearFilters()
         #expect(store.favourites.isEmpty)
-        saved = harness.store.snapshot().projectPreferences.first
+        saved = harness.preferences.first
         #expect(saved == nil)
         store.pause()
     }
@@ -567,9 +579,7 @@ struct SessionsStoreTests {
         let firstStore = SessionsStore(project: await first.open())
         firstStore.toggleFavourite("a")
         firstStore.filter.favouritesOnly = true
-        let state = FakeAppState()
-        state.saved.withLock { $0 = first.store.snapshot() }
-        let second = SessionsHarness(root: first.root, appState: state)
+        let second = SessionsHarness(root: first.root, preferences: first.preferences)
         let store = SessionsStore(project: await second.open())
         #expect(store.favourites == ["a"])
         #expect(store.filter.favouritesOnly)
@@ -578,11 +588,9 @@ struct SessionsStoreTests {
     @Test("A favourite that leaves the list is dropped; one never listed here stays; an empty list drops nothing")
     func pruneFavourites() async {
         let root = URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
-        let state = FakeAppState()
-        state.saved.withLock {
-            $0 = AppState(projectPreferences: [ProjectPreferences(root: root, favouriteSessions: ["a", "gone"])])
-        }
-        let empty = SessionsHarness(root: root, appState: state)
+        let state = FakePreferences()
+        state.entries.withLock { $0 = [ProjectPreferences(root: root, favouriteSessions: ["a", "gone"])] }
+        let empty = SessionsHarness(root: root, preferences: state)
         let unread = SessionsStore(project: await empty.open())
         unread.resume()
         #expect(await eventually { unread.isLoaded })
@@ -590,7 +598,7 @@ struct SessionsStoreTests {
         unread.pause()
 
         // Sessions of another scope, such as after the workspaces moved, are not in this list.
-        let harness = SessionsHarness(root: root, appState: state)
+        let harness = SessionsHarness(root: root, preferences: state)
         let a = summary("a", in: harness.folder(""))
         let b = summary("b", in: harness.folder(""))
         harness.sessions.summaries.withLock { $0 = [a, b] }
@@ -603,7 +611,7 @@ struct SessionsStoreTests {
         harness.sessions.publish([a])
         #expect(await eventually { store.summaries.map(\.id) == ["a"] })
         #expect(store.favourites == ["a", "gone"])
-        #expect(harness.store.snapshot().projectPreferences.first?.favouriteSessions == ["a", "gone"])
+        #expect(harness.preferences.first?.favouriteSessions == ["a", "gone"])
         store.pause()
     }
 
@@ -612,7 +620,7 @@ struct SessionsStoreTests {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let project = await harness.open()
         let before = project.tabs.count
-        project.reopen(summary("a", in: harness.folder("")), as: .continuing)
+        await project.reopen(summary("a", in: harness.folder("")), as: .continuing)
         #expect(project.tabs.count == before + 1)
         let pane = try #require(project.activeTab?.agentPane)
         #expect(await eventually { pane.command != nil })
@@ -625,7 +633,7 @@ struct SessionsStoreTests {
         // Claude Code looks the session up by the folder it started in, a subfolder here.
         let subfolder = harness.folder(".worktrees/ws-1/sub")
         harness.files.add(subfolder, .folder)
-        project.reopen(summary("b", in: subfolder), as: .fork)
+        await project.reopen(summary("b", in: subfolder), as: .fork)
         #expect(workspaceTab.orderedPanes.count == 2)
         let forked = try #require(workspaceTab.orderedPanes.last)
         #expect(await eventually { forked.command != nil })
@@ -633,7 +641,7 @@ struct SessionsStoreTests {
         #expect(forked.sessionID != "b")
         #expect(forked.directory == subfolder)
         // A folder that is gone falls back to the workspace itself.
-        project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
+        await project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
         #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
     }
 
@@ -643,10 +651,10 @@ struct SessionsStoreTests {
         let project = await harness.open()
         let removed = summary("d", in: harness.folder(".worktrees/ws-9"))
         let before = project.tabs.count
-        project.reopen(removed, as: .fork)
+        await project.reopen(removed, as: .fork)
         #expect(project.tabs.count == before)
 
-        project.reopen(removed, as: .continuing)
+        await project.reopen(removed, as: .continuing)
         #expect(project.tabs.count == before + 1)
         let tab = try #require(project.activeTab)
         #expect(tab.workspacePath == project.main.path)

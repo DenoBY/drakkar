@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -12,13 +13,19 @@ private final class KeptNotes: ReviewNotesStore {
     /// Holds ``load(project:)`` back while `load` is held.
     let reads = HeldReads()
 
-    func load(project: String) async -> [String: CopyReviewNotes] {
+    /// Makes every read after it fail, as a host that cannot be reached does.
+    let fails = Mutex(false)
+
+    func load(project: String) async -> [String: CopyReviewNotes]? {
         await reads.pass("load")
+        guard !fails.withLock({ $0 }) else { return nil }
         return projects.withLock { $0[project] ?? [:] }
     }
 
-    func keep(_ copies: [String: CopyReviewNotes], project: String) {
-        projects.withLock { $0[project] = copies.filter { !$0.value.isEmpty } }
+    func keep(_ copies: [String: CopyReviewNotes], project: String, previous: [String: CopyReviewNotes]) {
+        // As the host does: the change is laid over what is kept.
+        let changes = ReviewNotesChanges(from: previous, to: copies)
+        projects.withLock { $0[project] = changes.applied(to: $0[project] ?? [:]) }
     }
 
     func forget(project: String) {
@@ -80,6 +87,23 @@ struct ReviewSavedNotesTests {
         #expect(second.review.notes.first?.note.text == "Why new?")
         #expect(second.review.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
         withExtendedLifetime((harness, again)) {}
+    }
+
+    @Test("Notes and drafts read again while the host cannot be read stay as they are")
+    func failedReloadKeepsNotesAndDrafts() async throws {
+        let kept = KeptNotes()
+        let harness = ReviewHarness(Self.repository, notes: kept)
+        let opened = try await opened(harness)
+        let note = try #require(
+            opened.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        )
+        let place = NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
+        opened.review.keepDraft(NoteDraft(place: place, text: "Half written"), inFile: "b.py")
+        kept.fails.withLock { $0 = true }
+        await opened.review.reloadNotes()
+        #expect(opened.review.notes(of: opened.fix).map(\.id) == [note.id])
+        #expect(opened.review.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
+        withExtendedLifetime(harness) {}
     }
 
     @Test("Notes kept from the last launch are checked against the files on the first load")
@@ -211,7 +235,7 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let fixPath = PathKey.normalized(harness.root.appending(path: ".worktrees/fix"))
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Kept"), onRemovedLine: false)
-        kept.keep([fixPath: CopyReviewNotes(notes: [note])], project: PathKey.normalized(harness.root))
+        kept.keep([fixPath: CopyReviewNotes(notes: [note])], project: PathKey.normalized(harness.root), previous: [:])
         kept.reads.hold("load")
         let (project, review) = await harness.open()
         let fix = try #require(project.workspaces.first { $0.folderName == "fix" })
@@ -232,7 +256,8 @@ struct ReviewSavedNotesTests {
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Old"), onRemovedLine: false)
         kept.keep(
             [PathKey.normalized(fixURL): CopyReviewNotes(notes: [note])],
-            project: PathKey.normalized(harness.root)
+            project: PathKey.normalized(harness.root),
+            previous: [:]
         )
         await harness.store.start(launchDirectory: nil)
         let project = await harness.store.open(harness.root)
@@ -251,7 +276,7 @@ struct ReviewSavedNotesTests {
         let root = PathKey.normalized(harness.root)
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Old"), onRemovedLine: false)
         let copies = [root: CopyReviewNotes(notes: [note])]
-        kept.keep(copies, project: root)
+        kept.keep(copies, project: root, previous: [:])
         await harness.store.start(launchDirectory: nil)
         let project = await harness.store.open(harness.root)
         harness.store.removeKnownProject(harness.root)

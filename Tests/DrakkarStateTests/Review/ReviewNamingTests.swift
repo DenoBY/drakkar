@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -11,19 +11,6 @@ struct ReviewNamingTests {
         #expect(ReviewNaming.remoteBranch(fromUpstream: "origin/fix-reattach") == "fix-reattach")
         #expect(ReviewNaming.remoteBranch(fromUpstream: "origin/feature/x") == "feature/x")
         #expect(ReviewNaming.remoteBranch(fromUpstream: "main") == "main")
-    }
-
-    @Test(
-        "A remote URL reads as host/owner/repo",
-        arguments: [
-            "git@github.com:DenoBY/drakkar.git",
-            "https://github.com/DenoBY/drakkar.git",
-            "ssh://git@github.com/DenoBY/drakkar",
-            "https://github.com/DenoBY/drakkar/",
-        ]
-    )
-    func origin(url: String) {
-        #expect(ReviewNaming.displayName(ofRemoteURL: url) == "github.com/DenoBY/drakkar")
     }
 
     @Test("Conflict regions are counted by their opening markers")
@@ -99,12 +86,6 @@ struct ReviewNamingTests {
             ReviewNaming.squashMessage(title: nil, commits: [commit("1", "fix: one")], branch: "b") == "fix: one"
         )
         #expect(ReviewNaming.squashMessage(title: nil, commits: commits, branch: "worktree-fix").hasPrefix("Squash"))
-    }
-
-    @Test("A pull request description lists the commits oldest first")
-    func body() {
-        let commits = [commit("2", "second"), commit("1", "first")]
-        #expect(ReviewNaming.pullRequestBody(commits: commits) == "- first\n- second")
     }
 }
 

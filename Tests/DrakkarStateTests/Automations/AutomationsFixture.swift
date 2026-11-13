@@ -1,8 +1,10 @@
-import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Synchronization
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 /// Launchd that answers what the test sets and remembers what it was asked; no real job is ever touched.
@@ -200,6 +202,15 @@ struct HoldingAutomationStore: AutomationStore {
     }
 }
 
+/// The hosts of the automations' services, kept for the test process: the services keep only their clients.
+enum KeptHosts {
+    private static let hosts = Mutex<[LocalHost]>([])
+
+    static func keep(_ host: LocalHost) {
+        hosts.withLock { $0.append(host) }
+    }
+}
+
 /// An app on fakes over a real temporary data folder and project, with a job that is only pretended.
 @MainActor
 struct AutomationsFixture {
@@ -216,8 +227,16 @@ struct AutomationsFixture {
     ///   - root: The project folder; a new empty one by default.
     ///   - ownsJob: Whether this counts as the user's real launch: the job, all pretended, gets synced.
     ///   - repository: What the fake git describes.
+    ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns.
+    ///   - syncsConnections: Whether the servers that sync connections get this data folder's, with their values.
     /// - Throws: What making the folders throws.
-    init(root: URL? = nil, ownsJob: Bool = false, repository: FakeRepository = FakeRepository()) throws {
+    init(
+        root: URL? = nil,
+        ownsJob: Bool = false,
+        repository: FakeRepository = FakeRepository(),
+        turns: AgentTurnTimings = .harness(),
+        syncsConnections: Bool = false
+    ) throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -235,7 +254,13 @@ struct AutomationsFixture {
         services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck)
         self.base = base
         self.support = support
-        harness = Harness(repository: repository, root: project, automations: services)
+        harness = Harness(
+            repository: repository,
+            root: project,
+            automations: services,
+            turns: turns,
+            connectionsSource: syncsConnections ? KeychainConnectionsSource(config: services.connections) : nil
+        )
     }
 
     /// Automation services over the data folder `support`, with a job that is only pretended.
@@ -262,12 +287,20 @@ struct AutomationsFixture {
             try FileManager.default.moveItem(at: url, to: target)
             return target
         }
+        // This Mac's host serves the folder, watching nothing: a test reads again by hand.
+        let host = LocalHost.inProcess(
+            watchesFolders: false,
+            automations: .serving(support, trash: trashing)
+        )
+        // The engine lives as long as its host: the services keep only its client.
+        KeptHosts.keep(host)
+        Task { try? await host.client.connect(over: await host.connect()) }
         return AutomationServices(
             folder: support,
-            store: FileAutomationStore(folder: support, watcher: FakeWatcher(), trash: trashing),
+            host: HostAutomations(client: host.client),
+            inbox: HostInbox(client: host.client),
             connections: ConnectionsConfig(folder: support, keychain: keychain),
             background: AutomationBackgroundControl(
-                folder: support,
                 agent: agent,
                 ownsJob: ownsJob,
                 processes: processes,
@@ -278,8 +311,7 @@ struct AutomationsFixture {
             usesStandardFolder: ownsJob,
             client: MCPClient(timeout: .seconds(5)),
             processes: processes,
-            home: base,
-            trash: trashing
+            home: base
         )
     }
 
@@ -287,9 +319,13 @@ struct AutomationsFixture {
     var automations: AutomationsStore { app.automations }
     var inbox: InboxStore { app.inbox }
     var connections: ConnectionsStore { app.connections }
-    var requests: AutomationRequestFolder { AutomationRequestFolder(folder: support) }
-    var folder: InboxFolder { InboxFolder(folder: support) }
-    var runs: AutomationRunStore { AutomationRunStore(folder: support) }
+    // The host's files, by its module's names while Services keeps copies of them for the run's MCP server.
+    var places: DrakkarHost.AutomationPlaces { DrakkarHost.AutomationPlaces(folder: support.url) }
+    var requests: DrakkarHost.AutomationRequestFolder {
+        DrakkarHost.AutomationRequestFolder(places: places, log: SilentLog())
+    }
+    var folder: DrakkarHost.InboxFolder { DrakkarHost.InboxFolder(places: places) }
+    var runs: DrakkarHost.AutomationRunStore { DrakkarHost.AutomationRunStore(places: places, log: SilentLog()) }
 
     /// The form's new automation.
     @discardableResult

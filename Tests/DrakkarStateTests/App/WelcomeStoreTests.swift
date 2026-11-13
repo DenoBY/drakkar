@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -311,7 +311,7 @@ struct WelcomeStoreTests {
         #expect(saved.closedProjects.count == 1)
         harness.appState.saved.withLock { $0 = saved }
         harness.settings.current.withLock { $0.onStart = .welcome }
-        let relaunched = AppStore(services: harness.store.services)
+        let relaunched = AppStore(services: harness.store.services, thisMac: .inProcess())
         await relaunched.start(launchDirectory: nil)
         #expect(relaunched.windows.isEmpty)
         let layout = try #require(relaunched.savedLayout(for: harness.root))

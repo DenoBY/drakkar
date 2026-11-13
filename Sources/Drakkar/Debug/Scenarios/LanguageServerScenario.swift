@@ -123,6 +123,8 @@ enum LanguageServerScenario {
     static let scenario = Scenario(
         block: .files,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/LSP/",
+            "Sources/DrakkarModel/JSON/",
             "Sources/DrakkarUI/Files/EditorLanguageController.swift",
             "Sources/DrakkarUI/Files/DefinitionLinkController.swift",
             "Sources/DrakkarUI/Files/FilesBars.swift",

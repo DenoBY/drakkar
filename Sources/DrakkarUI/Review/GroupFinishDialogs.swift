@@ -1,9 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
-/// The rows of a workspace of several repositories in its Merge and Create pull requests dialogs: the
-/// project, then what goes where.
+/// The rows of a workspace of several repositories in its Merge dialog: the project, then what goes where.
 @MainActor
 enum GroupRows {
     /// `▢ api   2 commits      feature/login → main`, a row per project, a divider between rows.
@@ -79,15 +79,11 @@ final class GroupProjectBoxRow: Surface {
     }
 }
 
-/// The titles of Merge and Push and create PRs of a workspace of several repositories, for the count
-/// ``GroupFinishCount`` gives: `Merge 2 projects…`, `Push and create 2 PRs…`.
+/// The title of Merge of a workspace of several repositories, for the count ``GroupFinishCount`` gives:
+/// `Merge 2 projects…`.
 enum GroupFinishTitle {
     static func merge(_ count: Int) -> String {
         "Merge " + ReviewNaming.plural(count, "project", "projects") + "…"
-    }
-
-    static func pullRequests(_ count: Int) -> String {
-        count > 1 ? "Push and create \(count) PRs…" : "Push and create PR…"
     }
 }
 
@@ -210,103 +206,5 @@ final class GroupMergeDialog {
             await store.runGroupMerge(way, deleteAfter: deleteAfter)
             self?.run.isEnabled = true
         }
-    }
-}
-
-// MARK: - Pull requests
-
-/// Create pull requests of a workspace of several repositories: one title for all, a pull request per
-/// project with commits into the branch its Merge goes to.
-@MainActor
-final class GroupPullRequestDialog {
-    let view: DialogView
-    private weak var store: ReviewStore?
-    private let facts: GroupPullRequestFacts
-    private let titleField: FieldBox
-    /// The name of a `ws-N` branch no project pushed yet, for every project; `nil` for a branch that has a name.
-    private let nameField: BranchNameField?
-    private let create: FilledButton
-    private let error = DialogParts.note("", color: Theme.Color.statusError)
-    private var loop: ObservationLoop?
-
-    init(_ facts: GroupPullRequestFacts, store: ReviewStore) {
-        self.facts = facts
-        self.store = store
-        let count = facts.projects.count
-        create = FilledButton(count > 1 ? "Create \(count) PRs" : "Create PR", fill: Theme.Color.accent)
-        titleField = FieldBox(text: facts.title, font: DesignTokens.Text.body.nsFont)
-        nameField = facts.proposal.map { BranchNameField(pullRequest: $0, workspace: facts.workspace, store: store) }
-        let label = TextLabel("Title", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-        let box = GroupRows.box(facts.projects) { project in
-            [
-                GroupRows.mono(facts.repositories[project.name] ?? project.name),
-                GroupRows.route("→ \(project.into.branch)"),
-            ]
-        }
-        let note = DialogParts.note(
-            (count > 1
-                ? "One title and description for all; each pull request gets a line linking the others. "
-                : "") + "Pushes the branch first." + GroupRows.leftOut(facts.leftOut)
-        )
-        var rows: [StackBody.Item] = []
-        if let nameField {
-            let nameLabel = TextLabel("Name", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-            rows += [
-                .init(view: nameLabel, gapBefore: 0),
-                .init(view: nameField, gapBefore: DesignTokens.Space.s4),
-            ]
-        }
-        rows += [
-            .init(view: label, gapBefore: rows.isEmpty ? 0 : DesignTokens.Space.s12),
-            .init(view: titleField, gapBefore: DesignTokens.Space.s4, height: ReviewMetrics.formFieldHeight),
-            .init(view: box, gapBefore: DesignTokens.Space.s12, stretches: true),
-            .init(view: note, gapBefore: DesignTokens.Space.s12),
-            .init(view: error, gapBefore: DesignTokens.Space.s6),
-        ]
-        let body = StackBody(rows)
-        view = DialogView(
-            title: count > 1 ? "Create \(count) pull requests" : "Create pull request",
-            accessory: DialogParts.branch(facts.branch),
-            width: ReviewMetrics.pullRequestWidth,
-            body: body,
-            hint: [.confirm("create"), .cancel, .note("uses gh")],
-            buttons: [DialogParts.cancel { store.closeDialog() }, create]
-        )
-        create.onPress = { [weak self] in self?.submit() }
-        view.onDefault = { [weak self] in self?.submit() }
-        view.onCancel = { store.closeDialog() }
-        view.requiresCommandForDefault = true
-        nameField?.onChange = { [weak self] in
-            self?.render()
-            self?.view.bodyDidResize()
-        }
-        loop = ObservationLoop { [weak self] in self?.render() }
-    }
-
-    /// Focus for the name of a `ws-N` branch, else the title, once the dialog is shown.
-    var firstField: NSView { nameField?.field ?? titleField.field }
-
-    private func render() {
-        guard let store else { return }
-        create.isEnabled = store.github == .ready && !store.isRunning && nameField?.problem == nil
-        let text: String =
-            switch store.github {
-            case .notInstalled: "GitHub CLI is not installed: brew install gh, then gh auth login, then try again."
-            case .signedOut: "GitHub CLI is not signed in: gh auth login in a shell tab, then try again."
-            case .failed(let reason): "GitHub CLI did not answer: \(reason). Close this and try again."
-            case .checking, .ready: ""
-            }
-        guard error.stringValue != text else { return }
-        error.stringValue = text
-        view.bodyDidResize()
-    }
-
-    private func submit() {
-        guard let store, store.github == .ready, !store.isRunning, nameField?.problem == nil else { return }
-        let title = titleField.field.stringValue
-        let body = facts.body
-        let branch = nameField?.branch
-        create.isEnabled = false
-        Task { await store.createGroupPullRequests(title: title, body: body, isDraft: false, branch: branch) }
     }
 }

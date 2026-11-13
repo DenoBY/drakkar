@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import Testing
 
 @testable import DrakkarState
@@ -190,7 +190,7 @@ struct WorkspaceSettingsSelectionTests {
     func editedCommands() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        let app = AppStore(services: fixture.folder.services)
+        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess())
         for bench in fixture.benches { bench.store.app = app }
         fixture.backend.updatePreferences { entry in
             entry.pendingCommands = PendingWorkspaceCommands(
@@ -235,7 +235,7 @@ struct WorkspaceSettingsSelectionTests {
     func waitingCopy() async throws {
         let fixture = try fixture()
         defer { fixture.remove() }
-        let app = AppStore(services: fixture.folder.services)
+        let app = AppStore(services: fixture.folder.services, thisMac: .inProcess())
         for bench in fixture.benches { bench.store.app = app }
         let bench = fixture.benches[1]
         try await bench.run(["init", "-q", "-b", "main"])

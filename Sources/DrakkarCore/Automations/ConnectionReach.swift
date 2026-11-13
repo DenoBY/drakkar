@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Whose connections these are: a folder bound to a project is there only for that project's agents and automations.

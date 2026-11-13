@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the Backlog mode, as its reference board draws them: the bar over the list, the list, the card,

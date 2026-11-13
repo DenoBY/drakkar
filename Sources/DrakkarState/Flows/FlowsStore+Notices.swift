@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import os
@@ -26,6 +26,8 @@ package struct FlowNotice: Identifiable, Sendable, Hashable {
     package let change: UUID?
     /// A follow-up saying an Allow or Undo failed; it offers only Show.
     package let isProblem: Bool
+    /// The server of the agent that made the change; `nil` for an agent of this Mac.
+    package var machine: String?
 
     /// True when the notice offers Allow.
     package var awaitsAllow: Bool { allowing != nil }

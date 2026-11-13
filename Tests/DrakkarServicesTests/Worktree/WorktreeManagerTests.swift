@@ -1,13 +1,21 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("GitWorktreeManager", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorktreeManagerTests {
-    let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+    let manager = GitWorktreeManager(
+        git: TempRepository.client,
+        workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+        runner: TempRepository.runner,
+        shell: "/bin/sh"
+    )
 
     /// A repository with one commit, its workspace layout under a root next to it, and empty preferences.
     private struct Project {
@@ -77,7 +85,7 @@ struct WorktreeManagerTests {
         let halfAdded = project.url.appending(path: ".git/worktrees/ws-9", directoryHint: .isDirectory)
         let (manager, url, layout) = (manager, project.url, project.layout)
         let named = Mutex<Task<String, any Error>?>(nil)
-        try await manager.addGate.run {
+        try await manager.disk.addGate.run {
             try FileManager.default.createDirectory(at: halfAdded, withIntermediateDirectories: true)
             let checkout = url.deletingLastPathComponent().appending(path: "ws-9/.git").path(percentEncoded: false)
             try Data("\(checkout)\n".utf8).write(to: halfAdded.appending(path: "gitdir"))
@@ -376,7 +384,9 @@ struct WorktreeManagerTests {
         #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
         #expect(!project.repo.exists(".claude/worktrees/agent-a1", in: path))
         #expect(!project.repo.exists("vendor/lib", in: path))
-        let skipped = created.failedCopies.filter { $0.reason == WorkspaceCopier.nestedRepositoryReason }.map(\.path)
+        let skipped = created.failedCopies.filter { $0.reason == WorkspaceFileCopier.nestedRepositoryReason }.map(
+            \.path
+        )
         #expect(skipped.sorted() == [".claude/worktrees/agent-a1", "vendor/lib"])
     }
 
@@ -442,7 +452,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".env", "SECRET=1\n")
         project.preferences.copyPaths = [".env", ".drakkar/workspace/"]
         #expect(
-            ProjectWorkspaceSettings.read(project: project.url, preferences: project.preferences).copy == [".env"]
+            ProjectWorkspaceSettings.onDisk(project: project.url, preferences: project.preferences).copy == [".env"]
         )
 
         let created = try await create(in: project)
@@ -469,7 +479,7 @@ struct WorktreeManagerTests {
         #expect(held.failedCopies.isEmpty)
 
         let exclude = project.url.appending(path: ".git/info/exclude")
-        try await WorkspaceFiles.excludePath(".env.testing", excludeFile: exclude)
+        try await InfoExclude.apply(.path(".env.testing"), to: exclude)
         let allowed = try await create(WorkspaceOptions(name: "allowed"), in: project)
         #expect(project.repo.read(".env.testing", in: allowed.workspace.path) == "TEST=1\n")
     }
@@ -609,7 +619,7 @@ struct WorktreeManagerTests {
         var project = try await project()
         try project.repo.write(".drakkar/workspace/workspace.json", #"{"setup": "sh .drakkar/workspace/setup.sh"}"#)
         try project.repo.write(".drakkar/workspace/setup.sh", "touch ran.txt\n")
-        let fingerprints = DrakkarFolder.fingerprints(in: project.url)
+        let fingerprints = ScriptsFolder.fingerprints(in: project.url)
         #expect(Set(fingerprints.keys) == [".drakkar/workspace/setup.sh"])
 
         // An approval from before fingerprints existed has none: it asks again.
@@ -710,7 +720,7 @@ struct WorktreeManagerTests {
         let commands = WorkspaceCommands(
             setup: "sh .drakkar/workspace/setup.sh",
             teardown: nil,
-            files: DrakkarFolder.fingerprints(in: project.url)
+            files: ScriptsFolder.fingerprints(in: project.url)
         )
         project.preferences.approvedCommands = [commands]
 
@@ -742,7 +752,7 @@ struct WorktreeManagerTests {
     }
 
     private func approve(_ project: inout Project) throws {
-        let settings = ProjectWorkspaceSettings.read(project: project.url, preferences: project.preferences)
+        let settings = ProjectWorkspaceSettings.onDisk(project: project.url, preferences: project.preferences)
         guard case .repository(let commands) = settings.commandSource else {
             throw WorktreeError.notAWorkspace(project.url)
         }
@@ -763,14 +773,14 @@ struct WorktreeManagerTests {
     func otherFilesChangeNoFingerprint() async throws {
         let project = try await project()
         try project.repo.write(".drakkar/workspace/setup.sh", "setup\n")
-        let fingerprints = DrakkarFolder.fingerprints(in: project.url)
-        let contents = DrakkarFolder.contents(in: project.url)
+        let fingerprints = ScriptsFolder.fingerprints(in: project.url)
+        let contents = ScriptsFolder.contents(in: project.url)
         #expect(Array(fingerprints.keys) == [".drakkar/workspace/setup.sh"])
 
         try project.repo.write(".drakkar/automations/logs/PROMPT.md", "prompt\n")
-        #expect(DrakkarFolder.fingerprints(in: project.url) == fingerprints)
-        #expect(DrakkarFolder.contents(in: project.url) == contents)
-        #expect(DrakkarFolder.files(in: project.url) == [".drakkar/workspace/setup.sh"])
+        #expect(ScriptsFolder.fingerprints(in: project.url) == fingerprints)
+        #expect(ScriptsFolder.contents(in: project.url) == contents)
+        #expect(ScriptsFolder.files(in: project.url) == [".drakkar/workspace/setup.sh"])
     }
 
     @Test("A new workspace gets the main checkout's .drakkar/workspace/ and nothing else of .drakkar/")
@@ -800,7 +810,7 @@ struct WorktreeManagerTests {
 
         try project.repo.write(".drakkar/own.md", "not in git\n", in: path)
         try project.repo.write(".drakkar/workspace/setup.sh", "echo newer > which.txt\n")
-        #expect(await DrakkarFolder.mirror(from: project.url, to: path).isEmpty)
+        #expect(manager.disk.mirror(from: project.url, to: path).isEmpty)
         #expect(project.repo.read(".drakkar/workspace/setup.sh", in: path) == "echo newer > which.txt\n")
         #expect(project.repo.read(".drakkar/own.md", in: path) == "not in git\n")
     }
@@ -818,7 +828,7 @@ struct WorktreeManagerTests {
             withDestinationURL: elsewhere
         )
 
-        #expect(await DrakkarFolder.mirror(from: project.url, to: workspace).isEmpty)
+        #expect(manager.disk.mirror(from: project.url, to: workspace).isEmpty)
         #expect(project.repo.read(".drakkar/workspace/setup.sh", in: workspace) == "setup\n")
         #expect(project.repo.read("workspace/old.sh", in: elsewhere) == "old\n")
         #expect(!project.repo.exists("workspace/setup.sh", in: elsewhere))
@@ -869,7 +879,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".drakkar/workspace/setup.sh", "echo one > which.txt\n")
         try approve(&project)
         let path = try await create(in: project).workspace.path
-        let record = try await TempRepository.client.gitPath(GitWorktreeManager.copiedFolderFile, in: path)
+        let record = try await TempRepository.client.gitPath(WorktreeMarkers.copiedFolderFile, in: path)
         try FileManager.default.removeItem(at: record)
         try project.repo.write(".drakkar/workspace/setup.sh", "echo two > which.txt\n")
         try approve(&project)
@@ -1013,6 +1023,7 @@ struct WorktreeManagerTests {
         project.preferences.setupCommand = "true"
         let broken = GitWorktreeManager(
             git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: TempRepository.runner,
             shell: "/nonexistent/drakkar-shell"
         )
@@ -1024,6 +1035,59 @@ struct WorktreeManagerTests {
             progress: nil
         )
         #expect(created.setup == .couldNotStart(reason: "/nonexistent/drakkar-shell was not found."))
+        #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
+    }
+
+    @Test("New workspace on a machine that is not connected is no git refusal: it was not reached, nothing was made")
+    func createNotConnected() async throws {
+        let project = try await project()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        let maker = HostWorkspaceMaker(client: client)
+        let offline = GitWorktreeManager(
+            git: HostGitClient(client: client),
+            workspaceSettings: HostWorkspaceSettings(client: client),
+            maker: maker,
+            scripts: maker,
+            remover: maker
+        )
+        await #expect(throws: WorktreeError.unanswered(mayHaveRun: false)) {
+            try await offline.create(
+                WorkspaceOptions(),
+                in: project.url,
+                layout: project.layout,
+                preferences: project.preferences,
+                progress: nil
+            )
+        }
+    }
+
+    @Test("A setup whose machine did not say how it went did not start: no copy failure, the agent waits for it")
+    func setupUnanswered() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "true"
+        let disk = manager.disk
+        let unanswered = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            maker: disk,
+            scripts: UnansweredScripts(inner: disk),
+            remover: disk
+        )
+        let created = try await unanswered.create(
+            WorkspaceOptions(),
+            in: project.url,
+            layout: project.layout,
+            preferences: project.preferences,
+            progress: nil
+        )
+        #expect(created.setup == .couldNotStart(reason: "Its machine did not say how it went."))
+        #expect(created.failedCopies.isEmpty)
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
     }
 
@@ -1069,7 +1133,12 @@ struct WorktreeManagerTests {
         var project = try await project()
         project.preferences.setupCommand = "npm run dev"
         let runner = EndlessSetupRunner(printing: "ready on :3000\n")
-        let running = GitWorktreeManager(git: TempRepository.client, runner: runner, shell: "/bin/sh")
+        let running = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: runner,
+            shell: "/bin/sh"
+        )
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let task = Task {
             try await running.create(
@@ -1092,6 +1161,7 @@ struct WorktreeManagerTests {
         let printed = (1...3_000).map { "line \($0)\n" }.joined()
         let running = GitWorktreeManager(
             git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: EndlessSetupRunner(printing: printed, exit: 1),
             shell: "/bin/sh"
         )
@@ -1343,5 +1413,30 @@ private final class EndlessSetupRunner: ProcessRunner {
         }
         started.withLock { $0 = true }
         return stream
+    }
+}
+
+/// Scripts of a machine whose answer to a run was cut: the rest goes to `inner`.
+private struct UnansweredScripts: WorkspaceScripts {
+    let inner: any WorkspaceScripts
+
+    func run(_ request: ScriptRequest, started: @escaping @Sendable (String) -> Void) async throws -> RanScript? {
+        throw WorktreeError.unanswered(mayHaveRun: true)
+    }
+
+    func readyTeardown(_ request: ScriptRequest, workspaceName: String) async throws -> ReadiedTeardown {
+        try await inner.readyTeardown(request, workspaceName: workspaceName)
+    }
+
+    func runReadied(_ teardown: TrashedWorktree.Teardown, in folder: URL, limit: Duration?) async throws -> RanScript {
+        try await inner.runReadied(teardown, in: folder, limit: limit)
+    }
+
+    func holdsCopiedDrakkarFolder(_ workspace: URL) async throws -> Bool {
+        try await inner.holdsCopiedDrakkarFolder(workspace)
+    }
+
+    func removeCopiedDrakkarFolder(in folder: URL) async throws {
+        try await inner.removeCopiedDrakkarFolder(in: folder)
     }
 }

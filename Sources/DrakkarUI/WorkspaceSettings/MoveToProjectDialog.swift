@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of "Move settings to the project?": script rows 26 tall in a box with 6-point corners, the

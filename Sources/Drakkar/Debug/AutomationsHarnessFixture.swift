@@ -1,4 +1,7 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -22,7 +25,6 @@ enum AutomationsHarnessFixture {
     /// The services of the harness, with a launchd that says the job is turned off in Login Items when asked.
     static func services(
         folder: AppSupportFolder,
-        watcher: any FileWatcher,
         trash: URL,
         turnedOff: Bool
     ) -> AutomationServices {
@@ -32,12 +34,13 @@ enum AutomationsHarnessFixture {
             program: "/usr/bin/false",
             control: NoLaunchControl()
         )
+        let client = HarnessAutomations.client(folder: folder, trash: FileFlowStore.trash(into: trash))
         return AutomationServices(
             folder: folder,
-            store: FileAutomationStore(folder: folder, watcher: watcher, trash: FileFlowStore.trash(into: trash)),
+            host: HostAutomations(client: client),
+            inbox: HostInbox(client: client),
             connections: ConnectionsConfig(folder: folder, keychain: NoKeychain()),
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: false,
                 processes: NoProcesses(),
@@ -49,8 +52,7 @@ enum AutomationsHarnessFixture {
             usesStandardFolder: turnedOff,
             client: MCPClient(clientVersion: "0.1.0"),
             processes: NoProcesses(),
-            home: folder.url,
-            trash: FileFlowStore.trash(into: trash)
+            home: folder.url
         )
     }
 
@@ -73,8 +75,8 @@ enum AutomationsHarnessFixture {
         for project in projects(in: folder) {
             try FileManager.default.createDirectory(at: project.root, withIntermediateDirectories: true)
         }
-        if state == "settings-automations-open" { try AutomationModeStore(folder: folder).write(.whileOpen) }
-        if state == "settings-automations-off" { try AutomationModeStore(folder: folder).write(.off) }
+        if state == "settings-automations-open" { try AutomationModeStore(folder: folder.url).write(.whileOpen) }
+        if state == "settings-automations-off" { try AutomationModeStore(folder: folder.url).write(.off) }
         guard state != "settings-automations-empty" else { return }
         if state != "settings-automations-no-connections" { try await writeConnections(services, state: state) }
         let store = services.store
@@ -117,7 +119,10 @@ enum AutomationsHarnessFixture {
         // With no connections, nothing stays turned on either.
         var tools = state == "settings-automations-no-connections" ? [] : ["logs.search", "metrics.query"]
         if state == "settings-automations-tools-start" { tools.append(AutomationsStore.startTaskTool) }
-        if state == "settings-automations-tools" { tools += ["bash(git log)", "bash(git show)"] }
+        // Without a sandbox only an automation that runs commands is held: the strip shows over one.
+        if state == "settings-automations-tools" || state == "settings-automations-where-nosandbox" {
+            tools += ["bash(git log)", "bash(git show)"]
+        }
         if state == "settings-automations-tools-bound" { tools.append("primrose.landing.exec") }
         return Automation(
             id: morningLogs,
@@ -376,7 +381,7 @@ enum AutomationsHarnessFixture {
     // MARK: - Runs
 
     private static func writeRuns(_ state: String, folder: AppSupportFolder) throws {
-        let runs = AutomationRunStore(folder: folder)
+        let runs = AutomationRunStore(folder: folder.url)
         let now = Date()
         func ago(_ hours: Double) -> Date { now.addingTimeInterval(-hours * 3600) }
         func record(
@@ -468,7 +473,7 @@ enum AutomationsHarnessFixture {
         """
 
     private static func writeTasks(folder: AppSupportFolder) throws {
-        let inbox = InboxFolder(folder: folder)
+        let inbox = InboxFolder(folder: folder.url)
         let tasks: [(String, InboxStartedTask.Status)] = [
             ("Fix the 500 on /invoices/export", .working),
             ("Retry the payment webhook after a 429", .needsYou),
@@ -612,6 +617,11 @@ enum AutomationsHarnessFixture {
                 Automation(id: UUID(), name: "Untitled", model: "sonnet"),
                 prompt: "What should the agent do on each run?"
             ) {
+                // As the page's own New does: the entry comes from the host's news, and a name focused before it
+                // came finds no row to take it.
+                for _ in 0..<100 where store.automations.entry(slug: entry.slug) == nil {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
                 page.expanded.insert(entry.slug)
                 page.select(slug: entry.slug)
                 page.focusesName = true

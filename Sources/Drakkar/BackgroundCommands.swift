@@ -1,5 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarRemote
 import DrakkarServices
 import Foundation
 
@@ -33,21 +37,24 @@ enum BackgroundCommands {
         case .scheduleRun:
             return await scheduleRun(folder, connections, processes, environment)
         case .mcpRun(let runID):
-            let server = AutomationMCPServer(
-                runID: runID,
+            let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
+            let parts = MacAutomationParts.make(
                 folder: folder,
-                catalog: FileAutomationCatalog(folder: folder, watcher: SystemFileWatcher()),
                 connections: connections,
-                appIsRunning: { InstanceLock.isHeld(folder) },
-                wakeApp: { await wakeApp(processes, environment) },
-                settings: { await FileSettingsStore(folder: folder).load() },
+                trash: FileFlowStore.systemTrash,
+                banners: { _ in },
+                settings: settings
+            )
+            let machine = AutomationRunServer.Machine(
                 projects: {
                     let state = try? await FileAppStateStore(folder: folder).load()
                     return (state ?? nil)?.projects.map(\.name) ?? []
                 },
+                canCreateWorkspaces: { await settings().agentsCanCreateWorkspaces },
+                wakeApp: { await wakeApp(processes, environment) },
                 serverVersion: version
             )
-            await server.responder.serve(input: .standardInput, output: .standardOutput)
+            await DarwinStandardIO.serve(AutomationRunServer(runID: runID, parts: parts, machine: machine).responder)
             return 0
         case .mcpLaunch(let connection):
             return await launch(connection, connections, environment)
@@ -60,8 +67,9 @@ enum BackgroundCommands {
             )
             if let exec { return await runForScript(ssh, connection: connection, command: exec) }
             // Automations run Claude Code only.
-            await ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
-                .serve(input: .standardInput, output: .standardOutput)
+            await DarwinStandardIO.serve(
+                ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
+            )
             return 0
         }
     }
@@ -72,33 +80,59 @@ enum BackgroundCommands {
         _ processes: SystemProcessRunner,
         _ environment: [String: String]
     ) async -> Int32 {
-        let watcher = SystemFileWatcher()
-        let locator = LoginShellClaudeLocator(runner: processes)
-        let adapters = AgentAdapterSet([
-            ClaudeAdapter(
-                locator: locator,
-                writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "no panes here") },
-                statusLineCommand: { nil },
-                runner: processes
-            )
-        ])
-        let services = AutomationRunnerServices(
-            folder: folder,
-            catalog: FileAutomationCatalog(folder: folder, watcher: watcher),
-            schedule: FileAutomationScheduleStore(folder: folder),
-            adapters: adapters,
-            connections: connections,
-            processes: processes,
-            banners: banners(folder, processes, environment),
-            sleepGuard: SystemSleepGuard(),
-            leftBehind: SystemLeftBehindProcesses(),
-            allPIDs: { Set(SystemWorktreeOccupancy.allPIDs()) },
-            resolveEnvironment: AutomationRunnerServices.shellEnvironment(runner: processes, environment: environment),
-            appIsRunning: { InstanceLock.isHeld(folder) },
-            settings: { await FileSettingsStore(folder: folder).load() },
-            program: program
+        let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
+        // The runs keep this Mac awake through the engine, as the user's setting says when the copy starts.
+        let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
+        let engine = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
+            platform: platform,
+            storage: .inMemory,
+            claude: ClaudeFolders(environment: environment, home: NSHomeDirectory()),
+            agents: AgentAdapters.registry,
+            // The app shows what the runs left as it reads the Inbox: a journal on disk would be read by no one.
+            keepsNotices: false,
+            keepsFlows: false,
+            keepAwake: await settings().keepAwakeWhileWorking
         )
-        return await AutomationBackgroundProgram.run(services: services, watcher: watcher)
+        let parts = MacAutomationParts.make(
+            folder: folder,
+            connections: connections,
+            trash: FileFlowStore.systemTrash,
+            banners: AutomationBackgroundProgram.banners(banners(folder, processes, environment), settings: settings),
+            settings: settings
+        )
+        let runner = AutomationRunner(parts: parts, news: engine.automationNews)
+        let following = followKeepAwake(of: engine, in: folder, settings: settings)
+        let status = await AutomationBackgroundProgram.run(
+            folder: folder,
+            serve: { await runner.serve() },
+            terminate: { await runner.receivedTermination() }
+        )
+        following.cancel()
+        return withExtendedLifetime(engine) { status }
+    }
+
+    /// Tells the copy's engine the setting Keep this Mac awake again each time the user changes it, as `settings.json`
+    /// in the data folder changes: a run may last hours, and the app has no way to this copy's engine.
+    private static func followKeepAwake(
+        of engine: HostEngine,
+        in folder: AppSupportFolder,
+        settings: @escaping @Sendable () async -> Settings
+    ) -> Task<Void, Never> {
+        // By name: FSEvents tells the real path, which may differ from the folder's, as /private/tmp from /tmp.
+        let file = "/" + FileSettingsStore.fileName
+        let changes = FSEventsWatcher().changes(under: folder.url, latency: .milliseconds(500), depth: .levels(1))
+        return Task {
+            var told = await engine.awakeStatus.enabled
+            for await batch in changes {
+                let touched = batch.contains { $0.path.hasSuffix(file) || $0.flags.contains(.mustRescan) }
+                guard touched else { continue }
+                let enabled = await settings().keepAwakeWhileWorking
+                guard enabled != told else { continue }
+                told = enabled
+                await engine.keepAwake(enabled)
+            }
+        }
     }
 
     private static func launch(
@@ -147,7 +181,7 @@ enum BackgroundCommands {
             // A click that comes here while this copy lives: the app shows the item.
             for await activation in notifier.activations {
                 guard let notice = activation.notice else { continue }
-                _ = try? AutomationRequestFolder(folder: folder).submit(.showItem(notice), now: Date())
+                _ = try? AutomationRequestFolder(folder: folder.url).submit(.showItem(notice), now: Date())
                 await wakeApp(processes, environment, inBackground: false)
             }
         }

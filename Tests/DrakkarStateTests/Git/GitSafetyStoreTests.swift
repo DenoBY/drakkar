@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -16,8 +17,10 @@ struct Pushed {
 
     var repo: URL { disk.repo() }
 
-    init() async throws {
-        disk = try await DiskWorkspaces()
+    /// - Parameter gitThroughHost: Reaches git through this Mac's in-process host, as the app does.
+    /// - Throws: What making the repositories throws.
+    init(gitThroughHost: Bool = false) async throws {
+        disk = try await DiskWorkspaces(gitThroughHost: gitThroughHost)
         remote = disk.base.appending(path: "remote.git", directoryHint: .isDirectory)
         theirs = disk.base.appending(path: "theirs", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
@@ -385,7 +388,7 @@ struct GitSafetyStoreTests {
 
         let commit = CommitStore(
             project: pushed.project,
-            services: GitScreenServices(details: pushed.disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: pushed.disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: nil
         )
@@ -493,9 +496,12 @@ struct GitSafetyStoreTests {
         #expect(try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo) == head)
     }
 
-    @Test("A changed file the update does not change stays where it is: no stash, the change kept")
-    func updateLeavesUnmetChanges() async throws {
-        let pushed = try await Pushed()
+    @Test(
+        "A changed file the update does not change stays where it is: no stash, the change kept",
+        arguments: [false, true]
+    )
+    func updateLeavesUnmetChanges(throughHost: Bool) async throws {
+        let pushed = try await Pushed(gitThroughHost: throughHost)
         try pushed.disk.write("local.txt", "committed\n", in: pushed.repo)
         try await pushed.disk.commitAll("local", in: pushed.repo)
         try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
@@ -546,7 +552,7 @@ struct GitSafetyStoreTests {
 
         let store = CommitStore(
             project: pushed.project,
-            services: GitScreenServices(details: pushed.disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: pushed.disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: "Merge topic"
         )

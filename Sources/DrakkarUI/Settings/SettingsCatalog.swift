@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 
@@ -43,6 +44,7 @@ enum SettingsKey: String, CaseIterable {
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyApp, dock
     case flowList, flowProjects, flowLines
     case connectionList
+    case machineList
     case automationMode, automationList
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case languageServers
@@ -103,7 +105,7 @@ enum SettingsKey: String, CaseIterable {
                 .general,
                 "SLEEP",
                 "Sleep",
-                "Keep Mac awake while agents work",
+                "Keep this Mac awake while its agents work",
                 words: ["awake", "caffeinate", "power", "battery", "lid"]
             )
         case .updates:
@@ -218,6 +220,16 @@ enum SettingsKey: String, CaseIterable {
                 words: [
                     "Add connection", "MCP server", "SSH", "Secret", "Keychain", "Import from", "mcpServers", "JSON",
                     "config", "Change secret", "Test connection", "Allow", "tools", "fingerprint", "token", "key",
+                ]
+            )
+        case .machineList:
+            row(
+                .machines,
+                nil,
+                "Machines",
+                words: [
+                    "Connect a server", "server", "ssh", "drakkar-host", "Claude Code", "sign-in", "Git access",
+                    "Remove machine", "Sync connections", "Sync Claude instructions", "Logs", "Restart host",
                 ]
             )
         case .automationMode:

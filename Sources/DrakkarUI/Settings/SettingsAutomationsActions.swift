@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 import Observation
@@ -93,8 +94,10 @@ final class AutomationsPageUI {
         }
     }
 
-    /// `+ Add`: a new automation, its name ready to be typed.
+    /// `+ Add`: a new automation on the machine of the row selected in the tree, this Mac without one; its name ready
+    /// to be typed.
     func add() {
+        let machine = state.selection.flatMap { automations.machine(ofRow: $0.slug) }
         perform { [self] in
             let automation = Automation(
                 id: UUID(),
@@ -102,7 +105,7 @@ final class AutomationsPageUI {
                 schedule: .manual,
                 model: Self.newModel
             )
-            let entry = try await automations.create(automation, prompt: Self.newPrompt)
+            let entry = try await automations.create(automation, prompt: Self.newPrompt, on: machine)
             await reload()
             state.select(slug: entry.slug)
             state.expanded.insert(entry.slug)
@@ -159,7 +162,7 @@ final class AutomationsPageUI {
 
     /// `Stop`: this run only.
     func stop(_ run: AutomationRun) {
-        perform { [automations] in try automations.stop(run.id) }
+        perform { [automations] in try await automations.stop(run.id) }
     }
 
     /// Chooses when automations run; `Off` also stops what runs.
@@ -436,6 +439,8 @@ final class AutomationsPageUI {
 
     /// Shows the file or folder at `path` of the automation in Finder.
     func reveal(_ path: String, in entry: AutomationEntry) {
+        // A server's folder is not on this Mac: Finder has nothing to show.
+        guard model.app.automations.machine(ofRow: entry.slug) == nil else { return }
         model.reveal(path.isEmpty ? entry.folder : entry.folder.appending(path: path))
     }
 }
@@ -473,7 +478,7 @@ final class AutomationRunningLinks {
             automations?.showRunning()
         }
         stopAll.onPress = { [weak automations] in
-            try? automations?.stopAll()
+            Task { try? await automations?.stopAll() }
         }
         return [running, dot, stopAll]
     }

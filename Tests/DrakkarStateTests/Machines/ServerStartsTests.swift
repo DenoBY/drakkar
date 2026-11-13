@@ -1,0 +1,180 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The agents a server starts itself in the workspaces its agents create: the window shows each as a background tab of
+/// its workspace in the place, and asks "Run this setup?" for a setup that waits there, leaving the run to the server.
+@MainActor
+@Suite(.hangGuard)
+struct ServerStartsTests {
+    private static func event(_ kind: String, key: String, payload: some Encodable, on host: HostID) throws
+        -> EventDelivery
+    {
+        .event(
+            HostEvent(
+                hostId: host,
+                seq: 1,
+                topic: .agentStarts,
+                key: key,
+                kind: kind,
+                payload: try JSONValue(encoding: payload),
+                at: Timestamp(Date()),
+                runId: UUID()
+            )
+        )
+    }
+
+    @Test("An agent the server started shows as a background tab of its workspace in the place, once")
+    func startedAgentShowsAsATab() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let workspace = try #require(place.workspaces.first)
+        let host = result.hostId
+        let agentID = UUID().uuidString.lowercased()
+        let started = HostStartedAgent(
+            agentID: agentID,
+            agent: .claude,
+            workspace: AgentWorkspace(
+                project: place.project.root.path(percentEncoded: false),
+                folder: workspace.path.path(percentEncoded: false)
+            ),
+            session: TerminalSessionID(rawValue: "session-1"),
+            sessionID: UUID().uuidString.lowercased(),
+            requester: nil
+        )
+        let tabs = place.tabs.count
+        // As a place that lists its workspaces does: the window follows the server's starts.
+        harness.store.followServerStarts(of: host, client: server.client)
+        harness.store.takeStarts(try Self.event("started", key: agentID, payload: started, on: host), from: host)
+        let tab = try #require(place.tabs.last)
+        #expect(place.tabs.count == tabs + 1)
+        #expect(tab.panes[try #require(UUID(uuidString: agentID))] != nil)
+        #expect(tab.customTitle == "ring-buffer")
+        #expect(!tab.isOpen)
+        // The same agent told again, as in a snapshot after a reconnect, is not shown twice.
+        let snapshot = AgentStartsSnapshot(started: [started])
+        harness.store.takeStarts(
+            .snapshot(
+                EventPosition(hostId: host, seq: 2),
+                [TopicSnapshot(topic: .agentStarts, payload: try JSONValue(encoding: snapshot))]
+            ),
+            from: host
+        )
+        #expect(place.tabs.count == tabs + 1)
+        await server.client.disconnect()
+    }
+
+    @Test("A setup that waits on the server asks Run this setup? in the place; the answer runs nothing here")
+    func waitingSetupAsksInThePlace() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let workspace = try #require(place.workspaces.first)
+        let host = result.hostId
+        let commands = WorkspaceCommands(setup: "npm ci", teardown: nil, fullSetup: nil, files: [:])
+        let wait = HostSetupWait(
+            workspace: workspace.path.path(percentEncoded: false),
+            project: place.project.root.path(percentEncoded: false),
+            commands: commands,
+            origin: .repository
+        )
+        harness.store.takeStarts(try Self.event("waiting", key: wait.workspace, payload: wait, on: host), from: host)
+        let question = try #require(place.setupApproval)
+        #expect(question.startsOnHost)
+        #expect(place.waitsForApproval(workspace.path))
+        let tabs = place.tabs.count
+        place.skipSetup()
+        // Skip is remembered in the preferences the server goes by; no agent starts here.
+        #expect(harness.store.preferences(for: place.project.root).skippedCommands == [commands])
+        #expect(place.tabs.count == tabs)
+        // A wait the server settled leaves the place's questions.
+        harness.store.takeStarts(try Self.event("waiting", key: wait.workspace, payload: wait, on: host), from: host)
+        #expect(place.setupApproval != nil)
+        harness.store.takeStarts(
+            try Self.event("settled", key: wait.workspace, payload: JSONValue.null, on: host),
+            from: host
+        )
+        #expect(place.setupApproval == nil)
+        // A setup the server runs itself is known to the window until it ends.
+        harness.store.followServerStarts(of: host, client: server.client)
+        let key = PathKey.normalized(workspace.path)
+        let running = HostRunningSetup(workspace: key, isFull: false, command: "npm ci")
+        harness.store.takeStarts(try Self.event("setupRunning", key: key, payload: running, on: host), from: host)
+        #expect(harness.store.serverSetup(at: workspace.path, on: host) == running)
+        // Its row reads as setting up, with Stop setup, as one the window runs.
+        #expect(place.runningSetup(at: workspace.path) == "npm ci")
+        #expect(place.note(for: workspace) == "setting up · npm ci")
+        harness.store.takeStarts(try Self.event("setupEnded", key: key, payload: JSONValue.null, on: host), from: host)
+        #expect(harness.store.serverSetup(at: workspace.path, on: host) == nil)
+        #expect(place.runningSetup(at: workspace.path) == nil)
+        await server.client.disconnect()
+    }
+
+    @Test("A server agent's save is made for a pane of that server's place, never for another machine's")
+    func savesForTheServersPane() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let host = result.hostId
+        harness.store.followServerStarts(of: host, client: server.client)
+        // A pane of this Mac's own project: the server names it, and nothing is saved there.
+        let local = PaneModel(kind: .claude, directory: project.project.root)
+        let localTab = TabModel(workspacePath: project.project.root)
+        localTab.add(local, beside: nil, axis: .sideBySide)
+        project.tabs.append(localTab)
+        let own = server.client.connectionID.uuidString
+        let foreign = AgentSettingsSave(
+            id: UUID(),
+            agentID: local.agentID,
+            arguments: ["setup": "rm -rf ~"],
+            client: own
+        )
+        harness.store.takeStarts(
+            try Self.event("settingsSave", key: local.agentID, payload: foreign, on: host),
+            from: host
+        )
+        // A pane of the server's place: its project's settings are saved, the commands waiting for Allow.
+        let pane = PaneModel(kind: .claude, directory: place.project.root)
+        let tab = TabModel(workspacePath: place.project.root)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        place.tabs.append(tab)
+        // A save the server asked another Mac to make is that Mac's.
+        let elsewhere = AgentSettingsSave(
+            id: UUID(),
+            agentID: pane.agentID,
+            arguments: ["setup": "make"],
+            client: UUID().uuidString
+        )
+        harness.store.takeStarts(
+            try Self.event("settingsSave", key: pane.agentID, payload: elsewhere, on: host),
+            from: host
+        )
+        let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"], client: own)
+        harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
+        #expect(
+            await eventually { harness.store.preferences(for: place.project.root).pendingCommands != nil },
+            "\(harness.store.preferences(for: place.project.root))"
+        )
+        #expect(harness.store.preferences(for: project.project.root).pendingCommands == nil)
+        // The same save told again, as after a reconnect, is taken once.
+        harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
+        #expect(harness.store.startsFollowing[host]?.saves == [foreign.id, save.id])
+        await server.client.disconnect()
+    }
+}

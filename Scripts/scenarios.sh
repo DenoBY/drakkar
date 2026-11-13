@@ -14,6 +14,12 @@
 # --dry-run prints what would run and why, and runs nothing. Each scenario declares its block and
 # the paths it covers in its Scenario; the shared paths are Scenarios.shared.
 #
+# A scenario of several launches runs the app again on the same root while the launch before ends with
+# "SCENARIO <name> RELAUNCH". One that needs a server gets a Linux server in Docker of its own
+# (Scripts/scenario_server.sh), torn down after it; the app then carries drakkar-host of this build for the
+# Docker CPU (Scripts/build_host.sh, minutes the first time) and reads the server's ssh config instead of
+# ~/.ssh/config (DRAKKAR_SSH_CONFIG).
+#
 # Pictures only with --shots: screencapture needs Screen Recording for the app the script
 # runs in, and macOS asks for it again after each rebuild of an ad-hoc signed Drakkar; its
 # prompt takes the window's key and closes the scenario's menus.
@@ -179,20 +185,10 @@ fi
 # exits; a lock by hand still locks.
 caffeinate -d -u -w $$ &
 
-printf 'Building %s… ' "$app"
-if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios \
-    Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
-    echo ok
-else
-    echo FAILED
-    tail -20 build/scenarios-build.log
-    exit 2
-fi
-
 # shellcheck disable=SC2086 # one name per word, none with spaces
 set -- $names
 
-rows=$(listing "$binary")
+rows=$(listing "$(built_binary)") || exit 2
 known=$(printf '%s\n' "$rows" | cut -f1)
 if [ $# -eq 0 ]; then
     # shellcheck disable=SC2086 # one name per line, none with spaces
@@ -205,11 +201,68 @@ for name in "$@"; do
     fi
 done
 
+# What a scenario needs besides the app, the listing's fifth column: "server" or nothing.
+needs() {
+    printf '%s\n' "$rows" | awk -F '\t' -v name="$1" '$1 == name { print $5 }'
+}
+
+# Without a scenario that reaches a server the app goes without drakkar-host, which takes Docker minutes to
+# build. With one, it carries the host of this build for the CPU Docker runs, the server's.
+host_binaries=none
+host_archs=""
+host_failure=""
+# Taken once, for the host and the app both: a change to the checkout while the host builds would part them.
+host_build=$(sh Scripts/build_name.sh) || exit 2
+for name in "$@"; do
+    [ "$(needs "$name")" = server ] || continue
+    # The CPU of Docker's own Linux, the server's: a shell under Rosetta would say x86_64 of this Mac.
+    case $(docker version --format '{{.Server.Arch}}' 2>/dev/null) in
+    arm64 | aarch64) host_archs=aarch64 ;;
+    amd64 | x86_64) host_archs=x86_64 ;;
+    *)
+        host_failure="Docker does not run: no server for the scenario"
+        break
+        ;;
+    esac
+    printf 'Building drakkar-host for %s… ' "$host_archs"
+    if DRAKKAR_HOST_BUILD=$host_build DRAKKAR_HOST_OUT=build/scenario-host \
+        Scripts/build_host.sh "$host_archs" >build/scenarios-host.log 2>&1; then
+        echo ok
+        host_binaries=build/scenario-host
+    else
+        echo FAILED
+        tail -20 build/scenarios-host.log
+        host_failure="drakkar-host did not build, see build/scenarios-host.log"
+    fi
+    break
+done
+
+printf 'Building %s… ' "$app"
+if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios DRAKKAR_BUILD=$host_build \
+    DRAKKAR_HOST_BINARIES=$host_binaries DRAKKAR_HOST_ARCHS=$host_archs \
+    Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
+    echo ok
+else
+    echo FAILED
+    tail -20 build/scenarios-build.log
+    exit 2
+fi
+
 # Short: the data folder's Unix socket path must stay within 103 bytes.
 tmp=${TMPDIR:-/tmp}
 root=$(mktemp -d "${tmp%/}/ds-XXXXXXXX") || exit 2
 touch "$root/.drakkar-harness"
+# The private ssh folder the app makes for this root's data folder ($TMPDIR/dks-<hash>): a launch that quits
+# removes it when empty, one that is stopped leaves it. Only this run's own, as the app names it.
+ssh_folder=$(DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--ssh-folder DRAKKAR_SCENARIO_ROOT="$root" "$binary") ||
+    ssh_folder=""
+case ${ssh_folder##*/} in
+dks-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+*) ssh_folder="" ;;
+esac
 pid=""
+# The folder of the running scenario's server (Scripts/scenario_server.sh), while it has one.
+server=""
 
 # Ends the programs the scenario started itself and listed in <root>/children, one
 # "pid<TAB>program" a line, once the app is gone: a second launch of the app must never
@@ -245,11 +298,20 @@ stop_app() {
     end_children
 }
 
-# Ctrl-C, kill or any exit: no app left with its windows up, no root left behind. Only a root
-# that carries the harness marker is removed.
+# Removes the running scenario's server, its container and folder.
+stop_server() {
+    [ -n "$server" ] || return 0
+    Scripts/scenario_server.sh stop "$server" >>"$out/server.log" 2>&1
+    server=""
+}
+
+# Ctrl-C, kill or any exit: no app left with its windows up, no server left running, no root or
+# private ssh folder left behind. Only a root that carries the harness marker is removed.
 clean_up() {
     stop_app
     end_children
+    stop_server
+    if [ -n "$ssh_folder" ] && [ -d "$ssh_folder" ]; then rm -rf "$ssh_folder"; fi
     if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi
     release_lock
 }
@@ -298,41 +360,76 @@ for name in "$@"; do
     rm -rf "$out"
     mkdir -p "$out"
     started=$(date +%s)
-    # From /, not a repository: a first launch opens the repository it starts in.
-    (cd / && exec env \
-        DRAKKAR_HARNESS=scenario \
-        DRAKKAR_SCENARIO="$name" \
-        DRAKKAR_SCENARIO_ROOT="$root" \
-        DRAKKAR_SCENARIO_SHOTS="$shots" \
-        DRAKKAR_FAKE_CLAUDE="$fake_claude" \
-        GIT_CONFIG_GLOBAL=/dev/null \
-        GIT_CONFIG_NOSYSTEM=1 \
-        "$binary") >"$out/stdout.log" 2>"$out/stderr.log" &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-        [ "$shots" = 1 ] && take_shots "$out/stderr.log"
-        if [ $(($(date +%s) - started)) -ge "$time_limit" ]; then
-            echo "SCENARIO $name FAIL step=launch: stopped after $time_limit s" >>"$out/stdout.log"
-            stop_app
-            break
+    status=1
+    outcome=""
+    ssh_config=""
+    if [ "$(needs "$name")" = server ]; then
+        # A server of its own, up before the first launch and gone after the last.
+        server=$(mktemp -d "${tmp%/}/dss-XXXXXXXX") || exit 2
+        if [ -n "$host_failure" ]; then
+            outcome="SCENARIO $name FAIL step=server: $host_failure"
+        elif Scripts/scenario_server.sh start "$server" $$ >"$out/server.log" 2>&1; then
+            ssh_config=$server/ssh_config
+        else
+            outcome="SCENARIO $name FAIL step=server: its server did not start, see $out/server.log"
         fi
-        sleep 0.2
-    done
-    if [ -n "$pid" ]; then
-        wait "$pid" 2>/dev/null
-        status=$?
-        pid=""
-    else
-        status=1
+        [ -z "$outcome" ] || echo "$outcome" >>"$out/stdout.log"
     fi
-    # An app that crashed or was killed could not end them itself.
-    end_children
-    seconds=$(($(date +%s) - started))
-    cp "$root/report.json" "$out/" 2>/dev/null
-    for picture in "$root"/shots/*.png; do
-        [ -e "$picture" ] && cp "$picture" "$out/"
+    launch=0
+    again=$([ -z "$outcome" ] && echo 1)
+    while [ "$again" = 1 ]; do
+        again=0
+        launch=$((launch + 1))
+        launch_started=$(date +%s)
+        # The launch's own outcome comes after the lines of the launches before.
+        lines_before=$(wc -l 2>/dev/null <"$out/stdout.log" || echo 0)
+        # From /, not a repository: a first launch opens the repository it starts in.
+        (cd / && exec env \
+            DRAKKAR_HARNESS=scenario \
+            DRAKKAR_SCENARIO="$name" \
+            DRAKKAR_SCENARIO_ROOT="$root" \
+            DRAKKAR_SCENARIO_LAUNCH="$launch" \
+            DRAKKAR_SCENARIO_SHOTS="$shots" \
+            DRAKKAR_FAKE_CLAUDE="$fake_claude" \
+            DRAKKAR_SSH_CONFIG="$ssh_config" \
+            GIT_CONFIG_GLOBAL=/dev/null \
+            GIT_CONFIG_NOSYSTEM=1 \
+            "$binary") >>"$out/stdout.log" 2>>"$out/stderr.log" &
+        pid=$!
+        while kill -0 "$pid" 2>/dev/null; do
+            [ "$shots" = 1 ] && take_shots "$out/stderr.log"
+            if [ $(($(date +%s) - launch_started)) -ge "$time_limit" ]; then
+                echo "SCENARIO $name FAIL step=launch $launch: stopped after $time_limit s" >>"$out/stdout.log"
+                stop_app
+                break
+            fi
+            sleep 0.2
+        done
+        if [ -n "$pid" ]; then
+            wait "$pid" 2>/dev/null
+            status=$?
+            pid=""
+        else
+            status=1
+        fi
+        # An app that crashed or was killed could not end them itself.
+        end_children
+        outcome=$(tail -n +"$((lines_before + 1))" "$out/stdout.log" | grep '^SCENARIO ' | tail -1)
+        if [ "$status" -eq 0 ] && [ "$outcome" = "SCENARIO $name RELAUNCH" ]; then
+            # The next launch writes report.json anew.
+            cp "$root/report.json" "$out/report-launch-$launch.json" 2>/dev/null
+            again=1
+        fi
     done
-    outcome=$(grep '^SCENARIO ' "$out/stdout.log" | tail -1)
+    stop_server
+    seconds=$(($(date +%s) - started))
+    # Without a launch the root still holds the scenario before.
+    if [ "$launch" -gt 0 ]; then
+        cp "$root/report.json" "$out/" 2>/dev/null
+        for picture in "$root"/shots/*.png; do
+            [ -e "$picture" ] && cp "$picture" "$out/"
+        done
+    fi
     if [ "$status" -eq 0 ] && [ "$outcome" = "SCENARIO $name PASS" ]; then
         line="PASS  $name (${seconds} s)"
         outcomes="$outcomes$name${tab}ok$tab

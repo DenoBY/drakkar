@@ -1,4 +1,3 @@
-import DrakkarCore
 import Foundation
 import Testing
 
@@ -40,14 +39,14 @@ struct PaneStartTests {
         let tab = project.newTab(.claude)
         #expect(await eventually { tab.agentPane?.command != nil })
         let pane = try #require(tab.agentPane)
-        #expect(harness.store.isAnyAgentWorking)
         #expect(harness.store.busyPlaces(in: project).count == 1)
         project.paneDidNotStart(pane)
-        #expect(!harness.store.isAnyAgentWorking)
+        #expect(await harness.hostAwake()?.agents == 0)
+        #expect(!harness.sleepHold.isHeld)
         #expect(harness.store.busyPlaces(in: project).isEmpty)
         #expect(!project.onlyIdleAgents(in: project.workspace(of: tab)))
         project.paneStarted(pane)
-        #expect(harness.store.isAnyAgentWorking)
+        #expect(harness.store.busyPlaces(in: project).count == 1)
     }
 
     @Test("A refused agent reads as an error, not starting, and is not busy; Retry brings back starting")

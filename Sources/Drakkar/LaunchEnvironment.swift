@@ -1,4 +1,7 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -31,15 +34,20 @@ struct LaunchEnvironment {
     /// Where a file deleted from a skill on Settings › Flows goes: the Finder's Trash, or a scenario's
     /// own folder, so it never lands in the user's.
     var flowTrash: FlowTrash = FileFlowStore.systemTrash
-    /// Where a choice that resolves a conflict (Delete, Keep folder, Accept over an edit) moves what it takes
-    /// off the disk: the Finder's Trash, or a scenario's own folder.
-    var gitTrash: CLIGitClient.Trash = CLIGitClient.systemTrash
+    /// Where this Mac's host moves what it takes off the disk — a file trashed in Files or Review, what a conflict's
+    /// choice removes (Delete, Keep folder, Accept over an edit): the Finder's Trash, or a scenario's own folder.
+    var gitTrash: DarwinPlatform.Trash = DarwinPlatform.finderTrash
     /// Where the values of connections go: the user's Keychain, or a scenario's memory.
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
         LaunchEnvironment(folder: folder, homes: nil, fakeClaude: nil, postsNotifications: true, checksForUpdates: true)
+    }
+
+    /// The data folder of a scenario's launch: `<root>/support`.
+    static func scenarioFolder(root: URL) -> AppSupportFolder {
+        AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
     }
 
     /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
@@ -49,7 +57,7 @@ struct LaunchEnvironment {
         let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         return LaunchEnvironment(
-            folder: AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory)),
+            folder: scenarioFolder(root: root),
             homes: SandboxHomes(root: home),
             fakeClaude: fakeClaude,
             postsNotifications: false,
@@ -62,8 +70,7 @@ struct LaunchEnvironment {
             processVariables: [
                 "HOME": homePath,
                 "ZDOTDIR": homePath,
-                DrakkarEnvironment.supportFolder: root.appending(path: "support", directoryHint: .isDirectory)
-                    .path(percentEncoded: false),
+                DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
             ],
             flowTrash: trash,
             gitTrash: { _ = try trash($0) },
@@ -81,17 +88,35 @@ struct LaunchEnvironment {
         homes?.claude ?? ClaudeHome()
     }
 
-    /// The worktree manager, whose `~/` is ``home``.
-    func worktrees(git: any GitClient, runner: any ProcessRunner, shell: String) -> GitWorktreeManager {
-        let teardowns = TrashTeardownLedger(folder: folder)
-        return homes?.worktrees(git: git, runner: runner, shell: shell, teardowns: teardowns)
-            ?? GitWorktreeManager(git: git, runner: runner, shell: shell, teardowns: teardowns)
+    /// Claude Code's folder as this Mac's host finds it: the sandbox's, else by `CLAUDE_CONFIG_DIR` as a server's
+    /// host does.
+    var claudeFolders: ClaudeFolders {
+        homes.map { ClaudeFolders(root: $0.claude.root) }
+            ?? ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: NSHomeDirectory())
     }
 
-    /// The worktree inventory, which reads Claude Code's session registry in ``claudeHome``.
-    func inventory(git: any GitClient) -> GitWorktreeInventory {
-        homes?.inventory(git: git)
-            ?? GitWorktreeInventory(git: git, agents: AgentAdapters.registry, probes: AgentAdapters.copyProbes())
+    /// The worktree manager, whose `~/` is ``home``.
+    func worktrees(
+        git: any GitClient,
+        workspaceSettings: any WorkspaceSettingsStore,
+        maker: any WorkspaceMaker,
+        scripts: any WorkspaceScripts,
+        remover: any WorkspaceRemover
+    ) -> GitWorktreeManager {
+        homes?.worktrees(
+            git: git,
+            workspaceSettings: workspaceSettings,
+            maker: maker,
+            scripts: scripts,
+            remover: remover
+        )
+            ?? GitWorktreeManager(
+                git: git,
+                workspaceSettings: workspaceSettings,
+                maker: maker,
+                scripts: scripts,
+                remover: remover
+            )
     }
 
     /// The reader of the user's own `statusLine` command in Claude Code's settings.

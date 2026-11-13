@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// A work area another part of the app draws: the Sessions, Files, Review and Backlog modes.
@@ -62,8 +63,6 @@ package final class WindowHooks {
     package var merge: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Push branch from a workspace row.
     package var pushWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
-    /// Push and create PR… from a workspace row.
-    package var pullRequest: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Delete workspace… from a workspace row.
     package var deleteWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
 
@@ -138,8 +137,27 @@ package final class WindowHooks {
     /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
     /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
     package var openWorkspaceSettings: ((ProjectStore) -> Void)?
+    /// Logs of a server no open project has a place on: the host's log in a window of its own, that one brought
+    /// forward when it is open; false while the server does not answer.
+    package var openHostLog: ((_ server: String) -> Bool)?
+    /// Open terminal on <server> of a move, for a server no open project has a place on: a shell in its home in a
+    /// window of its own; false while the server does not answer.
+    package var openHostShell: ((_ server: String) -> Bool)?
     /// Asks macOS to bring the app in front of the user's other apps; a scenario's launch never asks.
     package var activateApp: () -> Void = { NSApp.activate() }
+
+    // MARK: - Machines
+
+    /// What lives on which machine, for the labels, machine filters and link states of the window; `nil` shows
+    /// nothing of servers.
+    package var machines: MachineMarks?
+    /// The sheets of a project's machines: Add to, Remove from, Open folder on a server, Move to; `nil` hides
+    /// their menu items.
+    package var machineSheets: MachineSheets?
+    /// The machines' problems in the bell and what happened without this Mac; `nil` shows none.
+    package var machineBell: MachineBell?
+    /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
+    package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
 
     /// Creates hooks that do nothing until they are set.
     package init() {}

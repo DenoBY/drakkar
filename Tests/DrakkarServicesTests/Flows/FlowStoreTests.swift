@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
@@ -936,7 +936,13 @@ struct FlowStoreSetTests {
 
         try fixture.writeManifest(FlowManifest(name: "Default", lines: ["lint", "free"]))
         fixture.touch("default/flow.json")
-        #expect(await eventually { await recorder.last?.flow("default")?.sets.isEmpty == true })
+        // No set and the line at the root: the store's first snapshot, of an empty flow, has no set either.
+        #expect(
+            await eventually {
+                let flow = await recorder.last?.flow("default")
+                return flow?.sets.isEmpty == true && flow?.line("free") != nil
+            }
+        )
         let removed = try #require(await recorder.last)
         let flow = try #require(removed.flow("default"))
         // The set's folder is no set any more: reported, not read, and left on disk.

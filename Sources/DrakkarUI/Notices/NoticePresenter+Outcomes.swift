@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The outcomes of a project's work: git, Review, workspaces Drakkar removed, carried agent files.
@@ -113,15 +113,12 @@ extension NoticePresenter {
         var actions: [NoticeAction] = []
         let face: NoticeFace
         switch outcome {
-        case .pushed(let remote, let local, let path):
+        case .pushed(let remote, let local):
             face = NoticeFace(
                 mark: .dot(.done),
                 title: "Pushed \(remote) to origin",
                 text: "from \(local) · upstream set"
             )
-            if let review, let workspace = project?.workspace(at: path) {
-                actions.append(open("Create PR…", of: notice) { Task { await review.beginPullRequest(workspace) } })
-            }
         case .merged:
             face = mergedFace(outcome, project: project, review: review, of: notice, actions: &actions)
         case .keptAgentFiles(let title, let detail, let path, let file):
@@ -137,6 +134,15 @@ extension NoticePresenter {
             face = deletedFace(outcome, review: review, of: notice, actions: &actions)
         case .groupFinished(let report):
             face = groupFace(report, project: project, review: review, of: notice, actions: &actions)
+        case .mergeOffline(let machine):
+            face = NoticeFace(
+                mark: .dot(.quiet),
+                title: ReviewWording.mergeOffline(machine),
+                text: ReviewWording.mergeOfflineDetail(machine)
+            )
+            if let machines = hooks?.machines?.machines {
+                actions.append(open("Reconnect", of: notice) { machines.perform(.reconnect(machine)) })
+            }
         default:
             face = plainReviewFace(outcome, of: notice, actions: &actions)
         }
@@ -145,18 +151,11 @@ extension NoticePresenter {
         return shown
     }
 
-    /// The outcomes of Review that tell and lead nowhere else, and the opened pull request.
+    /// The outcomes of Review that tell and lead nowhere else.
     private func plainReviewFace(_ outcome: ReviewNotice, of notice: Notice, actions: inout [NoticeAction])
         -> NoticeFace
     {
         switch outcome {
-        case .pullRequestOpened(let number, let url, let remote, let base, let isDraft):
-            actions.append(open("Open in browser", of: notice) { NSWorkspace.shared.open(url) })
-            return NoticeFace(
-                mark: .dot(.done),
-                title: "Opened PR #\(number) on GitHub",
-                text: (isDraft ? "Draft · " : "") + "\(remote) → \(base)"
-            )
         case .failure(let title, let detail):
             return NoticeFace(mark: .dot(.error), title: title, text: detail)
         case .changedOnDisk(let path):
@@ -272,8 +271,8 @@ extension NoticePresenter {
         }
     }
 
-    /// A line per project after a Merge, Push or pull requests of a workspace of several repositories, with
-    /// Retry for what failed, a link per pull request and Undo of a Delete after the merge.
+    /// A line per project after a Merge or Push of a workspace of several repositories, with Retry for what
+    /// failed and Undo of a Delete after the merge.
     private func groupFace(
         _ report: GroupFinishReport,
         project: ProjectStore?,
@@ -289,17 +288,10 @@ extension NoticePresenter {
                         switch retry {
                         case .merge: await review.beginGroupMerge(workspace)
                         case .push(let prefixes): await review.pushGroup(workspace, only: prefixes)
-                        case .pullRequests(let prefixes, let title, let body):
-                            await review.retryGroupPullRequests(workspace, prefixes: prefixes, title: title, body: body)
                         }
                     }
                 }
             )
-        }
-        for end in report.projects {
-            if case .pullRequest(let number, let url) = end.state {
-                actions.append(open("\(end.project)#\(number)", of: notice) { NSWorkspace.shared.open(url) })
-            }
         }
         if let review, let undo = report.undo { actions.append(undoDelete(undo, review: review, of: notice)) }
         var lines = report.reason.map { [$0 + "."] } ?? []

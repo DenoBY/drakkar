@@ -25,6 +25,8 @@ package enum Metrics {
     package static let paneHeaderHeight = Scale.length(26)
     /// Height of the status bar at the bottom of the window.
     package static let statusBarHeight = Scale.length(26)
+    /// Side padding of the status bar: `padding: 0 14px`.
+    package static let statusBarPadding = Scale.length(14)
     /// Distance of the traffic lights from the left edge of the window.
     package static let trafficLightInset: CGFloat = 16
     /// Gap between the traffic lights.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -19,6 +20,7 @@ enum BacklogNoticesScenario {
         block: .backlog,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Backlog/",
+            "Sources/DrakkarState/Agents/AppStore+HostTools.swift",
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
         ).adding(Scenarios.notices),
         summary:

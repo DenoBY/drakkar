@@ -1,8 +1,9 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 private let testSession = "1b6e0005-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
@@ -35,7 +36,8 @@ struct HookServerTests {
 
     @Test("A POSTed hook with the token comes out as an event with the pane id")
     func roundTrip() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         #expect(endpoint.url.host() == "127.0.0.1")
         #expect(endpoint.url.port.map { $0 > 0 } == true)
@@ -45,7 +47,7 @@ struct HookServerTests {
         #expect(status == 200)
         #expect(reply.isEmpty)
 
-        var events = server.events.makeAsyncIterator()
+        var events = receiver.events.makeAsyncIterator()
         let event = try #require(await events.next())
         #expect(event.agent == .claude)
         #expect(event.sessionID == testSession)
@@ -58,7 +60,8 @@ struct HookServerTests {
 
     @Test("start() twice returns the same endpoint")
     func startTwice() async throws {
-        let server = LocalHookServer()
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver)
         let first = try await server.start()
         #expect(try await server.start() == first)
         #expect(first.token.count == 64)
@@ -67,7 +70,8 @@ struct HookServerTests {
 
     @Test("Requests without the right token, with broken JSON or not POST are refused")
     func refused() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         #expect(try await post(body, to: endpoint, token: "wrong").0 == 401)
         #expect(try await post(body, to: endpoint, token: nil).0 == 401)
@@ -76,47 +80,104 @@ struct HookServerTests {
 
         let (status, _) = try await post(body, to: endpoint, token: "t0k", agent: "")
         #expect(status == 200)
-        var events = server.events.makeAsyncIterator()
+        var events = receiver.events.makeAsyncIterator()
         let event = try #require(await events.next())
         // Only the last request got through; an empty header means no pane.
         #expect(event.paneID == nil)
         await server.stop()
     }
 
-    @Test("Hooks, status lines and context replies are read and written in the dialect the server is given")
+    @Test(
+        "Hooks are answered with what the receiver gives, and status lines rendered in the dialect the server is given"
+    )
     func injectedDialect() async throws {
-        let server = LocalHookServer(token: "t0k", dialects: AgentHookDialects([.claude: PlainDialect()]))
-        await server.provideSessionContext { _, _ in "ctx" }
+        let receiver = RecordingHookReceiver { body, agentID in
+            guard !body.isEmpty else { return nil }
+            let session = String(bytes: body, encoding: .utf8) ?? ""
+            let event = AgentEvent(
+                agent: .claude,
+                paneID: agentID,
+                sessionID: session,
+                kind: .sessionStarted(reason: .startup, title: nil)
+            )
+            return (event, .context)
+        }
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            dialects: AgentHookDialects([.claude: PlainDialect()])
+        )
+        receiver.contextAnswers.withLock { $0["pane-1"] = Data("context: ctx".utf8) }
         await server.provideStatusLine { _, status in status.model ?? "-" }
         let endpoint = try await server.start()
 
         let (status, reply) = try await post(Data("s-9".utf8), to: endpoint, token: "t0k")
         #expect(status == 200)
         #expect(String(bytes: reply, encoding: .utf8) == "context: ctx")
-        var events = server.events.makeAsyncIterator()
+        var events = receiver.events.makeAsyncIterator()
         let event = try #require(await events.next())
         #expect(event.sessionID == "s-9")
         #expect(event.paneID == "pane-1")
-        #expect(event.kind == .sessionStarted(reason: .startup, title: nil))
 
         let line = try await post(Data("opus".utf8), to: endpoint, token: "t0k", route: .statusLine)
         #expect(String(bytes: line.1, encoding: .utf8) == "opus")
+        #expect(receiver.statusLines.withLock { $0 } == [Data("opus".utf8)])
         #expect(try await post(Data(), to: endpoint, token: "t0k").0 == 400)
         await server.stop()
     }
 
-    @Test("stop() ends the event stream")
-    func stopEndsEvents() async throws {
-        let server = LocalHookServer()
-        _ = try await server.start()
+    @Test("forget hands the session to the receiver")
+    func forgetGoesToTheReceiver() async {
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver)
+        server.forget(session: testSession)
+        #expect(await eventually { receiver.forgotten.withLock { $0 } == [testSession] })
+    }
+
+    @Test("Hooks reach the receiver in the order read: a large PostToolUse, then a PermissionRequest, needs you")
+    func hooksInOrder() async throws {
+        let receiver = SlowToolEnds()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
+        let endpoint = try await server.start()
+        let output = String(repeating: "x", count: 2 << 20)
+        let toolEnd = Data(
+            #"{"hook_event_name":"PostToolUse","session_id":"\#(testSession)","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"\#(output)"}}"#
+                .utf8
+        )
+        let first = Task { try await post(toolEnd, to: endpoint, token: "t0k") }
+        // Read whole and being read by the receiver: the permission comes after it.
+        await receiver.entered.wait()
+        let second = Task { try await post(body, to: endpoint, token: "t0k") }
+        #expect(try await first.value.0 == 200)
+        #expect(try await second.value.0 == 200)
+        var events = receiver.recording.events.makeAsyncIterator()
+        #expect(await events.next()?.status == .working)
+        #expect(await events.next()?.status == .needsYou)
         await server.stop()
-        var events = server.events.makeAsyncIterator()
-        #expect(await events.next() == nil)
+    }
+
+    @Test("A session forgotten after a hook reaches the receiver after it")
+    func forgetInOrder() async throws {
+        let receiver = SlowToolEnds()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
+        let endpoint = try await server.start()
+        let toolEnd = Data(
+            #"{"hook_event_name":"PostToolUse","session_id":"\#(testSession)","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"}}"#
+                .utf8
+        )
+        let hook = Task { try await post(toolEnd, to: endpoint, token: "t0k") }
+        await receiver.entered.wait()
+        server.forget(session: testSession)
+        #expect(try await hook.value.0 == 200)
+        #expect(await eventually { receiver.recording.forgotten.withLock { $0 } == [testSession] })
+        #expect(receiver.forgottenAfterHook.withLock { $0 })
+        await server.stop()
     }
 
     @Test("An MCP request with ${DRAKKAR_TOKEN} itself is refused and said once through unexpandedMCPHeaders")
     func unexpandedMCPToken() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
         #expect(try await post(ping, to: endpoint, token: "${DRAKKAR_TOKEN}", route: .mcp).0 == 401)
@@ -129,7 +190,8 @@ struct HookServerTests {
 
     @Test("A wrong MCP token and ${DRAKKAR_TOKEN} on a hook route are refused without a signal")
     func unexpandedTokenElsewhere() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let ping = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
         #expect(try await post(ping, to: endpoint, token: "wrong", route: .mcp).0 == 401)
@@ -143,7 +205,8 @@ struct HookServerTests {
 
     @Test("A wrong token is refused right after the headers, without waiting for the body")
     func refusedBeforeBody() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let client = try RawClient(port: try #require(endpoint.url.port))
         try await client.open()
@@ -155,7 +218,8 @@ struct HookServerTests {
 
     @Test("Garbage in a chunked body closes the connection with 400")
     func garbageChunked() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let port = try #require(endpoint.url.port)
         let head = "POST /hook HTTP/1.1\r\nX-Drakkar-Token: t0k\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -175,7 +239,9 @@ struct HookServerTests {
     @Test("Connections over the limit are closed at once; slots free up when connections end")
     func connectionCap() async throws {
         // Idle clients must outlive a slow run: the request timeout would close them first.
+        let receiver = RecordingHookReceiver()
         let server = LocalHookServer(
+            receiver: receiver,
             token: "t0k",
             maxConnections: 2,
             timing: HookServerTiming(requestTimeout: .seconds(600))
@@ -202,19 +268,21 @@ struct HookServerTests {
     }
 
     @Test(
-        "A copy reaches the provider with its path, pane and reuse; the empty reply waits for it, and no event comes out"
+        "A copy reaches the host with its path and reuse; the empty reply waits for it, and no event comes out"
     )
     func agentCopy() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        let seen = Mutex<[AgentCopyRequest]>([])
+        let seen = Mutex<[AgentCopyPost]>([])
         let finished = Mutex(false)
-        let hooks: any HookServer = server
-        await hooks.provideAgentCopyFiles { request in
-            seen.withLock { $0.append(request) }
-            try? await Task.sleep(for: .milliseconds(200))
-            finished.withLock { $0 = true }
-            return true
+        receiver.fill.withLock {
+            $0 = { post in
+                seen.withLock { $0.append(post) }
+                try? await Task.sleep(for: .milliseconds(200))
+                finished.withLock { $0 = true }
+                return true
+            }
         }
         let body = Data(#"{"copy":"/agents/ws 1/agent-a1","reused":true}"#.utf8)
         let (status, reply) = try await post(body, to: endpoint, token: "t0k", route: .copy)
@@ -222,26 +290,28 @@ struct HookServerTests {
         #expect(reply.isEmpty)
         #expect(finished.withLock { $0 })
         let copy = URL(filePath: "/agents/ws 1/agent-a1", directoryHint: .isDirectory)
-        let expected = AgentCopyRequest(agentID: "pane-1", copy: copy, reused: true)
+        let expected = AgentCopyPost(copy: copy, reused: true)
         #expect(seen.withLock { $0 } == [expected])
 
         // A real hook after it is the first event: the copy never reached the stream.
         _ = try await post(self.body, to: endpoint, token: "t0k")
-        var events = server.events.makeAsyncIterator()
+        var events = receiver.events.makeAsyncIterator()
         #expect(await events.next()?.status == .needsYou)
         await server.stop()
     }
 
-    @Test("A copy Drakkar did nothing for is 404, one before a provider is set 503: the hook links itself")
+    @Test("A copy Drakkar did nothing for is 404: the hook links itself")
     func agentCopyNotDone() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let body = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
-        #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 503)
-        let seen = Mutex<[AgentCopyRequest]>([])
-        await server.provideAgentCopyFiles { request in
-            seen.withLock { $0.append(request) }
-            return false
+        let seen = Mutex<[AgentCopyPost]>([])
+        receiver.fill.withLock {
+            $0 = { post in
+                seen.withLock { $0.append(post) }
+                return false
+            }
         }
         #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 404)
         #expect(seen.withLock { $0.map(\.reused) } == [false])
@@ -250,17 +320,24 @@ struct HookServerTests {
 
     @Test("A copy still going at the deadline is stopped and answered 202: Drakkar was on it, the hook leaves it")
     func agentCopyPastDeadline() async throws {
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .milliseconds(300)))
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            timing: HookServerTiming(copyDeadline: .milliseconds(300))
+        )
         let endpoint = try await server.start()
         let stopped = Mutex(false)
         // The copy outlasts the hang guard: only the server's own deadline answers the request.
-        await server.provideAgentCopyFiles { _ in
-            do {
-                try await Task.sleep(for: .seconds(3600))
-            } catch {
-                stopped.withLock { $0 = true }
+        receiver.fill.withLock {
+            $0 = { _ in
+                do {
+                    try await Task.sleep(for: .seconds(3600))
+                } catch {
+                    stopped.withLock { $0 = true }
+                }
+                return true
             }
-            return true
         }
         let body = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
         #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 202)
@@ -270,12 +347,15 @@ struct HookServerTests {
 
     @Test("A copy without the right token is 401, with no absolute path in its body 400; neither is copied")
     func agentCopyRefused() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex(0)
-        await server.provideAgentCopyFiles { _ in
-            asked.withLock { $0 += 1 }
-            return true
+        receiver.fill.withLock {
+            $0 = { _ in
+                asked.withLock { $0 += 1 }
+                return true
+            }
         }
         let good = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
         #expect(try await post(good, to: endpoint, token: "wrong", route: .copy).0 == 401)
@@ -291,7 +371,8 @@ struct HookServerTests {
 
     @Test("The SessionStart command posts to the server with real curl")
     func sessionStartWithCurl() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
@@ -311,20 +392,21 @@ struct HookServerTests {
         )
         #expect(result.succeeded)
         #expect(result.stdout.isEmpty)
-        let event = try #require(await nextEvent(of: server))
+        let event = try #require(await nextEvent(of: receiver))
         #expect(event.kind == .sessionStarted(reason: .resume, title: nil))
         #expect(event.paneID == "pane-2")
         await server.stop()
     }
 
     @Test(
-        "SessionStart of a pane with context gets it as the hook's JSON output; other events and panes get empty replies"
+        "SessionStart of a pane the host gives context gets it as JSON output; other events and panes get empty replies"
     )
     func sessionContext() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideSessionContext { agentID, _ in
-            agentID == "group" ? "This workspace holds api and web." : nil
+        receiver.contextAnswers.withLock {
+            $0["group"] = ClaudeContextOutput.json("This workspace holds api and web.", at: .sessionStart)
         }
         let start = Data(#"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"startup"}"#.utf8)
 
@@ -333,22 +415,20 @@ struct HookServerTests {
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output == ["hookEventName": "SessionStart", "additionalContext": "This workspace holds api and web."])
-        #expect(await nextEvent(of: server)?.startsSession == true)
+        #expect(await nextEvent(of: receiver)?.startsSession == true)
 
         #expect(try await post(start, to: endpoint, token: "t0k", agent: "plain").1.isEmpty)
         #expect(try await post(body, to: endpoint, token: "t0k", agent: "group").1.isEmpty)
         await server.stop()
     }
 
-    @Test("PreToolUse of an edit outside a pane's workspace is refused; main's agent and other tools get empty replies")
+    @Test("PreToolUse of an edit gets the host's refusal as JSON; no refusal and other tools get empty replies")
     func editGuard() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideEditScopes { agentID in
-            guard agentID == "in-workspace" else { return nil }
-            let folder = URL(filePath: "/worktrees/drakkar/ws-3", directoryHint: .isDirectory)
-            return AgentEditScope(name: "ws-3", folders: [folder])
-        }
+        let refusal = #"{"hookSpecificOutput":{"permissionDecision":"deny"}}"#
+        receiver.editAnswers.withLock { $0["in-workspace"] = Data(refusal.utf8) }
         func edit(_ path: String, tool: String = "Edit") -> Data {
             Data(
                 #"{"hook_event_name":"PreToolUse","session_id":"\#(testSession)","cwd":"/worktrees/drakkar/ws-3","tool_name":"\#(tool)","tool_input":{"file_path":"\#(path)"}}"#
@@ -358,27 +438,25 @@ struct HookServerTests {
         let outside = edit("/projects/drakkar/Package.swift")
 
         let (status, reply) = try await post(outside, to: endpoint, token: "t0k", agent: "in-workspace")
+        #expect(String(bytes: reply, encoding: .utf8) == refusal)
         #expect(status == 200)
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output["permissionDecision"] == "deny")
-        #expect(await nextEvent(of: server)?.kind == .working(activity: "Edit"))
+        #expect(await nextEvent(of: receiver)?.kind == .working(activity: "Edit"))
 
-        #expect(try await post(edit("Sources/a.swift"), to: endpoint, token: "t0k", agent: "in-workspace").1.isEmpty)
         #expect(try await post(outside, to: endpoint, token: "t0k", agent: "main-agent").1.isEmpty)
         let bash = edit("/projects/drakkar/Package.swift", tool: "Bash")
         #expect(try await post(bash, to: endpoint, token: "t0k", agent: "in-workspace").1.isEmpty)
         await server.stop()
     }
 
-    @Test("SessionStart of any source and SubagentStart get the context under their own event name")
+    @Test("SessionStart of any source and SubagentStart get the context the host gives under their own event name")
     func contextForEverySource() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideSessionContext { agentID, event in
-            guard agentID == "group" else { return nil }
-            return event.contextMoment == .subagentStart ? "ctx" : "session ctx"
-        }
+        receiver.contextAnswers.withLock { $0["group"] = ClaudeContextOutput.json("session ctx", at: .sessionStart) }
         for source in ["startup", "resume", "clear", "compact"] {
             let body = Data(
                 #"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"\#(source)"}"#.utf8
@@ -392,6 +470,7 @@ struct HookServerTests {
             #"{"hook_event_name":"SubagentStart","session_id":"\#(testSession)","agent_id":"a-1","agent_type":"Explore"}"#
                 .utf8
         )
+        receiver.contextAnswers.withLock { $0["group"] = ClaudeContextOutput.json("ctx", at: .subagentStart) }
         let reply = try await post(sub, to: endpoint, token: "t0k", agent: "group").1
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
@@ -401,8 +480,8 @@ struct HookServerTests {
     }
 
     /// The next event, `nil` when none arrives.
-    private func nextEvent(of server: LocalHookServer) async -> AgentEvent? {
-        await eventually(first: server.events) { $0 }
+    private func nextEvent(of receiver: RecordingHookReceiver) async -> AgentEvent? {
+        await eventually(first: receiver.events) { $0 }
     }
 
     @Test("Tokens compare equal only when every byte matches")
@@ -413,39 +492,11 @@ struct HookServerTests {
     }
 }
 
-/// A dialect whose hook body is the session id of a session that starts, whose status line body is the
-/// model, and whose context reply is plain text.
+/// A dialect whose status line body is the model.
 private struct PlainDialect: AgentHookDialect {
-    struct Translator: AgentHookTranslator {
-        struct Empty: Error {}
-
-        static func read(_ body: Data, agentID: String?, receivedAt: Date) throws -> AgentEvent {
-            guard !body.isEmpty else { throw Empty() }
-            return AgentEvent(
-                agent: .claude,
-                paneID: agentID,
-                sessionID: String(bytes: body, encoding: .utf8) ?? "",
-                receivedAt: receivedAt,
-                kind: .sessionStarted(reason: .startup, title: nil)
-            )
-        }
-
-        static func reply(to hook: AgentEvent) -> AgentHookReply { .context }
-
-        mutating func translate(_ hook: AgentEvent) -> AgentEvent? { hook }
-
-        mutating func forget(session: String) {}
-    }
-
     func usage(statusLine body: Data) throws -> AgentUsage {
         AgentUsage(model: String(bytes: body, encoding: .utf8))
     }
-
-    func contextOutput(_ context: String, at moment: AgentContextMoment) -> Data {
-        Data("context: \(context)".utf8)
-    }
-
-    func editRefusal(for body: Data, scope: AgentEditScope) -> Data? { nil }
 }
 
 @Suite("HTTP request reader")
@@ -555,5 +606,54 @@ struct HTTPRequestReaderTests {
         }
         #expect(request.method == "GET")
         #expect(request.body.isEmpty)
+    }
+}
+
+/// Reads hooks as ``RecordingHookReceiver`` does, but holds each `PostToolUse` a while after saying it entered: a
+/// hook read after it would overtake it if nothing kept the order.
+private final class SlowToolEnds: QueuedHookReceiver, Sendable {
+    let order = HookOrder()
+    let recording = RecordingHookReceiver()
+    let entered = Signal()
+    /// True when a session was forgotten after a held hook was read.
+    let forgottenAfterHook = Mutex(false)
+    private let heldDone = Mutex(false)
+
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
+        if String(bytes: body.prefix(64), encoding: .utf8)?.contains("PostToolUse") == true {
+            await entered.fire()
+            try? await Task.sleep(for: .milliseconds(300))
+            defer { heldDone.withLock { $0 = true } }
+            return await recording.receiveHook(body, of: agent, agentID: agentID)
+        }
+        return await recording.receiveHook(body, of: agent, agentID: agentID)
+    }
+
+    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {
+        await recording.receiveStatusLine(body, of: agent, agentID: agentID)
+    }
+
+    func forget(session: String) async {
+        forgottenAfterHook.withLock { $0 = heldDone.withLock { $0 } }
+        await recording.forget(session: session)
+    }
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
+}
+
+/// Fires once; a waiter before or after the fire goes on.
+private actor Signal {
+    private var fired = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if fired { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func fire() {
+        fired = true
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }

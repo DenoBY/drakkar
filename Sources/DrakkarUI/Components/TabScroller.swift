@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the scrolling tab strips and their ▾.

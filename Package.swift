@@ -70,85 +70,226 @@ let grammarTargets: [Target] = grammars.map { grammar in
     )
 }
 
-let package = Package(
-    name: "Drakkar",
-    platforms: [.macOS(.v26)],
-    products: [
-        .executable(name: "Drakkar", targets: ["Drakkar"])
-    ],
-    dependencies: [
-        // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
-    ],
-    targets: [
-        .target(
-            name: "DrakkarCore",
-            dependencies: [
-                .product(name: "Markdown", package: "swift-markdown"),
-                "SwiftTreeSitter",
-            ] + grammars.map { .target(name: $0.module) },
-            swiftSettings: strict
-        ),
-        .target(
-            name: "TreeSitter",
-            path: treeSitter + "tree-sitter/lib",
-            exclude: [
-                "src/unicode/ICU_SHA", "src/unicode/README.md", "src/unicode/LICENSE", "src/wasm/stdlib-symbols.txt",
-                "src/lib.c",
-            ],
-            sources: ["src"],
-            publicHeadersPath: "include",
-            cSettings: [
-                .headerSearchPath("src"), .define("_POSIX_C_SOURCE", to: "200112L"), .define("_DEFAULT_SOURCE"),
-                .define("_DARWIN_C_SOURCE"),
-            ]
-        ),
-        // Upstream's code in its own language mode: it predates Swift 6 strict concurrency.
-        .target(
-            name: "SwiftTreeSitter",
-            dependencies: ["TreeSitter"],
-            path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
-            swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
-        ),
-        .target(name: "DrakkarServices", dependencies: ["DrakkarCore"], swiftSettings: strict),
-        .target(name: "DrakkarState", dependencies: ["DrakkarCore", "DrakkarServices"], swiftSettings: mainActor),
-        .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
-        .target(
-            name: "DrakkarTerminal",
-            dependencies: ["DrakkarCore", "GhosttyKit"],
-            swiftSettings: mainActor,
-            linkerSettings: [
-                .linkedLibrary("c++"),
-                .linkedFramework("Carbon"),
-                .linkedFramework("CoreText"),
-                .linkedFramework("IOSurface"),
-                .linkedFramework("Metal"),
-                .linkedFramework("QuartzCore"),
-            ]
-        ),
-        .target(
-            name: "DrakkarUI",
-            dependencies: ["DrakkarCore", "DrakkarState", "DrakkarTerminal"],
-            swiftSettings: mainActor
-        ),
-        .executableTarget(
-            name: "Drakkar",
-            dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
-            swiftSettings: mainActor
-        ),
-        .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
-        .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
-        .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
-        .testTarget(
-            name: "DrakkarTerminalTests",
-            dependencies: ["DrakkarCore", "DrakkarTerminal"],
-            swiftSettings: mainActor
-        ),
-        .testTarget(
-            name: "DrakkarUITests",
-            dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
-            swiftSettings: mainActor
-        ),
-    ] + grammarTargets,
-    swiftLanguageModes: [.v6]
-)
+// The Linux host's own packages: SwiftNIO for its pipes and sockets, swift-log for its log. macOS declares them
+// too, so the one Package.resolved pins them, transitive ones included, for the Linux build.
+let hostPackages: [Package.Dependency] = [
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.0"),
+    .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.0"),
+]
+
+// On macOS the host's tests also run it on the platform the app gives it; on Linux they run `drakkar-host` too.
+#if os(macOS)
+    let hostTestDependencies: [Target.Dependency] = [
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin",
+        // Workaround: never built on macOS, it only marks swift-nio as used. Without it every macOS build warns
+        // "dependency 'swift-nio' is not used by any target" (checkAllDependenciesAreUsed in SwiftPM's
+        // Sources/PackageGraph/ModulesGraph+Loading.swift). swift-log needs none: SwiftPM skips the check for a
+        // package with traits. Remove when a macOS target uses swift-nio.
+        .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.linux])),
+    ]
+#else
+    // DrakkarHostLinux for the parts of the Linux platform the tests' platform takes, as the server probe.
+    let hostTestDependencies: [Target.Dependency] = [
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "drakkar-host",
+    ]
+#endif
+
+// What the app shares with a Linux host, the model, the host protocol and the host's engine: FoundationEssentials,
+// Synchronization and libc only.
+let sharedTargets: [Target] = [
+    .target(name: "DrakkarModel", swiftSettings: strict),
+    .target(name: "DrakkarProtocol", dependencies: ["DrakkarModel"], swiftSettings: strict),
+    .testTarget(name: "DrakkarModelTests", dependencies: ["DrakkarModel"], swiftSettings: strict),
+    .testTarget(
+        name: "DrakkarProtocolTests",
+        dependencies: ["DrakkarModel", "DrakkarProtocol"],
+        swiftSettings: strict
+    ),
+    .target(name: "DrakkarHost", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    .testTarget(
+        name: "DrakkarHostTests",
+        dependencies: hostTestDependencies,
+        exclude: ["Fixtures"],
+        swiftSettings: strict
+    ),
+]
+
+let appTargets: [Target] = [
+    .target(
+        name: "DrakkarCore",
+        dependencies: [
+            "DrakkarModel",
+            .product(name: "Markdown", package: "swift-markdown"),
+            "SwiftTreeSitter",
+        ] + grammars.map { .target(name: $0.module) },
+        swiftSettings: strict
+    ),
+    .target(
+        name: "TreeSitter",
+        path: treeSitter + "tree-sitter/lib",
+        exclude: [
+            "src/unicode/ICU_SHA", "src/unicode/README.md", "src/unicode/LICENSE", "src/wasm/stdlib-symbols.txt",
+            "src/lib.c",
+        ],
+        sources: ["src"],
+        publicHeadersPath: "include",
+        cSettings: [
+            .headerSearchPath("src"), .define("_POSIX_C_SOURCE", to: "200112L"), .define("_DEFAULT_SOURCE"),
+            .define("_DARWIN_C_SOURCE"),
+        ]
+    ),
+    // Upstream's code in its own language mode: it predates Swift 6 strict concurrency.
+    .target(
+        name: "SwiftTreeSitter",
+        dependencies: ["TreeSitter"],
+        path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
+        swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
+    ),
+    .target(name: "DrakkarServices", dependencies: ["DrakkarCore", "DrakkarModel"], swiftSettings: strict),
+    .target(
+        name: "DrakkarState",
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarServices"],
+        swiftSettings: mainActor
+    ),
+    .target(name: "DrakkarHostDarwin", dependencies: ["DrakkarHost", "DrakkarModel"], swiftSettings: strict),
+    .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
+    .target(
+        name: "DrakkarTerminal",
+        dependencies: ["DrakkarCore", "GhosttyKit"],
+        swiftSettings: mainActor,
+        linkerSettings: [
+            .linkedLibrary("c++"),
+            .linkedFramework("Carbon"),
+            .linkedFramework("CoreText"),
+            .linkedFramework("IOSurface"),
+            .linkedFramework("Metal"),
+            .linkedFramework("QuartzCore"),
+        ]
+    ),
+    .target(
+        name: "DrakkarUI",
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarState", "DrakkarTerminal"],
+        swiftSettings: mainActor
+    ),
+    .executableTarget(
+        name: "Drakkar",
+        dependencies: [
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol",
+            "DrakkarRemote", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+        ],
+        swiftSettings: mainActor
+    ),
+    // ssh to servers: the Mac's side of a remote machine.
+    .target(name: "DrakkarRemote", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    // The machine screens' models and the machine list run over ssh and the servers' hosts: the UI never imports
+    // DrakkarRemote.
+    .target(
+        name: "DrakkarMachineLink",
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarState", "DrakkarUI"],
+        swiftSettings: mainActor
+    ),
+    // The command a surface of a server's terminal runs: it attaches to the session through the app.
+    .executableTarget(
+        name: "drakkar-remote",
+        dependencies: ["DrakkarProtocol", "DrakkarRemote"],
+        swiftSettings: strict
+    ),
+    .testTarget(
+        name: "DrakkarRemoteTests",
+        dependencies: [
+            "DrakkarCore", "DrakkarHost", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
+            "DrakkarServices", "DrakkarState", "DrakkarUI",
+        ],
+        exclude: ["Fixtures"],
+        swiftSettings: strict
+    ),
+    .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
+    // The git the services run in their tests is the host's own.
+    .testTarget(
+        name: "DrakkarServicesTests",
+        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarServices"],
+        swiftSettings: strict
+    ),
+    .testTarget(
+        name: "DrakkarStateTests",
+        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarState"],
+        swiftSettings: mainActor
+    ),
+    .testTarget(
+        name: "DrakkarTerminalTests",
+        dependencies: ["DrakkarCore", "DrakkarTerminal"],
+        swiftSettings: mainActor
+    ),
+    .testTarget(
+        name: "DrakkarUITests",
+        dependencies: [
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarServices", "DrakkarState", "DrakkarTerminal",
+            "DrakkarUI",
+        ],
+        swiftSettings: mainActor
+    ),
+]
+
+// A Linux host is built from this same manifest, which on Linux leaves out the app: GhosttyKit is a macOS
+// framework, the app needs AppKit, and Markdown and tree-sitter serve only the app.
+#if os(macOS)
+    let package = Package(
+        name: "Drakkar",
+        platforms: [.macOS(.v26)],
+        products: [
+            .executable(name: "Drakkar", targets: ["Drakkar"])
+        ],
+        dependencies: [
+            // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
+            .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
+        ] + hostPackages,
+        targets: sharedTargets + appTargets + grammarTargets,
+        swiftLanguageModes: [.v6]
+    )
+#else
+    let package = Package(
+        name: "Drakkar",
+        dependencies: hostPackages,
+        targets: sharedTargets + [
+            // Links the shared modules alone into a static executable, so CI can see what they pull in.
+            .executableTarget(
+                name: "DrakkarSharedProbe",
+                dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],
+                swiftSettings: strict
+            ),
+            .target(
+                name: "DrakkarHostLinux",
+                dependencies: [
+                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarModel", "DrakkarProtocol",
+                    .product(name: "NIOCore", package: "swift-nio"),
+                    .product(name: "NIOHTTP1", package: "swift-nio"),
+                    .product(name: "NIOPosix", package: "swift-nio"),
+                    .product(name: "Logging", package: "swift-log"),
+                ],
+                swiftSettings: strict
+            ),
+            // The start of a program with a working folder, a controlling terminal and only its stdio, and the
+            // pseudo-terminal itself.
+            .target(name: "CDrakkarPTY", cSettings: [.define("_GNU_SOURCE")]),
+            // libghostty-vt of Scripts/build_ghostty_vt.sh, the sessions' headless terminal: its include and lib
+            // folders come as -Xcc -I and -Xlinker -L, since the manifest does not know the target architecture.
+            .systemLibrary(name: "CGhosttyVT"),
+            .testTarget(
+                name: "DrakkarHostLinuxTests",
+                dependencies: [
+                    "CGhosttyVT", "DrakkarHost", "DrakkarHostLinux", "DrakkarModel", "DrakkarProtocol",
+                    .product(name: "NIOPosix", package: "swift-nio"),
+                    .product(name: "Logging", package: "swift-log"),
+                ],
+                swiftSettings: strict
+            ),
+            // The host a server runs: `Scripts/build_host.sh` builds it as one static binary.
+            .executableTarget(
+                name: "drakkar-host",
+                dependencies: ["DrakkarHost", "DrakkarHostLinux", "DrakkarModel", "DrakkarProtocol"],
+                swiftSettings: strict
+            ),
+        ],
+        swiftLanguageModes: [.v6]
+    )
+#endif

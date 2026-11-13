@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -171,7 +171,7 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        project.forgetMissing(workspace)
+        await project.forgetMissing(workspace)
         #expect(harness.entries.dropped.withLock { $0 } == [gitdir])
         #expect(project.workspaces.isEmpty)
         #expect(project.tabs(for: workspace).isEmpty)
@@ -190,7 +190,7 @@ struct MissingWorkspaceTests {
         await project.refreshGit()
         harness.entries.failure.withLock { $0 = .worktreeExists(path: "/x") }
 
-        project.forgetMissing(workspace)
+        await project.forgetMissing(workspace)
         #expect(project.workspaces.count == 1)
         #expect(project.tabs(for: workspace).count == 1)
         guard case .failure = project.notice else {
@@ -223,7 +223,7 @@ struct MissingWorkspaceTests {
 
         project.requestForget(workspace)
         project.answerClose(.stop)
-        #expect(project.workspaces.isEmpty)
+        #expect(await eventually { project.workspaces.isEmpty })
         #expect(project.tabs(for: workspace).isEmpty)
     }
 
@@ -248,14 +248,14 @@ struct MissingWorkspaceTests {
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
         project.removeTab(tab)
         #expect(project.dialog == nil)
-        #expect(project.workspaces.isEmpty)
+        #expect(await eventually { project.workspaces.isEmpty })
     }
 
     @Test("Forget does nothing to a workspace that is present")
     func forgetIgnoresPresent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
-        project.forgetMissing(project.workspaces[0])
+        await project.forgetMissing(project.workspaces[0])
         #expect(project.workspaces.count == 1)
         #expect(harness.entries.dropped.withLock { $0 }.isEmpty)
     }

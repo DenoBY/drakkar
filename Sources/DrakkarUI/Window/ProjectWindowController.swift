@@ -20,8 +20,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let hooks: WindowHooks
     private let root = RootView()
     private let titleBar: TitleBarView
-    private var projectViews: [URL: ProjectView] = [:]
-    private var shownProjectID: URL?
+    /// The view of every store of the window's projects, their servers' places included.
+    private var projectViews: [ObjectIdentifier: ProjectView] = [:]
+    private var shownProjectID: ObjectIdentifier?
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: RunSetupSheet?
@@ -36,6 +37,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var closeConfirmed = false
     /// Opens a folder in a project tab of this window.
     package var onOpenFolder: (() -> Void)?
+    /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
+    package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
 
     /// Creates the window for `model`.
     ///
@@ -102,38 +105,40 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
-    /// The project shown in the window.
-    package var project: ProjectStore? { model.selectedProject }
+    /// The project shown in the window: the store of its tab, or of the server's place the tab shows.
+    package var project: ProjectStore? { model.selectedProject?.shownStore }
 
     private var projectView: ProjectView? {
-        project.flatMap { projectViews[$0.id] }
+        project.flatMap { projectViews[ObjectIdentifier($0)] }
     }
 
     // MARK: - Render
 
     private func render() {
-        let projects = model.projects
-        let alive = Set(projects.map(\.id))
+        let stores = model.projects.flatMap(\.placeGroup)
+        let alive = Set(stores.map(ObjectIdentifier.init))
         for (id, view) in projectViews where !alive.contains(id) {
             view.removeFromSuperview()
             projectViews[id] = nil
         }
-        let selected = model.selectedProject
-        for project in projects where projectViews[project.id] == nil {
+        let tab = model.selectedProject
+        let selected = tab?.shownStore
+        for project in stores where projectViews[ObjectIdentifier(project)] == nil {
             let view = ProjectView(project: project, pool: pool, hooks: hooks) { [weak self, weak project] request in
                 guard let project else { return }
                 self?.showNewWorkspaceDialog(for: project, filledWith: request)
             }
             root.addSubview(view, positioned: .below, relativeTo: titleBar)
-            projectViews[project.id] = view
+            projectViews[ObjectIdentifier(project)] = view
         }
-        for (id, view) in projectViews { view.isHidden = id != selected?.id }
+        let shownID = selected.map(ObjectIdentifier.init)
+        for (id, view) in projectViews { view.isHidden = id != shownID }
         root.projectViews = Array(projectViews.values)
         root.needsLayout = true
-        window?.title = selected?.project.name ?? "Drakkar"
+        window?.title = tab?.project.name ?? "Drakkar"
         // Before the dialogs: a dialog of the project shown takes the keyboard from the terminal.
-        if shownProjectID != selected?.id {
-            shownProjectID = selected?.id
+        if shownProjectID != shownID {
+            shownProjectID = shownID
             projectView?.focusWorkspaces()
         }
         updateDialog(selected)
@@ -261,8 +266,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             let name = await project.suggestedWorkspaceName()
             let refs = await project.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
-            guard let self, let window = self.window, self.model.selectedProject === project else { return }
-            let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs, filledWith: request)
+            guard let self, let window = self.window, self.project === project else { return }
+            let dialog = NewWorkspaceDialog(
+                project: project,
+                suggestedName: name,
+                refs: refs,
+                filledWith: request,
+                machines: self.newWorkspaceMachines?(project) ?? self.hooks.newWorkspaceMachines?(project)
+            )
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
                 guard let self, let project else { return }
                 self.showWorkspaceSettings(for: project)
@@ -285,7 +296,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 for: NewWorkspaceRequest(projects: form.requestProjects)
             )
             // Re-check after await: the project may have closed or another one been selected meanwhile.
-            guard let self, let window = self.window, self.model.selectedProject === project else { return }
+            guard let self, let window = self.window, self.project === project else { return }
             let dialog = NewGroupWorkspaceDialog(project: project, form: form, suggestedName: name, filledWith: request)
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] folder in
                 guard let self, let member = project?.rootRepositories.first(where: { $0.project.path == folder })
@@ -413,7 +424,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// Closes the focused pane, or its tab when it is the last (⌘W).
     @objc package func closePane(_ sender: Any?) {
         guard let project, project.mode == .workspaces else { return }
-        project.requestCloseFocusedPane(pool.foregroundOfFocusedPane(in: project))
+        pool.closeFocusedPane(in: project)
     }
 
     /// Opens the last closed tab again (⇧⌘T).
@@ -608,17 +619,21 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         hooks.findInFiles?(project)
     }
 
+    /// Shows the tab `offset` places from the active one along the strip, which holds the tabs of every place of the
+    /// project's tab: one of another place shows that place.
     private func selectTab(by offset: Int) {
         guard let project else { return }
-        let open = project.openTabs
-        guard !open.isEmpty else { return }
-        let index = open.firstIndex { $0.id == project.activeTabID } ?? 0
-        project.activate(open[(index + offset + open.count) % open.count])
+        let tabs = project.strip.tabs
+        guard !tabs.isEmpty else { return }
+        let index = tabs.firstIndex { $0.store === project && $0.tab.id == project.activeTabID } ?? 0
+        project.activate(tabs[(index + offset + tabs.count) % tabs.count])
     }
 
     package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let project else { return false }
-        if let enabled = gitAction(menuItem.action, isEnabledIn: project.repository) { return enabled }
+        if let enabled = gitAction(menuItem.action, isEnabledIn: project.repository) {
+            return enabled && !(changesGit(menuItem.action) && isOffline(project))
+        }
         switch menuItem.action {
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
@@ -642,6 +657,22 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         default:
             return true
         }
+    }
+
+    /// True for a git item that changes the checkout or its repository: it runs on the place's machine.
+    private func changesGit(_ action: Selector?) -> Bool {
+        switch action {
+        case #selector(commitChanges(_:)), #selector(pushBranch(_:)), #selector(updateProject(_:)),
+            #selector(newBranch(_:)):
+            true
+        default:
+            false
+        }
+    }
+
+    /// True when the place the window shows is on a machine that does not answer: its branch menu says why.
+    private func isOffline(_ project: ProjectStore) -> Bool {
+        hooks.machines?.isOffline(.branch(project.project.root.path)) == true
     }
 
     /// Whether a git item of the menu is on for a project in `repository`; `nil` for other items.

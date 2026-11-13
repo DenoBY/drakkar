@@ -1,11 +1,12 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
 import os
 
 /// The Review mode of a project: the changes of one working copy, notes on its lines, and the ways a
-/// workspace ends (merge, push, pull request, delete); changed files are rolled back, added to git or
+/// workspace ends (merge, push, delete); changed files are rolled back, added to git or
 /// deleted from CHANGED FILES.
 ///
 /// One review per project; the target picker in its sidebar and ⌘4 point it at another copy.
@@ -33,13 +34,17 @@ package final class ReviewStore {
     @ObservationIgnored var agentDiffs: [String: (diff: FileDiff, lines: [String]?)] = [:]
     /// Branch, upstream and commits of the target.
     package private(set) var targetFacts: CopyFacts?
-    /// Pull requests of workspace branches, by workspace path.
-    package internal(set) var pullRequests: [String: ReviewPullRequest] = [:]
-    package internal(set) var dialog: ReviewDialog?
+    package internal(set) var dialog: ReviewDialog? {
+        // This Mac's host keeps a workspace a dialog is open about from a Delete it runs at an agent's end of turn.
+        didSet {
+            let before = oldValue.flatMap { Self.subject(of: $0) }
+            if openDialog?.workspace !== before?.workspace || openDialog?.name != before?.name {
+                project?.app?.tellDialogs()
+            }
+        }
+    }
     /// Changes every time another dialog is shown, so the UI knows to replace it.
     package internal(set) var dialogGeneration = 0
-    /// Whether `gh` can make pull requests; checked when the Create PR dialog opens.
-    package internal(set) var github: GitHubState = .checking
     /// The latest outcome, read as the result of the operation that set it; the notice center shows each new
     /// one (``ReviewStore/holdingNotices(_:)``).
     package internal(set) var notice: ReviewNotice? {
@@ -77,8 +82,6 @@ package final class ReviewStore {
     @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
     /// Bases found per copy, so the switch shows at once when the review comes back to it.
     @ObservationIgnored var foundBases: [String: ReviewBase] = [:]
-    /// Targets of the open pull requests of copies' branches, from `gh`.
-    @ObservationIgnored var pullRequestBases: [String: ReviewBase] = [:]
 
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
@@ -94,6 +97,13 @@ package final class ReviewStore {
     @ObservationIgnored var forgottenBeforeRestore: Set<String> = []
     /// Notes or drafts changed while the kept ones were read, to be kept once they are in.
     @ObservationIgnored var notesChangedBeforeRestore = false
+    /// The notes and drafts as the host keeps them, as far as this store knows: the next change goes from them.
+    @ObservationIgnored var keptNotes: [String: CopyReviewNotes] = [:]
+    /// What the server of the place last kept while the notes wait on this Mac for it to answer; `nil` while they go
+    /// to it as they change.
+    @ObservationIgnored var heldBase: [String: CopyReviewNotes]?
+    /// The copies whose notes go to their agent once the place's server answers again, by ``key(_:)``.
+    var queuedCopies: Set<String> = []
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -101,21 +111,28 @@ package final class ReviewStore {
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The file picked last while its lines are still being read: ``selection`` shows the one before.
     @ObservationIgnored private var pickedFile: String?
-    /// The look-up of the target branch's pull request; `gh` runs until it is cancelled.
-    @ObservationIgnored var pullRequestTask: Task<Void, Never>?
-    /// What the last pull request look-up was for, and when it started.
-    @ObservationIgnored var pullRequestLookup: (of: PullRequestLookup, started: ContinuousClock.Instant)?
-    /// The last pull request look-up of each project of a copy of several repositories, by its folder.
-    @ObservationIgnored var projectPullRequestLookups:
-        [String: (of: PullRequestLookup, started: ContinuousClock.Instant)] =
-            [:]
     /// The file last selected in each copy the review left, by ``key(_:)``.
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
     @ObservationIgnored private var requestedFile: String?
-    /// Workspaces merged by their own agent with `delete`, by the id of that agent's pane: they go once
-    /// its turn ends (``runDeferredDelete(afterTurnOf:)``).
-    @ObservationIgnored var deferredDeletes: [String: DeferredDelete] = [:]
+    /// Workspaces their own agent deleted with `delete_workspace`, or merged with `delete`, which this Mac's host
+    /// deletes once that agent's turn ends, by the id of the agent's pane: what the window knew at the ask.
+    @ObservationIgnored var deferredInHost: [String: DeferredInHost] = [:]
+    /// The Deletes an agent asked for that this Mac's host runs now, by the id the host's ask before their folders go
+    /// carries.
+    @ObservationIgnored var deletingInHost: [UUID: DeletingInHost] = [:]
+    /// The ids of every Delete this review asked this Mac's host to run now, over or not: an ask or an end with another
+    /// id is another client's Delete.
+    @ObservationIgnored var askedInHost: Set<UUID> = []
+    /// The merge this Mac's host runs for the Merge dialog shown as `dialog`, by the id its stop names: closing that
+    /// dialog stops it up to right before git.
+    @ObservationIgnored var mergingInHost: (dialog: Int, id: UUID)?
+    /// The Deletes asked of this Mac's host whose answer was lost, by their id: the end the host tells shows how they
+    /// went.
+    @ObservationIgnored var unknownInHost: [UUID: DeletingInHost] = [:]
+    /// The folders whose tabs the window retired for another client's Delete, under its trash batch: they get their
+    /// agents back if the workspace stays.
+    @ObservationIgnored var retiredForOthers: [OthersDelete: (batch: UUID, folders: [URL])] = [:]
     /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
     /// resolved, and Resolve… opens it again; the synced files' choices live only here.
     @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]
@@ -133,7 +150,7 @@ package final class ReviewStore {
     }
 
     /// Drops what the review keeps for the copy at `path`: its notes and drafts, also those kept for the next
-    /// launch, pull request, comparison, bases, last file and the folds of UNVERSIONED and SYNCED FILES.
+    /// launch, comparison, bases, last file and the folds of UNVERSIONED and SYNCED FILES.
     ///
     /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
     /// path is used again, and the new workspace must not inherit any of it.
@@ -143,7 +160,6 @@ package final class ReviewStore {
         if draftPlaces[key] != nil { draftPlaces[key] = nil }
         draftTexts[key] = nil
         forgetKeptNotes(ofCopy: key)
-        if pullRequests[key] != nil { pullRequests[key] = nil }
         // A detached copy's picked base is kept by its path.
         if pickedBases[key] != nil { pickedBases[key] = nil }
         if unversionedFolds[key] != nil { unversionedFolds[key] = nil }
@@ -152,12 +168,11 @@ package final class ReviewStore {
         if agentFolds != agentFilesFolds { agentFilesFolds = agentFolds }
         comparisons[key] = nil
         foundBases[key] = nil
-        pullRequestBases[key] = nil
         lastFiles[key] = nil
         conflictSessions[key] = nil
     }
 
-    var services: ReviewServices? { center?.services }
+    var services: ReviewServices? { project?.placeScreens?.review ?? center?.services }
 
     // MARK: - Derived
 
@@ -244,11 +259,6 @@ package final class ReviewStore {
     /// The target's notes as one markdown message, `nil` without notes.
     package var notesMarkdown: String? {
         ReviewMarkdown.render(notes)
-    }
-
-    /// The pull request of the target's branch.
-    package var targetPullRequest: ReviewPullRequest? {
-        target.flatMap { pullRequests[Self.key($0)] }
     }
 
     /// True when the target is a workspace merged into the main branch with nothing new since.
@@ -480,10 +490,13 @@ package final class ReviewStore {
             // Before the files show: the diff puts each note under the line it moved to.
             take(anchored, of: workspace)
             apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
-            // On the default branch itself there is no pull request to look for.
-            if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
+            if !files.isEmpty, isPlaceOffline || Self.isOffline(error) {
+                // The server does not answer: Review keeps the last known changes until it does.
+                isLoading = false
+                return
+            }
             Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
             loadError = ProjectStore.message(of: error)
             isLoading = false
@@ -759,9 +772,20 @@ package final class ReviewStore {
     ///
     /// The notes are cleared once sent; without a running agent a notice says why nothing was sent.
     package func sendNotes() {
-        guard let project, let target, let markdown = notesMarkdown else { return }
-        let name = name(of: target)
-        guard let pane = runningAgent(of: target), let tab = project.tab(of: pane) else {
+        guard let target else { return }
+        send(notesOf: target, activating: true)
+    }
+
+    /// Types the notes of `copy` as one message into the prompt of its running agent and clears them.
+    ///
+    /// - Parameters:
+    ///   - copy: The copy whose notes go.
+    ///   - activating: Switches to the agent's pane, as Send does; notes queued while the server was away go
+    ///     without taking the window.
+    func send(notesOf copy: WorkspaceModel, activating: Bool) {
+        guard let project, let markdown = ReviewMarkdown.render(notes(of: copy)) else { return }
+        let name = name(of: copy)
+        guard let pane = runningAgent(of: copy), let tab = project.tab(of: pane) else {
             let agent = AgentKind.defaultAgent.name
             notice = .failure(
                 title: "\(agent) is not running",
@@ -769,13 +793,16 @@ package final class ReviewStore {
             )
             return
         }
-        tab.focusedPaneID = pane.id
-        project.activate(tab)
+        if activating {
+            tab.focusedPaneID = pane.id
+            project.activate(tab)
+        }
         guard center?.sendToAgent?(project, pane, markdown) == true else {
             notice = .failure(title: "Notes not sent", detail: "The terminal of \(name) is not ready yet.")
             return
         }
-        clearNotes()
+        notesByCopy[Self.key(copy)] = nil
+        notesChanged()
     }
 
     // MARK: - Notices and dialogs
@@ -808,12 +835,23 @@ package final class ReviewStore {
 
     /// Closes the open dialog without doing anything.
     package func closeDialog() {
+        stopMergeOfDialog()
         dialog = nil
         dialogGeneration += 1
     }
 
     func show(_ dialog: ReviewDialog) {
+        stopMergeOfDialog()
         self.dialog = dialog
         dialogGeneration += 1
+    }
+
+    /// Stops the merge the dialog shown now asked this Mac's host for, which goes on only up to right before git: the
+    /// dialog no longer waits for it.
+    private func stopMergeOfDialog() {
+        guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app = project?.app else { return }
+        mergingInHost = nil
+        let deletes = app.hostDeletes(of: project)
+        Task { await deletes.stopMerge(merging.id) }
     }
 }

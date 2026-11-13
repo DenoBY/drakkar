@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import Testing
 
 @testable import DrakkarUI

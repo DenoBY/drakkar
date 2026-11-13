@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 
 /// Syntax colours of every line a diff can show, from Core's highlighter in the language of
 /// the file's path.

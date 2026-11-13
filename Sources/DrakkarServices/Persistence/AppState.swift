@@ -1,17 +1,15 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.
 package struct AppState: Sendable, Hashable, Codable {
-    /// Version of the file layout; a file from a newer Drakkar is not read.
+    /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
+    /// its `machine`.
     ///
-    /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
-    /// `panels` and `workspaceGroups` came without a new version: an older Drakkar that drops them only
-    /// resets the sizes and forgets which workspaces are of several repositories; `Project.lastOpened` too:
-    /// such a Drakkar only forgets when projects were opened; `scratch` too: such a Drakkar only forgets the
-    /// Scratch sessions. The `links` of linked workspaces, gone from Drakkar, are not read: their members open
-    /// as workspaces of their own.
-    package static let currentVersion = 3
+    /// A file of another version is not read (``FileAppStateStore``); `Scripts/migrate_data_to_remote_mode.py`
+    /// converts one of version 3, as Drakkar before remote mode wrote it.
+    package static let currentVersion = 4
 
     package var version = Self.currentVersion
     /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
@@ -81,10 +79,15 @@ package struct ScratchState: Sendable, Hashable, Codable {
     package var currentSession: String?
     /// Every session the agent ran, newest first; a resumed session must start in its folder.
     package var sessions: [ScratchSessionRecord]
+    /// The machine picked last in the window's header, where new sessions start; `nil` for this Mac.
+    ///
+    /// Added without a new version: an older Drakkar drops it and starts new sessions on this Mac.
+    package var lastMachine: HostID?
 
-    package init(currentSession: String? = nil, sessions: [ScratchSessionRecord] = []) {
+    package init(currentSession: String? = nil, sessions: [ScratchSessionRecord] = [], lastMachine: HostID? = nil) {
         self.currentSession = currentSession
         self.sessions = sessions
+        self.lastMachine = lastMachine
     }
 }
 
@@ -92,10 +95,30 @@ package struct ScratchState: Sendable, Hashable, Codable {
 package struct ScratchSessionRecord: Sendable, Hashable, Codable {
     package var id: String
     package var folder: URL
+    /// The machine the session ran on, where it resumes; `nil` for this Mac.
+    package var machine: HostID?
+    /// What the history last read of a server's session, which it shows while the server does not answer; `nil`
+    /// for this Mac's, and before it was read.
+    ///
+    /// Added without a new version: an older Drakkar drops it.
+    package var known: ScratchSessionTitle?
 
-    package init(id: String, folder: URL) {
+    package init(id: String, folder: URL, machine: HostID? = nil, known: ScratchSessionTitle? = nil) {
         self.id = id
         self.folder = folder
+        self.machine = machine
+        self.known = known
+    }
+}
+
+/// A session's title and when it was last written, as its machine's history last told them.
+package struct ScratchSessionTitle: Sendable, Hashable, Codable {
+    package var title: String
+    package var date: Date
+
+    package init(title: String, date: Date) {
+        self.title = title
+        self.date = date
     }
 }
 
@@ -173,198 +196,6 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     }
 }
 
-/// What Drakkar keeps about a project between launches, even while the project is closed.
-package struct ProjectPreferences: Sendable, Hashable, Codable {
-    package var root: URL
-    /// Command run in each new workspace, typed in Drakkar, such as `uv sync`.
-    ///
-    /// Used when the repository has no `.drakkar/workspace/workspace.json` and no new setup waits in
-    /// ``pendingCommands``; it runs without asking unless ``commandsCheckScripts``.
-    package var setupCommand: String?
-    /// Command run in a workspace before it is removed, typed in Drakkar.
-    package var teardownCommand: String?
-    /// Command that brings a workspace to the full setup when the user or the agent asks, typed in Drakkar.
-    package var fullSetupCommand: String?
-    /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
-    package var copyPaths: [String]?
-    /// Paths synced into new workspaces (``CopyMode/sync``); `nil` for settings kept before lines had
-    /// modes, read as ``WorkspaceCopyList/init(stored:sync:removedPresets:)`` says.
-    package var syncPaths: [String]?
-    /// Presets the user removed from the copy list (``SyncPreset``), never synced again on their own.
-    package var removedPresets: [String]
-    /// Commands the user did not type waiting for Allow.
-    ///
-    /// While there each new text stands in for ``setupCommand``, ``teardownCommand`` or ``fullSetupCommand``,
-    /// and the commands run only once approved; one waiting to go leaves the user's in place, running.
-    package var pendingCommands: PendingWorkspaceCommands?
-    /// Lines of the copy list an agent saved while git saw what they name: they wait for the user's Allow,
-    /// which keeps those files out of git on this Mac.
-    ///
-    /// A synced line is kept normalized, a copied one as written: `/.env` and `.env` find different files.
-    /// A mark stands for the line in the mode it had when marked. Kept here even when the copy list is in
-    /// `.drakkar/workspace/workspace.json`: the mark is this Mac's.
-    package var pendingLines: [String]
-    /// True when ``setupCommand``, ``teardownCommand`` and ``fullSetupCommand`` are ones the user allowed
-    /// rather than typed.
-    ///
-    /// They run only while `.drakkar/workspace/`'s scripts are the ones approved with them in ``approvedCommands``.
-    package var commandsCheckScripts: Bool
-    /// The user answered the question about setting up the project's workspaces.
-    package var workspaceSetupAnswered: Bool
-    /// Each set of commands from the repository the user allowed to run, as exact text.
-    package var approvedCommands: [WorkspaceCommands]
-    /// Each set of commands from the repository the user answered with Skip, as exact text: neither runs, and
-    /// "Run this setup?" does not come back for them until the commands change.
-    package var skippedCommands: [WorkspaceCommands]
-    /// Names the user gave workspaces with Rename, by the workspace's folder path.
-    package var workspaceNames: [String: String]
-    /// Ids of the Claude Code sessions starred in the Sessions list, sorted.
-    ///
-    /// Drakkar keeps them itself: nothing is written into Claude Code's files.
-    package var favouriteSessions: [String]
-    /// Whether the Sessions list shows only the favourites.
-    package var favouritesOnly: Bool
-    /// Full names of the branches starred in the branch menu and the Git log, sorted.
-    ///
-    /// Drakkar keeps them itself: nothing is written into git.
-    package var favouriteBranches: [String]
-    /// Full names of default branches whose star the user took off, sorted.
-    package var unstarredBranches: [String]
-    /// The branch type chosen for the project's last new workspace, such as `feature`.
-    package var lastBranchType: String?
-    /// The user chose "Don't show again" on the warning that `.env` points at the main database.
-    package var hideSharedDatabaseWarning: Bool
-    /// Slug of the flow claude follows in this project, `nil` for the default flow.
-    ///
-    /// Kept here rather than in `flows/` because it names a folder on this Mac.
-    package var flow: String?
-    /// The user answered Start to "Start them for this project?": the project's language servers,
-    /// which can run its build scripts and plugins, start without asking.
-    ///
-    /// Covers every copy of the project, its workspaces and agent copies alike. A project saved by
-    /// an earlier Drakkar has none and is asked once.
-    package var languageServersAllowed: Bool
-    /// The user last chose Kept local for `.drakkar/workspace/`: "Move settings to the project?" starts on it, so
-    /// moving back and forth keeps the folder out of git as it was.
-    package var drakkarFolderKeptLocal: Bool
-
-    // Fields came without a new version: an older Drakkar that drops them only loses those settings.
-    // The hash-only `approvedCommandHashes` and `skippedCommandHashes` of earlier builds are not read:
-    // a hash cannot show which text was approved, so those commands are asked about again.
-    private enum CodingKeys: String, CodingKey {
-        case root, setupCommand, teardownCommand, copyPaths, syncPaths, removedPresets, approvedCommands
-        case skippedCommands
-        case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
-        case languageServersAllowed, favouriteBranches, unstarredBranches
-        case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
-        case fullSetupCommand
-        // The key saved preferences already use.
-        case pendingLines = "pendingSyncPaths"
-    }
-
-    package init(
-        root: URL,
-        setupCommand: String? = nil,
-        teardownCommand: String? = nil,
-        fullSetupCommand: String? = nil,
-        copyPaths: [String]? = nil,
-        syncPaths: [String]? = nil,
-        removedPresets: [String] = [],
-        pendingCommands: PendingWorkspaceCommands? = nil,
-        pendingLines: [String] = [],
-        commandsCheckScripts: Bool = false,
-        workspaceSetupAnswered: Bool = false,
-        approvedCommands: [WorkspaceCommands] = [],
-        skippedCommands: [WorkspaceCommands] = [],
-        workspaceNames: [String: String] = [:],
-        favouriteSessions: [String] = [],
-        favouritesOnly: Bool = false,
-        lastBranchType: String? = nil,
-        hideSharedDatabaseWarning: Bool = false,
-        flow: String? = nil,
-        languageServersAllowed: Bool = false,
-        favouriteBranches: [String] = [],
-        unstarredBranches: [String] = [],
-        drakkarFolderKeptLocal: Bool = false
-    ) {
-        self.root = root
-        self.setupCommand = setupCommand
-        self.teardownCommand = teardownCommand
-        self.fullSetupCommand = fullSetupCommand
-        self.copyPaths = copyPaths
-        self.syncPaths = syncPaths
-        self.removedPresets = removedPresets
-        self.pendingCommands = pendingCommands
-        self.pendingLines = pendingLines
-        self.commandsCheckScripts = commandsCheckScripts
-        self.workspaceSetupAnswered = workspaceSetupAnswered
-        self.approvedCommands = approvedCommands
-        self.skippedCommands = skippedCommands
-        self.workspaceNames = workspaceNames
-        self.favouriteSessions = favouriteSessions
-        self.favouritesOnly = favouritesOnly
-        self.lastBranchType = lastBranchType
-        self.hideSharedDatabaseWarning = hideSharedDatabaseWarning
-        self.flow = flow
-        self.languageServersAllowed = languageServersAllowed
-        self.favouriteBranches = favouriteBranches
-        self.unstarredBranches = unstarredBranches
-        self.drakkarFolderKeptLocal = drakkarFolderKeptLocal
-    }
-
-    package init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        root = try container.decode(URL.self, forKey: .root)
-        setupCommand = try? container.decodeIfPresent(String.self, forKey: .setupCommand)
-        // Workspace settings are easy to enter again: a bad value drops one, not the project's entry.
-        teardownCommand = try? container.decodeIfPresent(String.self, forKey: .teardownCommand)
-        fullSetupCommand = try? container.decodeIfPresent(String.self, forKey: .fullSetupCommand)
-        copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
-        syncPaths = try? container.decodeIfPresent([String].self, forKey: .syncPaths)
-        removedPresets = (try? container.decodeIfPresent([String].self, forKey: .removedPresets)) ?? []
-        // Unreadable, the commands waiting for Allow are gone and the user's own run: nothing runs
-        // that the user did not type or allow.
-        pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
-        // Unreadable, the lines no longer wait: they show as any line git sees.
-        pendingLines = (try? container.decodeIfPresent([String].self, forKey: .pendingLines)) ?? []
-        // Present but unreadable, the scripts are still checked: at worst the user is asked again.
-        commandsCheckScripts =
-            (try? container.decodeIfPresent(Bool.self, forKey: .commandsCheckScripts))
-            ?? container.contains(.commandsCheckScripts)
-        workspaceSetupAnswered =
-            (try? container.decodeIfPresent(Bool.self, forKey: .workspaceSetupAnswered)) ?? false
-        approvedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .approvedCommands)) ?? []
-        skippedCommands = (try? container.decodeIfPresent([WorkspaceCommands].self, forKey: .skippedCommands)) ?? []
-        workspaceNames = (try? container.decodeIfPresent([String: String].self, forKey: .workspaceNames)) ?? [:]
-        // Stars are a convenience: a value this Drakkar cannot read drops them, not the project's entry.
-        favouriteSessions = (try? container.decodeIfPresent([String].self, forKey: .favouriteSessions)) ?? []
-        favouritesOnly = (try? container.decodeIfPresent(Bool.self, forKey: .favouritesOnly)) ?? false
-        lastBranchType = try? container.decodeIfPresent(String.self, forKey: .lastBranchType)
-        hideSharedDatabaseWarning =
-            (try? container.decodeIfPresent(Bool.self, forKey: .hideSharedDatabaseWarning)) ?? false
-        // An unreadable choice falls back to the default flow, not a lost project entry.
-        flow = try? container.decodeIfPresent(String.self, forKey: .flow)
-        // An unreadable answer is asked again: one click, and no server runs without the user knowing.
-        languageServersAllowed =
-            (try? container.decodeIfPresent(Bool.self, forKey: .languageServersAllowed)) ?? false
-        favouriteBranches = (try? container.decodeIfPresent([String].self, forKey: .favouriteBranches)) ?? []
-        unstarredBranches = (try? container.decodeIfPresent([String].self, forKey: .unstarredBranches)) ?? []
-        // Unreadable, the move dialog starts on Committed, as it does for a project never kept local.
-        drakkarFolderKeptLocal =
-            (try? container.decodeIfPresent(Bool.self, forKey: .drakkarFolderKeptLocal)) ?? false
-    }
-
-    /// True when there is nothing to keep.
-    package var isEmpty: Bool {
-        setupCommand == nil && teardownCommand == nil && fullSetupCommand == nil && copyPaths == nil && syncPaths == nil
-            && removedPresets.isEmpty && pendingCommands == nil && pendingLines.isEmpty
-            && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
-            && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
-            && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
-            && favouriteBranches.isEmpty && unstarredBranches.isEmpty && !drakkarFolderKeptLocal
-    }
-}
-
 /// A group of projects on Welcome.
 package struct ProjectGroup: Sendable, Hashable, Codable {
     package var name: String
@@ -430,9 +261,13 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var review: ReviewPosition?
     /// Width the Backlog's task card was dragged to, in points; `nil` for the default.
     package var backlogCardWidth: Double?
+    /// The tabs open in the project's places on servers; `nil` for none.
+    package var places: [PlaceLayout]?
+    /// The host id of the server whose place the project's tab showed; `nil` for this Mac's.
+    package var shownPlace: String?
 
     private enum CodingKeys: String, CodingKey {
-        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth
+        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth, places, shownPlace
     }
 
     package init(
@@ -441,7 +276,9 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         selectedWorkspace: URL? = nil,
         mode: String? = nil,
         review: ReviewPosition? = nil,
-        backlogCardWidth: Double? = nil
+        backlogCardWidth: Double? = nil,
+        places: [PlaceLayout]? = nil,
+        shownPlace: String? = nil
     ) {
         self.root = root
         self.workspaces = workspaces
@@ -449,6 +286,8 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         self.mode = mode
         self.review = review
         self.backlogCardWidth = backlogCardWidth
+        self.places = places
+        self.shownPlace = shownPlace
     }
 
     package init(from decoder: any Decoder) throws {
@@ -461,6 +300,24 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         mode = try? container.decodeIfPresent(String.self, forKey: .mode)
         review = try? container.decodeIfPresent(ReviewPosition.self, forKey: .review)
         backlogCardWidth = try? container.decodeIfPresent(Double.self, forKey: .backlogCardWidth)
+        // The servers' tabs come back when they can: a place this Drakkar cannot read leaves this Mac's as they are.
+        places = (try? container.decodeIfPresent([Lossy<PlaceLayout>].self, forKey: .places))?.compactMap(\.value)
+        shownPlace = try? container.decodeIfPresent(String.self, forKey: .shownPlace)
+    }
+}
+
+/// The tabs open in a project's place on a server.
+package struct PlaceLayout: Sendable, Hashable, Codable {
+    /// The server's host id.
+    package var hostId: String
+    /// The place's main checkout on the server.
+    package var root: URL
+    package var workspaces: [WorkspaceLayout]
+
+    package init(hostId: String, root: URL, workspaces: [WorkspaceLayout]) {
+        self.hostId = hostId
+        self.root = root
+        self.workspaces = workspaces
     }
 }
 
@@ -592,11 +449,25 @@ package struct PaneState: Sendable, Hashable, Codable {
     package var sessionID: String?
     /// When the pane last did something, for the age of its tab on Welcome; `nil` when unknown.
     package var lastActivity: Date?
+    /// The pane's id, which the agent of a server's session reports with; `nil` for a pane of this Mac.
+    package var agentID: String?
+    /// The session on the server the pane's agent runs in, which goes on while Drakkar is closed; `nil` for a pane of
+    /// this Mac and a shell, whose session ends at quit.
+    package var serverSession: String?
 
-    package init(kind: AgentKind, directory: URL, sessionID: String? = nil, lastActivity: Date? = nil) {
+    package init(
+        kind: AgentKind,
+        directory: URL,
+        sessionID: String? = nil,
+        lastActivity: Date? = nil,
+        agentID: String? = nil,
+        serverSession: String? = nil
+    ) {
         self.kind = kind
         self.directory = directory
         self.sessionID = sessionID
         self.lastActivity = lastActivity
+        self.agentID = agentID
+        self.serverSession = serverSession
     }
 }

@@ -29,7 +29,7 @@ enum ReviewRollbackScenario {
             "Sources/DrakkarUI/Components/TreeActions.swift",
             "Sources/DrakkarUI/Components/FileIcons/",
             "Sources/DrakkarState/TreeNavigation.swift",
-        ).adding(Scenarios.notices),
+        ).adding(Scenarios.notices, Scenarios.hostFiles, Scenarios.hostReview),
         summary: "Review two uncommitted files: CHANGED FILES, +3 −2; ⌥⌘Z rolls back one block, the rest stays"
     ) { s in
         let repo = try await s.prepare("Make shop with \(notes) and \(todo), then change both without committing") {

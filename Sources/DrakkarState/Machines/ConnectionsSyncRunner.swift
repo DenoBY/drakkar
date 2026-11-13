@@ -1,0 +1,306 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+import Observation
+import os
+
+/// Why a sync did not bring a machine's copy of the connections up to date.
+package enum ConnectionsSyncFailure: Error, Hashable, Sendable {
+    /// The machine's host did not take it, or the connection to it dropped.
+    case host(HostError)
+    /// This Mac's connections could not be read.
+    case source(ConnectionsSourceError)
+}
+
+/// How the last sync of the connections to a machine ended.
+package enum ConnectionsSyncOutcome: Hashable, Sendable {
+    /// The machine holds this many connections.
+    case synced(Int)
+    case failed(ConnectionsSyncFailure, at: Date)
+}
+
+/// A connection of a folder bound to a project that a server does not get: the project has no place there.
+package struct LeftOutConnection: Hashable, Sendable {
+    package var connection: String
+    /// The project's root on this Mac.
+    package var project: String
+
+    package init(connection: String, project: String) {
+        self.connection = connection
+        self.project = project
+    }
+}
+
+/// Brings each server's copy of this Mac's connections to what this Mac allowed: after every change of them, when the
+/// server connects, and when the user turns its Sync connections off, which erases the copy there.
+///
+/// Each server has one sync at a time; changes that come during one start another after it. Changes close together
+/// go as one, ``debounce`` after the last.
+@MainActor
+@Observable
+package final class ConnectionsSyncRunner {
+    /// How the last sync to each server ended, by its name; none for one not synced this run yet.
+    package private(set) var outcomes: [String: ConnectionsSyncOutcome] = [:]
+    /// The connections each server did not get at its last sync as their project has no place there, by its name.
+    package private(set) var leftOut: [String: [LeftOutConnection]] = [:]
+    /// Told after ``outcomes`` or ``leftOut`` changes.
+    @ObservationIgnored package var onChange: (() -> Void)?
+
+    @ObservationIgnored private let machines: MachineStore
+    @ObservationIgnored private let source: any ConnectionsSourceReading
+    /// The root on a machine of the place of the project at a root on this Mac; `nil` without one, the default.
+    @ObservationIgnored package var placeRoot: (_ macRoot: String, _ machine: HostID) -> String? = { _, _ in nil }
+    @ObservationIgnored private let debounce: Duration
+    @ObservationIgnored private let wait: @Sendable (Duration) async -> Void
+    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var lanes: [String: Lane] = [:]
+    /// The servers that answered when last looked: one that answers anew catches up.
+    @ObservationIgnored private var reached: Set<String> = []
+    @ObservationIgnored private var isStarted = false
+
+    /// The syncs of one server.
+    private struct Lane {
+        var waiting: Task<Void, Never>?
+        var running: Task<Void, Never>?
+        /// The sync ``running`` runs: one of a lane forgotten since must not end the next lane's.
+        var run: UUID?
+        /// A change came while a sync ran: another follows it.
+        var again = false
+        /// The user asked for the next sync, so Keychain may ask them.
+        var asking = false
+    }
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+
+    /// - Parameters:
+    ///   - machines: The servers, their consent and their clients.
+    ///   - source: Reads this Mac's allowed connections and their values.
+    ///   - debounce: How long a change waits for the next before its sync starts.
+    ///   - wait: Waits out a debounce; returns early when its task is cancelled.
+    ///   - now: The current moment, for when a sync failed.
+    package init(
+        machines: MachineStore,
+        source: any ConnectionsSourceReading,
+        debounce: Duration = .seconds(1),
+        wait: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+        now: @escaping () -> Date = Date.init
+    ) {
+        self.machines = machines
+        self.source = source
+        self.debounce = debounce
+        self.wait = wait
+        self.now = now
+    }
+
+    /// True while no sync waits or runs.
+    var isIdle: Bool {
+        lanes.values.allSatisfy { $0.waiting == nil && $0.running == nil }
+    }
+
+    /// Starts syncing, once the connections' files are read and their names settled: every server that answers now
+    /// catches up.
+    package func start() {
+        guard !isStarted else { return }
+        isStarted = true
+        reached = []
+        reachChanged()
+    }
+
+    /// Stops every sync, before the app quits.
+    package func stop() {
+        isStarted = false
+        for lane in lanes.values {
+            lane.waiting?.cancel()
+            lane.running?.cancel()
+        }
+        lanes = [:]
+    }
+
+    // MARK: - What starts a sync
+
+    /// The allowed connections or their values changed: every server that syncs them follows.
+    package func connectionsChanged() {
+        for server in machines.servers where server.syncConnections { schedule(server.name) }
+    }
+
+    /// The places of the projects on the machine `hostId` changed: its copy follows the roots of bound folders.
+    package func placesChanged(on hostId: HostID) {
+        guard let name = machines.serverName(of: hostId), machines.server(named: name)?.syncConnections == true
+        else { return }
+        schedule(name)
+    }
+
+    /// The user turned Sync connections of the server `name` on or off: off erases its copy.
+    package func consentChanged(_ name: String) {
+        schedule(name)
+    }
+
+    /// Syncs to the server `name` again now, as Retry asks: Keychain may ask the user.
+    package func retry(_ name: String) {
+        schedule(name, after: .zero, asking: true)
+    }
+
+    /// Looks at which servers answer: one that answers anew catches up, one removed is forgotten.
+    package func reachChanged() {
+        let kept = Set(machines.servers.map(\.name))
+        for name in lanes.keys where !kept.contains(name) {
+            lanes[name]?.waiting?.cancel()
+            lanes[name]?.running?.cancel()
+            lanes[name] = nil
+        }
+        if outcomes.keys.contains(where: { !kept.contains($0) }) || leftOut.keys.contains(where: { !kept.contains($0) })
+        {
+            outcomes = outcomes.filter { kept.contains($0.key) }
+            leftOut = leftOut.filter { kept.contains($0.key) }
+            onChange?()
+        }
+        guard isStarted else { return }
+        let now = Set(machines.reached.keys).intersection(kept)
+        let anew = now.subtracting(reached)
+        reached = now
+        for name in anew.sorted() { schedule(name) }
+    }
+
+    // MARK: - Running
+
+    private func schedule(_ name: String, after delay: Duration? = nil, asking: Bool = false) {
+        guard isStarted else { return }
+        var lane = lanes[name] ?? Lane()
+        lane.asking = lane.asking || asking
+        if lane.running != nil {
+            lane.again = true
+            lanes[name] = lane
+            return
+        }
+        lane.waiting?.cancel()
+        let delay = delay ?? debounce
+        lane.waiting = Task { [weak self, wait] in
+            if delay > .zero { await wait(delay) }
+            guard !Task.isCancelled else { return }
+            self?.run(name)
+        }
+        lanes[name] = lane
+    }
+
+    private func run(_ name: String) {
+        guard var lane = lanes[name], lane.running == nil else { return }
+        let asking = lane.asking
+        let run = UUID()
+        lane.asking = false
+        lane.waiting = nil
+        lane.run = run
+        lane.running = Task { [weak self] in
+            await self?.sync(name, asking: asking)
+            self?.ended(name, run: run)
+        }
+        lanes[name] = lane
+    }
+
+    private func ended(_ name: String, run: UUID) {
+        guard var lane = lanes[name], lane.run == run else { return }
+        lane.running = nil
+        lane.run = nil
+        let again = lane.again
+        lane.again = false
+        lanes[name] = lane
+        if again { schedule(name) }
+    }
+
+    /// Brings the server's copy to what this Mac allowed, or to none when its Sync connections is off; a server that
+    /// does not answer catches up when it does.
+    private func sync(_ name: String, asking: Bool) async {
+        guard let (hostId, client) = answering(name), let syncs = machines.server(named: name)?.syncConnections
+        else { return }
+        let target: ConnectionsSource
+        var left: [LeftOutConnection] = []
+        if syncs {
+            do throws(ConnectionsSourceError) {
+                let allowed = try await source.read(asking: asking)
+                target = source(for: allowed, on: hostId, named: name)
+                left = leftOut(of: allowed, on: hostId)
+            } catch .renaming {
+                // The rename's end changes the connections again, and that sync takes the new names.
+                return
+            } catch {
+                note(.failed(.source(error), at: now()), of: name)
+                Self.log.error("Connections not read for a sync: \(String(describing: error), privacy: .public)")
+                return
+            }
+        } else {
+            target = .none
+        }
+        // Re-check after await: the server may have gone, another host answer at its address, or the user take back
+        // the consent while the values were read; the sync that change asked for follows this one.
+        guard !Task.isCancelled, answering(name)?.hostId == hostId,
+            machines.server(named: name)?.syncConnections == syncs
+        else { return }
+        if leftOut[name, default: []] != left {
+            leftOut[name] = left.isEmpty ? nil : left
+            onChange?()
+        }
+        do throws(HostError) {
+            let report = try await ConnectionsSync.bring(HostConnections(client: client), to: target)
+            guard !Task.isCancelled else { return }
+            note(.synced(target.connections.count), of: name)
+            if !report.isEmpty {
+                Self.log.notice(
+                    """
+                    Synced connections to \(name, privacy: .private): \(report.put.count, privacy: .public) put, \
+                    \(report.removed.count, privacy: .public) removed, \(report.secretsPut.count, privacy: .public) \
+                    values put, \(report.secretsRemoved.count, privacy: .public) values removed
+                    """
+                )
+            }
+        } catch {
+            guard !Task.isCancelled else { return }
+            note(.failed(.host(error), at: now()), of: name)
+            Self.log.error(
+                "Connections not synced to \(name, privacy: .private): \(error.kind, privacy: .public)"
+            )
+        }
+    }
+
+    /// The host id and client of the server `name` while its host answers as the one it saved.
+    private func answering(_ name: String) -> (hostId: HostID, client: HostClient)? {
+        guard let saved = machines.server(named: name)?.hostId.map(HostID.init(rawValue:)),
+            machines.reached[name]?.hostId == saved, let client = machines.link(of: name)?.client
+        else { return nil }
+        return (saved, client)
+    }
+
+    /// What the machine `hostId` gets of `allowed`: a connection of a bound folder bound to the project's place
+    /// there, and none of a project without a place there, which no agent there could take alone; an SSH connection
+    /// with the path of the machine's own key there and nothing of the Mac's key or of another machine's.
+    private func source(for allowed: AllowedConnections, on hostId: HostID, named name: String) -> ConnectionsSource {
+        var connections: [SyncedConnection] = []
+        for allowedConnection in allowed.connections {
+            var connection = allowedConnection.forMachine(hostId.rawValue, named: name)
+            if let root = connection.project {
+                guard let place = placeRoot(root, hostId) else { continue }
+                connection.project = place
+            }
+            // A name the machine can't keep as a file would refuse the whole sync.
+            guard SyncedConnection.isValidName(connection.name) else { continue }
+            connections.append(connection)
+        }
+        let names = Set(connections.map(\.name))
+        let secrets = allowed.secrets.filter { names.contains($0.key.connection) && $0.key.isValid }
+        return ConnectionsSource(connections: connections, secrets: secrets)
+    }
+
+    /// The connections of `allowed` the machine `hostId` does not get as their project has no place there.
+    private func leftOut(of allowed: AllowedConnections, on hostId: HostID) -> [LeftOutConnection] {
+        allowed.connections.compactMap { connection in
+            guard let root = connection.project, placeRoot(root, hostId) == nil else { return nil }
+            return LeftOutConnection(connection: connection.name, project: root)
+        }
+    }
+
+    private func note(_ outcome: ConnectionsSyncOutcome, of name: String) {
+        guard outcomes[name] != outcome else { return }
+        outcomes[name] = outcome
+        onChange?()
+    }
+}

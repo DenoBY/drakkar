@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -7,7 +8,7 @@ import Testing
 
 /// Which tab's row an agent's copy stands under: copies made by the real `worktree-create` script from
 /// the claude of one of two tabs, matched by the pane its marker names, then by the session.
-@Suite("Agent copies under their tab", .serialized)
+@Suite("Agent copies under their tab", .serialized, .hangGuard)
 @MainActor
 struct CopyOwnerTests {
     private static let firstSession = "3a651bcb-7015-4a40-884c-756d61ef59d2"
@@ -33,7 +34,7 @@ struct CopyOwnerTests {
         let first = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let second = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let fixture = Fixture(disk: disk, project: project, first: first, second: second, scripts: scripts)
         try start(Self.firstSession, in: first, fixture)
@@ -64,8 +65,7 @@ struct CopyOwnerTests {
             ProcessRequest(
                 executable: fixture.scripts.create.path(percentEncoded: false),
                 environment: environment,
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")

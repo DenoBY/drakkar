@@ -1,0 +1,384 @@
+import DrakkarUI
+import Foundation
+import Testing
+
+@MainActor
+struct MachinesModelTests {
+    static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro", kind: .thisMac)
+    static let dev1 = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12")
+    static let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
+    static let drakkar = URL(filePath: "/Users/me/Projects/drakkar/", directoryHint: .isDirectory)
+    static let kitty = URL(filePath: "/Users/me/Projects/kitty/", directoryHint: .isDirectory)
+
+    func model(perform: @escaping (MachineAction) -> Void = { _ in }) -> MachinesModel {
+        MachinesModel(
+            thisMac: Self.thisMac,
+            servers: [Self.dev1, Self.home],
+            places: [Self.drakkar: [MachinePlace(machine: Self.dev1, path: "~/projects/drakkar")]],
+            perform: perform
+        )
+    }
+
+    @Test func healthSetsTheLabelsToneAndWords() {
+        #expect(MachineHealth.online.tone == .normal)
+        #expect(MachineHealth.updating.tone == .normal)
+        #expect(MachineHealth.offline(since: "14:02").tone == .offline)
+        #expect(MachineHealth.offline(since: "14:02").word == "offline since 14:02")
+        #expect(MachineHealth.attention(.signInExpiring(days: 12, method: .token)).tone == .attention)
+        #expect(MachineHealth.failed(.signInExpired).tone == .error)
+        #expect(!MachineHealth.offline(since: "14:02").isReachable)
+        #expect(MachineHealth.failed(.signInExpired).isReachable)
+    }
+
+    @Test func welcomeListsTheProjectsOfTheMachinePickedAndAgainAllOnASecondClick() {
+        let model = model()
+        let roots = [Self.drakkar, Self.kitty]
+        #expect(model.projectCount(on: "This Mac", of: roots) == 2)
+        #expect(model.projectCount(on: "dev-1", of: roots) == 1)
+        #expect(model.projectCount(on: "home", of: roots) == 0)
+        model.filterWelcome(by: "dev-1")
+        #expect(model.showsOnWelcome(Self.drakkar))
+        #expect(!model.showsOnWelcome(Self.kitty))
+        model.filterWelcome(by: "dev-1")
+        #expect(model.welcomeFilter == nil)
+        model.filterWelcome(by: "This Mac")
+        #expect(model.showsOnWelcome(Self.kitty))
+    }
+
+    @Test func thePanelShowsThePickedMachineElseTheFirstServer() {
+        let model = model()
+        #expect(model.shown == Self.dev1)
+        model.selected = "This Mac"
+        #expect(model.shown == Self.thisMac)
+        let alone = MachinesModel(thisMac: Self.thisMac)
+        #expect(alone.shown == Self.thisMac)
+        #expect(!alone.hasServers)
+    }
+
+    @Test func removeAsksForServersOnlyAndHandsOverWhatWasTicked() {
+        var performed: [MachineAction] = []
+        let model = model { performed.append($0) }
+        model.askToRemove("This Mac")
+        #expect(model.removing == nil)
+        model.askToRemove("dev-1")
+        #expect(model.removing == "dev-1")
+        model.confirmRemove(RemoveMachineChoice(stopHost: false, deleteHostFolder: true))
+        #expect(model.removing == nil)
+        #expect(performed == [.remove("dev-1", RemoveMachineChoice())])
+        #expect(RemoveMachineChoice(stopHost: true, deleteHostFolder: true).deleteHostFolder)
+    }
+
+    @Test func removeWithStopWaitsForTheHostAndKeepsTheServerWhenItDidNotStop() {
+        var performed: [MachineAction] = []
+        let model = model { performed.append($0) }
+        let stop = RemoveMachineChoice(stopHost: true, deleteHostFolder: true)
+        model.askToRemove("dev-1")
+        model.confirmRemove(stop)
+        #expect(model.removing == "dev-1")
+        #expect(model.removal == .stopping)
+        // Neither Cancel nor a second Remove while it stops.
+        model.cancelRemove()
+        model.confirmRemove(stop)
+        #expect(model.removing == "dev-1")
+        #expect(performed == [.remove("dev-1", stop)])
+        model.stopFailed("dev-1", .stayedOffline(seconds: 20))
+        #expect(model.removal == .stopFailed(.stayedOffline(seconds: 20)))
+        // Retry stops again.
+        model.confirmRemove(stop)
+        #expect(model.removal == .stopping)
+        model.stopFailed("dev-1", .dropped)
+        model.removeWithoutStopping()
+        #expect(model.removing == nil)
+        #expect(model.removal == nil)
+        #expect(performed.last == .remove("dev-1", RemoveMachineChoice()))
+    }
+
+    @Test func aRemovedServerTakesItsSheetAndCancelChangesNothing() {
+        let model = model()
+        model.askToRemove("dev-1")
+        model.confirmRemove(RemoveMachineChoice(stopHost: true))
+        model.removed("home")
+        #expect(model.removing == "dev-1")
+        model.removed("dev-1")
+        #expect(model.removing == nil)
+        #expect(model.removal == nil)
+        model.askToRemove("dev-1")
+        model.cancelRemove()
+        #expect(model.removing == nil)
+    }
+
+    @Test func aStopThatFailedSaysWhy() {
+        #expect(HostStopFailure.dropped.words == "the connection dropped")
+        #expect(HostStopFailure.stayedOffline(seconds: 20).words == "it stayed offline for 20 s")
+        #expect(HostStopFailure.refused("the host refused: busy").words == "the host refused: busy")
+    }
+
+    @Test func aServerWithoutItsKeyOffersToSetUpGitAccess() {
+        var detail = MachineDetail()
+        detail.git = .noKey
+        let row = Self.dev1.rows(detail).first { $0.label == "Git access" }
+        #expect(row?.lines == [[MachineFactRow.Span("No key yet", .muted)]])
+        #expect(row?.links == [MachineFactRow.Link("Set up git access…", .showKey("dev-1"))])
+        let dev4 = MachineSummary(name: "dev-4", address: "deploy@dev-4", health: .attention(.setupUnfinished))
+        #expect(dev4.rows(detail).first { $0.label == "Git access" }?.lines[0].first?.text == "No key yet")
+    }
+
+    @Test func aProjectNotOpenIsDimmedWithoutItsWorkspacesAndCanBeRemoved() {
+        var detail = MachineDetail()
+        detail.projects = [
+            MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2, root: Self.drakkar),
+            MachineProject(name: "sundial", path: "~/srv/sundial", workspaces: nil, root: Self.kitty),
+        ]
+        let row = Self.dev1.rows(detail).first { $0.label == "Projects" }
+        #expect(
+            row?.lines[1] == [
+                MachineFactRow.Span("sundial", .faint, tip: "not open"),
+                MachineFactRow.Span(" ~/srv/sundial", .faintMono),
+            ]
+        )
+        #expect(row?.lineLinks[1] == MachineFactRow.Link("Remove…", .removeFrom(project: Self.kitty, machine: "dev-1")))
+    }
+
+    @Test func anOfflineServerTellsSinceWhenAndOffersReconnect() {
+        var detail = MachineDetail()
+        detail.lastError = "ssh: Operation timed out."
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.asOf = "14:02"
+        detail.sync = SyncFacts(connections: true, instructions: false)
+        let banner = Self.home.banner(detail)
+        #expect(banner?.title == "No connection since 14:02")
+        #expect(banner?.text.hasPrefix("ssh: Operation timed out. Drakkar retries") == true)
+        #expect(banner?.action == MachineFactRow.Link("Reconnect", .reconnect("home")))
+        let rows = Self.home.rows(detail)
+        #expect(rows.map(\.label) == ["Drakkar host", "Sync"])
+        #expect(rows[0].lines[0].map(\.text).joined() == "0.1.0 (1842) · as of 14:02")
+        #expect(rows[1].lines[0].map(\.text).joined() == "Connections on · catch up when home connects")
+    }
+
+    @Test func anExpiredSignInIsTheBoxNotARow() {
+        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        var detail = MachineDetail()
+        detail.signIn = SignInFacts(method: .account, account: "me@example.com", expiredOn: "6 Nov")
+        detail.claude = ClaudeFacts(version: "2.1.96")
+        #expect(failed.banner(detail)?.title == "Claude sign-in expired on 6 Nov")
+        #expect(failed.banner(detail)?.look == .error)
+        #expect(failed.rows(detail).isEmpty)
+    }
+
+    @Test func theListsTooltipTellsTheStatusInASentence() {
+        var detail = MachineDetail()
+        #expect(Self.dev1.tooltip(detail) == "Online")
+        detail.connectedFor = "3 days"
+        #expect(Self.dev1.tooltip(detail) == "Online · connected 3 days ago")
+        #expect(Self.home.tooltip(detail) == "Offline since 14:02")
+        let updating = MachineSummary(name: "dev-3", address: "me@dev-3", health: .updating)
+        detail.updating = HostUpdate(from: "0.1.0", to: "0.1.1")
+        #expect(updating.tooltip(detail) == "Updating drakkar-host to 0.1.1")
+        let expired = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        #expect(expired.tooltip(detail) == "Claude sign-in expired")
+        detail.signIn = SignInFacts(method: .account, expiredOn: "3 Nov")
+        #expect(expired.tooltip(detail) == "Claude sign-in expired on 3 Nov")
+        let noAccess = MachineSummary(name: "dev-5", address: "me@dev-5", health: .attention(.noGitAccess))
+        #expect(noAccess.tooltip(detail) == "No git access")
+    }
+
+    @Test func anUpdateWithoutItsShareHasNoBar() {
+        let updating = MachineSummary(name: "dev-3", address: "me@dev-3", health: .updating)
+        var detail = MachineDetail()
+        detail.updating = HostUpdate(from: "0.1.0", to: "0.2.0")
+        let banner = updating.banner(detail)
+        #expect(banner?.title == "Updating drakkar-host 0.1.0 → 0.2.0")
+        #expect(banner?.share == nil)
+    }
+
+    @Test func anExpiredSignInWithoutItsDayStillHasItsBox() {
+        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+        #expect(failed.banner(MachineDetail())?.title == "Claude sign-in expired")
+    }
+
+    @Test func theHostLineTellsUptimeAndAgentsAtWork() {
+        var detail = MachineDetail()
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.uptime = "3 days"
+        detail.workingAgents = 2
+        let row = Self.dev1.rows(detail)[0]
+        #expect(row.lines[0].map(\.text).joined() == "0.1.0 (1842) · up 3 days · 2 agents working")
+        detail.system = "Ubuntu 24.04"
+        detail.architecture = "x86_64"
+        detail.port = 22
+        detail.fromSSHConfig = true
+        #expect(
+            Self.dev1.headline(detail) == "online · Ubuntu 24.04 · x86_64 · deploy@10.0.4.12:22 · from ~/.ssh/config"
+        )
+    }
+
+    @Test func aTokenCloseToItsEndIsReplacedInYellow() {
+        var detail = MachineDetail()
+        detail.signIn = SignInFacts(method: .token, daysLeft: 12)
+        let row = Self.dev1.rows(detail)[0]
+        #expect(row.lines[0].contains(MachineFactRow.Span("expires in 12 days", .attention)))
+        #expect(row.links.map(\.title) == ["Replace token…"])
+    }
+
+    @Test func anUnfinishedSetupSaysWhereItStoppedAndWhatIsNotDoneYet() {
+        let dev4 = MachineSummary(name: "dev-4", address: "deploy@dev-4", health: .attention(.setupUnfinished))
+        var detail = MachineDetail()
+        detail.setupStep = .signIn
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.uptime = "2 hours"
+        detail.claude = ClaudeFacts(version: "2.1.96")
+        let banner = dev4.banner(detail)
+        #expect(banner?.title == nil)
+        #expect(
+            banner?.text
+                == "It stopped at Claude sign-in. Agents can't start on dev-4 until setup is done; what is set up "
+                + "already stays."
+        )
+        #expect(banner?.action == MachineFactRow.Link("Continue setup…", .continueSetup("dev-4")))
+        #expect(banner?.leads == true)
+        let rows = dev4.rows(detail)
+        #expect(rows.map(\.label) == ["Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Projects"])
+        #expect(rows[2].lines == [[MachineFactRow.Span("not yet", .muted)]])
+        #expect(rows[3].lines == [[MachineFactRow.Span("not checked yet", .muted)]])
+        #expect(rows[4].lines == [[MachineFactRow.Span("none yet", .muted)]])
+        #expect(rows[2...].allSatisfy { $0.links.isEmpty })
+        // Closed before the host was there: neither the host nor Claude Code has a line.
+        #expect(dev4.rows(MachineDetail()).map(\.label) == ["Claude sign-in", "Git access", "Projects"])
+    }
+
+    @Test func eachProjectOfAServerHasRemove() {
+        var detail = MachineDetail()
+        detail.projects = [
+            MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2, root: Self.drakkar),
+            MachineProject(name: "sundial", path: "~/srv/sundial", workspaces: 0, root: Self.kitty),
+        ]
+        let row = Self.dev1.rows(detail).first { $0.label == "Projects" }
+        #expect(row?.lines[1] == [MachineFactRow.Span("sundial"), MachineFactRow.Span(" ~/srv/sundial", .mono)])
+        #expect(
+            row?.lineLinks == [
+                MachineFactRow.Link("Remove…", .removeFrom(project: Self.drakkar, machine: "dev-1")),
+                MachineFactRow.Link("Remove…", .removeFrom(project: Self.kitty, machine: "dev-1")),
+            ]
+        )
+        #expect(row?.links.map(\.title) == ["Add a project…"])
+    }
+
+    @Test func aProjectsMenuAddsItToEachServerWithoutItAndRemovesItFromItsOwn() {
+        var asked: [MachineAction] = []
+        let model = model { asked.append($0) }
+        let dev2 = MachineSummary(name: "dev-2", address: "deploy@dev-2")
+        model.servers.append(dev2)
+        let entries = model.placeEntries(forProjectAt: Self.drakkar, removable: ["dev-1"])
+        let items = entries.compactMap { entry -> MenuItem? in
+            if case .item(let item) = entry { item } else { nil }
+        }
+        #expect(
+            items.map(\.title) == [
+                "Add to dev-2…", "Remove from dev-1…", "Add to home…", "home is offline since 14:02",
+            ]
+        )
+        #expect(items.map(\.isEnabled) == [true, true, false, false])
+        items[0].action?()
+        items[1].action?()
+        #expect(
+            asked == [
+                .addTo(project: Self.drakkar, machine: "dev-2"), .removeFrom(project: Self.drakkar, machine: "dev-1"),
+            ]
+        )
+        // Without servers the menu has none of them.
+        let alone = MachinesModel(thisMac: Self.thisMac)
+        #expect(alone.placeEntries(forProjectAt: Self.drakkar, removable: []).isEmpty)
+    }
+
+    @Test func aProjectThatLivesOnlyOnAServerKeepsItsPlaceThere() {
+        let model = model { _ in }
+        let backend = URL(filePath: "/home/deploy/srv/backend/", directoryHint: .isDirectory)
+        model.places[backend.standardizedFileURL] = [MachinePlace(machine: Self.dev1, path: "~/srv/backend")]
+        model.serverOnly[backend.standardizedFileURL] = ServerOnlyProject(name: "backend", machine: "dev-1")
+        let items = model.placeEntries(forProjectAt: backend, removable: ["dev-1"]).compactMap { entry -> MenuItem? in
+            if case .item(let item) = entry { item } else { nil }
+        }
+        #expect(
+            items.map(\.title) == [
+                "Add to home…", "Remove from dev-1…", "backend lives only on dev-1", "home is offline since 14:02",
+            ]
+        )
+        #expect(items.map(\.isEnabled) == [false, false, false, false])
+        // Welcome counts it on its server, not on this Mac.
+        #expect(model.projectCount(on: "This Mac", of: [backend, Self.drakkar]) == 1)
+        #expect(model.projectCount(on: "dev-1", of: [backend]) == 1)
+    }
+
+    @Test func theHeadlineTellsStatusSystemAndAddress() {
+        var detail = MachineDetail()
+        detail.system = "Ubuntu 24.04"
+        detail.architecture = "x86_64"
+        detail.port = 22
+        detail.fromSSHConfig = true
+        #expect(
+            Self.dev1.headline(detail) == "online · Ubuntu 24.04 · x86_64 · deploy@10.0.4.12:22 · from ~/.ssh/config"
+        )
+    }
+
+    @Test func thisMacIsAlwaysOnAndTellsItsClaudeAndProjects() {
+        var detail = MachineDetail()
+        detail.system = "macOS 27"
+        detail.architecture = "arm64"
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.claude = ClaudeFacts(version: "2.1.89", ownPath: "~/.local/bin")
+        detail.projects = (1...6).map { MachineProject(name: "p\($0)", path: "", workspaces: nil) }
+        #expect(Self.thisMac.headline(detail) == "always on · macOS 27 · arm64")
+        let rows = Self.thisMac.rows(detail)
+        #expect(rows.map(\.label) == ["Drakkar", "Claude Code", "Projects"])
+        #expect(rows[1].lines.map { $0.map(\.text).joined() } == ["yours · 2.1.89 in ~/.local/bin"])
+        #expect(rows[2].lines.map { $0.map(\.text).joined() } == ["6 · Welcome lists them"])
+    }
+}
+
+@MainActor
+struct NewWorkspaceMachinesTests {
+    static let mac = NewWorkspacePlace(
+        machine: MachinesModelTests.thisMac,
+        path: "~/Projects/drakkar",
+        workspacesFolder: "~/.drakkar/worktrees/drakkar",
+        branches: ["main", "feature/login"]
+    )
+    static let dev1 = NewWorkspacePlace(
+        machine: MachinesModelTests.dev1,
+        path: "~/projects/drakkar",
+        workspacesFolder: "~/projects/drakkar/.worktrees",
+        branches: ["main"]
+    )
+    static let home = NewWorkspacePlace(machine: MachinesModelTests.home, path: "~/drakkar", workspacesFolder: "~/w")
+
+    @Test func aProjectOnOneMachineHasNoRowAndNamesItInTheSubtitle() {
+        let machines = NewWorkspaceMachines(project: "drakkar", places: [Self.dev1], selected: nil)
+        #expect(!machines.showsRow)
+        #expect(machines.subtitle == "drakkar · dev-1")
+        let two = NewWorkspaceMachines(project: "drakkar", places: [Self.mac, Self.dev1], selected: nil)
+        #expect(two.showsRow)
+        #expect(two.subtitle == "drakkar")
+    }
+
+    @Test func anOfflineMachineIsNeitherPreselectedNorPicked() {
+        let machines = NewWorkspaceMachines(project: "drakkar", places: [Self.mac, Self.home], selected: "home")
+        #expect(machines.selected == "This Mac")
+        machines.select("home")
+        #expect(machines.selected == "This Mac")
+    }
+
+    @Test func aBranchOnlyOnAnotherMachineIsTold() {
+        let machines = NewWorkspaceMachines(
+            project: "drakkar",
+            places: [Self.mac, Self.dev1],
+            selected: "dev-1",
+            originBranches: ["main"]
+        )
+        #expect(machines.onlyElsewhere("feature/login") == "This Mac")
+        #expect(machines.onlyElsewhere("main") == nil)
+        #expect(machines.originRef(of: "feature/login") == nil)
+        #expect(machines.originRef(of: "main") == "origin/main")
+        machines.select("This Mac")
+        #expect(machines.onlyElsewhere("feature/login") == nil)
+    }
+}

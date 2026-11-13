@@ -74,8 +74,8 @@ extension FilesStore {
     package func previewResource(_ path: String, in copy: URL) async -> Data? {
         guard case .file(let relative, _) = MarkdownLinkTarget.resolve("/" + path, from: "") else { return nil }
         let file = copy.appending(path: relative, directoryHint: .notDirectory)
-        let root = Self.normalized(copy.path(percentEncoded: false))
-        guard Self.normalized(file.path(percentEncoded: false)).hasPrefix(root + "/") else { return nil }
+        let root = normalized(copy.path(percentEncoded: false))
+        guard normalized(file.path(percentEncoded: false)).hasPrefix(root + "/") else { return nil }
         return try? await filesServices.files.read(file)
     }
 

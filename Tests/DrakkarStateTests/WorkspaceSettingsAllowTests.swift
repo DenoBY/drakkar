@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -166,6 +166,7 @@ extension WorkspaceSettingsTests {
         // Still checked: a script changed since asks again, as allowed on this Mac, and a teardown typed
         // meanwhile carries no approval over.
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         settings = project.workspaceSettings()
         #expect(!settings.isApproved && settings.origin == .thisMac)
         #expect(
@@ -213,6 +214,7 @@ extension WorkspaceSettingsTests {
         let shown = project.workspaceSettings()
         #expect(shown.isApproved)
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         #expect(
             project.saveWorkspaceSettings(
                 setup: "sh .drakkar/workspace/setup.sh",
@@ -270,6 +272,7 @@ extension WorkspaceSettingsTests {
         }
         let shownBeforeScript = try #require(project.workspaceSettings().pending).commands
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         #expect(!(await project.allowWorkspaceCommands(shown: shownBeforeScript)))
 
         let shownBeforeText = try #require(project.workspaceSettings().pending).commands
@@ -301,6 +304,7 @@ extension WorkspaceSettingsTests {
         #expect(settings.isApproved)
         // Allowed, not typed: a script changed afterwards needs an approval again.
         try write(".drakkar/workspace/setup.sh", "echo three\n", in: root)
+        await project.reloadWorkspaceSettings()
         #expect(!project.workspaceSettings().isApproved)
     }
 
@@ -322,11 +326,13 @@ extension WorkspaceSettingsTests {
         #expect(project.workspaceSettings().changedScripts.isEmpty)
 
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         let stale = try #require(project.workspaceSettings().approvable)
         #expect(project.workspaceSettings().changedScripts == [".drakkar/workspace/setup.sh"])
         #expect(!project.workspaceSettings().isApproved)
 
         try write(".drakkar/workspace/lib.sh", "echo lib\n", in: root)
+        await project.reloadWorkspaceSettings()
         let revision = project.workspaceConfigRevision
         #expect(!(await project.allowChangedScripts(shown: stale)))
         #expect(project.workspaceConfigRevision == revision + 1)
@@ -478,6 +484,7 @@ extension WorkspaceSettingsTests {
         #expect(settings.pending == nil)
         #expect(settings.isApproved)
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         settings = project.workspaceSettings()
         #expect(!settings.isApproved)
     }
@@ -829,6 +836,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         let (_, asked) = try await askQuestion(in: project, harness)
 
         let shown = try #require(project.workspaceSettings().pending).commands
@@ -845,6 +853,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         let (workspace, asked) = try await askQuestion(in: project, harness)
 
         let shown = try #require(project.workspaceSettings().pending).commands
@@ -938,6 +947,7 @@ extension WorkspaceSettingsTests {
         let allowed = try #require(project.workspaceSettings().approvable)
         project.updatePreferences { $0.approvedCommands = [allowed] }
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         return project
     }
 

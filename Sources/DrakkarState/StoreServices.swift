@@ -1,12 +1,22 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
 /// The services the stores call; the composition root passes the real ones, tests pass fakes.
 package struct StoreServices: Sendable {
+    /// The id of this Mac's host, which names this Mac's places; ``AppStore`` sets it from the ``LocalHost``
+    /// it connects to.
+    package internal(set) var thisMacId = HostID(rawValue: "this-mac")
+    /// The server whose place these services reach, and the client of its host; `nil` for this Mac's
+    /// (``onServer(_:client:home:)``).
+    package internal(set) var server: (id: HostID, client: HostClient)?
+    /// The home folder of the user of ``server``.
+    package internal(set) var serverHome: URL?
     package var git: any GitClient
     /// Runs every `git fetch`: coalesces overlapping ones and remembers when each repository was fetched.
-    package let fetcher: RepositoryFetcher
+    package internal(set) var fetcher: RepositoryFetcher
     package var worktrees: any WorktreeManager
     /// Runs each agent: finds its program, starts its sessions and reads its own status line.
     package var adapters: AgentAdapterSet
@@ -15,40 +25,40 @@ package struct StoreServices: Sendable {
     package var settings: any SettingsStore
     package var appState: any AppStateStore
     package var notifier: any Notifier
+    /// Follows the app's own data, such as automations and the Inbox.
     package var fileWatcher: any FileWatcher
+    /// Follows the folders of projects on their machine: `files.watch` of its host.
+    package var folderWatcher: any FolderWatcher
     /// Tells whether files and folders exist.
     package var files: any FileProbe
+    /// Reads and writes the files of the projects' workspace settings on their machine.
+    package var workspaceSettings: any WorkspaceSettingsStore
     /// Environment the panes inherit, for the proxy exceptions of the launchers.
     package var environment: [String: String]
     /// Plays the sound of a notice shown inside the app: a macOS sound by name or a file of the user's.
     package var playSound: @Sendable (NotificationSound) -> Void
     /// Lets an agent typed in a shell pane report to it; `nil` leaves shells as they are.
     package var shellIntegration: ShellIntegration?
-    /// Keeps the Mac awake while agents work; `nil` never holds it.
-    package var sleepGuard: (any SleepGuard)?
-    /// Lists and classifies the repository's worktrees.
+    /// Lists and classifies the repository's worktrees, and forgets one whose folder is gone, on its machine.
     package var inventory: any WorktreeInventory
-    /// Finds what keeps worktrees busy; it walks every process of the user, so it is asked on demand.
+    /// Finds what keeps worktrees busy on their machine; it walks every process of the user, so it is asked on
+    /// demand.
     package var occupancy: any WorktreeOccupancy
-    /// Drops git's entry of a worktree whose folder is gone, given the entry's gitdir
-    /// (`<common dir>/worktrees/<id>/`).
-    package var dropWorktreeEntry: @Sendable (URL) throws -> Void
     /// The flows on disk; `nil` runs the agents without flows.
     package var flowStore: (any FlowStore)?
-    /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
+    /// Where this Mac's host builds the flows' plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
     package var flowPlugins: (any FlowPlugins)?
     /// Imports plugins, agents and skills into flows and exports flows; `nil` offers neither.
     package var flowImports: (any FlowPluginImports)?
     /// Keeps the projects' backlogs between launches; `nil` keeps them only while Drakkar runs.
     package var backlog: (any BacklogStorage)?
-    /// Runs the commands of flow checks.
-    package var flowCommands: any ProcessRunner
-    /// Reads the command line of the program running in a pane, for "Close the pane?".
+    /// Keeps what Drakkar knows about each project between launches; `nil` keeps it only while Drakkar runs.
+    package var preferences: (any ProjectPreferencesStorage)?
+    /// Reads the command line of the program running in a pane of this Mac, for "Close the pane?": this Mac's
+    /// process table, as its host reads it.
     package var commandLines: any ProcessCommandLines
-    /// Finds and stops what agents left running in a worktree Delete removes.
+    /// Finds and stops what agents left running in a worktree Delete removes, on its machine.
     package var leftBehind: any LeftBehindProcesses
-    /// Tells which background shells of an agent serve, which it does not wait for.
-    package var serverProbe: any ServerProbe
     /// Carries the edits of the copies' own agent files to and from their bases.
     package var agentFiles: any AgentFilesSyncing
     /// Tells what new workspaces miss and which agent files git ignores, and fills agents' copies.
@@ -67,6 +77,20 @@ package struct StoreServices: Sendable {
     package var createFolder: @Sendable (URL) throws -> Void
     /// Automations, connections and the Inbox; `nil` leaves those stores empty.
     package var automations: AutomationServices?
+    /// Builds what a store of a server's place reads and changes there, over the server's host; `nil` keeps
+    /// servers' places out of the windows.
+    package var serverParts: (@MainActor @Sendable (ServerPlace) -> MachineParts)?
+    /// What the screens of a server's place call there; `nil` for this Mac's, whose screens have their own.
+    package internal(set) var screens: PlaceScreens?
+    /// Keeps what this Mac last knew of each server, for while it does not answer; `nil` keeps nothing.
+    package var machineCache: (any MachineCacheStoring)?
+    /// Shows the terminals of servers' sessions in panes; `nil` leaves a server's pane without one.
+    package var serverTerminals: (any ServerTerminals)?
+    /// Reads what the servers that sync connections get; `nil` syncs nothing.
+    package var connectionsSource: (any ConnectionsSourceReading)?
+    /// This Mac's Claude Code as a move of a workspace reaches it, given the claude of Settings; `nil` leaves this
+    /// Mac's Claude Code out of moves, which then check only a server's.
+    package var thisMacClaude: (@Sendable (_ configuredPath: String?) -> any MoveClaude)?
 
     package init(
         git: any GitClient,
@@ -78,26 +102,25 @@ package struct StoreServices: Sendable {
         appState: any AppStateStore,
         notifier: any Notifier,
         fileWatcher: any FileWatcher,
+        folderWatcher: any FolderWatcher,
         files: any FileProbe,
+        workspaceSettings: any WorkspaceSettingsStore,
+        agentFiles: any AgentFilesSyncing,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
         shellIntegration: ShellIntegration? = nil,
-        sleepGuard: (any SleepGuard)? = nil,
-        inventory: (any WorktreeInventory)? = nil,
-        occupancy: (any WorktreeOccupancy)? = nil,
-        dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:),
+        inventory: any WorktreeInventory,
+        occupancy: any WorktreeOccupancy,
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
         backlog: (any BacklogStorage)? = nil,
-        flowCommands: any ProcessRunner = SystemProcessRunner(),
-        commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
-        leftBehind: (any LeftBehindProcesses)? = nil,
-        serverProbe: any ServerProbe = SystemServerProbe(),
-        agentFiles: (any AgentFilesSyncing)? = nil,
+        preferences: (any ProjectPreferencesStorage)? = nil,
+        commandLines: any ProcessCommandLines,
+        leftBehind: any LeftBehindProcesses,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
-        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil),
+        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),
         supportFolder: URL? = nil,
         agents: AgentRegistry = AgentAdapters.registry,
         createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:),
@@ -116,24 +139,28 @@ package struct StoreServices: Sendable {
         self.appState = appState
         self.notifier = notifier
         self.fileWatcher = fileWatcher
+        self.folderWatcher = folderWatcher
         self.files = files
+        self.workspaceSettings = workspaceSettings
         self.environment = environment
         self.playSound = playSound
         self.shellIntegration = shellIntegration
-        self.sleepGuard = sleepGuard
-        self.inventory = inventory ?? GitWorktreeInventory(git: git, agents: agents, probes: AgentAdapters.copyProbes())
-        self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
-        self.dropWorktreeEntry = dropWorktreeEntry
+        self.inventory = inventory
+        self.occupancy = occupancy
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
         self.backlog = backlog
-        self.flowCommands = flowCommands
+        self.preferences = preferences
         self.commandLines = commandLines
-        self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
-        self.serverProbe = serverProbe
-        self.agentFiles = agentFiles ?? AgentFilesSync(git: git, agents: agents)
-        self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), agents: agents)
+        self.leftBehind = leftBehind
+        self.agentFiles = agentFiles
+        self.workspaceFiles =
+            workspaceFiles
+            ?? LocalWorkspaceFileTools(
+                git: git,
+                settings: workspaceSettings
+            )
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder
@@ -142,13 +169,6 @@ package struct StoreServices: Sendable {
     /// Makes the folder `url` with what leads to it.
     nonisolated static func createFolder(at url: URL) throws {
         try FolderMaker().make(at: url)
-    }
-
-    /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
-    /// points to a folder that is gone.
-    nonisolated static func dropEntry(gitdir: URL) throws {
-        let entries = gitdir.deletingLastPathComponent()
-        try WorktreeAdmin().dropEntry(id: gitdir.lastPathComponent, commonDir: entries.deletingLastPathComponent())
     }
 }
 
@@ -521,6 +541,9 @@ package enum PaneForeground: Sendable, Hashable {
     case prompt
     /// A program runs in front of the shell; its pid when the terminal knows it.
     case program(pid: Int32?)
+    /// A program runs in front of the shell of a server's session, as its host told: its command line, `nil` when the
+    /// host could not read it. The helper that shows the session here is none.
+    case serverProgram(String?)
 }
 
 /// The user's answer in the close dialog.

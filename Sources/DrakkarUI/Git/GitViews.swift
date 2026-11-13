@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes shared by the Git screens: the Commit window, the branch actions and the commit diff tab.

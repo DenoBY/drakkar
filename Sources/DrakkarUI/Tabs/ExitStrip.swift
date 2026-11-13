@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The strip under a terminal whose agent ended or which did not start: what happened on the left, the
@@ -16,8 +17,20 @@ final class ExitStrip: Surface {
         case retired
         /// A pane's terminal did not start: Retry.
         case startFailed
+        /// A server did not start a pane's agent for a reason Drakkar does not fix: why, and Retry.
+        case serverStartFailed
+        /// A server did not start a pane's agent as it lacks its program: why, Retry and Set up….
+        case serverSetUp
         /// The Scratch agent exited: New session and Resume.
         case scratchExited
+        /// The Scratch agent's session ended with its server: Resume.
+        case scratchLost
+        /// A server's session ended with its machine: Resume and Open shell here.
+        case linkLost
+        /// Claude's sign-in on a server expired: Sign in….
+        case linkSignIn
+        /// A server is reconnecting, offline or updating: grey words, no buttons; it goes by itself.
+        case linkQuiet
 
         /// The muted sentence after the code and time; `nil` for none.
         var note: String? {
@@ -25,35 +38,44 @@ final class ExitStrip: Surface {
             case .paneExited, .scratchExited: "Its last output is above."
             case .retired: "Its last answer is above."
             case .startFailed: nil
+            // The words come with what the strip shows.
+            case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp: ""
             }
         }
 
-        /// What ↵ does.
-        var key: KeyHint {
+        /// What ↵ does; `nil` for a strip without a key.
+        var key: KeyHint? {
             switch self {
             case .paneExited: KeyHint("↵", "restart")
-            case .retired: KeyHint("↵", "resume")
-            case .startFailed: KeyHint("↵", "retry")
+            case .retired, .linkLost, .scratchLost: KeyHint("↵", "resume")
+            case .startFailed, .serverStartFailed: KeyHint("↵", "retry")
+            case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
+            case .linkSignIn: KeyHint("↵", "sign in")
+            case .linkQuiet: nil
             }
         }
 
-        /// The primary button's title, rightmost.
-        var primary: String {
+        /// The primary button's title, rightmost; `nil` for none.
+        var primary: String? {
             switch self {
             case .paneExited: "Restart"
-            case .retired: "Resume"
-            case .startFailed: "Retry"
+            case .retired, .linkLost, .scratchLost: "Resume"
+            case .startFailed, .serverStartFailed: "Retry"
+            case .serverSetUp: "Set up…"
             case .scratchExited: ScratchStore.newSessionTitle
+            case .linkSignIn: "Sign in…"
+            case .linkQuiet: nil
             }
         }
 
         /// The secondary button's title, left of the primary; `nil` for none.
         var secondary: String? {
             switch self {
-            case .paneExited: "Open shell here"
+            case .paneExited, .linkLost: "Open shell here"
             case .retired: "Close tab"
-            case .startFailed: nil
+            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed: nil
+            case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
             }
         }
@@ -65,6 +87,8 @@ final class ExitStrip: Surface {
         case mark(AgentKind)
         /// A large status dot.
         case dot(DotStyle)
+        /// Nothing: a quiet strip of a server.
+        case none
     }
 
     /// What the strip says.
@@ -73,6 +97,10 @@ final class ExitStrip: Surface {
         var title: String
         /// The muted code and time after the title; empty for none.
         var detail: String
+        /// The muted sentence in place of the kind's own; `nil` keeps it.
+        var note: String?
+        /// Grey and regular, as a server's strip that goes by itself.
+        var isQuiet = false
 
         /// An agent that exited; a code of 0 tells nothing, as it is often the code of the program's wrapper.
         static func exited(_ exit: PaneExit, of agent: AgentKind) -> Shown {
@@ -95,6 +123,37 @@ final class ExitStrip: Surface {
         /// A terminal whose last start failed at `date`.
         static func startFailed(at date: Date) -> Shown {
             Shown(lead: .dot(.error), title: "Terminal didn’t start", detail: time(date))
+        }
+
+        /// A server's agent whose start failed at `date` for `reason`, which follows the time.
+        static func startFailed(at date: Date, because reason: String) -> Shown {
+            Shown(lead: .dot(.error), title: "Terminal didn’t start", detail: time(date), note: "· \(reason)")
+        }
+
+        /// How a pane reaches its agent on `machine`, when not plainly: a red dot when the user acts, grey words when
+        /// it goes by itself.
+        static func link(_ link: PaneLink, on machine: String) -> Shown {
+            let words = link.strip(on: machine)
+            let lead: Lead =
+                switch link {
+                case .reconnecting, .updating: .none
+                case .detached: .dot(.quiet)
+                case .lost, .signInExpired: .dot(.error)
+                }
+            return Shown(lead: lead, title: words.title, detail: "", note: words.note, isQuiet: link.isQuiet)
+        }
+
+        /// How the Scratch window reaches its `agent` on `machine`, when not plainly: as a pane's, but while the link
+        /// reconnects a grey dot leads and the agent is named, as the window has no other pane to tell it apart.
+        static func scratchLink(_ link: PaneLink, on machine: String, agent: AgentKind) -> Shown {
+            guard case .reconnecting = link else { return .link(link, on: machine) }
+            return Shown(
+                lead: .dot(.quiet),
+                title: "Reconnecting to \(machine)…",
+                detail: "",
+                note: "\(agent.name) keeps running there",
+                isQuiet: true
+            )
         }
 
         private static func time(_ date: Date) -> String {
@@ -137,17 +196,19 @@ final class ExitStrip: Surface {
     private let detail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let note: TextLabel?
     private let key: KeyHintLine
-    private let primary: ChromeButton
+    private let primary: ChromeButton?
     private let secondary: ChromeButton?
+    /// A quiet strip without a dot starts with its words.
+    private var isLeadless = false
 
     init(_ kind: Kind) {
         note = kind.note.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
-        key = KeyHintLine([kind.key])
-        primary = ChromeButton(kind.primary, style: .primary)
+        key = KeyHintLine(kind.key.map { [$0] } ?? [])
+        primary = kind.primary.map { ChromeButton($0, style: .primary) }
         secondary = kind.secondary.map { ChromeButton($0, style: .secondary) }
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.top]
-        primary.onPress = { [weak self] in self?.onPrimary?() }
+        primary?.onPress = { [weak self] in self?.onPrimary?() }
         secondary?.onPress = { [weak self] in self?.onSecondary?() }
         let parts: [NSView?] = [glyph, dot, title, detail, note, key, secondary, primary]
         parts.compactMap(\.self).forEach(addSubview)
@@ -166,11 +227,17 @@ final class ExitStrip: Surface {
             marked = true
         case .dot(let style):
             dot.style = style
+        case .none:
+            break
         }
+        isLeadless = shown.lead == .none
         glyph.isHidden = !marked
-        dot.isHidden = marked
+        dot.isHidden = marked || isLeadless
         title.stringValue = shown.title
+        title.font = (shown.isQuiet ? DesignTokens.Text.body : DesignTokens.Text.bodyStrong).nsFont
+        title.color = shown.isQuiet ? Theme.Color.textMuted : Theme.Color.textPrimary
         detail.stringValue = shown.detail
+        if let words = shown.note { note?.stringValue = words }
         needsLayout = true
     }
 
@@ -179,7 +246,9 @@ final class ExitStrip: Surface {
         let height = bounds.height
         let gap = DesignTokens.Space.s10 - PaneMetrics.stripSlack
         var x = DesignTokens.Space.s16
-        if dot.isHidden {
+        if isLeadless {
+            // The words lead.
+        } else if dot.isHidden {
             let width = glyph.fittingWidth
             place(glyph, x: x, height: height, width: width)
             x += width + gap
@@ -211,7 +280,7 @@ final class ExitStrip: Surface {
             note.isHidden = !fit.showsNote
             place(note, x: x, height: height, width: noteWidth - gap)
         }
-        key.isHidden = !fit.showsKey
+        key.isHidden = !fit.showsKey || key.fittingWidth == 0
         place(key, x: right - keyWidth, height: height, width: keyWidth)
     }
 }

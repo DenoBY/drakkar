@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// The version of a file the copy is compared with, read once from git.

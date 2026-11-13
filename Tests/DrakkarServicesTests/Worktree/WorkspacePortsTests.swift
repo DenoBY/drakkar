@@ -1,8 +1,10 @@
 import Darwin
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// Says every port is free, so the blocks given depend only on the markers.
@@ -15,6 +17,7 @@ struct WorkspacePortsTests {
     private func manager() -> GitWorktreeManager {
         GitWorktreeManager(
             git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: TempRepository.runner,
             shell: "/bin/sh",
             ports: PortLedger(probe: FreePorts())
@@ -137,7 +140,9 @@ struct WorkspacePortsTests {
         let (repo, layout) = try await project(manager)
         _ = try await create(manager, repo, layout)
         let url = repo.url
-        let run = await manager.addGate.run { await manager.allocatePorts(for: [url], layout: layout, count: 3) }
+        let run = await manager.disk.addGate.run {
+            await manager.disk.allocatePorts(for: [url], layout: layout, count: 3)
+        }
         #expect(run == PortBlock(base: 41010, count: 30))
     }
 

@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -51,6 +52,8 @@ struct EndingTask: Sendable, Hashable {
     /// The task's workspace, `nil` while it is still being made.
     var path: String?
     var projectPath: String?
+    /// The server the task runs on, `nil` for this Mac.
+    var server: HostID?
 }
 
 extension InboxStore {
@@ -65,7 +68,8 @@ extension InboxStore {
     /// - Returns: Whether it went, or the UI has to ask.
     @discardableResult
     package func delete(_ id: UUID, confirmed: Bool = false) -> InboxDeleteOutcome {
-        guard let item = item(id), let services else { return .deleted }
+        // A server that does not answer takes no Delete: its item stays as it was read.
+        guard let item = item(id), services != nil, let target = inbox(of: id) else { return .deleted }
         let session = sessions?.state(ofItem: id) ?? .noSession
         var running: InboxStartedTask?
         if case .started(let task) = item.kind, task.holdsPlace { running = task }
@@ -76,7 +80,8 @@ extension InboxStore {
             endingTasks[id] = EndingTask(
                 automation: item.automationID,
                 path: running.path,
-                projectPath: item.projectPath
+                projectPath: item.projectPath,
+                server: machine(of: id)
             )
             // Its agent is ended: brought back, the card holds no place.
             running.status = .done
@@ -92,12 +97,12 @@ extension InboxStore {
             wasSelected: selectedID == id,
             queuePlace: queuePlace
         )
+        trashedMachines[id] = machine(of: id)
         removeHere(id)
         trashedItems[id] = .some(nil)
-        let trash = services.trash
-        afterWrites { [weak self] folder in
-            do throws(PersistenceError) {
-                let trashed = try await folder.trash(id, with: trash)
+        afterWrites(on: target) { [weak self] inbox in
+            do throws(AutomationStoreError) {
+                let trashed = try await inbox.trash(id)
                 guard let trashed else {
                     self?.trashedItems[id] = nil
                     return
@@ -128,20 +133,30 @@ extension InboxStore {
     /// - Parameter deletion: What the Delete said.
     /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
     package func undoDelete(_ deletion: InboxDeletion) async throws(InboxActionError) {
-        guard let folder else { throw .refused(reason: "The Inbox is not here.") }
         let id = deletion.item
         let gone = InboxActionError.refused(reason: "The Trash no longer holds “\(deletion.title)”.")
         await writesEnded()
+        // Read after await: a server's client may have changed meanwhile, as it connected again.
+        let host = trashedMachines[id] ?? nil
+        let target = host.map { serverInboxes[$0]?.client.map(HostInbox.init(client:)) } ?? hostInbox
+        guard let hostInbox = target else {
+            let machine = host == nil ? "The Inbox is not here." : "The item's machine does not answer; try again."
+            throw .refused(reason: machine)
+        }
         guard case .some(let trashed?) = trashedItems[id] else { throw gone }
         trashedItems[id] = nil
         expectBack(id)
-        do throws(PersistenceError) {
-            try await folder.restore(id, from: trashed)
+        do throws(AutomationStoreError) {
+            try await hostInbox.restore(id, from: trashed)
         } catch {
+            // Still in the Trash of its machine, as far as this Mac knows: Undo may try again.
+            if host != nil { trashedItems[id] = .some(trashed) }
             throw gone
         }
-        guard let restored = await readingFiles({ folder.item(id) }) else { throw gone }
+        guard let restored = await hostInbox.item(id) else { throw gone }
+        trashedMachines[id] = nil
         // Re-check after await: a read may have listed it already.
+        if let host { putBack(restored, on: host) }
         putBack(restored, showingIn: deletion.wasSelected ? deletion.list : nil)
         if let place = deletion.queuePlace, !queue.contains(id), case .started(let task)? = item(id)?.kind,
             task.status == .queued
@@ -180,8 +195,11 @@ extension InboxStore {
         for (id, ending) in endingTasks {
             // Its workspace is still being made: its start ends it.
             guard let path = ending.path else { continue }
-            let project = ending.projectPath.flatMap {
-                app.projectOrMember(at: URL(filePath: $0, directoryHint: .isDirectory))
+            let project = ending.projectPath.flatMap { root in
+                guard let server = ending.server else {
+                    return app.projectOrMember(at: URL(filePath: root, directoryHint: .isDirectory))
+                }
+                return app.placeStore(at: root, on: server)
             }
             guard let project, !project.isClosed,
                 let workspace = project.workspace(at: URL(filePath: path, directoryHint: .isDirectory))

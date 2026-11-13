@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -7,6 +8,9 @@ import Testing
 
 /// The session of the claude typed in the workspace's shell.
 private let workspaceSession = "5ebf7c93-4d6f-4b8c-9dae-2f3a4b5c6d7e"
+
+/// How long this Mac's host waits after an agent's turn ended before the Delete it deferred runs.
+private let turnSettle = Duration.seconds(1)
 
 /// `merge_workspace` on real repositories: Review's Merge run for an agent, its answer and its notices.
 @Suite("merge_workspace", .serialized, .hangGuard)
@@ -31,8 +35,12 @@ struct MergeWorkspaceToolTests {
 
     /// A repository opened with one workspace that has a commit of its own; `agentFiles` keeps
     /// `.claude/` out of git with a skill on disk first.
-    private func fixture(agentFiles: Bool = false, commit: Bool = true) async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    private func fixture(
+        agentFiles: Bool = false,
+        commit: Bool = true,
+        turns: AgentTurnTimings = AgentTurnTimings()
+    ) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(turns: turns)
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)
@@ -74,6 +82,13 @@ struct MergeWorkspaceToolTests {
             arguments: arguments,
             agentID: agent ?? fixture.mainAgent
         )
+    }
+
+    /// Waits until this Mac's host took the hooks played so far: it follows the agent's turn, which the merge reads,
+    /// apart from the window, and a merge called at once may meet the turn before them.
+    private func hostTookHooks(_ fixture: Fixture) async {
+        #expect(await eventually { !fixture.disk.app.holdsPlayedHooks })
+        await fixture.disk.played.engine.withLock { $0 }?.waitForQueued()
     }
 
     private func read(_ path: String, in folder: URL) -> String? {
@@ -302,6 +317,7 @@ struct MergeWorkspaceToolTests {
                 #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"#
                 + #""background_tasks":[\#(tasks.joined(separator: ","))]}"#
             app.handle(try ClaudeHookEvent(json: Data(stop.utf8), agentID: fixture.ownAgent))
+            await hostTookHooks(fixture)
             let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
             #expect(result.isError)
             #expect(result.text == "Not merged: \(reason)")
@@ -313,6 +329,7 @@ struct MergeWorkspaceToolTests {
         let done =
             #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"background_tasks":[]}"#
         app.handle(try ClaudeHookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))
+        await hostTookHooks(fixture)
         let merged = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!merged.isError, "\(merged.text)")
     }
@@ -332,13 +349,13 @@ struct MergeWorkspaceToolTests {
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
         // Longer than the turn's settle: the deletion would have run by now.
-        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.review.deferredDeletes[agent] != nil)
+        #expect(fixture.review.deferredInHost[agent] != nil)
 
         let wakeUp = #"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"#
         try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"\#(wakeUp)"}"#)
-        #expect(fixture.review.deferredDeletes[agent] != nil)
+        #expect(fixture.review.deferredInHost[agent] != nil)
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
     }
@@ -351,9 +368,9 @@ struct MergeWorkspaceToolTests {
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: fixture.ownAgent))
         // Longer than the turn's settle: the deletion would have run by now.
-        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
+        #expect(fixture.review.deferredInHost[fixture.ownAgent] != nil)
 
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: child.hookSession, agentID: child.agentID))
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
@@ -376,16 +393,19 @@ struct MergeWorkspaceToolTests {
         )
         let own = try #require(fixture.disk.app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.displayStatus == .error })
-        #expect(fixture.review.deferredDeletes[fixture.ownAgent] == nil)
+        // This Mac's host drops it and tells how it ended.
+        #expect(await eventually { fixture.review.deferredInHost[fixture.ownAgent] == nil })
         #expect(
-            fixture.review.notice
-                == .failure(
-                    title: "Merged; \(fixture.workspace.name) kept",
-                    detail: "Its claude's turn ended without finishing. Delete it from Review."
-                )
+            await eventually {
+                fixture.review.notice
+                    == .failure(
+                        title: "Merged; \(fixture.workspace.name) kept",
+                        detail: "Its claude's turn ended without finishing. Delete it from Review."
+                    )
+            }
         )
         // Longer than the turn's settle: a deletion would have run by now.
-        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
@@ -414,13 +434,12 @@ struct MergeWorkspaceToolTests {
         "Deleting its own workspace runs when a subagent's task past its deadline ends a turn a child's limit stopped"
     )
     func ownDeleteAfterChildLimitAndDeadline() async throws {
-        let fixture = try await fixture()
-        let app = fixture.disk.app
-        let clock = TaskClock()
-        app.now = { clock.date }
-        app.taskDeadlineCheckInterval = .milliseconds(20)
         // Nothing wakes the agent for a subagent's task: its end ends the turn at once.
-        app.agentWakeGrace = .seconds(60)
+        var turns = AgentTurnTimings(wakeGrace: .seconds(60))
+        turns.checkInterval = .milliseconds(20)
+        let fixture = try await fixture(turns: turns)
+        let app = fixture.disk.app
+        let clock = fixture.disk.clock.stop()
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
@@ -448,7 +467,7 @@ struct MergeWorkspaceToolTests {
             )
         )
         #expect(await eventually { own.statusWord == "waiting · 1 agent" })
-        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(200))
+        try await Task.sleep(for: turnSettle + .milliseconds(200))
         #expect(fixture.disk.exists(fixture.workspace.path))
 
         clock.date += 1900
@@ -458,9 +477,8 @@ struct MergeWorkspaceToolTests {
 
     @Test("Deleting its own workspace is dropped when a child failed while its agent waited for its subagent")
     func ownDeleteDroppedAfterChildErrorAndSubagent() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(turns: AgentTurnTimings(wakeGrace: .milliseconds(50)))
         let app = fixture.disk.app
-        app.agentWakeGrace = .milliseconds(50)
         let child = try await workingChild(fixture)
         app.handle(
             ClaudeHookEvent(
@@ -483,7 +501,7 @@ struct MergeWorkspaceToolTests {
         )
         let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.statusWord == "waiting · 1 agent" })
-        #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
+        #expect(fixture.review.deferredInHost[fixture.ownAgent] != nil)
 
         app.handle(
             ClaudeHookEvent(
@@ -494,9 +512,9 @@ struct MergeWorkspaceToolTests {
             )
         )
         #expect(await eventually { own.displayStatus == .error })
-        #expect(await eventually { fixture.review.deferredDeletes[fixture.ownAgent] == nil })
+        #expect(await eventually { fixture.review.deferredInHost[fixture.ownAgent] == nil })
         // Longer than the turn's settle: a deletion would have run by now.
-        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
@@ -530,7 +548,8 @@ struct MergeWorkspaceToolTests {
         let review = fixture.review
         // The deletion ends with its refresh, which takes the row away.
         #expect(await eventually { !review.isRunning })
-        #expect(!project.workspaces.contains { $0 === fixture.workspace })
+        // This Mac's host tells the end once the folders went; the window's refresh then takes the row away.
+        #expect(await eventually { !project.workspaces.contains { $0 === fixture.workspace } })
         // The agent's tab stays, alone with its pane; the folder's other panes and tabs went.
         #expect(project.tabs.contains { $0 === tab })
         #expect(!project.tabs.contains { $0 === otherTab })
@@ -569,9 +588,9 @@ struct MergeWorkspaceToolTests {
         try post(#"{"hook_event_name":"SubagentStart",\#(session),"agent_id":"a1","agent_type":"general-purpose"}"#)
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
         // Longer than the turn's settle: the deletion would have run by now.
-        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(500))
+        try await Task.sleep(for: turnSettle + .milliseconds(500))
         #expect(fixture.disk.exists(fixture.workspace.path))
-        #expect(fixture.review.deferredDeletes[agent] != nil)
+        #expect(fixture.review.deferredInHost[agent] != nil)
 
         // The subagent ends; Claude Code wakes the agent with its result, which keeps the deletion waiting.
         try post(
@@ -580,7 +599,7 @@ struct MergeWorkspaceToolTests {
         )
         let wakeUp = #"<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"#
         try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"\#(wakeUp)"}"#)
-        #expect(fixture.review.deferredDeletes[agent] != nil)
+        #expect(fixture.review.deferredInHost[agent] != nil)
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
     }
@@ -602,7 +621,8 @@ struct MergeWorkspaceToolTests {
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":\#(running)}"#)
         try post(#"{"hook_event_name":"SubagentStop",\#(session),"agent_id":"a1","background_tasks":\#(running)}"#)
         try post(#"{"hook_event_name":"UserPromptSubmit",\#(session),"prompt":"one more thing"}"#)
-        #expect(fixture.review.deferredDeletes[agent] == nil)
+        // This Mac's host drops it and tells how it ended.
+        #expect(await eventually { fixture.review.deferredInHost[agent] == nil })
         try post(#"{"hook_event_name":"Stop",\#(session),"stop_hook_active":false,"background_tasks":[]}"#)
         _ = await eventually { !fixture.review.isRunning }
         #expect(fixture.disk.exists(fixture.workspace.path))
@@ -636,8 +656,9 @@ struct MergeWorkspaceToolTests {
         let agent = fixture.ownAgent
         let result = await merge(fixture, ["delete": true], by: agent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
-        // Esc, then a new prompt: that turn never sent Stop.
+        // Esc, then a new prompt: that turn never sent Stop. This Mac's host drops it and tells how it ended.
         fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: workspaceSession, agentID: agent))
+        _ = await eventually { fixture.review.deferredInHost[agent] == nil }
         guard case .failure(let title, _)? = fixture.review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: fixture.review.notice))")
             return
@@ -668,7 +689,7 @@ struct MergeWorkspaceToolTests {
         let added = fixture.project.addTab(in: fixture.workspace.path, kind: .shell, start: nil)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
         let review = fixture.review
-        #expect(await eventually { review.deferredDeletes.isEmpty && !review.isRunning })
+        #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
         guard case .failure(let title, let detail)? = review.notice else {
             Issue.record("expected the kept notice, got \(String(describing: review.notice))")
             return
@@ -685,7 +706,7 @@ struct MergeWorkspaceToolTests {
         _ = await merge(fixture, ["delete": true], by: agent)
         await review.beginDelete(fixture.workspace)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: workspaceSession, agentID: agent))
-        #expect(await eventually { review.deferredDeletes.isEmpty && !review.isRunning })
+        #expect(await eventually { review.deferredInHost.isEmpty && !review.isRunning })
         guard case .failure(_, let reason)? = review.notice else { return }
         #expect(reason == "It is open in Review's Delete dialog.")
         #expect(fixture.disk.exists(fixture.workspace.path))

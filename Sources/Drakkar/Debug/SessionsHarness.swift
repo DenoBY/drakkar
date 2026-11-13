@@ -1,5 +1,7 @@
 import AppKit
-import DrakkarCore
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -38,37 +40,56 @@ final class SessionsHarness {
         isReal = realRoot != nil
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
-        let watcher = SystemFileWatcher()
+        let appState = FileAppStateStore(folder: support)
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
+            storage: ThisMacHost.storage(in: support, appState: appState)
+        )
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let sample = TranscriptBoardSample.items + (state == "notices" ? TranscriptBoardSample.notices : [])
         let sessions: any SessionStore =
             realRoot == nil
             ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root)
-            : ClaudeSessionStore(home: ClaudeHome(), watcher: watcher)
-        // Even with the real sessions, the trash and the copies' registry stay out of the user's folders.
+            : HostSessionStore(client: thisMac.client)
+        // Even with the real sessions, the trash stays out of the user's folders.
         let homes = SandboxHomes(root: base)
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                maker: HostWorkspaceMaker(client: thisMac.client),
+                scripts: HostWorkspaceMaker(client: thisMac.client),
+                remover: HostWorkspaceMaker(client: thisMac.client)
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
                     writeHookFiles: { endpoint in
-                        HookFiles(settings: try HookSettings.write(for: endpoint, in: support))
+                        HookFiles(
+                            settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: support, shim: nil).settings
+                        )
                     },
                     statusLineCommand: homes.ownStatusLine
                 )
             ]),
-            hookServer: LocalHookServer(),
+            hookServer: LocalHookServer(receiver: thisMacHooks),
             sessions: sessions,
             settings: FileSettingsStore(folder: support),
-            appState: FileAppStateStore(folder: support),
+            appState: appState,
             notifier: QuietNotifier(),
             fileWatcher: watcher,
-            files: SystemFileProbe(),
-            inventory: homes.inventory(git: git),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
+            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+            agentFiles: HostAgentFiles(client: thisMac.client),
+            inventory: HostWorktrees(client: thisMac.client),
+            occupancy: HostWorktrees(client: thisMac.client),
+            preferences: HostProjectPreferences(client: thisMac.client),
+            commandLines: DarwinProcessTable(),
+            leftBehind: HostWorktrees(client: thisMac.client),
         )
-        store = AppStore(services: services)
+        store = AppStore(services: services, thisMac: thisMac)
         hooks.sessions = mode
         coordinator = WindowCoordinator(
             store: store,
@@ -88,6 +109,8 @@ final class SessionsHarness {
                 withIntermediateDirectories: true
             )
         }
+        // The demo's git runs on this Mac's host: its client connects before the first call, which waits for it.
+        store.machines.start()
         Task {
             if isDemo {
                 try? await git.initRepository(at: root)
@@ -496,7 +519,7 @@ private struct BoardSessions: SessionStore {
     }
 
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 
     /// The sample's paths moved into the harness project, so they show relative to it.
     private static func relocated(_ items: [TranscriptItem], from old: URL, to new: URL) -> [TranscriptItem] {

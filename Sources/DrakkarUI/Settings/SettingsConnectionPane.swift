@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -109,7 +110,7 @@ struct ConnectionPane: View {
                 .foregroundStyle(ConnectionStatusWords.color(of: standing).color)
             if case .mcpStdio = connection?.kind { toolCount }
             if case .mcpHTTP = connection?.kind { toolCount }
-            Text("· \(usedText)").lineLimit(1).truncationMode(.tail)
+            ConnectionUsers(model: model, connection: entry.name, empty: "· Not used yet", lead: "· Used by ")
             // Seen here when its folder is closed or far up the list.
             if let project = boundProject {
                 Text("· \(project) only").foregroundStyle(Theme.Color.textBody.color).lineLimit(1).fixedSize()
@@ -128,11 +129,6 @@ struct ConnectionPane: View {
 
     private var toolCount: some View {
         Text("· \(ConnectionsPage.toolCount(store.tools[entry.name]?.count ?? 0))")
-    }
-
-    private var usedText: String {
-        let used = store.automations(using: entry.name)
-        return used.isEmpty ? "Not used yet" : "Used by \(used.joined(separator: ", "))"
     }
 
     private var allowBox: some View {
@@ -340,7 +336,60 @@ private struct ConnectionSSHBody: View {
         }
         .padding(.horizontal, ConnectionsMetrics.sideInset)
         .padding(.bottom, ConnectionsMetrics.propsBottom)
+        if let targets = model.connectionsSync?.targets, !targets.isEmpty { serverKeys(targets) }
         ConnectionHintLine(text: ConnectionsPage.sshHint)
+    }
+
+    /// On servers: a `Key on <machine>` row for each server that syncs connections, with the path of the key there.
+    private func serverKeys(_ targets: [ConnectionsSyncFacts.Target]) -> some View {
+        VStack(alignment: .leading, spacing: ConnectionsMetrics.propsRowGap) {
+            Text("On servers").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
+            Grid(
+                alignment: .leading,
+                horizontalSpacing: ConnectionsMetrics.propsColumnGap,
+                verticalSpacing: ConnectionsMetrics.propsRowGap
+            ) {
+                ForEach(targets, id: \.machine) { target in
+                    GridRow {
+                        Text("Key on \(target.machine)")
+                            .font(fonts.field)
+                            .foregroundStyle(
+                                (target.offlineSince == nil ? Theme.Color.textMuted : Theme.Color.textFaint).color
+                            )
+                            .lineLimit(1)
+                        serverKeyLine(target)
+                    }
+                }
+            }
+            Text(ConnectionsPage.serverKeysHint(entry.name))
+                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, ConnectionsMetrics.sideInset)
+        .padding(.bottom, ConnectionsMetrics.propsBottom)
+    }
+
+    private func serverKeyLine(_ target: ConnectionsSyncFacts.Target) -> some View {
+        let path = target.hostId.flatMap { server.machineKeys[$0] }
+        return HStack(spacing: ConnectionsMetrics.pairGap) {
+            Text(path.map { ConnectionsPage.midCut($0, to: ConnectionsMetrics.keyCut) } ?? "not set")
+                .font(path == nil ? fonts.field : fonts.mono)
+                // Offline: the path last known, grey; changes wait for the server.
+                .foregroundStyle(
+                    (target.offlineSince != nil
+                        ? Theme.Color.textFaint
+                        : path == nil ? Theme.Color.textMuted : Theme.Color.textBody).color
+                )
+                .lineLimit(1)
+                .help(path ?? "")
+            Spacer(minLength: 0)
+            if entry.change == nil, target.hostId != nil, target.offlineSince == nil {
+                SettingsLink(title: path == nil ? "Set…" : "Change", font: fonts.field) {
+                    state.dialog = .machineKey(connection: entry.name, machine: target.machine)
+                }
+            }
+        }
     }
 
     /// A host that could not be reached shows in the field; a key question has no fault in the fields.
@@ -418,7 +467,8 @@ private struct ConnectionSSHBody: View {
                 host: edited.host,
                 port: edited.port,
                 user: edited.user,
-                key: edited.key
+                key: edited.key,
+                machineKeys: edited.machineKeys
             )
             connection.name = name
             let replacing = current
@@ -479,8 +529,7 @@ private struct ConnectionSecretBody: View {
         }
         ConnectionRowBox {
             valueLabel("Used by")
-            let used = model.app.connections.automations(using: entry.name)
-            Text(used.isEmpty ? "Nothing yet" : used.joined(separator: ", "))
+            ConnectionUsers(model: model, connection: entry.name, empty: "Nothing yet")
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textBody.color)
         }
@@ -492,6 +541,40 @@ private struct ConnectionSecretBody: View {
             .font(fonts.field)
             .foregroundStyle(Theme.Color.textMuted.color)
             .frame(width: ConnectionsMetrics.secretValueWidth, alignment: .leading)
+    }
+}
+
+/// The automations that use a connection, each with the label of the server it runs on: `Morning logs dev-1, Disk
+/// watch dev-2`; the font and colour are the line's.
+private struct ConnectionUsers: View {
+    var model: SettingsModel
+    var connection: String
+    /// The words when none uses it.
+    var empty: String
+    /// The words before the names, such as `Used by `.
+    var lead = ""
+
+    var body: some View {
+        let users = model.app.connections.automationUsers(of: connection)
+        if users.isEmpty {
+            Text(empty).lineLimit(1)
+        } else {
+            HStack(spacing: DesignTokens.Space.s4) {
+                ForEach(Array(users.enumerated()), id: \.offset) { index, user in
+                    let comma = index < users.count - 1 ? "," : ""
+                    let machine = model.automationMachines?.label(of: user.slug)
+                    if let machine {
+                        Text((index == 0 ? lead : "") + user.name).lineLimit(1).truncationMode(.tail)
+                        HStack(spacing: 0) {
+                            MachineTag(name: machine.name, tone: machine.health.tone)
+                            Text(comma)
+                        }
+                    } else {
+                        Text((index == 0 ? lead : "") + user.name + comma).lineLimit(1).truncationMode(.tail)
+                    }
+                }
+            }
+        }
     }
 }
 

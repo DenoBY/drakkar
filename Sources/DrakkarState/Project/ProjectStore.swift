@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -13,12 +13,36 @@ import os
 package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
     package let project: Project
+    /// Where this store's checkout is: the project's root on this Mac, or its place on a server.
+    package var place: ProjectPlace {
+        ProjectPlace(hostId: services.server?.id ?? services.thisMacId, path: project.root)
+    }
     package internal(set) var repository: RepositoryState = .unknown
     /// Hidden stores of the repositories on the first level of a folder of several, in the order of
     /// ``RepositoryState/projects``; the root's own repository is this store.
     package internal(set) var members: [ProjectStore] = []
     /// The folder of several this store is a hidden member of; `nil` for a project with a window.
     @ObservationIgnored package private(set) weak var owner: ProjectStore?
+    /// Stores of the project's places on servers whose host answered this run, in the order of its places; only
+    /// the store of a project's tab has them (``AppStore/syncPlaces(of:)``).
+    package internal(set) var placeStores: [ProjectStore] = []
+    /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
+    @ObservationIgnored package internal(set) weak var home: ProjectStore?
+    /// The store of a server's place the project's tab shows: the one of the row or tab last picked;
+    /// `nil` while the tab shows its own.
+    package internal(set) var shownPlace: ProjectStore?
+    /// True while this store of a server's place follows its machine: its host answers and it read the place since.
+    @ObservationIgnored var isPlaceLive = false
+    /// Review notes the last run held for this place's server, until its Review takes them.
+    @ObservationIgnored var cachedHeldNotes: HeldReviewNotes?
+    /// The sessions of this place on its server as the Sessions list last read them, or as the last run kept them:
+    /// what the list shows while the server does not answer; `nil` before either.
+    package internal(set) var listedSessions: [SessionSummary]?
+    /// True once the Sessions list read this place's sessions from its server, since the server last stopped answering:
+    /// until then, while it answers, the list says they load.
+    package internal(set) var sessionsListed = false
+    /// Follows the server's word on the place's list of workspaces, such as one its agent made.
+    @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
@@ -78,10 +102,16 @@ package final class ProjectStore: Identifiable {
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
     package var isInboxOpen: Bool {
         guard let window = app?.window(of: self) else { return false }
-        return window.isInboxOpen && window.selectedProject === self
+        return window.isInboxOpen && window.selectedProject?.shownStore === self
     }
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
+    /// The files of the project's workspace settings as its machine last told them (``reloadWorkspaceSettings()``):
+    /// what ``workspaceSettings()`` reads.
+    package internal(set) var workspaceSettingsFiles = WorkspaceSettingsFiles()
+    /// How many reads of ``workspaceSettingsFiles`` began, and the latest one taken: an older read that ends
+    /// last does not replace a newer one.
+    @ObservationIgnored var workspaceSettingsReads = (began: 0, taken: 0)
     /// How many Workspace settings sheets of the project are open.
     ///
     /// The UI counts them as they show and close. An agent's save shows no notice while one is: the
@@ -147,6 +177,12 @@ package final class ProjectStore: Identifiable {
     /// an external disk was not mounted: they are saved again as they were and open once the copy
     /// shows up.
     @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []
+    /// The saved tabs of the project's places on servers whose store is not made yet: each comes back once its
+    /// server answers.
+    @ObservationIgnored var pendingPlaceLayouts: [PlaceLayout] = []
+    /// The server whose place the project's tab showed when Drakkar quit: shown again once its store is made, unless
+    /// the user picked another place first.
+    @ObservationIgnored var placeToShow: HostID?
     /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
     @ObservationIgnored var repositoryRetry: Task<Void, Never>?
     @ObservationIgnored var repositoryRetryDelay: Duration?
@@ -165,6 +201,8 @@ package final class ProjectStore: Identifiable {
     /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
     /// by normalized path.
     @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
+    /// Calls of ``updateFolderWatches()`` so far: only the last one to start changes the watches.
+    @ObservationIgnored var folderWatchUpdates = 0
     /// Leaves out the events of agents' copies and other worktrees inside the watched folders.
     @ObservationIgnored var watchFilter = WorktreeEventFilter()
     /// The worktrees as last read, for their gitdirs, locks and nesting.
@@ -181,8 +219,8 @@ package final class ProjectStore: Identifiable {
     /// Agents' child workspaces to check for a merge into their parent, by normalized path.
     @ObservationIgnored var pendingMergeChecks: Set<String> = []
     @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
-    /// Merged children being removed, by normalized path, so two checks never remove one twice.
-    @ObservationIgnored var removingMergedChildren: Set<String> = []
+    /// Merged children this Mac's host is removing once the window retired their tabs, by normalized path.
+    @ObservationIgnored var removingMerged: [String: RemovingMerged] = [:]
     /// Worktrees a removal plan tears down, removes or drops while it is under way, by normalized path.
     @ObservationIgnored var removingWorktrees: Set<String> = []
     /// True while Clean up moves clean agents' copies to the trash, so two never run at once.
@@ -213,7 +251,7 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var branchTips: (tips: [String], generation: Int) = ([], 0)
     /// The local branches as last read for where workspaces merge, `nil` before any read
     /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
-    var localBranches: Set<String>?
+    package internal(set) var localBranches: Set<String>?
     /// Reads of the refs for the copies' work started so far; each one's number orders the work it reads.
     @ObservationIgnored var refsReads = 0
     /// Unique commits of branches, by branch, as counted with the refs of ``branchTips`` generation.
@@ -283,6 +321,19 @@ package final class ProjectStore: Identifiable {
             guard carry.isWorkspace else { return }
             self?.post(.agentFilesCarry(carry), category: .gitReview)
         }
+    }
+
+    /// Takes what was saved about the project again, as its start does: a server's place once its server's word is
+    /// read, any store after another client or machine changed it.
+    func takeSavedPreferences() {
+        guard let preferences = app?.preferences(for: project.root) else { return }
+        setupCommand = preferences.setupCommand
+        languageServersAllowed = preferences.languageServersAllowed
+        let favourites = BranchFavourites(
+            starred: Set(preferences.favouriteBranches),
+            unstarred: Set(preferences.unstarredBranches)
+        )
+        if branchFavourites != favourites { branchFavourites = favourites }
     }
 
     // `@MainActor` on the class is spelled out, not left to the module default: Swift 6.3 with
@@ -471,6 +522,11 @@ package final class ProjectStore: Identifiable {
         if let command = runningSetups[PathKey.normalized(workspace.path)] {
             return command.isEmpty ? "setting up" : "setting up · \(command)"
         }
+        // A setup its server runs itself, for an agent there: the same words as the window's own.
+        if let server = serverSetup(at: workspace.path) {
+            if server.isFull { return "full setup…" }
+            return server.command.isEmpty ? "setting up" : "setting up · \(server.command)"
+        }
         if let group = groupSetupNote(at: workspace.path) { return group }
         // The agent runs on during a full setup: its "needs you" comes first.
         if let full = fullSetupNote(at: workspace.path), status(of: workspace) != .needsYou { return full }
@@ -484,6 +540,7 @@ package final class ProjectStore: Identifiable {
     package func isPreparing(_ workspace: WorkspaceModel) -> Bool {
         let key = PathKey.normalized(workspace.path)
         guard runningSetups[key] == nil else { return true }
+        if let server = serverSetup(at: workspace.path), !server.isFull { return true }
         let setsUp = waitsForApproval(workspace.path) || groupSetups[key]?.phase == .running
         return setsUp && tabs(for: workspace).isEmpty
     }
@@ -581,8 +638,9 @@ package final class ProjectStore: Identifiable {
 
     /// Reads the repository state and starts watching the folder.
     func load() async {
+        await reloadWorkspaceSettings()
         await refreshRepository()
-        startWatching()
+        await startWatching()
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = subagentCopies().map(\.copy)
@@ -629,6 +687,8 @@ package final class ProjectStore: Identifiable {
         repositoryRetry = nil
         projectsCheck?.cancel()
         projectsCheck = nil
+        placeListWatch.forEach { $0.cancel() }
+        placeListWatch = []
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
@@ -664,8 +724,17 @@ package final class ProjectStore: Identifiable {
     /// Stops every pane: the project is closing.
     func close() {
         isClosed = true
+        // The machine stops following the list of a project no window shows.
+        let (inventory, root) = (services.inventory, project.root)
+        Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
+        // Notes written while a place's server did not answer would go with its store: the tab's own too, for a
+        // project that lives only on a server.
+        app?.keepHeldNotes(of: (isServerPlace && home == nil ? [self] : []) + placeStores)
+        for place in placeStores { place.close() }
+        placeStores = []
+        shownPlace = nil
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.

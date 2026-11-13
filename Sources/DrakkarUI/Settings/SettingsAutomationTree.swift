@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -246,11 +247,21 @@ private struct AutomationRow: View {
             }
             .padding(.trailing, FlowsSettingsMetrics.iconGap)
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
-                Text(entry.displayName)
-                    .font(fonts.field)
-                    .foregroundStyle((isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: DesignTokens.Space.s6) {
+                    Text(entry.displayName)
+                        .font(fonts.field)
+                        .foregroundStyle(
+                            (isFaint
+                                ? Theme.Color.textMuted : isSelected ? Theme.Color.textPrimary : Theme.Color.textBody)
+                                .color
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    // The server it runs on; the name gives way first.
+                    if let machine = model.automationMachines?.label(of: entry.slug) {
+                        MachineTag(name: machine.name, tone: machine.health.tone).layoutPriority(1)
+                    }
+                }
                 second
             }
         }
@@ -279,9 +290,18 @@ private struct AutomationRow: View {
         )
     }
 
+    /// Its machine does not answer: the row is grey.
+    private var isFaint: Bool {
+        model.automationMachines.map { !$0.machine(of: entry.slug).health.isReachable } ?? false
+    }
+
     @ViewBuilder private var second: some View {
         let shown = rowState
-        if let since = shown.runningSince {
+        if let moving = model.automationMachines?.moving[entry.slug] {
+            words("moving to \(moving)…", shown)
+        } else if case .offline(let since) = model.automationMachines?.machine(of: entry.slug).health {
+            words("\(shown.line) · offline since \(since)", shown)
+        } else if let since = shown.runningSince {
             TimelineView(.periodic(from: since, by: 1)) { timeline in
                 words("\(shown.line) · \(AutomationsPage.duration(timeline.date.timeIntervalSince(since)))", shown)
             }

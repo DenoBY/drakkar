@@ -1,14 +1,48 @@
 #!/bin/sh
-# Assembles build/Drakkar.app from the SwiftPM build: binary, Ghostty
-# resources, icon, Info.plist, signature.
+# Assembles build/Drakkar.app from the SwiftPM build: binary, drakkar-remote, Ghostty
+# resources, icon, drakkar-host for servers, Info.plist, signature.
 # Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
 #        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
 #        SIGN_IDENTITY="Apple Development: …" to choose the certificate, SIGN_IDENTITY=- for ad hoc
+#        DRAKKAR_HOST_BINARIES=<folder> to take drakkar-host-aarch64 and -x86_64 of this build from there
+#        rather than build them with Scripts/build_host.sh (Docker); =none for an app without them, which
+#        cannot install its host on a server
+#        DRAKKAR_HOST_ARCHS=aarch64 for the host of one CPU only, as the scenarios take it for their Docker server;
+#        both by default
+#        DRAKKAR_BUILD=<build> to stamp the build Scripts/build_name.sh printed before the binaries of
+#        DRAKKAR_HOST_BINARIES were built, so a change to the checkout meanwhile cannot part them
 set -eu
 cd "$(dirname "$0")/.."
 
 CONFIG=${1:-release}
 VERSION=${VERSION:-0.0.0}
+# The one build of the app and the drakkar-host it carries, VERSION+<commit>[.dirty]: a Mac and the host of its
+# servers match it exactly. Taken before anything builds.
+BUILD=${DRAKKAR_BUILD:-$(VERSION=$VERSION sh Scripts/build_name.sh)}
+# A folder name on the server, unquoted in a shell line and in a Swift string, as Scripts/build_name.sh allows.
+case $BUILD in
+    '' | *[!A-Za-z0-9._+-]* | .* | *..*)
+        echo "DRAKKAR_BUILD may hold only letters, digits and . _ + -, and not start with a dot." >&2
+        exit 64
+        ;;
+esac
+HOST_BINARIES=${DRAKKAR_HOST_BINARIES:-}
+HOST_ARCHS=${DRAKKAR_HOST_ARCHS:-aarch64 x86_64}
+for arch in $HOST_ARCHS; do
+    case $arch in
+        aarch64 | x86_64) ;;
+        *)
+            echo "DRAKKAR_HOST_ARCHS holds aarch64, x86_64 or both, not $arch." >&2
+            exit 64
+            ;;
+    esac
+done
+# The check below finds the build in drakkar-host by its bytes, and Swift keeps a string of up to 15 bytes inside
+# the code rather than as bytes of its own.
+if [ "$HOST_BINARIES" != none ] && [ ${#BUILD} -lt 16 ]; then
+    echo "The build $BUILD is too short to be found in drakkar-host: a VERSION of x.y.z makes a longer one." >&2
+    exit 64
+fi
 # Agent and test builds pass their own id: macOS asks for notifications once per id.
 BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 # Another bundle id needs another path: replacing the bundle a running Drakkar came from with a
@@ -19,11 +53,14 @@ APP_NAME=${APP_NAME:-Drakkar}
 
 Scripts/build_ghosttykit.sh
 swift build -c "$CONFIG" --product Drakkar
+swift build -c "$CONFIG" --product drakkar-remote
 BIN=$(swift build -c "$CONFIG" --show-bin-path)
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Drakkar" "$APP/Contents/MacOS/Drakkar"
+# The command a surface of a server's terminal runs to attach to its session through the app.
+cp "$BIN/drakkar-remote" "$APP/Contents/MacOS/drakkar-remote"
 # libghostty finds terminfo next to its resources folder.
 cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$APP/Contents/Resources/"
 # Fonts from Resources/Fonts (OFL texts included); third-party licences next to them,
@@ -33,6 +70,28 @@ cp -R Licenses "$APP/Contents/Resources/Licenses"
 
 # Rendered from assets/logo.svg by Scripts/render_icon.sh and committed.
 cp assets/Drakkar.icns "$APP/Contents/Resources/Drakkar.icns"
+
+# drakkar-host for each CPU a server may have, xz-compressed: the app unpacks the one a server needs and sends
+# it over ssh (HostBinaries), so the server downloads nothing. compression_tool writes the xz the app's NSData reads.
+if [ "$HOST_BINARIES" != none ]; then
+    if [ -z "$HOST_BINARIES" ]; then
+        HOST_BINARIES=build/host-package
+        for arch in $HOST_ARCHS; do
+            DRAKKAR_HOST_BUILD=$BUILD DRAKKAR_HOST_OUT=$HOST_BINARIES Scripts/build_host.sh "$arch"
+        done
+    fi
+    for arch in $HOST_ARCHS; do
+        binary=$HOST_BINARIES/drakkar-host-$arch
+        # A binary of another build would be installed on every connect and never taken up.
+        # A substring match: a clean build also rejects the binary of its .dirty one.
+        if ! LC_ALL=C grep -qaF "$BUILD" "$binary" \
+            || { [ "${BUILD%.dirty}" = "$BUILD" ] && LC_ALL=C grep -qaF "$BUILD.dirty" "$binary"; }; then
+            echo "$binary is not of the build $BUILD: Scripts/build_host.sh with DRAKKAR_HOST_BUILD=$BUILD makes it." >&2
+            exit 1
+        fi
+        compression_tool -encode -a lzma -i "$binary" -o "$APP/Contents/Resources/drakkar-host-$arch.xz"
+    done
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -47,6 +106,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
+  <!-- The build the app and its drakkar-host share (HostBuildName.app). -->
+  <key>DrakkarBuild</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -88,5 +149,7 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
         sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*$/\1/p' | head -n 1)
     SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
+# A helper in Contents/MacOS is signed on its own before the bundle, whose signature seals it.
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP/Contents/MacOS/drakkar-remote"
 codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
-echo "Built $APP ($VERSION, $CONFIG)"
+echo "Built $APP ($BUILD, $CONFIG)"

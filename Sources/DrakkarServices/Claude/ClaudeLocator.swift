@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import os
 
@@ -82,22 +83,13 @@ package actor LoginShellClaudeLocator: AgentLocator {
         do {
             let result = try await runner.run(request)
             guard result.succeeded else { return nil }
-            return Self.version(in: result.stdoutText)
+            return ClaudeHeadlessProgram.version(in: result.stdoutText)
         } catch {
             Self.log.error(
                 "claude --version failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
             )
             return nil
         }
-    }
-
-    /// The version `claude --version` printed: its first word, as in `2.1.303 (Claude Code)`; `nil`
-    /// when that word is no version.
-    static func version(in output: String) -> String? {
-        guard let word = output.split(whereSeparator: \.isWhitespace).first,
-            word.wholeMatch(of: /\d+(\.\d+)+/.asciiOnlyDigits()) != nil
-        else { return nil }
-        return String(word)
     }
 
     private func search() async -> URL? {

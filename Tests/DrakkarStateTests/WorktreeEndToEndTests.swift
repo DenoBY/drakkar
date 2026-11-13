@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Testing
@@ -243,6 +243,7 @@ struct WorktreeEndToEndTests {
         #expect(try String(contentsOf: marker, encoding: .utf8) == "one\none\n")
 
         try disk.write(".drakkar/workspace/workspace.json", config("two"), in: repo)
+        await project.reloadWorkspaceSettings()
         _ = try await disk.newWorkspace(in: project)
         let changed = try #require(project.setupApproval)
         #expect(changed.hash != first.hash)
@@ -370,7 +371,7 @@ struct WorktreeEndToEndTests {
         #expect(project.tabs(for: gone).count == 1)
         #expect(kept.availability == .present)
 
-        project.forgetMissing(gone)
+        await project.forgetMissing(gone)
         #expect(project.tabs(for: gone).isEmpty)
         #expect(!project.workspaces.contains { $0 === gone })
         #expect(disk.gitdirEntries(in: repo).count == 1)
@@ -398,7 +399,7 @@ struct WorktreeEndToEndTests {
         #expect(review.files.map(\.path) == ["mine.txt"])
 
         try disk.write(".gitignore", ".claude/\n", in: repo)
-        let files = SystemProjectFiles(runner: disk.runner)
+        let files = DiskFiles(runner: disk.runner)
         let ignored = try await files.ignoredFiles([".claude/"], in: repo, limit: 100, includingExcluded: false)
         #expect(ignored.isEmpty)
     }

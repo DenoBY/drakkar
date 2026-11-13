@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -18,7 +19,7 @@ struct MultiRepoFilesTests {
         try disk.write("new.txt", "new\n", in: disk.repo("ivroshe/api"))
         let project = await disk.open(root)
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -144,7 +145,7 @@ struct MultiRepoFilesTests {
         try disk.write("shared.txt", "changed\n", in: disk.repo("shop/vendor"))
         let project = await disk.open(root)
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -174,7 +175,7 @@ struct MultiRepoFilesTests {
         let folder = try #require(disk.app.workspaceGroups.first?.folder)
         try disk.write("shared.txt", "needle in web\n", in: folder.appending(path: "web"))
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -214,7 +215,7 @@ struct MultiRepoFilesTests {
         // A file of the workspace's own, by the name of none of the root's.
         try disk.write("own.md", "needle of the workspace\n", in: folder)
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -223,7 +224,7 @@ struct MultiRepoFilesTests {
         let all = try await files.searchProjects(TextSearchRequest(pattern: "needle"), in: folder, limit: 100)
         #expect(all.map(\.path).sorted() == ["CLAUDE.md", "README.md", "notes/plan.md", "own.md"])
         // Drakkar's notes of the synced files are no one's: neither listed nor searched.
-        #expect(files.listings[folder]?.files.contains { $0.hasPrefix(PlainWorkspaceNotes.name) } == false)
+        #expect(files.listings[folder]?.files.contains { $0.hasPrefix(PlainRootCopies.notesName) } == false)
         let notes = try await files.searchProjects(
             TextSearchRequest(pattern: "needle", folder: "notes"),
             in: folder,

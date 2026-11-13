@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 
 /// The document view of the transcript's scroll view: draws only the rows in the dirty rect.
 final class TranscriptCanvas: NSView {

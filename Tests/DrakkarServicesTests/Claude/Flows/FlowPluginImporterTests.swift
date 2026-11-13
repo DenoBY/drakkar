@@ -1,7 +1,8 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Flow plugin import")
@@ -632,36 +633,5 @@ struct FlowPluginImporterTests {
             files[path] = "\(date?.timeIntervalSince1970 ?? 0) \(data.base64EncodedString())"
         }
         return files
-    }
-
-    @Test("Imported plugins link next to drakkar; a clash with drakkar or a repeated name is not linked")
-    func linking() async throws {
-        let temp = try TempFolder()
-        let writer = FlowPluginWriter(folder: AppSupportFolder(url: temp.url))
-        let root = URL(filePath: "/Users/dev/Projects/App", directoryHint: .isDirectory)
-        let flow = Flow(slug: "work", name: "Work")
-        let one = try temp.folder("imported/one")
-        let other = try temp.folder("imported/other")
-        let plugins = [
-            FlowPluginLink(name: "one", folder: one),
-            FlowPluginLink(name: "drakkar", folder: other),
-            FlowPluginLink(name: "one", folder: other),
-        ]
-        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: "work", plugins: plugins)])
-        let folder = writer.projectFolder(forProject: root)
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["drakkar", "one"])
-        #expect(
-            try FileManager.default.destinationOfSymbolicLink(atPath: folder.appending(path: "one").path)
-                == one.path(percentEncoded: false)
-        )
-        #expect(
-            try FileManager.default.destinationOfSymbolicLink(atPath: folder.appending(path: "drakkar").path)
-                == writer.builtFolder(of: "work").path(percentEncoded: false)
-        )
-
-        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: "work")])
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["drakkar"])
-        await writer.sync(flows: [flow], projects: [FlowPluginProject(root: root, flow: nil, plugins: plugins)])
-        #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 }

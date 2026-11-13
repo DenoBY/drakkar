@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -95,8 +95,14 @@ final class WorkspaceSettingsToolBroker {
 
     /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else {
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        guard let app, let found = app.place(ofAgent: agentID), found.pane.retirement == nil else {
+            return AgentWorkspaceBroker.noPane(agentID)
+        }
+        // The agent may have just edited the files: what the tools read and compare is how they are now.
+        for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
+        // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
+        guard let place = app.place(ofAgent: agentID), place.pane.retirement == nil else {
+            return AgentWorkspaceBroker.noPane(agentID)
         }
         let caller = Caller(project: place.project, place: place.project, tab: place.tab, agent: place.pane.kind)
         switch tool {
@@ -172,12 +178,7 @@ final class WorkspaceSettingsToolBroker {
         let projects = place.repository.projects
         guard !projects.isEmpty else {
             if name.caseInsensitiveCompare(place.project.name) == .orderedSame { return .success(place) }
-            return .failure(
-                Refusal(
-                    message: "`project` is only for a folder of several repositories; \(place.project.name) is one "
-                        + "repository: leave it out."
-                )
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.onlyForFolders(place.project.name)))
         }
         guard let found = projects.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
             return .failure(Refusal(message: unknownProject(name, in: place)))
@@ -191,15 +192,17 @@ final class WorkspaceSettingsToolBroker {
 
     /// The refusal of a project name the folder of several repositories `place` does not have.
     static func unknownProject(_ name: String, in place: ProjectStore) -> String {
-        let names = place.repository.projects.map(\.name)
-        return "\(name) is not a project of \(place.project.name): its projects are "
-            + "\(WorkspaceTaskArguments.list(names))."
+        WorkspaceSettingsWords.unknownProject(
+            name,
+            in: place.project.name,
+            projects: place.repository.projects.map(\.name)
+        )
     }
 
     private func save(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) async
         -> MCPToolResult
     {
-        if let refusal = Self.plainFolderRefusal(of: arguments, for: caller) { return .error(refusal) }
+        if let refusal = await Self.plainFolderRefusal(of: arguments, for: caller) { return .error(refusal) }
         var arguments = arguments
         var dropped: [String] = []
         var synced = SyncedLines()
@@ -226,7 +229,7 @@ final class WorkspaceSettingsToolBroker {
         let folderNote: String?
         do {
             // As `ProjectWorkspaceSettings.read`: a file that is a JSON object holds the settings.
-            let bytes = try await WorkspaceFiles.readConfig(in: caller.root)
+            let bytes = try await caller.project.readWorkspaceSettingsFiles().configToChange()
             if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
                 saved = try await saveToFile(
                     arguments,
@@ -426,16 +429,19 @@ final class WorkspaceSettingsToolBroker {
         // Rewriting would change the file's format even with nothing to change in it.
         let writtenBytes =
             rewritesFile
-            ? try await WorkspaceFiles.replaceConfig(
-                setup: setup,
-                teardown: teardown,
-                fullSetup: fullSetup,
-                copy: copy,
-                sync: sync,
-                removedPresets: presets,
-                in: caller.root,
-                expecting: bytes
-            ) : bytes
+            ? try await caller.project.writeWorkspaceConfig(
+                .replace(
+                    WorkspaceConfigEdit(
+                        setup: setup,
+                        teardown: teardown,
+                        fullSetup: fullSetup,
+                        copy: copy,
+                        sync: sync,
+                        removedPresets: presets
+                    ),
+                    expecting: bytes
+                )
+            ) ?? Data() : bytes
         // Read after the await: the preferences may have changed meanwhile.
         let kept = app.preferences(for: caller.root)
         let pendingBefore = kept.pendingCommands
@@ -485,7 +491,9 @@ final class WorkspaceSettingsToolBroker {
     /// Why a folder of several repositories without git does not take `arguments`, `nil` when it does or
     /// the caller's project is no such folder: it has no commands of its own, and its workspaces take only
     /// entries on its first level.
-    private static func plainFolderRefusal(of arguments: WorkspaceSettingsArguments, for caller: Caller) -> String? {
+    private static func plainFolderRefusal(of arguments: WorkspaceSettingsArguments, for caller: Caller) async
+        -> String?
+    {
         let folder = caller.project
         guard folder.owner == nil, folder.repository.isMultiRepo, !folder.repository.isGit else { return nil }
         let projects = folder.repository.projects
@@ -503,11 +511,10 @@ final class WorkspaceSettingsToolBroker {
         )
         let list = settings.copyList.replacingLines(copied: copied, synced: arguments.synced)
         (settings.copy, settings.sync, settings.removedPresets) = (list.copied, list.synced, list.removedPresets)
-        let refused = PlainRootCopies.refusedLines(
-            of: settings,
-            root: folder.project.root,
+        let refused = await folder.services.worktrees.refusedRootCopies(
+            of: folder.project.root,
             projects: projects.map(\.path),
-            agents: folder.services.agents
+            settings: settings
         )
         .filter { copied.contains($0) || arguments.synced.contains($0) }
         guard !refused.isEmpty else { return nil }
@@ -543,13 +550,16 @@ final class WorkspaceSettingsToolBroker {
     /// In a folder without git every line naming one path counts as ignored, as in
     /// ``ProjectStore/copyListFacts(for:copied:)``.
     private static func sorted(_ paths: [String], app: AppStore, for caller: Caller) async -> SyncedLines {
-        let files = app.services.workspaceFiles
+        let files = caller.project.services.workspaceFiles
         let single = paths.filter(WorkspaceCopyList.namesOnePath)
         let ignored = caller.project.isPlainRoot ? Set(single) : await files.ignoredPaths(single, in: caller.root)
         let seen = single.filter { !ignored.contains($0) }
         let visible = seen.isEmpty ? [] : await files.visibleToGit(seen, in: caller.root)
         let others = seen.filter { !visible.contains($0) }
-        let found = others.isEmpty ? [:] : await WorkspaceFiles.preview(others, in: caller.root)
+        // A machine that cannot be asked finds nothing, so nothing counts as missing.
+        let found =
+            others.isEmpty
+            ? [:] : (try? await caller.project.services.workspaceSettings.copyMatches(others, in: caller.root)) ?? [:]
         let missing = Set(others.filter { found[$0] == .notFound })
         let present = others.filter { !missing.contains($0) }
         let tracked = present.isEmpty ? [] : await files.trackedPaths(present, in: caller.root)
@@ -581,7 +591,7 @@ final class WorkspaceSettingsToolBroker {
         -> [String: [String]]
     {
         guard !lines.isEmpty, caller.project.repository.isGit else { return [:] }
-        guard let visible = await app.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
+        guard let visible = await caller.project.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
             return Dictionary(lines.filter { !$0.isEmpty && !$0.hasPrefix("!") }.map { ($0, []) }) { first, _ in first }
         }
         return visible
@@ -648,14 +658,7 @@ final class WorkspaceSettingsToolBroker {
 
     /// What happens to the files `files` git sees of a copied line the user has yet to allow.
     static func waitingReason(copyFiles files: [String]) -> String {
-        guard !files.isEmpty else {
-            return "Git could not tell which files of the entry it sees, so the entry waits for the user's Allow in "
-                + "Workspace settings. Until then new workspaces and agent copies do not get the files git sees of it."
-        }
-        let one = files.count == 1
-        return "Git sees \(WorkspaceTaskArguments.list(files)), so the entry waits for the user's Allow in Workspace "
-            + "settings: then \(one ? "it goes" : "they go") to .git/info/exclude on this Mac and \(one ? "is" : "are") "
-            + "copied into new workspaces. Until then new workspaces and agent copies do not get \(one ? "it" : "them")."
+        WorkspaceSettingsWords.waitingReason(copyFiles: files, on: "this Mac")
     }
 
     /// The command `change` leaves of `current`, both normalized.
@@ -694,10 +697,7 @@ final class WorkspaceSettingsToolBroker {
     }
     /// What a removal means until Allow: beside a new text nothing runs, as the commands are allowed as one set.
     static func removedNote(newText: Bool) -> String {
-        newText
-            ? "A command you removed stays until the user's Allow, and with a new text waiting the commands do "
-                + "not run until then."
-            : "A command you removed keeps running until the user's Allow."
+        WorkspaceSettingsWords.removedNote(newText: newText)
     }
     private static func appliesNow(waits: Bool) -> String {
         waits

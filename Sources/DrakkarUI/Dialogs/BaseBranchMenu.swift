@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 
 /// The entries of a Based on menu: the main folder's branch first, the other local branches, then
 /// the remote ones.

@@ -1,0 +1,789 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarRemote
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// What the machine list takes from the app: how it reaches servers and what it shows on this Mac.
+package struct ServerKit {
+    /// This build: the one the servers' hosts run.
+    package var build: String
+    /// The name of this Mac on the servers' hosts.
+    package var macName = "This Mac"
+    /// Makes the ssh of a server, its questions going to the handler.
+    package var makeSession: ServerSessionMaker
+    /// Makes the first look at a server and the install of this build's host, over its ssh.
+    package var makeInstaller: (any RemoteShell) -> any HostInstalling & ServerChecking
+    /// The Mac's wakes and network changes, which reconnect at once.
+    package var systemEvents: any SystemEventSource
+    /// Timings of reconnecting.
+    package var connection = RemoteHostClient.Configuration()
+    /// The hosts of the user's ssh config, for Connect a server.
+    package var sshHosts: () async -> [SSHConfigHosts.Host]
+    /// Reads this Mac's public key, the line Add this Mac's key puts on a server.
+    package var publicKey: () throws -> String
+    /// The public key's file as the card names it.
+    package var publicKeyPath = "~/.ssh/id_ed25519.pub"
+    /// Asks the user for a key file; `nil` when they cancel.
+    package var pickKeyFile: () async -> String?
+    /// What a setup takes from this Mac.
+    package var mac: () async -> MacSide
+    /// Shows a card of the machine screens over the window the user works in.
+    package var show: (MachineCard) -> Void
+    /// Posts the one notification of what the servers did while this Mac was away.
+    package var notify: (AwaySummary) -> Void
+    /// How long the summaries of servers that come back together wait for each other.
+    package var awayGathering: Duration = .seconds(3)
+    /// The origins of this Mac's projects: Settings › Machines lists their hostings under a server's git access.
+    package var origins: () async -> [String] = { [] }
+    /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
+    package var macClaudeVersion: () async -> ClaudeVersion? = { nil }
+    /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
+    package var placedOrigins: (HostID) async -> [String] = { _ in [] }
+    /// This Mac's time zone, which servers' schedules read their times of day in.
+    package var timeZone: () -> TimeZone = { .autoupdatingCurrent }
+
+    package init(
+        build: String,
+        makeSession: @escaping ServerSessionMaker,
+        makeInstaller: @escaping (any RemoteShell) -> any HostInstalling & ServerChecking,
+        systemEvents: any SystemEventSource,
+        sshHosts: @escaping () async -> [SSHConfigHosts.Host],
+        publicKey: @escaping () throws -> String,
+        pickKeyFile: @escaping () async -> String?,
+        mac: @escaping () async -> MacSide,
+        show: @escaping (MachineCard) -> Void,
+        notify: @escaping (AwaySummary) -> Void
+    ) {
+        self.build = build
+        self.makeSession = makeSession
+        self.makeInstaller = makeInstaller
+        self.systemEvents = systemEvents
+        self.sshHosts = sshHosts
+        self.publicKey = publicKey
+        self.pickKeyFile = pickKeyFile
+        self.mac = mac
+        self.show = show
+        self.notify = notify
+    }
+}
+
+/// The servers of the machine list as the window shows them: their links kept connected through ``MachineStore``,
+/// their statuses on Welcome, Settings › Machines, the labels and the bell, and Connect a server and the setup.
+///
+/// It is the one reader of each server's `RemoteHostClient.statusChanges`: State cannot name the status, so it
+/// tells ``MachineStore`` what the machine keeps of it (its `hostId`, when it was last seen, the notices seen).
+package final class ServerMachines {
+    package let model: MachinesModel
+    package let marks: MachineMarks
+    package let bell: MachineBell
+    let store: MachineStore
+    let kit: ServerKit
+    var remotes: [String: RemoteHostClient] = [:]
+    var sessions: [String: any ServerSession] = [:]
+    private var watches: [String: Task<Void, Never>] = [:]
+    /// The troubles of each server's standing notices, by its name and the notice: the window's feed of the server's
+    /// notices tells of each one posted or dismissed while connected (``noticesChanged(of:posted:dismissed:)``).
+    private var troubleNotices: [String: [UUID: MachineTrouble]] = [:]
+    var statuses: [String: RemoteHostClient.Status] = [:]
+    private var concerns: [String: MachineConcerns] = [:]
+    private var facts: [String: MachineDetail] = [:]
+    /// What each server's host told of its machine and its start on its last check, by name.
+    private var checks: [String: HostCheck] = [:]
+    /// When this Mac connected to each server that answers, by name.
+    private var connectedAt: [String: Date] = [:]
+    /// The agents at work on each server that answers, as its host tells each change, by name.
+    private var working: [String: Int] = [:]
+    private var powerWatches: [String: Task<Void, Never>] = [:]
+    /// The build each server's host ran before the update under way, by name.
+    private var updatingFrom: [String: String] = [:]
+    /// When each server's notice of its Claude Code signed out was posted, by name.
+    private var signedOutAt: [String: Date] = [:]
+    /// The origins of projects placed on each server that its git does not reach, by name, in their order.
+    var deniedOrigins: [String: [String]] = [:]
+    /// The version of Claude Code each server is being brought up to, by name.
+    var claudeUpdates: [String: ClaudeVersion] = [:]
+    /// The version each server was last brought up to this run, by name: a failed update is not tried again for it.
+    var claudeUpdatesTried: [String: ClaudeVersion] = [:]
+    private var zoneChanges: (any NSObjectProtocol)?
+    private var away: [Away] = []
+    private var gathering: Task<Void, Never>?
+    /// When each server was last seen before it answered this time, by name: what it did since is what this Mac
+    /// missed.
+    private var awaySince: [String: Date] = [:]
+    /// Connect a server while its card is up.
+    var connecting: ConnectCard?
+    /// The setup while its card is up.
+    var setup: SetupCard?
+    /// The sign-ins under way of servers of the list whose ssh may ask a question, by name.
+    var signingIn: [String: ServerReconnector] = [:]
+    /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
+    package var onAddProject: ((_ server: String, _ project: String) -> Void)?
+    /// Logs of a server: opens a tab on it that follows the host's log; false while the server does not answer.
+    package var onOpenLogs: ((_ server: String) -> Bool)?
+    /// Add <project> to <server>… of the project rooted at the URL on this Mac.
+    package var onAddTo: ((_ project: URL, _ server: String) -> Void)?
+    /// Remove <project> from <server>… of the project rooted at the URL on this Mac.
+    package var onRemoveFrom: ((_ project: URL, _ server: String) -> Void)?
+    /// Open in a tab of the setup's setup-token: a shell tab on this Mac with the command typed at its prompt.
+    package var onOpenInTab: ((_ command: String) -> Void)?
+    /// Another project or folder… of the setup's First project: Welcome comes forward, whose projects' menus add them.
+    package var onShowWelcome: (() -> Void)?
+    /// The setup put Claude Code on the server named: its panes that did not start for want of it start again.
+    package var onClaudeInstalled: ((_ server: String) -> Void)?
+    /// The places of every known project on each server, open or not, by its name, as Settings › Machines lists them.
+    package var projects: [String: [MachineProject]] = [:] {
+        didSet { if projects != oldValue { refresh() } }
+    }
+    /// What Settings › Machines says of this Mac but its projects: its system, Drakkar's build, the user's claude.
+    package var thisMacFacts = MachineDetail() {
+        didSet { if thisMacFacts != oldValue { refresh() } }
+    }
+    /// The servers' places of every known project, by its root on this Mac, as Welcome labels them.
+    package var knownPlaces: [URL: [ServerPlaceName]] = [:] {
+        didSet { if knownPlaces != oldValue { refresh() } }
+    }
+    /// What each server's git has, by its name, as last read: its key and the commits' name and email.
+    var gits: [String: GitAccessStatus] = [:]
+    /// How each server's git reaches each hosting, by the server's name and the hosting, as Check access last found.
+    var hostingAccess: [String: [String: GitHosting.Access]] = [:]
+    /// The origins of this Mac's projects, whose hostings Settings › Machines lists for git access.
+    var origins: [String] = []
+    /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
+    package var connectionsSync: ConnectionsSyncRunner? {
+        didSet {
+            connectionsSync?.onChange = { [weak self] in self?.refresh() }
+            refresh()
+        }
+    }
+
+    /// What a server did while this Mac was away.
+    private struct Away {
+        var machine: String
+        var summary: NoticeSummary
+        var since: Date
+    }
+
+    /// Connect a server's card: its model and the connector hold each other weakly, this holds both.
+    struct ConnectCard {
+        var connector: ServerConnector
+        var card: ConnectServerModel
+        var shown: MachineCard
+    }
+
+    /// The setup's card: its model and the setter hold each other weakly, this holds both.
+    struct SetupCard {
+        var name: String
+        var setter: ServerSetter
+        var model: MachineSetupModel
+        var shown: MachineCard
+    }
+    static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    /// Creates the machine list over `store`; nothing connects until the store starts.
+    ///
+    /// The caller gives the store its list with ``link(for:client:)`` as the way to a saved server.
+    ///
+    /// - Parameters:
+    ///   - store: The machines: it keeps the servers and their links.
+    ///   - thisMac: This Mac as the list shows it.
+    ///   - kit: How it reaches servers and what it shows on this Mac.
+    package init(store: MachineStore, thisMac: MachineSummary, kit: ServerKit) {
+        self.store = store
+        self.kit = kit
+        model = MachinesModel(thisMac: thisMac)
+        marks = MachineMarks(machines: model)
+        bell = MachineBell(machines: model)
+        model.perform = { [weak self] action in self?.perform(action) }
+        zoneChanges = NotificationCenter.default.addObserver(
+            forName: .NSSystemTimeZoneDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tellClockToAll() }
+        }
+        Task { [weak self, store] in
+            await store.serversLoaded()
+            self?.refresh()
+            await self?.takeConfigPorts()
+        }
+    }
+
+    /// Takes the port ssh resolves now for each server of the user's ssh config: the config owns it, and it may have
+    /// changed since the server was added.
+    private func takeConfigPorts() async {
+        guard store.servers.contains(where: { $0.configHost != nil }) else { return }
+        let hosts = await kit.sshHosts()
+        // The list as it is after the await: servers may have come or gone.
+        for server in store.servers {
+            guard let name = server.configHost, let host = hosts.first(where: { $0.name == name }),
+                host.port != server.port
+            else { continue }
+            store.update(server.name) { $0.port = host.port }
+        }
+        refresh()
+    }
+
+    // MARK: - Links
+
+    /// The link of a saved server as the app starts: its ssh asks nothing by itself, since no card is up to answer; a
+    /// server that needs a password, a code or a host key stays out of reach until Reconnect, Continue setup… or Sign
+    /// in again… signs in with Connect a server's questions (``signIn(_:)``).
+    ///
+    /// - Parameters:
+    ///   - saved: The server.
+    ///   - client: The id this Mac goes by on its host.
+    /// - Returns: Its link, followed from now on; one that never connects when its address makes no ssh target.
+    package func link(for saved: SavedServer, client: String) -> any ServerLink {
+        let target = ConnectTarget(
+            name: saved.name,
+            address: saved.address,
+            port: saved.port,
+            configHost: saved.configHost
+        )
+        let session: any ServerSession
+        do throws(SSHTargetError) {
+            let name = saved.name
+            session = try kit.makeSession(target, saved.keyFile) { [weak self] prompt in
+                await self?.answer(prompt, of: name) ?? .cancel
+            }
+        } catch {
+            Self.log.error("A saved server makes no ssh target: \(String(describing: error), privacy: .private)")
+            return UnreachableServer(name: saved.name)
+        }
+        return remote(for: saved, session: session, link: UnattendedLink(session: session), client: client)
+    }
+
+    /// The client of a server over `session`, followed from now on.
+    ///
+    /// - Parameters:
+    ///   - saved: The server.
+    ///   - session: Its ssh.
+    ///   - link: How its client connects; `session` itself when that is `nil`.
+    ///   - client: The id this Mac goes by on its host.
+    /// - Returns: The client.
+    func remote(
+        for saved: SavedServer,
+        session: any ServerSession,
+        link: (any RemoteLink)? = nil,
+        client: String
+    ) -> RemoteHostClient {
+        let identity = HostClient.Identity(
+            build: kit.build,
+            client: ClientInfo(kind: .mac, id: client, name: kit.macName),
+            requiresExactBuild: true
+        )
+        let remote = RemoteHostClient(
+            client: HostClient(identity: identity),
+            expectedHost: saved.hostId.map(HostID.init(rawValue:)),
+            link: link ?? session,
+            installer: kit.makeInstaller(session),
+            systemEvents: kit.systemEvents,
+            configuration: kit.connection
+        )
+        remotes[saved.name] = remote
+        sessions[saved.name] = session
+        follow(saved.name, remote)
+        return remote
+    }
+
+    private func follow(_ name: String, _ remote: RemoteHostClient) {
+        watches[name]?.cancel()
+        let changes = remote.statusChanges
+        watches[name] = Task { [weak self] in
+            for await status in changes {
+                await self?.changed(name, to: status, remote: remote)
+            }
+        }
+    }
+
+    /// The servers whose automations' commands can't run in a sandbox, by name, as their hosts told.
+    package var noSandbox: Set<String> {
+        Set(concerns.filter { $0.value.sandbox.flatMap(SandboxWords.reason) != nil }.keys)
+    }
+
+    /// Takes what the window's feed of the server with the host id `host` brought: its troubles follow the `machine`
+    /// notices posted and dismissed, so one the host posts or drops while connected shows at once.
+    package func noticesChanged(of host: HostID, posted: [HostNotice], dismissed: [HostNotice]) {
+        guard let name = store.servers.first(where: { $0.hostId == host.rawValue })?.name else { return }
+        var known = troubleNotices[name] ?? [:]
+        for notice in dismissed { known[notice.id] = nil }
+        for notice in posted where notice.kind == .machine {
+            if let trouble = notice.trouble { known[notice.id] = trouble }
+            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
+        }
+        keepTroubles(known, of: name)
+    }
+
+    /// Notes the troubles of the server named `name` from its standing notices, by notice.
+    private func keepTroubles(_ notices: [UUID: MachineTrouble], of name: String) {
+        troubleNotices[name] = notices
+        var concern = concerns[name] ?? MachineConcerns()
+        concern.troubles = Set(notices.values)
+        guard concern != concerns[name] else { return }
+        concerns[name] = concern
+        refresh()
+    }
+
+    // MARK: - Signing in
+
+    /// A question of the ssh of the server named `name`: the sign-in under way shows it; none asks nothing.
+    private func answer(_ prompt: AskpassPrompt, of name: String) async -> AskpassAnswer {
+        await signingIn[name]?.ask(prompt) ?? .cancel
+    }
+
+    /// Signs in to the server named `name` over its ssh: a question brings up Connect a server with only Connect over
+    /// ssh, and the sign-in waits for the answer.
+    ///
+    /// - Returns: Whether it is signed in; false when the user cancelled, or ssh failed before asking anything.
+    func signIn(_ name: String) async -> Bool {
+        guard signingIn[name] == nil, let session = sessions[name], let saved = store.server(named: name) else {
+            return false
+        }
+        let target = ConnectTarget(
+            name: saved.name,
+            address: saved.address,
+            port: saved.port,
+            configHost: saved.configHost
+        )
+        let signing = ServerReconnector(target: target, session: session, show: kit.show)
+        signingIn[name] = signing
+        defer { if signingIn[name] === signing { signingIn[name] = nil } }
+        return await signing.signIn()
+    }
+
+    /// Reconnect: a server whose ssh needs an answer signs in with the user's answers first.
+    private func reconnect(_ name: String) {
+        guard let link = store.link(of: name) else { return }
+        guard case .needsAttention(.ssh) = statuses[name] else {
+            Task { await link.reconnectNow() }
+            return
+        }
+        Task {
+            guard await signIn(name) else { return }
+            await link.reconnectNow()
+        }
+    }
+
+    /// Forgets the server named `name`: its link stops, nothing on the server is touched.
+    func forget(_ name: String) async {
+        if setup?.name == name { closeSetup(startingLink: false) }
+        signingIn[name]?.cancel()
+        watches.removeValue(forKey: name)?.cancel()
+        troubleNotices[name] = nil
+        awaySince[name] = nil
+        powerWatches.removeValue(forKey: name)?.cancel()
+        checks[name] = nil
+        connectedAt[name] = nil
+        working[name] = nil
+        updatingFrom[name] = nil
+        signedOutAt[name] = nil
+        deniedOrigins[name] = nil
+        claudeUpdates[name] = nil
+        claudeUpdatesTried[name] = nil
+        remotes[name] = nil
+        sessions[name] = nil
+        statuses[name] = nil
+        concerns[name] = nil
+        facts[name] = nil
+        gits[name] = nil
+        hostingAccess[name] = nil
+        await store.remove(name)
+        refresh()
+    }
+
+    /// A link that never connects, for a server whose list is gone.
+    package static func noLink(named name: String) -> any ServerLink {
+        UnreachableServer(name: name)
+    }
+
+    // MARK: - Statuses
+
+    private func changed(_ name: String, to status: RemoteHostClient.Status, remote: RemoteHostClient) async {
+        // Re-check after await: the server may have been removed.
+        guard remotes[name] === remote else { return }
+        let before = statuses[name]
+        statuses[name] = status
+        if case .online(let result) = status {
+            await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
+            // Re-check after await: the server may have been removed, or gone again.
+            if remotes[name] === remote, statuses[name].map(Self.isOnline) ?? false, let home = result.home {
+                store.noteReached(
+                    name,
+                    ServerReach(
+                        hostId: result.hostId,
+                        home: URL(filePath: home, directoryHint: .isDirectory),
+                        shell: result.shell,
+                        scratch: result.scratch.map { URL(filePath: $0, directoryHint: .isDirectory) }
+                    )
+                )
+            }
+        } else {
+            store.noteUnreached(name)
+            if let before, Self.isOnline(before) { store.update(name) { $0.lastSeen = Date() } }
+            connectedAt[name] = nil
+            working[name] = nil
+            powerWatches.removeValue(forKey: name)?.cancel()
+            if case .updating = status, updatingFrom[name] == nil {
+                updatingFrom[name] = facts[name]?.hostVersion.map(Self.version(ofBuild:))
+            }
+        }
+        refresh()
+    }
+
+    /// `0.1.0` of the build `0.1.0 (1842)`, as the update's banner names it.
+    static func version(ofBuild build: String) -> String {
+        build.split(separator: " ").first.map(String.init) ?? build
+    }
+
+    static func isOnline(_ status: RemoteHostClient.Status) -> Bool {
+        if case .online = status { return true }
+        return false
+    }
+
+    /// What the host tells once it answers: its id the first time, its Claude sign-in and its troubles.
+    private func cameOnline(_ name: String, _ result: InitializeResult, remote: RemoteHostClient, wasOnline: Bool)
+        async
+    {
+        guard !wasOnline, let saved = store.server(named: name) else { return }
+        if let lastSeen = saved.lastSeen { awaySince[name] = lastSeen }
+        store.update(name) { server in
+            if server.hostId == nil { server.hostId = result.hostId.rawValue }
+            server.lastSeen = Date()
+        }
+        var detail = facts[name] ?? MachineDetail()
+        detail.architecture = result.arch
+        detail.hostVersion = result.build
+        facts[name] = detail
+        connectedAt[name] = Date()
+        updatingFrom[name] = nil
+        tellClock(to: name, remote: remote)
+        followWork(of: name, remote: remote)
+        let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
+        let check = try? await remote.client.call(.hostCheck, Empty())
+        // The notices last: what the feed tells after this read comes after it, with no wait between.
+        let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
+        // Re-check after await: the server may have been removed or gone again.
+        guard remotes[name] === remote, store.server(named: name) != nil else { return }
+        concerns[name] = MachineConcerns(claude: claude, sandbox: check?.sandbox)
+        checks[name] = check
+        // Every notice standing: the feed tells only of what comes after the place this Mac read up to.
+        var known: [UUID: MachineTrouble] = [:]
+        for notice in standing?.notices ?? [] where notice.kind == .machine {
+            if let trouble = notice.trouble { known[notice.id] = trouble }
+            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
+        }
+        keepTroubles(known, of: name)
+        lookAtGit(name)
+        lookAtClaudeVersion(name)
+        checkPlacedOrigins(name, host: result.hostId)
+    }
+
+    /// Follows how many agents work on the server named `name` while it answers.
+    private func followWork(of name: String, remote: RemoteHostClient) {
+        powerWatches[name]?.cancel()
+        let statuses = HostPower(client: remote.client).statuses()
+        powerWatches[name] = Task { [weak self] in
+            for await status in statuses {
+                // Re-check after await: the server may have gone.
+                guard let self, self.remotes[name] === remote else { return }
+                if self.working[name] != status.agents {
+                    self.working[name] = status.agents
+                    self.refresh()
+                }
+            }
+        }
+    }
+
+    /// Gives the server's scheduler this Mac's clock: its automations fire by this Mac's time of day.
+    private func tellClock(to name: String, remote: RemoteHostClient) {
+        let zone = AutomationTimeZone(kit.timeZone(), from: Date())
+        Task {
+            do throws(AutomationStoreError) {
+                try await HostAutomations(client: remote.client).setTimeZone(zone)
+            } catch {
+                Self.log.error("A server did not take this Mac's time zone: \(String(describing: error))")
+            }
+        }
+    }
+
+    /// This Mac's time zone changed: every server that answers takes the new one.
+    private func tellClockToAll() {
+        for (name, remote) in remotes where statuses[name].map(Self.isOnline) == true {
+            tellClock(to: name, remote: remote)
+        }
+    }
+
+    /// Takes what the server with the host id `host` posted while this Mac was not connected: the servers that come
+    /// back together make one row of the bell and one notification.
+    package func cameBack(host: HostID, _ summary: NoticeSummary) {
+        guard summary.events > 0, let server = store.servers.first(where: { $0.hostId == host.rawValue }) else {
+            return
+        }
+        cameBack(server.name, summary, since: awaySince[server.name] ?? server.lastSeen ?? Date())
+    }
+
+    /// Gathers the summaries of the servers that come back together into one row of the bell and one notification.
+    private func cameBack(_ name: String, _ summary: NoticeSummary, since: Date) {
+        away.removeAll { $0.machine == name }
+        away.append(Away(machine: name, summary: summary, since: since))
+        guard gathering == nil else { return }
+        gathering = Task { [weak self, delay = kit.awayGathering] in
+            try? await Task.sleep(for: delay)
+            self?.tellAway()
+        }
+    }
+
+    private func tellAway() {
+        gathering = nil
+        let summaries = away
+        away = []
+        let since = summaries.map(\.since).min() ?? Date()
+        guard let summary = AwaySummary(summaries.map { ($0.machine, $0.summary) }, since: since) else { return }
+        bell.cameBack(summary)
+        kit.notify(summary)
+    }
+
+    /// Reads the version of the server's Claude Code again, and this Mac's to compare it with.
+    func lookAtClaudeVersion(_ name: String) {
+        guard let remote = remotes[name] else { return }
+        Task {
+            let current = try? await HostClaudeSetup(client: remote.client).status().current
+            let mac = await kit.macClaudeVersion()
+            // Re-check after await: the server may have gone.
+            guard remotes[name] === remote else { return }
+            facts[name, default: MachineDetail()].claude = current.map { version in
+                ClaudeFacts(version: "\(version)", sameAsThisMac: mac == version)
+            }
+            refresh()
+            if let current, let mac, current < mac { bringClaudeUp(name, to: mac, remote: remote) }
+        }
+    }
+
+    /// Takes the server's Claude sign-in as its host read it.
+    func updateClaude(_ name: String, _ claude: ClaudeAuthStatus?) {
+        var known = concerns[name] ?? MachineConcerns()
+        known.claude = claude
+        concerns[name] = known
+        refresh()
+    }
+
+    /// Puts the servers of the store on the screens, each with its health.
+    func refresh() {
+        let saved = store.servers
+        model.servers = saved.map { server in
+            MachineSummary(name: server.name, address: server.address, health: health(of: server))
+        }
+        var mac = thisMacFacts
+        mac.projects = projects[model.thisMac.name] ?? []
+        var details = [model.thisMac.name: mac]
+        for server in saved {
+            var detail = facts[server.name] ?? MachineDetail()
+            detail.port = server.port
+            detail.fromSSHConfig = server.configHost != nil
+            detail.lastError = statuses[server.name].flatMap(MachineState.lastError(of:))
+            detail.sync = SyncFacts(
+                connections: server.syncConnections,
+                synced: syncedCount(of: server),
+                instructions: server.syncInstructions
+            )
+            let shown = health(of: server)
+            if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
+                detail.signIn = signInFacts(of: server, method: method, health: shown)
+            }
+            fillMachine(of: server, health: shown, into: &detail)
+            fillGit(of: server, into: &detail)
+            detail.sandbox = concerns[server.name]?.sandbox.flatMap { sandbox in
+                SandboxWords.reason(sandbox).map { reason in
+                    SandboxFacts(
+                        reason: reason,
+                        note: SandboxWords.note(sandbox, on: server.name),
+                        isFixable: SandboxWords.isFixable(sandbox)
+                    )
+                }
+            }
+            detail.projects = projects[server.name] ?? []
+            detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
+            details[server.name] = detail
+        }
+        model.details = details
+        let places = knownPlaces.mapValues { named in
+            named.compactMap { place in
+                model.servers.first { $0.name == place.server }.map { MachinePlace(machine: $0, path: place.path) }
+            }
+        }
+        if model.places != places { model.places = places }
+        // The bell's rows that began are told, those that went are taken back.
+        bell.noteRows()
+        for case (.workspace(let path), let machine) in marks.places {
+            guard let server = saved.first(where: { $0.name == machine }) else { continue }
+            marks.links[path] = MachineState.link(
+                of: statuses[server.name] ?? .stopped,
+                concerns: concerns(of: server),
+                lastSeen: server.lastSeen
+            )
+        }
+    }
+
+    /// What the server's host told of its machine, and of its own run and update, as the panel and the list tell it.
+    private func fillMachine(of server: SavedServer, health: MachineHealth, into detail: inout MachineDetail) {
+        let name = server.name
+        let now = Date()
+        if let machine = checks[name]?.machine {
+            detail.system = machine.system
+            detail.noSystemd = machine.systemd == false
+            detail.timeZone = machine.timeZone
+        }
+        switch health {
+        case .offline(let since):
+            detail.asOf = since
+            detail.uptime = nil
+            detail.workingAgents = 0
+        case .connecting:
+            detail.uptime = nil
+        default:
+            detail.asOf = nil
+            detail.uptime = checks[name]?.startedAt.map { MachineTime.span(from: $0.date, to: now) }
+            detail.workingAgents = working[name] ?? 0
+        }
+        detail.connectedFor = connectedAt[name].map { MachineTime.span(from: $0, to: now) }
+        if case .updating = health {
+            let from = updatingFrom[name] ?? detail.hostVersion.map(Self.version(ofBuild:)) ?? ""
+            detail.updating = HostUpdate(from: from, to: Self.version(ofBuild: kit.build), share: nil)
+        } else {
+            detail.updating = nil
+        }
+        if let to = claudeUpdates[name], var claude = detail.claude {
+            claude.updatingTo = "\(to)"
+            detail.claude = claude
+        }
+    }
+
+    /// The server's sign-in as its panel tells it: a setup-token's end, or how many days it has left near it; the day
+    /// a sign-in expired.
+    private func signInFacts(of server: SavedServer, method: ClaudeSignInMethod, health: MachineHealth) -> SignInFacts {
+        let claude = concerns[server.name]?.claude
+        var facts = SignInFacts(method: method, account: claude?.email)
+        let tokenEnd = method == .token ? server.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil
+        switch health {
+        case .failed(.signInExpired):
+            let ended = [tokenEnd, claude?.expiresAt].compactMap(\.self).filter { $0 <= Date() }.min()
+            facts.expiredOn = (ended ?? signedOutAt[server.name]).map { MachineTime.day($0) }
+        case .attention(.signInExpiring(let days, _)) where method == .token:
+            facts.daysLeft = days
+        default:
+            facts.until = tokenEnd.map { MachineTime.longDay($0) }
+        }
+        return facts
+    }
+
+    /// How many connections the server holds as of its last sync this run; `nil` before one, or with its sync off.
+    private func syncedCount(of server: SavedServer) -> Int? {
+        guard server.syncConnections, case .synced(let count) = connectionsSync?.outcomes[server.name] else {
+            return nil
+        }
+        return count
+    }
+
+    private func health(of server: SavedServer) -> MachineHealth {
+        MachineState.health(
+            of: statuses[server.name] ?? .stopped,
+            concerns: concerns(of: server),
+            lastSeen: server.lastSeen
+        )
+    }
+
+    private func concerns(of server: SavedServer) -> MachineConcerns {
+        var concerns = concerns[server.name] ?? MachineConcerns()
+        concerns.tokenSince = server.tokenSince
+        concerns.setupFinished = server.setupFinished
+        // A project there whose origin its git does not reach: agents work, push and clone do not.
+        if deniedOrigins[server.name]?.isEmpty == false { concerns.troubles.insert(.gitAccess) }
+        return concerns
+    }
+
+    // MARK: - What the user asks
+
+    func perform(_ action: MachineAction) {
+        switch action {
+        case .connectServer:
+            connectServer()
+        case .reconnect(let name):
+            reconnect(name)
+        case .continueSetup(let name):
+            // The install starts from Requirements, where its button is; later steps open where it stopped.
+            let step = store.server(named: name)?.setupStep.flatMap(SetupStep.init(key:))
+            continueSetup(name, resumed: step.flatMap { $0 > .install ? SetupResume(step: $0) : nil })
+        case .signIn(let name):
+            continueSetup(name, resumed: SetupResume(step: .signIn))
+        case .installClaude(let name):
+            continueSetup(name, resumed: SetupResume(step: .requirements, installs: true))
+        case .addTo(let project, let name):
+            onAddTo?(project, name)
+        case .removeFrom(let project, let name):
+            onRemoveFrom?(project, name)
+        case .setSyncConnections(let name, let on):
+            store.update(name) { $0.syncConnections = on }
+            refresh()
+        case .setSyncInstructions(let name, let on):
+            store.update(name) { $0.syncInstructions = on }
+            refresh()
+        case .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .checkGitAccess, .addProject, .fixSandbox,
+            .retrySync:
+            performInPanel(action)
+        }
+    }
+}
+
+/// A project's place on a server as Welcome names it: the server and the folder there.
+package struct ServerPlaceName: Hashable, Sendable {
+    package var server: String
+    /// The folder, `~` for the server's home.
+    package var path: String
+}
+
+/// The ssh of a saved server as its client connects over it: no card is up to answer ssh, so every connect is one
+/// that may not ask, and one that would have to ends with `signInNeeded` rather than a question no one dismissed.
+struct UnattendedLink: RemoteLink {
+    let session: any ServerSession
+
+    func open(interactive: Bool) async throws(SSHFailure) -> any HostTransport {
+        try await session.open(interactive: false)
+    }
+
+    func ended(_ transport: any HostTransport) async -> SSHFailure? {
+        await session.ended(transport)
+    }
+
+    func isHealthy() async -> Bool {
+        await session.isHealthy()
+    }
+
+    func close() async {
+        await session.close()
+    }
+}
+
+/// The link of a saved server ssh cannot reach as written: it never connects.
+struct UnreachableServer: ServerLink {
+    let client: HostClient
+
+    init(name: String) {
+        client = HostClient(
+            identity: HostClient.Identity(
+                build: "",
+                client: ClientInfo(kind: .mac, id: name, name: name),
+                requiresExactBuild: true
+            )
+        )
+    }
+
+    func start() async {}
+    func reconnectNow() async {}
+    func stop() async {}
+}
+
+extension RemoteHostClient: ServerLink {}

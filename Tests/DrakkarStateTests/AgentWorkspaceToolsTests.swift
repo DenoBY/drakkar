@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -304,7 +304,7 @@ struct AgentWorkspaceToolsTests {
         let lines = result.text.split(separator: "\n")
         // The line explaining `setting_up` comes in between while the copy goes on.
         #expect(lines.count == (result.text.contains("\"setting_up\"") ? 4 : 3))
-        #expect(lines.contains { $0 == AgentWorkspaceBroker.reportsNote })
+        #expect(lines.contains { $0 == WorkspaceCreationWords.reportsNote })
         await created(fixture)
         #expect(
             lines.last
@@ -872,6 +872,8 @@ struct AgentWorkspaceToolsTests {
         #expect(title == "form not deleted")
         #expect(disk.exists(child.path))
         #expect(project.finishingByUser.contains(key))
+        // A Review dialog open about it keeps it from the host's removal too.
+        review.closeDialog()
 
         // The user's Merge or Delete holds it: the merge check leaves it.
         try await commitAndMerge(child, into: fixture)

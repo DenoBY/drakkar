@@ -1,7 +1,8 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The background program's launchd job")
@@ -159,18 +160,14 @@ struct AutomationRunnerLaunchTests {
 
     private func control(
         _ fixture: Fixture,
-        support: AppSupportFolder,
         runner: FakeProcessRunner,
-        ownsJob: Bool = true,
-        now: @escaping @Sendable () -> Date = { Date() }
+        ownsJob: Bool = true
     ) -> AutomationBackgroundControl {
         AutomationBackgroundControl(
-            folder: support,
             agent: fixture.agent,
             ownsJob: ownsJob,
             processes: runner,
-            program: "/Applications/My Drakkar.app/Contents/MacOS/Drakkar",
-            now: now
+            program: "/Applications/My Drakkar.app/Contents/MacOS/Drakkar"
         )
     }
 
@@ -180,10 +177,13 @@ struct AutomationRunnerLaunchTests {
         let entry = try await runnerFixture.make(ticked: false)
         let fixture = try Fixture()
         let processes = FakeProcessRunner()
-        let control = control(fixture, support: runnerFixture.support, runner: processes) { runnerFixture.clock.now }
+        let control = control(fixture, runner: processes)
         fixture.control.set(kickstartStatus: 113)
 
-        try await control.runNow(try runnerFixture.id(of: entry))
+        // The request goes through the host (`automation.request`); the control only wakes the program.
+        try AutomationRequestFolder(folder: runnerFixture.support.url)
+            .submit(.runNow(automationID: try runnerFixture.id(of: entry)), now: runnerFixture.clock.now)
+        await control.wakeProgram()
 
         #expect(fixture.control.calls == ["kickstart"])
         let started = try #require(processes.requests.first)
@@ -200,45 +200,37 @@ struct AutomationRunnerLaunchTests {
 
     @Test("With a job launchd starts the copy: no subcommand by hand")
     func runNowWithJob() async throws {
-        let support = AppSupportFolder(url: try TempFolder().folder("support"))
         let fixture = try Fixture()
         let processes = FakeProcessRunner()
         fixture.control.set(kickstartStatus: 0)
-        try await control(fixture, support: support, runner: processes).runNow(UUID())
+        await control(fixture, runner: processes).wakeProgram()
         #expect(processes.requests.isEmpty)
-        #expect(AutomationRequestFolder(folder: support).pending().count == 1)
+        #expect(fixture.control.calls == ["kickstart"])
     }
 
     @Test("A launch on another data folder never starts the user's job, which has the same label")
     func runNowNotOurs() async throws {
-        let support = AppSupportFolder(url: try TempFolder().folder("support"))
         let fixture = try Fixture()
         let processes = FakeProcessRunner()
         fixture.control.set(kickstartStatus: 0)
-        try await control(fixture, support: support, runner: processes, ownsJob: false).runNow(UUID())
+        await control(fixture, runner: processes, ownsJob: false).wakeProgram()
         #expect(fixture.control.calls.isEmpty)
         #expect(processes.requests.count == 1)
     }
 
-    @Test("Off: the mode goes first, then Stop all, then the job goes")
+    @Test("Off: the job goes")
     func setOff() async throws {
-        let temp = try TempFolder()
-        let support = AppSupportFolder(url: try temp.folder("support"))
         let fixture = try Fixture()
         await fixture.agent.sync(state())
-        let outcome = try await control(fixture, support: support, runner: FakeProcessRunner())
-            .setMode(.off, state: state(mode: .off))
+        let outcome = await control(fixture, runner: FakeProcessRunner()).sync(state(mode: .off))
         #expect(outcome == .removed)
-        #expect(AutomationModeStore(folder: support).read() == .off)
-        let actions = AutomationRequestFolder(folder: support).pending().map(\.action)
-        #expect(actions == [.stopAll])
         #expect(fixture.control.calls.last == "bootout")
     }
 
     @Test("The mode starts as Always")
     func defaultMode() throws {
         let temp = try TempFolder()
-        #expect(AutomationModeStore(folder: AppSupportFolder(url: temp.url)).read() == .always)
+        #expect(AutomationModeStore(folder: temp.url).read() == .always)
     }
 
     @Test("Looking whether the app holds the folder never empties its lock file")

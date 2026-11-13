@@ -1,5 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -14,7 +18,7 @@ import os
 /// claude tab), mainnoclaude (main with a note, no claude in its tabs), ring, endmenu, merge, mergemany (40 commits,
 /// folded), mergemanyall (the same after Show all), squash,
 /// conflict, delete, rollback (Rollback Changes from the daemon folder of main), rollbackmenu (the menu of
-/// daemon/helper.py in CHANGED FILES), pr, prsignedout, prmissing, pushed, prcreated, merged, mergeddeleted, tree (main with changes in nested folders),
+/// daemon/helper.py in CHANGED FILES), pushed, merged, mergeddeleted, tree (main with changes in nested folders),
 /// treekeys (tree after ↓ ↓ ← ↓ in CHANGED FILES), treefolder (then ↑, onto a folder), statuses (main
 /// with an added, an untracked, a deleted and a renamed file); the UNVERSIONED group: unversioned
 /// (main with untracked files in folders, the group closed), unversionedmenu (the group's menu open);
@@ -31,7 +35,7 @@ import os
 /// deleted, its unmerged branch kept: the notice), copyreview (the agent copy reviewed against its parent),
 /// wsmenu (the context menu of a workspace without commits),
 /// external (an external worktree reviewed against main), pushname (Push branch of the unnamed ws-5),
-/// prname (Create PR of ws-5), prtaken (the same with its proposed name already on origin); the Merge… editor on a
+/// pushtaken (the same with its proposed name already on origin); the Merge… editor on a
 /// sample file with five changes, two of them conflicts: merge-editor, merge-editor-all (after »« All, unchanged
 /// lines unfolded), merge-editor-ask (after »« All, the question Apply asks), merge-editor-long (a conflict on a line
 /// wider than a column), merge-editor-simple (after Resolve simple, scrolled to the second conflict, joined),
@@ -45,7 +49,7 @@ import os
 /// the rebase onto main), conflicts-done (every file resolved); Conflicts closed halfway: stopped (the bar over
 /// Review and a grey Merge), stopped-rebase (the same for a rebase), stopped-menu (the menu of Merge),
 /// stopped-sidebar (the workspace's yellow row in the Workspaces sidebar). Git runs for real (a bare `origin` sits next to the project); claude is a
-/// stand-in script, `gh` a fake that `DRAKKAR_GH` (ready, signedout, missing) sets up.
+/// stand-in script.
 @MainActor
 final class ReviewHarness {
     private let store: AppStore
@@ -65,12 +69,24 @@ final class ReviewHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
-        let claude = root.appending(path: "fake-claude.sh")
         let homes = SandboxHomes(root: root)
+        let thisMac = AppDelegate.makeThisMac(
+            trash: { _ = try trash($0) },
+            storage: .inMemory,
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
+        )
+        let git = HostGitClient(client: thisMac.client)
+        let claude = root.appending(path: "fake-claude.sh")
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                maker: HostWorkspaceMaker(client: thisMac.client),
+                scripts: HostWorkspaceMaker(client: thisMac.client),
+                remover: HostWorkspaceMaker(client: thisMac.client)
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: HarnessLocator(claude: claude),
@@ -83,28 +99,31 @@ final class ReviewHarness {
             settings: HarnessSettings(state == "final" ? Self.finalSettings : Settings()),
             appState: HarnessAppState(),
             notifier: HarnessNotifier(),
-            fileWatcher: SystemFileWatcher(),
-            files: SystemFileProbe(),
-            inventory: homes.inventory(git: git),
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
+            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+            agentFiles: HostAgentFiles(client: thisMac.client),
+            inventory: HostWorktrees(client: thisMac.client),
+            occupancy: HostWorktrees(client: thisMac.client),
+            commandLines: DarwinProcessTable(),
+            leftBehind: HostWorktrees(client: thisMac.client),
         )
-        store = AppStore(services: services)
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         // The Git log of the gitlog state, and Commit for your branch.
-        gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        gitFeature = GitFeature(
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
+        )
         gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
-        let gh = HarnessGitHub(
-            mode: environment["DRAKKAR_GH"]
-                ?? (state == "prsignedout" ? "signedout" : (state == "prmissing" ? "missing" : "ready"))
-        )
-        let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: git, files: files)
+        let files = HostProjectFiles(client: thisMac.client)
+        let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
-                github: gh,
                 trash: { try await files.trash($0) },
-                readFile: AppDelegate.readFile,
+                readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )
@@ -268,26 +287,14 @@ final class ReviewHarness {
         "treefolder": [.down, .down, .left, .down, .up],
     ]
 
-    /// Runs the states that end a workspace (merge, push, pull request), the worktrees and line navigation states;
+    /// Runs the states that end a workspace (merge, push), the worktrees and line navigation states;
     /// false for any other state.
     private func runFinish(_ state: String, store reviewStore: ReviewStore, fix: WorkspaceModel, project: ProjectStore)
         async -> Bool
     {
         switch state {
-        case "pr", "prsignedout", "prmissing":
-            await reviewStore.beginPullRequest(fix)
         case "pushed":
             await reviewStore.push(fix)
-        case "prcreated":
-            await reviewStore.beginPullRequest(fix)
-            await settle(0.4)
-            await reviewStore.createPullRequest(
-                remoteBranch: "fix-reattach-after-ssh-drop",
-                title: "Fix reattach after ssh drop",
-                body: "",
-                base: "main",
-                isDraft: false
-            )
         case "merge", "mergemany":
             await reviewStore.beginMerge(fix)
         case "mergemanyall":
@@ -330,7 +337,7 @@ final class ReviewHarness {
             await reviewStore.runDelete(
                 choice: RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .ifMerged)
             )
-        case "pushname", "prname", "prtaken":
+        case "pushname", "pushtaken":
             await firstPush(state, store: reviewStore, project: project)
         default:
             return reviewCopy(state, store: reviewStore, project: project) || runNavigation(state, store: reviewStore)
@@ -480,13 +487,9 @@ final class ReviewHarness {
         return true
     }
 
-    /// Opens Push branch or Create PR for the unnamed `ws-5`.
+    /// Opens Push branch for the unnamed `ws-5`.
     private func firstPush(_ state: String, store reviewStore: ReviewStore, project: ProjectStore) async {
         guard let unnamed = project.workspaces.first(where: { $0.folderName == "ws-5" }) else { return }
-        guard state == "pushname" else {
-            await reviewStore.beginPullRequest(unnamed)
-            return
-        }
         reviewStore.review(unnamed)
         await settle(0.6)
         hooks.pushWorkspace?(project, unnamed)
@@ -837,10 +840,10 @@ final class ReviewHarness {
           git worktree add -q ../wip-auth -b wip-auth main
           ( cd ../wip-auth; echo 'Sign in with ssh keys.' >> README.md; git commit -qam 'docs: auth notes' )
         fi
-        if [ "$STATE" = pushname ] || [ "$STATE" = prname ] || [ "$STATE" = prtaken ]; then
+        if [ "$STATE" = pushname ] || [ "$STATE" = pushtaken ]; then
           git worktree add -q .worktrees/ws-5 -b ws-5 main
           ( cd .worktrees/ws-5; echo 'Login redirect.' >> README.md; git commit -qam 'Redirect after login' )
-          if [ "$STATE" = prtaken ]; then git push -q origin main:refs/heads/feature/ws-5; fi
+          if [ "$STATE" = pushtaken ]; then git push -q origin main:refs/heads/feature/ws-5; fi
         fi
         cd .worktrees/fix-reattach
         python3 - <<'EOF'
@@ -948,17 +951,14 @@ struct HarnessLocator: AgentLocator {
 }
 
 struct HarnessHookServer: HookServer {
-    var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")
     }
 
     func stop() async {}
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 struct HarnessSessions: SessionStore {
@@ -974,7 +974,7 @@ struct HarnessSessions: SessionStore {
     func liveSessions() async -> [AgentPresence] { [] }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 }
 
 actor HarnessSettings: SettingsStore {
@@ -1001,37 +1001,4 @@ struct HarnessNotifier: Notifier {
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
-}
-
-/// `gh` without the network: ready, signed out or missing, and pull request #12 on create.
-struct HarnessGitHub: GitHubClient {
-    let mode: String
-
-    func availability(in repository: URL) async throws -> GitHubAvailability {
-        switch mode {
-        case "signedout": .signedOut
-        case "missing": .notInstalled
-        default: .ready
-        }
-    }
-
-    func createPullRequest(_ draft: PullRequestDraft, in repository: URL) async throws -> PullRequest {
-        PullRequest(
-            number: 12,
-            url: URL(string: "https://github.com/DenoBY/drakkar/pull/12") ?? URL(filePath: "/"),
-            title: draft.title,
-            state: .open,
-            isDraft: draft.isDraft,
-            base: draft.base,
-            head: draft.head
-        )
-    }
-
-    func pullRequest(forBranch branch: String, head: String?, in repository: URL) async throws -> PullRequest? {
-        nil
-    }
-
-    func pullRequestBody(_ number: Int, in repository: URL) async throws -> String { "" }
-
-    func editPullRequestBody(_ number: Int, body: String, in repository: URL) async throws {}
 }

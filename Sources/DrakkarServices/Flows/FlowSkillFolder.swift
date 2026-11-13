@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads and writes the files of a skill's folder besides `SKILL.md`.
@@ -102,9 +102,6 @@ package enum FlowSkillFolder {
 
     /// Whether `path` stays inside the folder and is not hidden.
     package static func isSafe(_ path: String) -> Bool {
-        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        return !path.hasPrefix("/") && !parts.isEmpty
-            && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
-            && path != FlowFile.skillFileName
+        FlowSkillFile.isSafe(path)
     }
 }

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -122,7 +123,7 @@ nonisolated final class ScenarioChildren: Sendable {
     }
 
     private static func runs(_ child: Child) -> Bool {
-        SystemProcessCommandLines().arguments(of: child.pid)?.first == child.program
+        DarwinProcessTable().arguments(of: child.pid)?.first == child.program
     }
 
     private static func write(_ children: [Child], to file: URL?) {

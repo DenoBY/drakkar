@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -24,6 +25,13 @@ enum MergeToolScenario {
             "Sources/DrakkarState/Agents/ProjectStore+ToolNames.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
+            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",
+            "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Review/ProjectStore+Merged.swift",
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",

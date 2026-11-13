@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -60,9 +60,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// The answer when a setup outlasted ``setupAnswerLimit``.
     private func stillRunsNote(of subject: String) -> String {
-        let seconds = Int(setupAnswerLimit.components.seconds)
-        return "\(subject) still runs after \(seconds) s; Drakkar shows it on the workspace's row. Call "
-            + "workspace_settings once it ends for its outcome and output."
+        WorkspaceSettingsWords.stillRuns(subject, seconds: Int(setupAnswerLimit.components.seconds))
     }
 
     /// Runs `run_workspace_setup` in a workspace of several repositories.
@@ -140,13 +138,10 @@ extension WorkspaceSettingsToolBroker {
     /// One project's run of a workspace of several repositories, for the agent.
     private static func facts(of entry: GroupSetupRun, full: Bool) -> JSONValue {
         guard let run = entry.run else {
-            return ["project": .string(entry.project), "result": "did not run: its worktree went away"]
+            return WorkspaceSettingsWords.groupRunNotRun(entry.project, notAllowed: false)
         }
         if full, run.result == .notApproved {
-            return [
-                "project": .string(entry.project),
-                "result": "did not run: not allowed as they are; workspace_settings says how the user allows them",
-            ]
+            return WorkspaceSettingsWords.groupRunNotRun(entry.project, notAllowed: true)
         }
         var object = facts(ofSetup: run)
         object["project"] = .string(entry.project)
@@ -171,22 +166,22 @@ extension WorkspaceSettingsToolBroker {
                     $0.name.caseInsensitiveCompare(name) == .orderedSame
                 })
             else { return .failure(Refusal(message: unknownProject(name, in: folder))) }
+            let names = projects.map(\.name)
             if root.isRoot {
                 return .failure(
                     Refusal(
-                        message: "\(root.name) is the folder itself: its worktree is \(id)'s folder, where no "
-                            + "\(command) runs. Name one of \(id)'s projects: "
-                            + "\(WorkspaceTaskArguments.list(projects.map(\.name)))."
+                        message: WorkspaceSettingsWords.folderItselfRuns(
+                            root.name,
+                            in: id,
+                            command: command,
+                            projects: names
+                        )
                     )
                 )
             }
             guard group.member(of: root.path) != nil else {
                 return .failure(
-                    Refusal(
-                        message: "\(root.name) is not in \(id); its projects are "
-                            + "\(WorkspaceTaskArguments.list(projects.map(\.name))). "
-                            + "\(DrakkarMCPTools.addWorkspaceProject) adds it."
-                    )
+                    Refusal(message: WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names))
                 )
             }
             chosen = [root]
@@ -206,9 +201,7 @@ extension WorkspaceSettingsToolBroker {
             targets.append((GroupSetupTarget(name: root.name, store: store, worktree: member.worktree), model))
         }
         guard !targets.isEmpty else {
-            return .failure(
-                Refusal(message: "No project of \(id) has a \(command) command, so there is nothing to run.")
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)))
         }
         return .success(targets)
     }
@@ -219,17 +212,10 @@ extension WorkspaceSettingsToolBroker {
         -> String?
     {
         switch project.fullSetupBlock(at: workspace.path) {
-        case .setupRunning:
-            "\(id)'s setup has not ended yet; the full setup runs only once it passed."
-        case .setupFailed:
-            "\(id)'s setup failed, so its full setup does not run: it brings only a ready workspace to the full "
-                + "one. Fix the setup first (workspace_settings shows its output)."
-        case .setupStopped:
-            "\(id)'s setup was stopped by the user, so its full setup does not run: it brings only a ready "
-                + "workspace to the full one."
-        case .setupSkipped:
-            "\(id)'s setup did not run (skipped), so its full setup does not run: it brings only a ready "
-                + "workspace to the full one."
+        case .setupRunning: WorkspaceSettingsWords.fullSetupRefusal(id, .setupRunning)
+        case .setupFailed: WorkspaceSettingsWords.fullSetupRefusal(id, .setupFailed)
+        case .setupStopped: WorkspaceSettingsWords.fullSetupRefusal(id, .setupStopped)
+        case .setupSkipped: WorkspaceSettingsWords.fullSetupRefusal(id, .setupSkipped)
         // Refused as for any setup, in the same words.
         case .creating, .deleting, .running, nil:
             nil
@@ -286,8 +272,7 @@ extension WorkspaceSettingsToolBroker {
             : project.workspaces.contains { $0 === own } && ownKey == PathKey.normalized(own.path)
         guard !isListed else { return nil }
         return Refusal(
-            message: "This agent runs in \(WorkspaceEnvironment.path(of: caller.tab.workspacePath)), which is not a "
-                + "workspace of \(project.project.name) (an agent's copy or another worktree): it cannot \(action)."
+            message: WorkspaceSettingsWords.unlisted(caller.tab.workspacePath, of: project.project.name, cannot: action)
         )
     }
 
@@ -300,12 +285,7 @@ extension WorkspaceSettingsToolBroker {
         let target: WorkspaceModel
         if name.isEmpty {
             guard !own.isMain else {
-                return .failure(
-                    Refusal(
-                        message: "`workspace` is required in the main checkout: a workspace's name as "
-                            + "list_workspaces gives it."
-                    )
-                )
+                return .failure(Refusal(message: WorkspaceSettingsWords.workspaceRequired))
             }
             target = own
         } else {
@@ -317,23 +297,13 @@ extension WorkspaceSettingsToolBroker {
             }
         }
         guard !target.isMain else {
-            return .failure(
-                Refusal(
-                    message: "main is the project's main checkout: setup runs only in workspaces. Name a workspace."
-                )
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.mainRunsNoSetup))
         }
         guard project.workspaces.contains(where: { $0 === target }) else {
             return .failure(Refusal(message: Self.notFound(name, in: project)))
         }
         guard own.isMain || target === own else {
-            let ownID = project.toolName(of: own)
-            return .failure(
-                Refusal(
-                    message: "Only the agent in the main checkout runs the setup of other workspaces; from \(ownID) "
-                        + "you may run only \(ownID)'s."
-                )
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.onlyOwn(project.toolName(of: own))))
         }
         return .success(target)
     }
@@ -364,19 +334,12 @@ extension WorkspaceSettingsToolBroker {
         if project.removingWorktrees.contains(PathKey.normalized(workspace.path)) {
             return "\(id) is being deleted, so its setup does not run."
         }
-        if project.runsFullSetup(at: workspace.path) {
-            return "\(id)'s full setup is already running; call workspace_settings once it ends."
-        }
-        if project.runsCommand(at: workspace.path) {
-            return "\(id)'s setup or teardown is already running; call workspace_settings once it ends."
-        }
-        if project.waitsForApproval(workspace.path) {
-            return "Not run: \(id)'s setup is waiting for the user's answer to Run this setup? in Drakkar."
-        }
+        if project.runsFullSetup(at: workspace.path) { return WorkspaceSettingsWords.alreadyRunning(id, full: true) }
+        if project.runsCommand(at: workspace.path) { return WorkspaceSettingsWords.alreadyRunning(id, full: false) }
+        if project.waitsForApproval(workspace.path) { return WorkspaceSettingsWords.waitsForAnswer(id) }
         let settings = project.workspaceSettings()
         guard (full ? settings.fullSetup : settings.setup) != nil else {
-            let command = full ? "full setup" : "setup"
-            return "\(project.project.name) has no \(command) command, so there is nothing to run."
+            return WorkspaceSettingsWords.nothingToRun(project.project.name, full: full)
         }
         if full, let refusal = refusal(toRunFull: workspace, named: id, in: project) { return refusal }
         // Only commands the user allowed run; asking is the user's to do, in Drakkar.
@@ -386,8 +349,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// The refusal of commands of `project` that do not run without asking, with how the user allows them.
     static func notAllowed(in project: ProjectStore) -> String {
-        "Not run: the commands are \(commandsState(of: project.workspaceSettings())). "
-            + "Tell the user; Drakkar runs only commands the user allowed."
+        WorkspaceSettingsWords.notRun(commands(of: project.workspaceSettings()))
     }
 
     /// How waiting for a setup ended.

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Builds `claude` command lines that report status to Drakkar through hooks.
@@ -6,30 +7,30 @@ import Foundation
 /// Every start passes `--settings` with the hook file, resumes and forks included: the hooks live
 /// only in that file, never in the user's `~/.claude/settings.json`. Every start also passes
 /// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools, and `--plugin-dir`
-/// with the project's flow plugins (`FlowPluginWriter`), so a resumed or forked agent keeps its
-/// skills and roles.
+/// with the project's flow plugins (which this Mac's host builds, `FlowPluginBuilder`), so a resumed or forked
+/// agent keeps its skills and roles.
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes no plugins: `--settings` names the
-/// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), `--permission-mode` the mode of the
+/// file that only reports status (`HookSettings.cleanJSON(for:statusLine:)` of the host), `--permission-mode` the mode of the
 /// start, and `--mcp-config` the same server, which by the pane offers it no workspaces. A session of an automation
 /// (``AgentLaunchProfile/automationSession(tools:files:model:)``)
 /// takes that same file and what its run had instead, and starts without what reads as a secret in the
 /// environment: every server it starts would inherit it.
 package struct ClaudeLauncher: AgentLauncher {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
-    static let loopbackHosts = ["127.0.0.1", "localhost"]
+    static let loopbackHosts = ClaudeCommandLine.loopbackHosts
     private static let noProxyNames = ["NO_PROXY", "no_proxy"]
     /// The option that gives `claude` access to one more folder.
-    static let addDirOption = "--add-dir"
+    static let addDirOption = ClaudeCommandLine.addDirOption
 
     /// The option that adds MCP servers from a file; the user's own servers stay.
-    static let mcpConfigOption = "--mcp-config"
+    static let mcpConfigOption = ClaudeCommandLine.mcpConfigOption
 
     /// The option that loads plugins for one session; a folder of plugins loads each child.
-    static let pluginDirOption = "--plugin-dir"
+    static let pluginDirOption = ClaudeCommandLine.pluginDirOption
 
     /// The option that sets the permission mode of one session.
-    static let permissionModeOption = "--permission-mode"
+    static let permissionModeOption = ClaudeCommandLine.permissionModeOption
 
     /// The option that lets tools run without asking, for one session.
     static let allowedToolsOption = "--allowedTools"
@@ -71,17 +72,6 @@ package struct ClaudeLauncher: AgentLauncher {
             .sorted()
     }
 
-    /// The user's proxy exceptions with `hosts` added, without duplicates.
-    static func noProxy(adding hosts: [String], to values: [String?]) -> String {
-        var entries: [String] = []
-        let existing = values.compactMap(\.self).flatMap { $0.split(separator: ",") }
-        for entry in existing.map({ $0.trimmingCharacters(in: .whitespaces) }) + hosts
-        where !entry.isEmpty && !entries.contains(entry) {
-            entries.append(entry)
-        }
-        return entries.joined(separator: ",")
-    }
-
     package func launch(
         _ start: AgentStart,
         program: URL,
@@ -104,25 +94,10 @@ package struct ClaudeLauncher: AgentLauncher {
     ) -> AgentLaunch {
         let directory = place.directory
         let additionalDirectories = place.additionalDirectories
-        let sessionArguments: [String]
-        let sessionID: String
-        var prompt: String?
-        switch start {
-        case .new(let id):
-            sessionID = id.uuidString.lowercased()
-            sessionArguments = ["--session-id", id.uuidString.lowercased()]
-        case .request(let id, let text):
-            sessionID = id.uuidString.lowercased()
-            sessionArguments = ["--session-id", id.uuidString.lowercased()]
-            prompt = text
-        case .resume(let id):
-            sessionID = id
-            sessionArguments = ["--resume", id]
-        case .fork(let id, let newID):
-            // Claude Code accepts --session-id next to --resume only together with --fork-session.
-            sessionID = newID.uuidString.lowercased()
-            sessionArguments = ["--resume", id, "--fork-session", "--session-id", newID.uuidString.lowercased()]
-        }
+        let session = start.session
+        let sessionArguments = ClaudeCommandLine.sessionArguments(for: session)
+        let sessionID = session.runningSession
+        let prompt = session.prompt
         // `--add-dir` takes several values: each goes before another option, never before a prompt.
         let directoryArguments = additionalDirectories.flatMap {
             [Self.addDirOption, $0.path(percentEncoded: false)]
@@ -131,7 +106,7 @@ package struct ClaudeLauncher: AgentLauncher {
         var settingsVariables: [String: String] = [:]
         if case .automationSession(_, let files, _) = place.profile { settingsVariables = files.environment }
         // `claude` puts its settings' `env` over its own: a spelling there replaces the pane's.
-        let noProxy = Self.noProxy(
+        let noProxy = ClaudeCommandLine.noProxy(
             adding: Self.loopbackHosts,
             to: Self.noProxyNames.map { settingsVariables[$0] ?? paneNoProxy[$0] }
         )
@@ -148,7 +123,7 @@ package struct ClaudeLauncher: AgentLauncher {
         if case .automationSession = place.profile { isSessionOfAutomation = true }
         // The folder a session of an automation reads is not one whose instructions it follows.
         if !additionalDirectories.isEmpty, !isSessionOfAutomation {
-            environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] = "1"
+            environment[ClaudeCommandLine.additionalDirectoriesClaudeMD] = "1"
         }
         // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
         let arguments =
@@ -175,9 +150,12 @@ package struct ClaudeLauncher: AgentLauncher {
             // On the command line: the clean settings file also serves sessions of automations, where a connection
             // may go by the name of Drakkar's server.
             let tools = mcpConfigFile.map {
-                [Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption, MCPConfig.permission]
+                [
+                    Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption,
+                    ClaudeCommandLine.toolsPermission,
+                ]
             }
-            return [Self.permissionModeOption, Self.argument(for: mode)] + (tools ?? [])
+            return [Self.permissionModeOption, ClaudeCommandLine.permissionModeArgument(mode)] + (tools ?? [])
         case .automationSession(let tools, let files, let model):
             return ClaudeHeadlessCommand.sessionArguments(tools: tools, files: files, model: model)
         case .regular:
@@ -190,15 +168,4 @@ package struct ClaudeLauncher: AgentLauncher {
         return plugins + mcp
     }
 
-    /// The value of `--permission-mode`; `default`, the mode's older name, every version of `claude` accepts.
-    private static func argument(for mode: AgentPermissionMode) -> String {
-        switch mode {
-        case .manual: "default"
-        case .acceptEdits: "acceptEdits"
-        case .auto: "auto"
-        case .dontAsk: "dontAsk"
-        case .plan: "plan"
-        case .bypassPermissions: "bypassPermissions"
-        }
-    }
 }

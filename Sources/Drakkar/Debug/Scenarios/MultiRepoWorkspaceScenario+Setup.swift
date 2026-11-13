@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
@@ -119,17 +120,29 @@ extension MultiRepoWorkspaceScenario {
         return flag
     }
 
-    /// The new workspace `auth` asks "Run this setup?" for api's and web's committed setups, each under its
-    /// project and file; Run runs them, then its claude starts in a folder with its own `.idea/` and `notes/`.
+    /// The new workspace `auth` asks "Run this setup?" for api's and web's setups, each under its project and file,
+    /// api's as its file reads a moment before Create; Run runs them, then its claude starts in a folder with its own
+    /// `.idea/` and `notes/`.
     static func runThisSetup(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
         let question = "Run this setup?"
+        let api = project.project.root.appending(path: "api", directoryHint: .isDirectory)
+        // A line the editor adds to api's setup right before Create, before the folder's events tell it.
+        let added = "true # saved just now"
         try await fillNewWorkspace(askedName, project: project, window: window, s: s)
         var made: WorkspaceModel?
-        try await s.step("Click Create workspace", within: .seconds(40)) {
+        try await s.step(
+            "Save api's setup with one more line in an editor, then click Create workspace",
+            within: .seconds(40)
+        ) {
+            let setup = try s.found(setups(flag: s.root.url).first?.setup, "api's setup") + "\n" + added
+            let data = try JSONSerialization.data(withJSONObject: ["setup": setup], options: [.sortedKeys])
+            try data.write(to: api.appending(path: WorkspaceConfig.relativePath))
             let dialog = try s.ui.requireDialog("New workspace", in: window)
             try s.user.press(try s.ui.button("Create workspace", in: window, inside: dialog))
         } expect: {
             let dialog = try s.ui.requireDialog(question, in: window)
+            let asked = project.groupSetupApproval?.projects.first { $0.name == "api" }?.commands.setup
+            try s.check(asked?.hasSuffix(added) == true, "api's setup as saved just now", got: asked ?? "none")
             _ = try s.ui.label("\(rootName) · \(askedName)", in: window, inside: dialog)
             for name in projects {
                 _ = try s.ui.label(name, in: window, inside: dialog)

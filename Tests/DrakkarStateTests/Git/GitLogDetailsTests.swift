@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -28,6 +28,7 @@ private final class CommitDetailsFake: GitDetails {
     }
 
     func userName(in repository: URL) async throws -> String? { "me" }
+    func userEmail(in repository: URL) async throws -> String? { "me@example.com" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }

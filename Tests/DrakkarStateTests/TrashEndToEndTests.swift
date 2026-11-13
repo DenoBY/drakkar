@@ -1,4 +1,5 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -125,6 +126,53 @@ struct TrashEndToEndTests {
         await review.undoDelete(try #require(undo))
         #expect(isFailure(review.notice))
         #expect(disk.exists(path.appending(path: "work.txt")))
+    }
+
+    @Test("Delete of a workspace whose machine cannot be asked what runs in it is refused, the folder kept")
+    func deleteUncheckedIsRefused() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "unchecked")
+        let review = disk.center.store(for: project)
+
+        disk.occupancy.unreached.withLock { $0 = true }
+        await review.beginDelete(workspace)
+        guard case .failure(let title, let detail) = review.notice else {
+            Issue.record("expected a refusal, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "\(workspace.name) not deleted")
+        #expect(detail == "Not connected — couldn't check what runs in it.")
+        #expect(disk.exists(workspace.path))
+        #expect(records(disk).isEmpty)
+    }
+
+    @Test("An Undo that did not reach the machine moves nothing and stays offered: the next Undo brings it back")
+    func undoNotReachedStaysOffered() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "offline")
+        let path = workspace.path
+        let undo = try #require(try await delete(workspace, in: project, disk: disk))
+        let review = disk.center.store(for: project)
+
+        disk.removals.nextRestoreUnreached.withLock { $0 = true }
+        await review.undoDelete(undo)
+        guard case .deleted(let title, _, _, _, let offered) = review.notice else {
+            Issue.record("expected Undo offered again, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "\(undo.name) not restored")
+        #expect(offered == undo)
+        #expect(disk.app.trash.holds(undo.batch))
+        #expect(!disk.exists(path))
+        #expect(records(disk).count == 1)
+
+        await review.undoDelete(undo)
+        #expect(disk.exists(path))
+        #expect(!disk.app.trash.keeps(undo.batch))
+        #expect(records(disk).isEmpty)
     }
 
     @Test("A restored workspace deletes and purges again like any other")
@@ -355,12 +403,14 @@ struct TrashEndToEndTests {
         #expect(isFailure(review.notice))
         #expect(!disk.exists(path))
 
-        // Another Drakkar using the same trash may still offer its Undo: the sweep leaves it.
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: record.deletedAt)
+        // Another Drakkar using the same trash may still offer its Undo: the host's sweep leaves it.
+        let root = project.worktreeLayout?.root
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(disk.exists(record.trashedFolder))
         // Left by an earlier run, it does not wait for the age entries of this run wait for.
-        let undoOver = record.deletedAt.addingTimeInterval(TimeInterval(TrashKeeper.undoWindow.components.seconds))
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: undoOver)
+        record.deletedAt -= TimeInterval(TrashKeeper.undoWindow.components.seconds)
+        try WorktreeTrash.save(record)
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(!disk.exists(record.trashedFolder))
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).count == 1)
@@ -500,11 +550,13 @@ struct TrashEndToEndTests {
         #expect(!disk.exists(path))
 
         // An entry of this run waits the longer age: its Delete may still be writing records.
-        let undoOver = record.deletedAt.addingTimeInterval(TimeInterval(TrashKeeper.undoWindow.components.seconds))
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: undoOver)
+        let root = project.worktreeLayout?.root
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).count == 1)
-        let later = record.deletedAt.addingTimeInterval(TrashKeeper.maxAge + 1)
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
+        var older = record
+        older.deletedAt -= 601
+        try WorktreeTrash.save(older)
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 1)
@@ -547,7 +599,7 @@ struct TrashEndToEndTests {
         #expect(try await tip("feature/vanished", in: repo, disk: disk) != nil)
         await project.refreshGit()
         #expect(workspace.availability == .missing)
-        project.forgetMissing(workspace)
+        await project.forgetMissing(workspace)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(project.workspaces.isEmpty)
     }

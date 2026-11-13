@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 
@@ -95,7 +95,7 @@ struct MCPResponder: Sendable {
 
     /// The error of a call no pane is named for, from the agent `kind`.
     static func noAgent(_ kind: AgentKind) -> String {
-        "Drakkar does not know which agent is calling: this \(kind.name) was not started in a Drakkar pane."
+        MCPProtocol.noAgent(kind)
     }
     static let notReady = "Drakkar is still starting. Try again in a few seconds."
 }

@@ -1,4 +1,7 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -8,7 +11,9 @@ import Testing
 
 /// The real hook server, keeping every event it delivers so a test can tell who reported.
 final class RecordingHookServer: HookServer {
-    let server = LocalHookServer()
+    /// Hands the hooks to the app's host, which tells their events.
+    let relay = EngineHookRelay()
+    let server: LocalHookServer
     /// Every event delivered so far.
     final class Log: Sendable {
         let events = Mutex<[AgentEvent]>([])
@@ -23,7 +28,13 @@ final class RecordingHookServer: HookServer {
     init() {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         events = stream
-        let source = server.events
+        let relay = relay
+        server = LocalHookServer(
+            receiver: relay,
+            workspaceReports: { await relay.waitForReports(ofAgent: $0) },
+            flowChecks: { await relay.flowCheck($0) }
+        )
+        let source = relay.events
         let received = received
         forwarding = Task {
             for await event in source {
@@ -47,32 +58,12 @@ final class RecordingHookServer: HookServer {
         await server.stop()
     }
 
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {
-        await server.provideSessionContext(provider)
-    }
-
-    func provideEditScopes(_ provider: @escaping EditScopeProvider) async {
-        await server.provideEditScopes(provider)
-    }
-
     func provideMCPTools(_ handler: any MCPToolHandler) async {
         await server.provideMCPTools(handler)
     }
 
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {
         await server.provideStatusLine(provider)
-    }
-
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {
-        await server.provideFlowChecks(provider)
-    }
-
-    func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {
-        await server.provideAgentCopyFiles(provider)
-    }
-
-    func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
-        await server.provideWorkspaceReports(provider)
     }
 }
 
@@ -224,9 +215,8 @@ struct LiveClaudeTests {
             serviceRunner: serviceRunner,
             fileWatcher: fileWatcher,
             flows: flows,
-            // The real plugins: claude reads them.
-            flowPlugins: { FlowPluginWriter(folder: $0) },
-            flowsOnDisk: flowsOnDisk
+            flowsOnDisk: flowsOnDisk,
+            hooks: hooks.relay
         )
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
@@ -247,8 +237,9 @@ struct LiveClaudeTests {
             parent: parent,
             agent: pane.agentID,
             support: support,
-            settingsFile: try HookSettings.write(for: endpoint, in: folder),
-            mcpFile: try MCPConfig.write(for: endpoint, in: folder)
+            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url)
+                .settings,
+            mcpFile: try MCPConfig.write(for: endpoint.address, in: folder.url)
         )
     }
 
@@ -547,10 +538,11 @@ struct LiveClaudeTests {
         let fixture = try await fixture()
         let integration = ShellIntegration(folder: AppSupportFolder(url: fixture.support))
         try integration.installShellFiles()
-        try ClaudeShim(integration: integration).write(
-            endpoint: fixture.endpoint,
+        try ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand)).write(
+            address: fixture.endpoint.address,
             settingsFile: fixture.settingsFile,
-            mcpConfigFile: fixture.mcpFile
+            mcpConfigFile: fixture.mcpFile,
+            fallbacks: LoginShellClaudeLocator.knownPaths(home: FileManager.default.homeDirectoryForCurrentUser)
         )
         let shim = fixture.support.appending(path: "bin/claude").path(percentEncoded: false)
         #expect(FileManager.default.isExecutableFile(atPath: shim))
@@ -787,7 +779,7 @@ struct LiveClaudeTests {
             ]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
+        let plugins = try #require(fixture.disk.flows?.plugins)
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )
@@ -834,7 +826,7 @@ struct LiveClaudeTests {
             sets: [FlowSet(id: "on", name: "On"), FlowSet(id: "off", name: "Off", enabled: false)]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
+        let plugins = try #require(fixture.disk.flows?.plugins)
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )
@@ -1279,7 +1271,7 @@ struct LiveClaudeTests {
             repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
             hookServer: hooks,
             serviceRunner: runner,
-            flowPlugins: { FlowPluginWriter(folder: $0) }
+            hooks: hooks.relay
         )
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await hooks.start()
@@ -1307,8 +1299,9 @@ struct LiveClaudeTests {
             parent: model,
             agent: pane.agentID,
             support: support,
-            settingsFile: try HookSettings.write(for: endpoint, in: folder),
-            mcpFile: try MCPConfig.write(for: endpoint, in: folder)
+            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url)
+                .settings,
+            mcpFile: try MCPConfig.write(for: endpoint.address, in: folder.url)
         )
         return (fixture, tab)
     }
@@ -1382,7 +1375,7 @@ struct LiveClaudeTests {
 
     /// Makes the WorktreeRemove script log each input before it acts; returns the log.
     private func logRemoveScript(of fixture: Fixture) throws -> URL {
-        let removeScript = WorktreeHooks.paths(in: AppSupportFolder(url: fixture.support)).remove
+        let removeScript = WorktreeHooks.paths(in: fixture.support).remove
         let scriptLog = fixture.disk.base.appending(path: "worktree-remove.log")
         let script = try String(contentsOf: removeScript, encoding: .utf8)
         try script.replacingOccurrences(
@@ -1453,7 +1446,10 @@ struct LiveClaudeTests {
     func subagentsMerged() async throws {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
         // The real watcher: nothing but its refreshes tells Drakkar about the copies and the merge.
-        let fixture = try await fixture(serviceRunner: runner, fileWatcher: SystemFileWatcher())
+        let fixture = try await fixture(
+            serviceRunner: runner,
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+        )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
         let environment = fixture.project.workspaceEnvironment(of: tab)
@@ -1584,7 +1580,10 @@ struct LiveClaudeTests {
     @Test("13: a Claude Code workflow's isolated agents go through Drakkar's hook and are cleaned up")
     func workflowCopies() async throws {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
-        let fixture = try await fixture(serviceRunner: runner, fileWatcher: SystemFileWatcher())
+        let fixture = try await fixture(
+            serviceRunner: runner,
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+        )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
         let environment = fixture.project.workspaceEnvironment(of: tab)
@@ -1807,3 +1806,6 @@ enum LiveClaude {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }
+
+/// This Mac's agent files as the composition root writes them, without the shim.
+private let liveProfile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: nil))

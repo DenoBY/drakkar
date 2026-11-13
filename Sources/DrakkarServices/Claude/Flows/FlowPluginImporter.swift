@@ -1,5 +1,6 @@
 import CryptoKit
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import os
 
@@ -48,7 +49,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     ///   - claudeHome: Claude Code's folder, `~/.claude`, read only.
     ///   - limits: How much a copy may hold; smaller in tests.
     package init(folder: AppSupportFolder, git: any GitClient, claudeHome: URL, limits: Limits = Limits()) {
-        let plugins = FlowPluginWriter.root(in: folder)
+        let plugins = ClaudeFlowPlugins.root(in: folder)
         root = plugins.appending(path: Self.folderName, directoryHint: .isDirectory)
         sourcesFile = plugins.appending(path: "imported.json", directoryHint: .notDirectory)
         support = folder
@@ -184,13 +185,16 @@ package actor FlowPluginImporter: FlowPluginImports {
         let staging = try newStage()
         do {
             // Its size is read from the tree before a file is written, so a huge tree is never checked out.
-            try await git.cloneWithoutCheckout(url, into: staging)
+            // Changes run to their end before the staging folder is removed: a host's clone goes on when the
+            // import is cancelled.
+            let git = git
+            try await toItsEnd { try await git.cloneWithoutCheckout(url, into: staging) }
             let limit = GitTreeSize(files: limits.gitFiles, bytes: limits.gitBytes)
             let size = try await git.treeSize(in: staging, stoppingPast: limit)
             guard !size.exceeds(limit) else {
                 throw FlowPluginError.tooBig(files: limits.gitFiles, megabytes: limits.gitBytes >> 20)
             }
-            try await git.checkoutHead(in: staging)
+            try await toItsEnd { try await git.checkoutHead(in: staging) }
         } catch let error as FlowPluginError {
             try? FileManager.default.removeItem(at: staging)
             throw error
@@ -242,7 +246,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             let slug =
                 fixed
                 ?? FlowSlug.make(from: contents.name, fallback: "plugin", reserved: ClaudeFlowDialect.reservedNames)
-            if slug == FlowPluginWriter.pluginName || contents.name.lowercased() == FlowPluginWriter.pluginName {
+            if slug == ClaudeFlowPlugin.pluginName || contents.name.lowercased() == ClaudeFlowPlugin.pluginName {
                 throw FlowPluginError.reservedName(contents.name)
             }
             if fixed == nil, let existing = loadedRecords()[slug]?.source, existing != source {
@@ -911,7 +915,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         )
         do {
             let files = FlowPluginExport.allFiles(of: flow, imported: imported, label: label)
-            try FlowPluginWriter.write(files, into: staging)
+            try FlowPluginExport.write(files, into: staging)
             // rename(2) would replace an empty folder made meanwhile; the check above already asked.
             guard rename(staging.path(percentEncoded: false), path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

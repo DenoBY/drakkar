@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -63,63 +64,31 @@ final class FlowToolBroker {
     // MARK: - Reading
 
     private func list(for caller: Caller) -> JSONValue {
-        guard let flows else { return [:] }
-        let current = caller.root.flatMap(flows.flow(forProject:))?.slug
-        let items: [JSONValue] = flows.flows.map { flow in
-            [
-                "flow": .string(flow.slug),
-                "name": .string(flow.name),
-                "default": .bool(flow.slug == flows.defaultFlow?.slug),
-                "this_project": .bool(flow.slug == current),
-                "lines": .number(Double(flow.lines.count)),
-                "sets": .array(
-                    flow.sets.map { ["set": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)] }
-                ),
-                "chosen_by": .array(flows.projectNames(following: flow.slug).map(JSONValue.string)),
-            ]
-        }
-        var list: [String: JSONValue] = ["flows": .array(items), "note": .string(Self.choiceNote)]
-        if let project = caller.place?.project { list["project"] = .string(project.project.name) }
-        return .object(list)
+        answers(for: caller)?.list(project: caller.place?.project.project.name) ?? [:]
     }
 
     private func get(_ arguments: [String: JSONValue], for caller: Caller) throws(FlowToolArgumentError)
         -> MCPToolResult
     {
         let flow = try resolve(try FlowToolArguments.flow(arguments), for: caller)
-        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
-        let runnable = flows.runnable(flow)
-        let lines: [JSONValue] = flow.lines.map { line in
-            var object: [String: JSONValue] = ["id": .string(line.id)]
-            let (header, text) = FlowFile.fields(of: line)
-            for (key, value) in header {
-                switch key {
-                case "enabled": object[key] = .bool(line.enabled)
-                case "time-limit": object[key] = .number(Double(value) ?? 0)
-                default: object[key] = .string(value)
-                }
-            }
-            if !text.isEmpty { object["text"] = .string(text) }
-            if flows.isAwaitingApproval(line.id, in: flow.slug) { object["waiting_for_allow"] = true }
-            object["active"] = .bool(runnable.line(line.id)?.enabled == true)
-            return .object(object)
-        }
-        let sets: [JSONValue] = flow.sets.map { set in
-            [
-                "set": .string(set.id), "name": .string(set.name), "about": .string(set.about),
-                "enabled": .bool(set.enabled),
-            ]
-        }
-        let json: JSONValue = [
-            "flow": .string(flow.slug),
-            "name": .string(flow.name),
-            "default": .bool(flow.slug == flows.defaultFlow?.slug),
-            "this_project": .bool(flow.slug == caller.root.flatMap(flows.flow(forProject:))?.slug),
-            "chosen_by": .array(flows.projectNames(following: flow.slug).map(JSONValue.string)),
-            "sets": .array(sets),
-            "lines": .array(lines),
-        ]
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+        guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: answers.get(flow)))
+    }
+
+    /// What the flow tools answer and check by, over the flows as they are now; `nil` once the app is gone.
+    private func answers(for caller: Caller) -> FlowToolAnswers? {
+        guard let flows else { return nil }
+        let chosen = flows.flows.map { ($0.slug, flows.projectNames(following: $0.slug)) }
+        return FlowToolAnswers(
+            flows: flows.flows,
+            defaultFlow: flows.defaultFlow,
+            projectFlow: caller.root.flatMap(flows.flow(forProject:)),
+            inScratch: caller.root == nil,
+            awaiting: flows.awaitingApproval,
+            reserved: flows.reservedNames,
+            chosenBy: Dictionary(chosen, uniquingKeysWith: { first, _ in first }),
+            fold: FlowSlug.folded
+        )
     }
 
     // MARK: - Lines
@@ -133,45 +102,14 @@ final class FlowToolBroker {
         case .failure(let error): throw error
         }
         let flow = try resolve(parsed.flow, for: caller)
-        let existing = parsed.id.flatMap(flow.line(_:))
-        if case .plugin = existing?.kind {
-            // Turning a plugin line on links code into projects; that waits for the user's Allow.
-            throw FlowToolArgumentError(
-                "Plugin lines are changed only by the user, in Settings › Flows: ask the user to do it there."
-            )
-        }
-        let reserved = flows?.reservedNames ?? []
-        let id: String
-        if let given = parsed.id {
-            guard FlowSlug.isValid(given, reserved: reserved) else {
-                throw FlowToolArgumentError("`id` must be kebab-case, such as run-tests.")
-            }
-            id = given
-        } else {
-            guard let title = parsed.fields["title"], !title.trimmingCharacters(in: .whitespaces).isEmpty else {
-                throw FlowToolArgumentError("`title` is required for a new line: its id comes from it.")
-            }
-            id = FlowSlug.make(
-                from: title,
-                taken: Set(flow.lines.map(\.id)),
-                fallback: parsed.fields["kind"] ?? "line",
-                reserved: reserved
-            )
-        }
-        if let set = parsed.fields["set"], !set.isEmpty, flow.set(set) == nil {
-            throw FlowToolArgumentError(
-                "Flow \(flow.slug) has no set \(set); flow_get lists its sets, flow_set_save creates one."
-            )
-        }
-        let line = try parsed.line(id: id, replacing: existing, reserved: reserved)
+        guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
+        let (line, existing) = try answers.line(parsed, in: flow)
+        let id = line.id
         guard line != existing else {
-            return MCPToolResult(
-                text: AgentWorkspaceBroker.text(of: [
-                    "flow": .string(flow.slug), "line": .string(id), "note": "Nothing changed.",
-                ])
-            )
+            let unchanged = FlowToolAnswers.unchanged(flow: flow.slug, "line", id)
+            return MCPToolResult(text: AgentWorkspaceBroker.text(of: unchanged))
         }
-        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
+        guard let flows else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         do {
             try await flows.saveLine(line, in: flow.slug, approvedByUser: false, changedBy: .agent(caller.agent))
         } catch {
@@ -202,10 +140,8 @@ final class FlowToolBroker {
     {
         let flow = try resolve(try FlowToolArguments.flow(arguments), for: caller)
         let id = try FlowToolArguments.required("id", in: arguments)
-        guard let line = flow.line(id) else {
-            throw FlowToolArgumentError("Flow \(flow.slug) has no line \(id); flow_get lists its lines.")
-        }
-        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
+        let line = try FlowToolAnswers.lineToDelete(id, in: flow)
+        guard let flows else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         do {
             try await flows.deleteLine(id, in: flow.slug)
         } catch {
@@ -232,7 +168,7 @@ final class FlowToolBroker {
         case .success(let value): parsed = value
         case .failure(let error): throw error
         }
-        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
+        guard let flows else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         // `flow_save` without `flow` creates, so only rename and duplicate name one.
         let source = parsed.action == .create ? nil : try resolve(parsed.flow, for: caller)
         let slug: String
@@ -249,7 +185,7 @@ final class FlowToolBroker {
         } catch {
             throw FlowToolArgumentError(Self.text(of: error))
         }
-        guard let flow = flows.flow(slug) else { throw FlowToolArgumentError(Self.noFlows) }
+        guard let flow = flows.flow(slug) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         let undo: UUID
         let title: String
         if let source, parsed.action == .rename {
@@ -276,15 +212,13 @@ final class FlowToolBroker {
         }
         let flow = try resolve(parsed.flow, for: caller)
         let existing = parsed.set.flatMap(flow.set(_:))
-        let set = try Self.set(parsed, existing: existing, in: flow, reserved: flows?.reservedNames ?? [])
+        guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
+        let set = try answers.set(parsed, existing: existing, in: flow)
         guard set != existing else {
-            return MCPToolResult(
-                text: AgentWorkspaceBroker.text(of: [
-                    "flow": .string(flow.slug), "set": .string(set.id), "note": "Nothing changed.",
-                ])
-            )
+            let unchanged = FlowToolAnswers.unchanged(flow: flow.slug, "set", set.id)
+            return MCPToolResult(text: AgentWorkspaceBroker.text(of: unchanged))
         }
-        guard let flows else { throw FlowToolArgumentError(Self.noFlows) }
+        guard let flows else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         do {
             try await flows.saveSet(set, in: flow.slug, changedBy: .agent(caller.agent))
         } catch {
@@ -311,54 +245,12 @@ final class FlowToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
     }
 
-    /// The set `parsed` asks for: `existing` changed, or a new set, on unless it says otherwise.
-    private static func set(_ parsed: FlowSetArguments, existing: FlowSet?, in flow: Flow, reserved: [String])
-        throws(FlowToolArgumentError) -> FlowSet
-    {
-        if let id = parsed.set, !FlowSlug.isValid(id, reserved: reserved) {
-            throw FlowToolArgumentError("`set` must be kebab-case, such as planning.")
-        }
-        guard var set = existing else {
-            guard let name = parsed.name else {
-                throw FlowToolArgumentError(
-                    "`name` is required for a new set: flow \(flow.slug) has no set \(parsed.set ?? "")."
-                )
-            }
-            // Ids lines already name count as taken, so a made-up id does not wake lines up.
-            let taken = Set(flow.sets.map(\.id) + flow.lines.compactMap(\.set))
-            let id = parsed.set ?? FlowSlug.make(from: name, taken: taken, fallback: "set", reserved: reserved)
-            return FlowSet(id: id, name: name, about: parsed.about ?? "", enabled: parsed.enabled ?? true)
-        }
-        // Turning a set on makes all its lines work at once; the user does that, seeing them.
-        if parsed.enabled == true, !set.enabled {
-            throw FlowToolArgumentError(
-                "Only the user turns a set on, in Settings › Flows: ask the user to do it there."
-            )
-        }
-        set.name = parsed.name ?? set.name
-        set.about = parsed.about ?? set.about
-        set.enabled = parsed.enabled ?? set.enabled
-        return set
-    }
-
     // MARK: - Helpers
 
     /// The flow named by `reference` (slug, then name in any case), or the caller's project flow for `nil`.
     private func resolve(_ reference: String?, for caller: Caller) throws(FlowToolArgumentError) -> Flow {
-        guard let flows, !flows.flows.isEmpty else { throw FlowToolArgumentError(Self.noFlows) }
-        guard let reference else {
-            guard let root = caller.root else {
-                throw FlowToolArgumentError("You, the agent, are in Scratch, with no flow of your own: name the flow.")
-            }
-            guard let flow = flows.flow(forProject: root) else { throw FlowToolArgumentError(Self.noFlows) }
-            return flow
-        }
-        if let flow = flows.flow(reference) { return flow }
-        if let flow = flows.flows.first(where: { $0.name.caseInsensitiveCompare(reference) == .orderedSame }) {
-            return flow
-        }
-        let names = flows.flows.map { "\($0.slug) (\($0.name))" }.joined(separator: ", ")
-        throw FlowToolArgumentError("Drakkar has no flow \(reference). Flows: \(names).")
+        guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
+        return try answers.resolve(reference)
     }
 
     private func notify(
@@ -397,13 +289,6 @@ final class FlowToolBroker {
             from: source
         )
     }
-
-    /// Where an agent learns that only the user picks flows for projects.
-    private static let choiceNote =
-        "Which flow a project uses, and the default flow, only the user changes, in Settings › Flows; "
-        + "ask the user to do it there."
-
-    private static let noFlows = "Drakkar has no flows to change."
 
     private static func text(of error: FlowStoreError) -> String {
         switch error {

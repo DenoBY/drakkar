@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Delete of a workspace of a folder of several repositories: every project's worktree by the rules of its

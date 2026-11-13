@@ -1,8 +1,12 @@
 import AppKit
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import QuartzCore
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -100,7 +104,9 @@ struct BenchProject {
     let base: URL
     let root: URL
     let homes: SandboxHomes
-    let git: CLIGitClient
+    let git: any GitClient & GitDetails
+    /// The in-process host git goes through, held so its engine stays; `nil` when git runs directly.
+    let thisMac: LocalHost?
     let store: ProjectStore
 
     /// Makes the project in a new temporary folder, or on the repository at `existing`, which stays where it is.
@@ -110,12 +116,14 @@ struct BenchProject {
     ///   - existing: A repository to use instead of a new one.
     ///   - runner: Runs the project's processes.
     ///   - sessions: The agent's sessions; `nil` reads the transcripts in the sandbox's Claude folder.
+    ///   - throughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
     /// - Throws: An error of the file system when the folders cannot be made.
     init(
         name: String,
         existing: URL? = nil,
         runner: any ProcessRunner = SystemProcessRunner(),
-        sessions: (any SessionStore)? = nil
+        sessions: (any SessionStore)? = nil,
+        throughHost: Bool = false
     ) throws {
         base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
@@ -123,12 +131,38 @@ struct BenchProject {
         root = existing?.resolvingSymlinksInPath() ?? base.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: existing == nil ? root : base, withIntermediateDirectories: true)
         homes = SandboxHomes(root: base)
-        git = CLIGitClient(runner: runner)
+        if throughHost {
+            let thisMac = LocalHost.inProcess(processes: runner)
+            // Calls wait for this first handshake.
+            Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
+            git = HostGitClient(client: thisMac.client)
+            self.thisMac = thisMac
+        } else {
+            git = CLIGitClient(runner: runner)
+            thisMac = nil
+        }
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
+            agents: AgentAdapters.registry
+        )
+        let platform = DarwinPlatform(processes: runner, shell: "/bin/zsh")
+        let probes: [AgentKind: any AgentCopyProbe] = [
+            .claude: ClaudeCopyProbe(
+                home: ClaudeFolders(root: homes.claude.root),
+                processStart: { platform.processStart(of: $0) }
+            )
+        ]
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(
+                git: git,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                maker: disk,
+                scripts: disk,
+                remover: disk
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
@@ -136,14 +170,35 @@ struct BenchProject {
                     statusLineCommand: homes.ownStatusLine
                 )
             ]),
-            hookServer: LocalHookServer(),
-            sessions: sessions ?? ClaudeSessionStore(home: homes.claude, watcher: watcher),
+            hookServer: LocalHookServer(receiver: UnheardHooks()),
+            sessions: sessions
+                ?? ClaudeSessions(home: ClaudeFolders(root: homes.claude.root), watcher: watcher, follower: watcher),
             settings: FileSettingsStore(folder: support),
             appState: FileAppStateStore(folder: support),
             notifier: SilentNotifier(),
             fileWatcher: watcher,
-            files: SystemFileProbe(),
-            inventory: homes.inventory(git: git),
+            folderWatcher: watcher,
+            files: HostFileProbe {
+                DiskFiles.kind(of: $0)
+            } nestedRepositories: {
+                NestedRepositories.firstLevel(in: $0)
+            },
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            agentFiles: AgentFilesSync(
+                platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
+                agents: AgentAdapters.registry
+            ),
+            inventory: DiskWorktreeInventory(
+                git: git,
+                agents: AgentAdapters.registry,
+                probes: probes,
+                home: homes.home,
+                creationDate: FileCreationDate.of,
+                log: SilentLog()
+            ),
+            occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),
+            commandLines: DarwinProcessTable(),
+            leftBehind: MachineProcesses(table: DarwinProcessTable())
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)
     }
@@ -241,12 +296,13 @@ func eventually(
 
 /// Fails a test that does not end within `looks` looks, `pause` apart, as `.timeLimit` does by time.
 ///
-/// Each look takes a turn of the main actor after its pause: in a parallel run under load other
-/// tests hold the main actor and the cores for minutes, and a wall-clock limit fails a test that
-/// only waited for its turn. A hung test leaves the main actor free, so the looks run out.
+/// Each look takes a turn of the main actor after its pause, so a run under load that only
+/// delays the test does not fail it. The guard then cancels the test; one that has not ended `grace` later never
+/// resumes, and would hold the run forever, so the guard names it on stderr and ends the test process with a failure.
 struct HangGuard: SuiteTrait, TestTrait, TestScoping {
     var looks = 600
     var pause = Duration.milliseconds(200)
+    var grace = Duration.seconds(120)
 
     var isRecursive: Bool { true }
 
@@ -255,6 +311,8 @@ struct HangGuard: SuiteTrait, TestTrait, TestScoping {
         testCase: Test.Case?,
         performing function: @Sendable () async throws -> Void
     ) async throws {
+        let stuck = StuckTestExit(test: "\(test.id)", grace: grace)
+        defer { stuck.disarm() }
         try await withoutActuallyEscaping(function) { body in
             try await withThrowingTaskGroup { group in
                 group.addTask { try await body() }
@@ -264,11 +322,42 @@ struct HangGuard: SuiteTrait, TestTrait, TestScoping {
                         await MainActor.run {}
                     }
                     Issue.record("No end within \(looks) looks \(pause) apart: the test hangs")
+                    stuck.arm()
                 }
                 try await group.next()
                 group.cancelAll()
             }
         }
+    }
+}
+
+/// Ends the test process when a test the hang guard cancelled has not ended within its grace.
+///
+/// It waits on a thread of its own, not a task: a body stuck on the cooperative pool must not keep it from looking.
+private nonisolated final class StuckTestExit: Sendable {
+    private let test: String
+    private let grace: Duration
+    private let ended = Mutex(false)
+
+    init(test: String, grace: Duration) {
+        self.test = test
+        self.grace = grace
+    }
+
+    func arm() {
+        let seconds = Double(grace.components.seconds) + Double(grace.components.attoseconds) / 1e18
+        Thread.detachNewThread { [self] in
+            Thread.sleep(forTimeInterval: seconds)
+            guard !ended.withLock({ $0 }) else { return }
+            let line = "HangGuard: \(test) did not end within \(grace) of its cancellation; ending the test run.\n"
+            FileHandle.standardError.write(Data(line.utf8))
+            fflush(nil)
+            _exit(1)
+        }
+    }
+
+    func disarm() {
+        ended.withLock { $0 = true }
     }
 }
 
@@ -285,4 +374,19 @@ struct SilentNotifier: Notifier {
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
+}
+
+/// Hooks nobody reads: the benchmarks start no agent.
+private struct UnheardHooks: HookReceiver {
+    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading? {
+        { AgentHookReading(events: []) }
+    }
+
+    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void {
+        {}
+    }
+
+    func queueForget(session: String) {}
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
 }

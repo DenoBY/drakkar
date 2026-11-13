@@ -1,8 +1,10 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A workspace's own agent files go into the main checkout when git says its branch was merged there,
@@ -16,7 +18,12 @@ struct AgentFilesSyncTests {
     /// settings and an old Claude Code copy on disk, and the manager that makes its workspaces.
     final class Project {
         let repo: TempRepository
-        let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+        let manager = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         /// Counts the processes the sync starts.
         let counter = CountingRunner(TempRepository.runner)
         let sync: AgentFilesSync
@@ -536,7 +543,7 @@ struct AgentFilesSyncTests {
         let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
         #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(project.read(Self.skill) == Self.edited("six", to: "now"))
-        await #expect(throws: AgentFilesError.elsewhere(base: AgentFilesSync.realPath(project.repo.url))) {
+        await #expect(throws: AgentFilesError.elsewhere(base: WorktreePaths.realPath(project.repo.url))) {
             try await project.sync.carry(
                 .toBase,
                 copy: workspace.path,
@@ -784,7 +791,12 @@ struct AgentFilesSyncTests {
         let repo = try await TempRepository()
         try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
         try await repo.commitAll("init")
-        let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+        let manager = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         var settings = Settings()
         settings.worktreesFolder = repo.sibling("root").path(percentEncoded: false)
         let layout = try await manager.layout(for: repo.url, settings: settings)

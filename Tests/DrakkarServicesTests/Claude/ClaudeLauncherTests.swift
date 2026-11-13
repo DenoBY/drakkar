@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -100,7 +101,7 @@ struct ClaudeLauncherTests {
                 "--settings", clean.path(percentEncoded: false),
             ]
         )
-        #expect(launch.environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] == nil)
+        #expect(launch.environment[ClaudeCommandLine.additionalDirectoriesClaudeMD] == nil)
         #expect(launch.environment["GITHUB_TOKEN"] == nil)
     }
 

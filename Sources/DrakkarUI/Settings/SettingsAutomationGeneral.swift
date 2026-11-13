@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 
@@ -94,13 +95,19 @@ struct AutomationGeneralFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
-            projectRow
-            whenRow
-            runFirstRow
-            runAfterRow
-            showRow
-            agentRow
-            tasksAtOnceRow
+            machineStrips
+            if let machines = model.automationMachines, machines.showsWhere { whereRow(machines) }
+            Group {
+                projectRow
+                whenRow
+                runFirstRow
+                runAfterRow
+                showRow
+                agentRow
+                tasksAtOnceRow
+            }
+            // Its machine does not answer, or it is on its way: nothing is queued.
+            .disabled(model.automationMachines?.isReadOnly(slug) == true)
         }
         .padding(
             EdgeInsets(
@@ -120,12 +127,14 @@ struct AutomationGeneralFields: View {
         listWidth: CGFloat? = nil,
         monoLabels: Bool = false,
         opensAbove: Bool = false,
+        fieldNote: String? = nil,
         pick: @escaping (String) -> Void
     ) -> some View {
         let id = "automations.select.\(label)"
         return SettingsSelect(
             options: options,
             selected: selected,
+            fieldNote: fieldNote,
             width: width,
             listWidth: listWidth,
             compact: true,
@@ -140,6 +149,71 @@ struct AutomationGeneralFields: View {
         )
         .accessibilityLabel(label)
         .accessibilityValue(options.first { $0.id == selected }?.label ?? "")
+    }
+
+    // MARK: - Where to run
+
+    private static let connectServer = "\u{0}connect"
+
+    /// This Mac, then the servers with what is wrong there, then Connect a server….
+    private func whereRow(_ machines: AutomationMachines) -> some View {
+        var options =
+            machines.machines.all.map { machine in
+                SettingsOption(
+                    id: machine.name,
+                    label: machine.name,
+                    note: machines.note(of: machine),
+                    noteColor: {
+                        if case .failed = machine.health { return Theme.Color.statusError }
+                        return nil
+                    }()
+                )
+            }
+        // A line between the machines and Connect a server….
+        options[options.count - 1].isSeparated = true
+        options.append(SettingsOption(id: Self.connectServer, label: "Connect a server…"))
+        return AutomationFieldRow(label: "Where to run") {
+            select(
+                "Where to run",
+                options: options,
+                selected: machines.machine(of: slug).name,
+                width: AutomationsMetrics.projectWidth,
+                listWidth: FlowsSettingsMetrics.choiceListWidth
+            ) { id in
+                if id == Self.connectServer {
+                    machines.machines.perform(.connectServer)
+                } else {
+                    machines.pick(id, for: slug, named: entry.displayName)
+                }
+            }
+            .disabled(machines.isReadOnly(slug))
+            if let problem = machines.problem(of: slug) { ProblemBox(reason: problem.reason, detail: problem.whatToDo) }
+            AutomationHint(text: machines.runsNote(of: slug))
+        }
+        .onDisappear { machines.leave(slug) }
+    }
+
+    /// Over the fields: the machine that does not answer, or cannot run commands without a sandbox.
+    @ViewBuilder private var machineStrips: some View {
+        if let machines = model.automationMachines {
+            let machine = machines.machine(of: slug)
+            if case .offline(let since) = machine.health {
+                AutomationMachineStrip(
+                    dot: .quiet,
+                    text: "No connection to \(machine.name) since \(since). \(entry.displayName) keeps running "
+                        + "there; this is its state as of then.",
+                    link: "Reconnect"
+                ) { machines.machines.perform(.reconnect(machine.name)) }
+            } else if let problem = machines.sandboxProblem(of: slug, runsCommands: automation.runsCommands) {
+                AutomationMachineStrip(dot: .error, text: problem, link: "Fix on \(machine.name)…") {
+                    machines.machines.perform(.fixSandbox(machine.name))
+                }
+            } else if let held = machines.keyProblem(of: slug) {
+                AutomationMachineStrip(dot: .error, text: held.sentence, link: "Set key…") {
+                    machines.setKey(held.connection, machine.name)
+                }
+            }
+        }
     }
 
     // MARK: - Project
@@ -171,8 +245,25 @@ struct AutomationGeneralFields: View {
         if model.app.project(at: root)?.repository.isMultiRepo == true {
             return "A folder, one project in Drakkar. The agent reads all its repositories."
         }
+        // With servers, the project has a place on each machine: the automation reads the one on its own.
+        if let machines = model.automationMachines, machines.showsWhere {
+            let machine = machines.machine(of: slug)
+            return "Reads the project's place on \(machine.kind == .thisMac ? "this Mac" : machine.name)."
+        }
         let name = projectOptions.first { $0.id == path }?.label ?? AutomationsPage.fallbackProjectName(path)
         return "Reads \(name) in its main folder, read only. Tasks go to its backlog."
+    }
+
+    /// The folder of the project's place on the server the automation runs on, `~` for its home: `~/projects/drakkar`;
+    /// `nil` on this Mac.
+    private var serverProjectFolder: String? {
+        guard let path = automation.projectPath, let machine = model.automationMachines?.label(of: slug) else {
+            return nil
+        }
+        guard var home = model.app.machines.reached[machine.name]?.home.path(percentEncoded: false) else { return path }
+        if home.hasSuffix("/") { home.removeLast() }
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     private var projectRow: some View {
@@ -182,7 +273,8 @@ struct AutomationGeneralFields: View {
                 options: projectOptions,
                 selected: automation.projectPath ?? Self.noProject,
                 width: AutomationsMetrics.projectWidth,
-                listWidth: FlowsSettingsMetrics.choiceListWidth
+                listWidth: FlowsSettingsMetrics.choiceListWidth,
+                fieldNote: serverProjectFolder
             ) { id in
                 ui.change(slug) { $0.projectPath = id == Self.noProject ? nil : id }
             }
@@ -263,8 +355,25 @@ struct AutomationGeneralFields: View {
             if case .custom(let cron) = automation.schedule { return AutomationsPage.cronWords(cron) ?? "Cron format" }
             return nil
         }
-        let next = AutomationsPage.nextRun(of: automation, now: Date())
-        let ending = entry.isEnabled ? ". If the Mac slept, it runs once on wake." : "."
+        let now = Date()
+        let server = model.automationMachines?.label(of: slug)
+        var next = AutomationsPage.nextRun(of: automation, now: now)
+        if let server, let shown = next {
+            next =
+                shown
+                + AutomationsPage.serverClock(
+                    of: automation,
+                    now: now,
+                    machine: server.name,
+                    zone: model.automationMachines?.machines.details[server.name]?.timeZone
+                )
+        }
+        let ending =
+            switch (entry.isEnabled, server) {
+            case (false, _): "."
+            case (true, nil): ". If the Mac slept, it runs once on wake."
+            case (true, let server?): ". If \(server.name) was down, it runs once when it's back."
+            }
         if case .custom(let cron) = automation.schedule {
             let words = AutomationsPage.cronWords(cron) ?? "Cron format"
             let lowered = next.map { $0.prefix(1).lowercased() + $0.dropFirst() } ?? "none"

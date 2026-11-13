@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -24,9 +25,11 @@ enum MultiRepoMCPScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarCore/MCP/DrakkarMCPTools.swift",
-            "Sources/DrakkarCore/MCP/WorkspaceTaskArguments.swift",
-            "Sources/DrakkarCore/MCP/AddWorkspaceProjectArguments.swift",
+            "Sources/DrakkarState/Agents/AgentToolCaller.swift",
+            "Sources/DrakkarModel/MCP/",
+            "Sources/DrakkarModel/JSON/",
+            "Sources/DrakkarModel/LSP/",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Projects.swift",
@@ -40,11 +43,16 @@ enum MultiRepoMCPScenario {
             "Sources/DrakkarState/Review/ReviewStore+AgentGroupDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupMerge.swift",
+            "Sources/DrakkarHost/HostEngine+GroupMerge.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Group.swift",
+            "Sources/DrakkarProtocol/Workspaces/GroupMerge.swift",
+            "Sources/DrakkarModel/Worktrees/GroupMerge.swift",
             "Sources/DrakkarState/Review/GroupFinishTypes.swift",
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Trash.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+GroupFolders.swift",
+            "Sources/DrakkarHost/Workspaces/RootFiles.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoMCPScenario+Settings.swift",
             "Sources/DrakkarState/Agents/WorkspaceSettingsToolBroker.swift",

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -73,18 +74,7 @@ extension WorkspaceSettingsToolBroker {
     /// What a call asking for the project `asked`, every project with `nil`, learns when the trial it got is
     /// `running`, started by an earlier call; `nil` when that trial tries what it asked.
     private static func untried(_ asked: String?, by running: SetupTrial) -> String? {
-        // In one repository every trial tries the same setup.
-        guard !running.projects.isEmpty else { return nil }
-        let tried = WorkspaceTaskArguments.list(running.projects)
-        let tool = WorkspaceSettingsMCPTools.tryWorkspaceSetup
-        guard let asked else {
-            guard running.named != nil else { return nil }
-            return "That trial, started by an earlier call, tries only \(tried): the other projects were not "
-                + "tried. Call \(tool) without project again for a trial of every project."
-        }
-        if running.projects.contains(where: { $0.caseInsensitiveCompare(asked) == .orderedSame }) { return nil }
-        return "That trial, started by an earlier call, tries \(tried): \(asked) was not tried. Call \(tool) with "
-            + "project \(asked) again for its own trial."
+        WorkspaceSettingsWords.untried(asked, tried: running.projects, named: running.named)
     }
 
     /// Waits for `trial` at most ``setupAnswerLimit``; the outcome, once told, is forgotten.
@@ -95,10 +85,7 @@ extension WorkspaceSettingsToolBroker {
             return result
         case .stillRunning:
             let seconds = Int(setupAnswerLimit.components.seconds)
-            return MCPToolResult(
-                text: "The trial still runs after \(seconds) s: call \(WorkspaceSettingsMCPTools.tryWorkspaceSetup) "
-                    + "again for its outcome; it starts no second trial."
-            )
+            return MCPToolResult(text: WorkspaceSettingsWords.trialStillRuns(seconds: seconds))
         }
     }
 
@@ -124,12 +111,7 @@ extension WorkspaceSettingsToolBroker {
         }
         if let name, chosen.isEmpty { return .failure(Refusal(message: noProject(name, in: place))) }
         guard !chosen.isEmpty else {
-            return .failure(
-                Refusal(
-                    message: "No project of \(place.project.name) has a setup command, so there is nothing to try. "
-                        + "Save one with \(WorkspaceSettingsMCPTools.saveWorkspaceSettings) and project first."
-                )
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.nothingToTryInFolder(place.project.name)))
         }
         let refusals = chosen.compactMap { trialRefusal(of: $0.store, named: $0.root.name) }
         if !refusals.isEmpty { return .failure(Refusal(message: refusals.joined(separator: " "))) }
@@ -144,21 +126,14 @@ extension WorkspaceSettingsToolBroker {
         guard projects.contains(where: { $0.isRoot && $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
             return unknownProject(name, in: place)
         }
-        return "\(name) is the folder itself: its worktree is each workspace's folder, where no setup runs. Name one "
-            + "of its projects."
+        return WorkspaceSettingsWords.trialOfFolderItself(name)
     }
 
     /// Why the project `store` keeps no setup a trial may run, `nil` when it has one the user allowed.
     private static func trialRefusal(of store: ProjectStore, named name: String) -> String? {
         let settings = store.workspaceSettings()
-        guard settings.setup != nil else {
-            return "\(name) has no setup command, so there is nothing to try. Save one with "
-                + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) first."
-        }
-        guard settings.runsWithoutAsking else {
-            return "Not tried: \(name)'s commands are \(commandsState(of: settings)). "
-                + "Tell the user; Drakkar tries only commands the user allowed."
-        }
+        guard settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(name) }
+        guard settings.runsWithoutAsking else { return WorkspaceSettingsWords.notTried(name, commands(of: settings)) }
         return nil
     }
 
@@ -212,9 +187,7 @@ extension WorkspaceSettingsToolBroker {
         guard let review = app?.reviews?.store(for: store) ?? store.review else {
             return "Not deleted: Drakkar's Review is not ready. Ask the user to delete \(name) from Review."
         }
-        let teardown =
-            " Its teardown runs when the trash is emptied, a couple of minutes from now: workspace_settings then "
-            + "shows it as the last teardown of a deleted workspace."
+        let teardown = WorkspaceSettingsWords.trialTeardown
         if store.workspaceGroup(of: model) != nil {
             let deletion = await review.deleteGroupForAgent(model, caller: agentID)
             let text = AgentWorkspaceBroker.text(of: deletion)

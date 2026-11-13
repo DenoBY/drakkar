@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 /// Joins a conflict whose sides changed different words of the same lines.
 ///

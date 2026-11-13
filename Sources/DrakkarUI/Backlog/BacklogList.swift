@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The list screen of the Backlog: the bar with Filter, the filter chips and New task, the tasks by status, and
@@ -311,6 +312,7 @@ private final class BacklogRows: NSView {
             rowViews[number] = nil
         }
         let groupStatuses = Set(groups.map(\.status))
+        let root = controller.backlog?.root ?? ""
         for (status, heading) in headings where !groupStatuses.contains(status) {
             heading.removeFromSuperview()
             headings[status] = nil
@@ -329,7 +331,8 @@ private final class BacklogRows: NSView {
                     look: look(of: task),
                     isSelected: isSelected,
                     joinsAbove: isSelected && above,
-                    joinsBelow: isSelected && below
+                    joinsBelow: isSelected && below,
+                    machine: controller.machines?.machine(of: .backlogTask(task.number, root: root))
                 )
             }
         }
@@ -612,6 +615,8 @@ final class BacklogRowView: NSView {
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let word = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// The server of the task's workspace or agent, after its title.
+    private let machineLabel = MachineLabelView(name: "", tone: .normal)
     private var task: BacklogTask?
     private var look: BacklogRowLook?
 
@@ -620,7 +625,8 @@ final class BacklogRowView: NSView {
         time.alignment = .right
         title.lineBreakMode = .byTruncatingTail
         placeLabel.lineBreakMode = .byTruncatingTail
-        [number, label, more, title, branchMark, placeLabel, dot, word, time].forEach(addSubview)
+        [number, label, more, title, machineLabel, branchMark, placeLabel, dot, word, time].forEach(addSubview)
+        machineLabel.isHidden = true
     }
 
     @available(*, unavailable)
@@ -636,9 +642,15 @@ final class BacklogRowView: NSView {
         look: BacklogRowLook,
         isSelected: Bool,
         joinsAbove: Bool = false,
-        joinsBelow: Bool = false
+        joinsBelow: Bool = false,
+        machine: MachineSummary? = nil
     ) {
         self.task = task
+        machineLabel.isHidden = machine == nil
+        if let machine {
+            machineLabel.name = machine.name
+            machineLabel.tone = machine.health.tone
+        }
         self.look = look
         self.isSelected = isSelected
         self.joinsAbove = joinsAbove
@@ -783,7 +795,21 @@ final class BacklogRowView: NSView {
             x += size.width + Dims.chipGap
         }
         if !projectChips.isEmpty { x += 2 }
-        put(title, x: x, width: max(0, start + room - x))
+        let titleRoom = max(0, start + room - x)
+        guard !machineLabel.isHidden else {
+            put(title, x: x, width: titleRoom)
+            return
+        }
+        let labelWidth = min(machineLabel.fittingWidth, titleRoom)
+        let titleWidth = min(title.fittingWidth, max(0, titleRoom - labelWidth - DesignTokens.Space.s6))
+        put(title, x: x, width: titleWidth)
+        let labelHeight = MachineLabelView.height
+        machineLabel.frame = NSRect(
+            x: x + titleWidth + DesignTokens.Space.s6,
+            y: (height - labelHeight) / 2,
+            width: labelWidth,
+            height: labelHeight
+        )
     }
 
     private func put(_ label: NSView, x: CGFloat, width: CGFloat) {

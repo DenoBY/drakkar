@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -39,6 +41,9 @@ enum AutomationsSettingsScenario {
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
+            "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
+            "Sources/DrakkarModel/Automations/",
+            "Sources/DrakkarModel/MCP/AutomationMCPTools.swift",
             "Sources/DrakkarUI/Settings/AutomationsPage.swift",
             "Sources/DrakkarUI/Settings/AutomationsPageState.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsPage.swift",
@@ -65,6 +70,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarState/Automations/InboxStore.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarServices/Automations/",
+            "Sources/DrakkarHost/Automations/",
             "Sources/DrakkarServices/Claude/Headless/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now (an icon) with the fake agent, "
@@ -1192,7 +1198,7 @@ enum AutomationsSettingsScenario {
 
         let reported = try await runToEnd(s, settings: settings)
         let report = try await s.prepare("The run left a report in the Inbox") {
-            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder").url)
             let item = InboxItem(
                 id: UUID(),
                 automationID: reported.automationID,
@@ -1301,7 +1307,7 @@ enum AutomationsSettingsScenario {
             )
         }
         let (failure, told) = try await s.prepare("An earlier run of \(name) failed: its failure is in the Inbox") {
-            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder").url)
             let item = InboxItem(
                 id: UUID(),
                 automationID: id,
@@ -1325,7 +1331,7 @@ enum AutomationsSettingsScenario {
         _ = try await runToEnd(s, settings: settings)
         try await s.step("The run went well: the failure is in Archive, with no notice of it") {
         } expect: {
-            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder").url)
             try s.check(folder.item(failure.id)?.archivedAt != nil, "the failure archived on disk", got: "not")
             try s.check(inbox.item(failure.id)?.archivedAt != nil, "the failure in Archive", got: "in the Inbox")
             try s.check(inbox.railDot == nil, "no dot on the Inbox", got: "\(String(describing: inbox.railDot))")

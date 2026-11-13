@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -65,7 +65,6 @@ extension ProjectStore {
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
-        (owner ?? self).syncGroupModels(listed: self)
     }
 
     /// Returns the model for a listed worktree, the known one updated or a new one; `nil` when its folder
@@ -96,7 +95,12 @@ extension ProjectStore {
             )
             if entry.kind == .workspace || entry.kind == .legacyWorkspace { model.rename(savedNames[key]) }
         }
-        if availability == .missing, tabs(for: model).isEmpty { return nil }
+        // A missing row stays while a tab or an Inbox point needs it: only its Forget lets the point go.
+        if availability == .missing, tabs(for: model).isEmpty,
+            (owner ?? self).app?.inbox.takesPoint(workspace: key) != true
+        {
+            return nil
+        }
         model.update(from: entry, parent: parent, availability: availability)
         return model
     }
@@ -302,25 +306,12 @@ extension ProjectStore {
         in inventory: Inventory,
         workspaces: [WorkspaceModel]
     ) -> URL {
-        let mainKeys = Set(
-            [project.root, inventory.entries.first?.worktree.path].compactMap(\.self).map(PathKey.normalized)
-        )
-        if let root = entry.marker?.root.map({ PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) {
-            if mainKeys.contains(root) { return main.path }
-            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == root }) {
-                return workspace.path
-            }
+        let keys = Set(workspaces.map { PathKey.normalized($0.path) })
+        guard let parent = inventory.copyParent(of: entry, root: project.root, workspaces: keys) else {
+            return main.path
         }
-        var parent = entry.parent
-        // Bounded: the parents come from paths and markers, a loop must not hang the refresh.
-        for _ in 0..<inventory.entries.count {
-            guard let current = parent else { break }
-            let key = PathKey.normalized(current)
-            if mainKeys.contains(key) { return main.path }
-            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) { return workspace.path }
-            parent = inventory.entries.first { PathKey.normalized($0.worktree.path) == key }?.parent
-        }
-        return main.path
+        let key = PathKey.normalized(parent)
+        return workspaces.first { PathKey.normalized($0.path) == key }?.path ?? main.path
     }
 
     /// Forgets the saved names of workspace folders that are gone, under the folders workspaces go to.
@@ -475,6 +466,8 @@ extension ProjectStore {
             copy.noteAhead(at: (head, target))
             return
         }
+        // Drakkar's own Merge holds it: that merge tells the backlog, with the commit it made in the target.
+        guard !finishingByUser.contains(PathKey.normalized(copy.path)) else { return }
         if let seen = copy.aheadTip, seen == (head, target), !copy.isMerged {
             copy.markMerged(tip: head)
             noteMergedInBacklog(copy, commit: copy.mergeCommit)
@@ -631,7 +624,7 @@ extension ProjectStore {
     private static func isStoppedByQuit(_ reason: BusyReason) -> Bool {
         switch reason {
         case .process, .leftBehind, .agentLock(_, alive: true): true
-        case .agentLock(_, alive: false), .foreignLock, .drakkarTab, .setup: false
+        case .agentLock(_, alive: false), .foreignLock, .drakkarTab, .setup, .unchecked: false
         }
     }
 
@@ -706,17 +699,18 @@ extension ProjectStore {
     /// it when that entry points to the missing folder, and removes its row.
     ///
     /// The sidebar asks first when one of its tabs is busy (``tabs(for:)``, ``TabModel/closingInterrupts``).
-    package func forgetMissing(_ copy: WorkspaceModel) {
+    /// Without an answer from the copy's machine nothing is forgotten.
+    package func forgetMissing(_ copy: WorkspaceModel) async {
         guard copy.availability == .missing, !copy.isMain else { return }
         let key = PathKey.normalized(copy.path)
         if let gitdir = inventory?.gitdirs.first(where: { PathKey.normalized($0.key) == key })?.value {
             do {
-                try services.dropWorktreeEntry(gitdir)
-            } catch WorktreeAdminError.entryNotFound {
+                try await services.inventory.forgetEntry(gitdir: gitdir)
+            } catch WorktreeEntryError.entryNotFound {
                 // Already gone: git pruned it, or the user did.
             } catch {
                 // The folder came back or the entry is not what it seems; the next refresh shows which.
-                notice = .failure(title: "\(copy.name) not forgotten", detail: String(describing: error))
+                notice = .failure(title: "\(copy.name) not forgotten", detail: Self.message(of: error))
                 return
             }
         }
@@ -741,28 +735,10 @@ extension ProjectStore {
     package func requestForget(_ copy: WorkspaceModel) {
         let busy = tabs.filter { $0.workspacePath == copy.path && $0.closingInterrupts }
         guard !busy.isEmpty, app?.settings.askBeforeClosingWorkingAgent ?? true else {
-            forgetMissing(copy)
+            Task { await forgetMissing(copy) }
             return
         }
         dialog = .close(CloseRequest(tabIDs: busy.map(\.id), forgetting: copy.path))
-    }
-
-    /// The folder Show where it was and Reveal in Finder show for a copy: its own, or the nearest one
-    /// above it that is still there when the copy's folder is gone.
-    package func folderToReveal(of copy: WorkspaceModel) -> URL {
-        nearestFolder(to: copy.path)
-    }
-
-    /// The folder at `path`, or the nearest one above it that is still there: Show where it was of a
-    /// workspace whose folder is gone.
-    package func nearestFolder(to path: URL) -> URL {
-        var folder = path
-        // Bounded by the depth of the path; `/` always exists.
-        for _ in path.pathComponents {
-            if services.files.kind(of: folder) == .folder { return folder }
-            folder = folder.deletingLastPathComponent()
-        }
-        return folder
     }
 
     // MARK: - External actions
@@ -808,15 +784,19 @@ extension ProjectStore {
     /// workspace root and `<common dir>/worktrees` when the project is a linked worktree.
     ///
     /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
-    func updateFolderWatches() {
+    func updateFolderWatches() async {
         guard isWatching else { return }
-        let wanted = watchedFolders()
+        folderWatchUpdates += 1
+        let update = folderWatchUpdates
+        let wanted = await watchedFolders()
+        // Re-check after await: the watching may have stopped, or a later update read the folders anew.
+        guard isWatching, update == folderWatchUpdates else { return }
         for (key, task) in folderWatchTasks where wanted[key] == nil {
             task.cancel()
             folderWatchTasks[key] = nil
         }
         for (key, folder) in wanted where folderWatchTasks[key] == nil {
-            let changes = services.fileWatcher.changes(under: folder, latency: Self.watchLatency)
+            let changes = services.folderWatcher.changes(under: folder, latency: Self.watchLatency)
             folderWatchTasks[key] = Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }
@@ -829,7 +809,7 @@ extension ProjectStore {
     }
 
     /// The folders ``updateFolderWatches()`` watches, by normalized path; only those that exist.
-    func watchedFolders() -> [String: URL] {
+    func watchedFolders() async -> [String: URL] {
         let rootKey = PathKey.normalized(project.root) + "/"
         var folders: [URL] = []
         if let layout = worktreeLayout, layout.root != nil {
@@ -839,10 +819,16 @@ extension ProjectStore {
             folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
         }
         var wanted: [String: URL] = [:]
-        for folder in folders where services.files.kind(of: folder) == .folder {
+        for folder in folders {
             let key = PathKey.normalized(folder)
             // The root's own stream already sees what is inside it.
-            if !(key + "/").hasPrefix(rootKey) { wanted[key] = folder }
+            guard !(key + "/").hasPrefix(rootKey) else { continue }
+            switch await services.files.isFolder(folder) {
+            case true?: wanted[key] = folder
+            // One its machine could not tell of keeps the watch it has.
+            case nil where folderWatchTasks[key] != nil: wanted[key] = folder
+            default: break
+            }
         }
         return wanted
     }

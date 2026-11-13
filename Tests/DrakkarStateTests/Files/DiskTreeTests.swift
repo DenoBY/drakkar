@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -119,6 +120,26 @@ struct DiskTreeTests {
             copies: [root]
         )
         #expect(rescan.copies[root] == .all)
+    }
+
+    @Test("A server's events count by its paths as written: a link this Mac has at the same path leads nowhere")
+    func serverPathsAsWritten() async throws {
+        let base = FileManager.default.temporaryDirectory.appending(path: "drakkar-server-paths-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let root = base.appending(path: "copy", directoryHint: .isDirectory)
+        let elsewhere = base.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        // This Mac's own link where the server has a folder.
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "src"), withDestinationURL: elsewhere)
+        try Data("print()".utf8).write(to: elsewhere.appending(path: "a.py"))
+        let event = FileEvent(path: root.appending(path: "src/a.py").path(percentEncoded: false), flags: .modified)
+
+        let onServer = await FilesStore.affected(by: [event], documents: [], copies: [root], onThisMac: false)
+        let onThisMac = await FilesStore.affected(by: [event], documents: [], copies: [root], onThisMac: true)
+
+        #expect(onServer.copies[root] != nil)
+        #expect(onThisMac.copies[root] == nil)
     }
 
     @Test("A folder renamed or removed touches the open files inside it, not those beside it")

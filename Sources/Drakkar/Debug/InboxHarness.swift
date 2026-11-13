@@ -1,4 +1,7 @@
-import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -14,7 +17,6 @@ enum InboxHarnessServices {
     static func make(root: URL) -> AutomationServices {
         let folder = folder(root: root)
         let runner = SystemProcessRunner()
-        let watcher = SystemFileWatcher()
         let trash = FileFlowStore.trash(into: root.appending(path: ".inbox-trash", directoryHint: .isDirectory))
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",
@@ -22,12 +24,13 @@ enum InboxHarnessServices {
             program: "/usr/bin/true",
             control: SystemLaunchControl(processes: runner)
         )
+        let client = HarnessAutomations.client(folder: folder, trash: trash)
         return AutomationServices(
             folder: folder,
-            store: FileAutomationStore(folder: folder, watcher: watcher, trash: trash),
+            host: HostAutomations(client: client),
+            inbox: HostInbox(client: client),
             connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: false,
                 processes: runner,
@@ -38,8 +41,7 @@ enum InboxHarnessServices {
             usesStandardFolder: false,
             client: MCPClient(clientVersion: "0.0.0"),
             processes: runner,
-            home: root,
-            trash: trash
+            home: root
         )
     }
 
@@ -76,7 +78,7 @@ enum InboxHarnessServices {
                     InboxSample.problemNoProject(chats: chats, now: now),
                     InboxSample.blockedRun(check: check, project: other, now: now),
                 ]
-            let folder = InboxFolder(folder: support)
+            let folder = InboxFolder(folder: support.url)
             for item in items { try? folder.write(item) }
             await store.inbox.reload()
             project.openInbox()
@@ -97,10 +99,10 @@ enum InboxHarnessServices {
     /// their own, and the one asked for last waits in the queue.
     private static func startTasks(_ store: AppStore, of automation: UUID, support: AppSupportFolder) async {
         let runID = UUID()
-        try? AutomationRunStore(folder: support).write(
+        try? AutomationRunStore(folder: support.url).write(
             AutomationRun(id: runID, automationID: automation, status: .running, startedAt: Date())
         )
-        let requests = AutomationRequestFolder(folder: support)
+        let requests = AutomationRequestFolder(folder: support.url)
         func ask(_ task: InboxSample.AskedTask) {
             let request = AutomationTaskRequest(runID: runID, title: task.title, prompt: task.prompt)
             _ = try? requests.submit(.startTask(request), now: Date())

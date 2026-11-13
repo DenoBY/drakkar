@@ -1,0 +1,529 @@
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// A project with a place on a server in its one tab.
+///
+/// After Connect a server, the project gets a checkout on the
+/// server, as Add to leaves it; the sidebar lists the server's main checkout with its machine label under this Mac's,
+/// a click on it shows the server's place with its branch button `main · dev-1`, and its New shell tab runs a shell in
+/// a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
+/// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
+/// place that follows the host's log, then removes the machine with Stop drakkar-host and Delete ~/.drakkar-host.
+///
+/// One strip holds the tabs of both places, this Mac's first, the server's with `· dev-1` after its name: a click on a
+/// tab shows its place, and the next launch lines them up the same once the place's tab is back, with the place on show
+/// at quit on show again. With sundial closed, Settings › Machines still lists its place, and Logs opens a window.
+///
+/// Remove from <server>… of the server's YOUR BRANCH row takes the place's folder to the server's Trash with a notice
+/// whose Undo brings it back; with tabs open on the place the card refuses until they are closed.
+enum ServerPlaceScenario {
+    static let scenario = Scenario(
+        block: .machines,
+        covers: ScenarioPaths(
+            "Sources/Drakkar/ServerPlaces.swift",
+            "Sources/DrakkarState/Machines/AppStore+PlaceStores.swift",
+            "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
+            "Sources/DrakkarState/Agents/AppStore+ServerAgents.swift",
+            "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Places.swift",
+            "Sources/DrakkarState/Project/ProjectStore+PlaceStrip.swift",
+            "Sources/DrakkarUI/Tabs/TabStripView.swift",
+            "Sources/DrakkarState/Project/ProjectStore+ServerTerminals.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Places.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
+            "Sources/DrakkarMachineLink/PlaceMarks.swift",
+            "Sources/DrakkarMachineLink/PlaceSheets+NewWorkspace.swift",
+            "Sources/DrakkarMachineLink/PlaceSheets.swift",
+            "Sources/DrakkarMachineLink/PlaceSheets+Remove.swift",
+            "Sources/DrakkarState/Machines/AppStore+PlaceRemoval.swift",
+            "Sources/DrakkarUI/Machines/MachinePlaceMenu.swift",
+            "Sources/DrakkarUI/Machines/RemoveFromMachineView.swift",
+            "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
+            "Sources/DrakkarState/Machines/HostLogPanes.swift",
+            "Sources/DrakkarUI/Machines/HostLogWindowController.swift",
+            "Sources/DrakkarRemote/Install/HostCommands.swift",
+            "Sources/DrakkarHostLinux/Sessions/SessionSupervisor.swift",
+        ),
+        summary:
+            "A project with a place on a Docker server: its main checkout there lists under this Mac's with the "
+            + "machine's label, a click shows that place with the branch button main · dev-1, and New shell tab runs "
+            + "a shell in a session on the server that the pane attaches to; after a relaunch the tab comes back with a "
+            + "new shell, the old one ended at quit; Logs of Settings › Machines opens a tab there that follows the "
+            + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host; Remove "
+            + "from dev-1… of main's row there takes the folder to the server's Trash, Undo of its notice brings it "
+            + "back, and with a tab open on the place the card refuses; one strip holds this Mac's tab and the "
+            + "server's with · dev-1 after its name, a click on either shows its place, and the next launch lines them "
+            + "up the same with the server's place on show again; with sundial closed Settings › Machines still lists "
+            + "its place there and Logs opens the host's log in a window of its own",
+        launches: 4,
+        needsServer: true
+    ) { s in
+        let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
+        s.ui.exposeSwiftUIAccessibility()
+        switch s.launch {
+        case 1: try await ServerConnectScenario.connect(server, s: s)
+        case 2: try await showPlace(on: server, s: s)
+        case 3: try await placeTabAgain(on: server, s: s)
+        default: try await logsAndRemove(server, s: s)
+        }
+    }
+
+    // MARK: - Second launch
+
+    private static func showPlace(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let folder = try await s.prepare("A checkout of sundial on \(server.name)") {
+            try await server.run(
+                "mkdir -p projects/sundial && cd projects/sundial && git init -q -b main"
+                    + " && git -c user.name=Scenario -c user.email=scenario@drakkar.dev commit -q --allow-empty"
+                    + " -m 'Start sundial' && pwd"
+            )
+        }
+        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
+        let window = try await s.openProject(repo)
+        var hostId: HostID?
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
+        } expect: {
+            let reach = try s.found(store.machines.reached[server.name], "\(server.name) answering")
+            hostId = reach.hostId
+        }
+        try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
+            let id = try s.found(hostId, "the host id of \(server.name)")
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+            // The server's host keeps the place too, as after Use a folder: Remove from takes only a place it keeps.
+            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
+            store.addPlace(place, toProjectAt: repo)
+        }
+        let project = try s.ui.project(at: repo)
+        var placeRow: WorkspaceRowView?
+        try await s.step("Look at the sidebar", within: .seconds(30)) {
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            try s.check(
+                place.main.branch == "main",
+                "main read on \(server.name)",
+                got: "\(place.main.branch ?? "none")"
+            )
+            placeRow = try mainRow(on: server.name, in: window)
+        }
+        await s.shot("places", of: window)
+        _ = try s.found(placeRow, "the row of main on \(server.name)")
+        try await removeAndUndo(on: server, project: project, in: window, s: s)
+
+        try await s.step("Press ⌘T") {
+            try s.user.press("t", .command, in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Shell", in: window)
+        }
+        try await s.step("Click Shell", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Shell", in: window))
+        } expect: {
+            let tab = try s.found(project.openTabs.first, "a shell tab of this Mac")
+            try s.check(project.openTabs.count == 1, "one tab of this Mac", got: "\(project.openTabs.count)")
+            try requireStrip([tab], selected: 0, in: window, s: s)
+        }
+
+        try await s.step("Click main on \(server.name)") {
+            let row = try mainRow(on: server.name, in: window)
+            let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+            try s.user.click(at: center, in: window)
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place")
+            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
+            _ = try s.ui.menuItem("New shell tab", in: window)
+        }
+        await s.shot("place-shown", of: window)
+
+        try await s.step("Click New shell tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("New shell tab", in: window))
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place")
+            let pane = try s.found(place.tabs.first?.orderedPanes.first, "a pane in the place's tab")
+            try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
+            let command = pane.command?.command ?? ""
+            try s.check(command.contains("drakkar-remote"), "the surface attaching to it", got: command)
+            try s.check(pane.exit == nil, "the pane running", got: "\(String(describing: pane.exit))")
+        }
+        await s.shot("server-shell", of: window)
+        try await oneStrip(project: project, in: window, s: s)
+        try await s.quitForNextLaunch(from: window)
+    }
+
+    /// This Mac's tab and the server's in one strip: a click on either shows its place with it in front.
+    private static func oneStrip(project: ProjectStore, in window: NSWindow, s: ScenarioContext) async throws {
+        let place = try s.found(project.placeStores.first, "the store of the place")
+        let macTab = try s.found(project.openTabs.first, "this Mac's tab")
+        let placeTab = try s.found(place.openTabs.first, "the place's tab")
+        try await s.step("Look at the tab strip") {
+        } expect: {
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
+        }
+        await s.shot("one-strip", of: window)
+        try await s.step("Click this Mac's tab") {
+            try s.user.press(try s.ui.tabStrip(in: window).tabs[0])
+        } expect: {
+            try s.check(project.shownStore === project, "the tab shows this Mac's place", got: "the server's")
+            try s.check(project.activeTab === macTab, "this Mac's tab in front", got: "another")
+            try requireStrip([macTab, placeTab], selected: 0, in: window, s: s)
+        }
+        await s.shot("one-strip-mac", of: window)
+        try await s.step("Click the tab on the server") {
+            try s.user.press(try s.ui.tabStrip(in: window).tabs[1])
+        } expect: {
+            try s.check(project.shownStore === place, "the tab shows the server's place", got: "this Mac's")
+            try s.check(place.activeTab === placeTab, "the server's tab in front", got: "another")
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
+        }
+    }
+
+    /// Checks that the strip on screen in `window` shows `tabs` in that order, each with its title, the one at
+    /// `selected` selected.
+    private static func requireStrip(
+        _ tabs: [TabModel],
+        selected: Int,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) {
+        let project = try s.found(s.app.store.projects.first, "the project")
+        let strip = project.strip.tabs
+        try ScenarioCheckFailure.requireEqual(
+            strip.map(\.tab.id),
+            tabs.map(\.id),
+            "the strip's order: this Mac's tab first"
+        )
+        let shown = try s.ui.tabStrip(in: window).tabs
+        // A tab open on the server carries its machine after its name.
+        let machines = s.app.store.machines
+        try ScenarioCheckFailure.requireEqual(
+            shown.map { $0.accessibilityLabel() ?? "" },
+            strip.map { entry in
+                let title = entry.store.title(of: entry.tab)
+                guard entry.store.isServerPlace, let name = machines.serverName(of: entry.store.place.hostId) else {
+                    return title
+                }
+                return "\(title) · \(name)"
+            },
+            "the tabs on screen"
+        )
+        let lit = shown.indices.filter { shown[$0].isAccessibilitySelected() }
+        try ScenarioCheckFailure.requireEqual(lit, [selected], "the selected tab")
+    }
+
+    // MARK: - Third launch
+
+    private static func placeTabAgain(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        try await s.step("Wait for the place's tab on \(server.name) to come back", within: .seconds(60)) {
+        } expect: {
+            let project = try s.found(store.projects.first, "sundial open again")
+            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab")
+            try s.check(pane.serverSession != nil, "a new shell on \(server.name)", got: "none yet")
+            let command = pane.command?.command ?? ""
+            try s.check(command.contains("drakkar-remote"), "the surface attaching to it", got: command)
+        }
+        var sessions: [TerminalSessionInfo] = []
+        try await s.step("List the sessions on \(server.name)", within: .seconds(30)) {
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+            sessions = try await client.call(.terminalList, Empty())
+        } expect: {
+            // The shell of the last launch ended at its quit: only the new one runs.
+            try s.check(sessions.count == 1, "one session, the new shell", got: "\(sessions.count)")
+        }
+        let project = try s.found(store.projects.first, "sundial")
+        let window = try s.ui.projectWindow(of: project.project.root)
+        try await s.step("Look at the tab strip") {
+        } expect: {
+            let macTab = try s.found(project.openTabs.first, "this Mac's tab back")
+            let place = try s.found(project.placeStores.first, "the place")
+            let placeTab = try s.found(place.openTabs.first, "the place's tab back")
+            // The place on show at the last quit is on show again, its tab the selected one.
+            try s.check(project.shownStore === place, "the server's place on show again", got: "this Mac's")
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
+        }
+        await s.shot("place-tab-again", of: window)
+        try await s.quitForNextLaunch(from: window)
+    }
+
+    // MARK: - Fourth launch
+
+    /// Logs of Settings › Machines opens a tab on the server that follows the host's log; Remove machine with Stop and
+    /// Delete stops the host with its shell and deletes its folder there.
+    private static func logsAndRemove(_ server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        var place: ProjectStore?
+        try await s.step("Wait for sundial's place on \(server.name)", within: .seconds(60)) {
+        } expect: {
+            let project = try s.found(store.projects.first, "sundial open again")
+            let found = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            place = found
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+            // The tab of the last launch comes back once the place read the server: Logs adds one to it.
+            try s.check(!found.tabs.isEmpty, "the place's tab of the last launch back", got: "no tab yet")
+        }
+        let window = try s.ui.projectWindow(of: try s.found(store.projects.first, "sundial").project.root)
+        try await removeRefusedForTabs(on: server, in: window, s: s)
+        try await closeOtherTabs(in: window, s: s)
+        let tabsBefore = place?.tabs.count ?? 0
+        var shown: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: window)
+        } expect: {
+            shown = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
+                "the Settings window"
+            )
+        }
+        let settings = try s.found(shown, "the Settings window")
+        try await s.step("Click Machines", within: .seconds(45)) {
+            try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
+        } expect: {
+            let row = try s.ui.accessibleButton(server.name, in: settings)
+            try ScenarioCheckFailure.requireEqual(row.value, "setup not finished", "\(server.name)'s status")
+            _ = try s.ui.accessibleButton("Logs", in: settings)
+        }
+        await s.shot("machines-links", of: settings)
+
+        try await s.step("Click Logs", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Logs", in: settings))
+        } expect: {
+            let place = try s.found(place, "the place")
+            try s.check(place.tabs.count == tabsBefore + 1, "a tab of its own", got: "\(place.tabs.count) tabs")
+            let pane = try s.found(place.tabs.last?.orderedPanes.first, "the Logs tab's pane")
+            try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
+            // The session's own process names its program too: only the program's line starts with it.
+            let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
+            try s.check(tail == "1", "tail following the host's log there", got: tail)
+            let tab = try s.found(place.tabs.last, "the Logs tab")
+            try ScenarioCheckFailure.requireEqual(
+                place.title(of: tab),
+                HostLogPanes.title(of: server.name),
+                "the Logs tab's name"
+            )
+        }
+        await s.shot("logs-tab", of: window)
+        try await logsWithoutProject(server, settings: settings, s: s)
+
+        try await s.step("Click Remove machine…") {
+            try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
+            let boxes = try boxes(in: settings, s: s).map(\.value)
+            try s.check(boxes == ["off", "off"], "Stop and Delete, both off", got: "\(boxes)")
+        }
+        try await s.step("Tick Stop drakkar-host, then Delete ~/.drakkar-host") {
+            try s.user.press(try box(stopTitle, in: settings, s: s))
+            try s.user.press(try box(deleteTitle, in: settings, s: s))
+        } expect: {
+            let boxes = try boxes(in: settings, s: s).map(\.value)
+            try s.check(boxes == ["on", "on"], "both ticked", got: "\(boxes)")
+        }
+        await s.shot("remove-sheet", of: settings)
+
+        try await s.step("Click Remove", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
+        } expect: {
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
+            let folder = try await server.run("test -e ~/.drakkar-host && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "gone", "~/.drakkar-host on \(server.name)")
+            let left = try await server.run("ps -o args | grep -cE '[d]rakkar-host|[t]ail -F' || true")
+            try ScenarioCheckFailure.requireEqual(left, "0", "nothing of the host running there")
+            // The window of its host's log went with it.
+            let logs = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
+            try s.check(logs.isEmpty, "the log's window closed", got: "\(logs.count) open")
+            try s.check(s.app.store.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
+        }
+        await s.shot("removed", of: settings)
+    }
+
+    /// Close other tabs of this Mac's tab closes the server's tab of the strip too.
+    private static func closeOtherTabs(in window: NSWindow, s: ScenarioContext) async throws {
+        let project = try s.found(s.app.store.projects.first, "sundial")
+        let macTab = try s.found(project.openTabs.first, "this Mac's tab")
+        try await s.step("Right-click this Mac's tab") {
+            try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[0])
+        } expect: {
+            _ = try s.ui.menuItem("Close other tabs", in: window)
+        }
+        // The server's shell waits at its prompt there: the helper that shows it on this Mac is no program, so
+        // nothing asks.
+        try await s.step("Click Close other tabs", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the place")
+            let dialog = project.dialog ?? place.dialog
+            try s.check(dialog == nil, "no question", got: "\(String(describing: dialog))")
+            try s.check(place.openTabs.isEmpty, "the server's tab closed", got: "\(place.openTabs.count) open")
+            try requireStrip([macTab], selected: 0, in: window, s: s)
+        }
+    }
+
+    /// With sundial closed, Settings › Machines still lists its place there, and Logs opens the host's log in a window
+    /// of its own, which Logs again brings forward.
+    private static func logsWithoutProject(
+        _ server: ScenarioServer,
+        settings: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let store = s.app.store
+        try await s.prepare("Close sundial") {
+            store.closeProject(try s.found(store.projects.first, "sundial"))
+        }
+        try await s.step("Look at \(server.name)'s projects", within: .seconds(30)) {
+        } expect: {
+            try s.check(store.projects.isEmpty, "sundial closed", got: "\(store.projects.count) open")
+            try s.check(s.ui.showsText("sundial", in: settings), "sundial listed though not open", got: "not there")
+            _ = try s.ui.accessibleButton("Remove…", in: settings)
+        }
+        await s.shot("machines-closed-project", of: settings)
+        var shown: NSWindow?
+        try await s.step("Click Logs", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Logs", in: settings))
+        } expect: {
+            let window = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is HostLogWindowController },
+                "the log's window"
+            )
+            try ScenarioCheckFailure.requireEqual(window.title, HostLogPanes.title(of: server.name), "its title")
+            let pane = try s.found(store.hostLogs.pane(of: server.name), "the log's pane")
+            try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
+            // The tab of the closed project ended its tail: one follows the log now.
+            let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
+            try s.check(tail == "1", "one tail following the host's log there", got: tail)
+            shown = window
+        }
+        await s.shot("log-window", of: try s.found(shown, "the log's window"))
+        try await s.step("Click Logs again") {
+            try s.user.press(try s.ui.accessibleButton("Logs", in: settings))
+        } expect: {
+            let windows = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
+            try s.check(windows.count == 1, "the same window", got: "\(windows.count) windows")
+        }
+    }
+
+    // MARK: - Remove from
+
+    /// Remove from <server>… of main's row there: the folder goes to the server's Trash, Undo of the notice brings it
+    /// back.
+    private static func removeAndUndo(
+        on server: ScenarioServer,
+        project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await openRemove(on: server, in: window, s: s)
+        try await s.step("Click Remove", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: window))
+        } expect: {
+            try s.check(project.placeStores.isEmpty, "the place gone from the tab", got: "still there")
+            let folder = try await server.run("test -e projects/sundial && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "gone", "projects/sundial on \(server.name)")
+            _ = try s.ui.button(
+                "Undo",
+                in: window,
+                inside: try s.notice("sundial removed from \(server.name)", in: window)
+            )
+        }
+        try await s.step("Click Undo", within: .seconds(45)) {
+            let notice = try s.notice("sundial removed from \(server.name)", in: window)
+            try s.user.press(try s.ui.button("Undo", in: window, inside: notice))
+        } expect: {
+            let folder = try await server.run("test -e projects/sundial && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "there", "projects/sundial back on \(server.name)")
+            let place = try s.found(project.placeStores.first, "the place back in the tab")
+            try s.check(place.main.branch == "main", "its main read again", got: place.main.branch ?? "none")
+            _ = try mainRow(on: server.name, in: window)
+        }
+    }
+
+    /// Remove from <server>… with the place's tab open: the card says to close it, Remove stays grey, Cancel leaves.
+    private static func removeRefusedForTabs(
+        on server: ScenarioServer,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await openRemove(on: server, in: window, s: s)
+        try await s.step("Look at the card") {
+        } expect: {
+            let refusal = "Close the tabs of sundial on \(server.name) first."
+            try s.check(s.ui.showsText(refusal, in: window), "the tabs to close first", got: "not there")
+            let remove = try s.ui.accessibleButton("Remove", in: window)
+            try s.check(!remove.isEnabled, "Remove grey", got: "enabled")
+        }
+        await s.shot("remove-refused", of: window)
+        try await s.step("Click Cancel") {
+            try s.user.press(try s.ui.accessibleButton("Cancel", in: window))
+        } expect: {
+            try s.check(
+                !s.ui.showsText("Remove sundial from \(server.name)?", in: window),
+                "the card closed",
+                got: "still up"
+            )
+        }
+    }
+
+    /// Right-clicks main's row on `server` and picks Remove from <server>…: the card comes up.
+    private static func openRemove(on server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
+        let title = "Remove from \(server.name)…"
+        try await s.step("Right-click main on \(server.name)") {
+            try s.user.rightClick(try mainRow(on: server.name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem(title, in: window)
+            // The folder is on the server: Finder has nothing to show.
+            try s.check(
+                (try? s.ui.menuItem("Reveal in Finder", in: window)) == nil,
+                "no Reveal in Finder",
+                got: "there"
+            )
+        }
+        await s.shot("place-menu", of: window)
+        try await s.step("Click \(title)", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem(title, in: window))
+        } expect: {
+            try s.check(s.ui.showsText("Remove sundial from \(server.name)?", in: window), "the card", got: "not up")
+        }
+    }
+
+    static let stopTitle = "Stop drakkar-host"
+    private static let deleteTitle = "Delete ~/.drakkar-host"
+
+    /// The boxes of the Remove sheet, Stop drakkar-host's and Delete ~/.drakkar-host's.
+    private static func boxes(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> [AccessibleElement]
+    {
+        [try box(stopTitle, in: window, s: s), try box(deleteTitle, in: window, s: s)]
+    }
+
+    /// The box of the Remove sheet named `title`: a check box that reads its line.
+    static func box(_ title: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> AccessibleElement
+    {
+        let boxes = s.ui.accessibleElements(in: window).filter { $0.role == .checkBox }
+        return try s.found(boxes.first { $0.reads(title) }, "the box of \(title)", got: "\(boxes.map(\.name))")
+    }
+
+    /// The YOUR BRANCH row of main on the machine named `machine`: its name and its label.
+    static func mainRow(on machine: String, in window: NSWindow) throws(ScenarioCheckFailure)
+        -> WorkspaceRowView
+    {
+        let rows = UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? WorkspaceRowView }
+        let row = rows.first { row in
+            let views = UIProbe.subtree(row)
+            let texts = views.compactMap { ($0 as? NSTextField)?.stringValue }
+            let labels = views.compactMap { $0 as? MachineLabelView }.filter { !$0.isHidden }.map(\.name)
+            return UIProbe.isOnScreen(row) && texts.contains("main") && labels.contains(machine)
+        }
+        guard let row else {
+            throw ScenarioCheckFailure(expected: "a row of main labelled \(machine)", actual: "none on screen")
+        }
+        return row
+    }
+}

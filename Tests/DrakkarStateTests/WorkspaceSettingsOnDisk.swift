@@ -1,0 +1,26 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarServices
+import Foundation
+
+nonisolated extension ProjectWorkspaceSettings {
+    /// The settings of `project` as its files on this disk and `preferences` make them, read as its host reads them.
+    static func onDisk(
+        project: URL,
+        preferences: ProjectPreferences,
+        agents: AgentRegistry = AgentAdapters.registry
+    ) -> ProjectWorkspaceSettings {
+        let files = WorkspaceSettingsDisk.files(of: project, copyListFiles: agents.copyListFiles, log: SilentLog())
+        return read(files, preferences: preferences, agents: agents)
+    }
+
+    /// Tells whether the workspaces of `project` are set up, its files read on this disk as its host reads them.
+    static func isSetUpOnDisk(
+        project: URL,
+        preferences: ProjectPreferences,
+        agents: AgentRegistry = AgentAdapters.registry
+    ) -> Bool {
+        let files = WorkspaceSettingsDisk.files(of: project, copyListFiles: agents.copyListFiles, log: SilentLog())
+        return isSetUp(files, preferences: preferences)
+    }
+}

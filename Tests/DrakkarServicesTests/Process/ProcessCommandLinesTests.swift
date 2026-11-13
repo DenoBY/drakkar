@@ -1,12 +1,12 @@
-import DrakkarCore
+import DrakkarHostDarwin
 import Foundation
 import Testing
 
 @testable import DrakkarServices
 
-@Suite("SystemProcessCommandLines")
+@Suite("DarwinProcessTable command lines")
 struct ProcessCommandLinesTests {
-    let commandLines = SystemProcessCommandLines()
+    let commandLines = DarwinProcessTable()
 
     @Test("Reads the arguments a running process was started with")
     func readsRunningProcess() throws {

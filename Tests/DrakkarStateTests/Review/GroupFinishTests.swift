@@ -1,11 +1,12 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
 
-/// Merge, Push and pull requests of a workspace of a folder of several repositories: every project with
+/// Merge and Push of a workspace of a folder of several repositories: every project with
 /// commits, all of them or none for Merge, each on its own for Push.
 @MainActor
 @Suite("Finishing a workspace of several repositories", .serialized)
@@ -29,7 +30,12 @@ struct GroupFinishTests {
         rootSync: [String]? = nil,
         serviceRunner: (any ProcessRunner)? = nil
     ) async throws -> Setup {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"], serviceRunner: serviceRunner)
+        // A runner that steps in reaches the git of this Mac's host too, which merges.
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web"],
+            serviceRunner: serviceRunner,
+            gitThroughHost: serviceRunner != nil
+        )
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         if let rootSync { root.updatePreferences { $0.syncPaths = rootSync } }
@@ -237,7 +243,7 @@ struct GroupFinishTests {
     func carriesRootSyncedFolder() async throws {
         let setup = try await setup(rootFiles: ["notes/todo.md": "todo\n"], rootSync: ["notes"])
         let notes = setup.model.path.appending(path: "notes")
-        #expect(!RootFileLinks.isLink("notes", in: setup.model.path, root: setup.disk.repo("ivroshe")))
+        #expect(!RootLink.isLink("notes", in: setup.model.path, root: setup.disk.repo("ivroshe")))
         try Data("todo\nand the workspace's\n".utf8).write(to: notes.appending(path: "todo.md"))
         try Data("new\n".utf8).write(to: notes.appending(path: "new.md"))
         let root = setup.disk.repo("ivroshe").appending(path: "notes")
@@ -435,54 +441,32 @@ struct GroupFinishTests {
         #expect(try String(contentsOf: setup.api.appending(path: "notes.txt"), encoding: .utf8) == "agent's draft\n")
     }
 
-    @Test("An agent's merge overtaken by another run of Review while it reads refuses and leaves that run's own")
-    func agentMergeRechecksAfterReading() async throws {
+    @Test("An agent's merge holds Review while this Mac's host reads it: no other run of Review starts meanwhile")
+    func agentMergeHoldsReviewWhileReading() async throws {
         let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
         let setup = try await setup(serviceRunner: runner)
         let review = setup.review
         let apiBefore = try await head(setup.api, setup.disk)
         let worktree = setup.worktree("api")
-        // The commits of api the merge would take: read after the checks before reading, for its facts only.
+        let held = Mutex<Bool?>(nil)
+        // The commits of api the merge takes, which the host reads: another run of Review would start now.
         runner.stepIn(
             before: { request, arguments in
                 arguments.first == "log" && arguments.contains("main..feature/login")
                     && SteppingInRunner.runs(request, in: worktree)
             },
             step: { _ in
-                await MainActor.run { review.isRunning = true }
+                let running = await MainActor.run { review.isRunning }
+                held.withLock { $0 = $0 ?? running }
             }
         )
 
         let result = await review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: "pane-1")
 
-        #expect(!result.isMerged)
-        #expect(result.refusal == "Review is running another merge, push or delete. Try again when it is done.")
-        #expect(review.isRunning)
-        #expect(try await head(setup.api, setup.disk) == apiBefore)
-        review.isRunning = false
-    }
-
-    @Test("Retry of pull requests overtaken by another run of Review while it reads opens none")
-    func pullRequestRetryRechecksAfterReading() async throws {
-        let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
-        let setup = try await setup(serviceRunner: runner)
-        let review = setup.review
-        let worktree = setup.worktree("api")
-        runner.stepIn(
-            before: { request, arguments in
-                arguments.first == "log" && arguments.contains("main..feature/login")
-                    && SteppingInRunner.runs(request, in: worktree)
-            },
-            step: { _ in
-                await MainActor.run { review.isRunning = true }
-            }
-        )
-
-        await review.retryGroupPullRequests(setup.model, prefixes: ["api/"], title: "Login", body: "")
-
-        #expect(review.isRunning)
-        #expect(review.notice == nil)
-        review.isRunning = false
+        #expect(held.withLock { $0 } == true)
+        #expect(result.isMerged, "\(String(describing: result.refusal)) \(result.projects)")
+        #expect(!review.isRunning)
+        #expect(try await head(setup.api, setup.disk) != apiBefore)
     }
 
     @Test("Push that fails in one project pushes the other; Retry pushes only the one that failed")
@@ -557,46 +541,12 @@ struct GroupFinishTests {
 
         let result = await setup.review.mergeGroupForAgent(child, deleteAfter: false, caller: "pane-1")
 
-        #expect(result.isMerged, "\(result.answer)")
+        #expect(result.isMerged, "\(result.answer(undo: TrashKeeper.undoWindow))")
         #expect(result.projects.map(\.line) == ["api → feature/login · 1 commit"])
         #expect(result.leftOut == ["web"])
         #expect(disk.exists(setup.worktree("api").appending(path: "child.txt")))
         #expect(try await head(setup.api, disk) == apiMain)
-        #expect(result.answer.hasPrefix("Merged "))
-    }
-
-    @Test("Create pull requests pushes each project with commits and opens one pull request in each")
-    func pullRequestsByProject() async throws {
-        let setup = try await setup()
-        let disk = setup.disk
-        for name in ["api", "web"] {
-            let remote = disk.base.appending(path: "\(name).git", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
-            try await disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: remote)
-            try await disk.git(
-                "remote",
-                "add",
-                "origin",
-                remote.path(percentEncoded: false),
-                in: disk.repo("ivroshe/\(name)")
-            )
-        }
-
-        await setup.review.beginGroupPullRequests(setup.model)
-        guard case .groupPullRequest(let facts) = setup.review.dialog else {
-            Issue.record("Create pull requests did not open: \(String(describing: setup.review.notice))")
-            return
-        }
-        #expect(facts.projects.map(\.name) == ["api", "web"])
-        await setup.review.createGroupPullRequests(title: "Login", body: "Both", isDraft: false)
-
-        guard case .groupFinished(let report)? = setup.review.notice else {
-            Issue.record("No notice: \(String(describing: setup.review.notice))")
-            return
-        }
-        #expect(report.title == "Created 2 pull requests")
-        #expect(report.projects.map(\.line) == ["api #7 → main", "web #7 → main"])
-        #expect(setup.review.dialog == nil)
+        #expect(result.answer(undo: TrashKeeper.undoWindow).hasPrefix("Merged "))
     }
 
     @Test("A merge or rebase stopped in one project blocks Merge and names the project")

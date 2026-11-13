@@ -1,0 +1,253 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// A flow line whose check may run, and where.
+struct FlowCheckTarget: Sendable, Equatable {
+    let line: FlowLine
+    /// The folder of the pane's tab, where the command runs.
+    let folder: URL
+    /// The folder and the folders its agent reads beside it (`--add-dir`), whose files a check on changed files
+    /// compares.
+    let folders: [URL]
+}
+
+/// Runs the checks of flow lines that the agents' hooks post to `/flow`, and decides what the agent hears.
+///
+/// Which line runs, and where, the engine reads on each call (``FlowCheckTarget``): the pane from `X-Drakkar-Agent`,
+/// the flow of its project from the host's copy of the Mac's flows, the line only while it runs there and reads as
+/// its hook was written (`FlowLine.checkFingerprint`); again after the command, so a line turned off or changed
+/// meanwhile says nothing. An around-tools check runs only for a tool its line names.
+///
+/// A command runs as a script of `/bin/sh` from a private temporary file, byte for byte as the user wrote it and
+/// never spliced into another command line, in the pane's folder, with the call's body on stdin and without
+/// `DRAKKAR_TOKEN`; an after-tool check gets the edited file in `$FILE`. It is stopped at the line's time limit. The
+/// ``FlowCheckDialect`` of the agent that posted the call reads it and writes the reply.
+actor FlowChecks {
+    /// Reads the tree of a working copy as git would commit it (`GitClient.worktreeTree(in:)`).
+    typealias TreeReader = @Sendable (URL) async throws -> String
+
+    private let tree: TreeReader
+    private let commands: any ProcessRunner
+    private let log: any HostLog
+    /// Trees of the working copies when the user sent the last message, by session id, then folder.
+    private var snapshots: [String: [String: String]] = [:]
+    /// Session ids of ``snapshots``, oldest first.
+    private var snapshotOrder: [String] = []
+    /// How long reading the trees of all folders may take.
+    private let snapshotLimit: Duration
+
+    /// How many sessions keep a snapshot; the oldest goes first.
+    static let maxSnapshots = 64
+
+    /// - Parameters:
+    ///   - tree: Reads the tree of a working copy, for a check on the files a reply changed.
+    ///   - commands: Runs the lines' commands.
+    ///   - log: Where what went wrong goes.
+    ///   - snapshotLimit: How long reading the trees of a pane's folders may take.
+    init(tree: @escaping TreeReader, commands: any ProcessRunner, log: any HostLog, snapshotLimit: Duration) {
+        self.tree = tree
+        self.commands = commands
+        self.log = log
+        self.snapshotLimit = snapshotLimit
+    }
+
+    /// Answers a flow line's check call.
+    ///
+    /// - Parameters:
+    ///   - body: The call's body as the agent's hook sent it.
+    ///   - dialect: How the agent that posted it asks checks.
+    ///   - target: The line the call asks, and where it runs, as the engine has them now; `nil` when it may not run.
+    /// - Returns: The reply body, `nil` for an empty reply: the line does not apply, may not run, or has nothing to
+    ///   say.
+    func reply(
+        to body: Data,
+        dialect: any FlowCheckDialect,
+        target: @Sendable () async -> FlowCheckTarget?
+    ) async -> Data? {
+        guard let first = await target(), let input = dialect.checkInput(from: body) else { return nil }
+        let verdict = await decide(first, input: input, body: body, dialect: dialect)
+        // Re-check after await: the line may have been turned off or changed while its command ran.
+        guard let current = await target(), current.line == first.line else { return nil }
+        return dialect.reply(verdict, to: input)
+    }
+
+    // MARK: - Deciding
+
+    private func decide(
+        _ target: FlowCheckTarget,
+        input: FlowCheckInput,
+        body: Data,
+        dialect: any FlowCheckDialect
+    ) async -> FlowVerdict {
+        let line = target.line
+        switch (line.kind, input.moment) {
+        case (.messageCommand(let command), .prompt):
+            let result = await run(command.command, line: line, in: target.folder, input: body)
+            return .messageOutput(title: line.title, result: result)
+        case (.finishCheck(let check), .prompt):
+            if check.condition == .filesChanged {
+                await snapshot(session: input.sessionID, folders: target.folders)
+            }
+            return .proceed
+        case (.finishCheck(let check), .beforeFinish):
+            return await finish(check, target, input: input, body: body, dialect: dialect)
+        case (.toolCheck(let check), let moment)
+        where check.timing.moment == moment && dialect.toolMatches(input.tool, tools: check.tools):
+            switch check.action {
+            case .command(let command):
+                let file = check.timing == .before ? nil : input.file
+                let result = await run(command, line: line, in: target.folder, input: body, file: file)
+                return .check(title: line.title, result: result)
+            case .reminder(let text):
+                return .context(text)
+            }
+        case (.roleDone(let done), .roleDone):
+            guard !input.alreadyHeld, input.subagentRole == done.role else {
+                return .proceed
+            }
+            let result = await run(done.command, line: line, in: target.folder, input: body)
+            return .check(title: line.title, result: result)
+        default:
+            return .proceed
+        }
+    }
+
+    /// A check before finishing: at most once per reply, and only on changed files when it says so.
+    private func finish(
+        _ check: FlowFinishCheck,
+        _ target: FlowCheckTarget,
+        input: FlowCheckInput,
+        body: Data,
+        dialect: any FlowCheckDialect
+    ) async -> FlowVerdict {
+        guard !input.alreadyHeld else { return .proceed }
+        if check.condition == .filesChanged, await !changed(session: input.sessionID, folders: target.folders) {
+            return .proceed
+        }
+        switch check.action {
+        case .command(let command):
+            let result = await run(command, line: target.line, in: target.folder, input: body)
+            return .check(title: target.line.title, result: result)
+        case .handTo(let role, let message):
+            return dialect.handTo(role: role, message: message)
+        case .reminder(let text):
+            return .context(text)
+        }
+    }
+
+    // MARK: - Commands
+
+    /// Runs `command` for `line` within the line's time limit.
+    ///
+    /// - Parameters:
+    ///   - command: The command as the user wrote it, run by `/bin/sh` as a script.
+    ///   - line: The line, for its time limit.
+    ///   - folder: The working directory.
+    ///   - input: The check call's body, written to the command's stdin.
+    ///   - file: The file the tool call touched, as `$FILE`.
+    /// - Returns: How the command ended.
+    private func run(
+        _ command: String,
+        line: FlowLine,
+        in folder: URL,
+        input: Data,
+        file: String? = nil
+    ) async -> FlowCommandResult {
+        let limit = line.timeLimit ?? FlowLine.defaultTimeLimit
+        var request = ProcessRequest(
+            executable: "/bin/sh",
+            currentDirectory: folder,
+            environment: file.map { ["FILE": $0] } ?? [:],
+            input: input,
+            timeout: limit
+        )
+        // Not `-c`: Foundation decomposes accented letters in arguments, and `grep 'й'` would not
+        // match the composed text on stdin.
+        request.script = command
+        request.removedEnvironment = [DrakkarEnvironment.token]
+        request.stopsProcessGroup = true
+        do {
+            let result = try await commands.run(request)
+            return .finished(
+                status: result.status,
+                output: FlowCommandResult.tail(stdout: result.stdout, stderr: result.stderr)
+            )
+        } catch ProcessError.timedOut {
+            return .timedOut(after: limit)
+        } catch is CancellationError {
+            // The deadline passed: nobody reads the decision any more.
+            return .notStarted(reason: "cancelled")
+        } catch {
+            log.error("A flow check's command did not run", detail: String(describing: error))
+            return .notStarted(reason: String(describing: error))
+        }
+    }
+
+    // MARK: - Files changed in the reply
+
+    /// Remembers the trees of `folders` as the reply of `session` starts.
+    private func snapshot(session: String, folders: [URL]) async {
+        guard !session.isEmpty else { return }
+        // A snapshot that did not finish in time is none: the reply then counts as changed.
+        let trees = await trees(of: folders)
+        snapshots[session] = trees
+        snapshotOrder.removeAll { $0 == session }
+        snapshotOrder.append(session)
+        while snapshotOrder.count > Self.maxSnapshots {
+            snapshots[snapshotOrder.removeFirst()] = nil
+        }
+    }
+
+    /// Whether a file in `folders` changed since the snapshot of `session`; true without one or
+    /// when the trees cannot be read in time, as nothing tells it did not.
+    private func changed(session: String, folders: [URL]) async -> Bool {
+        guard let before = snapshots[session], let now = await trees(of: folders) else { return true }
+        return folders.contains { folder in
+            let key = PathKey.normalized(folder)
+            guard let old = before[key], let new = now[key] else { return true }
+            return old != new
+        }
+    }
+
+    /// The tree of each folder, by normalized path; a folder git cannot read is left out.
+    ///
+    /// - Returns: `nil` when the folders together take longer than ``snapshotLimit``, which is part
+    ///   of the line's budget the hook's listener and the agent wait for.
+    private func trees(of folders: [URL]) async -> [String: String]? {
+        let tree = self.tree
+        let log = self.log
+        let reading = Task { () -> [String: String]? in
+            var trees: [String: String] = [:]
+            for folder in folders {
+                do {
+                    trees[PathKey.normalized(folder)] = try await tree(folder)
+                } catch {
+                    if Task.isCancelled { return nil }
+                    log.error("Snapshot of a working copy failed", detail: String(describing: error))
+                }
+            }
+            return Task.isCancelled ? nil : trees
+        }
+        let limit = snapshotLimit
+        let deadline = Task {
+            try? await Task.sleep(for: limit)
+            reading.cancel()
+        }
+        defer { deadline.cancel() }
+        // The listener's deadline cancels the caller; the reading stops with it.
+        let trees = await withTaskCancellationHandler {
+            await reading.value
+        } onCancel: {
+            reading.cancel()
+        }
+        if trees == nil {
+            log.info("Snapshot of the working copies took too long; the reply counts as changed")
+        }
+        return trees
+    }
+}

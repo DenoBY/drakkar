@@ -1,4 +1,7 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -473,7 +476,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences
     ) -> (outcome: SetupOutcome?, Void)? {
         guard checksApproval.withLock({ $0 }) else { return nil }
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.onDisk(project: project, preferences: preferences)
         guard let text = settings[keyPath: command] else { return (nil, ()) }
         return settings.approvalNeeded(for: text, preferences: preferences).map { ($0, ()) }
     }
@@ -554,7 +557,13 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         createdOptions.withLock { $0.append(options) }
         createdPreferences.withLock { $0.append(preferences) }
         git.repository.withLock { $0.workspaces.append(name) }
-        reports.added?(workspace(name, in: project))
+        let made = workspace(name, in: project)
+        removed.withLock { _ = $0.remove(made.path.standardizedFileURL) }
+        // As this Mac's host's creation does, from the worktree's addition to the end of the creation.
+        let notes = creationNotes.withLock { $0 }
+        notes?.started(project, options, made)
+        defer { notes?.ended(made.path) }
+        reports.added?(made)
         for step in progressSteps.withLock({ $0 }) { reports.progress?(step) }
         if let hook = duringCreate.withLock({ $0 }) { await hook() }
         if let endless = setupRunsUntilStopped.withLock({ $0 }) {
@@ -595,8 +604,23 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         trash: TrashRequest?,
         projects: [String]?
     ) async -> RemovalResult {
-        RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
+        for case .remove(let worktree, _, _) in steps {
+            removed.withLock { _ = $0.insert(worktree.standardizedFileURL) }
+        }
+        return RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
     }
+
+    /// The worktrees a removal took away; the window drops them itself, this Mac's host no longer lists them.
+    let removed = Mutex<Set<URL>>([])
+
+    /// What this Mac's host is told of a creation: it started making a workspace of a project, and it ended.
+    struct CreationNotes: Sendable {
+        var started: @Sendable (_ project: URL, _ options: WorkspaceOptions, _ workspace: Workspace) -> Void
+        var ended: @Sendable (_ folder: URL) -> Void
+    }
+
+    /// Tells this Mac's host of the creations, as its own creations tell it.
+    let creationNotes = Mutex<CreationNotes?>(nil)
 
     private func workspace(_ name: String, in project: URL) -> Workspace {
         Workspace(
@@ -620,9 +644,16 @@ final class FakeInventory: WorktreeInventory, Sendable {
     let gitdirs = Mutex<[URL: URL]>([:])
     /// A slow `git worktree list`: holds a listing already read.
     let slowRead = FakeHold()
+    /// What Forget drops.
+    let entries: FakeEntryDropper
 
-    init(worktrees: FakeWorktrees) {
+    init(worktrees: FakeWorktrees, entries: FakeEntryDropper = FakeEntryDropper()) {
         self.worktrees = worktrees
+        self.entries = entries
+    }
+
+    func forgetEntry(gitdir: URL) async throws {
+        try entries.drop(gitdir)
     }
 
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
@@ -651,6 +682,52 @@ final class FakeInventory: WorktreeInventory, Sendable {
         )
         await slowRead.pass()
         return inventory
+    }
+}
+
+/// The fake repository's inventory as this Mac's host lists it: each workspace a creation made carries the marker it
+/// would have on the disk, with who made it and the agent that asked, which the host counts what holds its agents by.
+final class MarkedInventory: WorktreeInventory, Sendable {
+    let base: FakeInventory
+
+    init(_ base: FakeInventory) {
+        self.base = base
+    }
+
+    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        var listed = try await base.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+        let removed = base.worktrees.removed.withLock { $0 }
+        listed.entries.removeAll { removed.contains($0.worktree.path.standardizedFileURL) }
+        let made = base.worktrees.createdOptions.withLock { $0 }
+        let requesters = base.worktrees.requesters.withLock { $0 }
+        for index in listed.entries.indices where [.workspace, .legacyWorkspace].contains(listed.entries[index].kind) {
+            let worktree = listed.entries[index].worktree
+            let name = worktree.path.lastPathComponent
+            guard let options = made.last(where: { ($0.name ?? "ws-1") == name }) else { continue }
+            let requester = requesters.first { $0.key.standardizedFileURL == worktree.path.standardizedFileURL }?.value
+            listed.entries[index].marker = DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: repository.path(percentEncoded: false),
+                name: name,
+                branch: worktree.branch ?? name,
+                base: options.base,
+                task: options.task,
+                createdBy: options.createdBy,
+                sessionID: requester?.sessionID ?? options.sessionID,
+                paneID: requester?.paneID ?? options.paneID
+            )
+        }
+        return listed
+    }
+
+    func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
+        try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
+    }
+
+    func unfollow(_ project: URL) async {}
+
+    func forgetEntry(gitdir: URL) async throws {
+        try await base.forgetEntry(gitdir: gitdir)
     }
 }
 
@@ -759,7 +836,7 @@ final class FakeCommandLines: ProcessCommandLines, Sendable {
 /// Records the gitdirs of the worktree entries Forget drops; `failure` makes the next drop throw.
 final class FakeEntryDropper: Sendable {
     let dropped = Mutex<[URL]>([])
-    let failure = Mutex<WorktreeAdminError?>(nil)
+    let failure = Mutex<WorktreeEntryError?>(nil)
 
     nonisolated func drop(_ gitdir: URL) throws {
         if let error = failure.withLock({ $0 }) { throw error }
@@ -784,17 +861,14 @@ final class FakeLocator: AgentLocator, Sendable {
 }
 
 struct FakeHookServer: HookServer {
-    var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(filePath: "/hook"), token: "t")
     }
 
     func stop() async {}
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 final class FakeSessions: SessionStore, Sendable {
@@ -825,9 +899,12 @@ final class FakeSessions: SessionStore, Sendable {
 
     /// Sessions whose transcript is nowhere; every other one has one.
     let lostTranscripts = Mutex<Set<String>>([])
+    /// True while whether a transcript is there cannot be told, as without a connection.
+    let transcriptsUnknown = Mutex(false)
 
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
-        !lostTranscripts.withLock { $0.contains(sessionID) }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
+        guard !transcriptsUnknown.withLock({ $0 }) else { return nil }
+        return !lostTranscripts.withLock { $0.contains(sessionID) }
     }
 }
 
@@ -868,6 +945,31 @@ final class FakeAppState: AppStateStore, Sendable {
     }
 }
 
+/// The projects' preferences as a host keeps them: each change laid over its entry.
+final class FakePreferences: ProjectPreferencesStorage {
+    let entries = Mutex<[ProjectPreferences]>([])
+
+    func load() async -> [ProjectPreferences]? { entries.withLock { $0 } }
+
+    func keep(_ entry: ProjectPreferences, previous: ProjectPreferences) {
+        guard let change = try? ProjectPreferencesChange(from: previous, to: entry) else { return }
+        entries.withLock { entries in
+            if let changed = try? change.applied(to: entries) { entries = changed }
+        }
+    }
+
+    func flush() async {}
+
+    /// The first entry kept.
+    var first: ProjectPreferences? { entries.withLock { $0.first } }
+
+    /// The entry kept for the project at `root`.
+    func entry(of root: URL) -> ProjectPreferences? {
+        let path = root.path(percentEncoded: false)
+        return entries.withLock { $0.last { $0.root.path(percentEncoded: false) == path } }
+    }
+}
+
 final class FakeNotifier: Notifier, Sendable {
     let posted = Mutex<[BannerNotification]>([])
     /// The tabs whose notifications were cleared, in order.
@@ -899,23 +1001,6 @@ extension BannerNotification {
     }
 }
 
-/// Counts holds and releases instead of touching the Mac's power state.
-final class FakeSleepGuard: SleepGuard, Sendable {
-    private let state = Mutex((held: false, holds: 0))
-
-    var isHeld: Bool { state.withLock { $0.held } }
-    var holds: Int { state.withLock { $0.holds } }
-
-    func hold() {
-        state.withLock {
-            $0.held = true
-            $0.holds += 1
-        }
-    }
-
-    func release() { state.withLock { $0.held = false } }
-}
-
 /// Workspace file tools that find `entries` not copied and fill no agent's copy.
 struct FakeWorkspaceFiles: WorkspaceFileTools {
     var entries: [NotCopiedEntry] = []
@@ -933,20 +1018,26 @@ struct FakeWorkspaceFiles: WorkspaceFileTools {
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] { entries }
 
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }
-
-    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
 }
 
 /// Files and folders that exist, by normalized path.
 final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
+    /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
+    let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
 
     func add(_ url: URL, _ kind: FileKind) {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] = kind }
     }
 
-    func kind(of url: URL) -> FileKind? {
-        known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    func kind(of url: URL) async -> FileKind? {
+        if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        return known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    }
+
+    /// Reads the disk, which the made-up folders leave alone: they hold nothing.
+    func nestedRepositories(in folder: URL) async -> [URL] {
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
@@ -968,14 +1059,26 @@ struct Harness {
     let occupancy = FakeOccupancy()
     let commandLines = FakeCommandLines()
     let serverProbe = FakeServerProbe()
+    /// Hands hooks to this Mac's in-process host, as the app's hook server does.
+    let hooks = EngineHookRelay()
     let entries = FakeEntryDropper()
     let locator = FakeLocator()
     let notifier = FakeNotifier()
     let appState = FakeAppState()
+    let preferences = FakePreferences()
     let settings = FakeSettings()
     let files = FakeFiles()
-    let sleepGuard = FakeSleepGuard()
+    /// This Mac's hold off sleep, which this Mac's host takes while the agents work and the settings let it.
+    let sleepHold = FakeSleepHold()
     let sessions = FakeSessions()
+    /// The agents' session registry this Mac's host follows.
+    let registry = FakeRegistry()
+    /// The time of the store and of this Mac's host: the real one until a test sets it.
+    let clock = TaskClock()
+    /// The instant this Mac's host checks shells for servers by: the real one until a test sets it.
+    let probeClock = ProbeClock()
+    /// This Mac's host, which other clients can connect to too.
+    let thisMac: LocalHost
     let root: URL
 
     /// - Parameters:
@@ -983,8 +1086,10 @@ struct Harness {
     ///   - root: A real folder to open instead of a made-up one.
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
     ///   - flowStore: The flows; none by default.
-    ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
-    ///   - flowCommands: Runs the commands of flow checks.
+    ///   - flowPlugins: The flow plugins this Mac's host builds; none by default, so claude gets no `--plugin-dir`.
+    ///   - flowCommands: Runs the commands of flow checks on this Mac's host.
+    ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
+    ///     ``preferences``: the host then reads them, such as the flow each project follows.
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
@@ -994,13 +1099,21 @@ struct Harness {
     ///   - backlog: Keeps the backlogs; none by default, so they live only in memory.
     ///   - supportFolder: Drakkar's data folder; none by default.
     ///   - automations: Automations, connections and the Inbox; none by default.
+    ///   - terminals: The terminals of this Mac's host; the surface runs the program itself by default.
+    ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
+    ///     the store's for the reports of workspaces too. Its clocks are ``clock`` and ``probeClock``.
+    ///   - transport: Stands between the store and this Mac's host on each connection; `nil` leaves them together.
+    ///   - workspaceSettings: Reads and writes the projects' workspace settings; the disk by default.
+    ///   - servers: What the stores of servers' places are built over; none by default, so no place opens.
+    ///   - connectionsSource: What the servers that sync connections get; none by default, so nothing syncs.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
-        flowPlugins: (any FlowPlugins)? = nil,
+        flowPlugins: TestFlowPlugins? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
+        hostPreferences: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
         hookServer: any HookServer = FakeHookServer(),
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
@@ -1011,52 +1124,99 @@ struct Harness {
         probe: (any ServerProbe)? = nil,
         backlog: (any BacklogStorage)? = nil,
         supportFolder: URL? = nil,
-        automations: AutomationServices? = nil
+        automations: AutomationServices? = nil,
+        terminals: (any HostTerminals)? = nil,
+        turns: AgentTurnTimings = .harness(),
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
+        workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: SilentLog()),
+        servers: ServerParts? = nil,
+        connectionsSource: (any ConnectionsSourceReading)? = nil
     ) {
+        var turns = turns
+        let clock = clock
+        let probeClock = probeClock
+        turns.now = { clock.date }
+        turns.instant = { probeClock.now }
+        let registry = registry
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)
         worktrees = FakeWorktrees(git: git)
-        inventory = FakeInventory(worktrees: worktrees)
-        let entries = entries
-        let files = files
-        store = AppStore(
-            services: StoreServices(
-                git: client ?? git,
-                worktrees: worktrees,
-                adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
-                hookServer: hookServer,
-                sessions: sessions,
-                settings: settings,
-                appState: appState,
-                notifier: notifier,
-                fileWatcher: fileWatcher,
-                files: files,
-                environment: [:],
-                shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
-                sleepGuard: sleepGuard,
-                inventory: inventory,
-                occupancy: occupancy,
-                dropWorktreeEntry: { try entries.drop($0) },
-                flowStore: flowStore,
-                flowPlugins: flowPlugins,
-                backlog: backlog,
-                flowCommands: flowCommands,
-                commandLines: commandLines,
-                serverProbe: probe ?? serverProbe,
-                workspaceFiles: workspaceFiles,
-                asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
-                supportFolder: supportFolder,
-                createFolder: { files.add($0, .folder) },
-                automations: automations
-            )
+        inventory = FakeInventory(worktrees: worktrees, entries: entries)
+        let notes = hooks.creationNotes()
+        worktrees.creationNotes.withLock { $0 = notes }
+        let host = LocalHost.inProcess(
+            hooks: hooks,
+            terminals: terminals,
+            turnTimings: turns,
+            serverProbe: probe ?? serverProbe,
+            liveSessions: { registry.updates() },
+            // The host's lists are the fake repository's too, with the markers its creations wrote.
+            listInventory: MarkedInventory(inventory),
+            flowCommands: flowCommands,
+            flowPlugins: flowPlugins,
+            sleepHold: sleepHold
         )
-        // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
-        store.serverSettle = .zero
+        thisMac =
+            transport.map { wrap in
+                LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
+            } ?? host
+        let files = files
+        var services = StoreServices(
+            git: client ?? git,
+            worktrees: worktrees,
+            adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
+            hookServer: hookServer,
+            sessions: sessions,
+            settings: settings,
+            appState: appState,
+            notifier: notifier,
+            fileWatcher: fileWatcher,
+            folderWatcher: fileWatcher,
+            files: files,
+            workspaceSettings: workspaceSettings,
+            agentFiles: AgentFilesSync.onThisMac,
+            environment: [:],
+            shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
+            inventory: inventory,
+            occupancy: occupancy,
+            flowStore: flowStore,
+            flowPlugins: flowPlugins,
+            backlog: backlog,
+            preferences: hostPreferences
+                ? HostProjectPreferences(client: thisMac.client, delay: .zero) : preferences,
+            commandLines: commandLines,
+            leftBehind: MachineProcesses.onThisMac(),
+            // Real git: the fake one sees no files, and these tools read what git sees on the disk.
+            workspaceFiles: workspaceFiles
+                ?? LocalWorkspaceFileTools(
+                    git: CLIGitClient(runner: SystemProcessRunner()),
+                    settings: WorkspaceSettingsDisk(
+                        log: SilentLog(),
+                        git: CLIGitClient(runner: SystemProcessRunner())
+                    )
+                ),
+            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            supportFolder: supportFolder,
+            createFolder: { files.add($0, .folder) },
+            automations: automations
+        )
+        services.serverParts = servers?.parts
+        services.serverTerminals = servers?.terminals
+        services.machineCache = servers?.cache
+        services.connectionsSource = connectionsSource
+        store = AppStore(services: services, thisMac: thisMac)
+        store.playHooks(into: hooks)
+        store.now = { clock.date }
+        // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
+        // minute after which the store would tick by itself.
+        store.automations.tickEvery = nil
     }
 
-    /// Starts the store and opens the project folder.
+    /// Starts the store and opens the project folder, which this Mac's host lists from the fake repository.
     func open() async -> ProjectStore {
+        let layout = try? await worktrees.layout(for: root, settings: Settings())
+        if let layout, let engine = hooks.engine.withLock({ $0 }) { await engine.layOut(root, as: layout) }
         await store.start(launchDirectory: nil)
         return await store.open(root)
     }
@@ -1067,6 +1227,150 @@ struct Harness {
         _ = await eventually { store.scratch.pane != nil }
         return store.scratch.pane?.agentID
     }
+
+    /// Lists `live` in the agents' session registry and waits until this Mac's host read it.
+    ///
+    /// - Returns: False when the host did not read it, as one that knows no agent's turn yet does not follow the
+    ///   registry.
+    func list(_ live: [AgentPresence]) async -> Bool {
+        // As the registry of a real agent tells of what its hooks told before: the host takes them first.
+        guard await eventually({ !store.holdsPlayedHooks }) else { return false }
+        await hooks.engine.withLock { $0 }?.waitForQueued()
+        let listed = registry.list(live)
+        return await eventually { registry.read >= listed }
+    }
+
+    /// Waits until this Mac's host took every hook played before, and the window took the notices it posted of them.
+    func noticesTold() async {
+        _ = await eventually { !store.holdsPlayedHooks }
+        await hooks.engine.withLock { $0 }?.waitForQueued()
+        await store.hostNotices.caughtUp()
+    }
+
+    /// The turn of the agent in `pane` as this Mac's host follows it.
+    func hostTurn(of pane: PaneModel) async -> AgentTurn? {
+        await hooks.engine.withLock { $0 }?.turn(ofAgent: pane.agentID)
+    }
+}
+
+extension AgentTurnTimings {
+    /// The timings of a harness: a shell serves as soon as it is found to listen, unless the test waits for that
+    /// with `settle`.
+    static func harness(
+        wakeGrace: Duration? = nil,
+        promptGrace: Duration? = nil,
+        probeInterval: Duration = .seconds(3),
+        bindWindow: Duration = .seconds(60),
+        settle: Duration = .zero,
+        checkInterval: Duration = .seconds(60)
+    ) -> AgentTurnTimings {
+        var timings = AgentTurnTimings(wakeGrace: wakeGrace, promptGrace: promptGrace)
+        timings.serverProbeInterval = probeInterval
+        timings.serverBindWindow = bindWindow
+        timings.serverSettle = settle
+        timings.checkInterval = checkInterval
+        return timings
+    }
+}
+
+/// The time the store and this Mac's host go by: the real one until a test sets it, which it moves on from there.
+nonisolated final class TaskClock: Sendable {
+    private let pinned = Mutex<Date?>(nil)
+
+    var date: Date {
+        get { pinned.withLock { $0 } ?? Date() }
+        set { pinned.withLock { $0 = newValue } }
+    }
+
+    /// Stops the clock at the real time, for the test to move on.
+    @discardableResult
+    func stop() -> TaskClock {
+        date = Date()
+        return self
+    }
+}
+
+/// The instant this Mac's host checks shells for servers by: the real one until a test sets it.
+nonisolated final class ProbeClock: Sendable {
+    private let pinned = Mutex<ContinuousClock.Instant?>(nil)
+
+    var now: ContinuousClock.Instant {
+        get { pinned.withLock { $0 } ?? .now }
+        set { pinned.withLock { $0 = newValue } }
+    }
+
+    /// Stops the clock at the real instant, for the test to move on.
+    @discardableResult
+    func stop() -> ProbeClock {
+        now = .now
+        return self
+    }
+}
+
+/// The agents' session registry as this Mac's host follows it: each list a test makes is told once, and the test
+/// sees when the host read it.
+nonisolated final class FakeRegistry: Sendable {
+    private struct State {
+        var listed: [AgentPresence] = []
+        /// How many lists were made.
+        var made = 0
+        /// The last list the host took whole: it asks for the next one once it did.
+        var read = 0
+        var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    /// The number of the last list the host read.
+    var read: Int { state.withLock { $0.read } }
+
+    /// Lists `live`.
+    ///
+    /// - Returns: Its number, for ``read``.
+    func list(_ live: [AgentPresence]) -> Int {
+        let (made, waiting) = state.withLock { state in
+            state.listed = live
+            state.made += 1
+            defer { state.waiting = [:] }
+            return (state.made, state.waiting.values)
+        }
+        for waiter in waiting { waiter.resume() }
+        return made
+    }
+
+    /// The lists as they are made, from the last one made before.
+    func updates() -> AsyncStream<[AgentPresence]> {
+        let given = Mutex(0)
+        return AsyncStream(unfolding: { [self] in
+            let last = given.withLock { $0 }
+            // Asked again: the last list is taken whole.
+            state.withLock { $0.read = max($0.read, last) }
+            while !Task.isCancelled {
+                if let next = state.withLock({ $0.made > last ? ($0.made, $0.listed) : nil }) {
+                    given.withLock { $0 = next.0 }
+                    return next.1
+                }
+                await waitForList(after: last)
+            }
+            return nil
+        })
+    }
+
+    private func waitForList(after last: Int) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let made = state.withLock { state in
+                    if state.made > last || Task.isCancelled { return true }
+                    state.waiting[id] = waiter
+                    return false
+                }
+                if made { waiter.resume() }
+            }
+        } onCancel: {
+            state.withLock { $0.waiting.removeValue(forKey: id) }?.resume()
+        }
+    }
 }
 
 extension ProjectStore {
@@ -1075,4 +1379,11 @@ extension ProjectStore {
     func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
         saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: workspaceSettings())
     }
+}
+
+/// What a harness builds the stores of servers' places over.
+struct ServerParts {
+    var parts: @MainActor @Sendable (ServerPlace) -> MachineParts
+    var terminals: (any ServerTerminals)?
+    var cache: (any MachineCacheStoring)?
 }

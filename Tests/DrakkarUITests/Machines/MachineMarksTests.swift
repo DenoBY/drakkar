@@ -1,0 +1,265 @@
+import DrakkarUI
+import Foundation
+import Testing
+
+@MainActor
+struct MachineMarksTests {
+    static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro", kind: .thisMac)
+    static let dev1 = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12")
+    static let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
+    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
+
+    func marks(servers: [MachineSummary] = [dev1, home, dev2]) -> MachineMarks {
+        MachineMarks(machines: MachinesModel(thisMac: Self.thisMac, servers: servers))
+    }
+
+    @Test func aServersThingHasItsLabelAndThisMacsNone() {
+        let marks = marks()
+        marks.places[.workspace("/w/ring")] = "dev-1"
+        marks.places[.workspace("/w/fix")] = "This Mac"
+        #expect(marks.machine(of: .workspace("/w/ring")) == Self.dev1)
+        #expect(marks.machine(of: .workspace("/w/fix")) == nil)
+        #expect(marks.machine(of: .workspace("/w/other")) == nil)
+        #expect(marks.machineName(of: .workspace("/w/other")) == "This Mac")
+        let alone = self.marks(servers: [])
+        alone.places[.session("s1")] = "dev-1"
+        #expect(alone.machine(of: .session("s1")) == nil)
+    }
+
+    @Test func aPlaceIsOfflineOnlyWhileItsServerDoesNotAnswer() {
+        let marks = marks()
+        marks.places[.branch("/home/me/sundial")] = "home"
+        marks.places[.branch("/srv/drakkar")] = "dev-1"
+        marks.places[.branch("/Users/me/drakkar")] = "This Mac"
+        #expect(marks.offline(place: "/home/me/sundial") == OfflineMachine(name: "home", since: "14:02"))
+        #expect(marks.offline(place: "/srv/drakkar") == nil)
+        #expect(marks.offline(place: "/Users/me/drakkar") == nil)
+        #expect(marks.offline(place: "/nowhere") == nil)
+    }
+
+    @Test func aProjectSaysLoadingOnlyForItsOwnPlacesWhoseSessionsAreOnTheirWay() {
+        let marks = marks()
+        marks.places[.branch("/srv/drakkar")] = "dev-1"
+        marks.places[.branch("/srv/sundial")] = "dev-1"
+        marks.loadingSessions = [.branch("/srv/sundial")]
+        // Another project's place on the same server loads: this one's listed already.
+        #expect(marks.sessionsLoading(atPlaces: ["/Users/me/drakkar", "/srv/drakkar"]).isEmpty)
+        #expect(marks.sessionsLoading(atPlaces: ["/Users/me/sundial", "/srv/sundial"]) == ["dev-1"])
+    }
+
+    @Test func aLinkShowsOnlyForAServersWorkspace() {
+        let marks = marks()
+        marks.links["/w/ring"] = .reconnecting
+        marks.links["/w/fix"] = .lost(at: "03:12")
+        #expect(marks.link(ofWorkspace: "/w/ring") == nil)
+        marks.places[.workspace("/w/ring")] = "dev-1"
+        #expect(marks.link(ofWorkspace: "/w/ring") == .reconnecting)
+        #expect(marks.link(ofWorkspace: "/w/fix") == nil)
+    }
+
+    @Test func theBannersNameEachMachineOnceOfflineFirst() {
+        let marks = marks()
+        marks.places[.workspace("/a")] = "dev-2"
+        marks.places[.workspace("/b")] = "home"
+        marks.places[.workspace("/c")] = "home"
+        marks.places[.workspace("/d")] = "dev-1"
+        let banners = marks.banners(for: ["/a", "/b", "/c", "/d"].map { .workspace($0) })
+        #expect(banners.map(\.machine) == ["home", "dev-2"])
+        #expect(banners[0].text == "No connection to home since 14:02")
+        #expect(banners[0].request == .reconnect("home"))
+        #expect(banners[1].action == "Sign in…")
+        #expect(banners[1].request == .signIn("dev-2"))
+        #expect(marks.isOffline(.workspace("/b")))
+        #expect(!marks.isOffline(.workspace("/a")))
+    }
+
+    @Test func theMachineFilterShowsOnlyOverSeveralMachinesWithTheirCounts() {
+        let marks = marks()
+        let things: [MarkedThing] = ["s1", "s2", "s3", "s4"].map { .session($0) }
+        #expect(marks.filterChoices(for: things).isEmpty)
+        marks.places[.session("s2")] = "dev-1"
+        marks.places[.session("s3")] = "home"
+        let choices = marks.filterChoices(for: things)
+        #expect(choices.map(\.machine.name) == ["This Mac", "dev-1", "home"])
+        #expect(choices.map(\.count) == [2, 1, 1])
+        #expect(choices[2].detail == "1 · offline")
+        #expect(marks.passes(.session("s2"), filter: "dev-1"))
+        #expect(!marks.passes(.session("s1"), filter: "dev-1"))
+        #expect(marks.passes(.session("s1"), filter: "This Mac"))
+        #expect(marks.passes(.session("s1"), filter: nil))
+    }
+
+    @Test func aLinkSaysItsStateInTheStripTheRowAndTheStatusBar() {
+        #expect(PaneLink.reconnecting.isQuiet)
+        #expect(!PaneLink.lost(at: "03:12").isQuiet)
+        #expect(PaneLink.lost(at: "03:12").strip(on: "dev-1").title == "dev-1 restarted at 03:12.")
+        #expect(PaneLink.detached(since: "14:20").strip(on: "dev-1").title == "Detached: dev-1 is offline since 14:20.")
+        #expect(PaneLink.reconnecting.rowNote(after: "working") == "working · reconnecting")
+        #expect(PaneLink.detached(since: "14:20").rowNote(after: "working") == "was working")
+        #expect(PaneLink.signInExpired.rowNote(after: "working") == "sign-in expired")
+        #expect(PaneLink.detached(since: "14:20").statusBarSuffix == " · offline since 14:20")
+        #expect(PaneLink.lost(at: "03:12").statusBarSuffix.isEmpty)
+        #expect(MoveMark(target: "dev-1", share: 0.62).note == "moving to dev-1 · 62%")
+        #expect(MoveMark(target: "dev-1", isWaiting: true).note == "moving to dev-1 · waiting for dev-1")
+    }
+
+    @Test func moveToListsTheOtherMachinesAnOfflineOneGreyed() {
+        let targets = MoveTarget.targets(
+            of: "drakkar",
+            from: "This Mac",
+            machines: [Self.thisMac, Self.dev1, Self.home],
+            places: ["dev-1": "~/projects/drakkar"]
+        )
+        #expect(targets.map(\.machine.name) == ["dev-1", "home"])
+        #expect(targets[0].note == "~/projects/drakkar")
+        #expect(targets[0].isEnabled)
+        #expect(targets[1].note == "offline since 14:02")
+        #expect(!targets[1].isEnabled)
+        let noPlace = MoveTarget.targets(of: "drakkar", from: "dev-1", machines: [Self.thisMac], places: [:])
+        #expect(noPlace.first?.note == "no drakkar yet")
+    }
+
+    @Test func welcomeCountsAGroupsProjectsOnTheMachineFolded() {
+        let machines = MachinesModel(
+            thisMac: Self.thisMac,
+            servers: [Self.dev1],
+            places: [URL(filePath: "/p/a"): [MachinePlace(machine: Self.dev1, path: "~/a")]]
+        )
+        let projects: [(root: URL, group: String?)] = [
+            (URL(filePath: "/p/a"), "Clients"), (URL(filePath: "/p/b"), "Clients"), (URL(filePath: "/p/c"), nil),
+        ]
+        #expect(machines.welcomeCount(ofGroup: "Clients", in: projects) == 2)
+        machines.filterWelcome(by: "dev-1")
+        #expect(machines.welcomeCount(ofGroup: "Clients", in: projects) == 1)
+        #expect(machines.welcomeCount(ofGroup: "Other", in: projects) == 0)
+    }
+
+    @Test func theBellPinsAFailedMachineAndCountsWhatHappenedWithoutThisMac() {
+        let attention = MachineSummary(name: "dev-3", address: "me@dev-3", health: .attention(.noGitAccess))
+        let bell = MachineBell(machines: MachinesModel(thisMac: Self.thisMac, servers: [attention, Self.dev2]))
+        #expect(bell.rows.map(\.machine) == ["dev-2", "dev-3"])
+        #expect(bell.rows.map(\.kind) == [.problem, .attention])
+        #expect(bell.hasProblem)
+        #expect(bell.problemTitles == ["Claude sign-in expired on dev-2"])
+        #expect(bell.request(of: bell.rows[0]) == .signIn("dev-2"))
+        #expect(bell.request(of: bell.rows[1]) == .showKey("dev-3"))
+        // The yellow row counts until the history shows it.
+        #expect(bell.missed == 1)
+        let away = AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"])
+        bell.cameBack(away)
+        #expect(bell.missed == 2)
+        bell.opened()
+        #expect(bell.missed == 0)
+        #expect(away.text == "12 events on dev-1, dev-3 since 23:40 · 2 agents wait for an answer")
+        #expect(away.systemNotification.body == "12 events on your servers; 2 agents wait for an answer.")
+        let quiet = AwaySummary(since: "23:40", events: 1, waiting: 0, machines: ["dev-1"])
+        #expect(quiet.systemNotification.body == "1 event on your servers.")
+    }
+
+    @Test func theBellAndTheBannersGoByTheReasonNotByItsWords() {
+        let servers = [
+            MachineSummary(name: "a", address: "me@a", health: .attention(.signInExpiring(days: 1, method: .token))),
+            MachineSummary(name: "b", address: "me@b", health: .attention(.signInExpiring(days: 2, method: .account))),
+            MachineSummary(name: "c", address: "me@c", health: .attention(.lowDisk)),
+            // A host failure whose words name a sign-in is still not a sign-in.
+            MachineSummary(name: "d", address: "me@d", health: .failed(.host("sign-in of ssh refused"))),
+        ]
+        let machines = MachinesModel(thisMac: Self.thisMac, servers: servers)
+        let bell = MachineBell(machines: machines)
+        #expect(bell.rows.map(\.machine) == ["d", "a", "b", "c"])
+        #expect(
+            bell.rows.map(\.title)[1...2] == [
+                "Claude sign-in on a expires in 1 day", "Claude sign-in on b expires in 2 days",
+            ]
+        )
+        #expect(bell.rows.map(\.text)[1...2] == ["a · setup-token", "b · Claude account"])
+        #expect(bell.rows.map(bell.request(of:)) == [nil, .signIn("a"), .signIn("b"), nil])
+        #expect(
+            servers.map(\.health.word) == [
+                "setup-token expires in 1 day", "sign-in expires in 2 days", "low on disk space",
+                "sign-in of ssh refused",
+            ]
+        )
+        let marks = MachineMarks(machines: machines)
+        marks.places = [.workspace("/w/d"): "d"]
+        #expect(marks.banners(for: [.workspace("/w/d")]).isEmpty)
+    }
+
+    @Test func theBellTellsEachRowOnceAsItBeginsAndTakesItBackWhenItGoes() {
+        var dev3 = MachineSummary(name: "dev-3", address: "me@dev-3", health: .attention(.noGitAccess))
+        let unfinished = MachineSummary(name: "dev-4", address: "me@dev-4", health: .attention(.setupUnfinished))
+        let machines = MachinesModel(thisMac: Self.thisMac, servers: [dev3, Self.dev2, unfinished])
+        var detail = MachineDetail()
+        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 1, access: .denied("refused"))])
+        machines.details["dev-3"] = detail
+        let bell = MachineBell(machines: machines)
+        var told: [String] = []
+        var gone: [UUID] = []
+        bell.onRowBegan = { row in
+            told.append(row.key)
+            return UUID()
+        }
+        bell.onRowGone = { gone.append($0) }
+        let start = Date(timeIntervalSince1970: 1_000)
+        bell.noteRows(now: start)
+        // A setup closed unfinished is a row, but no news.
+        #expect(Set(told) == ["dev-2:signIn", "dev-3:git"])
+        #expect(bell.rows.first { $0.machine == "dev-3" }?.text == "dev-3 · github.com: push and clone fail")
+        #expect(bell.began["dev-3:git"] == start)
+        bell.noteRows(now: start.addingTimeInterval(60))
+        #expect(told.count == 2)
+        // Out of touch for a while, its trouble is neither gone nor new once it is back.
+        dev3.health = .connecting
+        machines.servers = [dev3, Self.dev2, unfinished]
+        bell.noteRows(now: start.addingTimeInterval(120))
+        #expect(gone.isEmpty)
+        #expect(bell.began["dev-3:git"] == start)
+        dev3.health = .online
+        machines.servers = [dev3, Self.dev2, unfinished]
+        bell.noteRows(now: start.addingTimeInterval(180))
+        #expect(gone.count == 1)
+        #expect(bell.began["dev-3:git"] == nil)
+    }
+
+    @Test func theTokenRowSaysUntilWhen() {
+        let dev3 = MachineSummary(
+            name: "dev-3",
+            address: "me@dev-3",
+            health: .attention(.signInExpiring(days: 3, method: .token))
+        )
+        let machines = MachinesModel(thisMac: Self.thisMac, servers: [dev3])
+        var detail = MachineDetail()
+        detail.signIn = SignInFacts(method: .token, until: "11 Nov")
+        machines.details["dev-3"] = detail
+        #expect(MachineBell(machines: machines).rows.map(\.text) == ["dev-3 · setup-token, until 11 Nov"])
+    }
+
+    @Test func theAwakeLineSaysWhyThisMacIsKeptAwake() {
+        #expect(AwakeNow(holding: true, agents: 2).line == "Now: keeping this Mac awake — 2 agents working here.")
+        #expect(
+            AwakeNow(holding: true, agents: 1, runs: 1).line
+                == "Now: keeping this Mac awake — 1 agent working and 1 automation run going here."
+        )
+        #expect(AwakeNow(holding: false, agents: 0).line == "Now: nothing works on this Mac.")
+        #expect(
+            AwakeNow(holding: false, agents: 0, serverAgents: [("dev-1", 3)]).line
+                == "Now: nothing works on this Mac. 3 agents work on dev-1; they don't need this Mac awake."
+        )
+        #expect(AwakeNow(holding: true, agents: 2).isKeeping)
+        #expect(!AwakeNow(holding: true, agents: 0).isKeeping)
+        #expect(
+            AwakeNow(holding: true, agents: 0, lid: .staysAwake).hint.hasSuffix(
+                "With the lid closed it stays awake too."
+            )
+        )
+    }
+
+    @Test func theSyncLineMarksAnOfflineMachine() {
+        let sync = ConnectionsSyncFacts(targets: [.init("dev-1"), .init("home", offlineSince: "14:02")])
+        #expect(sync.isShown)
+        #expect(sync.parts.map(\.text).joined() == "Synced to dev-1, home (offline)")
+        #expect(sync.parts.filter(\.isMuted).map(\.text) == [" (offline)"])
+        #expect(sync.tip == "home: offline since 14:02 — gets the changes when it connects")
+        #expect(!ConnectionsSyncFacts(targets: []).isShown)
+    }
+}

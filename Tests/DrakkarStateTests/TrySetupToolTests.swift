@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -32,7 +32,9 @@ struct TrySetupToolTests {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(folder ? disk.repo("ivroshe") : disk.repo())
         let pane = try #require(project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first)
-        return Fixture(disk: disk, project: project, tools: DrakkarTools(app: disk.app), agent: pane.agentID)
+        let tools = DrakkarTools(app: disk.app)
+        tools.workspaceSettings.setupAnswerLimit = Self.outcomeLimit
+        return Fixture(disk: disk, project: project, tools: tools, agent: pane.agentID)
     }
 
     private func setUp(_ store: ProjectStore, setup: String) {
@@ -41,6 +43,16 @@ struct TrySetupToolTests {
             entry.workspaceSetupAnswered = true
         }
     }
+
+    /// A setup that prints `output` once the file `release` exists: it outlasts the answer limit however loaded
+    /// the machine is, and ends only when the test lets it.
+    private static func held(_ output: String, until release: URL) -> String {
+        "until [ -e '\(release.path(percentEncoded: false))' ]; do sleep 0.05; done; echo \(output)"
+    }
+
+    /// The answer limit of a call that waits for a trial's outcome: the trial makes and deletes its worktree with
+    /// git, which under load outlasts a minute; a hang is the hang guard's to catch.
+    private static let outcomeLimit = Duration.seconds(3600)
 
     private func json(_ result: MCPToolResult) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(result.text.utf8))
@@ -110,6 +122,7 @@ struct TrySetupToolTests {
         let fixture = try await fixture()
         let repo = fixture.disk.repo()
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo one\n", in: repo)
+        await fixture.project.reloadWorkspaceSettings()
         let saved = await fixture.tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
             arguments: ["setup": "sh .drakkar/workspace/setup.sh"],
@@ -121,6 +134,7 @@ struct TrySetupToolTests {
         #expect(fixture.project.workspaceSettings().runsWithoutAsking)
 
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)
+        await fixture.project.reloadWorkspaceSettings()
         let settings = fixture.project.workspaceSettings()
         #expect(settings.pending == nil && !settings.runsWithoutAsking)
         let trial = await fixture.trial()
@@ -146,15 +160,17 @@ struct TrySetupToolTests {
     func stillRunning() async throws {
         let fixture = try await fixture()
         fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
-        setUp(fixture.project, setup: "sleep 3; echo slow")
+        let release = fixture.disk.base.appending(path: "release-slow")
+        setUp(fixture.project, setup: Self.held("slow", until: release))
 
         let first = await fixture.trial()
         #expect(!first.isError)
         #expect(first.text.hasPrefix("The trial still runs after 0 s: call try_workspace_setup again"))
-        // It is still being made while its setup runs.
-        #expect(fixture.project.creatingWorkspaces.count == 1)
+        // It is still being made while its setup runs; under load the answer comes before git named the trial.
+        #expect(await eventually { fixture.project.creatingWorkspaces.count == 1 })
 
-        fixture.tools.workspaceSettings.setupAnswerLimit = .seconds(60)
+        try Data().write(to: release)
+        fixture.tools.workspaceSettings.setupAnswerLimit = Self.outcomeLimit
         let second = await fixture.trial()
         #expect(!second.isError, "\(second.text)")
         let answer = try json(second)
@@ -194,12 +210,15 @@ struct TrySetupToolTests {
     func otherProjectNotTried() async throws {
         let fixture = try await fixture(folder: true)
         fixture.tools.workspaceSettings.setupAnswerLimit = .milliseconds(300)
-        setUp(try #require(fixture.project.members.first { $0.project.name == "api" }), setup: "sleep 2; echo api")
+        let release = fixture.disk.base.appending(path: "release-api")
+        let api = try #require(fixture.project.members.first { $0.project.name == "api" })
+        setUp(api, setup: Self.held("api", until: release))
         setUp(try #require(fixture.project.members.first { $0.project.name == "web" }), setup: "echo web")
         let first = await fixture.trial(["project": "api"])
         #expect(first.text.hasPrefix("The trial still runs"), "\(first.text)")
 
-        fixture.tools.workspaceSettings.setupAnswerLimit = .seconds(60)
+        try Data().write(to: release)
+        fixture.tools.workspaceSettings.setupAnswerLimit = Self.outcomeLimit
         let other = await fixture.trial(["project": "web"])
         #expect(!other.isError, "\(other.text)")
         let lines = other.text.split(separator: "\n", maxSplits: 1).map(String.init)

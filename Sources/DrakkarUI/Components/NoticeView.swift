@@ -57,6 +57,8 @@ package final class NoticeView: Surface {
     package private(set) var face: NoticeFace
     private var mark: NoticeMarkView
     private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    /// The server the notice comes from, after the title.
+    private let machineLabel = MachineLabelView(name: "", tone: .normal)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let closeButton = ChromeButton(icon: .close, style: .toolbar)
@@ -91,7 +93,8 @@ package final class NoticeView: Surface {
         closeButton.iconSize = NoticeMetrics.closeIcon
         closeButton.toolTip = "Dismiss"
         closeButton.onPress = { [weak self] in self?.onClose?() }
-        [title, count, time, closeButton].forEach(addSubview)
+        [title, count, time, closeButton, machineLabel].forEach(addSubview)
+        machineLabel.isHidden = true
         build()
     }
 
@@ -133,6 +136,11 @@ package final class NoticeView: Surface {
         mark = NoticeMarkView(face.mark, isMissed: isMissed)
         addSubview(mark)
         title.stringValue = face.title
+        machineLabel.isHidden = face.machine == nil
+        if let machine = face.machine {
+            machineLabel.name = machine.name
+            machineLabel.tone = machine.health.tone
+        }
         count.stringValue = face.count > 1 ? "×\(face.count)" : ""
         closeButton.isHidden = isRow
         time.isHidden = !isRow
@@ -262,10 +270,23 @@ package final class NoticeView: Surface {
         }
         let titleX = pad.left + Dims.textX
         let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
-        let titleRoom = max(0, right - titleX - (countWidth > 0 ? countWidth + Dims.titleGap : 0))
+        let labelWidth = machineLabel.isHidden ? 0 : machineLabel.fittingWidth
+        let labelRoom = labelWidth == 0 ? 0 : labelWidth + DesignTokens.Space.s6
+        let titleRoom = max(0, right - titleX - (countWidth > 0 ? countWidth + Dims.titleGap : 0) - labelRoom)
         let titleWidth = min(title.fittingWidth, titleRoom)
         place(title, x: titleX, top: pad.top, height: lineHeight, width: titleWidth)
-        place(count, x: titleX + titleWidth + Dims.titleGap, top: pad.top, height: lineHeight, width: countWidth)
+        var countX = titleX + titleWidth + Dims.titleGap
+        if labelWidth > 0 {
+            let height = MachineLabelView.height
+            machineLabel.frame = NSRect(
+                x: titleX + titleWidth + DesignTokens.Space.s6,
+                y: pad.top + (lineHeight - height) / 2,
+                width: labelWidth,
+                height: height
+            )
+            countX += labelRoom
+        }
+        place(count, x: countX, top: pad.top, height: lineHeight, width: countWidth)
         let arranged = arrangement(width: bounds.width)
         if let text, let frame = arranged.text { text.frame = frame }
         if let alert, let frame = arranged.alert { alert.frame = frame }

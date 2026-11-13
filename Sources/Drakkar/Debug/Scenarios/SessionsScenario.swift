@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -112,6 +113,12 @@ enum SessionsScenario {
     static let scenario = Scenario(
         block: .sessions,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Sessions/",
+            "Sources/DrakkarModel/Claude/",
+            "Sources/DrakkarHost/Claude/",
+            "Sources/DrakkarHost/Files/WatchedFileFollower.swift",
+            "Sources/DrakkarProtocol/Sessions/",
+            "Sources/DrakkarProtocol/Client/HostLiveLines.swift",
             "Sources/DrakkarUI/Sessions/",
             "Sources/DrakkarUI/Transcript/",
             "Sources/DrakkarState/Sessions/",

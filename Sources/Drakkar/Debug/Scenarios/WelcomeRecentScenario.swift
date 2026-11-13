@@ -15,7 +15,7 @@ enum WelcomeRecentScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarCore/Project/Project.swift",
+            "Sources/DrakkarModel/Project/Project.swift",
             "Sources/DrakkarState/App/WelcomeStore.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
             "Sources/DrakkarUI/Welcome/",

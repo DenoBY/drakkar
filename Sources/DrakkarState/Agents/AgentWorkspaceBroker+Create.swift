@@ -1,10 +1,8 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
 extension AgentWorkspaceBroker {
-    static let creationOff = "Creating workspaces is turned off in Drakkar Settings."
-
     /// How long a finished call is kept, so the same call repeated gets its workspaces back.
     static let retryWindow = Duration.seconds(600)
 
@@ -22,7 +20,9 @@ extension AgentWorkspaceBroker {
     /// not get.
     func createWorkspaces(_ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async -> MCPToolResult
     {
-        guard app?.settings.agentsCanCreateWorkspaces ?? false else { return .error(Self.creationOff) }
+        guard app?.settings.agentsCanCreateWorkspaces ?? false else {
+            return .error(WorkspaceCreationWords.creationOff)
+        }
         let tasks: [WorkspaceTaskArguments]
         switch await checkedTasks(arguments, in: info.project) {
         case .success(let parsed): tasks = parsed
@@ -63,9 +63,9 @@ extension AgentWorkspaceBroker {
         // By what the entries say: a creation the call still follows may have ended since, and shows `created`.
         let inProgress: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
         if entries.contains(where: { $0["status"].map(inProgress.contains) == true }) {
-            text += "\n" + Self.inProgressNote
+            text += "\n" + WorkspaceCreationWords.inProgressNote
         }
-        if made { text += "\n" + Self.reportsNote }
+        if made { text += "\n" + WorkspaceCreationWords.reportsNote }
         if made, let leftBehind = call.leftBehind { text += "\n" + leftBehind }
         if made {
             let chosen = zip(tasks, states).filter { $0.1.isMade }.flatMap { $0.0.projects.map(\.name) }
@@ -155,16 +155,6 @@ extension AgentWorkspaceBroker {
             + "they get only the branch and synced files\(missing). "
             + "The user sets them up in Drakkar's Workspace settings, or asks you to with \(ask)."
     }
-
-    /// The line that tells the caller its workspaces report back by themselves.
-    static let reportsNote =
-        "Their agents' final reports come to you by themselves after you end your turn; you need not poll "
-        + "workspace_status for them."
-
-    private static let inProgressNote =
-        "setting_up: the worktree exists and its files are copied or its setup runs; its agent starts when that "
-        + "ends. waiting_for_setup_approval: the user is asked to approve the setup first. "
-        + "workspace_status tells how each one gets on."
 
     /// Drops the calls that ended longer than ``retryWindow`` ago, and those that ended with no
     /// workspace made: a retry after a passing failure, such as git's `index.lock`, tries again.
@@ -304,12 +294,10 @@ extension AgentWorkspaceBroker {
         guard let status = try? await project.services.git.status(in: parent.path).excluding(nested: inside),
             !status.changes.isEmpty, let head = status.head
         else { return nil }
-        let paths = status.changes.map(\.path)
-        let shown = paths.prefix(Self.listedFiles).joined(separator: ", ") + (paths.count > Self.listedFiles ? "…" : "")
-        let files = paths.count == 1 ? "1 file" : "\(paths.count) files"
-        return "\(project.toolName(of: parent)) had uncommitted changes in \(files) (\(shown)); new workspaces start "
-            + "from commit \(head.prefix(7)) and don't include them."
+        return WorkspaceCreationWords.leftBehind(
+            project.toolName(of: parent),
+            paths: status.changes.map(\.path),
+            head: head
+        )
     }
-
-    private static let listedFiles = 3
 }

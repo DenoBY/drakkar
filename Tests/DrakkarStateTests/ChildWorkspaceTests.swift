@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -196,7 +196,7 @@ struct ChildWorkspaceTests {
         ).workspace
         try await disk.git("worktree", "remove", "--force", parent.path.path(percentEncoded: false), in: disk.repo())
         await project.refreshGit()
-        project.forgetMissing(parent)
+        await project.forgetMissing(parent)
         await project.refreshGit()
         #expect(project.workspaces.map(\.path) == [child.path])
         #expect(project.topLevelWorkspaces.map(\.path) == [child.path])
@@ -226,7 +226,7 @@ struct ChildWorkspaceTests {
         let path = parent.path
         try await disk.git("worktree", "remove", "--force", path.path(percentEncoded: false), in: disk.repo())
         await project.refreshGit()
-        project.forgetMissing(parent)
+        await project.forgetMissing(parent)
         await project.refreshGit()
         let newcomer = try await disk.newWorkspace(in: project, type: "feature", name: "other-task")
         try #require(PathKey.normalized(newcomer.path) == PathKey.normalized(path))

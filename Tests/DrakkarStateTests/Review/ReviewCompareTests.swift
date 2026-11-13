@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -8,12 +8,9 @@ import Testing
 @MainActor
 @Suite("Review compare switch")
 struct ReviewCompareTests {
-    private static let pullRequest = ReviewBase(name: "release", source: .pullRequest(number: 12))
-
     private func find(
         branch: String?,
         isMain: Bool = false,
-        pullRequest: ReviewBase? = nil,
         defaultBranch: String? = "main",
         mainBranch: String? = "develop",
         branches: Set<String> = ["main", "develop", "release", "origin/main"]
@@ -21,7 +18,6 @@ struct ReviewCompareTests {
         let lookup = ReviewBaseLookup(
             branch: branch,
             isMain: isMain,
-            pullRequest: pullRequest,
             defaultBranch: defaultBranch,
             mainBranch: mainBranch,
             branches: branches
@@ -31,16 +27,14 @@ struct ReviewCompareTests {
 
     // MARK: - Finding the base
 
-    @Test("A workspace takes its PR target, then the branch Merge goes into, then the default branch")
+    @Test("A workspace takes the branch Merge goes into, then the default branch")
     func workspaceOrder() {
-        #expect(find(branch: "worktree-fix", pullRequest: Self.pullRequest) == Self.pullRequest)
         #expect(find(branch: "worktree-fix") == ReviewBase(name: "develop", source: .mainCheckout))
         #expect(find(branch: "worktree-fix", mainBranch: nil) == ReviewBase(name: "main", source: .defaultBranch))
     }
 
-    @Test("Your branch takes its PR target, then the default branch, then the main checkout's")
+    @Test("Your branch takes the default branch, then the main checkout's")
     func mainOrder() {
-        #expect(find(branch: "feature", isMain: true, pullRequest: Self.pullRequest) == Self.pullRequest)
         #expect(find(branch: "feature", isMain: true) == ReviewBase(name: "main", source: .defaultBranch))
         #expect(
             find(branch: "feature", isMain: true, defaultBranch: nil)
@@ -64,9 +58,9 @@ struct ReviewCompareTests {
             find(branch: "feature", isMain: true, branches: ["origin/main"])
                 == ReviewBase(name: "origin/main", source: .defaultBranch)
         )
-        let gone = ReviewBase(name: "gone", source: .pullRequest(number: 3))
         #expect(
-            find(branch: "worktree-fix", pullRequest: gone) == ReviewBase(name: "develop", source: .mainCheckout)
+            find(branch: "feature", isMain: true, defaultBranch: "gone")
+                == ReviewBase(name: "develop", source: .mainCheckout)
         )
     }
 
@@ -77,7 +71,6 @@ struct ReviewCompareTests {
             branch: "worktree-agent-a1",
             isMain: false,
             parent: parent,
-            pullRequest: Self.pullRequest,
             defaultBranch: "main",
             mainBranch: "develop",
             branches: ["main", "develop", "release"]
@@ -107,15 +100,6 @@ struct ReviewCompareTests {
             branches: ["main", "develop", "release"]
         ).base(remote: "origin")
         #expect(base == ReviewBase(name: "release", source: .workspaceBase))
-        let target = ReviewBaseLookup(
-            branch: "feature/x",
-            isMain: false,
-            pullRequest: Self.pullRequest,
-            mainBranch: "develop",
-            workspaceBase: "staging",
-            branches: ["release"]
-        ).base(remote: "origin")
-        #expect(target?.name == "release")
     }
 
     @Test("An external worktree takes the main checkout's branch; agents' copies and externals start on vs")
@@ -169,9 +153,6 @@ struct ReviewCompareTests {
         let choices = ReviewStore.baseChoices(refs, branch: "main", found: "origin/main", busy: busy)
         // ws-3 has no upstream, so a same-named origin branch is nobody's and stays.
         #expect(choices.map(\.name) == ["worktree-ssh-keys", "origin/worktree-old", "origin/ws-3"])
-        let pullRequest = ReviewStore.pullRequestBases(refs, busy: busy, main: "main", excluding: "worktree-old")
-        #expect(pullRequest.map(\.name) == ["main", "worktree-ssh-keys", "origin/main", "origin/ws-3"])
-        #expect(pullRequest.map(\.isDefault) == [true, false, false, false])
     }
 
     @Test("A shared upstream a workspace branch tracks too stays in the base lists")
@@ -186,24 +167,6 @@ struct ReviewCompareTests {
         let choices = ReviewStore.baseChoices(refs, branch: "fix", found: nil, busy: busy)
         // origin/main is tracked by main, origin/develop is named after develop; only ws-4 has origin/login-form.
         #expect(choices.map(\.name) == ["main", "develop", "origin/main", "origin/develop"])
-        let pullRequest = ReviewStore.pullRequestBases(refs, busy: busy, main: "main", excluding: "fix")
-        #expect(pullRequest.map(\.name) == ["main", "develop", "origin/main", "origin/develop"])
-    }
-
-    @Test("A child workspace's pull request offers its parent's branch first, and the parent's upstream")
-    func childPullRequestBase() {
-        let refs = [
-            Self.local("main", upstream: "origin/main"),
-            Self.local("feature/auth", upstream: "origin/feature/auth"),
-            Self.local("ws-5", upstream: "origin/auth-tokens"),
-            Self.local("ws-6", upstream: "origin/other"),
-            Self.remote("origin/main"), Self.remote("origin/feature/auth"), Self.remote("origin/auth-tokens"),
-            Self.remote("origin/other"),
-        ]
-        let busy = BusyBranches(workspaces: ["feature/auth", "ws-5", "ws-6"])
-        let bases = ReviewStore.pullRequestBases(refs, busy: busy, main: "feature/auth", excluding: "auth-tokens")
-        #expect(bases.map(\.name) == ["feature/auth", "main", "origin/main", "origin/feature/auth"])
-        #expect(bases.map(\.isDefault) == [true, false, false, false])
     }
 
     // MARK: - The review
@@ -307,28 +270,6 @@ struct ReviewCompareTests {
         #expect(review.compareBase == nil)
         review.compare(.sinceBase)
         #expect(review.comparison == .uncommitted)
-    }
-
-    @Test("A pull request found later moves the base to its target and reads the changes again")
-    func pullRequestBase() async {
-        var repository = ReviewRepository()
-        repository.upstream = "origin/fix"
-        repository.pullRequest = PullRequest(
-            number: 12,
-            url: URL(filePath: "/pr/12"),
-            title: "Fix",
-            state: .open,
-            isDraft: false,
-            base: "release",
-            head: "fix"
-        )
-        repository.refs = [BranchRef(name: "release", fullName: "refs/heads/release", kind: .local, target: "r")]
-        let opened = await open(repository)
-        let review = opened.review
-        await show(opened.project.workspaces.first, in: review)
-        _ = await eventually { review.compareBase == "release" && !review.isLoading }
-        #expect(review.foundBase == ReviewBase(name: "release", source: .pullRequest(number: 12)))
-        #expect(opened.lastDiff == .sinceMergeBase(base: "release"))
     }
 
     @Test("Only files git status lists as changed go into Rollback against the base, as status has them")

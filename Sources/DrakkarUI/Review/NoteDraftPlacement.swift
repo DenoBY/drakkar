@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 
 extension DiffDocument {
     /// Returns where a note being written belongs in this document, the file read again.

@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -189,7 +189,9 @@ struct FullSetupTests {
         for _ in 0..<1000 where !project.setupApprovals.isEmpty { await Task.yield() }
         #expect(project.setupApprovals.isEmpty)
         #expect(project.runsFullSetup(at: path) && project.fullSetupBlock(at: path) == .running)
-        // A second full setup, were one to start, ends at once rather than holding the test.
+        // A second full setup, were one to start, ends at once rather than holding the test; the first one holds
+        // once it is in the worktree manager, which a task that had no turn yet is not.
+        #expect(await eventually { harness.worktrees.fullSetupRuns.withLock { $0 }.count == 1 })
         harness.worktrees.fullSetupRunsUntilStopped.withLock { $0 = nil }
         await project.runFullSetup(in: path)
         #expect(await project.startFullSetup(in: path).value == nil)

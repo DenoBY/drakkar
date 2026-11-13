@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -12,13 +12,13 @@ struct ProjectWorkspaceSettingsTests {
     func legacyPreferences() throws {
         let folder = try TempFolder()
         let old = ProjectPreferences(root: folder.url, copyPaths: [".env", "CLAUDE.local.md", "vendor/"])
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: old)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: old)
         #expect(settings.copy == [".env", "vendor/"])
         #expect(settings.sync == ["CLAUDE.local.md"])
         #expect(settings.syncedRoots == ["CLAUDE.local.md", "CLAUDE.md", ".claude"])
 
         let fresh = ProjectPreferences(root: folder.url)
-        let never = ProjectWorkspaceSettings.read(project: folder.url, preferences: fresh)
+        let never = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: fresh)
         #expect(never.copy == AgentAdapters.registry.defaultCopy)
         #expect(never.syncedRoots == ["CLAUDE.md", ".claude", "CLAUDE.local.md"])
     }
@@ -32,14 +32,14 @@ struct ProjectWorkspaceSettingsTests {
             syncPaths: ["notes"],
             removedPresets: ["CLAUDE.md"]
         )
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.copy == [".env", ".claude/"])
         #expect(settings.sync == ["notes"])
         #expect(settings.removedPresets == ["CLAUDE.md"])
         #expect(settings.syncedRoots == ["notes", "CLAUDE.local.md"])
-        #expect(ProjectWorkspaceSettings.isSetUp(project: folder.url, preferences: entry))
+        #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: entry))
         let removedOnly = ProjectPreferences(root: folder.url, removedPresets: [".claude"])
-        #expect(ProjectWorkspaceSettings.isSetUp(project: folder.url, preferences: removedOnly))
+        #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: removedOnly))
     }
 
     @Test("The project file's sync and removedPresets win over this Mac's; without sync it reads as before modes")
@@ -50,13 +50,13 @@ struct ProjectWorkspaceSettingsTests {
             #"{"copy": [".env"], "sync": ["docs/private"], "removedPresets": ["CLAUDE.local.md"]}"#,
             to: WorkspaceConfig.relativePath
         )
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.copyFromRepository)
         #expect(settings.copy == [".env"] && settings.sync == ["docs/private"])
         #expect(settings.syncedRoots == ["docs/private", "CLAUDE.md", ".claude"])
 
         try folder.write(#"{"copy": [".env", "CLAUDE.md"]}"#, to: WorkspaceConfig.relativePath)
-        let legacy = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let legacy = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(legacy.copy == [".env"] && legacy.sync == ["CLAUDE.md"])
     }
 
@@ -65,7 +65,7 @@ struct ProjectWorkspaceSettingsTests {
         let folder = try TempFolder()
         try folder.write("vendor/\n.claude/\n", to: ".worktreeinclude")
         let entry = ProjectPreferences(root: folder.url, syncPaths: ["notes"], removedPresets: ["CLAUDE.md"])
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.copyFromRepository)
         #expect(settings.copy == ["vendor/", ".claude/settings.local.json"])
         #expect(settings.sync == [".claude"])
@@ -76,23 +76,23 @@ struct ProjectWorkspaceSettingsTests {
     func fullSetupSources() throws {
         let folder = try TempFolder()
         var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", fullSetupCommand: " make full\n")
-        #expect(ProjectWorkspaceSettings.isSetUp(project: folder.url, preferences: entry))
+        #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: entry))
         #expect(
-            ProjectWorkspaceSettings.isSetUp(
+            ProjectWorkspaceSettings.isSetUpOnDisk(
                 project: folder.url,
                 preferences: ProjectPreferences(root: folder.url, fullSetupCommand: "make full")
             )
         )
-        let typed = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let typed = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(typed.fullSetup == " make full\n" && typed.commandSource == .preferences)
 
         entry.commandsCheckScripts = true
-        let checked = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let checked = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(checked.fullSetup == "make full")
         #expect(checked.commandSource.approvable?.fullSetup == "make full")
 
         entry.pendingCommands = .waiting(.fullSetup, as: "make agent-full", by: .agent(.claude), besides: nil)
-        let waiting = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let waiting = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(waiting.setup == "make up" && waiting.fullSetup == "make agent-full")
         #expect(
             waiting.commandSource
@@ -103,7 +103,7 @@ struct ProjectWorkspaceSettingsTests {
         )
 
         try folder.write(#"{"setup": "make up", "fullSetup": "make repo-full"}"#, to: WorkspaceConfig.relativePath)
-        let file = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let file = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(file.fullSetup == "make repo-full")
         #expect(file.commandSource.approvable?.fullSetup == "make repo-full")
     }
@@ -115,17 +115,17 @@ struct ProjectWorkspaceSettingsTests {
         var entry = ProjectPreferences(root: folder.url)
         let old = #"{"setup": "make up", "files": {}}"#
         entry.approvedCommands = [try JSONDecoder().decode(WorkspaceCommands.self, from: Data(old.utf8))]
-        let plain = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let plain = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(plain.approvalNeeded(for: "make up", preferences: entry) == nil)
 
         try folder.write(#"{"setup": "make up", "fullSetup": "make full"}"#, to: WorkspaceConfig.relativePath)
-        let added = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let added = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(added.approvalNeeded(for: "make full", preferences: entry) != nil)
         entry.approvedCommands.append(try #require(added.commandSource.approvable))
         #expect(added.approvalNeeded(for: "make full", preferences: entry) == nil)
 
         try folder.write(#"{"setup": "make up", "fullSetup": "make full -v"}"#, to: WorkspaceConfig.relativePath)
-        let changed = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let changed = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(changed.approvalNeeded(for: "make full -v", preferences: entry) != nil)
         #expect(changed.approvalNeeded(for: "make up", preferences: entry) != nil)
     }
@@ -148,7 +148,7 @@ struct ProjectWorkspaceSettingsTests {
         let folder = try TempFolder()
         var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", fullSetupCommand: "make full")
         entry.pendingCommands = .waiting(.fullSetup, as: nil, removing: "make full", by: .agent(.claude), besides: nil)
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.fullSetup == "make full" && settings.setup == "make up")
         #expect(settings.commandSource == .preferences)
         let awaiting = try #require(settings.awaiting)
@@ -162,7 +162,7 @@ struct ProjectWorkspaceSettingsTests {
         var entry = ProjectPreferences(root: folder.url, setupCommand: "make up", teardownCommand: "make down")
         entry.commandsCheckScripts = true
         entry.pendingCommands = .waiting(.teardown, as: nil, removing: "make down", by: .agent(.claude), besides: nil)
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         let running = WorkspaceCommands(setup: "make up", teardown: "make down")
         #expect(settings.commandSource == .checked(running))
         #expect(settings.teardown == "make down")
@@ -181,7 +181,7 @@ struct ProjectWorkspaceSettingsTests {
             besides: nil
         )
         entry.pendingCommands = .waiting(.setup, as: "make new", by: .agent(.claude), besides: removed)
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.setup == "make new" && settings.teardown == "make down")
         #expect(
             settings.commandSource
@@ -201,11 +201,11 @@ struct ProjectWorkspaceSettingsTests {
             teardown: nil,
             waiting: [.teardown]
         )
-        let nothing = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let nothing = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(nothing.awaiting == nil && nothing.commandSource == .preferences && nothing.setup == "make up")
 
         entry.pendingCommands = PendingWorkspaceCommands(by: .projectFile, setup: "make new", teardown: nil)
-        let left = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let left = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(left.awaiting?.waiting == [.setup] && left.setup == "make new")
 
         entry.teardownCommand = "make down"
@@ -215,7 +215,7 @@ struct ProjectWorkspaceSettingsTests {
             teardown: nil,
             waiting: [.teardown]
         )
-        let unrecorded = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let unrecorded = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(unrecorded.awaiting?.removals == [.teardown] && unrecorded.teardown == "make down")
     }
 
@@ -227,21 +227,21 @@ struct ProjectWorkspaceSettingsTests {
         entry.pendingCommands = .waiting(.teardown, as: nil, removing: "make down", by: .agent(.claude), besides: nil)
         let running = WorkspaceCommands(setup: "make up", teardown: "make down\n")
 
-        let waiting = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let waiting = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(waiting.commandSource == .repository(running) && waiting.teardown == "make down\n")
         #expect(waiting.awaiting?.commands == WorkspaceCommands(setup: "make up", teardown: nil))
         #expect(waiting.awaiting?.removals == [.teardown])
 
         entry.approvedCommands = [running]
-        let approved = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let approved = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(approved.awaiting?.removals == [.teardown])
 
         try folder.write(#"{"setup": "make up", "teardown": "make other"}"#, to: WorkspaceConfig.relativePath)
-        let rewritten = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let rewritten = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(rewritten.awaiting == nil && rewritten.teardown == "make other")
 
         try folder.write(#"{"setup": "make up"}"#, to: WorkspaceConfig.relativePath)
-        #expect(ProjectWorkspaceSettings.read(project: folder.url, preferences: entry).awaiting == nil)
+        #expect(ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry).awaiting == nil)
     }
 
     @Test("In the project's file each command of a mix stands on its own; a record without the text removes nothing")
@@ -257,23 +257,23 @@ struct ProjectWorkspaceSettingsTests {
             besides: nil
         )
         entry.pendingCommands = .waiting(.setup, as: "make new", by: .agent(.claude), besides: removed)
-        let both = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let both = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(both.awaiting?.waiting == [.setup, .teardown] && both.awaiting?.hasNewText == true)
 
         // Run in "Run this setup?" answered the new text; the removal still waits.
         entry.approvedCommands = [WorkspaceCommands(setup: "make new", teardown: "make down")]
-        let answered = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let answered = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(answered.awaiting?.waiting == [.teardown] && answered.awaiting?.hasNewText == false)
         entry.approvedCommands = []
 
         try folder.write(#"{"setup": "make new", "teardown": "make other"}"#, to: WorkspaceConfig.relativePath)
-        let diverged = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let diverged = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(diverged.awaiting?.waiting == [.setup])
         #expect(diverged.awaiting?.commands.teardown == "make other")
 
         try folder.write(#"{"setup": "make new", "teardown": "make down"}"#, to: WorkspaceConfig.relativePath)
         entry.pendingCommands = PendingWorkspaceCommands(by: .agent(.claude), setup: "make new", teardown: nil)
-        let unrecorded = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let unrecorded = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(unrecorded.awaiting?.waiting == [.setup])
     }
 }

@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A home folder and a Claude Code folder under one root, for debug harnesses on real git.
@@ -17,19 +18,22 @@ package struct SandboxHomes: Sendable {
         claude = ClaudeHome(root: root.appending(path: "claude", directoryHint: .isDirectory))
     }
 
-    /// A worktree manager whose `~/` is ``home``; `teardowns` keeps the teardowns readied for the purge.
+    /// A worktree manager whose `~/` is ``home``.
     package func worktrees(
         git: any GitClient,
-        runner: any ProcessRunner,
-        shell: String,
-        teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil)
+        workspaceSettings: any WorkspaceSettingsStore,
+        maker: any WorkspaceMaker,
+        scripts: any WorkspaceScripts,
+        remover: any WorkspaceRemover
     ) -> GitWorktreeManager {
-        GitWorktreeManager(git: git, runner: runner, shell: shell, home: home, teardowns: teardowns)
-    }
-
-    /// An inventory that reads the session registry of ``claude``.
-    package func inventory(git: any GitClient) -> GitWorktreeInventory {
-        GitWorktreeInventory(git: git, probes: AgentAdapters.copyProbes(claudeHome: claude), home: home)
+        GitWorktreeManager(
+            git: git,
+            workspaceSettings: workspaceSettings,
+            maker: maker,
+            scripts: scripts,
+            remover: remover,
+            home: home
+        )
     }
 
     /// The reader of the `statusLine` command in the settings of the sandbox's Claude Code folder.

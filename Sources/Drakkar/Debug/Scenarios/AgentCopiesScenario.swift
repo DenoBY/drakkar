@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -52,8 +54,9 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
-            "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
-            "Sources/DrakkarCore/Worktrees/WorktreeClassifier.swift",
+            "Sources/DrakkarHost/Workspaces/AgentCopyFiller.swift",
+            "Sources/DrakkarHost/Workspaces/AgentFileLinks+Run.swift",
+            "Sources/DrakkarModel/Worktrees/WorktreeClassifier.swift",
             "Sources/DrakkarUI/Workspaces/CleanCopiesDialog.swift",
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
@@ -891,7 +894,7 @@ enum AgentCopiesScenario {
             "hook_event_name": "WorktreeCreate", "name": name,
         ])
         var request = ProcessRequest(
-            executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
+            executable: WorktreeHooks.paths(in: support.url).create.path(percentEncoded: false),
             currentDirectory: folder,
             environment: environment,
             input: input,
@@ -955,7 +958,7 @@ enum AgentCopiesScenario {
         if let agentID { environment[DrakkarEnvironment.agentID] = agentID }
         let result = try await SystemProcessRunner().run(
             ProcessRequest(
-                executable: WorktreeHooks.paths(in: support).create.path(percentEncoded: false),
+                executable: WorktreeHooks.paths(in: support.url).create.path(percentEncoded: false),
                 environment: environment,
                 input: input,
                 timeout: .seconds(30)

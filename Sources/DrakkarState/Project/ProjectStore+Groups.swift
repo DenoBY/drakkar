@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -69,11 +70,21 @@ extension ProjectStore {
     ///
     /// - Parameter listed: The store whose list just changed: only its markers are read for records. `nil`
     ///   reads every store's, as once the members are read.
-    func syncGroupModels(listed: ProjectStore? = nil) {
+    func syncGroupModels(listed: ProjectStore? = nil) async {
         guard owner == nil, case .multiRepo = repository, let app else { return }
         // While the members are read, each one's list waits for the one pass after all of them.
         if listed != nil, membersLoading > 0 { return }
-        recoverGroups(app, from: listed.map { [$0] } ?? [self] + members)
+        let present = await groupFolders(app, of: listed.map { [$0] } ?? [self] + members)
+        // Re-check after await: the project may have closed, or its members be read again.
+        guard !isClosed else { return }
+        syncGroupModels(listed: listed, present: present)
+    }
+
+    /// Brings the workspaces in line as ``syncGroupModels(listed:)`` does, with what ``groupFolders(_:of:)`` read.
+    private func syncGroupModels(listed: ProjectStore?, present: [String: Bool]) {
+        guard owner == nil, case .multiRepo = repository, let app else { return }
+        if listed != nil, membersLoading > 0 { return }
+        recoverGroups(app, from: listed.map { [$0] } ?? [self] + members, present: present)
         let groups = app.workspaceGroups(of: project.root)
         for model in workspaces {
             if let group = groups.first(where: { PathKey.normalized($0.folder) == PathKey.normalized(model.path) }),
@@ -83,11 +94,35 @@ extension ProjectStore {
             }
         }
         guard !repository.isGit else { return }
-        listGroups(groups)
+        listGroups(groups, present: present)
+    }
+
+    /// Whether the folders ``syncGroupModels(listed:)`` goes by are there, by normalized path: the worktrees whose
+    /// markers name a workspace of several repositories, and the workspaces' folders of a root without git.
+    ///
+    /// A folder its machine could not tell of is left out.
+    private func groupFolders(_ app: AppStore, of stores: [ProjectStore]) async -> [String: Bool] {
+        var folders = stores.flatMap { store in
+            (store.inventory?.entries ?? []).compactMap { entry in
+                entry.marker?.groupID == nil ? nil : entry.worktree.path
+            }
+        }
+        if !repository.isGit { folders += app.workspaceGroups(of: project.root).map(\.folder) }
+        var present: [String: Bool] = [:]
+        for folder in folders {
+            let key = PathKey.normalized(folder)
+            guard present[key] == nil else { continue }
+            present[key] = await services.files.isFolder(folder)
+        }
+        return present
     }
 
     /// Puts a row per workspace in a root without git, which no worktree list names.
-    private func listGroups(_ groups: [WorkspaceGroup]) {
+    ///
+    /// - Parameters:
+    ///   - groups: The records of the root's workspaces.
+    ///   - present: Whether their folders are there; one it leaves out stays as it was.
+    private func listGroups(_ groups: [WorkspaceGroup], present: [String: Bool]) {
         let known = Dictionary(workspaces.map { (PathKey.normalized($0.path), $0) }) { first, _ in first }
         var next: [WorkspaceModel] = []
         for group in groups {
@@ -110,8 +145,7 @@ extension ProjectStore {
             model.update(branch: group.branch)
             if model.ports == nil, let ports = memberPorts(of: group) { model.update(ports: ports) }
             syncMerged(model)
-            let present = services.files.kind(of: group.folder) == .folder
-            if !present {
+            if present[key] == false {
                 guard !tabs(for: model).isEmpty else { continue }
                 model.markMissing()
             }
@@ -161,7 +195,12 @@ extension ProjectStore {
     }
 
     /// Makes records from the markers of the projects' worktrees, as `stores` last listed them.
-    private func recoverGroups(_ app: AppStore, from stores: [ProjectStore]) {
+    ///
+    /// - Parameters:
+    ///   - app: The app, which keeps the records.
+    ///   - stores: The stores whose lists are read.
+    ///   - present: Whether the worktrees' folders are there: only one surely there makes a record.
+    private func recoverGroups(_ app: AppStore, from stores: [ProjectStore], present: [String: Bool]) {
         groupRecoveryReads += stores.count
         var found: [UUID: [(entry: ClassifiedWorktree, marker: DrakkarWorktreeMarker)]] = [:]
         for store in stores {
@@ -171,7 +210,7 @@ extension ProjectStore {
                 guard let marker = entry.marker, let id = marker.groupID, marker.createdBy != .subagent,
                     !unsavedGroups.contains(id), !entry.worktree.isPrunable,
                     !addingProjects.contains(Self.addingKey(URL(filePath: marker.projectRoot), to: id)),
-                    services.files.kind(of: entry.worktree.path) == .folder
+                    present[PathKey.normalized(entry.worktree.path)] == true
                 else { continue }
                 found[id, default: []].append((entry, marker))
             }
@@ -292,7 +331,7 @@ extension ProjectStore {
                 },
                 added: Self.hop(onAdded)
             )
-            let model = adoptGroup(created, options: options, request: request, pending: pending.id)
+            let model = await adoptGroup(created, options: options, request: request, pending: pending.id)
             // Listed now: the projects' stores list a worktree only once its name is no longer held, and its
             // setup runs only in a listed one.
             releaseWorkspaceName(name)
@@ -401,8 +440,12 @@ extension ProjectStore {
         options: GroupWorkspaceOptions,
         request: NewWorkspaceRequest,
         pending: PendingWorkspace.ID
-    ) -> WorkspaceModel {
-        let folder = created.folder.resolvingSymlinksInPath()
+    ) async -> WorkspaceModel {
+        // Read before anything changes: what follows lists the workspace in one go, as its setup is asked right after.
+        var present: [String: Bool] = [:]
+        if let app { present = await groupFolders(app, of: [self] + members) }
+        // Resolved by the workspace's machine, as git there prints worktrees.
+        let folder = created.folder
         let group = WorkspaceGroup(
             id: options.id,
             name: created.name,
@@ -440,7 +483,7 @@ extension ProjectStore {
         if !request.setupTrial { holdTask(of: request, for: model) }
         for member in members { member.scheduleRefresh() }
         scheduleRefresh()
-        syncGroupModels()
+        syncGroupModels(listed: nil, present: present)
         return model
     }
 
@@ -467,22 +510,11 @@ extension ProjectStore {
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
         var card = Self.creationError(failure.error, name: options.name ?? "", agent: request.agent, request: request)
-        if case .needsWorkspaceRoot = failure.error {
-            card.explanation =
-                "Workspaces of several projects go in the workspace Location, which is inside the repository now. Nothing was created."
-            return card
-        }
-        let refusing = failure.project.standardizedFileURL.lastPathComponent
-        card.gitMessage = card.gitMessage.map { "\(refusing): \($0)" }
-        let kept = failure.leftBehind.compactMap(\.worktree)
-        card.leftBehind = kept
-        if !kept.isEmpty {
-            let owners = kept.map(\.lastPathComponent).joined(separator: ", ")
-            card.explanation =
-                "\(refusing) refused, and \(owners) could not be removed. It is left as an ordinary workspace."
-        } else if PathKey.normalized(failure.project) != PathKey.normalized(project.root) {
-            card.explanation = "\(refusing): \(card.explanation)"
-        }
+        let words = CreationFailureWords(failure, root: project.root, message: Self.message(of: failure.error))
+        card.explanation = words.explanation
+        card.gitMessage = words.gitMessage
+        if case .needsWorkspaceRoot = failure.error { return card }
+        card.leftBehind = failure.leftBehind.compactMap(\.worktree)
         return card
     }
 
@@ -581,7 +613,8 @@ extension ProjectStore {
             group.members.append(
                 WorkspaceGroup.Member(
                     project: project.path,
-                    worktree: created.workspace.path.resolvingSymlinksInPath(),
+                    // Spelled as the record's folder, which the workspace's machine resolved.
+                    worktree: WorkspaceGroup.memberFolder(of: project.path, root: group.root, in: group.folder),
                     base: base
                 )
             )

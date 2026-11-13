@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -19,7 +19,7 @@ struct RefreshBenchmarks {
     @Test("Refresh with 10, 30 and 50 agents' copies, then 50 workspaces more")
     func refresh() async throws {
         let runner = CountingRunner(environment: DiskWorkspaces.environment)
-        let disk = try await DiskWorkspaces(serviceRunner: runner)
+        let disk = try await DiskWorkspaces(serviceRunner: runner, gitThroughHost: true)
         let repo = disk.repo()
         try await Self.fill(repo, disk: disk)
         await disk.app.start(launchDirectory: nil)
@@ -93,7 +93,7 @@ struct RefreshBenchmarks {
     @Test("PathKey.normalized calls per refresh and per action")
     func pathKeyCalls() async throws {
         let runner = CountingRunner(environment: DiskWorkspaces.environment)
-        let disk = try await DiskWorkspaces(serviceRunner: runner)
+        let disk = try await DiskWorkspaces(serviceRunner: runner, gitThroughHost: true)
         let repo = disk.repo()
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(repo)

@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import os
@@ -17,7 +17,8 @@ extension AppStore {
         workspaceGroups.first { $0.contains(path) }
     }
 
-    /// Keeps a workspace of several repositories, or takes its new state, for this and later launches.
+    /// Keeps a workspace of several repositories, or takes its new state, for this and later launches: this Mac's
+    /// host keeps the record.
     func keepGroup(_ group: WorkspaceGroup) {
         if let index = workspaceGroups.firstIndex(where: { $0.id == group.id }) {
             guard workspaceGroups[index] != group else { return }
@@ -25,14 +26,14 @@ extension AppStore {
         } else {
             workspaceGroups.append(group)
         }
-        scheduleSave()
+        groupRecords.keep(group)
     }
 
     /// Drops the record of a workspace of several repositories; its members' markers are left as they are.
     func forgetGroup(_ id: UUID) {
         guard workspaceGroups.contains(where: { $0.id == id }) else { return }
         workspaceGroups.removeAll { $0.id == id }
-        scheduleSave()
+        groupRecords.forget(id)
     }
 
     /// Brings back a workspace of several repositories after Undo of its Delete: its record, without git in
@@ -41,10 +42,21 @@ extension AppStore {
     /// Only a whole one comes back: a member that stayed in the trash, or was erased instead, leaves the
     /// others ordinary workspaces of their projects, as a rolled back creation does.
     func restoreGroup(_ group: WorkspaceGroup) async {
-        guard group.members.allSatisfy({ services.files.kind(of: $0.worktree) == .folder }) else {
-            for member in group.members where services.files.kind(of: member.worktree) == .folder {
-                await clearGroupID(of: member.worktree)
+        var present: [WorkspaceGroup.Member] = []
+        var isKnown = true
+        for member in group.members {
+            switch await services.files.isFolder(member.worktree) {
+            case true?: present.append(member)
+            case false?: break
+            case nil: isKnown = false
             }
+        }
+        guard present.count == group.members.count else {
+            // Without knowing where every member is, none of them leaves the workspace.
+            guard isKnown else {
+                return Self.groupLog.error("Restoring a workspace of several repositories failed: not connected")
+            }
+            for member in present { await clearGroupID(of: member.worktree) }
             return
         }
         // The location holds `<root key>/<name>`.

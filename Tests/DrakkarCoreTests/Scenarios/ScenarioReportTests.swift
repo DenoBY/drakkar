@@ -65,6 +65,11 @@ func unfinished() {
     #expect(report.outcomeLine == "SCENARIO workspace FAIL step=Open shop: the run did not finish")
 }
 
+@Test("A launch that passed before the scenario's last asks Scripts/scenarios.sh for the next one")
+func relaunchLine() {
+    #expect(ScenarioReport.relaunchLine("server-connect") == "SCENARIO server-connect RELAUNCH")
+}
+
 @Test("report.json reads back as it was written")
 func roundTrip() throws {
     var report = ScenarioReport(scenario: "workspace", startedAt: start)

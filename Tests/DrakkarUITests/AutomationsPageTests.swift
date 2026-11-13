@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 import SwiftUI
@@ -9,6 +10,21 @@ import Testing
 @MainActor
 @Suite("What Settings › Automations works out from the stores")
 struct AutomationsPageTests {
+    @Test("A server's When note tells this Mac's zone, and the time the server runs it at in its own")
+    func serverClock() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Minsk"))
+        let eight = try #require(AutomationTime(hour: 8, minute: 0))
+        let automation = Automation(id: UUID(), name: "Morning logs", schedule: .daily(eight))
+        let now = try Date("2026-11-12T20:00:00Z", strategy: .iso8601)
+        let words = { (zone: String?) in
+            AutomationsPage.serverClock(of: automation, now: now, machine: "dev-1", zone: zone, calendar: calendar)
+        }
+        #expect(words("Etc/UTC") == " this Mac's time (Europe/Minsk); dev-1 runs it at 05:00 UTC")
+        #expect(words("Europe/Berlin") == " this Mac's time (Europe/Minsk); dev-1 runs it at 06:00 Europe/Berlin")
+        #expect(words(nil) == " this Mac's time (Europe/Minsk)")
+    }
+
     @Test("The yellow block names the agent that saved it, and says only that it changed for anything else")
     func allowHeadAndAuthor() throws {
         let then = "It runs only after you allow it:"

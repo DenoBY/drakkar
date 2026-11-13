@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -50,6 +50,7 @@ extension NoticeContent {
         case .languageServer(.notInstalled(let name, let message)): ("\(name) is not installed", message)
         case .languageServer(.stopped(let name, let reason)): ("\(name) stopped", reason)
         case .flowDeleted(let deletion): (deletion.title, deletion.detail)
+        case .placeRemoved(let removed): (removed.title, nil)
         case .tasksDeleted(let items):
             (
                 items.count == 1 ? "Task deleted" : "Tasks deleted: \(items.count)",
@@ -57,6 +58,7 @@ extension NoticeContent {
             )
         case .message(let message): (message.title, message.detail)
         case .automation(let notice): notice.words
+        case .machine(let notice): notice.words
         case .burst(let burst):
             ("\(burst.members.last?.source.agent?.name ?? "The agent") made changes", nil)
         }
@@ -87,9 +89,7 @@ extension NoticeContent {
 
     private static func words(of notice: ReviewNotice) -> (String, String?) {
         switch notice {
-        case .pushed(let remote, let local, _): ("Pushed \(remote) to origin", "from \(local)")
-        case .pullRequestOpened(let number, _, let remote, let base, _):
-            ("Opened PR #\(number) on GitHub", "\(remote) → \(base)")
+        case .pushed(let remote, let local): ("Pushed \(remote) to origin", "from \(local)")
         case .merged(let name, let target, _, _, _, _, _, _, _): ("Merged \(name) into \(target)", nil)
         case .failure(let title, let detail), .done(let title, let detail), .rolledBack(let title, let detail):
             (title, detail)
@@ -97,6 +97,8 @@ extension NoticeContent {
         case .deleted(let title, let detail, _, _, _): (title, detail)
         case .changedOnDisk(let path): ("File changed on disk — diff refreshed", path)
         case .groupFinished(let report): (report.title, report.reason)
+        case .mergeOffline(let machine):
+            (ReviewWording.mergeOffline(machine), ReviewWording.mergeOfflineDetail(machine))
         }
     }
 }

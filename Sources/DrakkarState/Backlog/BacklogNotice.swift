@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Changes of one kind an agent made to the backlog, told to the user in one notice: later changes of the same
