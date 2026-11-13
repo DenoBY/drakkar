@@ -113,6 +113,40 @@ struct DiffViewLinesTests {
         #expect(view.pick?.rows.first?.id == .new(52))
     }
 
+    @Test("The same path from a commit is another file: its own cursor, and the working copy's comes back")
+    func cursorPerRevision() {
+        let view = makeView()
+        let working = view.document
+        view.placeCursor(on: .new(52))
+        view.revision = "a41c9e2"
+        view.document = working
+        #expect(view.pick == nil)
+        view.placeCursor(on: .new(50))
+        view.revision = nil
+        view.document = working
+        #expect(view.pick?.rows.first?.id == .new(52))
+        view.revision = "a41c9e2"
+        view.document = working
+        #expect(view.pick?.rows.first?.id == .new(50))
+    }
+
+    @Test("⇧⌘C and ⌥⇧⌘C on a commit's rows name the commit after the reference")
+    func copyingFromCommit() {
+        let view = makeView()
+        let working = view.document
+        view.revision = "a41c9e2"
+        view.document = working
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        view.pasteboard = board
+        view.selectLines(from: .new(51), to: .new(53))
+        view.copyReference()
+        #expect(board.string(forType: .string) == "@app.py#L51-53 (a41c9e2)")
+        view.selectLines(from: .new(51), to: .new(53))
+        view.copyReferenceWithCode()
+        #expect(board.string(forType: .string)?.hasPrefix("@app.py#L51-53 (a41c9e2)\n```diff\n+") == true)
+    }
+
     @Test("Copying goes to the clipboard and is confirmed")
     func copying() {
         let view = makeView()

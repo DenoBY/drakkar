@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Text made of runs in different fonts and colours: `+56 −8 · 3 files`.
@@ -44,14 +45,21 @@ struct RichText {
     }
 }
 
-/// `[ Uncommitted | vs main ▾ ]` in the review header: what the changes are compared with.
+/// `[ Uncommitted | vs main ▾ ]` in the review header: what the changes are compared with; while Review shows a
+/// commit, its chip `◦ a41c9e2 ×` in the same track instead.
 package final class ReviewCompareSwitch: Surface {
     /// Uncommitted was pressed.
     var onUncommitted: (() -> Void)?
     /// The "vs" side was pressed; it opens the base list when already on, from the segment given.
     var onBase: ((NSView) -> Void)?
+    /// The × of the commit chip was pressed.
+    var onCloseCommit: (() -> Void)? {
+        get { commit.onClose }
+        set { commit.onClose = newValue }
+    }
     private let uncommitted = Segment(title: "Uncommitted", base: nil)
     private let base = Segment(title: "vs ", base: "")
+    private let commit = ReviewCommitChip()
 
     init() {
         super.init(
@@ -64,8 +72,24 @@ package final class ReviewCompareSwitch: Surface {
             guard let self else { return }
             self.onBase?(self.base)
         }
+        commit.isHidden = true
         addSubview(uncommitted)
         addSubview(base)
+        addSubview(commit)
+    }
+
+    /// Shows the chip of `shown` in place of the two sides.
+    func showCommit(_ shown: Commit) {
+        commit.show(shown)
+        commit.isHidden = false
+        uncommitted.isHidden = true
+        base.isHidden = true
+        needsLayout = true
+    }
+
+    /// True while the chip of a commit stands in place of the two sides.
+    private var showsCommit: Bool {
+        !commit.isHidden
     }
 
     @available(*, unavailable)
@@ -85,6 +109,9 @@ package final class ReviewCompareSwitch: Surface {
     ///   - branch: The base branch.
     ///   - label: What the switch says instead of the branch, such as `vs fix-reattach (parent)`.
     func show(_ comparison: ReviewComparison, base branch: String, label: String? = nil) {
+        commit.isHidden = true
+        uncommitted.isHidden = false
+        base.isHidden = false
         uncommitted.isSelected = comparison == .uncommitted
         base.isSelected = comparison == .sinceBase
         let (name, note) = Self.split(label, branch: branch)
@@ -102,13 +129,16 @@ package final class ReviewCompareSwitch: Surface {
 
     override package var fittingSize: NSSize {
         let inset = ReviewMetrics.modePadding + 1
-        let width = uncommitted.fittingWidth + DesignTokens.Space.s2 + base.fittingWidth + inset * 2
+        let sides = uncommitted.fittingWidth + DesignTokens.Space.s2 + base.fittingWidth
+        let width = (showsCommit ? commit.fittingWidth : sides) + inset * 2
         return NSSize(width: width, height: ReviewMetrics.compareHeight + inset * 2)
     }
 
-    /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…`.
+    /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…`; the commit
+    /// chip stays whole.
     package var minimumWidth: CGFloat {
         let inset = ReviewMetrics.modePadding + 1
+        guard !showsCommit else { return commit.fittingWidth + inset * 2 }
         return uncommitted.minimumWidth + DesignTokens.Space.s2 + base.minimumWidth + inset * 2
     }
 
@@ -117,6 +147,10 @@ package final class ReviewCompareSwitch: Surface {
         super.layout()
         let inset = ReviewMetrics.modePadding + 1
         let height = ReviewMetrics.compareHeight
+        if showsCommit {
+            commit.frame = NSRect(x: inset, y: inset, width: max(0, bounds.width - inset * 2), height: height)
+            return
+        }
         let room = bounds.width - inset * 2 - DesignTokens.Space.s2
         let excess = max(0, uncommitted.fittingWidth + base.fittingWidth - room)
         let baseWidth = max(base.minimumWidth, base.fittingWidth - excess)

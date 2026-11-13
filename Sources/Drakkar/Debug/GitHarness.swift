@@ -9,14 +9,14 @@ import DrakkarUI
 import Foundation
 
 /// The project window on a real demo repository with the Git screens open (commit, branch
-/// actions, the log and a commit's diff), for comparing screenshots.
+/// actions, the log and a commit in Review), for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=git`, `DRAKKAR_DEMO_ROOT=<folder with the demo repositories>`,
 /// `DRAKKAR_SUPPORT_DIR=<scratch settings folder>` and `DRAKKAR_HARNESS_STATE=<state>`: commit,
 /// commit-workspace (in the first workspace), commit-tree (one file in and one out), amend,
 /// firstcommit, firstcommit-run, push, push-keys (↓ pressed 7 times in its commits), push-run, push-update, update, update-run, branch, branch-named,
 /// checkout, checkout-query, log, log-filtered, log-none, log-branches, log-users, log-dates, log-paths (each filter's
-/// popover open), log-range (Select… of the dates pressed), log-range-set (the dates popover of a range picked), log-resized, log-toggled, log-scrolled, log-diff, log-filemenu;
+/// popover open), log-range (Select… of the dates pressed), log-range-set (the dates popover of a range picked), log-resized, log-toggled, log-scrolled, log-review, log-filemenu;
 /// commit-abort and log-abort press Abort in the bar of a stopped merge or rebase, for a demo repository with one;
 /// commit-skip and log-skip press Skip there; commit-resolve-<kind> clicks Resolve… of a conflict no edit of the file
 /// resolves (deleted, binary, link, submodule, folder), for a demo repository with a merge stopped on each, and
@@ -188,7 +188,7 @@ final class GitHarness {
     }
 
     /// The Git log: `log`, `log-filtered` (branch and author), `log-none` (filters that match nothing),
-    /// `log-diff` (a file of the newest commit in the diff tab), `log-filemenu` (the menu of the newest
+    /// `log-review` (the newest commit in Review at its first file), `log-filemenu` (the menu of the newest
     /// commit's first folder in its files tree), the filters' popovers, `log-range` and `log-range-set` (the Date
     /// filter's range by Select… and with a range picked).
     private func showLog(_ project: ProjectStore, state: String) async {
@@ -204,11 +204,11 @@ final class GitHarness {
             log.filters.paths = ["docs/"]
         case "log-branches", "log-users", "log-dates", "log-paths", "log-range", "log-range-set":
             await showFilter(log: log)
-        case "log-diff":
+        case "log-review":
             guard let commit = log.commits.first else { return }
             log.select(commit.hash)
             await settle()
-            feature.openDiff(project, commit: commit, path: log.selectedFiles.first?.path ?? "")
+            feature.openInReview(project, commit: commit, path: log.selectedFiles.first?.path)
         case "log-filemenu":
             guard let commit = log.commits.first else { return }
             log.select(commit.hash)

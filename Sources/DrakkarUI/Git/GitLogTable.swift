@@ -213,6 +213,10 @@ struct LogRowLayout: Equatable {
 /// The commits of the log with their graph, drawn row by row for the visible part only.
 final class GitLogTable: NSView {
     var onSelect: ((Commit) -> Void)?
+    /// Open in Review: a double-click on a row, or ↵ on the selected one.
+    var onOpen: ((Commit) -> Void)?
+    /// The right click on a row, after it is selected.
+    var onMenu: ((Commit) -> Void)?
     private var commits: [Commit] = []
     private var graph: [GraphRow] = []
     private var chips: [[ChipForms]] = []
@@ -488,17 +492,42 @@ final class GitLogTable: NSView {
         )
     }
 
+    /// A click selects the row; a double-click opens it in Review, a ⌃-click, the Mac's right click, opens its menu.
     override func mouseDown(with event: NSEvent) {
+        guard let commit = select(at: event) else { return }
+        if event.modifierFlags.contains(.control) {
+            onMenu?(commit)
+        } else if event.clickCount == 2 {
+            onOpen?(commit)
+        }
+    }
+
+    /// Selects the row, as a click does, and opens its menu.
+    override func rightMouseDown(with event: NSEvent) {
+        guard let commit = select(at: event) else { return }
+        onMenu?(commit)
+    }
+
+    /// Takes the keyboard and selects the commit of the row under `event`, `nil` below the last row.
+    private func select(at event: NSEvent) -> Commit? {
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         let index = Int(point.y / LogTableMetrics.row)
-        guard commits.indices.contains(index) else { return }
+        guard point.y >= 0, commits.indices.contains(index) else { return nil }
         onSelect?(commits[index])
+        return commits[index]
     }
 
     override func keyDown(with event: NSEvent) {
         let down: UInt16 = 125
         let up: UInt16 = 126
+        let isReturn = event.specialKey == .carriageReturn || event.specialKey == .enter
+        if isReturn, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+            let commit = commits.first(where: isSelected)
+        {
+            onOpen?(commit)
+            return
+        }
         guard event.keyCode == down || event.keyCode == up, !commits.isEmpty else {
             super.keyDown(with: event)
             return

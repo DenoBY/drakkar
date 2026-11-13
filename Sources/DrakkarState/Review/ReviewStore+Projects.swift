@@ -44,10 +44,10 @@ extension ReviewStore {
     }
 
     /// The project rows of CHANGED FILES in the target's order, each with the base it is compared with in
-    /// "vs"; empty unless ``showsProjects``.
+    /// "vs"; empty unless ``showsProjects``, and while a commit, which is one project's, is shown.
     package var treeProjects: [ReviewTreeProject] {
         let projects = targetProjects
-        guard projects.count > 1 else { return [] }
+        guard projects.count > 1, comparison.commit == nil else { return [] }
         return projects.map { project in
             let base = comparison == .sinceBase ? slice(of: project.prefix)?.compareBase : nil
             return ReviewTreeProject(name: project.name, prefix: project.prefix, base: base)

@@ -7,7 +7,7 @@ import Observation
 package enum TabContent: Sendable, Hashable {
     /// Terminal panes in splits.
     case panes
-    /// A view another part of the app provides, such as a commit diff or all sessions.
+    /// A view another part of the app provides, such as a file.
     case custom(CustomTabContent)
 }
 

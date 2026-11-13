@@ -109,7 +109,7 @@ struct DisabledLookTests {
         #expect(matches(try color(of: button, at: NSPoint(x: 0.5, y: button.bounds.midY)), Theme.Color.borderControl))
     }
 
-    @Test("A disabled segment, select and Prev file button draw their labels in text-disabled")
+    @Test("A disabled segment and select draw their labels in text-disabled")
     func labelControls() {
         let segments = SegmentedControl([Segment("All"), Segment("Changes")], selectedIndex: 0)
         segments.setDisabledReason("Nothing changed", at: 1)
@@ -123,17 +123,6 @@ struct DisabledLookTests {
         select.isEnabled = false
         #expect(labels(in: select).allSatisfy { $0.color == Theme.Color.textDisabled })
         #expect(!select.isAccessibilityEnabled())
-
-        var pressed = false
-        let previous = TextIconButton("Prev file", icon: .chevronLeft, iconFirst: true)
-        previous.onClick = { pressed = true }
-        previous.isEnabled = false
-        #expect(labels(in: previous).allSatisfy { $0.color == Theme.Color.textDisabled })
-        #expect(!previous.accessibilityPerformPress())
-        #expect(!pressed)
-        previous.isEnabled = true
-        #expect(previous.accessibilityPerformPress())
-        #expect(pressed)
     }
 
     @Test("The Replace chevron over a Markdown preview is a disabled control, not a recoloured one")

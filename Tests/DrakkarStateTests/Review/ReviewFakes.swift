@@ -63,6 +63,10 @@ struct ReviewRepository: Sendable {
     var diffTargets: [DiffTarget] = []
     /// What a diff of the given paths answers instead of ``diffs``, as git pairing renames among them.
     var diffOfPaths: (@Sendable ([String]) -> [FileDiff])?
+    /// What a commit changed, by hash: the diff of `.commit(hash)` answers it instead of ``diffs``.
+    var commitDiffs: [String: [FileDiff]] = [:]
+    /// Files as a commit left them, by `hash:path`.
+    var commitFiles: [String: String] = [:]
     /// Branches by folder name, for copies whose branch is not `worktree-<folder>`.
     var branches: [String: String] = [:]
     /// Untracked files of one copy, by folder name, on top of ``untracked``.
@@ -163,6 +167,7 @@ final class ReviewGit: GitClient, Sendable {
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
         state.withLock {
             $0.diffTargets.append(target)
+            if case .commit(let hash) = target, let changed = $0.commitDiffs[hash] { return changed }
             return $0.diffOfPaths?(paths) ?? $0.diffs
         }
     }
@@ -192,6 +197,9 @@ final class ReviewGit: GitClient, Sendable {
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
         if case .stage(let stage) = revision, let blobs = state.withLock({ $0.stageBlobs[stage] }) {
             return blobs[path]
+        }
+        if case .ref(let hash) = revision, let text = state.withLock({ $0.commitFiles["\(hash):\(path)"] }) {
+            return Data(text.utf8)
         }
         return Data("a\n<<<<<<< ours\nb\n=======\nc\n>>>>>>> theirs\n".utf8)
     }

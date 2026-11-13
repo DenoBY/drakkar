@@ -21,10 +21,10 @@ struct UnreadableFilesTests {
         }
     }
 
-    @Test("Outside Review (the Commit window, the Git log) a file without text reads Binary file")
+    @Test("Outside Review (the Commit window) a file without text reads Binary file")
     func diffPlaceholderOutsideReview() {
         for unreadable in [UnreadableText.tooLarge(bytes: 3_100_000), .notUTF8, .binary] {
-            #expect(placeholder(of: unreadable, options: DiffView.Options(lines: .copy)) == "Binary file")
+            #expect(placeholder(of: unreadable, options: DiffView.Options(lines: .none)) == "Binary file")
             #expect(placeholder(of: unreadable, options: DiffView.Options(numberColumns: .newOnly)) == "Binary file")
         }
     }

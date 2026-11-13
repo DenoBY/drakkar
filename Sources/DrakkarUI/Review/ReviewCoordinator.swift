@@ -45,6 +45,11 @@ package final class ReviewCoordinator {
         hooks.reviewFile = { [weak self] project, workspace, file in
             self?.store(for: project).review(workspace, file: file)
         }
+        hooks.reviewCommit = { [weak self] project, commit, file in
+            guard let self, let hooks = self.hooks else { return }
+            // The copy in front, as ⌘4 picks it: the shown one in Review.
+            self.store(for: project).review(hooks.currentCopy(of: project), commit: commit, file: file)
+        }
         hooks.rollback = { [weak self] project, workspace, scope in
             guard let store = self?.store(for: project) else { return }
             Task { await store.beginRollback(scope, in: workspace) }

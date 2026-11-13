@@ -117,11 +117,11 @@ extension DiffView {
 
     // MARK: Focus and file changes
 
-    /// Keeps the cursor of the file left, and brings back the one of the file shown.
-    func switchCursor(from oldPath: String?, to newPath: String?) {
-        guard oldPath != newPath else { return }
-        if let oldPath { cursorByPath[oldPath] = cursor }
-        cursor = newPath.flatMap { cursorByPath[$0] }
+    /// Keeps the cursor of the file left, and brings back the one of the file shown; each is its path and revision.
+    func switchCursor(from left: String?, to shown: String?) {
+        guard left != shown else { return }
+        if let left { cursorByPath[left] = cursor }
+        cursor = shown.flatMap { cursorByPath[$0] }
         selection = nil
         textPick = nil
         drag = nil
@@ -417,10 +417,11 @@ extension DiffView {
         endPick(on: pick.rows.last?.id)
     }
 
-    /// Copies the reference, `@path#L47-49` (⇧⌘C).
+    /// Copies the reference, `@path#L47-49` (⇧⌘C); `@path#L47-49 (a41c9e2)` for the rows of a commit.
     package func copyReference() {
         guard let pick else { return }
-        put(pick.excerpt.reference, title: "Copied \(pick.excerpt.reference)", detail: "paste with ⌘V")
+        let reference = pick.excerpt.reference(revision: revision)
+        put(reference, title: "Copied \(reference)", detail: "paste with ⌘V")
         endPick(on: pick.rows.last?.id)
     }
 
@@ -428,8 +429,12 @@ extension DiffView {
     package func copyReferenceWithCode() {
         guard let pick, let document else { return }
         put(
-            pick.excerpt.referenceWithCode(showsChanges: mode != .final, newFileLines: document.newFileLines),
-            title: "Copied \(pick.excerpt.reference)",
+            pick.excerpt.referenceWithCode(
+                showsChanges: mode != .final,
+                newFileLines: document.newFileLines,
+                revision: revision
+            ),
+            title: "Copied \(pick.excerpt.reference(revision: revision))",
             detail: (mode != .final && pick.excerpt.hasChanges ? "with the diff" : "with the code") + " · paste with ⌘V"
         )
         endPick(on: pick.rows.last?.id)
@@ -471,7 +476,7 @@ extension DiffView {
     /// Shows the menu of the pick: copy, note, editor, rollback; at a window point, or under the last picked row.
     package func showLineMenu(at windowPoint: NSPoint? = nil) {
         guard let window, let pick else { return }
-        let reference = pick.excerpt.reference
+        let reference = pick.excerpt.reference(revision: revision)
         var entries: [MenuEntry] = [
             menuItem("Copy", .copy, key: "⌘C") { $0.copy(nil) },
             menuItem("Copy reference", .link, key: "⇧⌘C", hint: reference) { $0.copyReference() },
@@ -483,9 +488,12 @@ extension DiffView {
             let range = lines.count == 1 ? "line \(lines.lowerBound)" : "lines \(lines.lowerBound)–\(lines.upperBound)"
             entries.append(.divider)
             entries.append(menuItem("Add note to \(range)…", .note, key: "↵") { $0.askNote() })
-            entries.append(
-                menuItem("Open in editor at line \(lines.lowerBound)", .pencil, key: "i") { $0.openInEditor() }
-            )
+            // A commit's line numbers are not the working copy's: the editor opens the file as it is now.
+            if revision == nil {
+                entries.append(
+                    menuItem("Open in editor at line \(lines.lowerBound)", .pencil, key: "i") { $0.openInEditor() }
+                )
+            }
         }
         if !pickedBlocks().isEmpty {
             entries.append(.divider)

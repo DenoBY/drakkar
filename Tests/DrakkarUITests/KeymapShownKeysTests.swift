@@ -26,7 +26,6 @@ struct KeymapShownKeysTests {
         project.app = app
         let panel = GitLogPanel(
             store: GitLogStore(project: project, services: Self.gitServices(bench)),
-            diff: CommitDiffStore(project: project),
             project: project,
             feature: GitFeature(services: Self.gitServices(bench))
         )

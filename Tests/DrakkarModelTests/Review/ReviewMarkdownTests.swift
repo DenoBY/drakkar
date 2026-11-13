@@ -4,6 +4,27 @@ import Testing
 
 @Suite("Review markdown")
 struct ReviewMarkdownTests {
+    @Test("Notes on a commit name it and say their line numbers are of the files in it")
+    func commitTitle() {
+        let note = ReviewNote(
+            path: "daemon/session.py",
+            line: 17,
+            code: "tab.write(self.buffer.replay())",
+            text: "Open the connection first, replay after."
+        )
+        let title = ReviewMarkdown.commitTitle(hash: "a41c9e2", subject: "feat(daemon): ring buffer per session")
+        let expected = """
+            # Review comments on commit a41c9e2 (feat(daemon): ring buffer per session)
+            Line numbers are of the files in a41c9e2 (`git show a41c9e2:<path>`); the files may have changed since.
+
+            ## daemon/session.py
+            - **L17** `tab.write(self.buffer.replay())`
+              Open the connection first, replay after.
+
+            """
+        #expect(ReviewMarkdown.render([note], title: title) == expected)
+    }
+
     @Test("Notes are grouped by file, files and lines sorted, text indented")
     func render() {
         let notes = [

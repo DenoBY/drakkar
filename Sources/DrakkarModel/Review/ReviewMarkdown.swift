@@ -9,6 +9,23 @@ package enum ReviewMarkdown {
     /// First line of the markdown when the caller gives none.
     package static let defaultTitle = "# Review comments"
 
+    /// The title of notes on a commit: the commit, then where their line numbers come from, as the agent edits
+    /// the working copy.
+    ///
+    /// ```
+    /// # Review comments on commit a41c9e2 (feat(daemon): ring buffer per session)
+    /// Line numbers are of the files in a41c9e2 (`git show a41c9e2:<path>`); the files may have changed since.
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - hash: The commit's short hash.
+    ///   - subject: The first line of its message.
+    /// - Returns: The two lines, to pass as `title` to ``render(_:title:)``.
+    package static func commitTitle(hash: String, subject: String) -> String {
+        "# Review comments on commit \(hash) (\(subject))\n"
+            + "Line numbers are of the files in \(hash) (`git show \(hash):<path>`); the files may have changed since."
+    }
+
     /// Renders notes grouped by file, files and lines sorted.
     ///
     /// ```

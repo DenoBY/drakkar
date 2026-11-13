@@ -18,6 +18,13 @@ enum ReviewMetrics {
     static let compareBaseRight = Scale.length(8)
     static let compareChevron: CGFloat = 10
     static let compareMenuWidth = Scale.length(320)
+    /// The commit chip in the compare switch's track: `padding: 0 4px 0 8px`, parts 6 apart; a 12-point commit
+    /// icon and a 16-point × with a 10-point icon.
+    static let commitChipLeft = Scale.length(8)
+    static let commitChipRight = Scale.length(4)
+    static let commitChipIcon: CGFloat = 12
+    static let commitChipClose = Scale.length(16)
+    static let commitChipCloseIcon: CGFloat = 10
     /// The dotted underline of the status link.
     static let linkDash: [CGFloat] = [1, 2]
 
