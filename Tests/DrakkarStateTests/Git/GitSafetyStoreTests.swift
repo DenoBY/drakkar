@@ -18,6 +18,7 @@ struct Pushed {
     var repo: URL { disk.repo() }
 
     /// - Parameter gitThroughHost: Reaches git through this Mac's in-process host, as the app does.
+    /// - Throws: What making the repositories throws.
     init(gitThroughHost: Bool = false) async throws {
         disk = try await DiskWorkspaces(gitThroughHost: gitThroughHost)
         remote = disk.base.appending(path: "remote.git", directoryHint: .isDirectory)

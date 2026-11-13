@@ -32,8 +32,9 @@ enum ServerAutomationsScenario {
             "Sources/DrakkarModel/Automations/AutomationTimeZone.swift",
         ),
         summary:
-            "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
-            + "sheet, + Add on its row there makes the new one there; one on the server fires every minute while the server refuses the app, and its failure shows "
+            "Automations of this Mac and a Docker server: Where to run moves one that takes a connection's secret to "
+            + "the server, whose sync is off, through Turn on sync, then reads the line of a server without systemd, "
+            + "and back through its sheet, + Add on its row there makes the new one there; one on the server fires every minute while the server refuses the app, and its failure shows "
             + "in ⌘8 once the server answers again",
         launches: 5,
         needsServer: true
@@ -101,7 +102,8 @@ enum ServerAutomationsScenario {
         try await s.step("Look under Where to run") {
         } expect: {
             // The container has no systemd: its host lives only until a reboot or the logout.
-            let note = AutomationMachines.withoutSystemd(on: server.name)
+            let note =
+                AutomationMachines.withoutSystemd(on: server.name)
                 + " The result comes to this Inbox when Drakkar connects."
             try s.check(s.ui.showsText(note, in: settings), note, got: "not shown")
         }
