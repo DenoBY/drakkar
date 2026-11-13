@@ -7,8 +7,8 @@ package struct AppState: Sendable, Hashable, Codable {
     /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
     /// its `machine`.
     ///
-    /// A file of another version is not read (``FileAppStateStore``); `Scripts/migrate_data_to_remote_mode.py`
-    /// converts one of version 3, as Drakkar before remote mode wrote it.
+    /// A file of another version is not read (``FileAppStateStore``); a one-time script outside the app converts an
+    /// older one.
     package static let currentVersion = 4
 
     package var version = Self.currentVersion
@@ -147,7 +147,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare, pushCommitsWidth
+        case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare
+        case pushCommitsWidth
         case sessionPromptsWidth, dialogs, scratchWindow
     }
 

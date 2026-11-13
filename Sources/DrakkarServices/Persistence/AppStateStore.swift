@@ -75,7 +75,7 @@ package actor FileAppStateStore: AppStateStore {
             throw setAside(reason: error.localizedDescription)
         }
         // A newer layout could hold what this version does not know, and the next save would erase it; an older one
-        // is for `Scripts/migrate_data_to_remote_mode.py` to convert, with Drakkar quit. Either stays as it is.
+        // is converted by a one-time script outside the app. Either stays as it is.
         guard version == AppState.currentVersion else {
             keepsFile = true
             if version < AppState.currentVersion {

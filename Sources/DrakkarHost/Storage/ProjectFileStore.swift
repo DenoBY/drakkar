@@ -94,7 +94,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
             return nil
         }
         // A newer layout could hold what this version does not know, and the next write would erase it; an older one
-        // is for `Scripts/migrate_data_to_remote_mode.py` to convert, with Drakkar and drakkar-host stopped.
+        // is converted by a one-time script outside the app, never here.
         guard version == Content.currentVersion else {
             log.error("\(Content.name) is of version \(version), not \(Content.currentVersion); left as it is")
             keptFiles.insert(project)
