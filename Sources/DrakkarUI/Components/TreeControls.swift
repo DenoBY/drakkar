@@ -50,10 +50,26 @@ final class TreeControls: FlippedView {
         [locate, expand, collapse, eye].compactMap(\.self)
     }
 
-    /// The width the buttons take.
+    /// The width the buttons on screen take.
     var width: CGFloat {
-        let count = CGFloat(buttons.count)
-        return count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap
+        let count = CGFloat(buttons.filter { !$0.isHidden }.count)
+        return max(0, count * TreeControlsMetrics.button + (count - 1) * TreeControlsMetrics.gap)
+    }
+
+    /// Shows only the buttons that fit in `available`, dropping first those a narrow panel misses least: Select
+    /// opened file (the tree follows the file in front), then the eye, Expand all, Collapse all; returns their width.
+    @discardableResult
+    func fit(in available: CGFloat) -> CGFloat {
+        let step = TreeControlsMetrics.button + TreeControlsMetrics.gap
+        let fitting = max(0, Int(((available + TreeControlsMetrics.gap) / step).rounded(.down)))
+        let dropOrder = [locate, eye, expand, collapse].compactMap(\.self)
+        let dropped = Set(dropOrder.prefix(max(0, buttons.count - fitting)).map(ObjectIdentifier.init))
+        for button in buttons {
+            let hidden = dropped.contains(ObjectIdentifier(button))
+            if button.isHidden != hidden { button.isHidden = hidden }
+        }
+        needsLayout = true
+        return width
     }
 
     /// Disables the buttons with nothing to do; the eye is crossed out while excluded folders are hidden (default)
@@ -73,7 +89,7 @@ final class TreeControls: FlippedView {
         super.layout()
         var x: CGFloat = 0
         let size = TreeControlsMetrics.button
-        for button in buttons {
+        for button in buttons where !button.isHidden {
             button.frame = NSRect(x: x, y: (bounds.height - size) / 2, width: size, height: size)
             x += size + TreeControlsMetrics.gap
         }

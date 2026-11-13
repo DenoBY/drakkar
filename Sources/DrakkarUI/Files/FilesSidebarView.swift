@@ -205,7 +205,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             width: filterSize.width,
             height: filterSize.height
         )
-        let controlsWidth = controls.width
+        // A narrow panel drops tree buttons rather than lay them over Project | Changes.
+        let controlsWidth = controls.fit(in: right - filter.frame.maxX - DesignTokens.Space.s8)
         controls.frame = NSRect(x: right - controlsWidth, y: 0, width: controlsWidth, height: headerHeight)
         var top = headerHeight
         if !copyButton.isHidden {
