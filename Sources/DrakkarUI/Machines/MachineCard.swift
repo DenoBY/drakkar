@@ -5,7 +5,8 @@ import SwiftUI
 /// A card over a window that shows a SwiftUI form of the machine screens: Connect a server, the setup of a
 /// server, Remove machine.
 ///
-/// It follows its content's height up to the window less a margin; Esc runs `onCancel`, as Cancel does.
+/// It follows its content's height up to the window less a margin; Esc runs `onCancel`, as Cancel does, wherever the
+/// window's keyboard is while the card is over the rest.
 @MainActor
 package final class MachineCard {
     /// Runs on Esc; the caller closes the card.
@@ -22,6 +23,9 @@ package final class MachineCard {
     private var formHeight: CGFloat?
     /// The caller need not hold the card while it is up.
     private var openSelf: MachineCard?
+    /// Hears Esc in the card's window while it is up.
+    private var escapeMonitor: Any?
+    private static let escape: UInt16 = 53
 
     /// Creates the card.
     ///
@@ -47,15 +51,33 @@ package final class MachineCard {
         openSelf = self
         host.present(surface, scrim: true, dismissOnOutsideClick: nil, focus: surface)
         loop = ObservationLoop { [weak self] in self?.render() }
+        watchEscape()
     }
 
     /// Takes the card down.
     package func close() {
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
         loop?.cancel()
         loop = nil
         host?.dismiss(surface)
         host = nil
         openSelf = nil
+    }
+
+    /// Runs `onCancel` on Esc in the card's window while the card is over every other layer there.
+    ///
+    /// The first responder does not decide it: a field of the form, the form's hosting view or a view under the scrim
+    /// that took the keyboard would each keep Esc from the card's surface.
+    private func watchEscape() {
+        guard escapeMonitor == nil else { return }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, event.keyCode == Self.escape, let host, let window = host.window,
+                event.window === window, host.topmost === surface
+            else { return event }
+            onCancel?()
+            return nil
+        }
     }
 
     /// The form's height changed: the card takes it on the next turn, once SwiftUI's update is over.
@@ -107,10 +129,9 @@ package final class MachineCard {
     }
 }
 
-/// The card's own surface: chrome, the control border, large corners; Esc cancels.
+/// The card's own surface: chrome, the control border, large corners; ⌘. cancels, as Esc does.
 private final class CardSurface: Surface {
     var onCancel: (() -> Void)?
-    private static let escape: UInt16 = 53
 
     init() {
         super.init(
@@ -128,15 +149,6 @@ private final class CardSurface: Surface {
     }
 
     override var acceptsFirstResponder: Bool { true }
-
-    // Esc of an app that is not active never becomes cancelOperation: the key itself closes the card.
-    override func keyDown(with event: NSEvent) {
-        guard event.keyCode == Self.escape else {
-            super.keyDown(with: event)
-            return
-        }
-        onCancel?()
-    }
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()

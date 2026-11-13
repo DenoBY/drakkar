@@ -68,6 +68,11 @@ package final class OverlayHost: FlippedView {
         !stack.isEmpty
     }
 
+    /// The menu or dialog shown last, over the others.
+    package var topmost: NSView? {
+        stack.last?.view
+    }
+
     /// Keeps `controls` live while a menu is shown, as they are without one: the hand over them, and a click on
     /// one opens its own menu, which closes the shown one.
     ///
