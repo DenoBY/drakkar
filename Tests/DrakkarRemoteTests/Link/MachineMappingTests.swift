@@ -130,11 +130,28 @@ struct MachineMappingTests {
         #expect(GitHostings.host(of: "ssh://git@gitlab.com:22/me/c") == "gitlab.com")
         #expect(GitHostings.host(of: "/srv/repos/x.git") == nil)
         #expect(GitHostings.host(of: "file:///srv/repos/x.git") == nil)
+        // A hosting's other ssh hosts are that hosting.
+        #expect(GitHostings.host(of: "git@ssh.bitbucket.org:443/team/a.git") == "bitbucket.org")
+        #expect(GitHostings.host(of: "ssh://git@ssh.bitbucket.org:443/team/a.git") == "bitbucket.org")
+        #expect(GitHostings.host(of: "ssh://git@SSH.GitHub.com:443/me/a.git") == "github.com")
+        #expect(GitHostings.host(of: "ssh://git@altssh.gitlab.com:443/me/a.git") == "gitlab.com")
         #expect(
             GitHostings.access(.denied(message: "Permission denied (publickey)."))
                 == .denied("Permission denied (publickey).")
         )
         #expect(GitHostings.access(.reachable) == .fetchAndPush)
+    }
+
+    @Test func originsOverAHostingsOtherSSHHostCountOnThatHostingOnce() {
+        let hostings = GitHostings.of([
+            ProjectOrigin(project: "shop", origin: "git@bitbucket.org:team/shop.git"),
+            ProjectOrigin(project: "shop", origin: "ssh://git@ssh.bitbucket.org:443/team/shop-front.git"),
+            ProjectOrigin(project: "crm", origin: "git@ssh.bitbucket.org:443/team/crm.git"),
+            ProjectOrigin(project: "drakkar", origin: "ssh://git@ssh.github.com:443/me/drakkar.git"),
+        ])
+        #expect(hostings.map(\.host) == ["bitbucket.org", "github.com"])
+        #expect(hostings.map(\.projects) == [["shop", "crm"], ["drakkar"]])
+        #expect(hostings.first?.keysPage == "https://bitbucket.org/account/settings/ssh-keys/")
     }
 
     @Test func theCheckReadsAsRequirementsWithTheirCommands() throws {
