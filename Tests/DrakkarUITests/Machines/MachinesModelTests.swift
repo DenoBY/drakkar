@@ -62,29 +62,54 @@ struct MachinesModelTests {
         #expect(model.removing == nil)
         model.askToRemove("dev-1")
         #expect(model.removing == "dev-1")
-        model.confirmRemove(RemoveMachineChoice(stopHost: false, deleteHostFolder: true))
+        #expect(model.removeChoice == RemoveMachineChoice())
+        // Delete needs Stop: alone it stays off.
+        model.toggleDeleteHostFolder()
+        #expect(model.removeChoice == RemoveMachineChoice())
+        model.toggleStopHost()
+        model.toggleDeleteHostFolder()
+        #expect(model.removeChoice == RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
+        model.toggleStopHost()
+        #expect(model.removeChoice == RemoveMachineChoice())
+        model.confirmRemove()
         #expect(model.removing == nil)
         #expect(performed == [.remove("dev-1", RemoveMachineChoice())])
         #expect(RemoveMachineChoice(stopHost: true, deleteHostFolder: true).deleteHostFolder)
+    }
+
+    @Test func removeTickedAheadKeepsItsTicksWhileTheHostStops() {
+        var performed: [MachineAction] = []
+        let model = model { performed.append($0) }
+        let all = RemoveMachineChoice(stopHost: true, deleteHostFolder: true)
+        model.askToRemove("dev-1", ticking: all)
+        #expect(model.removeChoice == all)
+        model.confirmRemove()
+        #expect(model.removal == .stopping)
+        model.toggleStopHost()
+        model.toggleDeleteHostFolder()
+        #expect(model.removeChoice == all)
+        #expect(performed == [.remove("dev-1", all)])
+        model.removed("dev-1")
+        #expect(model.removeChoice == RemoveMachineChoice())
     }
 
     @Test func removeWithStopWaitsForTheHostAndKeepsTheServerWhenItDidNotStop() {
         var performed: [MachineAction] = []
         let model = model { performed.append($0) }
         let stop = RemoveMachineChoice(stopHost: true, deleteHostFolder: true)
-        model.askToRemove("dev-1")
-        model.confirmRemove(stop)
+        model.askToRemove("dev-1", ticking: stop)
+        model.confirmRemove()
         #expect(model.removing == "dev-1")
         #expect(model.removal == .stopping)
         // Neither Cancel nor a second Remove while it stops.
         model.cancelRemove()
-        model.confirmRemove(stop)
+        model.confirmRemove()
         #expect(model.removing == "dev-1")
         #expect(performed == [.remove("dev-1", stop)])
         model.stopFailed("dev-1", .stayedOffline(seconds: 20))
         #expect(model.removal == .stopFailed(.stayedOffline(seconds: 20)))
         // Retry stops again.
-        model.confirmRemove(stop)
+        model.confirmRemove()
         #expect(model.removal == .stopping)
         model.stopFailed("dev-1", .dropped)
         model.removeWithoutStopping()
@@ -95,8 +120,8 @@ struct MachinesModelTests {
 
     @Test func aRemovedServerTakesItsSheetAndCancelChangesNothing() {
         let model = model()
-        model.askToRemove("dev-1")
-        model.confirmRemove(RemoveMachineChoice(stopHost: true))
+        model.askToRemove("dev-1", ticking: RemoveMachineChoice(stopHost: true))
+        model.confirmRemove()
         model.removed("home")
         #expect(model.removing == "dev-1")
         model.removed("dev-1")

@@ -73,7 +73,9 @@ enum MachinesHarnessFixture {
         case "settings-machines-remove", "settings-machines-remove-stopping", "settings-machines-remove-failed",
             "settings-machines-remove-offline":
             model.selected = dev1.name
-            model.askToRemove(dev1.name)
+            // A host stops or failed to only once Stop drakkar-host was ticked.
+            let stops = state != "settings-machines-remove"
+            model.askToRemove(dev1.name, ticking: RemoveMachineChoice(stopHost: stops))
             model.removal = removal(for: state)
         default: model.selected = servers.isEmpty ? nil : dev1.name
         }

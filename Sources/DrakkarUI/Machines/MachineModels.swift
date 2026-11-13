@@ -247,6 +247,8 @@ package final class MachinesModel {
     package var removing: String?
     /// How the removal of ``removing`` goes once its host is to stop; `nil` while the sheet asks.
     package var removal: MachineRemoval?
+    /// What Remove machine has ticked: kept here, so a tick stays while its host stops.
+    package private(set) var removeChoice = RemoveMachineChoice()
     /// Runs what the user asks.
     @ObservationIgnored package var perform: (MachineAction) -> Void
 
@@ -311,16 +313,37 @@ package final class MachinesModel {
     }
 
     /// Opens Remove machine for the server named `name`; this Mac cannot be removed.
-    package func askToRemove(_ name: String) {
+    ///
+    /// - Parameters:
+    ///   - name: The server.
+    ///   - choice: What the sheet has ticked to begin with: Cancel setup ticks all.
+    package func askToRemove(_ name: String, ticking choice: RemoveMachineChoice = RemoveMachineChoice()) {
         guard name != thisMac.name, machine(named: name) != nil else { return }
         removing = name
+        removeChoice = choice
+    }
+
+    /// Stop drakkar-host ticked or not; unticked, Delete ~/.drakkar-host goes off with it.
+    package func toggleStopHost() {
+        guard removal != .stopping else { return }
+        removeChoice = RemoveMachineChoice(stopHost: !removeChoice.stopHost, deleteHostFolder: removeChoice.deleteHostFolder)
+    }
+
+    /// Delete ~/.drakkar-host ticked or not; only with Stop drakkar-host.
+    package func toggleDeleteHostFolder() {
+        guard removal != .stopping else { return }
+        removeChoice.deleteHostFolder = !removeChoice.deleteHostFolder && removeChoice.stopHost
     }
 
     /// Removes the server Remove machine asked about, with what the user ticked; Retry of a stop that failed.
     ///
     /// With Stop drakkar-host ticked the sheet stays up while the host stops: the machine leaves once it did
     /// (``removed(_:)``), and stays with the reason when it did not (``stopFailed(_:_:)``).
-    package func confirmRemove(_ choice: RemoveMachineChoice) {
+    package func confirmRemove() {
+        confirmRemove(removeChoice)
+    }
+
+    private func confirmRemove(_ choice: RemoveMachineChoice) {
         guard let name = removing, removal != .stopping else { return }
         if choice.stopHost {
             removal = .stopping
@@ -341,6 +364,7 @@ package final class MachinesModel {
         guard removal != .stopping else { return }
         removing = nil
         removal = nil
+        removeChoice = RemoveMachineChoice()
     }
 
     /// The server named `name` left the list: its sheet goes.
@@ -348,6 +372,7 @@ package final class MachinesModel {
         guard removing == name else { return }
         removing = nil
         removal = nil
+        removeChoice = RemoveMachineChoice()
     }
 
     /// The host of the server named `name` did not stop: it stays in the list, its sheet says why.

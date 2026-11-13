@@ -409,8 +409,6 @@ private struct MachinePane: View {
 struct RemoveMachineView: View {
     var machines: MachinesModel
     var name: String
-    @State private var stopHost = false
-    @State private var deleteFolder = false
     @Environment(\.settingsFonts) private var fonts
 
     private var detail: MachineDetail { machines.details[name] ?? MachineDetail() }
@@ -425,10 +423,7 @@ struct RemoveMachineView: View {
                 Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    CheckLine(title: "Stop drakkar-host", note: nil, isOn: stopHost) {
-                        stopHost.toggle()
-                        if !stopHost { deleteFolder = false }
-                    }
+                    CheckLine(title: "Stop drakkar-host", note: nil, isOn: choice.stopHost) { machines.toggleStopHost() }
                     if detail.workingAgents > 0 {
                         MachineText.spans(
                             [
@@ -447,9 +442,9 @@ struct RemoveMachineView: View {
                 CheckLine(
                     title: "Delete ~/.drakkar-host",
                     note: "Drakkar's Claude Code, sign-in, secrets, session index. Needs Stop.",
-                    isOn: deleteFolder,
-                    isEnabled: stopHost
-                ) { deleteFolder.toggle() }
+                    isOn: choice.deleteHostFolder,
+                    isEnabled: choice.stopHost
+                ) { machines.toggleDeleteHostFolder() }
                 if !detail.projects.isEmpty {
                     Text("Project folders stay: \(detail.projects.map(\.path).joined(separator: ", ")).")
                         .font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
@@ -465,9 +460,7 @@ struct RemoveMachineView: View {
         .background(Theme.Color.surfaceChrome.color)
     }
 
-    private var choice: RemoveMachineChoice {
-        RemoveMachineChoice(stopHost: stopHost, deleteHostFolder: deleteFolder)
-    }
+    private var choice: RemoveMachineChoice { machines.removeChoice }
 
     /// The stop under way, or why it did not happen with Retry and Remove without stopping.
     @ViewBuilder private var stopState: some View {
@@ -483,7 +476,7 @@ struct RemoveMachineView: View {
                 reason: "Couldn't stop drakkar-host on \(name): \(failure.words).",
                 detail: "\(name) stays in the list. Remove without stopping leaves \(leftRunning) running there."
             ) {
-                MachineButton(title: "Retry", kind: .primary, small: true) { machines.confirmRemove(choice) }
+                MachineButton(title: "Retry", kind: .primary, small: true) { machines.confirmRemove() }
                     .keyboardShortcut(.return, modifiers: [])
                 MachineButton(title: "Remove without stopping", small: true) { machines.removeWithoutStopping() }
             }
@@ -497,7 +490,7 @@ struct RemoveMachineView: View {
         var parts = ["drakkar-host"]
         let agents = detail.workingAgents
         if agents > 0 { parts.append("its \(agents) agent\(agents == 1 ? "" : "s")") }
-        if deleteFolder { parts.append("~/.drakkar-host") }
+        if choice.deleteHostFolder { parts.append("~/.drakkar-host") }
         guard parts.count > 1 else { return parts[0] }
         return parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
     }
@@ -522,7 +515,7 @@ struct RemoveMachineView: View {
                 EmptyView()
             } buttons: {
                 MachineButton(title: "Cancel", kind: .plain) { machines.cancelRemove() }
-                MachineButton(title: "Remove", kind: .danger) { machines.confirmRemove(choice) }
+                MachineButton(title: "Remove", kind: .danger) { machines.confirmRemove() }
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }
