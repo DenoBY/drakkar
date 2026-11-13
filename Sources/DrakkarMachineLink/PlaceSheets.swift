@@ -44,19 +44,15 @@ package final class PlaceSheets {
         }
     }
 
-    /// The program of Logs: the host's log as it grows, its last lines first; `-F` follows the file the log's rotation
-    /// starts anew.
-    static let followHostLog = [
-        "/bin/sh", "-c", "exec tail -F -n 200 \"$HOME/.drakkar-host/logs/drakkar-host.log\"",
-    ]
-
-    /// Logs of Settings › Machines: a tab `drakkar-host log · <server>` on the server named `server` that follows the
+    /// Logs of Settings › Machines: a tab `Drakkar log · <server>` on the server named `server` that follows the
     /// host's log, in the place there of the project shown, else of the first open project with one, whose window comes
     /// to the front; without one, a window of its own (``WindowHooks/openHostLog``).
     ///
     /// - Returns: False while the server does not answer.
     private func openLogs(on server: String) -> Bool {
-        guard let app, let hostId = app.machines.server(named: server)?.hostId else { return false }
+        guard let app, let hostId = app.machines.server(named: server)?.hostId,
+            let program = app.machines.reached[server].flatMap({ HostLogPanes.followLog(on: $0) })
+        else { return false }
         let places = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
         guard let place = places.first(where: { shown.contains(ObjectIdentifier($0.tabStore)) }) ?? places.first
@@ -64,7 +60,7 @@ package final class PlaceSheets {
         let tab = place.tabStore
         tab.showPlace(place)
         app.select(tab)
-        place.openServerProgram(Self.followHostLog, title: HostLogPanes.title(of: server))
+        place.openServerProgram(program, title: HostLogPanes.title(of: server))
         return true
     }
 

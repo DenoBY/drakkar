@@ -111,7 +111,10 @@ struct PlaceStoresTests {
         /// Tells the store that the server answers.
         func answers(_ harness: Harness, _ result: InitializeResult) {
             let home = URL(filePath: result.home ?? "/home/dev", directoryHint: .isDirectory)
-            harness.store.machines.noteReached(name, ServerReach(hostId: result.hostId, home: home))
+            harness.store.machines.noteReached(
+                name,
+                ServerReach(hostId: result.hostId, home: home, build: result.build)
+            )
         }
     }
 
@@ -300,9 +303,15 @@ struct PlaceStoresTests {
         let pane = try #require(logs.open(on: server.name))
         #expect(logs.open(on: server.name) === pane)
         #expect(await eventually { pane.command != nil })
-        #expect(server.terminals.programs.withLock { $0 } == [HostLogPanes.followHostLog])
-        #expect(pane.directory.path(percentEncoded: false).hasSuffix("/.drakkar-host/scratch/"))
-        #expect(HostLogPanes.title(of: server.name) == "drakkar-host log · dev-1")
+        let home = try #require(harness.store.machines.reached[server.name]?.home.path(percentEncoded: false))
+        let zone = TimeZone.current
+        let program = [
+            "\(home).drakkar-host/bin/test/drakkar-host", "log", "--follow",
+            "--time-zone", zone.identifier, "--utc-offset", String(zone.secondsFromGMT()),
+        ]
+        #expect(server.terminals.programs.withLock { $0 } == [program])
+        #expect(pane.directory.path(percentEncoded: false) == home)
+        #expect(HostLogPanes.title(of: server.name) == "Drakkar log · dev-1")
 
         logs.close(server.name)
         #expect(logs.pane(of: server.name) == nil)

@@ -30,6 +30,8 @@ import Synchronization
 /// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
+/// - `log --follow [--time-zone <zone>] [--utc-offset <seconds>]`: the host's log as it grows, its last lines first,
+///   each as time, level and message on the viewer's clock: Logs of Settings › Machines.
 @main
 enum DrakkarHostCommand {
     static func main() async {
@@ -63,7 +65,7 @@ enum DrakkarHostCommand {
             Output.write(usage, to: STDOUT_FILENO)
             status = 0
         default:
-            guard let answered = await automationCommand(arguments) else {
+            guard let answered = await otherCommand(arguments) else {
                 Output.write(usage, to: STDERR_FILENO)
                 exit(64)
             }
@@ -72,9 +74,9 @@ enum DrakkarHostCommand {
         exit(status)
     }
 
-    /// Answers `automation-run --run <id>`, `mcp-run --run <id>` and `mcp-launch <connection>`; `nil` for anything
-    /// else.
-    private static func automationCommand(_ arguments: [String]) async -> Int32? {
+    /// Answers `automation-run --run <id>`, `mcp-run --run <id>`, `mcp-launch <connection>`, `mcp-ssh <connection>` and
+    /// `log --follow`; `nil` for anything else.
+    private static func otherCommand(_ arguments: [String]) async -> Int32? {
         switch arguments.first {
         case AutomationRunCommand.name:
             guard arguments.count == 3, arguments[1] == "--run", let run = UUID(uuidString: arguments[2]) else {
@@ -94,7 +96,7 @@ enum DrakkarHostCommand {
             guard arguments.count == 4, arguments[2] == "--exec" else { return nil }
             return await ssh(arguments[1], exec: arguments[3])
         default:
-            return nil
+            return await followLog(arguments)
         }
     }
 
@@ -119,8 +121,27 @@ enum DrakkarHostCommand {
                           become a connection's MCP server, its secrets filled in
           version         print the build and protocol version as JSON
           check           print what this machine has and lacks for Drakkar as JSON
+          log --follow [--time-zone <zone>] [--utc-offset <seconds>]
+                          print the host's log as it grows, its last 200 lines first, each
+                          line's time in the zone given (else at the offset given)
 
         """
+
+    /// Answers `log --follow`: follows the host's log until the terminal showing it goes away; `nil` for anything else.
+    private static func followLog(_ arguments: [String]) async -> Int32? {
+        guard arguments.first == "log", let command = LogCommand(arguments: Array(arguments.dropFirst())) else {
+            return nil
+        }
+        let file: String
+        do {
+            file = try HostFolder.ofCurrentUser().logFile()
+        } catch {
+            Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
+            return 1
+        }
+        let offset = LogFollower.utcOffset(zone: command.zone, fallback: command.utcOffset)
+        return await LogFollower.run(path: file, utcOffset: offset)
+    }
 
     /// The engine of the daemon: this process's composition root builds it.
     private static func engine(

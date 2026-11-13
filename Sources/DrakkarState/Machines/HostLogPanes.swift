@@ -8,8 +8,8 @@ private nonisolated let hostLogLog = Logger(subsystem: "dev.drakkar", category: 
 
 /// Panes of a server in no tab and no project, one per server: Logs of Settings › Machines, or a shell.
 ///
-/// For a server no open project has a place on: the log's session follows the host's log from the server's Scratch
-/// folder; a second set of them is the shells of Open terminal on <server> of a move, in the server's home.
+/// For a server no open project has a place on: the log's session follows the host's log in the server's home; a
+/// second set of them is the shells of Open terminal on <server> of a move, in the server's home.
 ///
 /// As for Scratch, project statuses, flows and Drakkar's tools never see these panes; closing the window or the
 /// tab ends their sessions, and so does quitting (``AppStore/endServerShells()``).
@@ -34,7 +34,7 @@ package final class HostLogPanes {
         self.program = program
     }
 
-    /// The title of the tab and the window of the pane on `server`: `drakkar-host log · dev-4`, `shell · dev-4`.
+    /// The title of the tab and the window of the pane on `server`: `Drakkar log · dev-4`, `shell · dev-4`.
     package func title(on server: String) -> String {
         switch program {
         case .log: Self.title(of: server)
@@ -43,24 +43,26 @@ package final class HostLogPanes {
     }
 
     /// The folder the pane starts in, as its window names it.
-    package var shownFolder: String {
-        switch program {
-        case .log: "~/.drakkar-host/scratch"
-        case .shell: "~"
-        }
+    package let shownFolder = "~"
+
+    /// The program of Logs on the server `reach` tells of: its host's `log --follow`, the log's last lines, then each
+    /// line added, as its time on this Mac's clock, its level and its message.
+    ///
+    /// - Parameters:
+    ///   - reach: The server, its home and its host's build.
+    ///   - zone: The zone of this Mac's clock; its offset now stands in on a server without the zone's rules.
+    /// - Returns: The program and its arguments; `nil` while the host's build is not known.
+    package static func followLog(on reach: ServerReach, zone: TimeZone = .current) -> [String]? {
+        guard let build = reach.build else { return nil }
+        let host = reach.home.appending(path: ".drakkar-host/bin/\(build)/drakkar-host").path(percentEncoded: false)
+        return [
+            host, "log", "--follow", "--time-zone", zone.identifier, "--utc-offset", String(zone.secondsFromGMT()),
+        ]
     }
 
-    /// The program of Logs: the host's log as it grows, its last lines first, from the server's Scratch folder, which
-    /// it makes as the host does; `-F` follows the file the log's rotation starts anew.
-    package static let followHostLog = [
-        "/bin/sh", "-c",
-        "mkdir -p -m 700 \"$HOME/.drakkar-host/scratch\" && cd \"$HOME/.drakkar-host/scratch\" "
-            + "&& exec tail -F -n 200 \"$HOME/.drakkar-host/logs/drakkar-host.log\"",
-    ]
-
-    /// `drakkar-host log · dev-4`: the title of the log's tab and window.
+    /// `Drakkar log · dev-4`: the title of the log's tab and window.
     package static func title(of server: String) -> String {
-        "drakkar-host log · \(server)"
+        "Drakkar log · \(server)"
     }
 
     /// The pane of `server`, its log or its shell, `nil` when none is open.
@@ -87,12 +89,8 @@ package final class HostLogPanes {
         guard let app, app.machines.link(of: server) != nil, let reach = app.machines.reached[server] else {
             return nil
         }
-        let folder =
-            switch program {
-            case .log: reach.home.appending(path: ".drakkar-host/scratch", directoryHint: .isDirectory)
-            case .shell: reach.home
-            }
-        let pane = PaneModel(kind: .shell, directory: folder)
+        if program == .log, reach.build == nil { return nil }
+        let pane = PaneModel(kind: .shell, directory: reach.home)
         pane.prepareForStart()
         pane.isStarting = false
         pane.status = .idle
@@ -113,15 +111,16 @@ package final class HostLogPanes {
     /// pane with why, for Retry.
     private func start(_ pane: PaneModel, on server: String) {
         guard let app, let client = app.machines.link(of: server)?.client, let reach = app.machines.reached[server],
-            let terminals = app.services.serverTerminals
+            let terminals = app.services.serverTerminals, program == .shell || reach.build != nil
         else {
             failed(pane, .refused(HostError.offline.words))
             return
         }
+        let command = program == .log ? Self.followLog(on: reach) : nil
         let size = TerminalSize(grid: pane.terminalGrid)
         let params = TerminalOpenParams(
             cwd: reach.home.path(percentEncoded: false),
-            command: program == .log ? Self.followHostLog : nil,
+            command: command,
             environment: [:],
             size: size
         )

@@ -299,8 +299,8 @@ enum ServerPlaceScenario {
             let pane = try s.found(place.tabs.last?.orderedPanes.first, "the Logs tab's pane")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
             // The session's own process names its program too: only the program's line starts with it.
-            let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
-            try s.check(tail == "1", "tail following the host's log there", got: tail)
+            let tail = try await server.run("ps -o args | grep -cE '^ *[^ ]*/drakkar-host log --follow' || true")
+            try s.check(tail == "1", "the host's log --follow there", got: tail)
             let tab = try s.found(place.tabs.last, "the Logs tab")
             try ScenarioCheckFailure.requireEqual(
                 place.title(of: tab),
@@ -412,9 +412,9 @@ enum ServerPlaceScenario {
             try ScenarioCheckFailure.requireEqual(window.title, HostLogPanes.title(of: server.name), "its title")
             let pane = try s.found(store.hostLogs.pane(of: server.name), "the log's pane")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
-            // The tab of the closed project ended its tail: one follows the log now.
-            let tail = try await server.run("ps -o args | grep -cE '^ *tail -F -n 200' || true")
-            try s.check(tail == "1", "one tail following the host's log there", got: tail)
+            // The tab of the closed project ended its log --follow: one follows the log now.
+            let tail = try await server.run("ps -o args | grep -cE '^ *[^ ]*/drakkar-host log --follow' || true")
+            try s.check(tail == "1", "one log --follow there", got: tail)
             shown = window
         }
         await s.shot("log-window", of: try s.found(shown, "the log's window"))

@@ -3,19 +3,19 @@ import DrakkarCore
 import DrakkarState
 import DrakkarTerminal
 
-/// Sizes of the window of a host's log: block R2 of the remote-mode draft (860 wide); its tab, header and status bar
-/// are the project window's.
+/// Sizes of the window of a host's log: block R2 of the remote-mode draft (860 wide); a shell's tab, header and status
+/// bar are the project window's.
 enum HostLogWindowMetrics {
     static let defaultSize = NSSize(width: 860, height: 480)
     static let minimumSize = NSSize(width: 460, height: 240)
 }
 
-/// The window of Logs of Settings › Machines for a server no open project has a place on: one terminal tab, `drakkar-host
-/// log · dev-4`, that follows the host's log from the server's Scratch folder; no rail and no sidebar, as no project is
-/// in it.
+/// The window of Logs of Settings › Machines for a server no open project has a place on, `Drakkar log · dev-4`: only
+/// the terminal that follows the host's log, no tab, header or status bar.
 ///
-/// Closing the tab or the window ends the log's session there. One window per server: Logs again brings it forward.
-/// The same window holds the shell of Open terminal on <server> of a move, `shell · dev-4` in the server's home.
+/// Closing the window ends the log's session there. One window per server: Logs again brings it forward. The same
+/// window holds the shell of Open terminal on <server> of a move, `shell · dev-4` in the server's home, as a project
+/// window's tab: its strip with the one tab, the pane's header and the status bar.
 package final class HostLogWindowController: NSWindowController, NSWindowDelegate {
     package let server: String
     private let store: AppStore
@@ -35,7 +35,7 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         self.pool = pool
         self.panes = panes
         let title = panes.title(on: server)
-        content = HostLogContent(title: title, folder: panes.shownFolder)
+        content = HostLogContent(title: title, folder: panes.shownFolder, chrome: panes.program == .shell)
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: HostLogWindowMetrics.defaultSize),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -126,8 +126,8 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     }
 }
 
-/// The log's window inside: the strip with its one tab, the pane's header, the terminal, the status bar; a session that
-/// did not start says why over the status bar, with Retry, as a pane's terminal does.
+/// The window inside: the terminal, under a shell's strip with its one tab and its pane's header and over its status
+/// bar; a session that did not start says why under the terminal, with Retry, as a pane's terminal does.
 private final class HostLogContent: FlippedView {
     let body = ScratchWindowBody()
     var onCloseTab: (() -> Void)?
@@ -147,11 +147,14 @@ private final class HostLogContent: FlippedView {
     private let path: TextLabel
     private let statusBar = Surface(background: Theme.Color.surfaceTitlebar)
     private let location: TextLabel
+    /// Whether the strip, the header and the status bar are there: a shell's window has them, the log's does not.
+    private let chrome: Bool
 
-    init(title: String, folder: String) {
+    init(title: String, folder: String, chrome: Bool) {
         tabTitle = TextLabel(title, font: DesignTokens.Text.body.nsFont, color: Theme.Color.textPrimary)
         path = TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
         location = TextLabel(folder, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+        self.chrome = chrome
         super.init(frame: .zero)
         strip.dividers = [.bottom]
         tab.dividers = [.right]
@@ -165,7 +168,7 @@ private final class HostLogContent: FlippedView {
         statusBar.addSubview(location)
         startStrip.isHidden = true
         startStrip.onPrimary = { [weak self] in self?.onRetry?() }
-        [strip, header, body, startStrip, statusBar].forEach(addSubview)
+        (chrome ? [strip, header, body, startStrip, statusBar] : [body, startStrip]).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -200,6 +203,13 @@ private final class HostLogContent: FlippedView {
 
     override func layout() {
         super.layout()
+        guard chrome else {
+            let failedHeight = startStrip.isHidden ? 0 : PaneMetrics.exitStripHeight
+            let bodyHeight = max(0, bounds.height - failedHeight)
+            body.frame = NSRect(x: 0, y: 0, width: bounds.width, height: bodyHeight)
+            startStrip.frame = NSRect(x: 0, y: bodyHeight, width: bounds.width, height: failedHeight)
+            return
+        }
         typealias Dims = StripMetrics
         let width = bounds.width
         let stripHeight = Metrics.tabStripHeight

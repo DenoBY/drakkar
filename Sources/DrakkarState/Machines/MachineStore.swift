@@ -305,11 +305,14 @@ package struct ServerReach: Hashable, Sendable {
     package var shell: String?
     /// The folder its Scratch agent starts new sessions in; `nil` when it does not tell.
     package var scratch: URL?
+    /// The build of its host, whose binary is in `~/.drakkar-host/bin/<build>/` there; `nil` when not known.
+    package var build: String?
 
-    package init(hostId: HostID, home: URL, shell: String? = nil, scratch: URL? = nil) {
+    package init(hostId: HostID, home: URL, shell: String? = nil, scratch: URL? = nil, build: String? = nil) {
         self.hostId = hostId
         self.home = home
         self.shell = shell
         self.scratch = scratch
+        self.build = build
     }
 }
