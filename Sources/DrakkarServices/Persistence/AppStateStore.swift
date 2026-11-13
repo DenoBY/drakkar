@@ -7,12 +7,11 @@ package protocol AppStateStore: Sendable {
     /// Reads the saved state.
     ///
     /// A broken file is moved aside before the error is thrown, so the next save does not erase
-    /// what may still be fixed by hand. A file that cannot be read, or comes from a newer Drakkar,
+    /// what may still be fixed by hand. A file that cannot be read, or is of another version,
     /// stays where it is and turns saving off for this run.
     ///
     /// - Returns: The state, or `nil` when nothing was saved yet.
-    /// - Throws: `PersistenceError` when the file cannot be read, is broken, or comes from a newer
-    ///   Drakkar.
+    /// - Throws: `PersistenceError` when the file cannot be read, is broken, or is of another version.
     func load() async throws(PersistenceError) -> AppState?
 
     /// Replaces the saved state; does nothing while ``load()`` left a file in place that this
@@ -32,33 +31,23 @@ package protocol AppStateStore: Sendable {
 /// ``saveGroups(_:)``, and ``save(_:)`` keeps what the host last wrote, so the file has one writer.
 package actor FileAppStateStore: AppStateStore {
     private let file: URL
-    /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
+    /// The file on disk is one this run must not replace: unreadable, or of another version.
     private var keepsFile = false
     /// What the file holds, as last read or written; `nil` before it is read.
     private var known: AppState?
     /// Why the read the host made for the preferences failed: the next ``load()`` reports it, as the file it
     /// read may be set aside since.
     private var failure: PersistenceError?
-    /// The copy of the data folder made before a file of an older layout is written anew; `nil` makes none.
-    private let backup: DataFolderBackup?
-
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
 
     /// Creates a store on `file`.
-    ///
-    /// - Parameters:
-    ///   - file: The file.
-    ///   - backup: The copy of the data folder to make before a file of an older layout is first written anew;
-    ///     `nil` makes none.
-    package init(file: URL, backup: DataFolderBackup? = nil) {
+    package init(file: URL) {
         self.file = file
-        self.backup = backup
     }
 
-    /// Creates a store on `state.json` in `folder`, which is backed up before the file of an older layout is first
-    /// written anew.
+    /// Creates a store on `state.json` in `folder`.
     package init(folder: AppSupportFolder) {
-        self.init(file: folder.file("state.json"), backup: DataFolderBackup(folder: folder))
+        self.init(file: folder.file("state.json"))
     }
 
     package func load() throws(PersistenceError) -> AppState? {
@@ -85,20 +74,17 @@ package actor FileAppStateStore: AppStateStore {
         } catch {
             throw setAside(reason: error.localizedDescription)
         }
-        // Reading a newer layout could drop what this version does not know, and the next save
-        // would erase it for the newer Drakkar too.
-        guard version <= AppState.currentVersion else {
+        // A newer layout could hold what this version does not know, and the next save would erase it; an older one
+        // is for `Scripts/migrate_data_to_remote_mode.py` to convert, with Drakkar quit. Either stays as it is.
+        guard version == AppState.currentVersion else {
             keepsFile = true
+            if version < AppState.currentVersion {
+                Self.log.error("state.json of version \(version, privacy: .public) is older than this Drakkar reads")
+            }
             throw .unsupportedVersion(path: path, version: version)
         }
-        // An older Drakkar does not read the file once it takes this layout: going back is putting the copy back.
-        // Without the copy the file stays as it is this run, and the next one tries again.
-        if version < AppState.currentVersion, let backup, !backup.make(beforeFormat: AppState.currentVersion) {
-            keepsFile = true
-        }
         do {
-            var state = try JSONDecoder().decode(AppState.self, from: data)
-            state.version = AppState.currentVersion
+            let state = try JSONDecoder().decode(AppState.self, from: data)
             known = state
             return state
         } catch {

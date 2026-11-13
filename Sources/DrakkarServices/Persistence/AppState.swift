@@ -4,19 +4,11 @@ import Foundation
 
 /// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.
 package struct AppState: Sendable, Hashable, Codable {
-    /// Version of the file layout; a file from a newer Drakkar is not read.
+    /// Version of the file layout: 4 gave each project its `id` and its `places` on servers, and a Scratch session
+    /// its `machine`.
     ///
-    /// Version 2 added `projectPreferences`, version 3 `closedProjects`; older files load without them.
-    /// `panels` and `workspaceGroups` came without a new version: an older Drakkar that drops them only
-    /// resets the sizes and forgets which workspaces are of several repositories; `Project.lastOpened` too:
-    /// such a Drakkar only forgets when projects were opened; `scratch` too: such a Drakkar only forgets the
-    /// Scratch sessions. The `links` of linked workspaces, gone from Drakkar, are not read: their members open
-    /// as workspaces of their own.
-    ///
-    /// Version 4 gave each project its `id` and its `places` on servers, and a Scratch session its `machine`: an older
-    /// Drakkar would drop the places, so it does not read the file, and the data folder is backed up before a file
-    /// of an older version is first read (``DataFolderBackup``). A file of version 3 or less reads as before, each
-    /// project with the id of a project first opened at its root and no places.
+    /// A file of another version is not read (``FileAppStateStore``); `Scripts/migrate_data_to_remote_mode.py`
+    /// converts one of version 3, as Drakkar before remote mode wrote it.
     package static let currentVersion = 4
 
     package var version = Self.currentVersion

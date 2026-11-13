@@ -89,8 +89,11 @@ struct AppStateStoreTests {
         try await FileAppStateStore(folder: app).save(state)
         #expect(try await FileAppStateStore(folder: app).load()?.projects.first?.lastOpened == opened)
 
-        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial", "group": "Work"}"#
-        let project = try JSONDecoder().decode(Project.self, from: Data(old.utf8))
+        let without = #"""
+            {"id": "6F9619FF-8B86-4011-B42D-00C04FC964FF", "root": "file:///Users/dev/Projects/sundial/",
+             "name": "sundial", "group": "Work"}
+            """#
+        let project = try JSONDecoder().decode(Project.self, from: Data(without.utf8))
         #expect(project.name == "sundial")
         #expect(project.group == "Work")
         #expect(project.lastOpened == nil)
@@ -317,24 +320,6 @@ struct AppStateStoreTests {
         #expect(loaded.windows.isEmpty)
     }
 
-    @Test("A version 1 file, without project preferences, still loads")
-    func versionOne() async throws {
-        let folder = try TempFolder()
-        let file = try folder.write(
-            #"""
-            {"version": 1, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [],
-             "windows": [{"projects": [{"root": "file:///Users/dev/notes/", "workspaces": []}]}]}
-            """#,
-            to: "state.json"
-        )
-        let loaded = try #require(try await FileAppStateStore(file: file).load())
-        #expect(loaded.version == AppState.currentVersion)
-        #expect(loaded.projects.map(\.name) == ["notes"])
-        #expect(loaded.windows.count == 1)
-        #expect(loaded.projectPreferences.isEmpty)
-        #expect(loaded.closedProjects.isEmpty)
-    }
-
     @Test("Dragged panel sizes survive a save and load")
     func panels() async throws {
         let folder = try TempFolder()
@@ -357,7 +342,7 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(gitDetailsWidth: 300, gitCommitFilesShare: 0.55))
 
         let older = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"gitDetailsWidth": 300}}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"gitDetailsWidth": 300}}"#,
             to: "older.json"
         )
         #expect(try await FileAppStateStore(file: older).load()?.panels == PanelSizes(gitDetailsWidth: 300))
@@ -374,7 +359,7 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(pushCommitsWidth: 280))
 
         let older = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 300}}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 300}}"#,
             to: "older.json"
         )
         let panels = try await FileAppStateStore(file: older).load()?.panels
@@ -393,7 +378,7 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(sidebarWidth: 300, sessionPromptsWidth: 420))
 
         let older = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 300}}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 300}}"#,
             to: "older.json"
         )
         let panels = try await FileAppStateStore(file: older).load()?.panels
@@ -402,7 +387,7 @@ struct AppStateStoreTests {
 
         let unreadable = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [],
+            {"version": 4, "projects": [], "groups": [], "windows": [],
              "panels": {"sidebarWidth": 300, "sessionPromptsWidth": "wide"}}
             """#,
             to: "unreadable.json"
@@ -426,7 +411,7 @@ struct AppStateStoreTests {
     func noDialogSizes() async throws {
         let folder = try TempFolder()
         let file = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 340}}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"sidebarWidth": 340}}"#,
             to: "state.json"
         )
         let loaded = try #require(try await FileAppStateStore(file: file).load())
@@ -439,7 +424,7 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [],
+            {"version": 4, "projects": [], "groups": [], "windows": [],
              "panels": {"gitLogHeight": 200,
                         "dialogs": {"commit": {"width": 1240, "height": 760}, "push": {"width": "wide"}}}}
             """#,
@@ -450,7 +435,7 @@ struct AppStateStoreTests {
         #expect(loaded.panels.gitLogHeight == 200)
 
         let broken = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": {"dialogs": [1, 2]}}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"dialogs": [1, 2]}}"#,
             to: "broken.json"
         )
         #expect(try await FileAppStateStore(file: broken).load()?.panels == PanelSizes())
@@ -461,7 +446,7 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [],
+            {"version": 4, "projects": [], "groups": [], "windows": [],
              "panels": {"sidebarWidth": 340, "gitLogHeight": 220, "reviewFilesWidth": 320}}
             """#,
             to: "state.json"
@@ -475,7 +460,7 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}],
+            {"version": 4, "projects": [], "groups": [], "windows": [{"projects": []}],
              "links": [{"id": "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9", "name": "ws-3", "branch": "feature/auth",
                         "primary": "/Users/dev/Projects/back/", "sessions": [],
                         "members": [{"projectRoot": "/Users/dev/Projects/back/",
@@ -526,7 +511,7 @@ struct AppStateStoreTests {
         #expect(await FileAppStateStore(folder: app).loadGroups() == [group])
         let old = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}]}
+            {"version": 4, "projects": [], "groups": [], "windows": [{"projects": []}]}
             """#,
             to: "old.json"
         )
@@ -552,7 +537,7 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": [
+            {"version": 4, "projects": [], "groups": [], "windows": [{"projects": [
              {"root": "file:///Users/dev/Projects/sundial/", "workspaces": [
               {"path": "file:///Users/dev/Projects/sundial/", "tabs": [
                {"content": {"pane": {"kind": "shell", "directory": "file:///Users/dev/Projects/sundial/"}}}]}],
@@ -572,7 +557,7 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [], "groups": [], "windows": [{"projects": [
+            {"version": 4, "projects": [], "groups": [], "windows": [{"projects": [
              {"root": "file:///Users/dev/Projects/sundial/", "mode": 4, "review": {"file": 7}, "workspaces": [
               {"path": "file:///Users/dev/Projects/sundial/", "tabs": [
                {"content": {"pane": {"kind": "shell", "directory": "file:///Users/dev/Projects/sundial/"}}}]}]}]}]}
@@ -590,7 +575,7 @@ struct AppStateStoreTests {
     func noPanels() async throws {
         let folder = try TempFolder()
         let file = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "closedProjects": []}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "closedProjects": []}"#,
             to: "state.json"
         )
         let loaded = try #require(try await FileAppStateStore(file: file).load())
@@ -602,7 +587,7 @@ struct AppStateStoreTests {
         let folder = try TempFolder()
         let file = try folder.write(
             #"""
-            {"version": 3, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [],
+            {"version": 4, "projects": [{"id": "6F9619FF-8B86-4011-B42D-00C04FC964FF", "root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [],
              "windows": [], "panels": {"sidebarWidth": "wide", "gitLogHeight": 200, "reviewFilesWidth": null}}
             """#,
             to: "state.json"
@@ -612,7 +597,7 @@ struct AppStateStoreTests {
         #expect(loaded.panels == PanelSizes(gitLogHeight: 200))
 
         let broken = try folder.write(
-            #"{"version": 3, "projects": [], "groups": [], "windows": [], "panels": [1, 2]}"#,
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": [1, 2]}"#,
             to: "broken.json"
         )
         #expect(try await FileAppStateStore(file: broken).load()?.panels == PanelSizes())
@@ -632,10 +617,28 @@ struct AppStateStoreTests {
         #expect(try String(contentsOf: file, encoding: .utf8) == text)
     }
 
+    @Test("A file of an older version is refused and stays byte for byte: no save of this run, no preference")
+    func olderVersion() async throws {
+        let folder = try TempFolder()
+        let text = #"{"version": 3, "projects": [{"root": "file:///Users/dev/notes/", "name": "notes"}]}"#
+        let file = try folder.write(text, to: "state.json")
+        let store = FileAppStateStore(file: file)
+        #expect(await store.loadPreferences().isEmpty)
+        await #expect(throws: PersistenceError.unsupportedVersion(path: file.path(percentEncoded: false), version: 3)) {
+            try await store.load()
+        }
+        try await store.save(Self.state)
+        try await store.savePreferences([ProjectPreferences(root: Self.root, setupCommand: "npm ci")])
+        try await store.saveGroups([])
+        #expect(try Data(contentsOf: file) == Data(text.utf8))
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: folder.url.path(percentEncoded: false))
+        #expect(siblings == ["state.json"])
+    }
+
     @Test("A broken file is reported as invalid and moved aside before the next save replaces it")
     func broken() async throws {
         let folder = try TempFolder()
-        let text = #"{"version": 1, "projects": 5}"#
+        let text = #"{"version": 4, "projects": 5}"#
         let file = try folder.write(text, to: "state.json")
         let store = FileAppStateStore(file: file)
         await #expect(throws: PersistenceError.self) { try await store.load() }
@@ -656,7 +659,7 @@ struct AppStateStoreTests {
             #"{"title": "\#(kind)", "content": {"pane": {"kind": "\#(kind)", "directory": "file:///Users/dev/Projects/sundial/"}}}"#
         }
         let text = #"""
-            {"version": 3, "groups": [], "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}, {"root": 7, "name": "x"}],
+            {"version": 4, "groups": [], "projects": [{"id": "6F9619FF-8B86-4011-B42D-00C04FC964FF", "root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}, {"root": 7, "name": "x"}],
              "windows": [{"projects": [{"root": "file:///Users/dev/Projects/sundial/", "workspaces": [
                {"path": "file:///Users/dev/Projects/sundial/", "selectedTab": 2,
                 "tabs": [\#(pane("codex")), \#(pane("claude")), \#(pane("shell"))]}]}]}]}

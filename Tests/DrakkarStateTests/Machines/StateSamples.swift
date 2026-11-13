@@ -1,15 +1,15 @@
-/// `state.json` files as the app before this Mac's host wrote them, and what the app made of them after it
-/// changed the preferences of a project: the host writes the same, in the layout of this build, each project with the
-/// id of a project first opened at its root.
+/// `state.json` files as the app before this Mac's host wrote them, in format 4, and what the app made of them after it
+/// changed the preferences of a project: the host writes the same.
 enum StateSamples {
-    /// A file of the first layout, without preferences.
-    static let version1 = #"""
-        {"version": 1, "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}], "groups": [],
+    /// A file without preferences.
+    static let withoutPreferences = #"""
+        {"version": 4, "projects": [{"id": "4BF56343-3BA6-896F-931B-D3202DD16BBE",
+          "root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}], "groups": [],
          "windows": [{"projects": [{"root": "file:///Users/dev/Projects/sundial/", "workspaces": []}]}]}
         """#
 
-    /// ``version1`` after sundial's entry got a branch type.
-    static let version1Changed = #"""
+    /// ``withoutPreferences`` after sundial's entry got a branch type.
+    static let withoutPreferencesChanged = #"""
         {
           "closedProjects" : [
 
@@ -84,9 +84,9 @@ enum StateSamples {
         }
         """#
 
-    /// ``version1Changed`` after the host kept a workspace of several repositories too; the record as the app's
+    /// ``withoutPreferencesChanged`` after the host kept a workspace of several repositories too; the record as the app's
     /// `WorkspaceGroup` before the host encoded it.
-    static let version1ChangedWithGroup = #"""
+    static let withoutPreferencesChangedWithGroup = #"""
         {
           "closedProjects" : [
 
@@ -176,10 +176,12 @@ enum StateSamples {
         }
         """#
 
-    /// A file of the second layout, with keys of earlier builds, a value of another type and an entry without a root.
-    static let version2 = #"""
-        {"version": 2, "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"},
-          {"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [{"name": "Work", "isCollapsed": false}],
+    /// A file with preferences: keys of earlier builds, a value of another type and an entry without a root.
+    static let withPreferences = #"""
+        {"version": 4, "projects": [{"id": "4BF56343-3BA6-896F-931B-D3202DD16BBE",
+          "root": "file:///Users/dev/Projects/sundial/", "name": "sundial"},
+          {"id": "4EE7A27F-54BA-8491-BA80-F63F20CFE519", "root": "file:///Users/dev/notes/", "name": "notes"}],
+         "groups": [{"name": "Work", "isCollapsed": false}],
          "windows": [],
          "projectPreferences": [
            {"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync",
@@ -190,9 +192,9 @@ enum StateSamples {
          ]}
         """#
 
-    /// ``version2`` after sundial's entry lost its setup and favourites and got a branch type, and the entry of
+    /// ``withPreferences`` after sundial's entry lost its setup and favourites and got a branch type, and the entry of
     /// notes was dropped.
-    static let version2Changed = #"""
+    static let withPreferencesChanged = #"""
         {
           "closedProjects" : [
 

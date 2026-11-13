@@ -5,12 +5,11 @@ import Testing
 
 @testable import DrakkarServices
 
-/// `state.json` of format 3, as Drakkar before places writes it, read and written by this build: its data folder is
-/// copied next to it first, each project gets the id of a project first opened at its root, and the file is written
-/// back in format 4.
-@Suite("App state of an older format", .hangGuard)
-struct AppStateMigrationTests {
-    /// A `state.json` of format 3 as Drakkar before places writes it: every part it keeps, filled.
+/// `state.json` of format 4: projects with their ids, places and servers' tabs, Scratch on a machine; a file of format
+/// 3, as Drakkar before remote mode wrote it, is not read and stays as it is.
+@Suite("App state of format 4", .hangGuard)
+struct AppStateFormatTests {
+    /// A `state.json` of format 3 as Drakkar before remote mode wrote it: every part it keeps, filled.
     static let formatThree = #"""
         {
           "closedProjects" : [
@@ -212,132 +211,21 @@ struct AppStateMigrationTests {
 
     private static let sundial = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
     private static let notes = URL(filePath: "/Users/dev/notes/", directoryHint: .isDirectory)
-    private static let stack = URL(filePath: "/Users/dev/Projects/stack/", directoryHint: .isDirectory)
 
-    /// A data folder `support` inside a temporary folder, its copy going next to it there.
+    /// A data folder `support` inside a temporary folder.
     private struct Support {
         let temp: TempFolder
         let folder: AppSupportFolder
 
-        init(state: String? = AppStateMigrationTests.formatThree) throws {
+        init(state: String?) throws {
             temp = try TempFolder()
             folder = AppSupportFolder(url: try temp.folder("support"))
             if let state { try temp.write(state, to: "support/state.json") }
         }
 
-        var backup: URL { DataFolderBackup(folder: folder).copy(beforeFormat: 4) }
-
         var stateText: String {
             get throws { try String(contentsOf: folder.file("state.json"), encoding: .utf8) }
         }
-    }
-
-    @Test("A file of format 3 reads whole: the same projects, windows, tabs, preferences, groups and Scratch")
-    func readsWhole() async throws {
-        let support = try Support()
-        let state = try #require(try await FileAppStateStore(folder: support.folder).load())
-        #expect(state.version == 4)
-        #expect(state.projects.map(\.root) == [Self.sundial, Self.notes, Self.stack])
-        #expect(state.projects.map(\.name) == ["sundial", "notes", "stack"])
-        #expect(state.projects.map(\.group) == ["Work", nil, "Work"])
-        #expect(state.projects[0].lastOpened == Date(timeIntervalSinceReferenceDate: 814_692_800))
-        #expect(state.projects.allSatisfy { $0.places.isEmpty })
-        #expect(state.projects.map(\.projectId) == state.projects.map { ProjectID(firstOpenedAt: $0.root) })
-        #expect(Set(state.projects.map(\.projectId)).count == 3)
-        #expect(state.groups == [ProjectGroup(name: "Work"), ProjectGroup(name: "Empty", isCollapsed: true)])
-        let window = try #require(state.windows.first)
-        #expect(window.frame == WindowFrame(x: 10, y: 20, width: 1400, height: 900))
-        let layout = try #require(window.projects.first)
-        #expect(layout.mode == "review")
-        #expect(layout.backlogCardWidth == 420)
-        #expect(layout.workspaces.count == 2)
-        let panes = layout.workspaces[0].tabs[0].content.panes
-        #expect(panes.map(\.sessionID) == ["5f0c1d7e-0b7a-4f53-9d8e-2a1b3c4d5e6f", nil])
-        #expect(layout.workspaces[0].tabs[1].inBackground == true)
-        #expect(state.closedProjects.map(\.root) == [Self.notes])
-        #expect(state.panels.sidebarWidth == 260)
-        #expect(state.panels.dialogs["commit"] == DialogSize(width: 700, height: 500))
-        #expect(state.projectPreferences.first?.setupCommand == "npm ci")
-        #expect(state.projectPreferences.first?.favouriteBranches == ["refs/heads/main"])
-        #expect(state.workspaceGroups.first?.members.first?.base == "main")
-        #expect(state.scratch?.sessions.first?.machine == nil)
-        #expect(state.scratch?.currentSession == "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d")
-    }
-
-    @Test("The data folder is copied whole next to it before a file of format 3 is read, and only once")
-    func backsUpTheFolderOnce() async throws {
-        let support = try Support()
-        try support.temp.write(#"{"interfaceFontSize": 13}"#, to: "support/settings.json")
-        try support.temp.write("[]", to: "support/backlog/ab12.json")
-        try FileManager.default.createSymbolicLink(
-            at: support.folder.file("link"),
-            withDestinationURL: support.folder.file("settings.json")
-        )
-        let store = FileAppStateStore(folder: support.folder)
-        _ = try await store.load()
-
-        let backup = support.backup
-        #expect(backup.lastPathComponent == "support backup before format 4")
-        #expect(try String(contentsOf: backup.appending(path: "state.json"), encoding: .utf8) == Self.formatThree)
-        #expect(try String(contentsOf: backup.appending(path: "backlog/ab12.json"), encoding: .utf8) == "[]")
-        let link = try FileManager.default.destinationOfSymbolicLink(atPath: backup.appending(path: "link").path)
-        #expect(link == support.folder.file("settings.json").path)
-
-        // The copy stays the one made before the file changed.
-        try await store.save(AppState(projects: [Project(root: Self.notes)]))
-        _ = try await FileAppStateStore(folder: support.folder).load()
-        #expect(try String(contentsOf: backup.appending(path: "state.json"), encoding: .utf8) == Self.formatThree)
-        let siblings = try FileManager.default.contentsOfDirectory(atPath: support.temp.url.path)
-        #expect(siblings.sorted() == ["support", "support backup before format 4"])
-    }
-
-    @Test("The copy's folders keep their permissions; a copy another process left half made is not taken for one")
-    func copyKeepsPermissionsAndIgnoresAnotherCopyUnderWay() async throws {
-        let support = try Support()
-        let secrets = try support.temp.folder("support/secrets")
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: secrets.path)
-        let other = support.temp.url.appending(path: ".support backup before format 4.0F1E.partial")
-        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-        _ = try await FileAppStateStore(folder: support.folder).load()
-
-        let copied = support.backup.appending(path: "secrets").path
-        let mode = try FileManager.default.attributesOfItem(atPath: copied)[.posixPermissions] as? Int
-        #expect(mode == 0o700)
-        #expect(
-            try String(contentsOf: support.backup.appending(path: "state.json"), encoding: .utf8) == Self.formatThree
-        )
-        // Its own temporary folder went; the other process's is left to it.
-        let siblings = try FileManager.default.contentsOfDirectory(atPath: support.temp.url.path).sorted()
-        #expect(
-            siblings == [".support backup before format 4.0F1E.partial", "support", "support backup before format 4"]
-        )
-    }
-
-    @Test("A file written back takes format 4 with the projects' ids, and reads back with the same ids")
-    func writesFormatFour() async throws {
-        let support = try Support()
-        let store = FileAppStateStore(folder: support.folder)
-        let state = try #require(try await store.load())
-        try await store.save(state)
-
-        let text = try support.stateText
-        #expect(text.contains(#""version" : 4"#))
-        #expect(text.contains(#""id" : "\#(ProjectID(firstOpenedAt: Self.sundial).rawValue.uuidString)""#))
-        #expect(!text.contains(#""places""#))
-        let again = try #require(try await FileAppStateStore(folder: support.folder).load())
-        #expect(again.projects == state.projects)
-        #expect(again.windows == state.windows)
-        #expect(again.projectPreferences == state.projectPreferences)
-        #expect(again.workspaceGroups == state.workspaceGroups)
-        #expect(again.scratch == state.scratch)
-    }
-
-    @Test("Two readers of a file of format 3 give each project the same id before either writes")
-    func sameIdForEveryReader() async throws {
-        let support = try Support()
-        let first = try #require(try await FileAppStateStore(folder: support.folder).load())
-        let second = try #require(try await FileAppStateStore(folder: support.folder).load())
-        #expect(first.projects.map(\.projectId) == second.projects.map(\.projectId))
     }
 
     @Test("Places, a project's id, its last machine, its servers' tabs and a Scratch session's machine come back")
@@ -374,7 +262,6 @@ struct AppStateMigrationTests {
         #expect(loaded.projects == state.projects)
         #expect(loaded.windows.first?.projects.first?.places == layout.places)
         #expect(loaded.scratch == state.scratch)
-        #expect(!FileManager.default.fileExists(atPath: support.backup.path))
     }
 
     @Test("A project that lives only on a server reads with its server and writes back as it was, in format 4")
@@ -398,8 +285,6 @@ struct AppStateMigrationTests {
         #expect(text.contains(#""rootHost" : "dev-1-host""#))
         #expect(text.components(separatedBy: "rootHost").count == 2)
         #expect(try #require(try await FileAppStateStore(folder: support.folder).load()).projects == state.projects)
-        // Format 4 already: nothing is backed up.
-        #expect(!FileManager.default.fileExists(atPath: support.backup.path))
     }
 
     @Test("Scratch of a file written before the machine was picked reads and writes back as it was")
@@ -472,19 +357,17 @@ struct AppStateMigrationTests {
         )
     }
 
-    @Test("Without its copy, a file of format 3 stays as it is this run: nothing is written over it")
-    func noCopyNoWrite() async throws {
-        let support = try Support()
-        // The folder the copy goes in takes nothing.
-        let parent = support.temp.url.path(percentEncoded: false)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: parent)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent) }
-
+    @Test("A file of format 3 is not read and stays byte for byte, and nothing is copied beside it")
+    func formatThreeStaysAsItIs() async throws {
+        let support = try Support(state: Self.formatThree)
         let store = FileAppStateStore(folder: support.folder)
-        let state = try #require(try await store.load())
-        #expect(state.projects.count == 3)
-        try await store.save(state)
+        let path = support.folder.file("state.json").path(percentEncoded: false)
+        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 3)) { try await store.load() }
+        try await store.save(AppState(projects: [Project(root: Self.sundial)]))
         #expect(try support.stateText == Self.formatThree)
-        #expect(!FileManager.default.fileExists(atPath: support.backup.path))
+        #expect(await FileAppStateStore(folder: support.folder).loadPreferences().isEmpty)
+        let files = FileManager.default
+        #expect(try files.contentsOfDirectory(atPath: support.temp.url.path(percentEncoded: false)) == ["support"])
+        #expect(try files.contentsOfDirectory(atPath: support.folder.url.path(percentEncoded: false)) == ["state.json"])
     }
 }

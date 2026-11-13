@@ -39,7 +39,7 @@ package enum PersistenceError: Error, Sendable, Hashable {
     case writeFailed(path: String, reason: String)
     /// The file is not JSON of the expected shape.
     case invalidData(path: String, reason: String)
-    /// The file was written by a newer Drakkar; it is left untouched.
+    /// The file is of a version this Drakkar does not read, newer or older; it is left untouched.
     case unsupportedVersion(path: String, version: Int)
 }
 

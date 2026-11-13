@@ -18,8 +18,7 @@ package struct ProjectID: RawRepresentable, Codable, Hashable, Sendable {
         rawValue = UUID()
     }
 
-    /// The id of a project first opened at `root`: the same for every reader, so a file of an older layout, read by
-    /// the app and its background program at once, gives each project one id before either writes it.
+    /// The id of a project first opened at `root`: the same for every project made at `root` on this Mac.
     ///
     /// - Parameter root: The project's folder on this Mac.
     package init(firstOpenedAt root: URL) {

@@ -77,11 +77,11 @@ struct ThisMacPreferencesTests {
     private static let sundial = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
     private static let notes = URL(filePath: "/Users/dev/notes/", directoryHint: .isDirectory)
 
-    @Test("Preferences the app kept in state.json, of either layout, are read and written after a change as it did")
+    @Test("Preferences the app kept in state.json, or none, are read and written after a change as it did")
     func asTheAppWroteThem() async throws {
         for (sample, expected) in [
-            (StateSamples.version1, StateSamples.version1Changed),
-            (StateSamples.version2, StateSamples.version2Changed),
+            (StateSamples.withoutPreferences, StateSamples.withoutPreferencesChanged),
+            (StateSamples.withPreferences, StateSamples.withPreferencesChanged),
         ] {
             let mac = try await Mac(state: sample)
             defer { mac.remove() }
@@ -114,9 +114,9 @@ struct ThisMacPreferencesTests {
         #expect(try await mac.appState.load() == nil)
     }
 
-    @Test("Preferences of the second layout read as the app read them: keys of earlier builds and bad values")
-    func secondLayoutReads() async throws {
-        let mac = try await Mac(state: StateSamples.version2)
+    @Test("Preferences read as the app read them: keys of earlier builds and bad values")
+    func preferencesRead() async throws {
+        let mac = try await Mac(state: StateSamples.withPreferences)
         defer { mac.remove() }
         let read = try #require(await mac.preferences.load())
         #expect(read.map(\.root) == [Self.sundial, Self.notes])
@@ -131,7 +131,7 @@ struct ThisMacPreferencesTests {
 
     @Test("The app's save of its windows keeps the preferences the host wrote; the host's keeps the windows")
     func oneWriterForBoth() async throws {
-        let mac = try await Mac(state: StateSamples.version1)
+        let mac = try await Mac(state: StateSamples.withoutPreferences)
         defer { mac.remove() }
         var state = try #require(try await mac.appState.load())
         let previous = ProjectPreferences(root: Self.sundial)
@@ -169,7 +169,7 @@ struct ThisMacPreferencesTests {
 
     @Test("A workspace group the host keeps is written into state.json as the app wrote it, and read back")
     func groupsAsTheAppWroteThem() async throws {
-        let mac = try await Mac(state: StateSamples.version1)
+        let mac = try await Mac(state: StateSamples.withoutPreferences)
         defer { mac.remove() }
         _ = try await mac.appState.load()
         #expect(await mac.groups.load() == [])
@@ -182,8 +182,8 @@ struct ThisMacPreferencesTests {
         await mac.preferences.flush()
         mac.groups.keep(Self.shop)
         await mac.groups.flush()
-        #expect(mac.text == StateSamples.version1ChangedWithGroup)
-        let again = try await Mac(state: StateSamples.version1ChangedWithGroup)
+        #expect(mac.text == StateSamples.withoutPreferencesChangedWithGroup)
+        let again = try await Mac(state: StateSamples.withoutPreferencesChangedWithGroup)
         defer { again.remove() }
         #expect(await again.groups.load() == [Self.shop])
         again.groups.forget(Self.shop.id)
@@ -192,7 +192,7 @@ struct ThisMacPreferencesTests {
 
     @Test("The app's save of its windows keeps the workspace groups the host wrote")
     func oneWriterForGroups() async throws {
-        let mac = try await Mac(state: StateSamples.version1)
+        let mac = try await Mac(state: StateSamples.withoutPreferences)
         defer { mac.remove() }
         var state = try #require(try await mac.appState.load())
         mac.groups.keep(Self.shop)

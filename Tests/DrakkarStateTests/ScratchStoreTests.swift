@@ -273,8 +273,8 @@ struct ScratchStoreTests {
 
         let data = try JSONEncoder().encode(fixture.app.snapshot())
         #expect(try JSONDecoder().decode(AppState.self, from: data).scratch == saved)
-        let older = #"{"version":3,"projects":[],"groups":[],"windows":[]}"#
-        #expect(try JSONDecoder().decode(AppState.self, from: Data(older.utf8)).scratch == nil)
+        let withoutScratch = #"{"version":4,"projects":[],"groups":[],"windows":[]}"#
+        #expect(try JSONDecoder().decode(AppState.self, from: Data(withoutScratch.utf8)).scratch == nil)
     }
 
     // MARK: - Sessions

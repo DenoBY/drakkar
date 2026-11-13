@@ -92,16 +92,12 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
         name = try container.decode(String.self, forKey: .name)
         group = try container.decodeIfPresent(String.self, forKey: .group)
         lastOpened = try container.decodeIfPresent(Date.self, forKey: .lastOpened)
-        // A project of a file before places has none on a server, and the id every reader gives it.
-        projectId =
-            (try? container.decodeIfPresent(ProjectID.self, forKey: .projectId)) ?? ProjectID(firstOpenedAt: root)
+        projectId = try container.decode(ProjectID.self, forKey: .projectId)
         // A place this Drakkar cannot read loses only itself; a second one on a machine is dropped.
         var seen = Set<HostID>()
         places = (try container.decodeEachIfPresent(ProjectPlace.self, forKey: .places) ?? [])
             .filter { seen.insert($0.hostId).inserted }
         lastWorkspaceHost = try? container.decodeIfPresent(HostID.self, forKey: .lastWorkspaceHost)
-        // Added in format 4 without a new version: a Drakkar without it would take the server's folder for one of
-        // this Mac, but none such reads format 4.
         rootHost = try container.decodeIfPresent(HostID.self, forKey: .rootHost)
     }
 
