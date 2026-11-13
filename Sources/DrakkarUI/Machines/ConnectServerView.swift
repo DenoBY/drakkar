@@ -61,10 +61,12 @@ struct ConnectServerView: View {
         VStack(alignment: .leading, spacing: 0) {
             title
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content }
-                .padding(.horizontal, DesignTokens.Space.s16)
-                .padding(.top, MachineMetrics.bodyTop)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            MachineCardBody {
+                VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content }
+                    .padding(.horizontal, DesignTokens.Space.s16)
+                    .padding(.top, MachineMetrics.bodyTop)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             CardFooter(hints: model.hints) {
                 EmptyView()
             } buttons: {

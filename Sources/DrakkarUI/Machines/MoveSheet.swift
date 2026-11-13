@@ -156,10 +156,12 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
             .padding(.horizontal, DesignTokens.Space.s16)
             .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content(sheet) }
-                .padding(.horizontal, DesignTokens.Space.s16)
-                .padding(.top, MachineMetrics.bodyTop)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            MachineCardBody {
+                VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content(sheet) }
+                    .padding(.horizontal, DesignTokens.Space.s16)
+                    .padding(.top, MachineMetrics.bodyTop)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             footer(sheet)
         }
         .frame(width: MoveSheetMetrics.width)

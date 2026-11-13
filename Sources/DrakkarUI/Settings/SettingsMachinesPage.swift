@@ -442,43 +442,46 @@ struct RemoveMachineView: View {
                 .padding(.horizontal, DesignTokens.Space.s16)
                 .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) {
-                Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    CheckLine(title: "Stop Drakkar on the server", note: nil, isOn: choice.stopHost) {
-                        machines.toggleStopHost()
+            MachineCardBody {
+                VStack(alignment: .leading, spacing: MachineMetrics.blockGap) {
+                    Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                        CheckLine(title: "Stop Drakkar on the server", note: nil, isOn: choice.stopHost) {
+                            machines.toggleStopHost()
+                        }
+                        if detail.workingAgents > 0 {
+                            MachineText.spans(
+                                [
+                                    .init(
+                                        text:
+                                            "\(detail.workingAgents) agent\(detail.workingAgents == 1 ? " is" : "s are") working",
+                                        color: Theme.Color.statusWaiting
+                                    ),
+                                    .init(text: " on the server; they stop.", color: Theme.Color.textMuted),
+                                ],
+                                font: fonts.small
+                            )
+                            .padding(.leading, MachineMetrics.check + DesignTokens.Space.s8)
+                        }
                     }
-                    if detail.workingAgents > 0 {
-                        MachineText.spans(
-                            [
-                                .init(
-                                    text:
-                                        "\(detail.workingAgents) agent\(detail.workingAgents == 1 ? " is" : "s are") working",
-                                    color: Theme.Color.statusWaiting
-                                ),
-                                .init(text: " on the server; they stop.", color: Theme.Color.textMuted),
-                            ],
-                            font: fonts.small
-                        )
-                        .padding(.leading, MachineMetrics.check + DesignTokens.Space.s8)
+                    CheckLine(
+                        title: "Delete Drakkar's files on the server",
+                        note:
+                            "~/.drakkar-host: its Claude Code, Claude sign-in, secrets and session index. Only with Stop.",
+                        isOn: choice.deleteHostFolder,
+                        isEnabled: choice.stopHost
+                    ) { machines.toggleDeleteHostFolder() }
+                    if !detail.projects.isEmpty {
+                        Text("Project folders stay: \(detail.projects.map(\.path).joined(separator: ", ")).")
+                            .font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
                     }
+                    stopState
                 }
-                CheckLine(
-                    title: "Delete Drakkar's files on the server",
-                    note:
-                        "~/.drakkar-host: its Claude Code, Claude sign-in, secrets and session index. Only with Stop.",
-                    isOn: choice.deleteHostFolder,
-                    isEnabled: choice.stopHost
-                ) { machines.toggleDeleteHostFolder() }
-                if !detail.projects.isEmpty {
-                    Text("Project folders stay: \(detail.projects.map(\.path).joined(separator: ", ")).")
-                        .font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
-                }
-                stopState
+                .padding(.horizontal, DesignTokens.Space.s16)
+                .padding(.top, MachineMetrics.bodyTop)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, DesignTokens.Space.s16)
-            .padding(.top, MachineMetrics.bodyTop)
             .disabled(machines.removal == .stopping)
             footer
         }

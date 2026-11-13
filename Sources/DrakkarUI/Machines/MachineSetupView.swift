@@ -44,15 +44,15 @@ struct MachineSetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             SetupCardHeader(subtitle: model.subtitle)
-            HStack(alignment: .top, spacing: 0) {
-                SetupStepList(model: model)
-                Theme.Color.borderDivider.color.frame(width: 1)
-                VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { page }
-                    .padding(DesignTokens.Space.s16)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            SetupCardBody(model: model) {
+                // The divider over the footer is always there: the steps' divider runs down to it.
+                MachineCardBody(minHeight: MachineSetupMetrics.bodyMinHeight, marksOverflow: false) {
+                    VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { page }
+                        .padding(DesignTokens.Space.s16)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
             }
-            .frame(minHeight: MachineSetupMetrics.bodyMinHeight, alignment: .top)
-            .fixedSize(horizontal: false, vertical: true)
+            Theme.Color.borderDivider.color.frame(height: 1)
             footer
         }
         .frame(width: MachineSetupMetrics.width)
@@ -744,6 +744,24 @@ struct SetupCardHeader: View {
             .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
         }
+    }
+}
+
+/// The body of the setup card: the steps on the left, their divider down to the one over the footer, and `page` on
+/// the right.
+struct SetupCardBody<Page: View>: View {
+    var model: MachineSetupModel?
+    @ViewBuilder var page: Page
+
+    var body: some View {
+        page
+            .padding(.leading, MachineSetupMetrics.listWidth + 1)
+            .overlay(alignment: .topLeading) {
+                HStack(alignment: .top, spacing: 0) {
+                    SetupStepList(model: model)
+                    Theme.Color.borderDivider.color.frame(width: 1)
+                }
+            }
     }
 }
 

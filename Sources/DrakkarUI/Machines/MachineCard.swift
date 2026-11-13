@@ -5,8 +5,9 @@ import SwiftUI
 /// A card over a window that shows a SwiftUI form of the machine screens: Connect a server, the setup of a
 /// server, Remove machine.
 ///
-/// It follows its content's height up to the window less a margin; Esc runs `onCancel`, as Cancel does, wherever the
-/// window's keyboard is while the card is over the rest.
+/// It follows its content's height up to the window less a margin; past that, the form's header and footer stay and
+/// only its body, a ``MachineCardBody``, scrolls. Esc runs `onCancel`, as Cancel does, wherever the window's keyboard
+/// is while the card is over the rest.
 @MainActor
 package final class MachineCard {
     /// Runs on Esc; the caller closes the card.
@@ -36,6 +37,7 @@ package final class MachineCard {
         self.width = width
         self.content = content
         surface.onCancel = { [weak self] in self?.onCancel?() }
+        surface.onResize = { [weak self] in self?.loop?.renderNow() }
     }
 
     /// The accessibility identifier of a card's surface, which the scenarios find it by.
@@ -100,20 +102,22 @@ package final class MachineCard {
 
     private func render() {
         guard let host else { return }
+        let tallest = max(host.bounds.height - DialogMetrics.windowMargin, 0)
         // The form as laid out on screen, once it was; a view of its own measures it before that.
         let ideal = (formHeight ?? NSHostingView(rootView: content()).fittingSize.height).rounded(.up)
-        let height = min(ideal, host.bounds.height - DialogMetrics.windowMargin)
+        let height = min(ideal, tallest)
         let width = min(width, host.bounds.width - DialogMetrics.windowMargin)
         if hosting == nil {
-            // One copy of the form, which scrolls only when taller than the card: a second copy for that case would be
-            // another view, and the form's own state, such as a tick or the focus, would reset as it outgrew the card.
-            // SwiftUI reads the form's model in its own updates, which the card's observation never sees, and does not
-            // tell the hosting view its ideal size changed: the form's own geometry is what tells the card it grew or
-            // shrank.
+            // One copy of the form, whose body scrolls only when the form is taller than the card: a second copy for
+            // that case would be another view, and the form's own state, such as a tick or the focus, would reset as it
+            // outgrew the card. SwiftUI reads the form's model in its own updates, which the card's observation never
+            // sees, and does not tell the hosting view its ideal size changed: the form's own geometry is what tells
+            // the card it grew or shrank.
             let laidOut: (CGFloat) -> Void = { [weak self] in self?.formLaidOut($0) }
-            let form = content().chromeScrollers()
+            let form = content()
                 .onGeometryChange(for: CGFloat.self, of: \.size.height, action: laidOut)
-            let hosting = NSHostingView(rootView: AnyView(ScrollView { form }.scrollBounceBehavior(.basedOnSize)))
+                .frame(maxHeight: .infinity, alignment: .top)
+            let hosting = NSHostingView(rootView: AnyView(form))
             // The hosting view's fitting size is then the form's, which the scenarios hold the card to.
             hosting.sizingOptions = [.intrinsicContentSize]
             surface.addSubview(hosting)
@@ -125,13 +129,17 @@ package final class MachineCard {
             width: width,
             height: height
         )
-        hosting?.frame = surface.bounds
+        // As tall as the card may grow, from the card's top: the form takes its own height within that, its body
+        // giving way once it reaches it, so a form that grew tells its new height before the card follows.
+        hosting?.frame = NSRect(x: 0, y: 0, width: width, height: tallest)
     }
 }
 
 /// The card's own surface: chrome, the control border, large corners; ⌘. cancels, as Esc does.
 private final class CardSurface: Surface {
     var onCancel: (() -> Void)?
+    /// Runs as the window resizes: the card stays centred, as tall as the window lets it.
+    var onResize: (() -> Void)?
 
     init() {
         super.init(
@@ -141,6 +149,8 @@ private final class CardSurface: Surface {
         )
         clipsToBounds = true
         setAccessibilityIdentifier(MachineCard.identifier)
+        // Without a mask AppKit does not tell the card about resizes; it places itself in `resize`.
+        autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
     }
 
     @available(*, unavailable)
@@ -152,6 +162,11 @@ private final class CardSurface: Surface {
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()
+    }
+
+    override func resize(withOldSuperviewSize oldSize: NSSize) {
+        guard let onResize else { return super.resize(withOldSuperviewSize: oldSize) }
+        onResize()
     }
 }
 
@@ -173,5 +188,50 @@ extension MachineCard {
         let card = MachineCard(width: MachineSetupMetrics.width) { AnyView(MachineSetupOpeningView(opening: opening)) }
         card.onCancel = { opening.close() }
         return card
+    }
+}
+
+/// The body of a machine card's form, between its header and footer: as tall as its content, up to what the card
+/// leaves it, and it scrolls past that, so the header and the footer stay in the card.
+struct MachineCardBody<Content: View>: View {
+    /// The least height it takes, when the card has the room.
+    var minHeight: CGFloat = 0
+    /// Whether a divider over the footer marks content that goes on below, while it scrolls.
+    var marksOverflow = true
+    @ViewBuilder var content: Content
+    @State private var overflows = false
+
+    var body: some View {
+        MachineCardBodyLayout(minHeight: minHeight) {
+            ScrollView {
+                content.chromeScrollers()
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentSize.height > geometry.containerSize.height + 0.5
+            } action: { _, overflows in
+                self.overflows = overflows
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if marksOverflow && overflows { Theme.Color.borderDivider.color.frame(height: 1) }
+        }
+    }
+}
+
+/// Lays a scroll view out as tall as its content, at least `minHeight`, at most the height offered.
+private struct MachineCardBodyLayout: Layout {
+    var minHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let scroll = subviews.first else { return .zero }
+        // A scroll view's ideal height is its content's.
+        let ideal = scroll.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let height = min(max(ideal.height, minHeight), proposal.height ?? .infinity)
+        return CGSize(width: proposal.width ?? ideal.width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

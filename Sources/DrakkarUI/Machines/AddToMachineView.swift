@@ -28,10 +28,12 @@ struct AddToMachineView: View {
             .padding(.horizontal, DesignTokens.Space.s16)
             .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content }
-                .padding(.horizontal, DesignTokens.Space.s16)
-                .padding(.top, MachineMetrics.bodyTop)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            MachineCardBody {
+                VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content }
+                    .padding(.horizontal, DesignTokens.Space.s16)
+                    .padding(.top, MachineMetrics.bodyTop)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             CardFooter(hints: model.hints) {
                 EmptyView()
             } buttons: {

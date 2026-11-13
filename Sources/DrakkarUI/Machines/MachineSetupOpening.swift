@@ -97,9 +97,7 @@ struct MachineSetupOpeningView: View {
     private var waiting: some View {
         VStack(alignment: .leading, spacing: 0) {
             SetupCardHeader(subtitle: opening.subtitle)
-            HStack(alignment: .top, spacing: 0) {
-                SetupStepList(model: nil)
-                Theme.Color.borderDivider.color.frame(width: 1)
+            SetupCardBody(model: nil) {
                 Group {
                     if let failure = opening.failure {
                         ProblemBox(reason: "Couldn't load the setup of \(opening.machine)", detail: failure)
@@ -115,8 +113,11 @@ struct MachineSetupOpeningView: View {
                 }
                 .padding(DesignTokens.Space.s16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                // The setup's least height, less in a window too short for it.
+                .frame(minHeight: 0, idealHeight: MachineSetupMetrics.bodyMinHeight)
+                .frame(maxHeight: MachineSetupMetrics.bodyMinHeight)
             }
-            .frame(height: MachineSetupMetrics.bodyMinHeight)
+            Theme.Color.borderDivider.color.frame(height: 1)
             CardFooter(hints: opening.hints) {
                 EmptyView()
             } buttons: {
