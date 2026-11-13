@@ -27,6 +27,8 @@ enum SettingsMetrics {
         trailing: Scale.length(28)
     )
     static let leadWidth = Scale.length(640)
+    /// A page of settings, its insets in: a wider window centres it rather than leave the room on its right.
+    static let pageWidth = Scale.length(900)
     /// A row: 184-point label column, `column-gap: 16px`; the label sits 5 points down.
     static let labelWidth = Scale.length(184)
     static let labelTop = Scale.length(5)

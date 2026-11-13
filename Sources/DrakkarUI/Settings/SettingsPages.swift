@@ -33,7 +33,8 @@ struct SettingsRootView: View {
                         ScrollView {
                             SettingsPageView(model: model)
                                 .padding(SettingsMetrics.pageInsets)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: SettingsMetrics.pageWidth, alignment: .leading)
+                                .frame(maxWidth: .infinity)
                                 .chromeScrollers()
                         }
                         // The first match of the page comes into view as the query or the page changes.
