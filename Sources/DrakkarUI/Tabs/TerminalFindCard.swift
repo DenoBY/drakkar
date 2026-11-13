@@ -73,7 +73,7 @@ enum TerminalFindKey: Equatable {
 }
 
 /// Find in a terminal (⌘F): the editor's find field, the counter, the arrows and ×, on a card over the
-/// text that leaves the terminal its size.
+/// text that leaves the terminal its size; its border sets it off, with no shadow.
 ///
 /// libghostty searches without case and without regular expressions, so the card has no options.
 package final class TerminalFindCard: Surface, NSTextFieldDelegate {
@@ -105,7 +105,6 @@ package final class TerminalFindCard: Surface, NSTextFieldDelegate {
             border: Theme.Color.borderControl,
             cornerRadius: DesignTokens.Radius.lg
         )
-        dropShadow = DesignTokens.Shadow.menu
         field.delegate = self
         field.setAccessibilityLabel("Find in terminal")
         older.toolTip = "Older match (↵, ⌘G)"
