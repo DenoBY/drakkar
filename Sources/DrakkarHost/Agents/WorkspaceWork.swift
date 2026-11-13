@@ -77,6 +77,8 @@ struct WorkspaceWork {
 
     /// A child whose work goes on.
     struct BusyChild {
+        /// Its folder, as a path to compare by: where to look whether it is still there when a count misses it.
+        var folder: String
         /// When its work began.
         var since: Date
         /// The end of its agent's last turn that was reported while its background work went on.
@@ -238,9 +240,22 @@ struct WorkspaceWork {
     /// whose agent ended its turn but waits for its background work reports that turn and still holds: only its
     /// first such pause in one work wakes the agent.
     ///
+    /// A child whose work goes on that `count` misses is let go of, with its work, only when it is gone: one read of
+    /// its project's list that missed it must not lose its report.
+    ///
+    /// - Parameters:
+    ///   - count: The count just made.
+    ///   - turns: The agents' turns by pane id.
+    ///   - now: When the count was made.
+    ///   - stillThere: The keys of the children among ``missed(by:)`` whose folders still hold them.
     /// - Returns: The keys of the children whose agent just ended its work in failure, an exit included.
-    mutating func takeReports(of count: Count, turns: [String: AgentTurn], now: Date) -> Set<String> {
-        var present: Set<String> = []
+    mutating func takeReports(
+        of count: Count,
+        turns: [String: AgentTurn],
+        now: Date,
+        stillThere: Set<String> = []
+    ) -> Set<String> {
+        var present = stillThere
         var failed: Set<String> = []
         for state in count.children {
             let child = state.child
@@ -250,7 +265,7 @@ struct WorkspaceWork {
             reports[child.key]?.pane = child.pane
             reports[child.key]?.session = child.session
             if state.isBusy {
-                var busy = busy[child.key] ?? BusyChild(since: now)
+                var busy = busy[child.key] ?? BusyChild(folder: child.folder, since: now)
                 if agents.contains(where: { !$0.isStarting && $0.ownStatus.isBusy }) { busy.worked = true }
                 let paused = busy.reported != nil
                 if let report = Self.interimReport(of: child, agents: agents, busy: &busy) {
@@ -274,6 +289,13 @@ struct WorkspaceWork {
         busy = busy.filter { present.contains($0.key) }
         keepReports(present: present)
         return failed
+    }
+
+    /// The children whose work goes on that `count` misses, their folders by key: each is gone, or a read of its
+    /// project's list missed it.
+    func missed(by count: Count) -> [String: String] {
+        let counted = Set(count.children.map(\.child.key))
+        return busy.filter { !counted.contains($0.key) }.mapValues(\.folder)
     }
 
     /// Keeps the reports of the children in `present`, and those not given yet of children gone since, under a key of
