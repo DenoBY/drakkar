@@ -36,10 +36,14 @@ enum GitLogDetailsScenario {
             "Sources/DrakkarUI/Components/DrawnRowElement.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Details.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Commit.swift",
+            "Sources/DrakkarUI/Review/ReviewCommitChip.swift",
+            "Sources/DrakkarUI/Review/ReviewParts.swift",
         ).adding(Scenarios.hostGit),
         summary:
             "Git log details: a picked commit shows its body without the subject, paragraphs joined, lists and "
-            + "trailers on their own lines, hash, author with email, date and In 2 branches"
+            + "trailers on their own lines, hash, author with email, date and In 2 branches; its row's menu opens it "
+            + "in Review of main with the commit chip, × brings main's changes back, a double-click opens another"
     ) { s in
         let (repo, hash) = try await s.prepare(
             "Make shop: a commit with a long message on \(feature) and \(release), one above it, main checked out"
@@ -134,6 +138,71 @@ enum GitLogDetailsScenario {
                 "the hash, author and date"
             )
         }
+        try await openInReview(hash, project: project, window: window, s: s)
+    }
+
+    /// The commit's row menu opens it in Review of main, which it is not part of; the chip names it, the Git log
+    /// stays open, × brings main's own changes back; a double-click opens the newer commit.
+    private static func openInReview(
+        _ hash: String,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
+        try await s.step("Right-click the commit “\(subject)”") {
+            try s.user.rightClick(at: try rowPoint(subject, in: window, s: s), in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Open in Review", in: window)
+            _ = try s.ui.menuItem("Copy hash", in: window)
+        }
+        try await s.step("Choose Open in Review", within: .seconds(20)) {
+            try s.user.press(try s.ui.menuItem("Open in Review", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try s.check(project.isGitLogOpen, "the Git log still open", got: "closed")
+            try ScenarioCheckFailure.requireEqual(review.shownCommit?.hash, hash, "the commit Review shows")
+            try s.check(review.target === project.main, "Review of main, the copy in front", got: "another copy")
+            try ScenarioCheckFailure.requireEqual(review.files.map(\.path), ["receipt.txt"], "CHANGED FILES")
+            try s.check(review.selection?.newFileLines != nil, "receipt.txt shown", got: "nothing shown")
+            _ = try closeButton(in: window, s: s)
+            // Read-only, without notes: no footer.
+            try s.check(!review.showsFooter, "no footer", got: "a footer")
+        }
+        await s.shot("commit-in-review", of: window)
+
+        try await s.step("Press × on the commit chip") {
+            try s.user.press(try closeButton(in: window, s: s))
+        } expect: {
+            try s.check(review.shownCommit == nil, "Review on main's own changes", got: "a commit")
+            try ScenarioCheckFailure.requireEqual(review.comparison, .uncommitted, "the comparison")
+        }
+
+        try await s.step("Double-click the commit “\(newer)”", within: .seconds(20)) {
+            try s.user.doubleClick(at: try rowPoint(newer, in: window, s: s), in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, newer, "the commit Review shows")
+            try ScenarioCheckFailure.requireEqual(review.files.map(\.path), ["receipt.txt"], "CHANGED FILES")
+        }
+    }
+
+    /// The middle of the log's row `name`, in window coordinates.
+    private static func rowPoint(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
+        let row = try s.ui.drawnRow(name, inListLabeled: "Commits", in: window)
+        let element = try s.found(row.object as? NSAccessibilityElement, "the row's element")
+        let list = try s.found(element.accessibilityParent() as? NSView, "the list drawing the row")
+        let frame = element.accessibilityFrameInParentSpace()
+        return list.convert(NSPoint(x: frame.midX, y: frame.midY), to: nil)
+    }
+
+    /// The × of the commit chip in Review's header.
+    private static func closeButton(in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        try s.found(
+            s.ui.views(in: window).compactMap { $0 as? ChromeButton }.first {
+                $0.accessibilityLabel() == "Close commit" && UIProbe.isOnScreen($0)
+            },
+            "the × of the commit chip"
+        )
     }
 
     /// The commit's message as `git commit -F` takes it.

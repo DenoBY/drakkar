@@ -245,6 +245,16 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window))
     }
 
+    /// Right-clicks `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press: a row drawn by its
+    /// list has no view of its own for ``rightClick(_:)``.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func rightClick(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        view.rightMouseDown(with: try mouseEvent(.rightMouseDown, at: point, in: window))
+        view.rightMouseUp(with: try mouseEvent(.rightMouseUp, at: point, in: window))
+    }
+
     /// Double-clicks `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
     ///
     /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
