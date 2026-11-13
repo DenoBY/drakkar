@@ -298,7 +298,12 @@ package final class MachineSetupModel {
     /// The page claude.ai signs in on, for the account.
     package var signInURL: String?
     /// The code claude.ai shows, the token or the key pasted.
-    package var signInSecret = ""
+    package var signInSecret = "" {
+        didSet { if signInSecret.isEmpty, !oldValue.isEmpty { secretFieldID += 1 } }
+    }
+    /// Changes as the pasted secret is taken away, so the field is made anew: an emptied field keeps the scroll of
+    /// a long code, and its prompt shows cut, `i shows`.
+    package private(set) var secretFieldID = 0
     /// Why the last sign-in did not take, in the words of the server's Claude Code; `nil` once one is under way.
     package private(set) var signInFailure: String?
     package var syncInstructions = true

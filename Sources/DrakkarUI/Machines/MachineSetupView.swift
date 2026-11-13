@@ -429,6 +429,7 @@ struct MachineSetupView: View {
             .font(fonts.mono)
             .foregroundStyle(Theme.Color.textPrimary.color)
             .onSubmit { model.confirm() }
+            .id(model.secretFieldID)
             .padding(.horizontal, DesignTokens.Space.s10)
             .frame(height: DesignTokens.Size.field)
             .modifier(SettingsFieldBackground())
