@@ -15,12 +15,15 @@ struct ProjectOriginsTests {
 
     @Test func closedProjectsOfWelcomeAreOfferedAfterTheOpenOnes() async throws {
         let harness = Harness(
-            repository: FakeRepository(isGit: false, origins: [
-                "drakkar": "git@github.com:me/drakkar.git",
-                "shop": "git@gitlab.com:me/shop.git",
-                "billing": "ssh://git@git.example.com:2222/me/billing.git",
-                "notes": "git@github.com:me/notes.git",
-            ])
+            repository: FakeRepository(
+                isGit: false,
+                origins: [
+                    "drakkar": "git@github.com:me/drakkar.git",
+                    "shop": "git@gitlab.com:me/shop.git",
+                    "billing": "ssh://git@git.example.com:2222/me/billing.git",
+                    "notes": "git@github.com:me/notes.git",
+                ]
+            )
         )
         let store = harness.store
         await store.start(launchDirectory: nil)
@@ -61,13 +64,16 @@ struct ProjectOriginsTests {
             )
         }
         let harness = Harness(
-            repository: FakeRepository(isGit: false, origins: [
-                "back": "git@bitbucket.org:team/shop-back.git",
-                "front": "git@bitbucket.org:team/shop-front.git",
-                "infra": "git@gitlab.com:team/infra.git",
-                "gb2b-back": "git@bitbucket.org:team/gb2b-back.git",
-                "gb2b-front": "git@bitbucket.org:team/gb2b-front.git",
-            ]),
+            repository: FakeRepository(
+                isGit: false,
+                origins: [
+                    "back": "git@bitbucket.org:team/shop-back.git",
+                    "front": "git@bitbucket.org:team/shop-front.git",
+                    "infra": "git@gitlab.com:team/infra.git",
+                    "gb2b-back": "git@bitbucket.org:team/gb2b-back.git",
+                    "gb2b-front": "git@bitbucket.org:team/gb2b-front.git",
+                ]
+            ),
             root: disk.appending(path: "shop", directoryHint: .isDirectory)
         )
         let store = harness.store

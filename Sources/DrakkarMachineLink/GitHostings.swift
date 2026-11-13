@@ -24,14 +24,17 @@ package enum GitHostings {
         "bitbucket.org": "https://bitbucket.org/account/settings/ssh-keys/",
     ]
 
-    /// The hostings of `projects`' origins in their first order, each with the names of the projects there, each name
-    /// once: a hosting no project is on is not one.
+    /// The hostings of the origins of `projects`, in their first order.
+    ///
+    /// Each has the names of the projects there, each name once; a hosting no project is on is not one.
     package static func of(_ projects: [ProjectOrigin]) -> [GitHosting] {
         var hostings: [GitHosting] = []
         for project in projects {
             guard let host = host(of: project.origin) else { continue }
             if let index = hostings.firstIndex(where: { $0.host == host }) {
-                if !hostings[index].projects.contains(project.project) { hostings[index].projects.append(project.project) }
+                if !hostings[index].projects.contains(project.project) {
+                    hostings[index].projects.append(project.project)
+                }
             } else {
                 hostings.append(GitHosting(host: host, keysPage: keysPages[host], projects: [project.project]))
             }
@@ -39,8 +42,9 @@ package enum GitHostings {
         return hostings
     }
 
-    /// Each origin of `projects`' repositories with its project's name, as the hostings count them: a folder of
-    /// several repositories counts once on each hosting.
+    /// Each origin of the repositories of `projects`, with its project's name, as the hostings count them.
+    ///
+    /// A folder of several repositories counts once on each hosting.
     package static func origins(of projects: [ProjectOrigins]) -> [ProjectOrigin] {
         projects.flatMap { project in
             project.origins.map { ProjectOrigin(project: project.project.name, origin: $0) }

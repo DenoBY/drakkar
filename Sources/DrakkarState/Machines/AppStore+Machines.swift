@@ -25,9 +25,10 @@ extension AppStore {
     /// How many `origin` lookups run at once: Welcome may list dozens of projects, each a git process.
     private static let originReads = 8
 
-    /// This Mac's projects with the origins of their repositories: the open ones first, then the rest of Welcome's
-    /// list, the last opened first. Projects that live only on servers, have no folder or no repository with an
-    /// origin are left out.
+    /// This Mac's projects with the origins of their repositories.
+    ///
+    /// The open ones come first, then the rest of Welcome's list, the last opened first. Projects that live only on
+    /// servers, have no folder or no repository with an origin are left out.
     ///
     /// A folder of several repositories brings the origins of those on its first level, as its window knows them.
     /// A server's setup offers the hostings of all for its git key, and the projects with an origin of their own as

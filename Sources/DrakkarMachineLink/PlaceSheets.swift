@@ -148,12 +148,14 @@ package final class PlaceSheets {
         )
     }
 
-    /// The projects of this Mac the setup offers to put on a server first, one of each name: those whose own folder
-    /// has an origin, as Add to clones it. A folder of several repositories that is no repository itself is not one:
-    /// Add to cannot place it yet.
+    /// The projects of this Mac the setup offers to put on a server first, one of each name.
+    ///
+    /// Those whose own folder has an origin, as Add to clones it. A folder of several repositories that is no
+    /// repository itself is not one: Add to cannot place it yet.
     ///
     /// - Parameter projects: This Mac's projects with their origins, in the order to offer them, as
     ///   `AppStore.projectsWithOrigins()` gives them.
+    /// - Returns: The choices of First project.
     package func setupChoices(of projects: [ProjectOrigins]) -> [SetupProjectChoice] {
         var choices: [SetupProjectChoice] = []
         var offered: [String: URL] = [:]

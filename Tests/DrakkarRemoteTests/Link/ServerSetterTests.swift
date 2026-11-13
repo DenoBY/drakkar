@@ -155,7 +155,9 @@ struct ServerSetterTests {
         model.checkAccess("bitbucket.org")
         #expect(await eventually { model.hostings[2].access == .keyAccepted })
         let asked = await host.params(of: "gitAccess.status").last ?? nil
-        #expect(asked?.objectValue?["status"]?.objectValue?["remote"] == .string("git@bitbucket.org:team/shop-back.git"))
+        #expect(
+            asked?.objectValue?["status"]?.objectValue?["remote"] == .string("git@bitbucket.org:team/shop-back.git")
+        )
         let greeted = await host.params(of: "gitAccess.hosting.check").last ?? nil
         #expect(greeted?.objectValue?["hostingCheck"]?.objectValue?["host"] == .string("bitbucket.org"))
         // A hosting of one's own has no greeting to ask: its refusal stands.

@@ -427,9 +427,10 @@ package final class ServerSetter: MachineSetting {
         }
     }
 
-    /// How the server's git reaches `hosting`: `git ls-remote` of `origin`, one of its projects'. A common hosting
-    /// that refuses that repository still tells by its ssh greeting whether it took the key, as when the repository is
-    /// someone else's.
+    /// How the server's git reaches `hosting`, by `git ls-remote` of `origin`, one of its projects' origins.
+    ///
+    /// A common hosting that refuses that repository still tells by its ssh greeting whether it took the key, as when
+    /// the repository is someone else's.
     private func access(to hosting: String, by origin: String) async throws -> GitHosting.Access {
         let remote = try await git.status(checking: origin).remote
         if case .reachable = remote { return .fetchAndPush }

@@ -378,8 +378,16 @@ enum MachinesHarnessFixture {
         model.signInURL = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c…&state=Xk2p"
         model.serverKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGk2…r7Qw drakkar@dev-4"
         model.hostings = [
-            GitHosting(host: "github.com", keysPage: "https://github.com/settings/keys", projects: ["drakkar", "familiar"]),
-            GitHosting(host: "gitlab.com", keysPage: "https://gitlab.com/-/user_settings/ssh_keys", projects: ["drakkar"]),
+            GitHosting(
+                host: "github.com",
+                keysPage: "https://github.com/settings/keys",
+                projects: ["drakkar", "familiar"]
+            ),
+            GitHosting(
+                host: "gitlab.com",
+                keysPage: "https://gitlab.com/-/user_settings/ssh_keys",
+                projects: ["drakkar"]
+            ),
             GitHosting(host: "git.auction-house.ru:2222", projects: ["drakkar"]),
             GitHosting(
                 host: "bitbucket.org",
