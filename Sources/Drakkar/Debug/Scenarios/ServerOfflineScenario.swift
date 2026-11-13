@@ -311,6 +311,8 @@ enum ServerOfflineScenario {
                 got: strip.sentence
             )
             try s.check(!(try s.ui.editorText(in: window).isEditable), "the editor read-only", got: "editable")
+            // The tree of the place's files, which the next step clicks in.
+            _ = try s.ui.treeRow(startingWith: other, in: window)
         }
         try await s.step("Click \(other) in the tree", within: .seconds(30)) {
             try s.user.press(try s.ui.treeRow(startingWith: other, in: window))
