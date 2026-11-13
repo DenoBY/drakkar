@@ -328,9 +328,21 @@ enum ServerPlaceScenario {
         }
         await s.shot("remove-sheet", of: settings)
 
+        // The stop is over in a moment: the card is looked at whenever its row shows, and held to its form once it
+        // showed in two looks running, past the turn the card takes to follow.
+        var stopping = (looks: 0, cut: String?.none)
         try await s.step("Click Remove", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
         } expect: {
+            if s.ui.showsText("Stopping drakkar-host on \(server.name)…", in: settings) {
+                do {
+                    try s.ui.requireMachineCardFits(in: settings)
+                    stopping.looks = 0
+                } catch {
+                    stopping.looks += 1
+                    if stopping.looks >= 2 { stopping.cut = ScenarioOutput.describe(error) }
+                }
+            }
             let saved = try SavedMachines.read(in: s.root).servers
             try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
             let folder = try await server.run("test -e ~/.drakkar-host && echo there || echo gone")
@@ -341,6 +353,10 @@ enum ServerPlaceScenario {
             let logs = NSApp.windows.filter { $0.isVisible && $0.windowController is HostLogWindowController }
             try s.check(logs.isEmpty, "the log's window closed", got: "\(logs.count) open")
             try s.check(s.app.store.hostLogs.pane(of: server.name) == nil, "no log's pane", got: "still there")
+        }
+        try await s.step("Look back at the card while drakkar-host stopped") {
+        } expect: {
+            try s.check(stopping.cut == nil, "the card as tall as its form with the stop's row", got: stopping.cut ?? "")
         }
         await s.shot("removed", of: settings)
     }

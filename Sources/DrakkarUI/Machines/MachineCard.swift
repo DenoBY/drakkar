@@ -13,11 +13,13 @@ package final class MachineCard {
     private let surface = CardSurface()
     private let width: CGFloat
     private let content: () -> AnyView
-    private var hosting: CardHosting?
+    private var hosting: NSHostingView<AnyView>?
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     /// A measure asked for by the form's change of size, not run yet.
     private var measuring = false
+    /// The form's height as SwiftUI laid it out in the card; `nil` until it first did.
+    private var formHeight: CGFloat?
     /// The caller need not hold the card while it is up.
     private var openSelf: MachineCard?
 
@@ -56,7 +58,7 @@ package final class MachineCard {
         openSelf = nil
     }
 
-    /// The form's size changed: the card measures it again on the next turn, once SwiftUI's update is over.
+    /// The form's height changed: the card takes it on the next turn, once SwiftUI's update is over.
     private func contentResized() {
         guard !measuring, host != nil else { return }
         measuring = true
@@ -67,21 +69,31 @@ package final class MachineCard {
         }
     }
 
+    /// The form took `height` on screen: the card follows it when it changed, a new row or a note grown.
+    private func formLaidOut(_ height: CGFloat) {
+        guard abs(height - (formHeight ?? 0)) >= 0.5 else { return }
+        formHeight = height
+        contentResized()
+    }
+
     private func render() {
         guard let host else { return }
-        let ideal = NSHostingView(rootView: content()).fittingSize.height.rounded(.up)
+        // The form as laid out on screen, once it was; a view of its own measures it before that.
+        let ideal = (formHeight ?? NSHostingView(rootView: content()).fittingSize.height).rounded(.up)
         let height = min(ideal, host.bounds.height - DialogMetrics.windowMargin)
         let width = min(width, host.bounds.width - DialogMetrics.windowMargin)
         if hosting == nil {
             // One copy of the form, which scrolls only when taller than the card: a second copy for that case would be
             // another view, and the form's own state, such as a tick or the focus, would reset as it outgrew the card.
-            let hosting = CardHosting(
-                rootView: AnyView(ScrollView { content().chromeScrollers() }.scrollBounceBehavior(.basedOnSize))
-            )
-            // SwiftUI reads the form's model in its own updates, which the card's observation never sees: the
-            // hosting view's ideal size, the form's, is what tells the card the form grew or shrank.
+            // SwiftUI reads the form's model in its own updates, which the card's observation never sees, and does not
+            // tell the hosting view its ideal size changed: the form's own geometry is what tells the card it grew or
+            // shrank.
+            let laidOut: (CGFloat) -> Void = { [weak self] in self?.formLaidOut($0) }
+            let form = content().chromeScrollers()
+                .onGeometryChange(for: CGFloat.self, of: \.size.height, action: laidOut)
+            let hosting = NSHostingView(rootView: AnyView(ScrollView { form }.scrollBounceBehavior(.basedOnSize)))
+            // The hosting view's fitting size is then the form's, which the scenarios hold the card to.
             hosting.sizingOptions = [.intrinsicContentSize]
-            hosting.onResize = { [weak self] in self?.contentResized() }
             surface.addSubview(hosting)
             self.hosting = hosting
         }
@@ -92,16 +104,6 @@ package final class MachineCard {
             height: height
         )
         hosting?.frame = surface.bounds
-    }
-}
-
-/// The card's form: tells when SwiftUI finds the form's ideal size changed.
-private final class CardHosting: NSHostingView<AnyView> {
-    var onResize: (() -> Void)?
-
-    override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
-        onResize?()
     }
 }
 

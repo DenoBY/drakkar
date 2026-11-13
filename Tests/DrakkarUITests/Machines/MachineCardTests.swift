@@ -34,16 +34,18 @@ struct MachineCardTests {
         }
         let picking = ideal()
         #expect(surface.frame.height == picking)
-        #expect(form.intrinsicContentSize.height.rounded(.up) == picking)
 
         model.query = "root@box.example.org"
         model.queryChanged()
         model.confirm()
         let connecting = ideal()
         #expect(connecting > picking)
-        // What SwiftUI does once its update finds the form's ideal size changed; a window off every display gets no
-        // updates of its own.
-        form.invalidateIntrinsicContentSize()
-        #expect(await eventually(looks: 400) { surface.frame.height == connecting })
+        // A window off every display gets no updates of its own: its layout is what lays the form out again.
+        #expect(
+            await eventually(looks: 400) {
+                form.layoutSubtreeIfNeeded()
+                return surface.frame.height == connecting
+            }
+        )
     }
 }

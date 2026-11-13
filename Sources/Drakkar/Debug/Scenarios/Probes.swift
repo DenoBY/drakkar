@@ -120,20 +120,22 @@ struct UIProbe {
         }
     }
 
-    /// Fails unless the machine card in `window` is as tall as its form: nothing of the form, its footer last, lies
-    /// below the card's edge for a scroll to reach. The window must leave the card room for its form.
+    /// Fails unless the machine card in `window` is exactly as tall as its form: nothing of the form, its footer last,
+    /// lies below the card's edge, and no band of the card's lies empty under the footer, as when it kept the height
+    /// of a stage before. The window must leave the card room for its form.
     func requireMachineCardFits(in window: NSWindow) throws(ScenarioCheckFailure) {
         let card = views(in: window).first { $0.accessibilityIdentifier() == MachineCard.identifier }
         guard let card else { throw ScenarioCheckFailure(expected: "a machine card", actual: summary(of: window)) }
-        let scroll = Self.subtree(card).compactMap { $0 as? NSScrollView }.first
-        guard let scroll, let form = scroll.documentView else {
-            throw ScenarioCheckFailure(expected: "the card's form in its scroll view", actual: "none")
+        // The card's one view hosts the form in a scroll view, whose document is never shorter than what it shows:
+        // the form's own height is the hosting view's fitting one.
+        guard let form = card.subviews.first else {
+            throw ScenarioCheckFailure(expected: "the card's form", actual: "none")
         }
-        let shown = scroll.contentView.bounds.height
+        let height = form.fittingSize.height.rounded(.up)
         try ScenarioCheckFailure.require(
-            form.frame.height <= shown + 1,
+            abs(card.frame.height - height) <= 1,
             "the card as tall as its form",
-            got: "the form \(form.frame.height) tall in a card showing \(shown)"
+            got: "the form \(height) tall in a card \(card.frame.height) tall"
         )
     }
 
