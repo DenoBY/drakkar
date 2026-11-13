@@ -432,17 +432,6 @@ package final class ProjectStore: Identifiable {
         AgentStatus.rollup(mainTabs.map(\.status))
     }
 
-    /// Agents that need the user, for the status bar.
-    package var counts: AgentCounts {
-        var counts = AgentCounts()
-        for pane in tabs.flatMap(\.orderedPanes) where pane.kind.isAgent {
-            let status = pane.displayStatus
-            if status == .needsYou { counts.needsYou += 1 }
-            if status.isFailure { counts.failures.append(pane.statusWord) }
-        }
-        return counts
-    }
-
     /// The name of the main checkout's tabs and row: its branch, or the folder without git.
     ///
     /// A rebase detaches HEAD while it runs, so then it is the branch being rebased; `HEAD` only for a

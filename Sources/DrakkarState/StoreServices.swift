@@ -634,10 +634,3 @@ package struct FileRenameOutcome: Sendable, Hashable {
         tone == .done ? .reply : .standard
     }
 }
-
-/// Totals for the status bar.
-package struct AgentCounts: Sendable, Hashable {
-    package var needsYou = 0
-    /// Words of the red states, one per agent: `exited`, `not found`.
-    package var failures: [String] = []
-}

@@ -90,7 +90,7 @@ struct RetiredTabsTests {
         #expect(tab.retirement?.note == "deleted")
         #expect(agent.statusWord == "deleted")
         #expect(agent.displayStatus == .idle)
-        #expect(project.counts == AgentCounts())
+        #expect(!agent.displayStatus.isFailure)
         #expect(project.title(of: tab) == "docs")
         #expect(project.workspace(of: tab).isMain)
         #expect(tab.savedLayout == nil)
@@ -185,7 +185,7 @@ struct RetiredTabsTests {
         #expect(agent.status == .stopped)
         #expect(agent.statusWord == "stopped")
         #expect(agent.exit != nil)
-        #expect(project.counts.failures.isEmpty)
+        #expect(!agent.displayStatus.isFailure)
         let generation = agent.generation
         project.restart(agent)
         #expect(await eventually { agent.generation > generation })

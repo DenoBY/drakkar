@@ -500,7 +500,6 @@ enum AgentStatusScenario {
             try ScenarioCheckFailure.requireEqual(project.unseenEvent(of: tab), nil, "the event of tab 2")
             try requireRings(0, in: window, s: s)
             try requireDot(on: stripTab(tab, of: project, in: window, s: s), .idle, ringed: false, s: s)
-            try ScenarioCheckFailure.requireEqual(project.counts.failures, [], "the failures the status bar counts")
             let bar = try s.found(s.ui.views(in: window).first { $0 is StatusBarView }, "the status bar")
             let said = UIProbe.subtree(bar).compactMap { ($0 as? NSTextField)?.stringValue }
             try s.check(!said.contains { $0.contains("exited") }, "no exited in the status bar", got: "\(said)")

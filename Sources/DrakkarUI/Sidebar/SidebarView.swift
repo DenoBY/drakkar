@@ -112,22 +112,18 @@ package final class SidebarView: Surface {
 protocol SidebarPaddedContent: NSView {}
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
-/// bar's, agents that need the user, panes with the focused one's grid, and the shell.
+/// bar's, panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// Needs you and errors: one label each, so the bar's gap stands between them.
-    private let counts = (0..<2).map { _ in
-        TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    }
     /// Where the copy is, `drakkar/.worktrees/ws-3` or `~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-3`;
     /// layout cuts it in the middle when the bar is short.
     private var locationPath = ""
     private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    /// Review: the file shown in the diff, relative to the copy, after the counts as a file tab's bar has its path.
+    /// Review: the file shown in the diff, relative to the copy, after the branch as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
     private var loop: ObservationLoop?
@@ -147,7 +143,7 @@ package final class StatusBarView: Surface {
         self.machines = machines
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        ([location, branch] + counts + [panesLabel, gridLabel, shellLabel, fileLabel]).forEach(addSubview)
+        [location, branch, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -182,10 +178,6 @@ package final class StatusBarView: Surface {
         branch.attributedStringValue =
             project.repository.hasRepositories && workspace.isMain || retired != nil
             ? NSAttributedString() : branchText(project, workspace: workspace)
-        let items = countItems(project.counts)
-        for (index, label) in counts.enumerated() {
-            label.attributedStringValue = index < items.count ? items[index] : NSAttributedString()
-        }
         let panes = tab?.orderedPanes.count ?? 0
         let paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
         trackResize(of: tab?.focusedPane)
@@ -283,31 +275,6 @@ package final class StatusBarView: Surface {
         return ([name] + parts.dropFirst(rootParts.count)).joined(separator: "/")
     }
 
-    private func countItems(_ counts: AgentCounts) -> [NSAttributedString] {
-        let font = DesignTokens.Text.monoSmall.nsFont
-        var items: [NSAttributedString] = []
-        func add(_ color: RGBA, _ words: String) {
-            let text = NSMutableAttributedString(
-                string: "● ",
-                attributes: [.font: font, .foregroundColor: color.nsColor]
-            )
-            text.append(
-                NSAttributedString(
-                    string: words,
-                    attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-                )
-            )
-            items.append(text)
-        }
-        if counts.needsYou > 0 { add(Theme.Color.statusWaiting, "\(counts.needsYou) needs you") }
-        if counts.failures.count == 1, let word = counts.failures.first {
-            add(Theme.Color.statusError, "1 \(word)")
-        } else if counts.failures.count > 1 {
-            add(Theme.Color.statusError, "\(counts.failures.count) errors")
-        }
-        return items
-    }
-
     override package func layout() {
         super.layout()
         let height = bounds.height
@@ -322,7 +289,7 @@ package final class StatusBarView: Surface {
         func measure(_ text: String) -> CGFloat {
             ceil((text as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
         }
-        let after = ([branch] + counts).filter { !$0.attributedStringValue.string.isEmpty }
+        let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + Dims.statusGap - Dims.labelSlack }
         // Only the path: the branch button names the machine of the copy, and the link of a server's copy follows.
         let suffix = linkSuffix

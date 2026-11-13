@@ -222,7 +222,7 @@ struct ProjectStoreTests {
             )
         )
         #expect(project.status == .needsYou)
-        #expect(project.counts.needsYou == 1)
+        #expect(pane.displayStatus == .needsYou)
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         #expect(harness.notifier.posted.withLock { $0.first?.kind } == .needsYou)
     }
@@ -266,7 +266,8 @@ struct ProjectStoreTests {
         harness.locator.missing.withLock { $0 = true }
         let tab = project.newTab(.claude)
         #expect(await eventually { tab.agentPane?.agentMissing != nil })
-        #expect(project.counts.failures == ["not found"])
+        #expect(tab.agentPane?.statusWord == "not found")
+        #expect(tab.agentPane?.displayStatus.isFailure == true)
         harness.locator.missing.withLock { $0 = false }
         await harness.store.useAgent(.claude, at: "/bin/claude")
         #expect(await eventually { tab.agentPane?.command != nil })

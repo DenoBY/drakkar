@@ -130,7 +130,7 @@ struct PaneStatusTests {
         #expect(tab.status == .idle)
         #expect(project.status == .idle)
         #expect(project.status(of: project.main) == .idle)
-        #expect(project.counts.failures.isEmpty)
+        #expect(!pane.displayStatus.isFailure)
         #expect(pane.exit?.code == 0)
     }
 
@@ -143,7 +143,7 @@ struct PaneStatusTests {
         #expect(InboxStore.status(of: project.main, in: project, was: .working) == .needsYou)
     }
 
-    @Test("An agent that exits with another code stays red and counts in the status bar")
+    @Test("An agent that exits with another code stays red everywhere")
     func failedExitIsRed() async throws {
         let harness = Harness()
         let project = await harness.open()
@@ -155,7 +155,6 @@ struct PaneStatusTests {
         #expect(pane.statusWord == "exited")
         #expect(tab.status == .exited(code: 1))
         #expect(project.status == .exited(code: 1))
-        #expect(project.counts.failures == ["exited"])
     }
 
     @Test("Restart of a session that runs in another pane forks it instead of resuming it twice")
