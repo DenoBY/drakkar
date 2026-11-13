@@ -404,7 +404,7 @@ private struct MarkdownHTMLWriter {
             return exists(path) ? "Opens \(path) in the editor" : "\(path) · not found"
         case .fileLine(let reference):
             guard exists(reference.path) else { return "\(reference.path) · not found" }
-            return "Opens \(reference.path)\(reference.line.map { " at line \($0)" } ?? "") in Files"
+            return "Opens \(reference.path)\(reference.line.map { " at line \($0)" } ?? "") in the editor"
         case .anchor, .blocked:
             return nil
         }

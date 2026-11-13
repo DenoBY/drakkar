@@ -1,7 +1,7 @@
 import AppKit
 import DrakkarCore
 
-/// Icons of the Files mode that the shared icon set does not have, as SVG paths on 24 points.
+/// Icons of the tree and the editor that the shared icon set does not have, as SVG paths on 24 points.
 enum FilesIcon {
     static let arrowUp = "M12 19V5M6 11l6-6 6 6"
     static let arrowDown = "M12 5v14M6 13l6 6 6-6"

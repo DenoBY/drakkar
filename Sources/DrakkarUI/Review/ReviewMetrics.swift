@@ -223,7 +223,7 @@ enum ReviewMetrics {
     static let conflictsRowMargin = Scale.length(4)
     static let conflictsRowLeft = Scale.length(8)
     static let conflictsRowRight = Scale.length(10)
-    /// The arrow after a link's name, as in Files.
+    /// The arrow after a link's name, as in the Files panel.
     static let conflictsLinkArrow: CGFloat = 10
     static let conflictsButtons = Scale.length(168)
     static let conflictsButtonsGap = Scale.length(12)

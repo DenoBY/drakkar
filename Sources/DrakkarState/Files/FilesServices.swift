@@ -3,7 +3,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// The services of the Files mode on top of the project's own; tests pass fakes.
+/// The services of the files (tree, file tabs) on top of the project's own; tests pass fakes.
 package struct FilesServices: Sendable {
     /// Reads, writes and searches files.
     package var files: any ProjectFiles

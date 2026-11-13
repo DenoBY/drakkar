@@ -653,7 +653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Composition
 
-    /// The Files mode: tree, editor with language servers, Open file and Find in files.
+    /// The files: the tree of the Files panel, the editor of file tabs with language servers, Open file and Find in files.
     private func installFiles(locator: LanguageServerLocator, files: HostProjectFiles, machine: HostLanguageServers) {
         let provider = FilesWorkAreaProvider(
             services: FilesServices(

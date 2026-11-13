@@ -278,7 +278,7 @@ struct SettingsPageView: View {
             "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
                 + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."
         case .languages:
-            "Completion, go to definition and errors in Files come from language servers. Drakkar looks for each on "
+            "Completion, go to definition and errors in the editor come from language servers. Drakkar looks for each on "
                 + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."
         default:
             nil

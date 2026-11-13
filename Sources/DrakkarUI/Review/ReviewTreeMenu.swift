@@ -7,7 +7,7 @@ import DrakkarState
 enum ReviewTreeMenu {
     /// What the menu leads to outside the review store.
     struct Links {
-        /// Opens a file in the Files mode.
+        /// Opens a file in its file tab.
         var openFile: (URL) -> Void
         /// The window the "Copied …" notice goes to.
         var window: () -> NSWindow?

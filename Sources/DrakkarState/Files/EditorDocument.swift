@@ -4,7 +4,7 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// One file open in an editor tab of the Files mode: a path in one copy of the project.
+/// One file open in a file tab: a path in one copy of the project.
 ///
 /// The editor view owns the text being typed and reports it with ``FilesStore/edited(_:text:)``;
 /// the document keeps the version on disk, so it can tell unsaved edits from the agent's.

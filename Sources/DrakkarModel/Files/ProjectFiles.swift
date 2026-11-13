@@ -142,7 +142,7 @@ package enum ProjectFilesError: Error, Codable, Sendable, Hashable {
     case searchFailed(String)
 }
 
-/// Reads, writes and searches the files of a working copy; the Files mode's only way to the disk.
+/// Reads, writes and searches the files of a working copy; the tree's and the editor's only way to the disk.
 ///
 /// The machine's host runs it on its own disk; its clients reach it through `files.*` and `search.text`.
 package protocol ProjectFiles: Sendable {

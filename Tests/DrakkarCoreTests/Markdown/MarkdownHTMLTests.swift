@@ -142,17 +142,17 @@ struct MarkdownHTMLTests {
         #expect(
             page.html.contains(
                 "<a class=\"md-path\" href=\"Sources/Git/RefWatcher.swift:42\" "
-                    + "title=\"Opens Sources/Git/RefWatcher.swift at line 42 in Files\">"
+                    + "title=\"Opens Sources/Git/RefWatcher.swift at line 42 in the editor\">"
                     + "<code>Sources/Git/RefWatcher.swift:42</code></a>"
             )
         )
-        #expect(page.html.contains("title=\"Opens README.md at line 3 in Files\"><code>README.md:3</code></a>"))
-        #expect(page.html.contains("title=\"Opens docs/setup.md in Files\"><code>docs/setup.md</code></a>"))
+        #expect(page.html.contains("title=\"Opens README.md at line 3 in the editor\"><code>README.md:3</code></a>"))
+        #expect(page.html.contains("title=\"Opens docs/setup.md in the editor\"><code>docs/setup.md</code></a>"))
         #expect(page.html.contains(" <code>value.count</code> "))
         #expect(MarkdownStylesheet.css.contains(".md-path code { color: inherit; }"))
     }
 
-    @Test("Without file-line links, a path with a line is plain inline code, as in Files")
+    @Test("Without file-line links, a path with a line is plain inline code, as in the editor")
     func fileLinesOffByDefault() {
         let page = render("Watch `Sources/Git/RefWatcher.swift:42` and [r](README.md:3).")
         #expect(page.html.contains("Watch <code>Sources/Git/RefWatcher.swift:42</code> and "))
