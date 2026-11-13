@@ -4,53 +4,112 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
+/// A project of this Mac with the origins of its repositories.
+package struct ProjectOrigins: Sendable {
+    package var project: Project
+    /// The origin of the project's own folder; `nil` when it is no repository or has none, as a folder of several
+    /// repositories often is.
+    package var origin: String?
+    /// The origins of all its repositories, each once: the folder's own first, then those of the repositories on its
+    /// first level by name.
+    package var origins: [String]
+
+    package init(project: Project, origin: String?, origins: [String]) {
+        self.project = project
+        self.origin = origin
+        self.origins = origins
+    }
+}
+
 extension AppStore {
     /// How many `origin` lookups run at once: Welcome may list dozens of projects, each a git process.
     private static let originReads = 8
 
-    /// This Mac's projects with an `origin`, each with it: the open ones first, then the rest of Welcome's list, the
-    /// last opened first. Projects that live only on servers, have no folder or no origin are left out.
+    /// This Mac's projects with the origins of their repositories: the open ones first, then the rest of Welcome's
+    /// list, the last opened first. Projects that live only on servers, have no folder or no repository with an
+    /// origin are left out.
     ///
-    /// A server's setup offers their hostings for its git key, and them as its first project.
-    package func projectsWithOrigin() async -> [(project: Project, origin: String)] {
+    /// A folder of several repositories brings the origins of those on its first level, as its window knows them.
+    /// A server's setup offers the hostings of all for its git key, and the projects with an origin of their own as
+    /// its first project.
+    package func projectsWithOrigins() async -> [ProjectOrigins] {
         var candidates: [Project] = []
         var seen: Set<String> = []
         let open = projects.filter { !$0.isServerPlace }.map { knownProject(at: $0.project.root) ?? $0.project }
         for project in open + knownProjects.lastOpenedFirst where !project.livesOnServers {
             if seen.insert(PathKey.normalized(project.root)).inserted { candidates.append(project) }
         }
-        let origins = await origins(of: candidates.map(\.root))
-        return zip(candidates, origins).compactMap { project, origin in origin.map { (project, $0) } }
+        let nested = await nestedRepositories(of: candidates.map(\.root))
+        let found = await origins(of: zip(candidates, nested).flatMap { [$0.root] + $1 })
+        var next = found.startIndex
+        var offered: [ProjectOrigins] = []
+        for (project, repositories) in zip(candidates, nested) {
+            let own = found[next..<(next + 1 + repositories.count)]
+            next += 1 + repositories.count
+            var origins: [String] = []
+            for origin in own.compactMap(\.self) where !origins.contains(origin) { origins.append(origin) }
+            guard !origins.isEmpty else { continue }
+            offered.append(ProjectOrigins(project: project, origin: own.first ?? nil, origins: origins))
+        }
+        return offered
     }
 
-    /// The origins of the projects at `roots`, in their order, ``originReads`` lookups at a time.
-    private func origins(of roots: [URL]) async -> [String?] {
-        let git = services.git
-        var found = [String?](repeating: nil, count: roots.count)
-        await withTaskGroup(of: (Int, String?).self) { group in
-            var next = 0
-            func addRead() {
-                guard next < roots.count else { return }
-                let index = next
-                let root = roots[index]
-                group.addTask { (index, try? await git.remoteURL(name: "origin", in: root)) }
-                next += 1
-            }
-            for _ in 0..<Self.originReads { addRead() }
-            for await (index, origin) in group {
-                found[index] = origin
-                addRead()
+    /// The repositories on the first level of each of `roots`, in their order: an open project's as its window knows
+    /// them, the others' as this Mac's host finds them.
+    private func nestedRepositories(of roots: [URL]) async -> [[URL]] {
+        let files = services.files
+        let open = Dictionary(projects.map { (PathKey.normalized($0.project.root), $0.repository) }) { first, _ in
+            first
+        }
+        let folders = roots.map { (root: $0, state: open[PathKey.normalized($0)]) }
+        return await eachAtOnce(folders) { root, state in
+            switch state {
+            case .multiRepo(let folder): folder.projects.filter { !$0.isRoot }.map(\.path)
+            case .git, .plainFolder: []
+            case .unknown, nil: await files.nestedRepositories(in: root)
             }
         }
-        return found
     }
 
-    /// The origins of the known projects with a place on the machine of `host`, each once, as their folders on this
-    /// Mac name them.
+    /// The origins of the repositories at `folders`, in their order.
+    private func origins(of folders: [URL]) async -> [String?] {
+        let git = services.git
+        return await eachAtOnce(folders) { folder in try? await git.remoteURL(name: "origin", in: folder) }
+    }
+
+    /// `work` of each of `items`, in their order, ``originReads`` at a time.
+    private func eachAtOnce<Item: Sendable, Found: Sendable>(
+        _ items: [Item],
+        _ work: @escaping @Sendable (Item) async -> Found
+    ) async -> [Found] {
+        var found = [Found?](repeating: nil, count: items.count)
+        await withTaskGroup(of: (Int, Found).self) { group in
+            var next = 0
+            func addWork() {
+                guard next < items.count else { return }
+                let index = next
+                let item = items[index]
+                group.addTask { (index, await work(item)) }
+                next += 1
+            }
+            for _ in 0..<Self.originReads { addWork() }
+            for await (index, result) in group {
+                found[index] = result
+                addWork()
+            }
+        }
+        // Every item's work ran: none is left out.
+        return found.compactMap(\.self)
+    }
+
+    /// The origins of the known projects with a place on the machine of `host`, their repositories' too, each once,
+    /// as their folders on this Mac name them.
     package func placedOrigins(on host: HostID) async -> [String] {
         let placed = knownProjects.filter { project in project.places.contains { $0.hostId == host } }
+        let nested = await nestedRepositories(of: placed.map(\.root))
         var distinct: [String] = []
-        for origin in await origins(of: placed.map(\.root)).compactMap(\.self) where !distinct.contains(origin) {
+        for origin in await origins(of: zip(placed, nested).flatMap { [$0.root] + $1 }).compactMap(\.self)
+        where !distinct.contains(origin) {
             distinct.append(origin)
         }
         return distinct

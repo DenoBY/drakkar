@@ -380,7 +380,12 @@ enum MachinesHarnessFixture {
         model.hostings = [
             GitHosting(host: "github.com", keysPage: "https://github.com/settings/keys", projects: ["drakkar", "familiar"]),
             GitHosting(host: "gitlab.com", keysPage: "https://gitlab.com/-/user_settings/ssh_keys", projects: ["drakkar"]),
-            GitHosting(host: "git.home.lan:2222", projects: ["drakkar"]),
+            GitHosting(host: "git.auction-house.ru:2222", projects: ["drakkar"]),
+            GitHosting(
+                host: "bitbucket.org",
+                keysPage: "https://bitbucket.org/account/settings/ssh-keys/",
+                projects: ["gb2b", "xyz-shop"]
+            ),
         ]
         model.commitName = "Novak.J"
         model.commitEmail = "deno@example.com"

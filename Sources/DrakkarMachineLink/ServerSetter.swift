@@ -411,27 +411,32 @@ package final class ServerSetter: MachineSetting {
     }
 
     package func checkAccess(_ hosting: String) {
-        let origin = mac.origins.first { GitHostings.host(of: $0.origin) == hosting }?.origin
-        // A common hosting none of the projects is on greets the key's account instead.
-        guard origin != nil || GitAccessCall.greetingHostings.contains(hosting) else {
+        guard let origin = mac.origins.first(where: { GitHostings.host(of: $0.origin) == hosting })?.origin else {
             model?.accessChecked(hosting, .denied("No project's origin is on \(hosting)."))
             return
         }
         Task {
             let access: GitHosting.Access
             do {
-                access =
-                    if let origin {
-                        GitHostings.access(try await git.status(checking: origin).remote)
-                    } else {
-                        GitHostings.access(try await git.checkHosting(hosting), greeting: true)
-                    }
+                access = try await self.access(to: hosting, by: origin)
             } catch {
                 access = .denied(MachineWords.of(error))
             }
             model?.accessChecked(hosting, access)
             onAccessChecked?(hosting, access)
         }
+    }
+
+    /// How the server's git reaches `hosting`: `git ls-remote` of `origin`, one of its projects'. A common hosting
+    /// that refuses that repository still tells by its ssh greeting whether it took the key, as when the repository is
+    /// someone else's.
+    private func access(to hosting: String, by origin: String) async throws -> GitHosting.Access {
+        let remote = try await git.status(checking: origin).remote
+        if case .reachable = remote { return .fetchAndPush }
+        guard GitAccessCall.greetingHostings.contains(hosting),
+            case .reachable = try? await git.checkHosting(hosting)
+        else { return GitHostings.access(remote) }
+        return .keyAccepted
     }
 
     package func setIdentity(name: String, email: String) {

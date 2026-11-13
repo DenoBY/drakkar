@@ -39,12 +39,52 @@ struct ProjectOriginsTests {
             Project(root: folder("/Users/me/Projects/billing"), lastOpened: now.addingTimeInterval(-600)),
         ]
 
-        let offered = await store.projectsWithOrigin()
+        let offered = await store.projectsWithOrigins()
         #expect(offered.map(\.project.name) == ["drakkar", "shop", "notes", "billing"])
         #expect(
             offered.map(\.origin) == [
                 "git@github.com:me/drakkar.git", "git@gitlab.com:me/shop.git", "git@github.com:me/notes.git",
                 "ssh://git@git.example.com:2222/me/billing.git",
+            ]
+        )
+        #expect(offered.map(\.origins) == offered.map { $0.origin.map { [$0] } ?? [] })
+    }
+
+    @Test func aFolderOfSeveralRepositoriesBringsTheOriginsOfItsRepositories() async throws {
+        let disk = FileManager.default.temporaryDirectory.appending(path: "origins-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: disk) }
+        // `shop` is open, `gb2b` only on Welcome; neither folder is a repository itself.
+        for repository in ["shop/back", "shop/front", "shop/infra", "gb2b/gb2b-back", "gb2b/gb2b-front"] {
+            try FileManager.default.createDirectory(
+                at: disk.appending(path: "\(repository)/.git"),
+                withIntermediateDirectories: true
+            )
+        }
+        let harness = Harness(
+            repository: FakeRepository(isGit: false, origins: [
+                "back": "git@bitbucket.org:team/shop-back.git",
+                "front": "git@bitbucket.org:team/shop-front.git",
+                "infra": "git@gitlab.com:team/infra.git",
+                "gb2b-back": "git@bitbucket.org:team/gb2b-back.git",
+                "gb2b-front": "git@bitbucket.org:team/gb2b-front.git",
+            ]),
+            root: disk.appending(path: "shop", directoryHint: .isDirectory)
+        )
+        let store = harness.store
+        await store.start(launchDirectory: nil)
+        await store.open(harness.root)
+        store.knownProjects += [Project(root: disk.appending(path: "gb2b", directoryHint: .isDirectory))]
+
+        let offered = await store.projectsWithOrigins()
+        #expect(offered.map(\.project.name) == ["shop", "gb2b"])
+        #expect(offered.map(\.origin) == [nil, nil])
+        #expect(
+            offered.map(\.origins) == [
+                [
+                    "git@bitbucket.org:team/shop-back.git", "git@bitbucket.org:team/shop-front.git",
+                    "git@gitlab.com:team/infra.git",
+                ],
+                ["git@bitbucket.org:team/gb2b-back.git", "git@bitbucket.org:team/gb2b-front.git"],
             ]
         )
     }

@@ -20,8 +20,8 @@ enum MachineSetupMetrics {
     /// The tallest the projects of First project stand before they scroll: with the rest of the step, the body's
     /// least height.
     static let projectsMaxHeight = Scale.length(280)
-    static let hostingWidth = Scale.length(160)
-    static let hostingRowHeight = Scale.length(40)
+    static let hostingWidth = Scale.length(196)
+    static let hostingRowHeight = Scale.length(48)
     static let pageWidth = Scale.length(100)
     static let accessWidth = Scale.length(180)
     static let fieldLabelWidth = Scale.length(48)
@@ -409,21 +409,27 @@ struct MachineSetupView: View {
                 "Drakkar made it on the server; one key for every git hosting. Add it to your account there, or "
                     + "as a deploy key of a repository."
             )
-            Text("Add it to").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            VStack(spacing: 0) {
-                ForEach(Array(model.hostings.enumerated()), id: \.element.id) { index, hosting in
-                    if index > 0 { Theme.Color.borderDivider.color.frame(height: 1) }
-                    hostingRow(hosting)
+            if model.hostings.isEmpty {
+                note("No project on this Mac has an origin yet: add the key where your repositories live.")
+            } else {
+                Text("Add it to").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                VStack(spacing: 0) {
+                    ForEach(Array(model.hostings.enumerated()), id: \.element.id) { index, hosting in
+                        if index > 0 { Theme.Color.borderDivider.color.frame(height: 1) }
+                        hostingRow(hosting)
+                    }
                 }
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                        .strokeBorder(Theme.Color.borderDivider.color)
+                )
+                note(
+                    "The hostings of your projects' origins, the repositories in a folder of several too. Check access "
+                        + "runs `git ls-remote` on the server against one of their origins; github.com, gitlab.com "
+                        + "and bitbucket.org that refuse it still say whether they know the key. A hosting without "
+                        + "access only blocks putting its projects on the server."
+                )
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
-            )
-            note(
-                "The common hostings and those of your projects' origins. Check access runs `git ls-remote` on the "
-                    + "server against one of their origins, or asks the hosting's ssh whether it knows the key. A "
-                    + "hosting without access only blocks putting its projects on the server."
-            )
             Theme.Color.borderDivider.color.frame(height: 1)
             Text("Commits on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             HStack(spacing: DesignTokens.Space.s10) {
@@ -448,13 +454,16 @@ struct MachineSetupView: View {
 
     private func hostingLine(_ hosting: GitHosting) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
-            VStack(alignment: .leading, spacing: 0) {
+            // A long host of one's own, `git.example.com:2222`, takes a second line rather than an ellipsis.
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 Text(hosting.host).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(Self.count(of: hosting)).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    .lineLimit(1)
             }
             .frame(width: MachineSetupMetrics.hostingWidth, alignment: .leading)
-            .lineLimit(1)
-            .help(hosting.projects.joined(separator: ", "))
+            .help(Self.tooltip(of: hosting))
             Group {
                 if let page = hosting.keysPage {
                     SettingsLink(title: "SSH keys ↗", font: fonts.field) {
@@ -472,13 +481,21 @@ struct MachineSetupView: View {
                 MachineButton(title: "Check access", small: true) { model.checkAccess(hosting.host) }
             case .checking:
                 Spinner()
-            case .fetchAndPush, .keyAccepted, .denied:
+            case .fetchAndPush, .keyAccepted:
+                // Reached: nothing is left to do on it.
+                EmptyView()
+            case .denied:
                 SettingsLink(title: "Check again", font: fonts.field) { model.checkAccess(hosting.host) }
             }
         }
         .padding(.horizontal, DesignTokens.Space.s12)
-        .padding(.vertical, DesignTokens.Space.s4)
+        .padding(.vertical, DesignTokens.Space.s8)
         .frame(minHeight: MachineSetupMetrics.hostingRowHeight)
+    }
+
+    /// The hosting's tooltip: the whole host, then the projects there.
+    static func tooltip(of hosting: GitHosting) -> String {
+        ([hosting.host] + hosting.projects).joined(separator: "\n")
     }
 
     /// How many of the user's projects are on `hosting`: `2 projects`, `no projects`.

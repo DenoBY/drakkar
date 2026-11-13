@@ -81,6 +81,9 @@ struct ServerSetterTests {
                 ProjectOrigin(project: "a", origin: "git@github.com:me/a.git"),
                 ProjectOrigin(project: "b", origin: "https://github.com/me/b"),
                 ProjectOrigin(project: "c", origin: "ssh://git@git.home.lan:2222/me/c"),
+                // A folder of several repositories brings each repository's origin under its own name.
+                ProjectOrigin(project: "shop", origin: "git@bitbucket.org:team/shop-back.git"),
+                ProjectOrigin(project: "shop", origin: "git@bitbucket.org:team/shop-front.git"),
             ],
             commitName: "Me",
             commitEmail: "me@mac.example.com"
@@ -95,9 +98,9 @@ struct ServerSetterTests {
         setter.onSignedIn = { method, _ in signedIn = method }
         setter.onSyncKept = { kept = ($0, $1) }
         let model = setter.makeModel()
-        // The common hostings come first, with or without projects; then the projects' own.
-        #expect(model.hostings.map(\.host) == ["github.com", "gitlab.com", "bitbucket.org", "git.home.lan:2222"])
-        #expect(model.hostings.map(\.projects) == [["a", "b"], [], [], ["c"]])
+        // Only the hostings the projects are on, a project once on each; gitlab.com with none is not listed.
+        #expect(model.hostings.map(\.host) == ["github.com", "git.home.lan:2222", "bitbucket.org"])
+        #expect(model.hostings.map(\.projects) == [["a", "b"], ["c"], ["shop"]])
         #expect(model.hostings.first?.keysPage == "https://github.com/settings/keys")
 
         model.confirm()
@@ -139,11 +142,26 @@ struct ServerSetterTests {
         #expect(await eventually { model.hostings.first?.access == .fetchAndPush })
         let checked = await host.params(of: "gitAccess.status").last ?? nil
         #expect(checked?.objectValue?["status"]?.objectValue?["remote"] == .string("git@github.com:me/a.git"))
-        // A common hosting with no project is asked by its ssh greeting.
-        model.checkAccess("gitlab.com")
-        #expect(await eventually { model.hostings[1].access == .keyAccepted })
+        #expect(await host.params(of: "gitAccess.hosting.check").isEmpty)
+        // A common hosting that refuses the repository asked still tells by its ssh greeting that it took the key.
+        try await host.answer(
+            "gitAccess.status",
+            with: GitAccessStatus(
+                key: nil,
+                identity: GitIdentity(name: nil, email: nil),
+                remote: .denied(message: "Repository not found.")
+            )
+        )
+        model.checkAccess("bitbucket.org")
+        #expect(await eventually { model.hostings[2].access == .keyAccepted })
+        let asked = await host.params(of: "gitAccess.status").last ?? nil
+        #expect(asked?.objectValue?["status"]?.objectValue?["remote"] == .string("git@bitbucket.org:team/shop-back.git"))
         let greeted = await host.params(of: "gitAccess.hosting.check").last ?? nil
-        #expect(greeted?.objectValue?["hostingCheck"]?.objectValue?["host"] == .string("gitlab.com"))
+        #expect(greeted?.objectValue?["hostingCheck"]?.objectValue?["host"] == .string("bitbucket.org"))
+        // A hosting of one's own has no greeting to ask: its refusal stands.
+        model.checkAccess("git.home.lan:2222")
+        #expect(await eventually { model.hostings[1].access == .denied("Repository not found.") })
+        #expect(await host.params(of: "gitAccess.hosting.check").count == 1)
         model.confirm()
         #expect(await eventually { await !host.params(of: "gitAccess.identity.set").isEmpty })
         #expect(model.step == .project)
