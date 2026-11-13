@@ -13,9 +13,9 @@ import os
 /// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
-/// done>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
-/// settings-machines-<dev, home, dev2, dev3, dev4 (setup not finished), mac, empty, remove, remove-stopping,
-/// remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
+/// done, loading, loading-failed>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
+/// settings-machines-<dev, left (Git access left, host restarting), home, dev2, dev3, dev4 (setup not finished),
+/// mac, empty, remove, remove-stopping, remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
 enum MachinesHarnessFixture {
@@ -50,7 +50,7 @@ enum MachinesHarnessFixture {
     static func machines(for state: String, projects: URL) -> MachinesModel {
         var servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
         if state == "settings-machines-dev4" { servers.insert(dev4, at: 1) }
-        let model = MachinesModel(thisMac: thisMac, servers: servers, details: details) { action in
+        let model = MachinesModel(thisMac: thisMac, servers: servers, details: details(for: state)) { action in
             Self.logger.info("machine action: \(String(describing: action), privacy: .public)")
         }
         if !servers.isEmpty {
@@ -93,6 +93,17 @@ enum MachinesHarnessFixture {
     }
 
     private static let logger = Logger(subsystem: "dev.drakkar", category: "app")
+
+    /// The details of `state`: `settings-machines-left` has dev-1 without a key and its host restarting, for the
+    /// strip of the steps left and `restarting…` on the host's line.
+    private static func details(for state: String) -> [String: MachineDetail] {
+        var details = details
+        if state == "settings-machines-left" {
+            details[dev1.name]?.git = .noKey
+            details[dev1.name]?.restarting = true
+        }
+        return details
+    }
 
     private static var details: [String: MachineDetail] {
         var dev1 = MachineDetail()
@@ -274,6 +285,15 @@ enum MachinesHarnessFixture {
     }
 
     // MARK: - Setup
+
+    /// The setup's card of `dev-4` up before its setup came: loading, or failed with `-failed`.
+    static func opening(for state: String) -> MachineSetupOpening {
+        let opening = MachineSetupOpening(machine: "dev-4", subtitle: "deploy@dev-4.example.net")
+        if state.hasSuffix("-failed") {
+            opening.failed("ssh: connect to host dev-4.example.net port 22: Connection refused")
+        }
+        return opening
+    }
 
     /// The setup of `dev-4` at the step `state` names.
     static func setup(for state: String, setting: SampleSetting) -> MachineSetupModel {

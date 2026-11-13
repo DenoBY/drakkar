@@ -153,8 +153,13 @@ extension MachineCard {
 
     /// The setup card of `model`; Esc closes it, an install under way goes on.
     package static func setup(_ model: MachineSetupModel) -> MachineCard {
-        let card = MachineCard(width: MachineSetupMetrics.width) { AnyView(MachineSetupView(model: model)) }
-        card.onCancel = { model.close() }
+        setup(MachineSetupOpening(ready: model))
+    }
+
+    /// The setup card of `opening`, up before its setup came; Esc closes it, an install under way goes on.
+    package static func setup(_ opening: MachineSetupOpening) -> MachineCard {
+        let card = MachineCard(width: MachineSetupMetrics.width) { AnyView(MachineSetupOpeningView(opening: opening)) }
+        card.onCancel = { opening.close() }
         return card
     }
 }

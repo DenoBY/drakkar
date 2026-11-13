@@ -245,6 +245,19 @@ struct MachinesModelTests {
         #expect(row.links.map(\.title) == ["Replace token…"])
     }
 
+    @Test func aHostRestartingSaysSoAndOffersNoSecondRestart() {
+        var detail = MachineDetail()
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.uptime = "2 hours"
+        detail.restarting = true
+        let row = Self.dev1.rows(detail).first { $0.label == "Drakkar host" }
+        #expect(row?.lines == [[MachineFactRow.Span("0.1.0 (1842)"), MachineFactRow.Span(" · restarting…", .muted)]])
+        #expect(row?.links.map(\.title) == ["Logs"])
+        detail.restarting = false
+        let idle = Self.dev1.rows(detail).first { $0.label == "Drakkar host" }
+        #expect(idle?.links.map(\.title) == ["Restart host", "Logs"])
+    }
+
     @Test func anUnfinishedSetupSaysWhereItStoppedAndWhatIsNotDoneYet() {
         let dev4 = MachineSummary(name: "dev-4", address: "deploy@dev-4", health: .attention(.setupUnfinished))
         var detail = MachineDetail()
@@ -288,12 +301,12 @@ struct MachinesModelTests {
         #expect(row?.links.map(\.title) == ["Add a project…"])
     }
 
-    @Test func aFinishedSetupTellsTheOptionalStepsLeftInItsBoxAndContinuesAtTheFirst() {
+    @Test func aFinishedSetupTellsTheOptionalStepsLeftInAOneLineStripAndContinuesAtTheFirst() {
         func left(_ detail: MachineDetail) -> MachineBanner? { Self.dev1.banner(detail) }
         var detail = MachineDetail()
         detail.git = .noKey
         #expect(left(detail)?.text == "Git access and First project left")
-        #expect(left(detail)?.title == nil && left(detail)?.look == .plain && left(detail)?.leads == true)
+        #expect(left(detail)?.title == nil && left(detail)?.look == .plain && left(detail)?.isStrip == true)
         #expect(left(detail)?.action == MachineFactRow.Link("Continue setup…", .showKey("dev-1")))
         #expect(!Self.dev1.rows(detail).contains { $0.label == "Setup" })
         // Checked and refused, or not checked yet, is not access.

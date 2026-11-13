@@ -10,7 +10,7 @@ extension ServerMachines {
 
     /// Opens Connect a server with the hosts of the user's ssh config.
     func connectServer() {
-        guard connecting == nil, setup == nil else { return }
+        guard connecting == nil, setup == nil, opening == nil else { return }
         let connector = ServerConnector(
             makeSession: kit.makeSession,
             makeChecker: { [kit] session in kit.makeInstaller(session) },
@@ -29,7 +29,7 @@ extension ServerMachines {
                 )
             }
             // Re-check after await: another card may have opened meanwhile.
-            guard connecting == nil, setup == nil else { return }
+            guard connecting == nil, setup == nil, opening == nil else { return }
             let card = ConnectServerModel(hosts: hosts, connector: connector, publicKey: kit.publicKeyPath)
             connector.model = card
             connector.onKeyFile = { [weak self] target, file in self?.keepKeyFile(file, of: target) }
@@ -52,6 +52,7 @@ extension ServerMachines {
             open.shown.close()
             await open.connector.close()
         }
+        if let opener = opening { closeOpening(opener) }
         closeSetup(startingLink: false)
     }
 
@@ -76,7 +77,7 @@ extension ServerMachines {
     private func setUp(_ connected: ConnectedServer) {
         Task {
             await store.serversLoaded()
-            guard setup == nil, let client = store.clientId else { return }
+            guard setup == nil, opening == nil, let client = store.clientId else { return }
             var server = connected
             server.target.name = store.freeName(like: connected.target.name)
             let saved = SavedServer(
@@ -89,15 +90,18 @@ extension ServerMachines {
             let remote = remote(for: saved, session: server.session, client: client)
             store.add(saved, link: remote)
             refresh()
-            await openSetup(server, remote: remote)
+            let opener = showOpening(saved.name, subtitle: saved.address)
+            await openSetup(server, remote: remote, opener: opener)
         }
     }
 
     /// Continue setup… and Sign in again… of a server in the list: the setup opens over its ssh, the server looked
     /// at anew; with `resumed`, at that step of the card, as the links of Settings › Machines open it.
+    ///
+    /// The card comes up at the click, with a spinner until what it opens on came from the server, or why it did not.
     func continueSetup(_ name: String, resumed: SetupResume? = nil) {
-        guard connecting == nil, setup == nil, let session = sessions[name], let remote = remotes[name],
-            let saved = store.server(named: name)
+        guard connecting == nil, setup == nil, opening == nil, signingIn[name] == nil, let session = sessions[name],
+            let remote = remotes[name], let saved = store.server(named: name)
         else {
             Self.log.notice("Setup of \(name, privacy: .private) did not open: another card is up or no link")
             return
@@ -109,26 +113,56 @@ extension ServerMachines {
             port: saved.port,
             configHost: saved.configHost
         )
+        let opener = showOpening(name, subtitle: saved.address)
         Task {
-            // ssh may ask a password or a code, and the sign-in or the look at the server may fail: Connect a server
-            // comes up for either, with the question or the reason and Try again.
-            guard let check = await signInAndCheck(name, over: session) else {
+            // Closed before the sign-in began: nothing to stop.
+            guard opening === opener else { return }
+            // ssh may ask a password or a code: Connect a server comes up over the card with the question. A failure
+            // of the sign-in or of the look at the server shows in the card, with Try again.
+            guard let check = await signInAndCheck(name, over: session, opener: opener) else {
                 Self.log.notice("Setup of \(name, privacy: .private) did not open: the user cancelled")
+                closeOpening(opener)
                 // A sign-in the user gave up leaves the link to connect on its own.
                 await remote.reconnectNow()
                 return
             }
             Self.log.notice("Setup of \(name, privacy: .private): signed in and looked at, opening")
             let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
-            await openSetup(server, remote: remote, resumed: resumed)
+            await openSetup(server, remote: remote, resumed: resumed, opener: opener)
         }
     }
 
-    /// Signs in to the server named `name` and looks at it, as Continue setup… asks: a question or a failure brings
-    /// Connect a server up.
+    /// Shows the setup's card at once, a spinner in it until its setup comes.
+    private func showOpening(_ name: String, subtitle: String) -> SetupOpener {
+        let opener = SetupOpener(name: name, card: MachineSetupOpening(machine: name, subtitle: subtitle))
+        opener.card.onClose = { [weak self, weak opener] in
+            guard let opener else { return }
+            self?.closeOpening(opener)
+        }
+        opener.card.onRetry = { [weak opener] in opener?.answered(true) }
+        opening = opener
+        kit.show(opener.shown)
+        return opener
+    }
+
+    /// Takes the card down before its setup came: the sign-in it waits for stops.
+    func closeOpening(_ opener: SetupOpener) {
+        guard opening === opener else { return }
+        opening = nil
+        opener.shown.close()
+        opener.answered(false)
+        opener.signing?.cancel()
+    }
+
+    /// Signs in to the server named `name` and looks at it, as Continue setup… asks: a question brings Connect a server
+    /// up, a failure shows in the card of `opener`.
     ///
     /// - Returns: What the server has and lacks; `nil` when the user cancelled, or another sign-in of it runs.
-    private func signInAndCheck(_ name: String, over session: any ServerSession) async -> ServerCheck? {
+    private func signInAndCheck(
+        _ name: String,
+        over session: any ServerSession,
+        opener: SetupOpener
+    ) async -> ServerCheck? {
         guard signingIn[name] == nil, let saved = store.server(named: name) else { return nil }
         let target = ConnectTarget(
             name: saved.name,
@@ -137,7 +171,9 @@ extension ServerMachines {
             configHost: saved.configHost
         )
         let signing = ServerReconnector(target: target, session: session, show: kit.show)
+        signing.onFailure = { [weak opener] reason in await opener?.failed(reason) ?? false }
         signingIn[name] = signing
+        opener.signing = signing
         defer { if signingIn[name] === signing { signingIn[name] = nil } }
         let installer = kit.makeInstaller(session)
         return await signing.signInAndCheck { () async throws(HostInstallFailure) -> ServerCheck in
@@ -145,7 +181,13 @@ extension ServerMachines {
         }
     }
 
-    private func openSetup(_ server: ConnectedServer, remote: RemoteHostClient, resumed: SetupResume? = nil) async {
+    /// Puts the setup into the card of `opener` once what it opens on came; the card stays up meanwhile.
+    private func openSetup(
+        _ server: ConnectedServer,
+        remote: RemoteHostClient,
+        resumed: SetupResume? = nil,
+        opener: SetupOpener
+    ) async {
         let name = server.target.name
         let setter = ServerSetter(
             server: server,
@@ -154,13 +196,8 @@ extension ServerMachines {
             build: kit.build,
             mac: await kit.mac()
         )
-        // Re-check after await: a card may have opened, or the server gone.
-        guard setup == nil, connecting == nil, remotes[name] === remote else {
-            Self.log.notice("Setup of \(name, privacy: .private) did not open: another card is up or the server went")
-            // A server added without its setup still gets its host: the link installs it when it finds none.
-            if remotes[name] === remote { Task { await remote.start() } }
-            return
-        }
+        // Re-check after await: the card may have been closed, or the server gone.
+        guard isOpen(opener, of: name, remote: remote) else { return }
         setter.onSignedIn = { [weak self] method, date in
             self?.store.update(name) { saved in
                 saved.signInMethod = method.rawValue
@@ -197,14 +234,26 @@ extension ServerMachines {
         model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
         if let resumed {
             await setter.resume(at: resumed.step, fixing: resumed.fixing, checkingAccess: resumed.checkingAccess)
-            // Re-check after await: a card may have opened, or the server gone.
-            guard setup == nil, connecting == nil, remotes[name] === remote else { return }
+            // Re-check after await: the card may have been closed, or the server gone.
+            guard isOpen(opener, of: name, remote: remote) else { return }
         }
-        let shown = MachineCard.setup(model)
-        setup = SetupCard(name: name, setter: setter, model: model, shown: shown)
-        kit.show(shown)
+        opening = nil
+        setup = SetupCard(name: name, setter: setter, model: model, shown: opener.shown)
+        opener.card.loaded(model)
         // Set up… of a pane whose server lacks Claude Code: Install, as its button on Requirements would.
         if resumed?.installs == true { model.confirm() }
+    }
+
+    /// Whether the card of `opener` still waits for its setup, its server still there; it goes when not.
+    private func isOpen(_ opener: SetupOpener, of name: String, remote: RemoteHostClient) -> Bool {
+        let closed = opening !== opener
+        guard closed || remotes[name] !== remote || setup != nil || connecting != nil else { return true }
+        Self.log.notice("Setup of \(name, privacy: .private) did not open: its card was closed or the server went")
+        closeOpening(opener)
+        // Closed before its setup came, as Close of the setup: a server set up before keeps its link going, one not
+        // set up waits for Continue setup….
+        if remotes[name] === remote, store.server(named: name)?.setupFinished != false { Task { await remote.start() } }
+        return false
     }
 
     /// Closes the setup's card; its install, if under way, goes on.

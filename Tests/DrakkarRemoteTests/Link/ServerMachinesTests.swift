@@ -32,6 +32,26 @@ struct ServerMachinesTests {
         var notified: [AwaySummary] = []
     }
 
+    /// Holds what the setup reads of this Mac until opened, so the setup's card is seen waiting for it.
+    @MainActor
+    final class Gate {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var isOpen = false
+        /// How many reads it holds.
+        var held: Int { waiting.count }
+
+        func wait() async {
+            guard !isOpen else { return }
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
     let host = ScriptedHost()
     let thisMac = ScriptedHost()
     let seen = Seen()
@@ -45,7 +65,8 @@ struct ServerMachinesTests {
         _ list: MemoryList,
         check: ServerCheck = .ready,
         signIns: [FakeSession.SignIn] = [],
-        connectAsks: [AskpassPrompt] = []
+        connectAsks: [AskpassPrompt] = [],
+        gate: Gate? = nil
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -73,7 +94,10 @@ struct ServerMachinesTests {
             sshHosts: { [SSHConfigHosts.Host(name: "dev-4", address: "deploy@dev-4", port: 2200)] },
             publicKey: { "ssh-ed25519 AAAAmac me@mac" },
             pickKeyFile: { nil },
-            mac: { MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }) },
+            mac: {
+                await gate?.wait()
+                return MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
+            },
             show: { seen.cards.append($0) },
             notify: { seen.notified.append($0) }
         )
@@ -295,7 +319,7 @@ struct ServerMachinesTests {
     }
 
     /// A saved server, set up, online with its git: its key and the commits' name and email.
-    private func onlineServer() async throws -> (ServerMachines, MachineStore) {
+    private func onlineServer(gate: Gate? = nil) async throws -> (ServerMachines, MachineStore) {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         try await host.answer(
             "gitAccess.status",
@@ -307,7 +331,7 @@ struct ServerMachinesTests {
         )
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
         saved.signInMethod = "account"
-        let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
+        let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])), gate: gate)
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .online })
         return (machines, store)
@@ -346,13 +370,55 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func theSetupCardComesUpAtTheClickAndShowsTheStepOnceLoaded() async throws {
+        let gate = Gate()
+        let (machines, store) = try await onlineServer(gate: gate)
+        machines.perform(.showKey("dev-1"))
+        // Up at once, before the server or this Mac was asked anything.
+        let opener = try #require(machines.opening)
+        #expect(seen.cards.count == 1 && seen.cards.first === opener.shown)
+        #expect(opener.card.model == nil && opener.card.failure == nil)
+        #expect(machines.setup == nil)
+        // A second click while it loads opens nothing more.
+        machines.perform(.addProject("dev-1"))
+        #expect(machines.opening === opener && seen.cards.count == 1)
+        gate.open()
+        #expect(await eventually { machines.setup?.model.step == .git })
+        #expect(opener.card.model === machines.setup?.model)
+        #expect(machines.setup?.shown === opener.shown && machines.opening == nil)
+        #expect(seen.cards.count == 1)
+        await store.stop()
+    }
+
+    @Test func closeOfTheCardWhileItLoadsOpensNoSetup() async throws {
+        let gate = Gate()
+        let (machines, store) = try await onlineServer(gate: gate)
+        machines.perform(.showKey("dev-1"))
+        let opener = try #require(machines.opening)
+        // Signed in and looked at, the setup waits for what it reads of this Mac.
+        #expect(await eventually { gate.held == 1 })
+        opener.card.close()
+        #expect(machines.opening == nil && !opener.shown.isShown)
+        // A new click opens a card again; the first load ends with nowhere to show it.
+        machines.perform(.showKey("dev-1"))
+        let again = try #require(machines.opening)
+        #expect(await eventually { gate.held == 2 })
+        gate.open()
+        #expect(await eventually { machines.setup?.model.step == .git })
+        #expect(machines.setup?.shown === again.shown && opener.card.model == nil)
+        await store.stop()
+    }
+
     @Test func restartHostStartsAFreshDaemonThatTakesOverOverTheServersSsh() async throws {
         let (machines, store) = try await onlineServer()
         machines.perform(.restartHost("dev-1"))
+        // Said at the click, before the server answered.
+        #expect(machines.model.details["dev-1"]?.restarting == true)
         let session = try #require(seen.sessions.first)
         #expect(
             await eventually { await session.runs.contains { $0.command.line.contains("daemon --replace --detach") } }
         )
+        #expect(await eventually { machines.model.details["dev-1"]?.restarting == false })
         await store.stop()
     }
 
@@ -385,7 +451,7 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
-    @Test func continueSetupThatCannotSignInSaysWhyAndTriesAgain() async throws {
+    @Test func continueSetupThatCannotSignInSaysWhyInItsCardAndTriesAgain() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         let saved = SavedServer(name: "dev-1", address: "me@dev-1")
         let refused = "ssh: connect to host dev-1 port 22: Connection refused"
@@ -396,11 +462,16 @@ struct ServerMachinesTests {
         store.start()
         await store.serversLoaded()
         machines.perform(.continueSetup("dev-1"))
-        #expect(await eventually { machines.signingIn["dev-1"]?.model?.stage == .unreachable(refused) })
-        #expect(machines.setup == nil)
-        // Try again: the next sign-in goes through, and the setup opens.
-        machines.signingIn["dev-1"]?.connect(to: ConnectTarget(name: "dev-1", address: "me@dev-1"))
+        // Said in the setup's card, up since the click: Connect a server does not come up for it.
+        let opener = try #require(machines.opening)
+        #expect(await eventually { opener.card.failure == refused })
+        #expect(machines.signingIn["dev-1"]?.model == nil)
+        #expect(machines.setup == nil && seen.cards.count == 1)
+        // Try again: the next sign-in goes through, and the setup opens in the same card.
+        opener.card.retry()
+        #expect(opener.card.failure == nil)
         #expect(await eventually { machines.setup != nil })
+        #expect(machines.setup?.shown === opener.shown && opener.card.model != nil)
         #expect(machines.signingIn["dev-1"] == nil)
         await store.stop()
     }

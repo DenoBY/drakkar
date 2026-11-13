@@ -14,6 +14,9 @@ import Foundation
 final class ServerReconnector: ServerConnecting {
     /// The card it tells what happens, once a question brought it up.
     private(set) var model: ConnectServerModel?
+    /// Shows a failure of ``signInAndCheck(_:)`` in the caller's own card while no question brought this one up, and
+    /// waits for Try again (true) or Close (false); without it, the card comes up with the failure.
+    var onFailure: ((String) async -> Bool)?
     private let target: ConnectTarget
     private let session: any ServerSession
     /// Shows the card over the window the user works in.
@@ -69,8 +72,9 @@ final class ServerReconnector: ServerConnecting {
 
     /// Signs in to the server and looks at it, as Continue setup… asks.
     ///
-    /// A failure of either brings the card up with its reason and Try again, so the setup never fails to open without
-    /// a word. A failure that comes of the connection being closed or slow under the call is tried again once first.
+    /// A failure of either shows with its reason and Try again, in the card or by ``onFailure``, so the setup never
+    /// fails to open without a word. A failure that comes of the connection being closed or slow under the call is
+    /// tried again once first.
     ///
     /// - Parameter check: Looks at the server over the signed-in ssh.
     /// - Returns: What the server has and lacks; `nil` when the user cancelled.
@@ -102,14 +106,21 @@ final class ServerReconnector: ServerConnecting {
                 guard !cancelled else { return nil }
                 reason = error.words
             }
-            guard !cancelled else { return nil }
-            let model = model ?? bringUp()
-            model.unreachable(reason)
-            let again = await withCheckedContinuation { retry = $0 }
-            guard again else { return nil }
-            model.reached(.ssh)
+            guard !cancelled, await tryAgain(after: reason) else { return nil }
         }
         return nil
+    }
+
+    /// Shows `reason` with Try again, by ``onFailure`` or in the card, and waits for the user.
+    ///
+    /// - Returns: Whether to try again: false for Close or Cancel.
+    private func tryAgain(after reason: String) async -> Bool {
+        if model == nil, let onFailure { return await onFailure(reason) && !cancelled }
+        let model = model ?? bringUp()
+        model.unreachable(reason)
+        let again = await withCheckedContinuation { retry = $0 }
+        if again { model.reached(.ssh) }
+        return again
     }
 
     /// Whether `failure` may pass by itself: the connection was closed under the call, or answered too slowly.

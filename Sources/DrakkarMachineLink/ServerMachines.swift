@@ -118,6 +118,10 @@ package final class ServerMachines {
     var connecting: ConnectCard?
     /// The setup while its card is up.
     var setup: SetupCard?
+    /// The setup's card while what it opens on comes from the server.
+    var opening: SetupOpener?
+    /// The servers whose Restart host runs, by name.
+    var restarting: Set<String> = []
     /// The sign-ins under way of servers of the list whose ssh may ask a question, by name.
     var signingIn: [String: ServerReconnector] = [:]
     /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
@@ -183,6 +187,38 @@ package final class ServerMachines {
         var model: MachineSetupModel
         var shown: MachineCard
     }
+
+    /// The setup's card from the click to its setup: a failure there waits for Try again or Close.
+    final class SetupOpener {
+        let name: String
+        let card: MachineSetupOpening
+        let shown: MachineCard
+        /// The sign-in this card waits for.
+        weak var signing: ServerReconnector?
+        private var answer: CheckedContinuation<Bool, Never>?
+
+        init(name: String, card: MachineSetupOpening) {
+            self.name = name
+            self.card = card
+            shown = MachineCard.setup(card)
+        }
+
+        /// Shows why the load failed in the card.
+        ///
+        /// - Returns: Whether to try again: false for Close.
+        func failed(_ reason: String) async -> Bool {
+            answered(false)
+            card.failed(reason)
+            return await withCheckedContinuation { answer = $0 }
+        }
+
+        /// Try again (true) or Close (false) of a failure.
+        func answered(_ again: Bool) {
+            answer?.resume(returning: again)
+            answer = nil
+        }
+    }
+
     static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
     /// Creates the machine list over `store`; nothing connects until the store starts.
@@ -373,6 +409,7 @@ package final class ServerMachines {
     /// Forgets the server named `name`: its link stops, nothing on the server is touched.
     func forget(_ name: String) async {
         if setup?.name == name { closeSetup(startingLink: false) }
+        if let opener = opening, opener.name == name { closeOpening(opener) }
         signingIn[name]?.cancel()
         watches.removeValue(forKey: name)?.cancel()
         troubleNotices[name] = nil
@@ -610,6 +647,7 @@ package final class ServerMachines {
             }
             detail.projects = projects[server.name] ?? []
             detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
+            detail.restarting = restarting.contains(server.name)
             details[server.name] = detail
         }
         model.details = details

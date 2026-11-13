@@ -246,7 +246,33 @@ private struct MachinePane: View {
         return nil
     }
 
+    @ViewBuilder
     private func bannerView(_ banner: MachineBanner) -> some View {
+        if banner.isStrip, let action = banner.action {
+            stripView(banner.text, action: action)
+        } else {
+            boxView(banner)
+        }
+    }
+
+    /// A box of one line: the sentence muted, its link at the end.
+    private func stripView(_ text: String, action: MachineFactRow.Link) -> some View {
+        HStack(alignment: .center, spacing: DesignTokens.Space.s8) {
+            Text(text).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            linkButton(action).fixedSize()
+        }
+        .padding(.vertical, MachineMetrics.bannerPadding.height)
+        .padding(.horizontal, MachineMetrics.bannerPadding.width)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                .strokeBorder(Theme.Color.borderControl.color)
+        )
+    }
+
+    private func boxView(_ banner: MachineBanner) -> some View {
         let isError = banner.look == .error
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             if let title = banner.title {

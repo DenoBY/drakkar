@@ -47,6 +47,32 @@ struct MachineSetupModelTests {
         return model
     }
 
+    @Test func theCardLoadsThenShowsTheSetupAndAFailureTriesAgain() {
+        let opening = MachineSetupOpening(machine: "dev-4", subtitle: "deploy@dev-4")
+        var asked: [String] = []
+        opening.onRetry = { asked.append("retry") }
+        opening.onClose = { asked.append("close") }
+        #expect(opening.model == nil && opening.failure == nil)
+        #expect(opening.hints.map(\.action) == ["close"])
+        // Try again only after a failure.
+        opening.retry()
+        #expect(asked.isEmpty)
+        opening.failed("ssh: connect to host dev-4 port 22: Connection refused")
+        #expect(opening.failure == "ssh: connect to host dev-4 port 22: Connection refused")
+        #expect(opening.hints.map(\.action) == ["try again", "close"])
+        opening.retry()
+        #expect(opening.failure == nil && asked == ["retry"])
+        opening.close()
+        #expect(asked == ["retry", "close"])
+        // Once the setup came, Esc and Close are the setup's own.
+        let model = model()
+        opening.loaded(model)
+        #expect(opening.model === model)
+        model.onClose = { asked.append("setup closed") }
+        opening.close()
+        #expect(asked == ["retry", "close", "setup closed"])
+    }
+
     @Test func resumedAtGitAccessTheEarlierStepsArePassedAndContinueGoesOn() {
         let model = model()
         model.resume(at: .git)

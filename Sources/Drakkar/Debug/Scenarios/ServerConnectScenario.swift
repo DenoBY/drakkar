@@ -270,6 +270,8 @@ enum ServerConnectScenario {
             try s.user.press(try s.ui.accessibleButton("Continue setup…", in: settings))
         } expect: {
             try s.check(s.ui.showsText("Set up server", in: settings), "the setup again", got: "not up")
+            // The card is up from the click; the shot is of the step it opened on.
+            try s.check(!s.ui.showsText("Loading from the server…", in: settings), "the setup loaded", got: "loading")
         }
         await s.shot("continue-setup", of: settings)
         try await s.step("Press Esc") {

@@ -20,6 +20,8 @@ package struct MachineDetail: Hashable, Sendable {
     package var asOf: String?
     /// The update of the host under way: from and to.
     package var updating: HostUpdate?
+    /// Restart host was clicked and the new host is not up yet.
+    package var restarting = false
     /// What ssh said last, for an offline machine.
     package var lastError: String?
     package var claude: ClaudeFacts?
@@ -245,6 +247,8 @@ package struct MachineBanner: Hashable, Sendable {
     package var action: MachineFactRow.Link?
     /// Whether the action is the way on, in the accent; a plain box's is secondary otherwise.
     package var leads = false
+    /// Whether the box is one line: its sentence, and its action as a link at the line's end.
+    package var isStrip = false
 }
 
 extension MachineSummary {
@@ -337,7 +341,7 @@ extension MachineSummary {
             title: nil,
             text: "\(left.map(\.title).joined(separator: " and ")) left",
             action: .init("Continue setup…", action),
-            leads: true
+            isStrip: true
         )
     }
 
@@ -471,7 +475,9 @@ extension MachineSummary {
     private func hostRow(_ detail: MachineDetail) -> MachineFactRow? {
         guard let version = detail.hostVersion, detail.updating == nil else { return nil }
         var line = [MachineFactRow.Span(version)]
-        if let asOf = detail.asOf {
+        if detail.restarting {
+            line.append(.init(" · restarting…", .muted))
+        } else if let asOf = detail.asOf {
             line.append(.init(" · as of \(asOf)"))
         } else if let uptime = detail.uptime {
             line.append(.init(" · up \(uptime)"))
@@ -482,7 +488,8 @@ extension MachineSummary {
         return MachineFactRow(
             "Drakkar host",
             lines: [line],
-            links: [.init("Restart host", .restartHost(name)), .init("Logs", .logs(name))]
+            // Restart host waits for the restart it started.
+            links: (detail.restarting ? [] : [.init("Restart host", .restartHost(name))]) + [.init("Logs", .logs(name))]
         )
     }
 

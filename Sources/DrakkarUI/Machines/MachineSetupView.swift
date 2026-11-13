@@ -34,16 +34,9 @@ struct MachineSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
-                Text("Set up server").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-                Text(model.subtitle).font(fonts.mono).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, DesignTokens.Space.s16)
-            .frame(height: Metrics.dialogTitleHeight)
-            Theme.Color.borderDivider.color.frame(height: 1)
+            SetupCardHeader(subtitle: model.subtitle)
             HStack(alignment: .top, spacing: 0) {
-                stepList
+                SetupStepList(model: model)
                 Theme.Color.borderDivider.color.frame(width: 1)
                 VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { page }
                     .padding(DesignTokens.Space.s16)
@@ -55,61 +48,6 @@ struct MachineSetupView: View {
         }
         .frame(width: MachineSetupMetrics.width)
         .background(Theme.Color.surfaceChrome.color)
-    }
-
-    // MARK: - Steps
-
-    private var stepList: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            ForEach(SetupStep.listed, id: \.self) { step in
-                let isCurrent = step == model.step
-                Button {
-                    model.open(step)
-                } label: {
-                    HStack(spacing: DesignTokens.Space.s10) {
-                        Group {
-                            if model.isPassed(step) && !isCurrent {
-                                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
-                            } else if isCurrent {
-                                Circle().fill(Theme.Color.accent.color)
-                                    .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
-                            } else {
-                                StatusDot(style: .idle, size: Metrics.dotSmall)
-                            }
-                        }
-                        .frame(width: MachineMetrics.icon)
-                        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s4) {
-                            Text(step.title)
-                                .font(fonts.field)
-                                .foregroundStyle((isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            if step.isOptional {
-                                Text("optional")
-                                    .font(fonts.font(DesignTokens.Text.caption))
-                                    .foregroundStyle(Theme.Color.textMuted.color)
-                                    .lineLimit(1)
-                            }
-                        }
-                        // Filling the row rather than a Spacer, whose gap of the stack `First project optional` needs.
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    // A narrower right edge: `First project optional` needs the room, and nothing stands there.
-                    .padding(.leading, DesignTokens.Space.s10)
-                    .padding(.trailing, DesignTokens.Space.s6)
-                    .frame(height: MachineSetupMetrics.stepHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                            .fill(isCurrent ? Theme.Color.surfaceSelected.color : .clear)
-                    )
-                    .contentShape(Rectangle())
-                }
-                .settingsButtonStyle(enabled: model.canOpen(step))
-                .disabled(!model.canOpen(step))
-            }
-        }
-        .padding(DesignTokens.Space.s10)
-        .frame(width: MachineSetupMetrics.listWidth, alignment: .topLeading)
     }
 
     @ViewBuilder private var page: some View {
@@ -731,5 +669,88 @@ struct MachineSetupView: View {
         MachineText.rich(text, fonts: fonts)
             .foregroundStyle(Theme.Color.textMuted.color)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The card's title, `Set up server` and the server's address after it, over a divider.
+struct SetupCardHeader: View {
+    var subtitle: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
+                Text("Set up server").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                Text(subtitle).font(fonts.mono).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DesignTokens.Space.s16)
+            .frame(height: Metrics.dialogTitleHeight)
+            Theme.Color.borderDivider.color.frame(height: 1)
+        }
+    }
+}
+
+/// The steps on the left of the card; greyed and still while the setup is not there yet.
+struct SetupStepList: View {
+    var model: MachineSetupModel?
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+            ForEach(SetupStep.listed, id: \.self) { step in
+                let isCurrent = step == model?.step
+                Button {
+                    model?.open(step)
+                } label: {
+                    HStack(spacing: DesignTokens.Space.s10) {
+                        Group {
+                            if model?.isPassed(step) == true && !isCurrent {
+                                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
+                            } else if isCurrent {
+                                Circle().fill(Theme.Color.accent.color)
+                                    .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
+                            } else {
+                                StatusDot(style: .idle, size: Metrics.dotSmall)
+                            }
+                        }
+                        .frame(width: MachineMetrics.icon)
+                        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s4) {
+                            Text(step.title)
+                                .font(fonts.field)
+                                .foregroundStyle(titleColor(isCurrent: isCurrent).color)
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            if step.isOptional {
+                                Text("optional")
+                                    .font(fonts.font(DesignTokens.Text.caption))
+                                    .foregroundStyle((model == nil ? Theme.Color.textFaint : Theme.Color.textMuted).color)
+                                    .lineLimit(1)
+                            }
+                        }
+                        // Filling the row rather than a Spacer, whose gap of the stack `First project optional` needs.
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    // A narrower right edge: `First project optional` needs the room, and nothing stands there.
+                    .padding(.leading, DesignTokens.Space.s10)
+                    .padding(.trailing, DesignTokens.Space.s6)
+                    .frame(height: MachineSetupMetrics.stepHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                            .fill(isCurrent ? Theme.Color.surfaceSelected.color : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .settingsButtonStyle(enabled: model?.canOpen(step) == true)
+                .disabled(model?.canOpen(step) != true)
+            }
+        }
+        .padding(DesignTokens.Space.s10)
+        .frame(width: MachineSetupMetrics.listWidth, alignment: .topLeading)
+    }
+
+    private func titleColor(isCurrent: Bool) -> RGBA {
+        guard model != nil else { return Theme.Color.textFaint }
+        return isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody
     }
 }

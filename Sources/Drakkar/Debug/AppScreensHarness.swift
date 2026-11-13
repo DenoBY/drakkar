@@ -344,6 +344,8 @@ final class AppScreensHarness {
             let model = MachinesHarnessFixture.reconnect(for: state, connector: connector)
             connectModel = model
             card = .connectServer(model)
+        } else if state.hasPrefix("machines-setup-loading") {
+            card = .setup(MachinesHarnessFixture.opening(for: state))
         } else if state.hasPrefix("machines-setup") {
             let model = MachinesHarnessFixture.setup(for: state, setting: setting)
             setupModel = model
