@@ -43,10 +43,10 @@ enum PaneDragMetrics {
     /// The copy is lighter than any surface so it reads above the panes; its border is also the rule's colour.
     static let ghostFill = Theme.Color.dragGhostFill
     static let ghostBorder = Theme.Color.dragGhostBorder
-    /// The insertion marker: 3 wide in a 2-point ring of the strip's colour, 5 from the strip's edges.
-    static let markerWidth: CGFloat = 3
+    /// The insertion marker: 2 wide, the strip's full height, square, in a 2-point ring of the strip's colour on
+    /// its sides.
+    static let markerWidth: CGFloat = 2
     static let markerRing: CGFloat = 2
-    static let markerInset = Scale.length(5)
     /// The Move to list opens 16 points in from the header's left edge, just under it.
     static let listInset = Scale.length(16)
     static let listGap = Scale.length(4)
@@ -87,14 +87,10 @@ enum PaneDrop: Equatable {
 
 /// The orange bar in the gap where a dropped pane opens a new tab.
 final class PaneDropMarker: Surface {
-    private let bar = Surface(background: Theme.Color.accent, cornerRadius: PaneDragMetrics.markerWidth / 2)
+    private let bar = Surface(background: Theme.Color.accent)
 
     init() {
-        let ring = PaneDragMetrics.markerRing
-        super.init(
-            background: Theme.Color.surfaceSidebar,
-            cornerRadius: PaneDragMetrics.markerWidth / 2 + ring
-        )
+        super.init(background: Theme.Color.surfaceSidebar)
         addSubview(bar)
     }
 
@@ -105,15 +101,13 @@ final class PaneDropMarker: Surface {
 
     /// The marker's frame for the edge at `x` of a strip `height` tall.
     static func frame(at x: CGFloat, height: CGFloat) -> NSRect {
-        let ring = PaneDragMetrics.markerRing
-        let width = PaneDragMetrics.markerWidth + ring * 2
-        let inset = PaneDragMetrics.markerInset - ring
-        return NSRect(x: x - width / 2, y: inset, width: width, height: max(0, height - inset * 2))
+        let width = PaneDragMetrics.markerWidth + PaneDragMetrics.markerRing * 2
+        return NSRect(x: x - width / 2, y: 0, width: width, height: max(0, height))
     }
 
     override func layout() {
         super.layout()
-        bar.frame = bounds.insetBy(dx: PaneDragMetrics.markerRing, dy: PaneDragMetrics.markerRing)
+        bar.frame = bounds.insetBy(dx: PaneDragMetrics.markerRing, dy: 0)
     }
 }
 
@@ -143,14 +137,16 @@ private final class PaneDragGhost: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows what a drop would do; a refusal is muted, a move is lit.
-    func show(_ text: String, refused: Bool) {
-        hint.showMarked(text)
+    /// Shows what a drop would do; a refusal is muted, a move is lit. `nil` shows the header alone.
+    func show(_ text: String?, refused: Bool) {
+        hint.showMarked(text ?? "")
         hint.color = refused ? Theme.Color.textMuted : Theme.Color.statusWaiting
+        hint.isHidden = text == nil
+        rule.isHidden = text == nil
         needsLayout = true
     }
 
-    private var parts: [NSView] { [glyph, name, path, rule, hint] }
+    private var parts: [NSView] { [glyph, name, path, rule, hint].filter { !$0.isHidden } }
 
     private func width(of view: NSView) -> CGFloat {
         if view is IconView { return PaneMetrics.shellIconSize }
@@ -230,7 +226,7 @@ private final class PaneDragSession {
     }
 
     /// Follows the mouse at `point`, in window coordinates.
-    func move(to point: NSPoint, drop: PaneDrop, hint: String) {
+    func move(to point: NSPoint, drop: PaneDrop, hint: String?) {
         var refused = false
         if case .refused = drop { refused = true }
         strip.showPaneDrop(drop)
@@ -583,34 +579,35 @@ extension WorkspacesArea: PaneHeaderDelegate {
         showMenu(for: pane, at: NSPoint(x: frame.minX + PaneDragMetrics.listInset, y: frame.minY))
     }
 
-    /// The words next to the dragged header.
-    private func hint(for drop: PaneDrop, moving pane: PaneModel) -> String {
-        let anywhere = "Drop between tabs or on a tab"
-        guard let project else { return anywhere }
+    /// The words next to the dragged header, only where the window does not show it.
+    ///
+    /// They name a pane that leaves for another tab, its own tab that closes, or a tab that refuses it; a swap, a
+    /// place beside a pane and a new tab are shown by the chip, the dashed frame and the marker.
+    private func hint(for drop: PaneDrop, moving pane: PaneModel) -> String? {
+        guard let project else { return nil }
         switch drop {
-        case .none, .own:
-            return anywhere
-        case .newTab:
-            return "New tab here"
+        case .none, .own, .newTab:
+            return nil
         case .tab(let id):
-            guard let tab = project.tab(id: id) else { return anywhere }
+            guard let tab = project.tab(id: id) else { return nil }
             // A tab not shown also opens when the pane rests on it.
             if id != project.activeTabID { return "Drop: right half · hold: open the tab" }
             let closes = project.tab(of: pane)?.orderedPanes.count == 1
             return "Into \(project.title(of: tab)) · right half" + (closes ? " · this tab closes" : "")
         case .refused(let id):
-            guard let tab = project.tab(id: id), tab.content == .panes else { return anywhere }
+            guard let tab = project.tab(id: id), tab.content == .panes else { return nil }
             let copy = project.workspace(of: tab)
             return "\(copy.isMain ? project.mainName : copy.name) is another copy"
         case .pane(let id, let zone):
-            guard let target = project.tabs.lazy.compactMap({ $0.panes[id] }).first else { return anywhere }
+            guard let target = project.tabs.lazy.compactMap({ $0.panes[id] }).first else { return nil }
             return hint(for: zone, of: target, moving: pane, in: project)
         }
     }
 
-    /// The words for a drop in `zone` of pane `target`: where the pane goes, and the tab that closes.
+    /// The words for a drop in `zone` of pane `target` that closes the pane's own tab: where the pane goes, and that
+    /// tab; `nil` when no tab closes.
     private func hint(for zone: PaneDropZone, of target: PaneModel, moving pane: PaneModel, in project: ProjectStore)
-        -> String
+        -> String?
     {
         let name = name(of: target, in: project)
         let text =
@@ -622,7 +619,7 @@ extension WorkspacesArea: PaneHeaderDelegate {
             case .middle: "Swap with \(name)"
             }
         // A lone pane leaving for a pane of another tab closes its own tab; a swap fills it again.
-        guard zone != .middle, let source = project.tab(of: pane), source.orderedPanes.count == 1 else { return text }
+        guard zone != .middle, let source = project.tab(of: pane), source.orderedPanes.count == 1 else { return nil }
         return "\(text) · \(source.primaryKind.mark) \(project.title(of: source)) closes"
     }
 }
