@@ -112,16 +112,10 @@ package final class HostNoticeRelay {
 
     // MARK: - Where each machine was read up to
 
-    /// The place this Mac read the notices of `host` up to, as the cache keeps it; a server's from the machine list
-    /// when its cache has none, as a Drakkar before the cache kept it.
+    /// The place this Mac read the notices of `host` up to, as the cache keeps it.
     private func position(of host: HostID) -> NoticePosition? {
-        guard let app else { return nil }
-        if let place = app.machines.caches[host]?.notices {
-            return NoticePosition(journal: place.journal, seq: place.seq)
-        }
-        let server = app.machines.servers.first { $0.hostId == host.rawValue }
-        guard let journal = server?.noticeJournal else { return nil }
-        return NoticePosition(journal: journal, seq: server?.noticeSeq ?? 0)
+        guard let place = app?.machines.caches[host]?.notices else { return nil }
+        return NoticePosition(journal: place.journal, seq: place.seq)
     }
 
     private func keep(_ position: NoticePosition, of host: HostID) {

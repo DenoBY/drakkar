@@ -48,7 +48,7 @@ struct MachineCacheStoreTests {
         )
     }
 
-    @Test func reviewNotesHeldForAServerReadBackAndACacheWrittenBeforeThemReadsWithout() async throws {
+    @Test func reviewNotesHeldForAServerReadBack() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
@@ -62,25 +62,9 @@ struct MachineCacheStoreTests {
         await store.save(MachineCache(places: [place]), for: host)
         let read = try #require(await store.load(host))
         #expect(read.places.first?.heldNotes == place.heldNotes)
-
-        // A cache of a Drakkar before held notes.
-        let file = folder.url.appending(path: "machines/6f1c/cache.json")
-        let before = """
-            {"places":[{"additions":0,"branch":"main","deletions":0,"home":"/home/dev",\
-            "root":"/home/dev/projects/sundial","workspaces":[]}]}
-            """
-        try Data(before.utf8).write(to: file)
-        let old = try #require(await store.load(host))
-        #expect(old.places.map(\.root) == ["/home/dev/projects/sundial"])
-        #expect(old.places.first?.heldNotes == nil)
     }
 
-    /// A cache as a Drakkar before layout 2 reads it: only the places.
-    private struct LayoutOne: Decodable {
-        var places: [PlaceSnapshot]
-    }
-
-    @Test func layoutThreeKeepsTheNoticesPlaceTheInboxAndTheAutomationsAndOlderLayoutsReadEachOther() async throws {
+    @Test func theNoticesPlaceTheInboxAndTheAutomationsReadBack() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
@@ -112,27 +96,9 @@ struct MachineCacheStoreTests {
         let read = try #require(await store.load(host))
         #expect(read == cache)
         #expect(read.version == MachineCache.currentVersion)
-
-        // An older Drakkar reads the places and leaves the rest.
-        let file = folder.url.appending(path: "machines/6f1c/cache.json")
-        let written = try Data(contentsOf: file)
-        #expect(try JSONDecoder().decode(LayoutOne.self, from: written).places == [place])
-
-        // A cache of layout 1, the sample an older Drakkar wrote, reads without them.
-        let sample = """
-            {"places":[{"additions":0,"branch":"main","deletions":0,"home":"/home/dev",\
-            "root":"/home/dev/projects/sundial","workspaces":[]}]}
-            """
-        try Data(sample.utf8).write(to: file)
-        let old = try #require(await store.load(host))
-        #expect(old.version == 1)
-        #expect(old.places == [place])
-        #expect(old.notices == nil)
-        #expect(old.inbox == nil)
-        #expect(old.automations == nil)
     }
 
-    @Test func layoutFourKeepsEachPlacesSessionsAndAPlaceOfLayoutThreeReadsWithout() async throws {
+    @Test func eachPlacesSessionsReadBack() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
@@ -159,22 +125,9 @@ struct MachineCacheStoreTests {
         let read = try #require(await store.load(host))
         #expect(read.version == MachineCache.currentVersion)
         #expect(read.places == [place])
-
-        // A place of layout 3 has no sessions; one whose sessions do not read keeps the rest.
-        let file = folder.url.appending(path: "machines/6f1c/cache.json")
-        let sample = """
-            {"version":3,"places":[{"additions":1,"branch":"main","deletions":2,"home":"/home/dev",\
-            "root":"/home/dev/projects/sundial","workspaces":[],"sessions":[{"id":7}]}]}
-            """
-        try Data(sample.utf8).write(to: file)
-        let old = try #require(await store.load(host))
-        #expect(old.version == 3)
-        #expect(old.places.map(\.root) == ["/home/dev/projects/sundial"])
-        #expect(old.places.first?.additions == 1)
-        #expect(old.places.first?.sessions == nil)
     }
 
-    @Test func layoutFiveKeepsTheMovesToldOfAndACacheOfLayoutFourReadsWithout() async throws {
+    @Test func theMovesToldOfReadBackAndACacheOfAnotherLayoutIsLeftAsItIs() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
@@ -185,16 +138,16 @@ struct MachineCacheStoreTests {
         #expect(read == cache)
         #expect(read.version == 5)
 
-        // What a Drakkar of layout 4 wrote: no moves told of yet.
+        // A cache of another layout reads as nothing and is not written over: it may hold notes for the server.
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
         let sample = """
             {"version":4,"places":[],"notices":{"journal":"7E1D2C3B-4A59-4687-9A0B-1C2D3E4F5A6B","seq":12}}
             """
         try Data(sample.utf8).write(to: file)
-        let old = try #require(await store.load(host))
-        #expect(old.version == 4)
-        #expect(old.notices?.seq == 12)
-        #expect(old.toldStayedMoves == nil)
+        let other = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        #expect(await other.load(host) == nil)
+        await other.save(cache, for: host)
+        #expect(try Data(contentsOf: file) == Data(sample.utf8))
 
         // An overlay keeps the moves told of that the newer cache does not name.
         #expect(read.overlaid(with: MachineCache()).toldStayedMoves == [move])

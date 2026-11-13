@@ -24,14 +24,10 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     /// Whether the setup went past the sign-in: an unfinished one shows on the machine.
     package var setupFinished: Bool
     /// The step the setup was closed at before its end, by its name (`install`, `signIn`…), where Continue setup…
-    /// picks it up; `nil` once it finished, and in a record of an earlier build.
+    /// picks it up; `nil` once it finished.
     package var setupStep: String?
     /// When its host last answered.
     package var lastSeen: Date?
-    /// The journal and place of its host's notices this Mac had seen up to, as a Drakkar before the machine's cache
-    /// kept it wrote it: read once, when the cache has no place yet.
-    package var noticeJournal: UUID?
-    package var noticeSeq: UInt64?
 
     package var id: String { name }
 
@@ -60,10 +56,9 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
 
 /// This Mac's machine list: its servers and the id it goes by on their hosts.
 package struct MachineList: Codable, Hashable, Sendable {
-    /// The layout this Drakkar writes: 2 keeps each server's consent to sync connections as the user gave it.
+    /// The layout this Drakkar writes and reads: 2 keeps each server's consent to sync connections as the user gave it.
     package static let currentVersion = 2
 
-    /// The layout the list was written in; 1 for a list written before it had one.
     package var version: Int
     /// The id of this Mac as a client of the servers' hosts: the same on every launch.
     package var client: String
@@ -73,31 +68,5 @@ package struct MachineList: Codable, Hashable, Sendable {
         version = Self.currentVersion
         self.client = client
         self.servers = servers
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case version, client, servers
-    }
-
-    package init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
-        client = try container.decode(String.self, forKey: .client)
-        servers = try container.decode([SavedServer].self, forKey: .servers)
-    }
-
-    /// The list in the current layout.
-    ///
-    /// A list of layout 1 was written while a server's consent to sync connections could be on without its setup
-    /// having asked: such a consent goes off. The layout after keeps the consent as the user gave it, also one turned
-    /// on in Settings › Machines before the setup finished.
-    package func upgraded() -> MachineList {
-        guard version < 2 else { return self }
-        var list = self
-        list.version = Self.currentVersion
-        for index in list.servers.indices where !list.servers[index].setupFinished {
-            list.servers[index].syncConnections = false
-        }
-        return list
     }
 }

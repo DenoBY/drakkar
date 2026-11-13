@@ -77,7 +77,7 @@ struct MachineStoreServerTests {
         #expect(await link.stops == 1)
     }
 
-    /// The list's store upgrades an older layout (``MachineList/upgraded()``); the store takes the consents as read.
+    /// The store takes the consents as read.
     @Test func aConsentTurnedOnBeforeTheSetupFinishedStays() async throws {
         let unfinished = SavedServer(name: "dev-1", address: "me@dev-1", syncConnections: true)
         let finished = SavedServer(name: "dev-2", address: "me@dev-2", syncConnections: true, setupFinished: true)

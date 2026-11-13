@@ -8,15 +8,11 @@ import os
 ///
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
 /// exception: they wait here for the server, which takes them when it answers.
-///
-/// Layout 2 adds the place in the notices and the Inbox, layout 3 the automations, layout 4 the sessions of each place,
-/// layout 5 the moves whose kept copy the bell told of; a Drakkar of an earlier layout reads it and leaves out what it
-/// does not know, and a file of an earlier layout reads here without it.
 package struct MachineCache: Codable, Sendable, Hashable {
     /// The layout this Drakkar writes.
     package static let currentVersion = 5
 
-    /// The layout the file was written in; 1 for one written before it had one.
+    /// The layout the file was written in; a file of another layout is not read.
     package var version: Int
     package var places: [PlaceSnapshot]
     /// The place in the machine's journal of notices this Mac read up to; `nil` before it read any.
@@ -62,7 +58,7 @@ package struct MachineCache: Codable, Sendable, Hashable {
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        version = try container.decode(Int.self, forKey: .version)
         places = try container.decodeIfPresent([PlaceSnapshot].self, forKey: .places) ?? []
         notices = try container.decodeIfPresent(NoticePlace.self, forKey: .notices)
         inbox = try container.decodeIfPresent([InboxItem].self, forKey: .inbox)
@@ -193,6 +189,8 @@ package protocol MachineCacheStoring: Sendable {
 /// What this Mac last knew of each machine, in `machines/<host id>/cache.json` of the data folder.
 package actor FileMachineCache: MachineCacheStoring {
     private let folder: URL
+    /// Servers whose cache is of another layout: this run must not write over the notes it may hold.
+    private var keptFiles: Set<HostID> = []
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
     /// - Parameter folder: Drakkar's data folder.
@@ -203,7 +201,13 @@ package actor FileMachineCache: MachineCacheStoring {
     package func load(_ host: HostID) -> MachineCache? {
         guard let url = url(of: host), let data = try? Data(contentsOf: url) else { return nil }
         do {
-            return try JSONDecoder().decode(MachineCache.self, from: data)
+            let cache = try JSONDecoder().decode(MachineCache.self, from: data)
+            guard cache.version == MachineCache.currentVersion else {
+                Self.log.error("A server's cache is of layout \(cache.version, privacy: .public); left as it is")
+                keptFiles.insert(host)
+                return nil
+            }
+            return cache
         } catch {
             // Only a copy: the server's answer makes a new one.
             Self.log.error("A server's cache does not read: \(String(describing: error), privacy: .private)")
@@ -212,14 +216,11 @@ package actor FileMachineCache: MachineCacheStoring {
     }
 
     package func save(_ cache: MachineCache, for host: HostID) {
-        guard let url = url(of: host) else { return }
+        guard let url = url(of: host), !keptFiles.contains(host) else { return }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
-            // Written in this Drakkar's layout, whichever one it was read in.
-            var current = cache
-            current.version = MachineCache.currentVersion
-            let data = try encoder.encode(current)
+            let data = try encoder.encode(cache)
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
