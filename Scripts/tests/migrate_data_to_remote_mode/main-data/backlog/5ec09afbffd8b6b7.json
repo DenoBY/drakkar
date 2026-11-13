@@ -1,8 +1,0 @@
-{"version": 1, "tasks": [
-  {"number": 3, "title": "Old task", "status": "todo", "createdAt": 700000000},
-  {"number": 5, "title": "Labelled", "status": "done", "createdAt": 700000100, "doneAt": 700000200,
-   "label": "unknown-label", "commit": "abc1234"},
-  {"title": "No number"},
-  {"number": 7, "title": "Linked", "status": "inProgress", "createdAt": 700000300,
-   "link": {"weird": true}, "projects": ["web"]}
-]}
