@@ -104,7 +104,7 @@ struct SpawnTests {
         close(ends[1])
         let pid = try started.get()
         #expect(await Spawn.exit(of: pid) == 0)
-        let output = String(decoding: try POSIX.readAll(ends[0], path: "stdout"), as: UTF8.self)
+        let output = try #require(String(bytes: try POSIX.readAll(ends[0], path: "stdout"), encoding: .utf8))
         #expect(output == "/proc\nSigBlk:\t0000000000000000\nSigIgn:\t0000000000000000\n", "\(output)")
     }
 
