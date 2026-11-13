@@ -47,6 +47,11 @@ package enum MoveBlocker: Hashable, Sendable {
     package static func connectionsOffText(_ machine: String) -> String {
         "\(machine) doesn't get connections: sync is off."
     }
+
+    /// What Turn on sync of ``connectionsOff`` does besides, under its strip.
+    package static func connectionsOffNote(_ machine: String) -> String {
+        "All connections go to \(machine)."
+    }
 }
 
 /// What a workspace takes along, as the source and the target told before the move.

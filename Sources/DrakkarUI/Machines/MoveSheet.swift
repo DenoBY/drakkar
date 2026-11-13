@@ -38,11 +38,14 @@ package struct MoveSheet: Equatable {
         package var link: String?
         /// What to run in a terminal to solve it, in the command block under the strip.
         package var command: String?
+        /// What the link does besides, muted under the strip.
+        package var note: String?
 
-        package init(text: String, link: String? = nil, command: String? = nil) {
+        package init(text: String, link: String? = nil, command: String? = nil, note: String? = nil) {
             self.text = text
             self.link = link
             self.command = command
+            self.note = note
         }
     }
 
@@ -247,6 +250,10 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
             }
             .strip()
             if let command = blocker.command { CommandBox(text: command) }
+            if let note = blocker.note {
+                Text(note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

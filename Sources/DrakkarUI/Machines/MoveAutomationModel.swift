@@ -146,7 +146,11 @@ package final class MoveAutomationModel: MoveSheetModel {
                         command: command
                     )
                 case .connectionsOff:
-                    sheet.blocker = .init(text: MoveBlocker.connectionsOffText(facts.to), link: "Turn on sync")
+                    sheet.blocker = .init(
+                        text: MoveBlocker.connectionsOffText(facts.to),
+                        link: "Turn on sync",
+                        note: MoveBlocker.connectionsOffNote(facts.to)
+                    )
                 }
             }
             if let project = facts.cloneProject {

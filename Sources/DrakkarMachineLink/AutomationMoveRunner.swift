@@ -34,6 +34,10 @@ final class AutomationMoveRunner: AutomationMoving {
     private weak var machines: AutomationMachines?
     private let perform: (MachineAction) -> Void
     private var run: Task<Void, Never>?
+    /// The look at the room on the machine it goes to, while it lacks room.
+    private var roomCheck: Task<Void, Never>?
+    /// Follows what the machines tell of the target while the sheet waits for Move.
+    private var blockers: AutomationMoveBlockers?
     /// The step running now, which a failure names.
     private var current: AutomationMoveStep?
     /// Told once the move ended, however it did, with the automation's row on the machine it went to when it moved.
@@ -92,6 +96,19 @@ final class AutomationMoveRunner: AutomationMoving {
 
     // MARK: - Before the move
 
+    /// Shows what the machines tell of the target as the sheet's blocker while it waits for Move, and reads the room
+    /// again once their blocker lifted.
+    func followBlockers(_ blocker: @escaping @MainActor () -> MoveBlocker?) {
+        guard let model else { return }
+        blockers = AutomationMoveBlockers(model: model, blocker: blocker) { [weak self] in self?.startRoomCheck() }
+    }
+
+    /// Starts the look at the room on the target, in place of the one under way.
+    func startRoomCheck() {
+        roomCheck?.cancel()
+        roomCheck = Task { [weak self] in await self?.checkRoom() }
+    }
+
     /// Tells the sheet no room on the machine the automation goes to as the blocker, before the move.
     ///
     /// It weighs what the move would send from the machine it leaves against the room the other has; while that
@@ -114,20 +131,15 @@ final class AutomationMoveRunner: AutomationMoving {
             guard let model = self.model, model.stage == .review else { return }
             var facts = model.facts
             let lacks = free.map { $0 < needed } ?? false
-            if lacks, let free, facts.blocker.map(Self.isNoSpace) ?? true {
+            if lacks, let free, facts.blocker?.isNoSpace ?? true {
                 facts.blocker = .noSpace(free: Self.size(free), needed: Self.size(needed))
-            } else if facts.blocker.map(Self.isNoSpace) == true {
+            } else if facts.blocker?.isNoSpace == true {
                 facts.blocker = nil
             }
             if facts != model.facts { model.update(facts) }
             guard lacks else { return }
             try? await Task.sleep(for: PlaceSheets.roomRecheck)
         }
-    }
-
-    private static func isNoSpace(_ blocker: MoveBlocker) -> Bool {
-        if case .noSpace = blocker { return true }
-        return false
     }
 
     private static func size(_ bytes: Int64) -> String {
@@ -139,6 +151,8 @@ final class AutomationMoveRunner: AutomationMoving {
     private func start() {
         guard run == nil, let app else { return }
         current = nil
+        roomCheck?.cancel()
+        blockers?.cancel()
         machines?.moving[route.row] = route.to
         let plan = makePlan(app)
         let move = AutomationMove(
@@ -274,5 +288,53 @@ final class AutomationMoveRunner: AutomationMoving {
         case .importing?: "Import"
         case .deleteOnSource?: "Delete"
         }
+    }
+}
+
+/// Shows what the machines tell of the target of an automation's move, such as the target offline or its sign-in
+/// expired, as its sheet's blocker while the sheet waits for Move: Reconnect or Sign in again… lifts it, and a target
+/// lost meanwhile sets it.
+///
+/// No room, which only the look at the room sets, stays until another blocker takes its place: once a blocker of the
+/// machines lifted, `lifted` runs to read the room again, which the target offline could not tell.
+@MainActor
+final class AutomationMoveBlockers {
+    private var loop: ObservationLoop?
+
+    /// - Parameters:
+    ///   - model: The move's sheet.
+    ///   - blocker: What keeps the move from starting as the machines tell now; it reads observable state.
+    ///   - lifted: Runs when the blocker went.
+    init(
+        model: MoveAutomationModel,
+        blocker: @escaping @MainActor () -> MoveBlocker?,
+        lifted: @escaping @MainActor () -> Void
+    ) {
+        loop = ObservationLoop { [weak model] in
+            let now = blocker()
+            guard let model, model.stage == .review else { return }
+            var facts = model.facts
+            if let now {
+                facts.blocker = now
+            } else if facts.blocker?.isNoSpace != true {
+                facts.blocker = nil
+            }
+            guard facts != model.facts else { return }
+            model.update(facts)
+            if facts.blocker == nil { lifted() }
+        }
+    }
+
+    /// Stops following: the move started.
+    func cancel() {
+        loop?.cancel()
+    }
+}
+
+extension MoveBlocker {
+    /// True for no room on the target, which the look at the room sets and lifts.
+    fileprivate var isNoSpace: Bool {
+        if case .noSpace = self { return true }
+        return false
     }
 }

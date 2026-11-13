@@ -121,9 +121,12 @@ package final class SettingsAutomationMachines {
             facts.cloneProject = project.lastPathComponent
         }
         facts.targetWithoutSystemd = machines.model.details[target]?.noSystemd == true
-        facts.blocker =
-            blocker(of: machines.model.machine(named: target)?.health)
-            ?? connectionsBlocker(of: automation, to: target, app)
+        let blockerNow: @MainActor () -> MoveBlocker? = { [weak self, weak app, weak machines] in
+            guard let self, let app, let machines else { return nil }
+            return Self.blocker(of: machines.model.machine(named: target)?.health)
+                ?? self.connectionsBlocker(of: automation, to: target, app)
+        }
+        facts.blocker = blockerNow()
         let runner = AutomationMoveRunner(route: route, app: app, machines: model, perform: machines.model.perform)
         runner.openShell = openShell
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
@@ -135,8 +138,10 @@ package final class SettingsAutomationMachines {
             guard let arrived, let page = self?.settings?.automationsPage else { return }
             if page.selection?.slug == row { page.select(slug: arrived) }
         }
+        // Reconnect or Sign in again… lifts the blocker it opened with.
+        runner.followBlockers(blockerNow)
         // No room on the machine it goes to keeps it from starting, as a workspace's move.
-        Task { [weak runner] in await runner?.checkRoom() }
+        runner.startRoomCheck()
         // The runs move too: the sheet counts them once its machine told.
         Task { [weak sheet, weak app] in
             guard let count = await app?.automations.runs(of: automation.id).count, let sheet else { return }
@@ -209,7 +214,7 @@ package final class SettingsAutomationMachines {
     }
 
     /// What keeps a move to a machine of `health` from starting.
-    private func blocker(of health: MachineHealth?) -> MoveBlocker? {
+    static func blocker(of health: MachineHealth?) -> MoveBlocker? {
         switch health {
         case .offline(let since)?: .offline(since: since)
         case .failed(.signInExpired)?: .signedOut

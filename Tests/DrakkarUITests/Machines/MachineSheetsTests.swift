@@ -240,6 +240,7 @@ struct MachineSheetsTests {
         let model = MoveAutomationModel(facts: facts, mover: recorder)
         #expect(model.sheet.blocker?.text == "dev-1 doesn't get connections: sync is off.")
         #expect(model.sheet.blocker?.link == "Turn on sync")
+        #expect(model.sheet.blocker?.note == "All connections go to dev-1.")
         #expect(model.sheet.primary?.isEnabled == false)
         model.press(.confirm)
         #expect(recorder.asked.isEmpty)

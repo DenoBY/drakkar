@@ -243,6 +243,8 @@ enum ServerAutomationsScenario {
             } expect: {
                 let blocker = MoveBlocker.connectionsOffText(machine)
                 try s.check(s.ui.showsText(blocker, in: settings), blocker, got: "not shown")
+                let note = MoveBlocker.connectionsOffNote(machine)
+                try s.check(s.ui.showsText(note, in: settings), note, got: "not shown")
                 let confirm = try s.ui.accessibleButton("Move to \(machine)", in: settings)
                 try s.check(!confirm.isEnabled, "Move to \(machine) off", got: "on")
             }
