@@ -552,7 +552,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
                 return
             }
-            self.hooks.review?(project, workspace)
+            self.hooks.reviewChanges?(project, workspace)
         }
         row.onMenu = { [weak self] point in
             guard let self, let workspace = Self.workspace(at: path, in: self.project) else { return }
@@ -736,7 +736,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             project.show(.review)
             return
         }
-        hooks.review?(project, project.main)
+        hooks.reviewChanges?(project, project.main)
     }
 
     private func showMainMenu(at point: NSPoint) {

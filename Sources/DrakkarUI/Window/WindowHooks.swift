@@ -56,6 +56,8 @@ package final class WindowHooks {
 
     /// The Review mode on the changes of a workspace, or of the main checkout.
     package var review: ((ProjectStore, WorkspaceModel) -> Void)?
+    /// The Review mode on a copy's own changes, as its row's counts ask: a commit open there gives way to them.
+    package var reviewChanges: ((ProjectStore, WorkspaceModel) -> Void)?
     /// The Review mode on one file of a workspace's or main checkout's changes.
     package var reviewFile: ((ProjectStore, WorkspaceModel, String) -> Void)?
     /// Open in Review of the Git log: a commit in the Review of the copy in front, at a file of it, a path in the

@@ -79,7 +79,7 @@ extension WorkspacesSidebar {
         }
         row.onReview = { [weak self, weak store] in
             guard let self, let store, let workspace = Self.placeCopy(at: path, in: store) else { return }
-            self.showPlace(store) { $0.hooks.review?(store, workspace) }
+            self.showPlace(store) { $0.hooks.reviewChanges?(store, workspace) }
         }
         row.onMenu = { [weak self, weak store] _ in
             guard let self, let store, let workspace = Self.placeCopy(at: path, in: store) else { return }

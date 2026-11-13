@@ -42,6 +42,11 @@ package final class ReviewCoordinator {
         hooks.review = { [weak self] project, workspace in
             self?.store(for: project).review(workspace)
         }
+        hooks.reviewChanges = { [weak self] project, workspace in
+            guard let store = self?.store(for: project) else { return }
+            store.review(workspace)
+            store.closeCommit()
+        }
         hooks.reviewFile = { [weak self] project, workspace, file in
             self?.store(for: project).review(workspace, file: file)
         }
