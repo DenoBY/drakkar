@@ -54,6 +54,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     case treeSize(repository: URL, limit: GitTreeSize)
     case checkoutHead(repository: URL)
     case pull(mode: PullMode, source: UpstreamRef?, repository: URL)
+    case update(mode: PullMode, upstream: String, repository: URL)
     case push(request: PushRequest, repository: URL)
     case deleteRemoteBranch(name: String, remote: String, repository: URL)
     case deleteRemoteBranchAtTip(name: String, remote: String, tip: String, repository: URL)
@@ -154,6 +155,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .treeSize: "git.treeSize"
         case .checkoutHead: "git.checkoutHead"
         case .pull: "git.pull"
+        case .update: "git.update"
         case .push: "git.push"
         case .deleteRemoteBranch: "git.deleteRemoteBranch"
         case .deleteRemoteBranchAtTip: "git.deleteRemoteBranchAtTip"
@@ -256,6 +258,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .treeSize(let url, _): url
         case .checkoutHead(let url): url
         case .pull(_, _, let url): url
+        case .update(_, _, let url): url
         case .push(_, let url): url
         case .deleteRemoteBranch(_, _, let url): url
         case .deleteRemoteBranchAtTip(_, _, _, let url): url
@@ -316,7 +319,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         switch self {
         case .initRepository, .commit, .rollback, .add, .stage, .createBranch, .checkout, .deleteBranch,
             .deleteBranchAtTip, .renameBranch, .setTracking, .fetch, .cloneWithoutCheckout, .checkoutHead, .pull,
-            .push, .deleteRemoteBranch, .deleteRemoteBranchAtTip, .fetchRemoteBranch, .merge,
+            .update, .push, .deleteRemoteBranch, .deleteRemoteBranchAtTip, .fetchRemoteBranch, .merge,
             .mergeWithoutCheckout, .restoreUncommitted, .undoMerge, .abort, .continueOperation, .skip, .startMerge,
             .startRebase, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
             .unlockWorktree, .repairWorktree:
@@ -350,7 +353,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .repositoryRoot, .initRepository, .hasCommits, .gitPath, .mergeBase, .commitCount, .defaultBranch,
             .commit, .rollback, .add, .stage, .createBranch, .checkout, .deleteBranch, .deleteBranchAtTip,
             .renameBranch, .branchExists, .remoteBranchExists, .uniqueCommits, .tracking, .setTracking, .revision,
-            .fetch, .cloneWithoutCheckout, .treeSize, .checkoutHead, .pull, .push, .deleteRemoteBranch,
+            .fetch, .cloneWithoutCheckout, .treeSize, .checkoutHead, .pull, .update, .push, .deleteRemoteBranch,
             .deleteRemoteBranchAtTip, .fetchRemoteBranch, .isAncestor, .remoteURL, .holdsPatches,
             .restoreUncommitted, .abort, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
             .unlockWorktree, .repairWorktree, .commonDir, .worktreeTree, .userName, .userEmail, .upstream, .remotes,

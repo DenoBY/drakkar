@@ -12,6 +12,8 @@ package struct AutomationMoveFacts: Hashable, Sendable {
     package var cloneProject: String?
     /// The bytes it sends, as the user reads them.
     package var size = ""
+    /// The target is a server without systemd: it runs the automation only while its host is up.
+    package var targetWithoutSystemd = false
     package var blocker: MoveBlocker?
 
     package init(automation: String, from: String, to: String) {
@@ -69,6 +71,12 @@ package final class MoveAutomationModel: MoveSheetModel {
         self.facts = facts
     }
 
+    /// What blocked the move was solved at once, as Turn on sync does: the blocker goes and the move starts.
+    package func unblocked() {
+        facts.blocker = nil
+        press(.confirm)
+    }
+
     /// A step began: the steps before it are done.
     package func started(_ step: AutomationMoveStep) {
         progress[step] = .running(0)
@@ -115,7 +123,8 @@ package final class MoveAutomationModel: MoveSheetModel {
             + "once \(facts.to == "This Mac" ? "this Mac" : "the server") confirms. "
             + (facts.to == "This Mac"
                 ? "On this Mac it runs while Drakkar is closed and needs the Mac on."
-                : "On a server it runs while this Mac is off.")
+                : facts.targetWithoutSystemd
+                    ? AutomationMachines.withoutSystemd(on: facts.to) : "On a server it runs while this Mac is off.")
         switch stage {
         case .review, .failed:
             sheet.heading = "Moves to \(facts.to)"
@@ -136,6 +145,8 @@ package final class MoveAutomationModel: MoveSheetModel {
                         link: "Retry",
                         command: command
                     )
+                case .connectionsOff:
+                    sheet.blocker = .init(text: MoveBlocker.connectionsOffText(facts.to), link: "Turn on sync")
                 }
             }
             if let project = facts.cloneProject {

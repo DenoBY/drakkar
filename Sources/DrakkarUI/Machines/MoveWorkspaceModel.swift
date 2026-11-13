@@ -40,6 +40,13 @@ package enum MoveBlocker: Hashable, Sendable {
     case signedOut
     /// Claude is not signed in on this Mac, the target: `command` in a terminal signs it in, then Retry.
     case signedOutHere(command: String)
+    /// What moves uses connections, and the target server does not get them: the user turned its sync off.
+    case connectionsOff
+
+    /// The red line of ``connectionsOff`` for the target `machine`.
+    package static func connectionsOffText(_ machine: String) -> String {
+        "\(machine) doesn't get connections: sync is off."
+    }
 }
 
 /// What a workspace takes along, as the source and the target told before the move.
@@ -347,6 +354,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 link: "Retry",
                 command: command
             )
+        case .connectionsOff: .init(text: MoveBlocker.connectionsOffText(to), link: "Turn on sync")
         }
     }
 

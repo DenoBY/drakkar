@@ -221,6 +221,15 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.pull(mode: mode, source: source, repository: repository), as: UncommittedRestore.self)
     }
 
+    package func update(_ mode: PullMode, onto upstream: String, in repository: URL) async throws
+        -> UncommittedRestore
+    {
+        try await perform(
+            .update(mode: mode, upstream: upstream, repository: repository),
+            as: UncommittedRestore.self
+        )
+    }
+
     package func push(_ request: PushRequest, in repository: URL) async throws {
         _ = try await perform(.push(request: request, repository: repository), as: Empty.self)
     }

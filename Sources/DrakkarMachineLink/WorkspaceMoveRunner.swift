@@ -109,6 +109,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         case .signedOutHere: startSignInCheck()
         case .noSpace:
             openTerminalOnTarget()
+        // A workspace's move does not look at connections: its agents start without them as anywhere else.
+        case .connectionsOff: break
         }
     }
 
@@ -163,7 +165,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private static func isSignIn(_ blocker: MoveBlocker) -> Bool {
         switch blocker {
         case .signedOut, .signedOutHere: true
-        case .noSpace, .offline: false
+        case .noSpace, .offline, .connectionsOff: false
         }
     }
 

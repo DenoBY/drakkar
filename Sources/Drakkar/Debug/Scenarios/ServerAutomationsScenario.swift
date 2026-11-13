@@ -11,6 +11,8 @@ import Foundation
 enum ServerAutomationsScenario {
     static let moved = "Disk watch"
     static let away = "Night check"
+    /// The connection whose secret the moved automation takes.
+    private static let token = "SCENARIO_DISK_TOKEN"
     /// When the app lost the server, and when it let the app in again: what the server ran between is what it did
     /// with this Mac away.
     private static let awayFile = "server-automations-away.txt"
@@ -30,8 +32,9 @@ enum ServerAutomationsScenario {
             "Sources/DrakkarModel/Automations/AutomationTimeZone.swift",
         ),
         summary:
-            "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
-            + "sheet, + Add on its row there makes the new one there; one on the server fires every minute while the server refuses the app, and its failure shows "
+            "Automations of this Mac and a Docker server: Where to run moves one that takes a connection's secret to "
+            + "the server, whose sync is off, through Turn on sync, then reads the line of a server without systemd, "
+            + "and back through its sheet, + Add on its row there makes the new one there; one on the server fires every minute while the server refuses the app, and its failure shows "
             + "in ⌘8 once the server answers again",
         launches: 5,
         needsServer: true
@@ -77,8 +80,12 @@ enum ServerAutomationsScenario {
             try await automations.setEnabled(true, for: automation.id)
             return edited
         }
-        let entry = try await s.prepare("\(moved) on this Mac") {
-            try await store.automations.create(Automation(id: UUID(), name: moved), prompt: "Look at the disk.")
+        let entry = try await s.prepare("\(moved) on this Mac, taking its secret from a connection") {
+            try await store.connections.save(try Connection.secret(name: token), replacing: nil)
+            return try await store.automations.create(
+                Automation(id: UUID(), name: moved, secretFrom: token),
+                prompt: "Look at the disk."
+            )
         }
         let id = try s.found(entry.automation?.id, "the id of \(moved)")
         let settings = try await openAutomations(s)
@@ -87,8 +94,18 @@ enum ServerAutomationsScenario {
         } expect: {
             _ = try s.ui.accessibleButton("Where to run", in: settings)
         }
-        try await move(to: server.name, settings: settings, s: s) {
+        // The server's setup never asked for its consent: its sync is off, so the sheet waits for Turn on sync.
+        try await move(to: server.name, turningOnSync: true, settings: settings, s: s) {
             store.automations.machine(ofAutomation: id) == host
+                && store.machines.server(named: server.name)?.syncConnections == true
+        }
+        try await s.step("Look under Where to run") {
+        } expect: {
+            // The container has no systemd: its host lives only until a reboot or the logout.
+            let note =
+                AutomationMachines.withoutSystemd(on: server.name)
+                + " The result comes to this Inbox when Drakkar connects."
+            try s.check(s.ui.showsText(note, in: settings), note, got: "not shown")
         }
         try await s.step("\(moved) is on \(server.name) alone", within: .seconds(30)) {
         } expect: {
@@ -201,8 +218,12 @@ enum ServerAutomationsScenario {
     }
 
     /// Picks `machine` in Where to run and confirms the sheet's move; `arrived` tells when the store shows it there.
+    ///
+    /// With `turningOnSync` the sheet first says the server gets no connections, and its Turn on sync both turns the
+    /// sync on and moves.
     private static func move(
         to machine: String,
+        turningOnSync: Bool = false,
         settings: NSWindow,
         s: ScenarioContext,
         arrived: @escaping @MainActor () -> Bool
@@ -217,9 +238,19 @@ enum ServerAutomationsScenario {
         } expect: {
             try s.check(s.ui.showsText("Move \(moved)", in: settings), "the sheet Move \(moved)", got: "no sheet")
         }
+        if turningOnSync {
+            try await s.step("Look at the sheet") {
+            } expect: {
+                let blocker = MoveBlocker.connectionsOffText(machine)
+                try s.check(s.ui.showsText(blocker, in: settings), blocker, got: "not shown")
+                let confirm = try s.ui.accessibleButton("Move to \(machine)", in: settings)
+                try s.check(!confirm.isEnabled, "Move to \(machine) off", got: "on")
+            }
+        }
         await s.shot("server-automations-sheet-\(machine == "This Mac" ? "back" : "there")", of: settings)
-        try await s.step("Press Move to \(machine)", within: .seconds(90)) {
-            try s.user.press(try s.ui.accessibleButton("Move to \(machine)", in: settings))
+        let button = turningOnSync ? "Turn on sync" : "Move to \(machine)"
+        try await s.step("Press \(button)", within: .seconds(90)) {
+            try s.user.press(try s.ui.accessibleButton(button, in: settings))
         } expect: {
             try s.check(arrived(), "\(moved) on \(machine)", got: "not yet")
             try s.check(!s.ui.showsText("Move \(moved)", in: settings), "the sheet gone", got: "still up")

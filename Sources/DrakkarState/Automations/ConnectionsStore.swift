@@ -95,12 +95,21 @@ package final class ConnectionsStore {
         entries(using: name).compactMap(\.automation)
     }
 
+    /// The connections `automation` uses, with a tool on or taking its secret, by their names.
+    package func connections(usedBy automation: Automation) -> [String] {
+        snapshot.entries.map(\.name).filter { Self.uses(automation, $0) }
+    }
+
     private func entries(using name: String) -> [AutomationEntry] {
-        let prefix = "\(name)."
-        return (app?.automations.entries ?? []).filter { entry in
-            guard let automation = entry.automation else { return false }
-            return automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
+        (app?.automations.entries ?? []).filter { entry in
+            entry.automation.map { Self.uses($0, name) } ?? false
         }
+    }
+
+    /// Whether `automation` has a tool of the connection `name` on or takes its secret.
+    private static func uses(_ automation: Automation, _ name: String) -> Bool {
+        let prefix = "\(name)."
+        return automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
     }
 
     /// Why the automation stands, `nil` while every connection it uses is there.

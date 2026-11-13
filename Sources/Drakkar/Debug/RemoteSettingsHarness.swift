@@ -7,7 +7,8 @@ import Foundation
 /// Weekly prices to dev-1), -where-running (it runs now: refused before the move), -where-moving (the move under way),
 /// -where-moveerr (it failed), -where-exists (dev-1 refused: the name is taken), -where-noplace (to dev-2, which lacks
 /// the project), -where-offline (Chat requests on home-server, offline), -where-nosandbox (Morning logs on dev-1
-/// without a sandbox);
+/// without a sandbox), -where-nosystemd (Morning logs on dev-1, which has no systemd), -where-nosync (the move of
+/// Weekly prices, which uses connections, to dev-1, whose sync is off);
 /// settings-connections-sync (synced to dev-1, dev-2 and home-server offline), -syncfail, -sync-leftout (STRIPE_KEY of
 /// sundial not on dev-1), -sync-leftout2 (and SENTRY_DSN of backend not on dev-2), -syncfail-leftout;
 /// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only), -awake-off (the
@@ -63,11 +64,13 @@ enum RemoteSettingsHarness {
         let machinesOf = AutomationMachines(machines: machines)
         machinesOf.places = [morning: "dev-1", chats: "home-server"]
         if state == "settings-automations-where-nosandbox" { machinesOf.noSandbox = ["dev-1"] }
+        if state == "settings-automations-where-nosystemd" { machines.details["dev-1"]?.noSystemd = true }
         machinesOf.makeMove = { _, name, target in
             var facts = AutomationMoveFacts(automation: name, from: "This Mac", to: target)
             facts.runs = 14
             facts.size = "2.3 MB"
             if target == "dev-2" { facts.cloneProject = "drakkar" }
+            if state == "settings-automations-where-nosync" { facts.blocker = .connectionsOff }
             return MoveAutomationModel(facts: facts, mover: QuietAutomations())
         }
         // A run under way is known before the move: the box under Where to run says it, and no sheet opens.
@@ -77,7 +80,7 @@ enum RemoteSettingsHarness {
         let moves = [
             "settings-automations-where-move": "dev-1", "settings-automations-where-running": "dev-1",
             "settings-automations-where-moving": "dev-1", "settings-automations-where-moveerr": "dev-1",
-            "settings-automations-where-noplace": "dev-2",
+            "settings-automations-where-noplace": "dev-2", "settings-automations-where-nosync": "dev-1",
         ]
         if let target = moves[state] {
             machinesOf.pick(target, for: prices, named: "Weekly prices")
@@ -104,7 +107,7 @@ enum RemoteSettingsHarness {
         case "settings-automations-where-offline": chats
         case _
         where state.hasPrefix("settings-automations-where-mov") || state.hasSuffix("noplace")
-            || state.hasSuffix("running") || state.hasSuffix("exists"):
+            || state.hasSuffix("running") || state.hasSuffix("exists") || state.hasSuffix("nosync"):
             prices
         default: nil
         }

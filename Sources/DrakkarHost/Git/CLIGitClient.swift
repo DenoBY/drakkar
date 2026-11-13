@@ -748,8 +748,7 @@ package struct CLIGitClient: GitClient {
         if try await isMerging(in: repository) { throw GitError.mergeInProgress }
         if try await isRebasing(in: repository) { throw GitError.rebaseInProgress }
         let status = try await status(in: repository)
-        // `--autostash` stashes tracked changes only; untracked files stay where they are.
-        let hasStashable = status.changes.contains { $0.kind != .untracked }
+        let hasStashable = !status.stashablePaths.isEmpty
         let stashBefore = try await stashTop(in: repository)
         let modeFlag = mode == .rebase ? "--rebase" : "--no-rebase"
         // A branch without an upstream names what to bring in: plain `git pull` has nothing to go by.
@@ -762,16 +761,86 @@ package struct CLIGitClient: GitClient {
             )
         } catch {
             // Exit status 1 is a merge or rebase that stopped on conflicts; any other failure changed nothing.
-            if case GitError.commandFailed(_, 1, _, _) = error { try await undoStoppedUpdate(mode, in: repository) }
+            if case GitError.commandFailed(_, 1, _, _) = error {
+                try await undoStoppedUpdate(mode, of: "FETCH_HEAD", in: repository)
+            }
             throw error
         }
-        // git exits 0 when the update went through but putting the changes back clashed: the stash
-        // keeps them under a new entry of its own.
-        let stashAfter = try await stashTop(in: repository)
-        if let stashAfter, stashAfter != stashBefore, try await stashSubject(in: repository) == "autostash" {
-            return .keptInStash(commit: stashAfter)
+        return try await autostashRestore(after: stashBefore, stashed: hasStashable, in: repository)
+    }
+
+    package func update(_ mode: PullMode, onto upstream: String, in repository: URL) async throws
+        -> UncommittedRestore
+    {
+        // Undoing a stop below must never undo a merge or rebase the user started.
+        if try await isMerging(in: repository) { throw GitError.mergeInProgress }
+        if try await isRebasing(in: repository) { throw GitError.rebaseInProgress }
+        guard let target = try await revision("\(upstream)^{commit}", in: repository) else {
+            throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(upstream) is not a commit")
         }
-        return hasStashable ? .restored : .nothingToRestore
+        let status = try await status(in: repository)
+        let fastForward = try await git(
+            ["merge-base", "--is-ancestor", "HEAD", target],
+            in: repository,
+            accepting: [0, 1]
+        ).succeeded
+        // A branch with no commits of its own has nothing to replay: Rebase moves it forward like a merge.
+        let rebases = mode == .rebase && !fastForward
+        let stashes =
+            rebases
+            ? !status.stashablePaths.isEmpty
+            : try await updateMeetsUncommitted(status, at: target, in: repository)
+        // The commit read above, not the name: a background fetch may move the upstream meanwhile, and the
+        // stash decision and the undo below are about this commit. A merge commit still names the upstream, as
+        // git's own message for it would.
+        let command =
+            rebases
+            ? ["rebase"]
+            : mode == .rebase
+                ? ["merge", "--ff-only"] : ["merge", "--no-edit", "-m", "Merge remote-tracking branch '\(upstream)'"]
+        let stashBefore = try await stashTop(in: repository)
+        do {
+            // The flag either way: the user's `merge.autoStash` or `rebase.autoStash` must not decide it.
+            try await git(command + [stashes ? "--autostash" : "--no-autostash", "--quiet", target], in: repository)
+        } catch {
+            if case GitError.commandFailed(_, 1, _, _) = error {
+                try await undoStoppedUpdate(rebases ? .rebase : .merge, of: target, in: repository)
+            }
+            throw error
+        }
+        return try await autostashRestore(after: stashBefore, stashed: stashes, in: repository)
+    }
+
+    /// Returns true when a merge of `target` into HEAD meets the uncommitted changes of `status`, so they go
+    /// into the stash for it: something is staged, or a changed tracked file is one the update changes.
+    ///
+    /// Untracked files never go into the stash; git refuses an update that would overwrite one.
+    private func updateMeetsUncommitted(_ status: StatusSnapshot, at target: String, in repository: URL)
+        async throws -> Bool
+    {
+        let local = status.stashablePaths
+        guard !local.isEmpty else { return false }
+        if status.changes.contains(where: { $0.isStaged || $0.kind == .conflicted }) { return true }
+        // Without rename detection a file the update moves counts at both of its paths.
+        let changed = try await git(
+            ["diff", "--name-only", "-z", "--no-renames", "HEAD", target, "--"],
+            in: repository
+        )
+        return changed.stdoutText.split(separator: "\0").contains { local.contains(String($0)) }
+    }
+
+    /// What became of the changes `--autostash` set aside, `stashed` telling whether it did.
+    ///
+    /// git exits 0 when the update went through but putting the changes back clashed: the stash keeps them under
+    /// a new entry of its own, above `before`.
+    private func autostashRestore(after before: String?, stashed: Bool, in repository: URL) async throws
+        -> UncommittedRestore
+    {
+        let after = try await stashTop(in: repository)
+        if let after, after != before, try await stashSubject(in: repository) == "autostash" {
+            return .keptInStash(commit: after)
+        }
+        return stashed ? .restored : .nothingToRestore
     }
 
     /// The reflog subject of `stash@{0}`: `autostash` for the entry `pull --autostash` leaves behind.
@@ -781,14 +850,18 @@ package struct CLIGitClient: GitClient {
         )
     }
 
-    /// Undoes the merge or rebase that this pull left halfway on conflicts, which also puts the autostashed
+    /// Undoes the merge or rebase that an update left halfway on conflicts, which also puts the autostashed
     /// changes back.
     ///
-    /// Only its own: the stopped merge must be of what the pull fetched (`MERGE_HEAD` is `FETCH_HEAD`), the
-    /// stopped rebase onto it. One that something else started meanwhile is left as it is.
+    /// Only its own: the stopped merge must be of `incoming` (`MERGE_HEAD`), the stopped rebase onto it. One that
+    /// something else started meanwhile is left as it is.
+    /// - Parameters:
+    ///   - mode: Whether the update merged or rebased.
+    ///   - incoming: What the update brought in: `FETCH_HEAD` for a pull, the upstream's commit otherwise.
+    ///   - repository: The working copy.
     /// - Throws: `GitError.updateConflicted` once it is undone; nothing when there is nothing of its own to undo.
-    private func undoStoppedUpdate(_ mode: PullMode, in repository: URL) async throws {
-        guard let fetched = try await revision("FETCH_HEAD", in: repository) else { return }
+    private func undoStoppedUpdate(_ mode: PullMode, of incoming: String, in repository: URL) async throws {
+        guard let fetched = try await revision(incoming, in: repository) else { return }
         let stoppedAt =
             mode == .rebase ? try await rebaseOnto(in: repository) : try await revision("MERGE_HEAD", in: repository)
         guard stoppedAt == fetched else { return }

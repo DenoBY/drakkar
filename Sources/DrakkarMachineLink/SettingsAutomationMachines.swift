@@ -120,7 +120,10 @@ package final class SettingsAutomationMachines {
         if let project, app.placePath(ofProjectAt: project, on: to.host) == nil {
             facts.cloneProject = project.lastPathComponent
         }
-        facts.blocker = blocker(of: machines.model.machine(named: target)?.health)
+        facts.targetWithoutSystemd = machines.model.details[target]?.noSystemd == true
+        facts.blocker =
+            blocker(of: machines.model.machine(named: target)?.health)
+            ?? connectionsBlocker(of: automation, to: target, app)
         let runner = AutomationMoveRunner(route: route, app: app, machines: model, perform: machines.model.perform)
         runner.openShell = openShell
         let sheet = MoveAutomationModel(facts: facts, mover: runner)
@@ -194,6 +197,15 @@ package final class SettingsAutomationMachines {
             let client = app.machines.link(of: name)?.client
         else { return nil }
         return (host, client)
+    }
+
+    /// What keeps the move of `automation` to the server `target` from starting for its connections: it uses some,
+    /// and the user turned that server's sync off, so its runs there would go without them.
+    private func connectionsBlocker(of automation: Automation, to target: String, _ app: AppStore) -> MoveBlocker? {
+        guard let server = app.machines.server(named: target), !server.syncConnections,
+            !app.connections.connections(usedBy: automation).isEmpty
+        else { return nil }
+        return .connectionsOff
     }
 
     /// What keeps a move to a machine of `health` from starting.

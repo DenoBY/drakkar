@@ -1781,6 +1781,9 @@ private actor DemoGit: GitClient {
     func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws -> UncommittedRestore {
         .nothingToRestore
     }
+    func update(_ mode: PullMode, onto upstream: String, in repository: URL) async throws -> UncommittedRestore {
+        .nothingToRestore
+    }
     func push(_ request: PushRequest, in repository: URL) async throws {}
     func deleteRemoteBranch(_ name: String, remote: String, in repository: URL) async throws {}
     func deleteRemoteBranch(_ name: String, remote: String, at tip: String, in repository: URL) async throws {}

@@ -17,8 +17,10 @@ struct Pushed {
 
     var repo: URL { disk.repo() }
 
-    init() async throws {
-        disk = try await DiskWorkspaces()
+    /// - Parameter gitThroughHost: Reaches git through this Mac's in-process host, as the app does.
+    /// - Throws: What making the repositories throws.
+    init(gitThroughHost: Bool = false) async throws {
+        disk = try await DiskWorkspaces(gitThroughHost: gitThroughHost)
         remote = disk.base.appending(path: "remote.git", directoryHint: .isDirectory)
         theirs = disk.base.appending(path: "theirs", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: remote, withIntermediateDirectories: true)
@@ -419,6 +421,7 @@ struct GitSafetyStoreTests {
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
         await store.load()
+        await store.refresh()
         #expect(store.behind == 1)
         let report = await store.update()
         let stash = try await pushed.disk.git("rev-parse", "refs/stash", in: pushed.repo)
@@ -429,6 +432,92 @@ struct GitSafetyStoreTests {
         #expect(store.error == nil)
         let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
         #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
+    }
+
+    @Test("Untracked files alone are no uncommitted changes to stash: Update counts none and moves the branch")
+    func updateWithUntrackedOnly() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("deploy/.env.dev", "local\n", in: pushed.repo)
+        try pushed.disk.write("logs/access.log", "line\n", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        await store.load()
+        await store.refresh()
+        #expect(store.behind == 1)
+        #expect(store.uncommitted == 0)
+        let report = await store.update()
+        #expect(report?.title == "Updated main: 1 commit, 1 file")
+        #expect(report?.keptStash == nil)
+        #expect(store.error == nil)
+        let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
+        #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
+        await #expect(throws: GitError.self) {
+            try await pushed.disk.git("rev-parse", "--verify", "--quiet", "refs/stash", in: pushed.repo)
+        }
+        let untracked = try await pushed.disk.git("status", "--porcelain", "-uall", in: pushed.repo)
+        #expect(untracked.split(separator: "\n").count == 2)
+    }
+
+    @Test("Update project opens on what the last fetch brought, with no network; refresh brings the rest")
+    func updateLoadsWithoutFetch() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        await store.load()
+        #expect(store.phase == .ready)
+        #expect(store.behind == 0)
+        #expect(store.canUpdate)
+        await store.refresh()
+        #expect(store.isFetching == false)
+        #expect(store.behind == 1)
+        #expect(store.error == nil)
+    }
+
+    @Test("A fetch that fails leaves Update on, and Update itself stops at it with nothing changed")
+    func updateStopsAtFailedFetch() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try await pushed.disk.git("fetch", "--quiet", in: pushed.repo)
+        let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
+        let gone = pushed.disk.base.appending(path: "gone.git").path(percentEncoded: false)
+        try await pushed.disk.git("remote", "set-url", "origin", gone, in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        await store.load()
+        await store.refresh()
+        #expect(store.behind == 1)
+        #expect(store.error?.hasPrefix("Fetch failed: ") == true)
+        #expect(store.canUpdate)
+        #expect(await store.update() == nil)
+        #expect(store.error?.hasPrefix("Fetch failed: ") == true)
+        #expect(store.phase == .ready)
+        #expect(try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo) == head)
+    }
+
+    @Test(
+        "A changed file the update does not change stays where it is: no stash, the change kept",
+        arguments: [false, true]
+    )
+    func updateLeavesUnmetChanges(throughHost: Bool) async throws {
+        let pushed = try await Pushed(gitThroughHost: throughHost)
+        try pushed.disk.write("local.txt", "committed\n", in: pushed.repo)
+        try await pushed.disk.commitAll("local", in: pushed.repo)
+        try await pushed.disk.git("push", "--quiet", "origin", "main", in: pushed.repo)
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("local.txt", "uncommitted\n", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client, mode: .rebase)
+        await store.load()
+        #expect(store.uncommitted == 1)
+        let report = await store.update()
+        #expect(report?.title == "Updated main: 1 commit, 1 file")
+        #expect(report?.detail == "Rebased onto origin/main")
+        let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
+        #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
+        #expect(try String(contentsOf: pushed.repo.appending(path: "local.txt"), encoding: .utf8) == "uncommitted\n")
+        #expect(try await pushed.disk.git("stash", "list", in: pushed.repo).isEmpty)
     }
 
     @Test("An update that conflicts is undone and says so")
