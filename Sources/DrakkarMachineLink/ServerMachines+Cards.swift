@@ -191,6 +191,8 @@ extension ServerMachines {
         setter.onIdentitySet = { [weak self] identity in self?.noteIdentity(name, identity) }
         let model = setter.makeModel()
         model.onClose = { [weak self] in self?.closeSetup() }
+        model.offersCancel = store.server(named: name)?.setupFinished == false
+        model.onCancelSetup = { [weak self] in self?.cancelSetup() }
         model.onOpenInTab = { [weak self] command in self?.onOpenInTab?(command) }
         model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
         if let resumed {
@@ -221,6 +223,28 @@ extension ServerMachines {
         if startingLink, let remote = remotes[open.name] { Task { await remote.start() } }
         // Its git step may have made the key or set the commits' name and email.
         lookAtGit(open.name)
+    }
+
+    /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes as Remove machine
+    /// takes it.
+    ///
+    /// The install under way stops first. A server that got nothing of Drakkar leaves at once; else Remove machine asks
+    /// in Settings › Machines, Stop drakkar-host and Delete ~/.drakkar-host ticked.
+    private func cancelSetup() {
+        guard let open = setup else { return }
+        let name = open.name
+        guard open.setter.stop() else {
+            closeSetup()
+            model.selected = name
+            onShowMachines?()
+            model.askToRemove(name, ticking: RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
+            return
+        }
+        // Not through closeSetup: its link would start, and put the host on the server.
+        setup = nil
+        open.shown.close()
+        Self.log.notice("Setup of \(name, privacy: .private) cancelled before anything went on the server")
+        Task { await remove(name, RemoveMachineChoice()) }
     }
 
     /// Reads the server's Claude sign-in again, after the setup changed it.

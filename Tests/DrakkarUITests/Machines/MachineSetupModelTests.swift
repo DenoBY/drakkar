@@ -216,6 +216,26 @@ struct MachineSetupModelTests {
         #expect(!setting.calls.contains { $0.hasPrefix("add") })
     }
 
+    @Test func cancelSetupShowsOnEveryStepButDoneOfASetupNotFinished() {
+        let model = model()
+        var cancelled = 0
+        model.onCancelSetup = { cancelled += 1 }
+        // A server set up before: the card fixes one step, Remove machine takes the server away.
+        #expect(!model.hasCancelSetup)
+        model.cancelSetup()
+        #expect(cancelled == 0)
+        model.offersCancel = true
+        for step in SetupStep.listed {
+            model.resume(at: step)
+            #expect(model.hasCancelSetup, "\(step)")
+        }
+        model.cancelSetup()
+        #expect(cancelled == 1)
+        model.resume(at: .done)
+        #expect(!model.hasCancelSetup)
+        #expect(setting.calls.isEmpty)
+    }
+
     @Test func aSecretPastedForOneWayIsDroppedWhenTheWayChanges() {
         let model = model()
         model.method = .apiKey

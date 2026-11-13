@@ -485,6 +485,17 @@ package final class ServerSetter: MachineSetting {
         stopLogin()
     }
 
+    /// Cancel setup: the install under way stops, and so does a sign-in waiting for its code.
+    ///
+    /// - Returns: Whether the server has nothing of Drakkar: no install ran from the card, and its first look found no
+    ///   host there.
+    func stop() -> Bool {
+        let installed = installing != nil || !(model?.installItems.isEmpty ?? true)
+        installing?.cancel()
+        stopLogin()
+        return !installed && server.check.installedBuilds.isEmpty
+    }
+
     private static func lastLines(_ text: String) -> String {
         text.split(whereSeparator: \.isNewline).suffix(3).joined(separator: "\n")
     }

@@ -687,6 +687,9 @@ struct MachineSetupView: View {
         CardFooter(hints: model.hints) {
             EmptyView()
         } buttons: {
+            if model.hasCancelSetup {
+                MachineButton(title: "Cancel setup", kind: .plain) { model.cancelSetup() }
+            }
             if let skip = model.skipTitle {
                 MachineButton(title: skip, kind: .plain) { model.skip() }
             }

@@ -343,6 +343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
+        machines?.onShowMachines = { [weak screens] in screens?.openSettings(page: SettingsPage.machines.rawValue) }
         let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
         self.settingsAwake = settingsAwake

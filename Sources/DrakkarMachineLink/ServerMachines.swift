@@ -132,6 +132,8 @@ package final class ServerMachines {
     package var onOpenInTab: ((_ command: String) -> Void)?
     /// Another project or folder… of the setup's First project: Welcome comes forward, whose projects' menus add them.
     package var onShowWelcome: (() -> Void)?
+    /// Cancel setup of a server Drakkar put something on: Settings comes forward on Machines, where Remove machine asks.
+    package var onShowMachines: (() -> Void)?
     /// The setup put Claude Code on the server named: its panes that did not start for want of it start again.
     package var onClaudeInstalled: ((_ server: String) -> Void)?
     /// The places of every known project on each server, open or not, by its name, as Settings › Machines lists them.

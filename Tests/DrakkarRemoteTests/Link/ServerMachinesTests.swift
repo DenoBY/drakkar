@@ -363,8 +363,8 @@ struct ServerMachinesTests {
     @Test func aHostThatDoesNotStopKeepsTheServerAndItsSheetSaysWhy() async throws {
         let (machines, store) = try await onlineServer()
         // host.shutdown is not answered: the host refuses it.
-        machines.model.askToRemove("dev-1")
-        machines.model.confirmRemove(RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
+        machines.model.askToRemove("dev-1", ticking: RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
+        machines.model.confirmRemove()
         #expect(machines.model.removal == .stopping)
         #expect(await eventually { machines.model.removal != .stopping })
         #expect(machines.model.removal == .stopFailed(.refused(HostError.notFound.words)))
@@ -423,6 +423,63 @@ struct ServerMachinesTests {
         machines.perform(.remove("dev-1", RemoveMachineChoice()))
         #expect(await eventually { store.servers.isEmpty })
         #expect(await host.params(of: "host.shutdown").isEmpty)
+        await store.stop()
+    }
+
+    /// A server Connect a server added, its setup open.
+    private func connected(_ list: MemoryList) async throws -> (ServerMachines, MachineStore) {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let (machines, store) = machines(list)
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.connectServer)
+        #expect(await eventually { machines.connecting != nil })
+        let card = try #require(machines.connecting?.card)
+        card.pick(card.hosts[0])
+        #expect(await eventually { machines.setup != nil })
+        return (machines, store)
+    }
+
+    @Test func cancelSetupBeforeTheInstallRemovesTheServerAtOnce() async throws {
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let (machines, store) = try await connected(list)
+        var shown = 0
+        machines.onShowMachines = { shown += 1 }
+        let model = try #require(machines.setup?.model)
+        #expect(model.hasCancelSetup)
+        model.cancelSetup()
+        #expect(machines.setup == nil)
+        #expect(await eventually { store.servers.isEmpty && machines.model.servers.isEmpty })
+        #expect(machines.model.removing == nil)
+        #expect(shown == 0)
+        #expect(await host.params(of: "host.shutdown").isEmpty)
+        await store.stop()
+        #expect(await list.list.servers.isEmpty)
+    }
+
+    @Test func cancelSetupAfterTheInstallAsksRemoveMachineWithEverythingTicked() async throws {
+        let (machines, store) = try await connected(MemoryList(MachineList(client: "mac-1")))
+        var shown = 0
+        machines.onShowMachines = { shown += 1 }
+        let model = try #require(machines.setup?.model)
+        // Install, under way when Cancel setup stops it.
+        model.confirm()
+        #expect(model.step == .install)
+        model.cancelSetup()
+        #expect(machines.setup == nil)
+        #expect(shown == 1)
+        #expect(machines.model.selected == "dev-4")
+        #expect(machines.model.removing == "dev-4")
+        #expect(machines.model.removeChoice == RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
+        #expect(store.servers.map(\.name) == ["dev-4"])
+        await store.stop()
+    }
+
+    @Test func aSetupOpenedOnAServerSetUpBeforeOffersNoCancelSetup() async throws {
+        let (machines, store) = try await onlineServer()
+        machines.perform(.showKey("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .git })
+        #expect(machines.setup?.model.hasCancelSetup == false)
         await store.stop()
     }
 

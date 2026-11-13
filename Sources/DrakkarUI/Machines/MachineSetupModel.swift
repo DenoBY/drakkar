@@ -312,6 +312,11 @@ package final class MachineSetupModel {
 
     /// Closes the card; the machine stays in Settings › Machines.
     @ObservationIgnored package var onClose: (() -> Void)?
+    /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes.
+    @ObservationIgnored package var onCancelSetup: (() -> Void)?
+    /// Whether the footer offers Cancel setup: the server's setup is not finished. A server set up before opens the
+    /// card to fix one step, and leaves the list only by Remove machine.
+    package var offersCancel = false
     /// Held by whoever shows the card, so a closed card does not keep the setup.
     @ObservationIgnored private weak var setting: (any MachineSetting)?
 
@@ -403,6 +408,9 @@ package final class MachineSetupModel {
 
     /// Back on the steps after the install; the install itself runs on.
     package var hasBack: Bool { step == .signIn || step == .git }
+
+    /// Whether the footer shows Cancel setup: on every step but Done.
+    package var hasCancelSetup: Bool { offersCancel && step != .done }
 
     package var hints: [KeyHint] {
         let close = KeyHint("Esc", "close")
@@ -588,6 +596,12 @@ package final class MachineSetupModel {
     package func placed(_ name: String, path: String) {
         placedProject = (name, path)
         advance(to: .done)
+    }
+
+    /// Cancel setup: the card closes, and the server goes with what the setup put on it.
+    package func cancelSetup() {
+        guard hasCancelSetup else { return }
+        onCancelSetup?()
     }
 
     /// Esc and Close: the card closes; an install still running finishes in the background.
