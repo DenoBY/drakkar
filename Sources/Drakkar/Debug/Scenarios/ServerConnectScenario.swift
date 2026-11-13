@@ -45,7 +45,8 @@ enum ServerConnectScenario {
         summary:
             "Connect a server on a Docker server: host key, requirements, Install puts this build's drakkar-host there "
             + "and it comes online, Claude Code's install fails without curl and Esc leaves the setup not finished on "
-            + "Welcome and in Settings › Machines; after ⌘Q the next launch reaches it again by its saved hostId",
+            + "Welcome and in Settings › Machines; after ⌘Q the next launch reaches it again by its saved hostId, and "
+            + "Cancel setup there removes it with its host",
         launches: 2,
         needsServer: true
     ) { s in
@@ -103,6 +104,8 @@ enum ServerConnectScenario {
             )
             _ = try s.ui.accessibleButton("Trust and connect", in: welcome)
             try s.check(!server.hostKeyTrusted, "the key not trusted yet", got: "in known_hosts")
+            // Taller than the list of hosts the card opened with.
+            try s.ui.requireMachineCardFits(in: welcome)
         }
         await s.shot("host-key", of: welcome)
 
@@ -130,6 +133,7 @@ enum ServerConnectScenario {
             try s.check(saved.map(\.name) == [server.name], "\(server.name) saved", got: "\(saved.map(\.name))")
             try s.check(saved[0].configHost == server.name, "saved as the config's host", got: "\(saved[0])")
             try s.check(saved[0].hostId == nil, "no host id before the host runs", got: saved[0].hostId ?? "")
+            try s.ui.requireMachineCardFits(in: welcome)
         }
         await s.shot("requirements", of: welcome)
 
@@ -150,6 +154,7 @@ enum ServerConnectScenario {
             hostId = try s.found(saved?.hostId, "the host id saved once the host answered")
             try s.check(saved?.lastSeen != nil, "when it was last seen", got: "never")
             try s.check(saved?.setupFinished == false, "the setup not finished", got: "finished")
+            try s.ui.requireMachineCardFits(in: welcome)
         }
         await s.shot("installed", of: welcome)
 
@@ -211,6 +216,36 @@ enum ServerConnectScenario {
             try ScenarioCheckFailure.requireEqual(id, hostId, "the same host on the server")
             let builds = try await server.run("ls ~/.drakkar-host/bin")
             try ScenarioCheckFailure.requireEqual(builds, build, "the host the first launch installed, no other")
+        }
+        try await cancelSetup(server, in: settings, s: s)
+    }
+
+    /// Cancel setup of a server with the host on it: Remove machine asks with Stop and Delete ticked, and Remove takes
+    /// the server off the list and the host off the server.
+    private static func cancelSetup(_ server: ScenarioServer, in settings: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click Continue setup…", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Continue setup…", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Set up server", in: settings), "the setup again", got: "not up")
+            _ = try s.ui.accessibleButton("Cancel setup", in: settings)
+        }
+        try await s.step("Click Cancel setup") {
+            try s.user.press(try s.ui.accessibleButton("Cancel setup", in: settings))
+        } expect: {
+            try s.check(!s.ui.showsText("Set up server", in: settings), "the setup closed", got: "still up")
+            try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "Remove machine", got: "not up")
+            let boxes = try ServerPlaceScenario.boxes(in: settings, s: s).map(\.value)
+            try s.check(boxes == ["on", "on"], "Stop and Delete ticked", got: "\(boxes)")
+            try s.ui.requireMachineCardFits(in: settings)
+        }
+        await s.shot("cancel-setup", of: settings)
+        try await s.step("Click Remove", within: .seconds(60)) {
+            try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
+        } expect: {
+            let saved = try SavedMachines.read(in: s.root).servers
+            try s.check(saved.isEmpty, "\(server.name) gone from the machine list", got: "\(saved.map(\.name))")
+            let folder = try await server.run("test -e ~/.drakkar-host && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(folder, "gone", "~/.drakkar-host on \(server.name)")
         }
     }
 

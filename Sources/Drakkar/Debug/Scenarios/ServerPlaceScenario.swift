@@ -317,6 +317,7 @@ enum ServerPlaceScenario {
             try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
             let boxes = try boxes(in: settings, s: s).map(\.value)
             try s.check(boxes == ["off", "off"], "Stop and Delete, both off", got: "\(boxes)")
+            try s.ui.requireMachineCardFits(in: settings)
         }
         try await s.step("Tick Stop drakkar-host, then Delete ~/.drakkar-host") {
             try s.user.press(try box(stopTitle, in: settings, s: s))
@@ -493,10 +494,10 @@ enum ServerPlaceScenario {
     }
 
     static let stopTitle = "Stop drakkar-host"
-    private static let deleteTitle = "Delete ~/.drakkar-host"
+    static let deleteTitle = "Delete ~/.drakkar-host"
 
     /// The boxes of the Remove sheet, Stop drakkar-host's and Delete ~/.drakkar-host's.
-    private static func boxes(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+    static func boxes(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
         -> [AccessibleElement]
     {
         [try box(stopTitle, in: window, s: s), try box(deleteTitle, in: window, s: s)]

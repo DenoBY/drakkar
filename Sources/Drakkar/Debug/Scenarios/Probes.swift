@@ -120,6 +120,23 @@ struct UIProbe {
         }
     }
 
+    /// Fails unless the machine card in `window` is as tall as its form: nothing of the form, its footer last, lies
+    /// below the card's edge for a scroll to reach. The window must leave the card room for its form.
+    func requireMachineCardFits(in window: NSWindow) throws(ScenarioCheckFailure) {
+        let card = views(in: window).first { $0.accessibilityIdentifier() == MachineCard.identifier }
+        guard let card else { throw ScenarioCheckFailure(expected: "a machine card", actual: summary(of: window)) }
+        let scroll = Self.subtree(card).compactMap { $0 as? NSScrollView }.first
+        guard let scroll, let form = scroll.documentView else {
+            throw ScenarioCheckFailure(expected: "the card's form in its scroll view", actual: "none")
+        }
+        let shown = scroll.contentView.bounds.height
+        try ScenarioCheckFailure.require(
+            form.frame.height <= shown + 1,
+            "the card as tall as its form",
+            got: "the form \(form.frame.height) tall in a card showing \(shown)"
+        )
+    }
+
     /// The sidebar row of the workspace whose name reads `name`.
     func workspaceRow(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> WorkspaceRowView {
         let row = views(in: window).compactMap { $0 as? WorkspaceRowView }.first { row in

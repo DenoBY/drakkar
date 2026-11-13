@@ -32,6 +32,9 @@ package final class MachineCard {
         surface.onCancel = { [weak self] in self?.onCancel?() }
     }
 
+    /// The accessibility identifier of a card's surface, which the scenarios find it by.
+    package static let identifier = "machineCard"
+
     /// Whether the card is up.
     package var isShown: Bool { host != nil }
 
@@ -114,6 +117,7 @@ private final class CardSurface: Surface {
             cornerRadius: DesignTokens.Radius.lg
         )
         clipsToBounds = true
+        setAccessibilityIdentifier(MachineCard.identifier)
     }
 
     @available(*, unavailable)
