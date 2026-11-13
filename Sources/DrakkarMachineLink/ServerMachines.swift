@@ -653,6 +653,7 @@ package final class ServerMachines {
             }
             detail.projects = projects[server.name] ?? []
             detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
+            detail.setupCardDone = server.setupCardDone == true
             detail.restarting = restarting.contains(server.name)
             details[server.name] = detail
             if answers { keepKnown(detail, of: server) }

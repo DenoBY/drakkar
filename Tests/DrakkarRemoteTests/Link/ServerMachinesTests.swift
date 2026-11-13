@@ -378,11 +378,10 @@ struct ServerMachinesTests {
         let (machines, store) = try await onlineServer()
         #expect(await eventually { machines.model.details["dev-1"]?.commits == "Novak.J · deno@example.com" })
         #expect(machines.model.details["dev-1"]?.git != nil)
-        // Continue setup… of the box of the steps left opens the setup at the first of them.
+        // The link of the strip of what the server lacks opens the setup at that step.
         let detail = try #require(machines.model.details["dev-1"])
         let left = try #require(detail.stepsLeft.first)
         let link = try #require(machines.model.servers.first?.banner(detail)?.action)
-        #expect(link.title == "Continue setup…")
         machines.perform(link.action)
         #expect(await eventually { machines.setup?.model.step == left })
         machines.setup?.model.close()
@@ -404,6 +403,32 @@ struct ServerMachinesTests {
         model.close()
         machines.perform(.addProject("dev-1"))
         #expect(await eventually { machines.setup?.model.step == .project })
+        await store.stop()
+    }
+
+    @Test func doneOnTheSetupsLastStepTakesTheStepsLeftOffThePanelForGood() async throws {
+        let (machines, store) = try await onlineServer()
+        #expect(await eventually { machines.model.details["dev-1"]?.git != nil })
+        func strip() -> MachineBanner? {
+            machines.model.details["dev-1"].flatMap { machines.model.servers.first?.banner($0) }
+        }
+        #expect(strip()?.text == "No project on the server yet")
+        // Closed before its last step, the card leaves the strip up.
+        machines.perform(.addProject("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .project })
+        machines.setup?.model.close()
+        #expect(store.servers.first?.setupCardDone == nil)
+        #expect(strip() != nil)
+        // Skip, then Done: the user decided.
+        machines.perform(.addProject("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .project })
+        let model = try #require(machines.setup?.model)
+        model.skip()
+        model.confirm()
+        #expect(machines.setup == nil)
+        #expect(store.servers.first?.setupCardDone == true)
+        #expect(machines.model.details["dev-1"]?.stepsLeft.contains(.project) == true)
+        #expect(strip() == nil)
         await store.stop()
     }
 

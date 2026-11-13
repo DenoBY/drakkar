@@ -349,11 +349,11 @@ struct MachinesModelTests {
         #expect(row?.links.map(\.title) == ["Add a project…"])
     }
 
-    @Test func aFinishedSetupTellsTheOptionalStepsLeftInAOneLineStripAndContinuesAtTheFirst() {
+    @Test func aFinishedSetupTellsWhatTheServerLacksInAOneLineStripWithTheLinkToIt() {
         func left(_ detail: MachineDetail) -> MachineBanner? { Self.dev1.banner(detail) }
         var detail = MachineDetail()
         detail.git = .noKey
-        #expect(left(detail)?.text == "Git access and First project left")
+        #expect(left(detail)?.text == "No project and no git access yet")
         #expect(left(detail)?.title == nil && left(detail)?.look == .plain && left(detail)?.isStrip == true)
         #expect(left(detail)?.action == MachineFactRow.Link("Continue setup…", .showKey("dev-1")))
         #expect(!Self.dev1.rows(detail).contains { $0.label == "Setup" })
@@ -363,13 +363,13 @@ struct MachinesModelTests {
             GitHosting(host: "gitlab.com", projects: ["drakkar"]),
         ])
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 0)]
-        #expect(left(detail)?.text == "Git access left")
-        #expect(left(detail)?.action?.action == .showKey("dev-1"))
+        #expect(left(detail)?.text == "Git access not checked yet")
+        #expect(left(detail)?.action == MachineFactRow.Link("Check…", .checkGitAccess("dev-1")))
         detail.git?.hostings[1].access = .fetchAndPush
         #expect(left(detail) == nil)
         detail.projects = []
-        #expect(left(detail)?.text == "First project left")
-        #expect(left(detail)?.action?.action == .addProject("dev-1"))
+        #expect(left(detail)?.text == "No project on the server yet")
+        #expect(left(detail)?.action == MachineFactRow.Link("Add a project…", .addProject("dev-1")))
         let projects = Self.dev1.rows(detail).first { $0.label == "Projects" }
         #expect(projects?.lines == [[MachineFactRow.Span("none yet", .muted)]])
         #expect(projects?.links == [MachineFactRow.Link("Add a project…", .addProject("dev-1"))])
@@ -377,6 +377,13 @@ struct MachinesModelTests {
         detail.git = GitFacts()
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 0)]
         #expect(left(detail) == nil)
+        // The setup card ended on its last step: what it left undone was the user's choice.
+        detail.git = .noKey
+        detail.projects = []
+        detail.setupCardDone = true
+        #expect(detail.stepsLeft == [.git, .project])
+        #expect(left(detail) == nil)
+        #expect(Self.dev1.rows(detail).first { $0.label == "Projects" }?.links.map(\.title) == ["Add a project…"])
         // This Mac has no setup.
         #expect(Self.thisMac.banner(MachineDetail()) == nil)
     }
@@ -389,10 +396,10 @@ struct MachinesModelTests {
         ]
         for health in quiet {
             let server = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12", health: health)
-            #expect(server.banner(detail)?.text.hasSuffix(" left") != true, "\(health)")
+            #expect(server.banner(detail)?.text.hasSuffix(" yet") != true, "\(health)")
         }
         let noAccess = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12", health: .attention(.noGitAccess))
-        #expect(noAccess.banner(detail)?.text == "Git access and First project left")
+        #expect(noAccess.banner(detail)?.text == "No project and no git access yet")
         // Offline, a server with no project keeps its Projects line; its Add a project… waits for the server.
         #expect(Self.home.rows(detail).first { $0.label == "Projects" }?.lines == [[.init("none yet", .muted)]])
     }

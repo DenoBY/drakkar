@@ -37,6 +37,8 @@ package struct MachineDetail: Hashable, Sendable {
     package var sandbox: SandboxFacts?
     /// The step its setup was closed at, for a setup not finished.
     package var setupStep: SetupStep?
+    /// The user ended the setup card on its last step: what it left undone stays so without a reminder.
+    package var setupCardDone = false
     /// How long this Mac has been connected to it, such as `3 days`; `nil` while it is not.
     package var connectedFor: String?
     /// The name of the machine's own time zone, such as `Etc/UTC`; `nil` when it did not tell.
@@ -347,20 +349,19 @@ extension MachineSummary {
         }
     }
 
-    /// `Git access and First project left` with Continue setup… opening the setup at the first of them, while a server
-    /// that answers lacks a step its finished setup left undone.
+    /// What a server that answers lacks of the steps its finished setup left undone, with the link straight to it:
+    /// Add a project…, Check… at Git access with the check run, or Continue setup… at the first of both; none once the
+    /// user ended the setup card on its last step.
     private func stepsLeftBanner(_ detail: MachineDetail) -> MachineBanner? {
         let left = detail.stepsLeft
-        guard kind == .server, let first = left.first else { return nil }
-        // Show key opens the setup at Git access, Add a project… at First project.
-        let action: MachineAction = first == .git ? .showKey(name) : .addProject(name)
-        return MachineBanner(
-            look: .plain,
-            title: nil,
-            text: "\(left.map(\.title).joined(separator: " and ")) left",
-            action: .init("Continue setup…", action),
-            isStrip: true
-        )
+        guard kind == .server, !detail.setupCardDone, !left.isEmpty else { return nil }
+        let (text, link): (String, MachineFactRow.Link) =
+            switch (left.contains(.git), left.contains(.project)) {
+            case (true, true): ("No project and no git access yet", .init("Continue setup…", .showKey(name)))
+            case (true, false): ("Git access not checked yet", .init("Check…", .checkGitAccess(name)))
+            default: ("No project on the server yet", .init("Add a project…", .addProject(name)))
+            }
+        return MachineBanner(look: .plain, title: nil, text: text, action: link, isStrip: true)
     }
 
     /// The lines of the machine's panel, in order.

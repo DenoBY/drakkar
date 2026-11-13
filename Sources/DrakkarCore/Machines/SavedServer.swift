@@ -26,6 +26,9 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     /// The step the setup was closed at before its end, by its name (`install`, `signIn`…), where Continue setup…
     /// picks it up; `nil` once it finished.
     package var setupStep: String?
+    /// Whether the user ended the setup card on its last step: the optional steps it left undone were their choice,
+    /// and the panel no longer asks for them; `nil` until then.
+    package var setupCardDone: Bool?
     /// When its host last answered.
     package var lastSeen: Date?
     /// What its host last told of the server: its panel shows it while the server does not answer, also on a launch

@@ -216,7 +216,7 @@ extension ServerMachines {
         }
         setter.onAddProject = { [weak self] project in
             // Add to takes over from the setup, which is done by then.
-            self?.closeSetup()
+            self?.closeSetup(atItsEnd: true)
             self?.onAddProject?(name, project)
         }
         setter.onClaudeInstalled = { [weak self] in
@@ -260,10 +260,13 @@ extension ServerMachines {
 
     /// Closes the setup's card; its install, if under way, goes on.
     ///
-    /// - Parameter startingLink: Whether the server's link starts, once its setup finished or Install ran: a setup
-    ///   closed before Install puts nothing on the server, not even an update of a host left there before, until
-    ///   Install or Continue setup… asks for it.
-    func closeSetup(startingLink: Bool = true) {
+    /// - Parameters:
+    ///   - startingLink: Whether the server's link starts, once its setup finished or Install ran: a setup closed
+    ///     before Install puts nothing on the server, not even an update of a host left there before, until Install or
+    ///     Continue setup… asks for it.
+    ///   - atItsEnd: Whether the user ended the card on its last step another way than from Done, as Add <project>…
+    ///     does.
+    func closeSetup(startingLink: Bool = true, atItsEnd: Bool = false) {
         guard let open = setup else { return }
         setup = nil
         open.shown.close()
@@ -271,6 +274,12 @@ extension ServerMachines {
         let finished = store.server(named: open.name)?.setupFinished != false
         if !finished {
             store.update(open.name) { $0.setupStep = open.model.step.key }
+            refresh()
+        }
+        // Gone through to its end, the card left its optional steps undone by the user's choice: the panel stops
+        // asking for them.
+        if atItsEnd || open.model.step == .done, store.server(named: open.name)?.setupCardDone != true {
+            store.update(open.name) { $0.setupCardDone = true }
             refresh()
         }
         let installed = !open.model.installItems.isEmpty

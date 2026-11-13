@@ -14,7 +14,7 @@ import os
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
 /// done, loading, loading-failed>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
-/// settings-machines-<dev, left (Git access left, host restarting), home, dev2, dev3, dev4 (setup not finished),
+/// settings-machines-<dev, left (no git access yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
 /// mac, empty, remove, remove-stopping, remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor

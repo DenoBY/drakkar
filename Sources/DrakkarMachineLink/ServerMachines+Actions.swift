@@ -18,8 +18,8 @@ struct SetupResume {
 
     /// Where the link of `action` opens the card: Show key, Set up git access… and Change… of Commits as at Git
     /// access, Check… there with the checks run, Add a project… at First project, Fix on server… of a missing
-    /// sandbox at Requirements with its sudo password asked. Continue setup… of a finished setup's box of steps left is
-    /// Show key or Add a project…, by the first step left.
+    /// sandbox at Requirements with its sudo password asked. Continue setup… of the strip of a server with neither git
+    /// access nor a project is Show key.
     init(of action: MachineAction) {
         switch action {
         case .checkGitAccess: self.init(step: .git, checkingAccess: true)
