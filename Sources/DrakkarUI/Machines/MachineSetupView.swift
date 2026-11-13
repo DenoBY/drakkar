@@ -442,12 +442,13 @@ struct MachineSetupView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
             Text("How the server reaches origin — once, so its agents push while this Mac sleeps")
                 .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
+            // The name over the key's block, which takes the whole width: beside it the name floated at the block's
+            // top edge, above the key's first line.
+            VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
                 HStack(spacing: DesignTokens.Space.s6) {
                     MachineIcon(icon: .key)
                     Text("Key for this server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 }
-                .padding(.top, DesignTokens.Space.s6)
                 CommandBox(text: model.serverKey)
             }
             note(
@@ -480,6 +481,18 @@ struct MachineSetupView: View {
     }
 
     private func hostingRow(_ hosting: GitHosting) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            hostingLine(hosting)
+            // Why git refused, under the row at its whole width: in the row's column it broke into a narrow tower.
+            if case .denied(let reason) = hosting.access, !reason.isEmpty {
+                CommandBox(text: reason)
+                    .padding(.horizontal, DesignTokens.Space.s12)
+                    .padding(.bottom, DesignTokens.Space.s12)
+            }
+        }
+    }
+
+    private func hostingLine(_ hosting: GitHosting) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
             Text(hosting.host).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
                 .frame(width: MachineSetupMetrics.hostingWidth, alignment: .leading)
@@ -522,15 +535,14 @@ struct MachineSetupView: View {
                 ],
                 font: fonts.field
             )
-        case .denied(let reason):
+        case .denied:
             MachineText.spans(
                 [
                     .init(text: "✕ ", color: Theme.Color.statusWaiting),
-                    .init(text: "no access: \(reason)", color: Theme.Color.textMuted),
+                    .init(text: "no access", color: Theme.Color.textMuted),
                 ],
                 font: fonts.field
             )
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
