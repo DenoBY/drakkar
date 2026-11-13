@@ -7,9 +7,10 @@ import Testing
 /// password, and `fake-drakkar-host` in place of `drakkar-host proxy --stdio`.
 ///
 /// The container listens on 127.0.0.1 at the first port of this workspace (`DRAKKAR_PORT_BASE`, else
-/// `PORT`, else 41000). It has a name of its own and a label, is removed when the suite ends, and
-/// exits by itself after half an hour if a run is killed first. ssh runs with a config file of its own (`-F`), so `~/.ssh` and the user's agent are
-/// never read or written.
+/// `PORT`, else 41000). It has a name of its own and a label with the run's process, is removed when the suite ends,
+/// and exits by itself after half an hour if a run is killed first; the next run removes it sooner, since it would
+/// hold the port. ssh runs with a config file of its own (`-F`), so `~/.ssh` and the user's agent are never read or
+/// written.
 struct DockerSSHServer: Sendable {
     /// The workspace's first port: the container's.
     static let port: Int = {
@@ -34,6 +35,8 @@ struct DockerSSHServer: Sendable {
         return Int(UInt16(bigEndian: address.sin_port))
     }
     static let label = "dev.drakkar.remote-tests"
+    /// The label of the run's process: a later run removes what a killed one left on the port.
+    static let ownerKey = "dev.drakkar.remote-tests.owner"
     /// Seconds the container lives at most.
     static let lifetime = 1800
     static let image = "drakkar-remote-tests-sshd:1"
@@ -114,11 +117,13 @@ struct DockerSSHServer: Sendable {
         let publicKey = try String(contentsOfFile: folder + "/id.pub", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         try await run(docker, ["build", "-q", "-t", image, fixtures.path])
+        await removeLeftovers(docker: docker)
         let container = "drakkar-remote-tests-" + UUID().uuidString.prefix(8).lowercased()
         try await run(
             docker,
             [
-                "run", "-d", "--rm", "--name", container, "--label", label, "-p", "127.0.0.1:\(port):22",
+                "run", "-d", "--rm", "--name", container, "--label", label, "--label", "\(ownerKey)=\(getpid())",
+                "-p", "127.0.0.1:\(port):22",
                 "-e", "AUTHORIZED_KEY=\(publicKey)", "-e", "PASSWORD=\(password)", "-e", "LIFETIME=\(lifetime)", image,
             ]
         )
@@ -165,6 +170,18 @@ struct DockerSSHServer: Sendable {
             """
         try config.write(toFile: folder + "/ssh_config", atomically: true, encoding: .utf8)
         return DockerSSHServer(folder: folder, container: container)
+    }
+
+    /// Removes the containers of runs whose process is gone, such as a run killed before its suite ended.
+    static func removeLeftovers(docker: String) async {
+        let listed = try? await runToEnd(docker, ["ps", "-aq", "--filter", "label=\(label)"], environment: environment)
+        for id in (listed?.output ?? "").split(separator: "\n").map(String.init) {
+            let format = "{{index .Config.Labels \"\(ownerKey)\"}}"
+            let owner = try? await runToEnd(docker, ["inspect", "--format", format, id], environment: environment)
+            let pid = Int32((owner?.output ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            guard let pid, kill(pid, 0) != 0, errno == ESRCH else { continue }
+            _ = try? await runToEnd(docker, ["rm", "-f", id], environment: environment)
+        }
     }
 
     /// Removes the container and the folder.
