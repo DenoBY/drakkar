@@ -17,7 +17,8 @@ package enum AttachHelper {
     ///   - socket: The app's attach socket.
     ///   - pane: The pane the app started the helper for.
     ///   - token: The pane's token.
-    ///   - size: The surface's size when the helper starts.
+    ///   - size: The surface's size when the app made the helper's command; the size of `output` wins when it is a
+    ///     terminal: the surface may have laid out anew before it started the helper.
     ///   - input: The terminal's input; put in raw mode when it is a terminal.
     ///   - output: Where the session's bytes go.
     /// - Returns: 0 when the session ended, 1 when the app refused or went away.
@@ -40,10 +41,14 @@ package enum AttachHelper {
         await connection.start()
         let inputStream: UInt32 = 1
         let calls = HelperCalls(connection: connection)
+        // Before the size is read: a SIGWINCH that comes meanwhile is not lost.
+        let sizes = SurfaceSizes(of: output)
+        defer { sizes.stop() }
+        let opened = sizes.current ?? size
         guard
             let attachment = try? await calls.call(
                 .attachOpen,
-                AttachOpenParams(pane: pane, token: token, size: size, inputStream: inputStream)
+                AttachOpenParams(pane: pane, token: token, size: opened, inputStream: inputStream)
             )
         else {
             FileHandle.standardError.write(Data("drakkar-remote: the app does not know this pane\n".utf8))
@@ -54,7 +59,7 @@ package enum AttachHelper {
         defer { raw?.restore() }
         let stream = await connection.inboundStream(attachment.streamId).confirmedWhenProcessed
         readInput(from: input, to: connection, on: inputStream)
-        let resizes = followResizes(of: output, calls: calls)
+        let resizes = follow(sizes, after: opened, calls: calls)
         defer { resizes.cancel() }
         let ended = await write(stream, to: output)
         await connection.close()
@@ -112,25 +117,18 @@ package enum AttachHelper {
         thread.start()
     }
 
-    /// Tells the app the surface's size after each SIGWINCH.
-    private static func followResizes(of terminal: Int32, calls: HelperCalls) -> Task<Void, Never> {
-        let signals = DispatchSource.makeSignalSource(
-            signal: SIGWINCH,
-            queue: DispatchQueue(label: "dev.drakkar.attach.winch")
-        )
-        signal(SIGWINCH, SIG_IGN)
-        let (sizes, continuation) = AsyncStream.makeStream(of: TerminalSize.self, bufferingPolicy: .bufferingNewest(1))
-        signals.setEventHandler {
-            var window = winsize()
-            guard ioctl(terminal, TIOCGWINSZ, &window) == 0, window.ws_col > 0, window.ws_row > 0 else { return }
-            continuation.yield(TerminalSize(cols: window.ws_col, rows: window.ws_row))
-        }
-        signals.resume()
-        return Task {
-            for await size in sizes {
+    /// Tells the app each new size of the surface.
+    private static func follow(
+        _ sizes: SurfaceSizes,
+        after opened: TerminalSize,
+        calls: HelperCalls
+    ) -> Task<Void, Never> {
+        Task {
+            var told = opened
+            for await size in sizes.changes where size != told {
                 _ = try? await calls.call(.attachResize, AttachResizeParams(size: size))
+                told = size
             }
-            signals.cancel()
         }
     }
 
@@ -204,6 +202,49 @@ private actor HelperCalls {
             continuation.resume(returning: nil)
         }
         waiting = [:]
+    }
+}
+
+/// The sizes of the helper's terminal: its size now, and a new one after each SIGWINCH.
+private final class SurfaceSizes: Sendable {
+    let changes: AsyncStream<TerminalSize>
+    private let terminal: Int32
+    private let signals: any DispatchSourceSignal
+
+    init(of terminal: Int32) {
+        self.terminal = terminal
+        let (changes, continuation) = AsyncStream.makeStream(
+            of: TerminalSize.self,
+            bufferingPolicy: .bufferingNewest(1)
+        )
+        self.changes = changes
+        signals = DispatchSource.makeSignalSource(
+            signal: SIGWINCH,
+            queue: DispatchQueue(label: "dev.drakkar.attach.winch")
+        )
+        signal(SIGWINCH, SIG_IGN)
+        signals.setEventHandler {
+            if let size = Self.size(of: terminal) { continuation.yield(size) }
+        }
+        signals.setCancelHandler {
+            continuation.finish()
+        }
+        signals.resume()
+    }
+
+    /// The terminal's size now; `nil` when it is no terminal.
+    var current: TerminalSize? {
+        Self.size(of: terminal)
+    }
+
+    func stop() {
+        signals.cancel()
+    }
+
+    private static func size(of terminal: Int32) -> TerminalSize? {
+        var window = winsize()
+        guard ioctl(terminal, TIOCGWINSZ, &window) == 0, window.ws_col > 0, window.ws_row > 0 else { return nil }
+        return TerminalSize(cols: window.ws_col, rows: window.ws_row)
     }
 }
 

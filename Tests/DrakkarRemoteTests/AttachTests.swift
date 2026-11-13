@@ -146,6 +146,63 @@ struct AttachTests {
     }
 
     @Test
+    func sessionTakesTheSizeOfTheSurfaceTheHelperRunsInAndItsResizes() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        // The window laid out after the app made the helper's command, and before the surface started it.
+        let surface = try PlayedSurface(TerminalSize(cols: 132, rows: 43))
+        let helper = RunningHelper(
+            socket: broker.socketPath,
+            pane: "pane",
+            token: token,
+            in: surface,
+            commandSize: TerminalSize(cols: 80, rows: 24)
+        )
+        #expect(await eventually { helper.written.hasPrefix("\u{1B}cscreen") })
+        #expect(terminals.attaches.first?.size == TerminalSize(cols: 132, rows: 43))
+        surface.resize(to: TerminalSize(cols: 150, rows: 50))
+        #expect(await eventually { terminals.size == TerminalSize(cols: 150, rows: 50) })
+        await terminals.end()
+        #expect(await helper.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
+    func resizeSentWhileTheAttachIsOnItsWayIsTheSessionsSize() async throws {
+        let terminals = PlayedTerminals(holdsAttach: true)
+        let engine = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
+            platform: PlayedPlatform(terminals: terminals),
+            storage: .inMemory,
+            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
+            agents: AgentRegistry([])
+        )
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let surface = try PlayedSurface(TerminalSize(cols: 132, rows: 43))
+        let helper = RunningHelper(
+            socket: broker.socketPath,
+            pane: "pane",
+            token: token,
+            in: surface,
+            commandSize: TerminalSize(cols: 80, rows: 24)
+        )
+        #expect(await eventually { terminals.attachesAsked == 1 })
+        // The window's first layout, while the host has not taken the attach yet.
+        surface.resize(to: TerminalSize(cols: 150, rows: 50))
+        #expect(await eventually { terminals.size == TerminalSize(cols: 150, rows: 50) })
+        terminals.releaseAttach()
+        #expect(await eventually { helper.written.hasPrefix("\u{1B}cscreen") })
+        #expect(terminals.attaches.first?.size == TerminalSize(cols: 132, rows: 43))
+        #expect(await eventually { terminals.size == TerminalSize(cols: 150, rows: 50) })
+        await terminals.end()
+        #expect(await helper.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
     func helperThatLeavesDetachesTheSession() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()
@@ -257,6 +314,28 @@ final class RunningHelper: Sendable {
         }
     }
 
+    /// Runs the helper in `terminal`, as a surface runs it, with the size its command was made with.
+    init(socket: String, pane: String, token: String, in terminal: PlayedSurface, commandSize: TerminalSize) {
+        input = terminal.main
+        let output = output
+        terminal.main.readabilityHandler = { handle in
+            let data = handle.availableData
+            output.withLock { $0 += [UInt8](data) }
+        }
+        run = Task {
+            let status = await AttachHelper.run(
+                socket: socket,
+                pane: pane,
+                token: token,
+                size: commandSize,
+                input: terminal.side,
+                output: terminal.side
+            )
+            withExtendedLifetime(terminal) {}
+            return status
+        }
+    }
+
     /// What the helper wrote so far.
     var written: String { output.withLock { String(validating: $0, as: UTF8.self) ?? "" } }
 
@@ -266,6 +345,35 @@ final class RunningHelper: Sendable {
 
     func status() async -> Int32 {
         await run.value
+    }
+}
+
+/// The pseudo-terminal of a surface: the helper runs on its side, the surface holds its main end.
+final class PlayedSurface: Sendable {
+    let main: FileHandle
+    let side: Int32
+
+    init(_ size: TerminalSize) throws {
+        var main: Int32 = -1
+        var side: Int32 = -1
+        var window = winsize(ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0)
+        guard openpty(&main, &side, nil, nil, &window) == 0 else { throw POSIXError(.ENXIO) }
+        self.main = FileHandle(fileDescriptor: main, closeOnDealloc: true)
+        self.side = side
+    }
+
+    // The main end first: its close ends the helper's read of the side, which would hold the side's close forever.
+    deinit {
+        main.readabilityHandler = nil
+        try? main.close()
+        close(side)
+    }
+
+    /// Lays the surface out anew: its terminal takes `size`, and the helper, which runs in this process, a SIGWINCH.
+    func resize(to size: TerminalSize) {
+        var window = winsize(ws_row: size.rows, ws_col: size.cols, ws_xpixel: 0, ws_ypixel: 0)
+        _ = ioctl(main.fileDescriptor, TIOCSWINSZ, &window)
+        kill(getpid(), SIGWINCH)
     }
 }
 
@@ -291,12 +399,17 @@ private struct NoProcesses: ProcessRunner {
 /// A session the test plays: each attach gets a snapshot of epoch 1 at offset 0, then what the test sends.
 final class PlayedTerminals: HostTerminals {
     private let state: Shared<State>
+    /// What an attach waits for before it takes the session, when the test holds attaches.
+    private let gate: (stream: AsyncStream<Void>, continuation: AsyncStream<Void>.Continuation)?
 
-    /// - Parameter gone: Whether the session is gone from the start, as on a host that restarted.
-    init(gone: Bool = false) {
+    /// - Parameters:
+    ///   - gone: Whether the session is gone from the start, as on a host that restarted.
+    ///   - holdsAttach: Whether an attach waits for ``releaseAttach()`` before it takes the session.
+    init(gone: Bool = false, holdsAttach: Bool = false) {
         var state = State()
         state.isGone = gone
         self.state = Shared(state)
+        gate = holdsAttach ? AsyncStream.makeStream(of: Void.self) : nil
     }
 
     private struct State {
@@ -305,6 +418,10 @@ final class PlayedTerminals: HostTerminals {
         var output: [UInt8] = []
         var feeds: [AsyncStream<DataChunk>.Continuation] = []
         var detaches = 0
+        /// The attaches that came, held or not.
+        var attachesAsked = 0
+        /// The session's size: the last an attach or a resize gave it, as a session's terminal and PTY take it.
+        var size: TerminalSize?
         /// The session is gone, as after its machine restarted: an attach finds nothing.
         var isGone = false
     }
@@ -312,16 +429,28 @@ final class PlayedTerminals: HostTerminals {
     var attaches: [TerminalAttachParams] { state.withLock { $0.attaches } }
     var typed: String { state.withLock { String(validating: $0.typed, as: UTF8.self) ?? "" } }
     var detaches: Int { state.withLock { $0.detaches } }
+    var attachesAsked: Int { state.withLock { $0.attachesAsked } }
+    var size: TerminalSize? { state.withLock { $0.size } }
+
+    /// Lets the held attaches take the session.
+    func releaseAttach() {
+        gate?.continuation.finish()
+    }
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         throw .notFound
     }
 
     func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
+        state.withLock { $0.attachesAsked += 1 }
+        if let gate {
+            for await _ in gate.stream {}
+        }
         if state.withLock({ $0.isGone }) { throw .notFound }
         let (chunks, continuation) = AsyncStream.makeStream(of: DataChunk.self)
         let output = state.withLock { state in
             state.attaches.append(params)
+            state.size = params.size
             state.typed = []
             state.feeds.append(continuation)
             return state.output
@@ -369,7 +498,9 @@ final class PlayedTerminals: HostTerminals {
         }
     }
 
-    func resize(_ params: TerminalResizeParams) async throws(HostError) {}
+    func resize(_ params: TerminalResizeParams) async throws(HostError) {
+        state.withLock { $0.size = params.size }
+    }
 
     func close(_ session: TerminalSessionID) async throws(HostError) {}
 

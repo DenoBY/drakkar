@@ -270,6 +270,11 @@ package actor AttachBroker {
                 return
             }
             input.use(opened.streams.outbound)
+            // A resize the helper sent while the attach was on its way may have reached the session before it.
+            if let size = panes[pane]?.size, size != params.size {
+                let resize = TerminalResizeParams(sessionId: registered.pane.session, size: size)
+                _ = try? await client.call(.terminalResize, resize)
+            }
             mark(pane, attached: true)
             defer { mark(pane, attached: false) }
             do {
