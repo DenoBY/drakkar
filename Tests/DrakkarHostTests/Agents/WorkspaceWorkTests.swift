@@ -178,4 +178,52 @@ struct WorkspaceWorkTests {
         _ = work.takeReports(of: WorkspaceWork.Count(), turns: [:], now: now.addingTimeInterval(6))
         #expect(work.reports.isEmpty)
     }
+
+    @Test("A busy child one count misses while its folder still holds it keeps its work and reports its end")
+    func missedChildStillThere() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        let done = turn(
+            [.promptSubmitted(by: .user, title: nil), .turnEnded(lastMessage: "Done.", work: nil)],
+            session: "s2",
+            from: 3
+        )
+        let missing = WorkspaceWork.Count()
+        #expect(work.missed(by: missing) == ["/repo/ws-1": "/workspaces/ws-1"])
+        _ = work.takeReports(of: missing, turns: [:], now: now.addingTimeInterval(3), stillThere: ["/repo/ws-1"])
+        #expect(work.busy["/repo/ws-1"] != nil)
+        _ = count(&work, child(), ["creator": creator, "child": done], at: 5)
+        #expect(work.pending(for: "creator", among: ["creator": creator]) == ["/repo/ws-1"])
+        #expect(work.message(["/repo/ws-1"])?.contains("Done.") == true)
+    }
+
+    @Test("A busy child a count misses and that is gone from disk is let go of with its work")
+    func missedChildGone() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        _ = work.takeReports(of: WorkspaceWork.Count(), turns: [:], now: now.addingTimeInterval(3))
+        #expect(work.busy.isEmpty)
+        #expect(work.missed(by: WorkspaceWork.Count()).isEmpty)
+    }
+
+    @Test("A folder holds a workspace while its .git names a gitdir with Drakkar's marker")
+    func holdsWorkspaceReadsTheFolder() throws {
+        let temp = try TempFolder()
+        let folder = try temp.folder("ws-1").path(percentEncoded: false)
+        let gitdir = try temp.folder("repo/.git/worktrees/ws-1")
+        try temp.write("gitdir: \(gitdir.path(percentEncoded: false))\n", to: "ws-1/.git")
+        #expect(!HostEngine.holdsWorkspace(atFolder: folder, log: SilentLog()))
+        let marker = DrakkarWorktreeMarker(
+            id: UUID(),
+            projectRoot: temp.url.appending(path: "repo").path(percentEncoded: false),
+            name: "ws-1",
+            branch: "ws-1",
+            base: "main",
+            createdBy: .agent
+        )
+        try marker.encoded().write(to: gitdir.appending(path: DrakkarWorktreeMarker.fileName))
+        #expect(HostEngine.holdsWorkspace(atFolder: folder, log: SilentLog()))
+        try FileManager.default.removeItem(atPath: folder)
+        #expect(!HostEngine.holdsWorkspace(atFolder: folder, log: SilentLog()))
+    }
 }

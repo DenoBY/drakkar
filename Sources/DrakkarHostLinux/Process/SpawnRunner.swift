@@ -13,7 +13,7 @@ import Synchronization
     import Glibc
 #endif
 
-/// The programs a Linux host's engine runs, git and the like, started with `posix_spawn`.
+/// The programs a Linux host's engine runs, git and the like, started with ``Spawn``.
 ///
 /// stdout and stderr are read on threads of their own while the program runs; a cancel or a timeout sends SIGTERM,
 /// then SIGKILL after the request's grace, to the program or its whole group.

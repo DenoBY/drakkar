@@ -140,7 +140,15 @@ extension HostEngine {
         let children = await gatherChildren()
         let open = openTurns
         let count = WorkspaceWork.count(children, turns: open)
-        let failed = work.takeReports(of: count, turns: turns.entries.mapValues(\.turn), now: turnTimings.now())
+        // A busy child this count misses is read afresh from its folder: one read of its project's list may miss it,
+        // and only one gone from disk is let go of with its work.
+        let stillThere = work.missed(by: count).filter { Self.holdsWorkspace(atFolder: $0.value, log: platform.log) }
+        let failed = work.takeReports(
+            of: count,
+            turns: turns.entries.mapValues(\.turn),
+            now: turnTimings.now(),
+            stillThere: Set(stillThere.keys)
+        )
         workWaits.count = count
         serveReportWaits()
         // A change of a turn counts again: a release changes whether its agent holds the agent that created its own
@@ -150,6 +158,17 @@ extension HostEngine {
             holds.failed.formUnion(failed)
             take(.children(holds), of: agentID, origin: nil)
         }
+    }
+
+    /// True while the folder `folder` holds a workspace: a linked worktree whose gitdir has Drakkar's marker, read now.
+    ///
+    /// The folder of a workspace of several repositories is no worktree, so it never holds one here: such a child comes
+    /// from its group's record, not from a read of a list that can miss it.
+    static func holdsWorkspace(atFolder folder: String, log: any HostLog) -> Bool {
+        guard let gitdir = AgentFilesSync.linkedGitdir(of: URL(filePath: folder, directoryHint: .isDirectory)) else {
+            return false
+        }
+        return WorktreeMarkers.read(gitdir: gitdir, log: log) != nil
     }
 
     /// The workspaces agents created in the projects the machine's agents are placed in, as the engine's lists have

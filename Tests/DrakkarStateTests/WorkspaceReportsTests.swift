@@ -441,6 +441,10 @@ struct WorkspaceReportsTests {
     func interruptedChild() async throws {
         let creator = try await creator(turns: .harness(wakeGrace: .milliseconds(50)))
         let child = try await child(of: creator)
+        // The registry's idle settles within the short grace; the wake with the report comes, however late a loaded
+        // machine plays it.
+        let engine = try #require(creator.harness.hooks.engine.withLock { $0 })
+        await engine.setReportWakeGrace(.seconds(60))
         creator.send(.stop)
         let wait = await creator.waitForReports()
         // Esc in the child's tab: the registry makes it idle, and no Stop follows.

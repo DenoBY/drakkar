@@ -11,7 +11,7 @@ import CDrakkarPTY
     import Glibc
 #endif
 
-/// Starts programs with `posix_spawn`: Swift must not call `fork()`.
+/// Starts programs with `drakkar_spawn`, whose child is C until it runs the program: Swift must not call `fork()`.
 package enum Spawn {
     /// How a program starts besides its arguments and environment.
     struct Options {
@@ -31,8 +31,9 @@ package enum Spawn {
     /// Starts a program with stdin, stdout and stderr on `/dev/null`, the signals the host handles or ignores
     /// back to their defaults, and none blocked.
     ///
-    /// Every other descriptor of the host is opened close-on-exec, so the program gets none of them: a daemon
-    /// that kept the ssh channel's pipes would hold the connection open.
+    /// The child closes every other descriptor before it runs the program, one another thread opens meanwhile
+    /// included, so the program gets none of the host's: a daemon that kept the ssh channel's pipes would hold the
+    /// connection open.
     ///
     /// - Parameters:
     ///   - arguments: The program, an absolute path or a name looked up on `PATH`, then its arguments.
@@ -45,7 +46,7 @@ package enum Spawn {
 
     /// Starts a program as ``start(_:environment:)`` does, with its own folder, stdio and process group.
     static func start(_ arguments: [String], environment: [String]?, options: Options) throws(SystemError) -> pid_t {
-        guard let program = arguments.first else { throw SystemError("posix_spawn", path: nil, reason: "no program") }
+        guard let program = arguments.first else { throw SystemError("drakkar_spawn", path: nil, reason: "no program") }
         let environment = environment ?? ProcessInfo.processInfo.environment.map { "\($0.key)=\($0.value)" }
         let argv = arguments.map { strdup($0) } + [nil]
         let envp = environment.map { strdup($0) } + [nil]
@@ -74,7 +75,7 @@ package enum Spawn {
                 return drakkar_spawn(&request, &pid)
             }
         }
-        guard status == 0 else { throw SystemError("posix_spawn", path: program, code: status) }
+        guard status == 0 else { throw SystemError("drakkar_spawn", path: program, code: status) }
         return pid
     }
 
