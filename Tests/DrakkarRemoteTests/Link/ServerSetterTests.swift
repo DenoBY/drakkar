@@ -98,10 +98,10 @@ struct ServerSetterTests {
         #expect(await eventually { model.isInstalled })
         #expect(
             model.installItems.map(\.title) == [
-                "Upload drakkar-host 100", "Start drakkar-host", "Install Claude Code 2.1.90",
+                "Install Drakkar on the server", "Start Drakkar on the server", "Install Claude Code 2.1.90",
             ]
         )
-        #expect(model.installItems.map(\.detail) == ["sha256 ok", "in the background", "already there"])
+        #expect(model.installItems.map(\.detail) == ["100", "until the server restarts", "already there"])
         #expect(await installer.installs == 1)
         #expect(await eventually { model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4" })
         #expect(model.commitName == "Me" && model.commitEmail == "srv@example.com")
@@ -139,6 +139,27 @@ struct ServerSetterTests {
         await remote.stop()
     }
 
+    @Test func aFixRunsAtOnceWhereSudoAsksNoPassword() async throws {
+        var check = ServerCheck.ready
+        check.cLibrary = .glibc
+        check.user = "root"
+        check.systemd = true
+        let setter = ServerSetter(
+            server: ServerConnectorTests.ConnectedFixture(check: check).server(session: session),
+            remote: remote,
+            installer: installer,
+            build: "100",
+            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
+        )
+        let model = setter.makeModel()
+        // `sudo -n true` passes, as for root: no password is asked, the fix runs with none.
+        model.askToFix(.linger)
+        #expect(await eventually { model.requirements.first { $0.kind == .linger }?.fix == .fixed })
+        let runs = await session.runs
+        #expect(runs.first?.command == RemoteCommand(["sudo", "-n", "true"]))
+        #expect(runs.last?.input == Array("\n".utf8))
+    }
+
     @Test func aFixRunsWithSudoAndItsPasswordOnce() async throws {
         var check = ServerCheck.ready
         check.cLibrary = .glibc
@@ -156,7 +177,11 @@ struct ServerSetterTests {
         #expect(model.requirements.map(\.kind) == [.system, .disk, .memory, .tools, .linger])
         let linger = try #require(model.requirements.first { $0.kind == .linger })
         #expect(linger.command == "sudo loginctl enable-linger deploy")
+        // `sudo -n true` fails: sudo asks a password here, so the card asks for it.
+        await session.setCommandStatus(1)
         model.askToFix(.linger)
+        #expect(await eventually { model.requirements.first { $0.kind == .linger }?.fix == .password })
+        await session.setCommandStatus(0)
         model.sudoPassword = "pw"
         model.runFix(.linger)
         #expect(await eventually { model.requirements.first { $0.kind == .linger }?.fix == .fixed })
@@ -168,6 +193,7 @@ struct ServerSetterTests {
 
         await session.setCommandStatus(1)
         model.askToFix(.linger)
+        #expect(await eventually { model.requirements.first { $0.kind == .linger }?.fix == .password })
         model.sudoPassword = "wrong"
         model.runFix(.linger)
         #expect(

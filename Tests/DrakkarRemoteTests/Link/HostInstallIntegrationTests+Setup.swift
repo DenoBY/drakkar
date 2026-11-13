@@ -93,7 +93,7 @@ extension HostInstallIntegrationTests {
         }
         #expect(ended)
         #expect(setup.installItems.prefix(2).map(\.progress) == [.done, .done])
-        #expect(setup.installItems[0].title == "Upload drakkar-host \(build)")
+        #expect(setup.installItems[0].title == "Install Drakkar on the server")
         // Claude Code downloads with curl, which this server lacks: the line says so, the host is up all the same.
         #expect(setup.installItems[2].progress == .failed("The server lacks curl."))
         guard case .online(let result) = await remote.status else {

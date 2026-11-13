@@ -91,13 +91,13 @@ enum ServerOfflineScenario {
         } expect: {
             try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
         }
-        try await s.step("Tick Stop drakkar-host") {
+        try await s.step("Tick Stop Drakkar on the server") {
             try s.user.press(try ServerPlaceScenario.box(ServerPlaceScenario.stopTitle, in: settings, s: s))
         } expect: {
             let box = try ServerPlaceScenario.box(ServerPlaceScenario.stopTitle, in: settings, s: s)
-            try ScenarioCheckFailure.requireEqual(box.value, "on", "Stop drakkar-host")
+            try ScenarioCheckFailure.requireEqual(box.value, "on", "Stop Drakkar on the server")
         }
-        let failed = "Couldn't stop drakkar-host on \(server.name): it stayed offline for 20 s."
+        let failed = "Couldn't stop Drakkar on \(server.name): it stayed offline for 20 s."
         try await s.step("Click Remove", within: .seconds(45)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
         } expect: {

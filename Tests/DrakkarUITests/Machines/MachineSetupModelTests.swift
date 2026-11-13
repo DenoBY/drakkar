@@ -41,7 +41,7 @@ struct MachineSetupModelTests {
             ],
             setting: setting
         )
-        model.installItems = [InstallItem("Upload drakkar-host 0.1.0", progress: .done)]
+        model.installItems = [InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done)]
         model.hostings = [GitHosting(host: "github.com", projects: 2)]
         model.projects = [SetupProjectChoice(name: "drakkar", origin: "github.com:me/drakkar", note: "")]
         return model

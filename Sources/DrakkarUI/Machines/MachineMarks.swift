@@ -69,7 +69,7 @@ package enum PaneLink: Hashable, Sendable {
                 "Detached: \(machine) is offline since \(since).",
                 "The agent keeps running there; the pane catches up when it's back."
             )
-        case .updating: ("Updating drakkar-host on \(machine).", "The agent keeps running.")
+        case .updating: ("Updating Drakkar on \(machine).", "The agent keeps running.")
         case .lost(let at): ("\(machine) restarted at \(at).", "Its last output is above.")
         case .signInExpired: ("Claude's sign-in on \(machine) expired.", "The agent waits; nothing is lost.")
         }

@@ -63,7 +63,7 @@ struct SettingsMachinesPage: View {
             Text(SettingsPage.machines.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
             Text(
                 "Where agents run: this Mac and your Linux servers. Drakkar connects over ssh, installs and updates "
-                    + "drakkar-host and Claude Code there. Agents on a server keep working while this Mac sleeps."
+                    + "Drakkar and Claude Code there. Agents on a server keep working while this Mac sleeps."
             )
             .font(fonts.small)
             .lineSpacing(ConnectionsMetrics.headLineSpacing)
@@ -423,7 +423,7 @@ struct RemoveMachineView: View {
                 Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    CheckLine(title: "Stop drakkar-host", note: nil, isOn: choice.stopHost) { machines.toggleStopHost() }
+                    CheckLine(title: "Stop Drakkar on the server", note: nil, isOn: choice.stopHost) { machines.toggleStopHost() }
                     if detail.workingAgents > 0 {
                         MachineText.spans(
                             [
@@ -468,12 +468,12 @@ struct RemoveMachineView: View {
         case .stopping:
             HStack(spacing: DesignTokens.Space.s10) {
                 Spinner()
-                Text("Stopping drakkar-host on \(name)…").font(fonts.field)
+                Text("Stopping Drakkar on \(name)…").font(fonts.field)
                     .foregroundStyle(Theme.Color.textBody.color)
             }
         case .stopFailed(let failure):
             ProblemBox(
-                reason: "Couldn't stop drakkar-host on \(name): \(failure.words).",
+                reason: "Couldn't stop Drakkar on \(name): \(failure.words).",
                 detail: "\(name) stays in the list. Remove without stopping leaves \(leftRunning) running there."
             ) {
                 MachineButton(title: "Retry", kind: .primary, small: true) { machines.confirmRemove() }
@@ -485,9 +485,9 @@ struct RemoveMachineView: View {
         }
     }
 
-    /// What Remove without stopping leaves on the server: `drakkar-host, its 2 agents and ~/.drakkar-host`.
+    /// What Remove without stopping leaves on the server: `Drakkar, its 2 agents and ~/.drakkar-host`.
     private var leftRunning: String {
-        var parts = ["drakkar-host"]
+        var parts = ["Drakkar"]
         let agents = detail.workingAgents
         if agents > 0 { parts.append("its \(agents) agent\(agents == 1 ? "" : "s")") }
         if choice.deleteHostFolder { parts.append("~/.drakkar-host") }

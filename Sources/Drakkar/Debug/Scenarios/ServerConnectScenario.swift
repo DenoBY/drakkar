@@ -141,9 +141,9 @@ enum ServerConnectScenario {
         try await s.step("Click Install", within: .seconds(90)) {
             try s.user.press(try installButton(in: welcome, s: s))
         } expect: {
-            try s.check(s.ui.showsText("Upload drakkar-host \(build)", in: welcome), "the upload", got: "not there")
-            try s.check(s.ui.showsText("sha256 ok", in: welcome), "the host uploaded and checked", got: "not yet")
-            try s.check(s.ui.showsText("Start drakkar-host", in: welcome), "the start", got: "not there")
+            try s.check(s.ui.showsText("Install Drakkar on the server", in: welcome), "the upload", got: "not there")
+            try s.check(s.ui.showsText(build, in: welcome), "the build uploaded", got: "not yet")
+            try s.check(s.ui.showsText("Start Drakkar on the server", in: welcome), "the start", got: "not there")
             // Claude Code's line runs only once the host answers.
             try s.check(
                 s.ui.showsText("The server lacks curl.", in: welcome),

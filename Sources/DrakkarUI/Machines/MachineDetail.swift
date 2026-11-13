@@ -261,7 +261,7 @@ extension MachineSummary {
         case .offline(let since):
             return "Offline since \(since)"
         case .updating:
-            return detail.updating.map { "Updating drakkar-host to \($0.to)" } ?? "Updating drakkar-host"
+            return detail.updating.map { "Updating Drakkar on the server to \($0.to)" } ?? "Updating Drakkar on the server"
         case .failed(.signInExpired):
             return detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired"
         case .attention, .failed:
@@ -293,7 +293,7 @@ extension MachineSummary {
             guard let update = detail.updating else { return nil }
             return MachineBanner(
                 look: .plain,
-                title: "Updating drakkar-host \(update.from) → \(update.to)",
+                title: "Updating Drakkar on the server \(update.from) → \(update.to)",
                 text: "Agents keep running: the new host takes their sessions over.",
                 share: update.share
             )

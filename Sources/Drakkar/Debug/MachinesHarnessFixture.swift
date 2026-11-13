@@ -351,8 +351,8 @@ enum MachinesHarnessFixture {
     /// What the server tells of the install, the sign-in, git and the projects.
     private static func fill(_ model: MachineSetupModel, installing: Bool) {
         model.installItems = [
-            InstallItem("Upload drakkar-host 0.1.0", detail: "4.1 MB · sha256 ok", progress: .done),
-            InstallItem("Start drakkar-host", detail: "systemd user unit", progress: .done),
+            InstallItem("Install Drakkar on the server", detail: "0.1.0", progress: .done),
+            InstallItem("Start Drakkar on the server", detail: "keeps running after you log out", progress: .done),
             InstallItem("Install Claude Code 2.1.89", progress: installing ? .running(0.62) : .done),
         ]
         model.signInURL = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c…&state=Xk2p"

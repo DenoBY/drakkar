@@ -334,7 +334,7 @@ enum ServerPlaceScenario {
         try await s.step("Click Remove", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
         } expect: {
-            if s.ui.showsText("Stopping drakkar-host on \(server.name)…", in: settings) {
+            if s.ui.showsText("Stopping Drakkar on \(server.name)…", in: settings) {
                 do {
                     try s.ui.requireMachineCardFits(in: settings)
                     stopping.looks = 0
@@ -509,7 +509,7 @@ enum ServerPlaceScenario {
         }
     }
 
-    static let stopTitle = "Stop drakkar-host"
+    static let stopTitle = "Stop Drakkar on the server"
     static let deleteTitle = "Delete ~/.drakkar-host"
 
     /// The boxes of the Remove sheet, Stop drakkar-host's and Delete ~/.drakkar-host's.

@@ -183,10 +183,10 @@ package final class ServerSetter: MachineSetting {
 
     private func runInstall() async {
         model?.installItems = [
-            InstallItem("Upload drakkar-host \(build)"),
+            InstallItem("Install Drakkar on the server", detail: build),
             InstallItem(
-                "Start drakkar-host",
-                detail: server.check.systemd ? "systemd user unit" : "in the background"
+                "Start Drakkar on the server",
+                detail: server.check.systemd ? "keeps running after you log out" : "until the server restarts"
             ),
             InstallItem("Install Claude Code \(mac.claudeVersion.map(String.init(describing:)) ?? "")"),
         ]
@@ -197,7 +197,7 @@ package final class ServerSetter: MachineSetting {
             set(.upload, .failed(MachineWords.of(error)))
             return
         }
-        set(.upload, .done, detail: "sha256 ok")
+        set(.upload, .done, detail: build)
         set(.start, .running(0))
         if let failure = await connect() {
             set(.start, .failed(failure))
@@ -455,10 +455,10 @@ package final class ServerSetter: MachineSetting {
         if step > .install {
             let claudeVersion = try? await claude.status().current
             model?.installItems = [
-                InstallItem("Upload drakkar-host \(build)", progress: .done),
+                InstallItem("Install Drakkar on the server", detail: build, progress: .done),
                 InstallItem(
-                    "Start drakkar-host",
-                    detail: server.check.systemd ? "systemd user unit" : "in the background",
+                    "Start Drakkar on the server",
+                    detail: server.check.systemd ? "keeps running after you log out" : "until the server restarts",
                     progress: .done
                 ),
                 InstallItem(

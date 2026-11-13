@@ -198,7 +198,7 @@ struct MachinesModelTests {
         #expect(Self.home.tooltip(detail) == "Offline since 14:02")
         let updating = MachineSummary(name: "dev-3", address: "me@dev-3", health: .updating)
         detail.updating = HostUpdate(from: "0.1.0", to: "0.1.1")
-        #expect(updating.tooltip(detail) == "Updating drakkar-host to 0.1.1")
+        #expect(updating.tooltip(detail) == "Updating Drakkar on the server to 0.1.1")
         let expired = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
         #expect(expired.tooltip(detail) == "Claude sign-in expired")
         detail.signIn = SignInFacts(method: .account, expiredOn: "3 Nov")
@@ -212,7 +212,7 @@ struct MachinesModelTests {
         var detail = MachineDetail()
         detail.updating = HostUpdate(from: "0.1.0", to: "0.2.0")
         let banner = updating.banner(detail)
-        #expect(banner?.title == "Updating drakkar-host 0.1.0 → 0.2.0")
+        #expect(banner?.title == "Updating Drakkar on the server 0.1.0 → 0.2.0")
         #expect(banner?.share == nil)
     }
 
