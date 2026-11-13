@@ -214,6 +214,43 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func aServerThatAnswersKeepsWhatItToldAndOneThatDoesNotShowsItAsLastKnown() async throws {
+        let (machines, store) = try await onlineServer()
+        #expect(await eventually { store.server(named: "dev-1")?.known?.commits == "Novak.J · deno@example.com" })
+        let known = try #require(store.server(named: "dev-1")?.known)
+        #expect(known.hostBuild == machines.model.details["dev-1"]?.hostVersion)
+        #expect(known.hasGitKey == true)
+        await store.stop()
+
+        // The next launch does not reach it: its page shows what it told last.
+        let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
+        var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        saved.signInMethod = "account"
+        saved.known = ServerFacts(
+            system: "Ubuntu 24.04.5 LTS",
+            architecture: "x86_64",
+            hostBuild: "0.1.0 (1842)",
+            claudeVersion: "2.1.96",
+            account: "me@example.com",
+            hasGitKey: true,
+            commits: "Novak.J · deno@example.com"
+        )
+        let (later, laterStore) = self.machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            connectAsks: [password]
+        )
+        laterStore.start()
+        #expect(await eventually { later.model.details["dev-1"]?.lastError != nil })
+        let detail = try #require(later.model.details["dev-1"])
+        #expect(detail.system == "Ubuntu 24.04.5 LTS" && detail.architecture == "x86_64")
+        #expect(detail.hostVersion == "0.1.0 (1842)")
+        #expect(detail.claude?.version == "2.1.96")
+        #expect(detail.signIn?.account == "me@example.com")
+        #expect(detail.git?.hasKey == true)
+        #expect(detail.commits == "Novak.J · deno@example.com")
+        await laterStore.stop()
+    }
+
     /// Reconnect of a saved server whose ssh asks: the card comes up at the question, with only Connect over ssh.
     private func reconnecting(_ asks: [AskpassPrompt]) async throws -> (ServerMachines, MachineStore) {
         let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")

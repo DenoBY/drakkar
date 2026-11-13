@@ -43,6 +43,14 @@ package enum MachineHealth: Hashable, Sendable {
         if case .offline = self { return false }
         return true
     }
+
+    /// Whether its host is connected now: what goes through it, such as the links and switches of its panel, works.
+    package var isConnected: Bool {
+        switch self {
+        case .online, .attention, .failed(.signInExpired): true
+        case .connecting, .offline, .updating, .failed(.host): false
+        }
+    }
 }
 
 /// What needs the user on a machine whose agents work.

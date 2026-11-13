@@ -129,17 +129,12 @@ package enum SandboxWords {
     }
 
     /// What Requirements says of it after `Sandbox for commands.`.
-    ///
-    /// - Parameters:
-    ///   - sandbox: What the machine shows.
-    ///   - machine: The machine's name.
-    /// - Returns: The words.
-    package static func why(_ sandbox: SandboxCheck, on machine: String) -> String {
+    package static func why(_ sandbox: SandboxCheck) -> String {
         switch sandbox.userNamespaces {
         case .deniedBySysctl where sandbox.missingPackages.isEmpty:
             return "Turned off by the server's owner (sysctl). Agents' commands can't run in a sandbox there."
         case .denied where sandbox.missingPackages.isEmpty:
-            return "bubblewrap fails on \(machine) for a reason its settings don't show, such as a container's "
+            return "bubblewrap fails on the server for a reason its settings don't show, such as a container's "
                 + "limits. Agents' commands can't run in a sandbox there."
         default: break
         }
@@ -161,13 +156,13 @@ package enum SandboxWords {
     }
 
     /// What Settings › Machines says under the cause.
-    package static func note(_ sandbox: SandboxCheck, on machine: String) -> String {
+    package static func note(_ sandbox: SandboxCheck) -> String {
         guard sandbox.missingPackages.isEmpty else {
-            return "Automations with commands don't start on \(machine); agents work."
+            return "Automations with commands don't start on the server; agents work."
         }
         switch sandbox.userNamespaces {
-        case .deniedBySysctl, .denied: return why(sandbox, on: machine)
-        case .allowed, .deniedByAppArmor: return "Automations with commands don't start on \(machine); agents work."
+        case .deniedBySysctl, .denied: return why(sandbox)
+        case .allowed, .deniedByAppArmor: return "Automations with commands don't start on the server; agents work."
         }
     }
 }
@@ -359,7 +354,7 @@ package struct ServerRequirements: Sendable {
             .warning,
             title: "Sandbox for commands: \(reason)",
             detail: "automations with commands",
-            why: ("Sandbox for commands.", SandboxWords.why(check.sandbox, on: machine)),
+            why: ("Sandbox for commands.", SandboxWords.why(check.sandbox)),
             command: fix(.sandbox)?.shown,
             fixedTitle: "Sandbox for commands works"
         )

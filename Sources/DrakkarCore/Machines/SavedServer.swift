@@ -28,6 +28,9 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     package var setupStep: String?
     /// When its host last answered.
     package var lastSeen: Date?
+    /// What its host last told of the server: its panel shows it while the server does not answer, also on a launch
+    /// that has not reached it yet.
+    package var known: ServerFacts?
 
     package var id: String { name }
 
@@ -51,6 +54,55 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
         self.syncInstructions = syncInstructions
         self.syncConnections = syncConnections
         self.setupFinished = setupFinished
+    }
+}
+
+/// What a server's host told of it while it answered, as its panel shows it.
+package struct ServerFacts: Codable, Hashable, Sendable {
+    /// The system, such as `Ubuntu 24.04`.
+    package var system: String?
+    /// `x86_64` or `aarch64`.
+    package var architecture: String?
+    /// The host's build, such as `0.1.0 (1842)`.
+    package var hostBuild: String?
+    /// The version of its Claude Code, such as `2.1.96`.
+    package var claudeVersion: String?
+    /// The Claude account its agents are signed in with.
+    package var account: String?
+    /// Whether its git has its key; `nil` before it was read.
+    package var hasGitKey: Bool?
+    /// `name · email` of the commits made there.
+    package var commits: String?
+
+    package init(
+        system: String? = nil,
+        architecture: String? = nil,
+        hostBuild: String? = nil,
+        claudeVersion: String? = nil,
+        account: String? = nil,
+        hasGitKey: Bool? = nil,
+        commits: String? = nil
+    ) {
+        self.system = system
+        self.architecture = architecture
+        self.hostBuild = hostBuild
+        self.claudeVersion = claudeVersion
+        self.account = account
+        self.hasGitKey = hasGitKey
+        self.commits = commits
+    }
+
+    /// These facts with what `newer` tells in place of theirs: a fact `newer` does not have yet stays.
+    package func overlaid(with newer: ServerFacts) -> ServerFacts {
+        ServerFacts(
+            system: newer.system ?? system,
+            architecture: newer.architecture ?? architecture,
+            hostBuild: newer.hostBuild ?? hostBuild,
+            claudeVersion: newer.claudeVersion ?? claudeVersion,
+            account: newer.account ?? account,
+            hasGitKey: newer.hasGitKey ?? hasGitKey,
+            commits: newer.commits ?? commits
+        )
     }
 }
 

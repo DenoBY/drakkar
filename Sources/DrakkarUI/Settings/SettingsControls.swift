@@ -326,22 +326,25 @@ struct SettingsSwitch: View {
     var isOn: Bool
     /// Marks the sentence as a search match.
     var highlighted = false
+    /// A disabled switch keeps its side, grey, and does not toggle.
+    var isEnabled = true
     var toggle: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: DesignTokens.Space.s10) {
-                SettingsSwitchTrack(isOn: isOn)
+                SettingsSwitchTrack(isOn: isOn, isEnabled: isEnabled)
                 Text(text)
                     .font(fonts.body)
-                    .foregroundStyle(Theme.Color.textBody.color)
+                    .foregroundStyle((isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
                     .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
             }
             .frame(minHeight: DesignTokens.Size.control)
             .contentShape(Rectangle())
         }
-        .settingsButtonStyle()
+        .settingsButtonStyle(enabled: isEnabled)
+        .disabled(!isEnabled)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(isOn ? "on" : "off")
     }

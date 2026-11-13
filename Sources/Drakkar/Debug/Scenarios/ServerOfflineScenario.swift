@@ -97,7 +97,7 @@ enum ServerOfflineScenario {
             let box = try ServerPlaceScenario.box(ServerPlaceScenario.stopTitle, in: settings, s: s)
             try ScenarioCheckFailure.requireEqual(box.value, "on", "Stop Drakkar on the server")
         }
-        let failed = "Couldn't stop Drakkar on \(server.name): it stayed offline for 20 s."
+        let failed = "Couldn't stop Drakkar on the server: it stayed offline for 20 s."
         try await s.step("Click Remove", within: .seconds(45)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
         } expect: {

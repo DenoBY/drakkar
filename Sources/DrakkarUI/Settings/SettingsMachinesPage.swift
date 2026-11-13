@@ -185,8 +185,8 @@ private struct MachinePane: View {
     @Environment(\.settingsFonts) private var fonts
 
     private var detail: MachineDetail { machines.details[machine.name] ?? MachineDetail() }
-    /// Actions on an offline machine wait for it: its links are grey.
-    private var reachable: Bool { machine.health.isReachable }
+    /// Actions wait for the machine's host to be connected: until then its links and switches are grey.
+    private var takesActions: Bool { machine.takesActions }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -209,13 +209,12 @@ private struct MachinePane: View {
                         ForEach(machine.rows(detail)) { row in factRow(row) }
                         // A setup not finished has the row too: turned on there, the connections go once the host
                         // is up.
-                        if let sync = detail.sync, reachable || detail.setupStep != nil { syncRow(sync) }
+                        if let sync = detail.sync { syncRow(sync) }
                     }
                     if detail.noSystemd {
                         warning(
                             title: "No systemd",
-                            text: "drakkar-host runs in the background by itself; sessions don't survive your "
-                                + "logout on \(machine.name)."
+                            text: "Without systemd, Drakkar on the server and its sessions stop when you log out there."
                         )
                     }
                     if let note { Text(note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color) }
@@ -242,7 +241,7 @@ private struct MachinePane: View {
         if machine.kind == .thisMac {
             return "This Mac can't be removed. Keep awake while agents work — Settings › General."
         }
-        if !reachable { return "Grey links: \(machine.name) is offline; they come back when it's connected." }
+        if !takesActions { return "Grey links and switches work again once the server is connected." }
         return nil
     }
 
@@ -335,17 +334,17 @@ private struct MachinePane: View {
         .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
     }
 
-    /// A link of the panel: grey and still while the machine does not answer.
+    /// A link of the panel: grey and still while the machine's host is not connected.
     private func linkButton(_ link: MachineFactRow.Link) -> some View {
         Button {
             machines.perform(link.action)
         } label: {
             Text(link.title).font(fonts.small).foregroundStyle(
-                (reachable ? Theme.Color.accentText : Theme.Color.textFaint).color
+                (takesActions ? Theme.Color.accentText : Theme.Color.textFaint).color
             )
         }
-        .settingsButtonStyle(enabled: reachable)
-        .disabled(!reachable)
+        .settingsButtonStyle(enabled: takesActions)
+        .disabled(!takesActions)
     }
 
     /// A value line; a piece with a tooltip of its own is laid out apart, so the tooltip shows only over it.
@@ -383,7 +382,7 @@ private struct MachinePane: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                     HStack(spacing: DesignTokens.Space.s6) {
-                        SettingsSwitch(text: "Sync connections", isOn: sync.connections) {
+                        SettingsSwitch(text: "Sync connections", isOn: sync.connections, isEnabled: takesActions) {
                             machines.perform(.setSyncConnections(machine.name, !sync.connections))
                         }
                         if sync.connections, let synced = sync.synced {
@@ -393,17 +392,17 @@ private struct MachinePane: View {
                         }
                     }
                     Text(
-                        "Off: the values are deleted on \(machine.name); its agents and automations run without "
-                            + "connections."
+                        "Your connections' values reach the server, readable only by your user there. Turning it off "
+                            + "deletes them on the server; its agents and automations then run without connections."
                     )
                     .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    SettingsSwitch(text: "Sync Claude instructions", isOn: sync.instructions) {
+                    SettingsSwitch(text: "Sync Claude instructions", isOn: sync.instructions, isEnabled: takesActions) {
                         machines.perform(.setSyncInstructions(machine.name, !sync.instructions))
                     }
-                    Text("CLAUDE.md, skills, agents and commands from this Mac's ~/.claude.")
+                    Text("Your CLAUDE.md, skills, agents and commands on this Mac reach the server.")
                         .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
@@ -449,7 +448,9 @@ struct RemoveMachineView: View {
                 Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                    CheckLine(title: "Stop Drakkar on the server", note: nil, isOn: choice.stopHost) { machines.toggleStopHost() }
+                    CheckLine(title: "Stop Drakkar on the server", note: nil, isOn: choice.stopHost) {
+                        machines.toggleStopHost()
+                    }
                     if detail.workingAgents > 0 {
                         MachineText.spans(
                             [
@@ -458,7 +459,7 @@ struct RemoveMachineView: View {
                                         "\(detail.workingAgents) agent\(detail.workingAgents == 1 ? " is" : "s are") working",
                                     color: Theme.Color.statusWaiting
                                 ),
-                                .init(text: " on \(name); they stop.", color: Theme.Color.textMuted),
+                                .init(text: " on the server; they stop.", color: Theme.Color.textMuted),
                             ],
                             font: fonts.small
                         )
@@ -466,8 +467,9 @@ struct RemoveMachineView: View {
                     }
                 }
                 CheckLine(
-                    title: "Delete ~/.drakkar-host",
-                    note: "Drakkar's Claude Code, sign-in, secrets, session index. Needs Stop.",
+                    title: "Delete Drakkar's files on the server",
+                    note:
+                        "~/.drakkar-host: its Claude Code, Claude sign-in, secrets and session index. Only with Stop.",
                     isOn: choice.deleteHostFolder,
                     isEnabled: choice.stopHost
                 ) { machines.toggleDeleteHostFolder() }
@@ -494,13 +496,13 @@ struct RemoveMachineView: View {
         case .stopping:
             HStack(spacing: DesignTokens.Space.s10) {
                 Spinner()
-                Text("Stopping Drakkar on \(name)…").font(fonts.field)
+                Text("Stopping Drakkar on the server…").font(fonts.field)
                     .foregroundStyle(Theme.Color.textBody.color)
             }
         case .stopFailed(let failure):
             ProblemBox(
-                reason: "Couldn't stop Drakkar on \(name): \(failure.words).",
-                detail: "\(name) stays in the list. Remove without stopping leaves \(leftRunning) running there."
+                reason: "Couldn't stop Drakkar on the server: \(failure.words).",
+                detail: "The server stays in the list. Remove without stopping leaves \(leftThere)."
             ) {
                 MachineButton(title: "Retry", kind: .primary, small: true) { machines.confirmRemove() }
                     .keyboardShortcut(.return, modifiers: [])
@@ -511,14 +513,12 @@ struct RemoveMachineView: View {
         }
     }
 
-    /// What Remove without stopping leaves on the server: `Drakkar, its 2 agents and ~/.drakkar-host`.
-    private var leftRunning: String {
-        var parts = ["Drakkar"]
+    /// What Remove without stopping leaves on the server: `Drakkar and its 2 agents running there, and its files in
+    /// place`.
+    private var leftThere: String {
         let agents = detail.workingAgents
-        if agents > 0 { parts.append("its \(agents) agent\(agents == 1 ? "" : "s")") }
-        if choice.deleteHostFolder { parts.append("~/.drakkar-host") }
-        guard parts.count > 1 else { return parts[0] }
-        return parts.dropLast().joined(separator: ", ") + " and " + parts[parts.count - 1]
+        let running = agents > 0 ? "Drakkar and its \(agents) agent\(agents == 1 ? "" : "s")" : "Drakkar"
+        return running + " running there" + (choice.deleteHostFolder ? ", and its files in place" : "")
     }
 
     @ViewBuilder private var footer: some View {
@@ -555,7 +555,7 @@ struct RemoveMachineView: View {
             ? projects.dropLast().joined(separator: ", ") + " and " + projects[projects.count - 1]
             : projects.first ?? ""
         let who = projects.isEmpty ? "Drakkar stops" : "\(named) stop"
-        return "\(who) showing \(name)'s workspaces, sessions and automations. On \(name) nothing is deleted unless "
-            + "you tick it:"
+        return "\(who) showing the server's workspaces, sessions and automations. Nothing on the server is deleted "
+            + "unless you tick it:"
     }
 }

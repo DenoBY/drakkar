@@ -174,10 +174,56 @@ struct MachinesModelTests {
         #expect(banner?.title == "No connection since 14:02")
         #expect(banner?.text.hasPrefix("ssh: Operation timed out. Drakkar retries") == true)
         #expect(banner?.action == MachineFactRow.Link("Reconnect", .reconnect("home")))
+        #expect(banner?.text.hasSuffix("Agents on the server keep running.") == true)
         let rows = Self.home.rows(detail)
-        #expect(rows.map(\.label) == ["Drakkar host", "Sync"])
-        #expect(rows[0].lines[0].map(\.text).joined() == "0.1.0 (1842) · as of 14:02")
-        #expect(rows[1].lines[0].map(\.text).joined() == "Connections on · catch up when home connects")
+        #expect(rows.map(\.label) == ["Drakkar host", "Projects"])
+        #expect(
+            rows[0].lines == [[MachineFactRow.Span("0.1.0 (1842)", .muted), MachineFactRow.Span(" · as of 14:02", .muted)]]
+        )
+    }
+
+    /// A server whose host is replaced, offline or connecting again keeps its page as last known, its values muted
+    /// and the address on its status line; only the status word changes.
+    @Test func aServerNotConnectedKeepsItsPageAsLastKnown() {
+        var detail = MachineDetail()
+        detail.system = "Ubuntu 24.04.5 LTS"
+        detail.architecture = "x86_64"
+        detail.port = 22
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.claude = ClaudeFacts(version: "2.1.96")
+        detail.signIn = SignInFacts(method: .account, account: "me@example.com")
+        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 1, access: .fetchAndPush)])
+        detail.commits = "Novak.J · deno@example.com"
+        detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2)]
+        let online = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8")
+        let shown = online.rows(detail)
+        #expect(shown.map(\.label) == ["Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Commits as", "Projects"])
+        for health: MachineHealth in [.updating, .offline(since: "14:02"), .connecting] {
+            let server = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8", health: health)
+            var during = detail
+            if health == .updating { during.updating = HostUpdate(from: "0.1.0", to: "0.2.0") }
+            let rows = server.rows(during)
+            #expect(rows.map(\.label) == shown.map(\.label), "\(health)")
+            #expect(rows.map(\.links) == shown.map(\.links), "\(health)")
+            #expect(rows.flatMap { $0.lines.joined() }.allSatisfy { [.muted, .mono].contains($0.look) }, "\(health)")
+            let signIn = rows.first { $0.label == "Claude sign-in" }
+            #expect(signIn?.lines[0].map(\.text).joined() == "Claude account · me@example.com", "\(health)")
+            #expect(server.headline(during) == "\(health.word) · Ubuntu 24.04.5 LTS · x86_64 · root@5.6.7.8:22")
+        }
+    }
+
+    @Test func linksAndSwitchesWorkOnlyWhileTheHostIsConnected() {
+        let connected: [MachineHealth] = [
+            .online, .attention(.noGitAccess), .attention(.setupUnfinished), .failed(.signInExpired),
+        ]
+        let notConnected: [MachineHealth] = [.updating, .offline(since: "14:02"), .connecting, .failed(.host("crashed"))]
+        for health in connected {
+            #expect(MachineSummary(name: "dev-1", address: "me@dev-1", health: health).takesActions, "\(health)")
+        }
+        for health in notConnected {
+            #expect(!MachineSummary(name: "dev-1", address: "me@dev-1", health: health).takesActions, "\(health)")
+        }
+        #expect(Self.thisMac.takesActions)
     }
 
     @Test func anExpiredSignInIsTheBoxNotARow() {
@@ -187,6 +233,7 @@ struct MachinesModelTests {
         detail.claude = ClaudeFacts(version: "2.1.96")
         #expect(failed.banner(detail)?.title == "Claude sign-in expired on 6 Nov")
         #expect(failed.banner(detail)?.look == .error)
+        #expect(failed.banner(detail)?.text == "Agents on the server wait until you sign in again; their sessions are kept.")
         #expect(failed.rows(detail).isEmpty)
     }
 
@@ -213,6 +260,7 @@ struct MachinesModelTests {
         detail.updating = HostUpdate(from: "0.1.0", to: "0.2.0")
         let banner = updating.banner(detail)
         #expect(banner?.title == "Updating Drakkar on the server 0.1.0 → 0.2.0")
+        #expect(banner?.text == "Agents keep running: the new version takes their sessions over.")
         #expect(banner?.share == nil)
     }
 
@@ -269,7 +317,7 @@ struct MachinesModelTests {
         #expect(banner?.title == nil)
         #expect(
             banner?.text
-                == "It stopped at Claude sign-in. Agents can't start on dev-4 until setup is done; what is set up "
+                == "Setup stopped at Claude sign-in. Agents can't start on the server until it's done; what's set up "
                 + "already stays."
         )
         #expect(banner?.action == MachineFactRow.Link("Continue setup…", .continueSetup("dev-4")))
@@ -345,8 +393,8 @@ struct MachinesModelTests {
         }
         let noAccess = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12", health: .attention(.noGitAccess))
         #expect(noAccess.banner(detail)?.text == "Git access and First project left")
-        // Offline, a server with no project known has no Projects line to add one from.
-        #expect(!Self.home.rows(detail).contains { $0.label == "Projects" })
+        // Offline, a server with no project keeps its Projects line; its Add a project… waits for the server.
+        #expect(Self.home.rows(detail).first { $0.label == "Projects" }?.lines == [[.init("none yet", .muted)]])
     }
 
     @Test func aProjectsMenuAddsItToEachServerWithoutItAndRemovesItFromItsOwn() {

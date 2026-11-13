@@ -203,6 +203,14 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
             self.look = look
             self.tip = tip
         }
+
+        /// The piece as a value last known shows it: muted, a folder and a dimmed piece as they are.
+        var asLastKnown: Span {
+            switch look {
+            case .body, .ok, .bad, .attention: Span(text, .muted, tip: tip)
+            case .muted, .mono, .faint, .faintMono: self
+            }
+        }
     }
 
     /// An action at the end of the line.
@@ -229,6 +237,13 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
         self.lines = lines
         self.links = links
     }
+
+    /// The row as a machine that is not connected shows it: its values as last known, muted.
+    var asLastKnown: MachineFactRow {
+        var row = self
+        row.lines = lines.map { $0.map(\.asLastKnown) }
+        return row
+    }
 }
 
 /// The box over a machine's panel: why it is offline, what broke, the update under way.
@@ -252,13 +267,16 @@ package struct MachineBanner: Hashable, Sendable {
 }
 
 extension MachineSummary {
+    /// Whether the links and switches of the machine's panel work now: the host they go through is connected.
+    package var takesActions: Bool { kind == .thisMac || health.isConnected }
+
     /// The line under the machine's name in its panel: status, system, address.
     package func headline(_ detail: MachineDetail) -> String {
         // This Mac answers whenever Drakkar runs.
         var parts: [String] = [kind == .thisMac ? "always on" : health.word]
         if let system = detail.system { parts.append(system) }
         if let architecture = detail.architecture { parts.append(architecture) }
-        if kind == .server, !(health == .updating) {
+        if kind == .server {
             parts.append(detail.port.map { "\(address):\($0)" } ?? address)
         }
         if detail.fromSSHConfig { parts.append("from ~/.ssh/config") }
@@ -294,14 +312,14 @@ extension MachineSummary {
                 look: .plain,
                 title: "No connection since \(since)",
                 text: reason + "Drakkar retries every 30 s, and right away when this Mac wakes or the network "
-                    + "changes. Agents there keep running.",
+                    + "changes. Agents on the server keep running.",
                 action: .init("Reconnect", .reconnect(name))
             )
         case .failed(.signInExpired):
             return MachineBanner(
                 look: .error,
                 title: detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired",
-                text: "Agents on \(name) wait until you sign in again; their sessions are kept.",
+                text: "Agents on the server wait until you sign in again; their sessions are kept.",
                 action: .init("Sign in again…", .signIn(name))
             )
         case .updating:
@@ -309,7 +327,7 @@ extension MachineSummary {
             return MachineBanner(
                 look: .plain,
                 title: "Updating Drakkar on the server \(update.from) → \(update.to)",
-                text: "Agents keep running: the new host takes their sessions over.",
+                text: "Agents keep running: the new version takes their sessions over.",
                 share: update.share
             )
         case .attention(.setupUnfinished):
@@ -317,8 +335,8 @@ extension MachineSummary {
             return MachineBanner(
                 look: .plain,
                 title: nil,
-                text: "It stopped at \(step.title). Agents can't start on \(name) until setup is done; what is set up "
-                    + "already stays.",
+                text: "Setup stopped at \(step.title). Agents can't start on the server until it's done; what's set "
+                    + "up already stays.",
                 action: .init("Continue setup…", .continueSetup(name)),
                 leads: true
             )
@@ -375,12 +393,7 @@ extension MachineSummary {
         if let claude = detail.claude, !failed {
             var lines: [[MachineFactRow.Span]] = [claudeLine(claude)]
             if let next = claude.updatingTo {
-                lines.append([
-                    .init(
-                        "Updates itself. When it falls behind this Mac, Drakkar brings it up: updating to \(next)…",
-                        .muted
-                    )
-                ])
+                lines.append([.init("Updating to \(next), the version on this Mac…", .muted)])
             }
             rows.append(MachineFactRow("Claude Code", lines: lines))
         }
@@ -406,18 +419,10 @@ extension MachineSummary {
                 )
             )
         }
-        // Shown with none yet too while it answers: Add a project… is where a server set up without one gets its
-        // first.
-        if !failed, detail.updating == nil, !detail.projects.isEmpty || health.isReachable {
-            rows.append(projectsRow(detail.projects))
-        }
-        if let sync = detail.sync, !health.isReachable {
-            let on = [sync.connections ? "Connections" : nil, sync.instructions ? "Claude instructions" : nil]
-                .compactMap(\.self)
-            let text = on.isEmpty ? "Nothing synced" : "\(on.joined(separator: " and ")) on"
-            rows.append(MachineFactRow("Sync", lines: [[.init("\(text) · catch up when \(name) connects")]]))
-        }
-        return rows
+        // Shown with none yet too: Add a project… is where a server set up without one gets its first.
+        if !failed { rows.append(projectsRow(detail.projects)) }
+        // Not connected, the page keeps its rows as they were last known.
+        return health.isConnected ? rows : rows.map(\.asLastKnown)
     }
 
     /// Each project's place there with Remove… after it, `drakkar ~/projects/drakkar · 2 workspaces`, and Add a
@@ -473,7 +478,7 @@ extension MachineSummary {
     }
 
     private func hostRow(_ detail: MachineDetail) -> MachineFactRow? {
-        guard let version = detail.hostVersion, detail.updating == nil else { return nil }
+        guard let version = detail.hostVersion else { return nil }
         var line = [MachineFactRow.Span(version)]
         if detail.restarting {
             line.append(.init(" · restarting…", .muted))
@@ -533,7 +538,7 @@ extension MachineSummary {
         }
         return MachineFactRow(
             "Git access",
-            lines: [[.init("Key for this server")], line],
+            lines: line.isEmpty ? [[.init("Key for this server")]] : [[.init("Key for this server")], line],
             links: [.init("Show key", .showKey(name)), .init("Check…", .checkGitAccess(name))]
         )
     }

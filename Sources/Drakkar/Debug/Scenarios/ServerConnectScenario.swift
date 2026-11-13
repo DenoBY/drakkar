@@ -254,8 +254,7 @@ enum ServerConnectScenario {
     private static func continueSetup(_ server: ScenarioServer, in settings: NSWindow, s: ScenarioContext) async throws
     {
         let stopped =
-            "It stopped at Install. Agents can't start on \(server.name) until setup is done; what is set up "
-            + "already stays."
+            "Setup stopped at Install. Agents can't start on the server until it's done; what's set up already stays."
         try await s.step("Look at \(server.name)'s panel", within: .seconds(30)) {
         } expect: {
             try s.check(s.ui.showsText(stopped, in: settings), "where its setup stopped", got: "not there")

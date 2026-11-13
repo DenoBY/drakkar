@@ -13,7 +13,7 @@ import Foundation
 /// a click on it shows the server's place with its branch button `main · dev-1`, and its New shell tab runs a shell in
 /// a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
 /// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
-/// place that follows the host's log, then removes the machine with Stop drakkar-host and Delete ~/.drakkar-host.
+/// place that follows the host's log, then removes the machine with Stop and Delete ticked.
 ///
 /// One strip holds the tabs of both places, this Mac's first, the server's with `· dev-1` after its name: a click on a
 /// tab shows its place, and the next launch lines them up the same once the place's tab is back, with the place on show
@@ -319,7 +319,7 @@ enum ServerPlaceScenario {
             try s.check(boxes == ["off", "off"], "Stop and Delete, both off", got: "\(boxes)")
             try s.ui.requireMachineCardFits(in: settings)
         }
-        try await s.step("Tick Stop drakkar-host, then Delete ~/.drakkar-host") {
+        try await s.step("Tick Stop Drakkar, then Delete its files") {
             try s.user.press(try box(stopTitle, in: settings, s: s))
             try s.user.press(try box(deleteTitle, in: settings, s: s))
         } expect: {
@@ -334,7 +334,7 @@ enum ServerPlaceScenario {
         try await s.step("Click Remove", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Remove", in: settings))
         } expect: {
-            if s.ui.showsText("Stopping Drakkar on \(server.name)…", in: settings) {
+            if s.ui.showsText("Stopping Drakkar on the server…", in: settings) {
                 do {
                     try s.ui.requireMachineCardFits(in: settings)
                     stopping.looks = 0
@@ -510,9 +510,9 @@ enum ServerPlaceScenario {
     }
 
     static let stopTitle = "Stop Drakkar on the server"
-    static let deleteTitle = "Delete ~/.drakkar-host"
+    static let deleteTitle = "Delete Drakkar's files on the server"
 
-    /// The boxes of the Remove sheet, Stop drakkar-host's and Delete ~/.drakkar-host's.
+    /// The boxes of the Remove sheet, Stop's and Delete's.
     static func boxes(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
         -> [AccessibleElement]
     {

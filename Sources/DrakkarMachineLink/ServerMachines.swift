@@ -621,7 +621,9 @@ package final class ServerMachines {
         mac.projects = projects[model.thisMac.name] ?? []
         var details = [model.thisMac.name: mac]
         for server in saved {
+            let answers = statuses[server.name].map(Self.isOnline) ?? false
             var detail = facts[server.name] ?? MachineDetail()
+            if !answers, let known = server.known { fillKnown(known, into: &detail) }
             detail.port = server.port
             detail.fromSSHConfig = server.configHost != nil
             detail.lastError = statuses[server.name].flatMap(MachineState.lastError(of:))
@@ -633,6 +635,10 @@ package final class ServerMachines {
             let shown = health(of: server)
             if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
                 detail.signIn = signInFacts(of: server, method: method, health: shown)
+                // The account is read once the host answers: until then, the one it told last.
+                if !answers, method == .account, detail.signIn?.account == nil {
+                    detail.signIn?.account = server.known?.account
+                }
             }
             fillMachine(of: server, health: shown, into: &detail)
             fillGit(of: server, into: &detail)
@@ -640,7 +646,7 @@ package final class ServerMachines {
                 SandboxWords.reason(sandbox).map { reason in
                     SandboxFacts(
                         reason: reason,
-                        note: SandboxWords.note(sandbox, on: server.name),
+                        note: SandboxWords.note(sandbox),
                         isFixable: SandboxWords.isFixable(sandbox)
                     )
                 }
@@ -649,6 +655,7 @@ package final class ServerMachines {
             detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
             detail.restarting = restarting.contains(server.name)
             details[server.name] = detail
+            if answers { keepKnown(detail, of: server) }
         }
         model.details = details
         let places = knownPlaces.mapValues { named in
@@ -683,8 +690,9 @@ package final class ServerMachines {
             detail.asOf = since
             detail.uptime = nil
             detail.workingAgents = 0
-        case .connecting:
+        case .connecting, .updating:
             detail.uptime = nil
+            detail.workingAgents = 0
         default:
             detail.asOf = nil
             detail.uptime = checks[name]?.startedAt.map { MachineTime.span(from: $0.date, to: now) }
