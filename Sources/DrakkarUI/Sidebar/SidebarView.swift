@@ -111,8 +111,8 @@ package final class SidebarView: Surface {
 /// Sidebar content that keeps the sidebar's side padding itself, for the scrollers of its own to reach the divider.
 protocol SidebarPaddedContent: NSView {}
 
-/// The status bar: where the active tab runs, its branch when it is not the title bar's, agents that need the user,
-/// panes with the focused one's grid, and the shell.
+/// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
+/// bar's, agents that need the user, panes with the focused one's grid, and the shell.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -165,12 +165,19 @@ package final class StatusBarView: Surface {
         let workspace = reviewed ?? tab.map(project.workspace(of:)) ?? project.main
         // A tab whose workspace was deleted keeps its path; its branch is gone.
         let retired = reviewed == nil ? tab.flatMap { $0.retirement == nil ? nil : $0 } : nil
-        locationPath = Self.locationPath(
-            of: retired?.workspacePath ?? workspace.path,
-            root: project.project.root,
-            name: project.project.name
+        let shows = Self.showsLocation(
+            isMain: workspace.isMain,
+            isRetired: retired != nil,
+            onServer: project.isServerPlace
         )
-        linkSuffix = machines?.link(ofWorkspace: workspace.path.path)?.statusBarSuffix ?? ""
+        locationPath =
+            shows
+            ? Self.locationPath(
+                of: retired?.workspacePath ?? workspace.path,
+                root: project.project.root,
+                name: project.project.name
+            ) : ""
+        linkSuffix = shows ? machines?.link(ofWorkspace: workspace.path.path)?.statusBarSuffix ?? "" : ""
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
             project.repository.hasRepositories && workspace.isMain || retired != nil
@@ -253,6 +260,12 @@ package final class StatusBarView: Surface {
         return text
     }
 
+    /// Returns whether the bar names where the copy is: not for this Mac's main checkout, whose folder the project's tab
+    /// names already; a workspace, a retired tab's folder and any copy on a server have a path worth telling.
+    static func showsLocation(isMain: Bool, isRetired: Bool, onServer: Bool) -> Bool {
+        !isMain || isRetired || onServer
+    }
+
     /// Returns what the bar says of a workspace of several repositories on `branch`:
     /// `feature/payments · api, web, docs`.
     static func groupBranch(_ branch: String, projects: [String]) -> String {
@@ -316,8 +329,10 @@ package final class StatusBarView: Surface {
         let locationRoom = right - Dims.statusPadding - afterWidth - (suffix.isEmpty ? 0 : measure(suffix))
         let shownLocation = StatusBarFit.shown(locationPath, width: locationRoom, measure: measure) + suffix
         if location.stringValue != shownLocation { location.stringValue = shownLocation }
+        location.isHidden = shownLocation.isEmpty
         var x = Dims.statusPadding
-        for label in [location] + after {
+        // Without a location the next item starts at the bar's padding, with no gap left before it.
+        for label in (location.isHidden ? [] : [location]) + after {
             let width = label.fittingWidth
             place(label, x: x, height: height, width: width)
             x += width + Dims.statusGap - Dims.labelSlack

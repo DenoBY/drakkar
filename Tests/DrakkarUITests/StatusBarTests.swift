@@ -16,6 +16,14 @@ struct StatusBarTests {
         #expect(StatusBarView.locationPath(of: root, root: root, name: "drakkar") == "drakkar")
     }
 
+    @Test("This Mac's main checkout has no location, its folder is the project's tab; any other copy has one")
+    func mainCheckoutUnnamed() {
+        #expect(!StatusBarView.showsLocation(isMain: true, isRetired: false, onServer: false))
+        #expect(StatusBarView.showsLocation(isMain: false, isRetired: false, onServer: false))
+        #expect(StatusBarView.showsLocation(isMain: true, isRetired: true, onServer: false))
+        #expect(StatusBarView.showsLocation(isMain: true, isRetired: false, onServer: true))
+    }
+
     @Test("A copy outside the project folder shows its path from the home folder")
     func outsideProject() {
         let home = URL(filePath: NSHomeDirectory(), directoryHint: .isDirectory)
