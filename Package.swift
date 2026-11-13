@@ -268,7 +268,8 @@ let appTargets: [Target] = [
                 ],
                 swiftSettings: strict
             ),
-            // posix_spawn with a working folder and a controlling terminal, and the pseudo-terminal itself.
+            // The start of a program with a working folder, a controlling terminal and only its stdio, and the
+            // pseudo-terminal itself.
             .target(name: "CDrakkarPTY", cSettings: [.define("_GNU_SOURCE")]),
             // libghostty-vt of Scripts/build_ghostty_vt.sh, the sessions' headless terminal: its include and lib
             // folders come as -Xcc -I and -Xlinker -L, since the manifest does not know the target architecture.

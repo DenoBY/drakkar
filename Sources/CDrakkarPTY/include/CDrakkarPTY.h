@@ -30,10 +30,13 @@ typedef struct {
   int search_path;
 } drakkar_spawn_request;
 
-/// Starts a program with posix_spawn: every signal back to its default and none blocked, so it sees SIGTERM
-/// and SIGHUP whatever thread starts it, and no descriptor of the caller's but its stdio.
+/// Starts a program as posix_spawn does, from a child that shares the caller's memory until it runs the program
+/// (clone with CLONE_VM and CLONE_VFORK): every signal back to its default and none blocked, so it sees SIGTERM
+/// and SIGHUP whatever thread starts it, and no descriptor of the caller's but its stdio. The child closes the others
+/// itself, so one another thread opens without close-on-exec as it starts is closed too: posix_spawn of musl can
+/// close only descriptors listed before it.
 ///
-/// @return 0, or the errno that posix_spawn returned.
+/// @return 0, or the errno that kept the program from starting: ENOENT or EACCES for a name not found on PATH.
 int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid);
 
 /// Opens a pipe whose two ends are close-on-exec: a program gets one only as its stdio.
