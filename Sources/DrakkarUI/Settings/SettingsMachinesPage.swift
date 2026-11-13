@@ -178,7 +178,7 @@ private struct MachineListRow: View {
     }
 }
 
-/// The panel of one machine: its status, a box when something is wrong, its facts, Sync, Remove machine.
+/// The panel of one machine: its name with Remove machine, its status, a box when something is wrong, its facts, Sync.
 private struct MachinePane: View {
     var machines: MachinesModel
     var machine: MachineSummary
@@ -189,60 +189,51 @@ private struct MachinePane: View {
     private var takesActions: Bool { machine.takesActions }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
-                    VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                    HStack(spacing: DesignTokens.Space.s8) {
                         Text(machine.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-                        HStack(spacing: DesignTokens.Space.s6) {
-                            if machine.kind == .server {
-                                MachineDot(health: machine.health)
-                            } else {
-                                StatusDot(style: .done)
+                        Spacer(minLength: 0)
+                        // Offline too: Remove machine then asks whether to wait for the host to stop.
+                        if machine.kind == .server {
+                            SettingsIconButton(icon: .trash, name: "Remove machine…") {
+                                machines.askToRemove(machine.name)
                             }
-                            Text(machine.headline(detail)).font(fonts.small)
-                                .foregroundStyle(Theme.Color.textMuted.color)
                         }
                     }
-                    if let banner = machine.banner(detail) { bannerView(banner) }
-                    VStack(spacing: 0) {
-                        ForEach(machine.rows(detail)) { row in factRow(row) }
-                        // A setup not finished has the row too: turned on there, the connections go once the host
-                        // is up.
-                        if let sync = detail.sync { syncRow(sync) }
+                    HStack(spacing: DesignTokens.Space.s6) {
+                        if machine.kind == .server {
+                            MachineDot(health: machine.health)
+                        } else {
+                            StatusDot(style: .done)
+                        }
+                        Text(machine.headline(detail)).font(fonts.small)
+                            .foregroundStyle(Theme.Color.textMuted.color)
                     }
-                    if detail.noSystemd {
-                        warning(
-                            title: "No systemd",
-                            text: "Without systemd, Drakkar on the server and its sessions stop when you log out there."
-                        )
-                    }
-                    if let note { Text(note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color) }
                 }
-                .padding(MachinesSettingsMetrics.paneInsets)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .chromeScrollers()
-            }
-            if machine.kind == .server {
-                FlowFooter {
-                    Spacer(minLength: 0)
-                    Button {
-                        machines.askToRemove(machine.name)
-                    } label: {
-                        Text("Remove machine…").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
-                    }
-                    .settingsButtonStyle()
+                if let banner = machine.banner(detail) { bannerView(banner) }
+                VStack(spacing: 0) {
+                    ForEach(machine.rows(detail)) { row in factRow(row) }
+                    // A setup not finished has the row too: turned on there, the connections go once the host
+                    // is up.
+                    if let sync = detail.sync { syncRow(sync) }
+                }
+                if detail.noSystemd {
+                    warning(
+                        title: "No systemd",
+                        text: "Without systemd, Drakkar on the server and its sessions stop when you log out there."
+                    )
+                }
+                if machine.kind == .thisMac {
+                    Text("This Mac can't be removed. Keep awake while agents work — Settings › General.")
+                        .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
+            .padding(MachinesSettingsMetrics.paneInsets)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .chromeScrollers()
         }
-    }
-
-    private var note: String? {
-        if machine.kind == .thisMac {
-            return "This Mac can't be removed. Keep awake while agents work — Settings › General."
-        }
-        if !takesActions { return "Grey links and switches work again once the server is connected." }
-        return nil
     }
 
     @ViewBuilder
