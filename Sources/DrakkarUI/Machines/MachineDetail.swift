@@ -318,9 +318,27 @@ extension MachineSummary {
                 action: .init("Continue setup…", .continueSetup(name)),
                 leads: true
             )
-        case .online, .connecting, .attention, .failed(.host):
+        case .online, .attention:
+            return stepsLeftBanner(detail)
+        case .connecting, .failed(.host):
             return nil
         }
+    }
+
+    /// `Git access and First project left` with Continue setup… opening the setup at the first of them, while a server
+    /// that answers lacks a step its finished setup left undone.
+    private func stepsLeftBanner(_ detail: MachineDetail) -> MachineBanner? {
+        let left = detail.stepsLeft
+        guard kind == .server, let first = left.first else { return nil }
+        // Show key opens the setup at Git access, Add a project… at First project.
+        let action: MachineAction = first == .git ? .showKey(name) : .addProject(name)
+        return MachineBanner(
+            look: .plain,
+            title: nil,
+            text: "\(left.map(\.title).joined(separator: " and ")) left",
+            action: .init("Continue setup…", action),
+            leads: true
+        )
     }
 
     /// The lines of the machine's panel, in order.
@@ -389,7 +407,6 @@ extension MachineSummary {
         if !failed, detail.updating == nil, !detail.projects.isEmpty || health.isReachable {
             rows.append(projectsRow(detail.projects))
         }
-        rows += [setupRow(detail)].compactMap(\.self)
         if let sync = detail.sync, !health.isReachable {
             let on = [sync.connections ? "Connections" : nil, sync.instructions ? "Claude instructions" : nil]
                 .compactMap(\.self)
@@ -425,24 +442,6 @@ extension MachineSummary {
             default: " · \(workspaces) workspaces"
             }
         return [.init(project.name), .init(" \(project.path)\(count)", .mono)]
-    }
-
-    /// `Git access and First project left` with Continue setup… opening the setup at the first of them, while a server
-    /// that answers lacks a step its finished setup left undone.
-    private func setupRow(_ detail: MachineDetail) -> MachineFactRow? {
-        switch health {
-        case .online, .attention: break
-        case .connecting, .offline, .updating, .failed: return nil
-        }
-        let left = detail.stepsLeft
-        guard let first = left.first else { return nil }
-        // Show key opens the setup at Git access, Add a project… at First project.
-        let action: MachineAction = first == .git ? .showKey(name) : .addProject(name)
-        return MachineFactRow(
-            "Setup",
-            lines: [[.init("\(left.map(\.title).joined(separator: " and ")) left", .muted)]],
-            links: [.init("Continue setup…", action)]
-        )
     }
 
     /// The lines of a server whose setup was closed before its end: what the setup made, then `not yet` in grey and

@@ -317,11 +317,10 @@ struct ServerMachinesTests {
         let (machines, store) = try await onlineServer()
         #expect(await eventually { machines.model.details["dev-1"]?.commits == "Novak.J · deno@example.com" })
         #expect(machines.model.details["dev-1"]?.git != nil)
-        // Continue setup… of the Setup line opens the setup at the first step left.
+        // Continue setup… of the box of the steps left opens the setup at the first of them.
         let detail = try #require(machines.model.details["dev-1"])
         let left = try #require(detail.stepsLeft.first)
-        let setupLine = machines.model.servers.first?.rows(detail).first { $0.label == "Setup" }
-        let link = try #require(setupLine?.links.first)
+        let link = try #require(machines.model.servers.first?.banner(detail)?.action)
         #expect(link.title == "Continue setup…")
         machines.perform(link.action)
         #expect(await eventually { machines.setup?.model.step == left })
