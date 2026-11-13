@@ -168,6 +168,16 @@ package final class MachineMarks {
         self.machines = machines
     }
 
+    /// The server named `old` is named `new` now: what lives there, the lists filtered by it and those it still sends
+    /// go by the new name at once, not after the labels are next gathered.
+    package func renamed(_ old: String, to new: String) {
+        for (thing, name) in places where name == old { places[thing] = new }
+        for (key, name) in filters where name == old { filters[key] = new }
+        for (key, names) in loading where names.contains(old) {
+            loading[key] = names.subtracting([old]).union([new])
+        }
+    }
+
     /// The server `thing` lives on: `nil` for this Mac's things and while there is no server, as then no label
     /// shows.
     package func machine(of thing: MarkedThing) -> MachineSummary? {

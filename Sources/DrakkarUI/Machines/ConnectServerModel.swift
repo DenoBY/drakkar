@@ -119,6 +119,8 @@ package final class ConnectServerModel {
 
     package var query = ""
     package var port = "22"
+    /// The name typed for the server; `nil` until the user types one, as the field then shows ``suggestedName``.
+    package var typedName: String?
     package private(set) var hosts: [SSHHostChoice]
     /// The host the arrows moved to.
     package var highlighted: String?
@@ -143,6 +145,8 @@ package final class ConnectServerModel {
     @ObservationIgnored package var onConnected: ((ConnectTarget) -> Void)?
     /// Runs when the card should close.
     @ObservationIgnored package var onClose: (() -> Void)?
+    /// The names of the machines in the list, this Mac's among them: the new server takes none of them.
+    package let machineNames: [String]
     /// Held by whoever shows the card, so a closed card does not keep the connection.
     @ObservationIgnored private weak var connector: (any ServerConnecting)?
 
@@ -150,12 +154,14 @@ package final class ConnectServerModel {
         hosts: [SSHHostChoice],
         connector: any ServerConnecting,
         publicKey: String = "~/.ssh/id_ed25519.pub",
-        configPath: String = "~/.ssh/config"
+        configPath: String = "~/.ssh/config",
+        machineNames: [String] = []
     ) {
         self.hosts = hosts
         self.connector = connector
         self.publicKey = publicKey
         self.configPath = configPath
+        self.machineNames = machineNames
         highlighted = hosts.first { !$0.isAdded }?.name
     }
 
@@ -181,6 +187,7 @@ package final class ConnectServerModel {
         self.connector = connector
         publicKey = ""
         configPath = ""
+        machineNames = []
         self.target = target
         reconnecting = Reconnecting(jump: jump)
         stage = .connecting(.ssh)
@@ -261,6 +268,38 @@ package final class ConnectServerModel {
         return parts.count == 2 && !parts[0].isEmpty && !parts[1].isEmpty && !text.contains(" ")
     }
 
+    // MARK: - The name
+
+    /// The name the server gets unless the user types another: the `Host` of `~/.ssh/config` picked, else the typed
+    /// host's first label or its IP address; `box-2` while a machine is named `box`.
+    package var suggestedName: String {
+        guard let name = pickedTarget?.name else { return "" }
+        let taken = Set(machineNames.map { $0.lowercased() })
+        guard taken.contains(name.lowercased()) else { return name }
+        var number = 2
+        while taken.contains("\(name)-\(number)".lowercased()) { number += 1 }
+        return "\(name)-\(number)"
+    }
+
+    /// The name the server gets: the one typed, the suggested one while the field is empty.
+    package var name: String {
+        let typed = ServerName.trimmed(typedName ?? "")
+        return typed.isEmpty ? suggestedName : typed
+    }
+
+    /// The Name field: the suggested name until the user types.
+    package var nameField: String {
+        get { typedName ?? suggestedName }
+        set { typedName = newValue }
+    }
+
+    /// Why the server can't take ``name``, as the line under the field says it; `nil` while it can or no server is
+    /// picked yet.
+    package var nameProblem: String? {
+        guard pickedTarget != nil else { return nil }
+        return ServerName.problem(name, others: machineNames)
+    }
+
     /// Picks `host` and connects.
     package func pick(_ host: SSHHostChoice) {
         guard !host.isAdded else { return }
@@ -287,7 +326,7 @@ package final class ConnectServerModel {
     /// Whether the default action can run now.
     package var canConfirm: Bool {
         switch stage {
-        case .pick: pickedTarget != nil
+        case .pick: pickedTarget != nil && nameProblem == nil
         case .connecting, .notLinux: false
         case .question, .noKey(.password): !secret.isEmpty
         case .hostKey, .unreachable, .noKey: true
@@ -313,7 +352,8 @@ package final class ConnectServerModel {
         guard canConfirm, let connector else { return }
         switch stage {
         case .pick:
-            guard let target = pickedTarget else { return }
+            guard var target = pickedTarget else { return }
+            target.name = name
             self.target = target
             stage = .connecting(.ssh)
             connector.connect(to: target)
@@ -381,11 +421,13 @@ package final class ConnectServerModel {
     package var configBlock: String {
         let target = target ?? ConnectTarget(name: "server", address: "user@host")
         let user = target.address.contains("@") ? target.address.split(separator: "@").first.map(String.init) : nil
+        // A name may have spaces, which neither a `Host` nor a file's name takes.
+        let alias = target.name.replacing(" ", with: "-")
         return [
-            "Host \(target.name)",
+            "Host \(alias)",
             "  HostName \(target.host)",
             user.map { "  User \($0)" },
-            "  IdentityFile ~/.ssh/\(target.name)_ed25519",
+            "  IdentityFile ~/.ssh/\(alias)_ed25519",
         ]
         .compactMap(\.self).joined(separator: "\n")
     }

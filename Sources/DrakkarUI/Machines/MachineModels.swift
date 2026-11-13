@@ -165,6 +165,8 @@ package enum MachineAction: Hashable, Sendable {
     /// Opens Connect a server.
     case connectServer
     case reconnect(String)
+    /// The name typed over the server's on its page: it is checked again before it is taken.
+    case rename(String, to: String)
     case restartHost(String)
     /// Opens the host's logs in a terminal on the machine.
     case logs(String)
@@ -251,6 +253,8 @@ package final class MachinesModel {
     package var selected: String?
     /// The machine whose projects Welcome lists; `nil` for every project.
     package var welcomeFilter: String?
+    /// The server whose name Rename… of its row's menu asked to type over on its page.
+    package var renameRequest: String?
     /// The machine whose Remove sheet is open in Settings › Machines.
     package var removing: String?
     /// How the removal of ``removing`` goes once its host is to stop; `nil` while the sheet asks.
@@ -313,6 +317,20 @@ package final class MachinesModel {
     /// project again.
     package func filterWelcome(by name: String) {
         welcomeFilter = welcomeFilter == name ? nil : name
+    }
+
+    /// Why `name` can't be the name of the server named `renaming`, `nil` when it can: the other machines keep theirs.
+    package func nameProblem(_ name: String, renaming: String) -> String? {
+        ServerName.problem(name, others: all.map(\.name).filter { $0 != renaming })
+    }
+
+    /// The server named `old` is named `new` now: its page stays picked, Welcome's filter and its Remove sheet stay on
+    /// it.
+    package func renamed(_ old: String, to new: String) {
+        if selected == old { selected = new }
+        if welcomeFilter == old { welcomeFilter = new }
+        if removing == old { removing = new }
+        if renameRequest == old { renameRequest = nil }
     }
 
     /// The machine Settings › Machines shows: the one picked, else the first server, else this Mac.

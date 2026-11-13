@@ -135,4 +135,39 @@ struct MachineStoreServerTests {
         await machines.stop()
         #expect(await list.list.servers.first?.setupFinished == true)
     }
+
+    @Test func aRenameMovesTheServerItsLinkAndItsReachToTheNewNameAndSavesIt() async throws {
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        let link = CountingLink()
+        machines.add(SavedServer(name: "203.0.113.148", address: "root@203.0.113.148", hostId: "server-1"), link: link)
+        machines.add(SavedServer(name: "dev-1", address: "me@dev-1"), link: CountingLink())
+        let reach = ServerReach(hostId: HostID(rawValue: "server-1"), home: URL(filePath: "/root"))
+        machines.noteReached("203.0.113.148", reach)
+        var told: [String] = []
+        machines.onRename = { old, new in told.append("\(old) → \(new)") }
+
+        #expect(machines.rename("203.0.113.148", to: "DEV-1") == "Another machine is named dev-1.")
+        #expect(machines.rename("203.0.113.148", to: "this mac") == "Another machine is named This Mac.")
+        #expect(machines.rename("203.0.113.148", to: "box/1") != nil)
+        #expect(told.isEmpty)
+        #expect(machines.rename("203.0.113.148", to: " hetzner ") == nil)
+
+        #expect(told == ["203.0.113.148 → hetzner"])
+        #expect(machines.servers.map(\.name) == ["hetzner", "dev-1"])
+        #expect(machines.link(of: "hetzner") as? CountingLink === link)
+        #expect(machines.link(of: "203.0.113.148") == nil)
+        #expect(machines.reached["hetzner"] == reach)
+        #expect(machines.reached["203.0.113.148"] == nil)
+        #expect(machines.serverName(of: HostID(rawValue: "server-1")) == "hetzner")
+        // Its own name in another case is a rename too.
+        #expect(machines.rename("hetzner", to: "Hetzner") == nil)
+        #expect(machines.server(named: "Hetzner")?.hostId == "server-1")
+        await machines.stop()
+        // The link went on through the renames: it stopped only with the store.
+        #expect(await link.stops == 1)
+        #expect(await list.list.servers.map(\.name) == ["Hetzner", "dev-1"])
+    }
 }

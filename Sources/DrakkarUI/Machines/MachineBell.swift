@@ -215,6 +215,24 @@ package final class MachineBell {
         }
     }
 
+    /// The server named `old` is named `new` now: its rows keep when they began and whether they were seen, and the
+    /// notice told of each, which names the old name, is taken back without being told again.
+    package func renamed(_ old: String, to new: String) {
+        let prefix = "\(old):"
+        func renamedKey(_ key: String) -> String {
+            key.hasPrefix(prefix) ? "\(new):" + key.dropFirst(prefix.count) : key
+        }
+        began = Dictionary(began.map { (renamedKey($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+        seenRows = Set(seenRows.map(renamedKey))
+        for (key, id) in told where key.hasPrefix(prefix) {
+            told[key] = nil
+            onRowGone?(id)
+        }
+        if let away, away.machines.contains(old) {
+            self.away?.machines = away.machines.map { $0 == old ? new : $0 }
+        }
+    }
+
     /// Whether a machine of `health` tells its troubles now: it answers and is not being updated.
     private static func tells(_ health: MachineHealth) -> Bool {
         switch health {

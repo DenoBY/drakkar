@@ -166,6 +166,11 @@ package final class HostLogPanes {
         pane.generation += 1
     }
 
+    /// The server named `old` is named `new` now: its pane stays its own.
+    func renamed(_ old: String, to new: String) {
+        if let pane = panes.removeValue(forKey: old) { panes[new] = pane }
+    }
+
     /// Closes the pane of `server`: its session there ends.
     package func close(_ server: String) {
         guard let pane = panes.removeValue(forKey: server) else { return }

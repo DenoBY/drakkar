@@ -35,6 +35,14 @@ enum MachinesSettingsMetrics {
 struct SettingsMachinesPage: View {
     var model: SettingsModel
     @Environment(\.settingsFonts) private var fonts
+    /// The server whose row's menu is open, and where on the page.
+    @State private var rowMenu: MachineRowMenu?
+    @State private var menuHeight: CGFloat = 0
+
+    /// The page's coordinate space, for the menu opened at the pointer.
+    nonisolated static let space = "machines.page"
+    /// The id of the row's menu in ``SettingsModel/openMenu``.
+    static let rowMenuID = "machines.row"
 
     var body: some View {
         if let machines = model.machines {
@@ -54,8 +62,72 @@ struct SettingsMachinesPage: View {
                 }
                 .frame(maxHeight: .infinity)
             }
+            .overlay(alignment: .topLeading) { contextMenu(machines) }
+            .coordinateSpace(.named(Self.space))
             .background(Theme.Color.surfaceChrome.color)
         }
+    }
+
+    // MARK: - Menu at the pointer
+
+    @ViewBuilder
+    private func contextMenu(_ machines: MachinesModel) -> some View {
+        if let menu = rowMenu, model.openMenu == Self.rowMenuID, machines.machine(named: menu.machine) != nil {
+            GeometryReader { page in
+                SettingsMenu(items: Self.rowMenuItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) {
+                    pick($0, on: menu.machine, machines)
+                }
+                .fixedSize()
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    menuHeight = $0
+                }
+                .opacity(menuHeight > 0 ? 1 : 0)
+                .offset(
+                    SettingsFlowsPage.contextOrigin(
+                        at: menu.point,
+                        size: CGSize(width: ConnectionsMetrics.rowMenuWidth, height: menuHeight),
+                        in: page.size
+                    )
+                )
+            }
+        }
+    }
+
+    /// The menu of a server's row: Rename… types over its name on its page; Remove machine… asks what goes with it,
+    /// offline too, as it may wait for the host to stop.
+    static let rowMenuItems = [
+        SettingsMenuItem(id: "rename", label: "Rename…", icon: Icon.pencil.pathData),
+        SettingsMenuItem(
+            id: "remove",
+            label: "Remove machine…",
+            isDanger: true,
+            startsSection: true,
+            icon: Icon.trash.pathData
+        ),
+    ]
+
+    private func pick(_ id: String, on machine: String, _ machines: MachinesModel) {
+        model.openMenu = nil
+        rowMenu = nil
+        switch id {
+        case "rename":
+            machines.selected = machine
+            // A request again while one stands: the field takes it as new.
+            machines.renameRequest = nil
+            Task { machines.renameRequest = machine }
+        case "remove":
+            machines.askToRemove(machine)
+        default:
+            break
+        }
+    }
+
+    private func openMenu(of machine: MachineSummary, at point: CGPoint, _ machines: MachinesModel) {
+        machines.selected = machine.name
+        rowMenu = MachineRowMenu(machine: machine.name, point: point)
+        model.openMenu = Self.rowMenuID
     }
 
     private var head: some View {
@@ -89,7 +161,23 @@ struct SettingsMachinesPage: View {
                             isSelected: machine.name == machines.shown.name
                                 && (machines.hasServers || machines.selected == machine.name)
                         ) {
+                            model.openMenu = nil
                             machines.selected = machine.name
+                        }
+                        .overlay {
+                            // This Mac has nothing to rename or remove.
+                            if machine.kind == .server {
+                                GeometryReader { geometry in
+                                    FlowRowMenuArea(label: "Menu for \(machine.name)") { point in
+                                        let origin = geometry.frame(in: .named(Self.space)).origin
+                                        openMenu(
+                                            of: machine,
+                                            at: CGPoint(x: origin.x + point.x, y: origin.y + point.y),
+                                            machines
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -187,26 +275,14 @@ private struct MachinePane: View {
     private var detail: MachineDetail { machines.details[machine.name] ?? MachineDetail() }
     /// Actions wait for the machine's host to be connected: until then its links and switches are grey.
     private var takesActions: Bool { machine.takesActions }
-    /// A server can be removed; this Mac cannot.
-    private var removesMachine: Bool { machine.kind == .server }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-                    // The trash button lies over the end of the name's line, so the line keeps the height of the
-                    // name.
-                    Text(machine.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                    // Remove machine… is in the menu of the server's row in the list.
+                    name
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.trailing, removesMachine ? DesignTokens.Size.controlSm + DesignTokens.Space.s8 : 0)
-                        .overlay(alignment: .trailing) {
-                            // Offline too: Remove machine then asks whether to wait for the host to stop.
-                            if removesMachine {
-                                SettingsIconButton(icon: .trash, name: "Remove machine…") {
-                                    machines.askToRemove(machine.name)
-                                }
-                            }
-                        }
                     HStack(spacing: DesignTokens.Space.s6) {
                         if machine.kind == .server {
                             MachineDot(health: machine.health)
@@ -241,6 +317,25 @@ private struct MachinePane: View {
             .padding(MachinesSettingsMetrics.paneInsets)
             .frame(maxWidth: .infinity, alignment: .leading)
             .chromeScrollers()
+        }
+    }
+
+    /// The machine's name: a server's is typed over in place, ↵ saving it and Esc putting it back.
+    @ViewBuilder private var name: some View {
+        if machine.kind == .server {
+            FlowInlineField(
+                value: machine.name,
+                placeholder: "Name",
+                font: fonts.title,
+                color: Theme.Color.textPrimary,
+                focusRequest: machines.renameRequest == machine.name,
+                keyHints: FlowsSettingsMetrics.renameHints,
+                problem: { [machines, machine] in machines.nameProblem($0, renaming: machine.name) },
+                accessibilityName: "Name",
+                commit: { [machines, machine] in machines.perform(.rename(machine.name, to: $0)) }
+            )
+        } else {
+            Text(machine.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
         }
     }
 
@@ -559,4 +654,10 @@ struct RemoveMachineView: View {
         return "\(who) showing the server's workspaces, sessions and automations. Nothing on the server is deleted "
             + "unless you tick it:"
     }
+}
+
+/// The menu of a server's row: the server and where on the page it opened.
+private struct MachineRowMenu {
+    var machine: String
+    var point: CGPoint
 }

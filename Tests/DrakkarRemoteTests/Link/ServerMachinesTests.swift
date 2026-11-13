@@ -252,7 +252,7 @@ struct ServerMachinesTests {
     }
 
     /// Reconnect of a saved server whose ssh asks: the card comes up at the question, with only Connect over ssh.
-    private func reconnecting(_ asks: [AskpassPrompt]) async throws -> (ServerMachines, MachineStore) {
+    func reconnecting(_ asks: [AskpassPrompt]) async throws -> (ServerMachines, MachineStore) {
         let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
         let saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
         let (machines, store) = machines(
@@ -268,7 +268,7 @@ struct ServerMachinesTests {
     }
 
     /// Answers the question the reconnect card shows with `answer`.
-    private func answer(_ answer: String, in machines: ServerMachines) async throws {
+    func answer(_ answer: String, in machines: ServerMachines) async throws {
         let card = try #require(machines.signingIn["dev-1"]?.model)
         #expect(await eventually { if case .question = card.stage { true } else { false } })
         card.secret = answer
@@ -356,7 +356,7 @@ struct ServerMachinesTests {
     }
 
     /// A saved server, set up, online with its git: its key and the commits' name and email.
-    private func onlineServer(gate: Gate? = nil) async throws -> (ServerMachines, MachineStore) {
+    func onlineServer(gate: Gate? = nil) async throws -> (ServerMachines, MachineStore) {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         try await host.answer(
             "gitAccess.status",

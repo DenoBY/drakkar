@@ -42,6 +42,8 @@ package final class MachineStore {
     @ObservationIgnored var onReachChange: (() -> Void)?
     /// Told with a server's name after the user turned its Sync connections on or off.
     @ObservationIgnored var onSyncConnectionsChange: ((String) -> Void)?
+    /// Told after a server was renamed, in the same turn: what the app keeps by the old name goes to the new one.
+    @ObservationIgnored var onRename: ((_ old: String, _ new: String) -> Void)?
     /// What this Mac last knew of each server, by its host id, as read at the start and kept since.
     @ObservationIgnored var caches: [HostID: MachineCache] = [:]
     @ObservationIgnored private var links: [String: any ServerLink] = [:]
@@ -177,6 +179,30 @@ package final class MachineStore {
         servers[index] = server
         save()
         if syncChanged { onSyncConnectionsChange?(name) }
+    }
+
+    /// Why `name` can't be a server's name, `nil` when it can; `renaming` is the server that would take it.
+    package func nameProblem(_ name: String, renaming: String? = nil) -> String? {
+        let others = servers.map(\.name).filter { $0 != renaming } + [thisMac.client.clientInfo.name]
+        return ServerName.problem(name, others: others)
+    }
+
+    /// Renames the server named `name`: its link, what its host told and the app's holders of the name go to the new
+    /// one at once, so a server online stays online and its agents and terminals go on; nothing on the server changes.
+    ///
+    /// - Returns: Why it was not renamed; `nil` once it was, or when the name is its own.
+    @discardableResult
+    package func rename(_ name: String, to newName: String) -> String? {
+        let newName = ServerName.trimmed(newName)
+        guard let index = servers.firstIndex(where: { $0.name == name }) else { return "The server is gone." }
+        guard newName != name else { return nil }
+        if let problem = nameProblem(newName, renaming: name) { return problem }
+        servers[index].name = newName
+        if let link = links.removeValue(forKey: name) { links[newName] = link }
+        if let reach = reached.removeValue(forKey: name) { reached[newName] = reach }
+        save()
+        onRename?(name, newName)
+        return nil
     }
 
     /// Notes that the host of the server named `name` answers, and what it told of itself.

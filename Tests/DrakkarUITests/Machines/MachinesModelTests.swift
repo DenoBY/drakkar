@@ -55,6 +55,20 @@ struct MachinesModelTests {
         #expect(!alone.hasServers)
     }
 
+    @Test func aRenameIsCheckedAgainstTheOtherMachinesAndTheServersPageStaysPicked() {
+        let model = model()
+        #expect(model.nameProblem("Dev-1", renaming: "dev-1") == nil)
+        #expect(model.nameProblem("HOME", renaming: "dev-1") == "Another machine is named home.")
+        #expect(model.nameProblem("This Mac", renaming: "dev-1") == "Another machine is named This Mac.")
+        model.selected = "dev-1"
+        model.welcomeFilter = "dev-1"
+        model.renameRequest = "dev-1"
+        model.renamed("dev-1", to: "hetzner")
+        #expect(model.selected == "hetzner")
+        #expect(model.welcomeFilter == "hetzner")
+        #expect(model.renameRequest == nil)
+    }
+
     @Test func removeAsksForServersOnlyAndHandsOverWhatWasTicked() {
         var performed: [MachineAction] = []
         let model = model { performed.append($0) }

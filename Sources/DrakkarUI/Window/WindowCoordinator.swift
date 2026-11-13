@@ -14,9 +14,9 @@ package final class WindowCoordinator {
     package var welcome: WelcomeWindowController?
     /// The Scratch window, which outlives every project window.
     private var scratchWindow: ScratchWindowController?
-    /// The windows of the hosts' logs, by the server's name.
-    private var hostLogWindows: [String: HostLogWindowController] = [:]
-    private var hostShellWindows: [String: HostLogWindowController] = [:]
+    /// The windows of the hosts' logs and of the servers' shells, each on its server.
+    private var hostLogWindows: [HostLogWindowController] = []
+    private var hostShellWindows: [HostLogWindowController] = []
     private var loop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
     /// True while a project opens for what the Inbox wants shown.
@@ -55,14 +55,15 @@ package final class WindowCoordinator {
     ///
     /// - Returns: False while the server does not answer.
     package func openHostLog(on server: String) -> Bool {
-        if let open = hostLogWindows[server] {
+        // By the server it is on now: a rename keeps the window.
+        if let open = hostLogWindows.first(where: { $0.server == server }) {
             open.comeForward()
             return true
         }
         guard let pane = store.hostLogs.open(on: server) else { return false }
         let controller = HostLogWindowController(server: server, pane: pane, store: store, pool: pool)
-        controller.onClose = { [weak self] in self?.hostLogWindows[server] = nil }
-        hostLogWindows[server] = controller
+        controller.onClose = { [weak self, weak controller] in self?.hostLogWindows.removeAll { $0 === controller } }
+        hostLogWindows.append(controller)
         hooks.activateApp()
         controller.comeForward()
         return true
@@ -73,7 +74,7 @@ package final class WindowCoordinator {
     ///
     /// - Returns: False while the server does not answer.
     package func openHostShell(on server: String) -> Bool {
-        if let open = hostShellWindows[server] {
+        if let open = hostShellWindows.first(where: { $0.server == server }) {
             open.comeForward()
             return true
         }
@@ -85,8 +86,8 @@ package final class WindowCoordinator {
             pool: pool,
             panes: store.hostShells
         )
-        controller.onClose = { [weak self] in self?.hostShellWindows[server] = nil }
-        hostShellWindows[server] = controller
+        controller.onClose = { [weak self, weak controller] in self?.hostShellWindows.removeAll { $0 === controller } }
+        hostShellWindows.append(controller)
         hooks.activateApp()
         controller.comeForward()
         return true

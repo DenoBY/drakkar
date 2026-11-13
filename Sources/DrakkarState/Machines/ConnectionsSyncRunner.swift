@@ -163,6 +163,19 @@ package final class ConnectionsSyncRunner {
         for name in anew.sorted() { schedule(name) }
     }
 
+    /// The server named `old` is named `new` now: what its syncs found stays its own, and its copy takes the new
+    /// name, which the reason of a run refused for want of a key names.
+    func renamed(_ old: String, to new: String) {
+        if let lane = lanes.removeValue(forKey: old) {
+            lane.waiting?.cancel()
+            lane.running?.cancel()
+        }
+        if reached.remove(old) != nil { reached.insert(new) }
+        if let outcome = outcomes.removeValue(forKey: old) { outcomes[new] = outcome }
+        if let left = leftOut.removeValue(forKey: old) { leftOut[new] = left }
+        schedule(new)
+    }
+
     // MARK: - Running
 
     private func schedule(_ name: String, after delay: Duration? = nil, asking: Bool = false) {

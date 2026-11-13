@@ -17,7 +17,9 @@ enum HostLogWindowMetrics {
 /// window holds the shell of Open terminal on <server> of a move, `shell · dev-4` in the server's home, as a project
 /// window's tab: its strip with the one tab, the pane's header and the status bar.
 package final class HostLogWindowController: NSWindowController, NSWindowDelegate {
-    package let server: String
+    private let pane: PaneModel
+    /// The server's name when the window opened, for once its pane is closed.
+    private let openedOn: String
     private let store: AppStore
     /// The log's panes, or the shells'.
     private let panes: HostLogPanes
@@ -30,7 +32,8 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
     /// Makes the window of the log of a server over its pane in the store's logs.
     package init(server: String, pane: PaneModel, store: AppStore, pool: TerminalPool, panes: HostLogPanes? = nil) {
         let panes = panes ?? store.hostLogs
-        self.server = server
+        self.pane = pane
+        openedOn = server
         self.store = store
         self.pool = pool
         self.panes = panes
@@ -53,8 +56,17 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
         window.delegate = self
         window.contentView = content
         content.onCloseTab = { [weak window] in window?.performClose(nil) }
-        content.onRetry = { [weak panes] in panes?.retry(server) }
+        content.onRetry = { [weak self] in self?.retry() }
         loop = ObservationLoop { [weak self] in self?.render() }
+    }
+
+    /// The server the window's pane is on, by its name now: a rename of the server keeps the window.
+    package var server: String {
+        panes.server(of: pane) ?? openedOn
+    }
+
+    private func retry() {
+        panes.retry(server)
     }
 
     @available(*, unavailable)
@@ -85,11 +97,17 @@ package final class HostLogWindowController: NSWindowController, NSWindowDelegat
 
     private func render() {
         // A server removed takes its log with it.
+        let server = server
         guard store.machines.servers.contains(where: { $0.name == server }) else {
             closeSoon()
             return
         }
         guard let pane = panes.pane(of: server) else { return }
+        let title = panes.title(on: server)
+        if window?.title != title {
+            window?.title = title
+            content.title = title
+        }
         _ = pane.generation
         if let failure = pane.startFailure {
             content.body.show(.caret)
@@ -149,6 +167,15 @@ private final class HostLogContent: FlippedView {
     private let location: TextLabel
     /// Whether the strip, the header and the status bar are there: a shell's window has them, the log's does not.
     private let chrome: Bool
+
+    /// The tab's title, `shell · dev-4`.
+    var title: String {
+        get { tabTitle.stringValue }
+        set {
+            tabTitle.stringValue = newValue
+            needsLayout = true
+        }
+    }
 
     init(title: String, folder: String, chrome: Bool) {
         tabTitle = TextLabel(title, font: DesignTokens.Text.body.nsFont, color: Theme.Color.textPrimary)

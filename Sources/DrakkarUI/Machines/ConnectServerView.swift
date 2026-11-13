@@ -54,7 +54,7 @@ struct ConnectServerView: View {
     @FocusState private var focus: Field?
 
     private enum Field: Hashable {
-        case query, port, secret
+        case query, port, name, secret
     }
 
     var body: some View {
@@ -193,6 +193,33 @@ struct ConnectServerView: View {
                 }
             } else {
                 hostList
+            }
+            nameField
+        }
+    }
+
+    /// The server's name in the list: the `Host` picked or the typed host's, which the user may type over.
+    private var nameField: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+            HStack(spacing: DesignTokens.Space.s8) {
+                Text("Name").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
+                TextField(
+                    "",
+                    text: $model.nameField,
+                    prompt: Text(model.suggestedName).foregroundStyle(Theme.Color.textFaint.color)
+                )
+                .textFieldStyle(.plain)
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .focused($focus, equals: .name)
+                .onSubmit { model.confirm() }
+                .accessibilityLabel("Name")
+            }
+            .padding(.horizontal, DesignTokens.Space.s10)
+            .frame(height: ConnectServerMetrics.fieldHeight)
+            .modifier(SettingsFieldBackground(focused: focus == .name))
+            if let problem = model.nameProblem {
+                Text(problem).font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
             }
         }
     }

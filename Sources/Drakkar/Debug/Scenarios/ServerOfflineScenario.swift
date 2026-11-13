@@ -84,9 +84,14 @@ enum ServerOfflineScenario {
         try await s.step("Click Machines", within: .seconds(30)) {
             try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
         } expect: {
+            _ = try ServerPlaceScenario.machineRowMenu(server.name, in: settings, s: s)
+        }
+        try await s.step("Right-click \(server.name) in the list") {
+            try s.user.showMenu(of: try ServerPlaceScenario.machineRowMenu(server.name, in: settings, s: s))
+        } expect: {
             _ = try s.ui.accessibleButton("Remove machine…", in: settings)
         }
-        try await s.step("Click Remove machine…") {
+        try await s.step("Choose Remove machine…") {
             try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
         } expect: {
             try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")

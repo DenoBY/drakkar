@@ -42,6 +42,11 @@ package final class MoveCleanupRunner {
         start()
     }
 
+    /// The server named `old` is named `new` now: it answers no more anew than before.
+    func renamed(_ old: String, to new: String) {
+        if reached.remove(old) != nil { reached.insert(new) }
+    }
+
     /// Runs a cleanup now, or once the one under way ended.
     package func start() {
         guard running == nil else {

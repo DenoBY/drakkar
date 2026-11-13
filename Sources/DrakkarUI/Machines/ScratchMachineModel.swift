@@ -73,6 +73,13 @@ package final class ScratchMachineModel {
         perform(.start(on: name))
     }
 
+    /// The server named `old` is named `new` now: the button and the history stay on it.
+    package func renamed(_ old: String, to new: String) {
+        if current == old { current = new }
+        if asking == old { asking = new }
+        for (id, name) in sessions where name == old { sessions[id] = new }
+    }
+
     /// claude could not start on the current machine.
     package func failedToStart(_ reason: String) {
         startProblem = reason

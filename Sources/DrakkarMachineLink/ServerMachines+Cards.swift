@@ -30,7 +30,12 @@ extension ServerMachines {
             }
             // Re-check after await: another card may have opened meanwhile.
             guard connecting == nil, setup == nil, opening == nil else { return }
-            let card = ConnectServerModel(hosts: hosts, connector: connector, publicKey: kit.publicKeyPath)
+            let card = ConnectServerModel(
+                hosts: hosts,
+                connector: connector,
+                publicKey: kit.publicKeyPath,
+                machineNames: store.servers.map(\.name) + [model.thisMac.name]
+            )
             connector.model = card
             connector.onKeyFile = { [weak self] target, file in self?.keepKeyFile(file, of: target) }
             card.onConnected = { [weak self, weak connector] _ in
@@ -174,7 +179,8 @@ extension ServerMachines {
         signing.onFailure = { [weak opener] reason in await opener?.failed(reason) ?? false }
         signingIn[name] = signing
         opener.signing = signing
-        defer { if signingIn[name] === signing { signingIn[name] = nil } }
+        // By the sign-in, not the name: the server may have been renamed meanwhile.
+        defer { signingIn = signingIn.filter { $0.value !== signing } }
         let installer = kit.makeInstaller(session)
         return await signing.signInAndCheck { () async throws(HostInstallFailure) -> ServerCheck in
             try await installer.check()
@@ -188,7 +194,7 @@ extension ServerMachines {
         resumed: SetupResume? = nil,
         opener: SetupOpener
     ) async {
-        let name = server.target.name
+        var name = server.target.name
         let setter = ServerSetter(
             server: server,
             remote: remote,
@@ -196,35 +202,10 @@ extension ServerMachines {
             build: kit.build,
             mac: await kit.mac()
         )
-        // Re-check after await: the card may have been closed, or the server gone.
-        guard isOpen(opener, of: name, remote: remote) else { return }
-        setter.onSignedIn = { [weak self] method, date in
-            self?.store.update(name) { saved in
-                saved.signInMethod = method.rawValue
-                saved.tokenSince = method == .token ? date : nil
-            }
-            self?.lookAtClaude(name)
-        }
-        setter.onSyncKept = { [weak self] instructions, connections in
-            self?.store.update(name) { saved in
-                saved.syncInstructions = instructions
-                saved.syncConnections = connections
-                saved.setupFinished = true
-                saved.setupStep = nil
-            }
-            self?.lookAtClaude(name)
-        }
-        setter.onAddProject = { [weak self] project in
-            // Add to takes over from the setup, which is done by then.
-            self?.closeSetup(atItsEnd: true)
-            self?.onAddProject?(name, project)
-        }
-        setter.onClaudeInstalled = { [weak self] in
-            self?.lookAtClaudeVersion(name)
-            self?.onClaudeInstalled?(name)
-        }
-        setter.onAccessChecked = { [weak self] hosting, access in self?.noteAccess(name, hosting, access) }
-        setter.onIdentitySet = { [weak self] identity in self?.noteIdentity(name, identity) }
+        // Re-check after await: the card may have been closed, or the server gone or renamed.
+        guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
+        name = current
+        wire(setter, to: remote)
         let model = setter.makeModel()
         // What this run knows of the server: a hosting that took its key and a project there tick their steps.
         for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
@@ -236,8 +217,9 @@ extension ServerMachines {
         model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
         if let resumed {
             await setter.resume(at: resumed.step, fixing: resumed.fixing, checkingAccess: resumed.checkingAccess)
-            // Re-check after await: the card may have been closed, or the server gone.
-            guard isOpen(opener, of: name, remote: remote) else { return }
+            // Re-check after await: the card may have been closed, or the server gone or renamed.
+            guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
+            name = current
         }
         opening = nil
         setup = SetupCard(name: name, setter: setter, model: model, shown: opener.shown)
@@ -246,15 +228,57 @@ extension ServerMachines {
         if resumed?.installs == true { model.confirm() }
     }
 
+    /// Takes what the setup tells of the server by its client, not its name: it may be renamed while the card is up.
+    private func wire(_ setter: ServerSetter, to remote: RemoteHostClient) {
+        setter.onSignedIn = { [weak self] method, date in
+            guard let self, let name = currentName(of: remote) else { return }
+            store.update(name) { saved in
+                saved.signInMethod = method.rawValue
+                saved.tokenSince = method == .token ? date : nil
+            }
+            lookAtClaude(name)
+        }
+        setter.onSyncKept = { [weak self] instructions, connections in
+            guard let self, let name = currentName(of: remote) else { return }
+            store.update(name) { saved in
+                saved.syncInstructions = instructions
+                saved.syncConnections = connections
+                saved.setupFinished = true
+                saved.setupStep = nil
+            }
+            lookAtClaude(name)
+        }
+        setter.onAddProject = { [weak self] project in
+            guard let self, let name = currentName(of: remote) else { return }
+            // Add to takes over from the setup, which is done by then.
+            closeSetup(atItsEnd: true)
+            onAddProject?(name, project)
+        }
+        setter.onClaudeInstalled = { [weak self] in
+            guard let self, let name = currentName(of: remote) else { return }
+            lookAtClaudeVersion(name)
+            onClaudeInstalled?(name)
+        }
+        setter.onAccessChecked = { [weak self] hosting, access in
+            guard let self, let name = currentName(of: remote) else { return }
+            noteAccess(name, hosting, access)
+        }
+        setter.onIdentitySet = { [weak self] identity in
+            guard let self, let name = currentName(of: remote) else { return }
+            noteIdentity(name, identity)
+        }
+    }
+
     /// Whether the card of `opener` still waits for its setup, its server still there; it goes when not.
     private func isOpen(_ opener: SetupOpener, of name: String, remote: RemoteHostClient) -> Bool {
         let closed = opening !== opener
-        guard closed || remotes[name] !== remote || setup != nil || connecting != nil else { return true }
+        let current = currentName(of: remote)
+        guard closed || current == nil || setup != nil || connecting != nil else { return true }
         Self.log.notice("Setup of \(name, privacy: .private) did not open: its card was closed or the server went")
         closeOpening(opener)
         // Closed before its setup came, as Close of the setup: a server set up before keeps its link going, one not
         // set up waits for Continue setup….
-        if remotes[name] === remote, store.server(named: name)?.setupFinished != false { Task { await remote.start() } }
+        if let current, store.server(named: current)?.setupFinished != false { Task { await remote.start() } }
         return false
     }
 
@@ -315,8 +339,8 @@ extension ServerMachines {
         guard let remote = remotes[name] else { return }
         Task {
             let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
-            // Re-check after await: the server may have gone.
-            guard remotes[name] === remote else { return }
+            // Re-check after await: the server may have gone, or been renamed.
+            guard let name = currentName(of: remote) else { return }
             updateClaude(name, claude)
         }
     }

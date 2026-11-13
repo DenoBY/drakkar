@@ -84,6 +84,8 @@ package final class ServerMachines {
     let kit: ServerKit
     var remotes: [String: RemoteHostClient] = [:]
     var sessions: [String: any ServerSession] = [:]
+    /// The name each saved server's ssh asks its questions under, by name: it follows a rename.
+    private var promptRoutes: [String: PromptRoute] = [:]
     private var watches: [String: Task<Void, Never>] = [:]
     /// The troubles of each server's standing notices, by its name and the notice: the window's feed of the server's
     /// notices tells of each one posted or dismissed while connected (``noticesChanged(of:posted:dismissed:)``).
@@ -124,6 +126,8 @@ package final class ServerMachines {
     var restarting: Set<String> = []
     /// The sign-ins under way of servers of the list whose ssh may ask a question, by name.
     var signingIn: [String: ServerReconnector] = [:]
+    /// Told after a server was renamed, in the same turn: what the machine screens keep by the old name goes to the new.
+    package var onRename: [(_ old: String, _ new: String) -> Void] = []
     /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
     package var onAddProject: ((_ server: String, _ project: String) -> Void)?
     /// Logs of a server: opens a tab on it that follows the host's log; false while the server does not answer.
@@ -188,9 +192,18 @@ package final class ServerMachines {
         var shown: MachineCard
     }
 
+    /// The name a saved server's ssh asks its questions under, made before the ssh and kept by name.
+    final class PromptRoute {
+        var name: String
+
+        init(name: String) {
+            self.name = name
+        }
+    }
+
     /// The setup's card from the click to its setup: a failure there waits for Try again or Close.
     final class SetupOpener {
-        let name: String
+        var name: String
         let card: MachineSetupOpening
         let shown: MachineCard
         /// The sign-in this card waits for.
@@ -283,15 +296,16 @@ package final class ServerMachines {
             configHost: saved.configHost
         )
         let session: any ServerSession
+        let route = PromptRoute(name: saved.name)
         do throws(SSHTargetError) {
-            let name = saved.name
             session = try kit.makeSession(target, saved.keyFile) { [weak self] prompt in
-                await self?.answer(prompt, of: name) ?? .cancel
+                await self?.answer(prompt, of: route) ?? .cancel
             }
         } catch {
             Self.log.error("A saved server makes no ssh target: \(String(describing: error), privacy: .private)")
             return UnreachableServer(name: saved.name)
         }
+        promptRoutes[saved.name] = route
         return remote(for: saved, session: session, link: UnattendedLink(session: session), client: client)
     }
 
@@ -333,9 +347,15 @@ package final class ServerMachines {
         let changes = remote.statusChanges
         watches[name] = Task { [weak self] in
             for await status in changes {
-                await self?.changed(name, to: status, remote: remote)
+                await self?.changed(remote, to: status)
             }
         }
+    }
+
+    /// The name of the server whose client is `remote` now: a rename changes it, so what waited on its host looks it
+    /// up again after each await; `nil` once the server is gone.
+    func currentName(of remote: RemoteHostClient) -> String? {
+        remotes.first { $0.value === remote }?.key
     }
 
     /// The servers whose automations' commands can't run in a sandbox, by name, as their hosts told.
@@ -368,9 +388,9 @@ package final class ServerMachines {
 
     // MARK: - Signing in
 
-    /// A question of the ssh of the server named `name`: the sign-in under way shows it; none asks nothing.
-    private func answer(_ prompt: AskpassPrompt, of name: String) async -> AskpassAnswer {
-        await signingIn[name]?.ask(prompt) ?? .cancel
+    /// A question of the ssh of the server of `route`: the sign-in under way shows it; none asks nothing.
+    private func answer(_ prompt: AskpassPrompt, of route: PromptRoute) async -> AskpassAnswer {
+        await signingIn[route.name]?.ask(prompt) ?? .cancel
     }
 
     /// Signs in to the server named `name` over its ssh: a question brings up Connect a server with only Connect over
@@ -389,7 +409,8 @@ package final class ServerMachines {
         )
         let signing = ServerReconnector(target: target, session: session, show: kit.show)
         signingIn[name] = signing
-        defer { if signingIn[name] === signing { signingIn[name] = nil } }
+        // By the sign-in, not the name: the server may have been renamed meanwhile.
+        defer { signingIn = signingIn.filter { $0.value !== signing } }
         return await signing.signIn()
     }
 
@@ -425,6 +446,7 @@ package final class ServerMachines {
         claudeUpdatesTried[name] = nil
         remotes[name] = nil
         sessions[name] = nil
+        promptRoutes[name] = nil
         statuses[name] = nil
         concerns[name] = nil
         facts[name] = nil
@@ -434,6 +456,54 @@ package final class ServerMachines {
         refresh()
     }
 
+    /// Renames the server named `name`, as its page asks: the list, its link and all this keeps of it go to the new
+    /// name in this turn, so a server online stays online, its agents and terminals go on, and the cards, the sign-ins
+    /// and the reads under way follow it.
+    ///
+    /// - Returns: Why it was not renamed; `nil` once it was, or when the name is its own.
+    @discardableResult
+    func rename(_ name: String, to typed: String) -> String? {
+        if let problem = store.rename(name, to: typed) { return problem }
+        let new = ServerName.trimmed(typed)
+        guard new != name else { return nil }
+        func move<Value>(_ values: inout [String: Value]) {
+            if let value = values.removeValue(forKey: name) { values[new] = value }
+        }
+        move(&remotes)
+        move(&sessions)
+        move(&promptRoutes)
+        promptRoutes[new]?.name = new
+        move(&watches)
+        move(&troubleNotices)
+        move(&statuses)
+        move(&concerns)
+        move(&facts)
+        move(&checks)
+        move(&connectedAt)
+        move(&working)
+        move(&powerWatches)
+        move(&updatingFrom)
+        move(&signedOutAt)
+        move(&deniedOrigins)
+        move(&claudeUpdates)
+        move(&claudeUpdatesTried)
+        move(&awaySince)
+        move(&signingIn)
+        move(&projects)
+        move(&gits)
+        move(&hostingAccess)
+        if restarting.remove(name) != nil { restarting.insert(new) }
+        for index in away.indices where away[index].machine == name { away[index].machine = new }
+        if setup?.name == name { setup?.name = new }
+        if opening?.name == name { opening?.name = new }
+        model.renamed(name, to: new)
+        marks.renamed(name, to: new)
+        bell.renamed(name, to: new)
+        for follower in onRename { follower(name, new) }
+        refresh()
+        return nil
+    }
+
     /// A link that never connects, for a server whose list is gone.
     package static func noLink(named name: String) -> any ServerLink {
         UnreachableServer(name: name)
@@ -441,15 +511,15 @@ package final class ServerMachines {
 
     // MARK: - Statuses
 
-    private func changed(_ name: String, to status: RemoteHostClient.Status, remote: RemoteHostClient) async {
+    private func changed(_ remote: RemoteHostClient, to status: RemoteHostClient.Status) async {
         // Re-check after await: the server may have been removed.
-        guard remotes[name] === remote else { return }
+        guard let name = currentName(of: remote) else { return }
         let before = statuses[name]
         statuses[name] = status
         if case .online(let result) = status {
             await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
-            // Re-check after await: the server may have been removed, or gone again.
-            if remotes[name] === remote, statuses[name].map(Self.isOnline) ?? false, let home = result.home {
+            // Re-check after await: the server may have been removed, renamed or gone again.
+            if let name = currentName(of: remote), statuses[name].map(Self.isOnline) ?? false, let home = result.home {
                 store.noteReached(
                     name,
                     ServerReach(
@@ -506,8 +576,8 @@ package final class ServerMachines {
         let check = try? await remote.client.call(.hostCheck, Empty())
         // The notices last: what the feed tells after this read comes after it, with no wait between.
         let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
-        // Re-check after await: the server may have been removed or gone again.
-        guard remotes[name] === remote, store.server(named: name) != nil else { return }
+        // Re-check after await: the server may have been removed, renamed or gone again.
+        guard let name = currentName(of: remote), store.server(named: name) != nil else { return }
         concerns[name] = MachineConcerns(claude: claude, sandbox: check?.sandbox)
         checks[name] = check
         // Every notice standing: the feed tells only of what comes after the place this Mac read up to.
@@ -528,8 +598,8 @@ package final class ServerMachines {
         let statuses = HostPower(client: remote.client).statuses()
         powerWatches[name] = Task { [weak self] in
             for await status in statuses {
-                // Re-check after await: the server may have gone.
-                guard let self, self.remotes[name] === remote else { return }
+                // Re-check after await: the server may have gone, or been renamed.
+                guard let self, let name = self.currentName(of: remote) else { return }
                 if self.working[name] != status.agents {
                     self.working[name] = status.agents
                     self.refresh()
@@ -593,8 +663,8 @@ package final class ServerMachines {
         Task {
             let current = try? await HostClaudeSetup(client: remote.client).status().current
             let mac = await kit.macClaudeVersion()
-            // Re-check after await: the server may have gone.
-            guard remotes[name] === remote else { return }
+            // Re-check after await: the server may have gone, or been renamed.
+            guard let name = currentName(of: remote) else { return }
             facts[name, default: MachineDetail()].claude = current.map { version in
                 ClaudeFacts(version: "\(version)", sameAsThisMac: mac == version)
             }
@@ -781,8 +851,8 @@ package final class ServerMachines {
         case .setSyncInstructions(let name, let on):
             store.update(name) { $0.syncInstructions = on }
             refresh()
-        case .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .checkGitAccess, .addProject, .fixSandbox,
-            .retrySync:
+        case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .checkGitAccess, .addProject,
+            .fixSandbox, .retrySync:
             performInPanel(action)
         }
     }

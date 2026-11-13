@@ -64,6 +64,49 @@ struct ConnectServerModelTests {
         #expect(model.stage == .connecting(.ssh))
     }
 
+    @Test func theNameIsTheConfigsHostUntilTheUserTypesAnother() {
+        let model = model()
+        #expect(model.nameField == "dev-4")
+        model.nameField = "hetzner box"
+        model.confirm()
+        #expect(model.target?.name == "hetzner box")
+        #expect(model.subtitle == "hetzner box · deploy@dev-4.example.net")
+    }
+
+    @Test func anEmptyNameIsTheSuggestedOne() {
+        let model = model(hosts: [])
+        model.query = "root@203.0.113.148"
+        model.nameField = "  "
+        #expect(model.name == "203.0.113.148")
+        #expect(model.nameProblem == nil)
+        model.confirm()
+        #expect(model.target?.name == "203.0.113.148")
+    }
+
+    @Test func aNameTakenIsSuggestedWithANumberAndRefusedWhenTyped() {
+        let model = ConnectServerModel(hosts: [], connector: connector, machineNames: ["box", "Hetzner", "This Mac"])
+        model.query = "root@box.example.org"
+        #expect(model.suggestedName == "box-2")
+        #expect(model.nameProblem == nil)
+        model.nameField = "hetzner"
+        #expect(model.nameProblem == "Another machine is named Hetzner.")
+        #expect(!model.canConfirm)
+        model.confirm()
+        #expect(connector.calls.isEmpty)
+        model.nameField = "this mac"
+        #expect(model.nameProblem == "Another machine is named This Mac.")
+        model.nameField = "box/1"
+        #expect(model.nameProblem == "Use letters, digits, spaces, . - and _ in the name.")
+        model.nameField = "hetzner-2"
+        #expect(model.canConfirm)
+    }
+
+    @Test func noProblemShowsBeforeAServerIsPicked() {
+        let model = model(hosts: [])
+        model.nameField = "box/1"
+        #expect(model.nameProblem == nil)
+    }
+
     @Test func aTypedIPAddressIsNamedWhole() {
         let model = model(hosts: [])
         model.query = "root@203.0.113.148"

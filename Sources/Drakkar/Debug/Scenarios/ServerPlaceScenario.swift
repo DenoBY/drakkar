@@ -311,7 +311,12 @@ enum ServerPlaceScenario {
         await s.shot("logs-tab", of: window)
         try await logsWithoutProject(server, settings: settings, s: s)
 
-        try await s.step("Click Remove machine…") {
+        try await s.step("Right-click \(server.name) in the list") {
+            try s.user.showMenu(of: try ServerPlaceScenario.machineRowMenu(server.name, in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("Remove machine…", in: settings)
+        }
+        try await s.step("Choose Remove machine…") {
             try s.user.press(try s.ui.accessibleButton("Remove machine…", in: settings))
         } expect: {
             try s.check(s.ui.showsText("Remove \(server.name)?", in: settings), "the Remove sheet", got: "not up")
@@ -507,6 +512,14 @@ enum ServerPlaceScenario {
         } expect: {
             try s.check(s.ui.showsText("Remove sundial from \(server.name)?", in: window), "the card", got: "not up")
         }
+    }
+
+    /// The area of the right click over the row of the server named `name` in Settings › Machines.
+    static func machineRowMenu(_ name: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure)
+        -> FlowRowMenuView
+    {
+        let areas = s.ui.views(in: window).compactMap { $0 as? FlowRowMenuView }
+        return try s.found(areas.first { $0.label == "Menu for \(name)" }, "the row of \(name)")
     }
 
     static let stopTitle = "Stop Drakkar on the server"

@@ -38,9 +38,13 @@ struct SetupResume {
 }
 
 extension ServerMachines {
-    /// Runs a link of a server's panel in Settings › Machines, or Remove machine.
+    /// Runs a link of a server's panel in Settings › Machines, its rename, or Remove machine.
     func performInPanel(_ action: MachineAction) {
         switch action {
+        case .rename(let name, let typed):
+            if let problem = rename(name, to: typed) {
+                Self.log.notice("Rename of \(name, privacy: .private) refused: \(problem, privacy: .public)")
+            }
         case .remove(let name, let choice):
             Task { await remove(name, choice) }
         case .restartHost(let name):
@@ -79,7 +83,8 @@ extension ServerMachines {
         refresh()
         Task {
             defer {
-                restarting.remove(name)
+                // By its client, not the name: the server may have been renamed meanwhile.
+                if let name = currentName(of: remote) { restarting.remove(name) }
                 refresh()
             }
             do {
@@ -93,7 +98,7 @@ extension ServerMachines {
                 )
             }
             // Re-check after await: the server may have been removed.
-            guard remotes[name] === remote else { return }
+            guard currentName(of: remote) != nil else { return }
             await remote.reconnectNow()
         }
     }
@@ -108,8 +113,8 @@ extension ServerMachines {
     func remove(_ name: String, _ choice: RemoveMachineChoice) async {
         if choice.stopHost, let remote = remotes[name], let session = sessions[name] {
             if let failure = await stopHost(name, remote: remote) {
-                // Re-check after await: the server may have gone meanwhile.
-                if remotes[name] === remote { model.stopFailed(name, failure) }
+                // Re-check after await: the server may have gone or been renamed meanwhile.
+                if let name = currentName(of: remote) { model.stopFailed(name, failure) }
                 return
             }
             if choice.deleteHostFolder {
@@ -199,8 +204,8 @@ extension ServerMachines {
                 status = nil
             }
             let origins = await kit.origins()
-            // Re-check after await: the server may have gone.
-            guard remotes[name] === remote else { return }
+            // Re-check after await: the server may have gone, or been renamed.
+            guard let name = currentName(of: remote) else { return }
             gits[name] = status
             self.origins = origins
             refresh()
@@ -227,8 +232,8 @@ extension ServerMachines {
                 guard let access = try? await git.status(checking: origin).remote else { continue }
                 found.append((origin, access))
             }
-            // Re-check after await: the server may have gone.
-            guard remotes[name] === remote else { return }
+            // Re-check after await: the server may have gone, or been renamed.
+            guard let name = currentName(of: remote) else { return }
             for (origin, access) in found {
                 if let hosting = GitHostings.host(of: origin) {
                     hostingAccess[name, default: [:]][hosting] = GitHostings.access(access)
@@ -258,8 +263,8 @@ extension ServerMachines {
             for await line in lines {
                 if case .failed(let failed) = line { failure = failed }
             }
-            // Re-check after await: the server may have gone.
-            guard remotes[name] === remote else { return }
+            // Re-check after await: the server may have gone, or been renamed.
+            guard let name = currentName(of: remote) else { return }
             claudeUpdates[name] = nil
             if let failure {
                 Self.log.error("Claude Code of a server not brought up: \(MachineWords.of(failure), privacy: .private)")

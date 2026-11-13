@@ -25,6 +25,12 @@ extension AppStore {
             self?.moveCleanup.reachChanged()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
+        machines.onRename = { [weak self] old, new in
+            self?.hostLogs.renamed(old, to: new)
+            self?.hostShells.renamed(old, to: new)
+            self?.connectionsSync?.renamed(old, to: new)
+            self?.moveCleanup.renamed(old, to: new)
+        }
         let cache = services.machineCache
         tasks.append(
             Task { [weak self] in

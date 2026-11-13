@@ -52,6 +52,8 @@ struct MachineCardTests {
         model.query = "root@box.example.org"
         model.queryChanged()
         model.confirm()
+        model.lacksKey()
+        model.toggleCommands()
         let connecting = ideal()
         #expect(connecting > picking)
         // A window off every display gets no updates of its own: its layout is what lays the form out again.
