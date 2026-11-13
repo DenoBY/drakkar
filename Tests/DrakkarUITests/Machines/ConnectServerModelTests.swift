@@ -64,6 +64,13 @@ struct ConnectServerModelTests {
         #expect(model.stage == .connecting(.ssh))
     }
 
+    @Test func aTypedIPAddressIsNamedWhole() {
+        let model = model(hosts: [])
+        model.query = "root@203.0.113.148"
+        model.queryChanged()
+        #expect(model.pickedTarget?.name == "203.0.113.148")
+    }
+
     @Test func aHostOfTheConfigConnectsOnTheConfigsPort() {
         let model = model(hosts: [SSHHostChoice(name: "dev-4", address: "deploy@dev-4.example.net", port: 2200)])
         model.port = "2222"

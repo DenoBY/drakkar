@@ -244,8 +244,15 @@ package final class ConnectServerModel {
         let typed = query.trimmingCharacters(in: .whitespaces)
         guard Self.isAddress(typed) else { return nil }
         let host = typed.split(separator: "@", maxSplits: 1).last.map(String.init) ?? typed
-        let name = host.split(separator: ".").first.map(String.init) ?? host
-        return ConnectTarget(name: name, address: typed, port: port)
+        return ConnectTarget(name: Self.name(ofHost: host), address: typed, port: port)
+    }
+
+    /// The name a typed host gets: its first label, `box` of `box.example.org`; an IP address whole, as its first
+    /// number would name nothing.
+    static func name(ofHost host: String) -> String {
+        let isIP = host.contains(":") || host.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
+        if isIP { return host }
+        return host.split(separator: ".").first.map(String.init) ?? host
     }
 
     /// Whether `text` reads as `user@host`: one `@` between a user and a host, no spaces.

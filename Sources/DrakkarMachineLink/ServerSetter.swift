@@ -437,7 +437,7 @@ package final class ServerSetter: MachineSetting {
     ///
     /// - Parameters:
     ///   - step: The step the card opens at.
-    ///   - fixing: The requirement whose Fix on <machine>… asks the sudo password at once, when the server lacks it.
+    ///   - fixing: The requirement whose Fix on server… asks the sudo password at once, when the server lacks it.
     ///   - checkingAccess: Whether every hosting's Check access runs at once, as Check… asks.
     func resume(at step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false) async {
         replacesIdentity = true

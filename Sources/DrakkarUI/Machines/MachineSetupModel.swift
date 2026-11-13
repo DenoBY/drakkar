@@ -477,7 +477,7 @@ package final class MachineSetupModel {
 
     // MARK: - Requirements
 
-    /// Fix on <machine>…: asks the sudo password for the command of `kind`.
+    /// Fix on server…: asks the sudo password for the command of `kind`.
     package func askToFix(_ kind: ServerRequirement.Kind) {
         // One password field at a time: another prompt still open closes.
         for index in requirements.indices where requirements[index].fix == .password {

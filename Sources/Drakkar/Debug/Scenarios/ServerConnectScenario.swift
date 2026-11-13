@@ -109,7 +109,7 @@ enum ServerConnectScenario {
         try await s.step("Click Trust and connect", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Trust and connect", in: welcome))
         } expect: {
-            try s.check(s.ui.showsText("Set up \(server.name)", in: welcome), "the setup", got: "not yet")
+            try s.check(s.ui.showsText("Set up server", in: welcome), "the setup", got: "not yet")
             try s.check(!s.ui.showsText("Connect a server", in: welcome), "Connect a server closed", got: "still up")
             try s.check(server.hostKeyTrusted, "the host key in the config's known_hosts", got: "not there")
             // What the server has and lacks: no curl, bash or ripgrep for Claude Code, no bubblewrap.
@@ -167,7 +167,7 @@ enum ServerConnectScenario {
         try await s.step("Press Esc") {
             s.user.pressInFocus("\u{1b}", [], in: welcome)
         } expect: {
-            try s.check(!s.ui.showsText("Set up \(server.name)", in: welcome), "the setup closed", got: "still up")
+            try s.check(!s.ui.showsText("Set up server", in: welcome), "the setup closed", got: "still up")
             _ = try s.ui.label("MACHINES", in: welcome)
             try requireMachineRows(in: welcome, server: server, s: s)
         }
@@ -234,13 +234,13 @@ enum ServerConnectScenario {
         try await s.step("Click Continue setup…", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Continue setup…", in: settings))
         } expect: {
-            try s.check(s.ui.showsText("Set up \(server.name)", in: settings), "the setup again", got: "not up")
+            try s.check(s.ui.showsText("Set up server", in: settings), "the setup again", got: "not up")
         }
         await s.shot("continue-setup", of: settings)
         try await s.step("Press Esc") {
             s.user.pressInFocus("\u{1b}", [], in: settings)
         } expect: {
-            try s.check(!s.ui.showsText("Set up \(server.name)", in: settings), "the setup closed", got: "still up")
+            try s.check(!s.ui.showsText("Set up server", in: settings), "the setup closed", got: "still up")
         }
     }
 

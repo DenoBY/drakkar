@@ -173,7 +173,7 @@ package enum MachineAction: Hashable, Sendable {
     case setSyncInstructions(String, Bool)
     /// Retry of a sync of the connections that did not reach the machine.
     case retrySync(String)
-    /// Fix on <machine>… of a machine whose commands cannot run without a sandbox: the sudo sheet of the setup.
+    /// Fix on server… of a machine whose commands cannot run without a sandbox: the sudo sheet of the setup.
     case fixSandbox(String)
     /// Set up… of a server pane that did not start as its Claude Code is not installed: the setup at Install.
     case installClaude(String)

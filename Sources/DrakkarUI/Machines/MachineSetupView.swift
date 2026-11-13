@@ -35,7 +35,7 @@ struct MachineSetupView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
-                Text("Set up \(model.machine)").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                Text("Set up server").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
                 Text(model.subtitle).font(fonts.mono).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
                 Spacer(minLength: 0)
             }
@@ -179,7 +179,7 @@ struct MachineSetupView: View {
         switch requirement.fix {
         case .none:
             if requirement.verdict != .met {
-                MachineButton(title: "Fix on \(model.machine)…", small: true) { model.askToFix(requirement.kind) }
+                MachineButton(title: "Fix on server…", small: true) { model.askToFix(requirement.kind) }
             }
         case .password:
             VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {

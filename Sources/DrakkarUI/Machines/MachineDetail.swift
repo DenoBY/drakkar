@@ -49,7 +49,7 @@ package struct SandboxFacts: Hashable, Sendable {
     package var reason: String
     /// What it means there, or why nothing here fixes it.
     package var note: String
-    /// True when one command fixes it: `Fix on <machine>…`.
+    /// True when one command fixes it: `Fix on server…`.
     package var isFixable: Bool
 
     package init(reason: String, note: String, isFixable: Bool) {
@@ -360,7 +360,7 @@ extension MachineSummary {
                 MachineFactRow(
                     "Sandbox for commands",
                     lines: [[.init("! \(sandbox.reason)", .attention)], [.init(sandbox.note, .muted)]],
-                    links: sandbox.isFixable ? [.init("Fix on \(name)…", .fixSandbox(name))] : []
+                    links: sandbox.isFixable ? [.init("Fix on server…", .fixSandbox(name))] : []
                 )
             )
         }

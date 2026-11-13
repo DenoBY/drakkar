@@ -9,7 +9,7 @@ import Foundation
 /// Where a link of Settings › Machines opens the setup card of a server set up before.
 struct SetupResume {
     var step: SetupStep
-    /// The requirement whose Fix on <machine>… asks the sudo password at once: Fix on <machine>… of Automations.
+    /// The requirement whose Fix on server… asks the sudo password at once: Fix on <machine>… of Automations.
     var fixing: ServerRequirement.Kind?
     /// Whether every hosting's Check access runs at once: Check… of Git access.
     var checkingAccess = false
@@ -17,7 +17,7 @@ struct SetupResume {
     var installs = false
 
     /// Where the link of `action` opens the card: Show key, Set up git access… and Change… of Commits as at Git
-    /// access, Check… there with the checks run, Add a project… at First project, Fix on <machine>… of a missing
+    /// access, Check… there with the checks run, Add a project… at First project, Fix on server… of a missing
     /// sandbox at Requirements with its sudo password asked.
     init(of action: MachineAction) {
         switch action {
