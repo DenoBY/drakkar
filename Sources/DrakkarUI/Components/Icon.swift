@@ -48,9 +48,10 @@ package enum Icon: Sendable, CaseIterable {
         case .commit: "M3 12h6M15 12h6M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"
         case .sessions: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"
         case .workspaces: "m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5"
+        // A file with a plus over a minus (Lucide `file-diff`): its changes, not a pull request.
         case .review:
-            "M8 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M22 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M12 6h5a2 2 0 0 1 2 2v7M15 9l-3-3 3-3"
-                + "M12 18H7a2 2 0 0 1-2-2V9M9 15l3 3-3 3"
+            "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
+                + "M9 10h6M12 13V7M9 17h6"
         case .close: "M6 6l12 12M18 6 6 18"
         case .merge: "M6 3v18M6 8a7 7 0 0 0 7 7h5M15 12l3 3-3 3"
         case .push: "M12 20V8M6 14l6-6 6 6M4 4h16"
