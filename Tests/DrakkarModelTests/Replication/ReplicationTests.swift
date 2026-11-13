@@ -11,11 +11,18 @@ struct ReplicationTests {
         to.apply(from.changes(since: to.position), now: now)
     }
 
+    /// A replica of id `id` that wrote `backlog` as its own change.
+    private static func replica(_ id: String, holding backlog: Backlog, now: Int64) -> BacklogReplica {
+        var replica = BacklogReplica(id: id)
+        _ = replica.change(BacklogChanges(from: Backlog(), to: backlog), now: now)
+        return replica
+    }
+
     /// Two replicas holding one backlog of `titles`, the first made by `a`, as after a first sync.
     private static func pair(_ titles: [String]) throws -> (BacklogReplica, BacklogReplica) {
         var backlog = Backlog()
         for title in titles.reversed() { try backlog.add(title: title, at: created) }
-        let a = BacklogReplica(id: "a", holding: backlog, now: 1_000)
+        let a = Self.replica("a", holding: backlog, now: 1_000)
         var b = BacklogReplica(id: "b")
         send(a, to: &b, now: 1_000)
         return (a, b)
@@ -95,7 +102,7 @@ struct ReplicationTests {
         var hub = BacklogReplica(id: "mac")
         var backlog = Backlog()
         try backlog.add(title: "One", at: Self.created)
-        var a = BacklogReplica(id: "a", holding: backlog, now: 1_000)
+        var a = Self.replica("a", holding: backlog, now: 1_000)
         var b = BacklogReplica(id: "b")
         Self.send(a, to: &hub, now: 1_000)
         Self.send(hub, to: &b, now: 1_000)
@@ -160,13 +167,13 @@ struct ReplicationTests {
         for title in ["One", "Two", "Three"] { try backlog.add(title: title, at: Self.created) }
         _ = try backlog.delete(3, listed: { _ in false })
         _ = try backlog.delete(2, listed: { _ in false })
-        var a = BacklogReplica(id: "a", holding: backlog, now: 1_000)
+        var a = Self.replica("a", holding: backlog, now: 1_000)
         var b = BacklogReplica(id: "b")
         try Self.change(&b, now: 2_000) { try $0.add(title: "On b", at: Self.created) }
         Self.send(b, to: &a, now: 3_000)
         Self.send(a, to: &b, now: 3_000)
         #expect(a.backlog == b.backlog)
-        // #2 and #3 were given before replicas: the task that clashed with #1 takes #4, not one of theirs.
+        // #2 and #3 were given on a and deleted: the task that clashed with #1 takes #4, not one of theirs.
         #expect(a.backlog.task(1)?.title == "One")
         #expect(a.backlog.task(4)?.title == "On b")
         try Self.change(&b, now: 4_000) { try $0.add(title: "Next", at: Self.created) }
@@ -200,19 +207,6 @@ struct ReplicationTests {
             #expect(!text.contains("with details"))
             #expect(replica.backlog.tasks.map(\.number) == [2])
         }
-    }
-
-    @Test("A backlog kept before replicas reads the same as a replica, numbers, order and fields")
-    func heldBacklogReadsTheSame() throws {
-        var backlog = Backlog()
-        try backlog.add(title: "One", body: "Body", label: .feature, projects: ["api"], at: Self.created)
-        try backlog.add(title: "Two", at: Self.created)
-        try backlog.add(title: "Three", at: Self.created)
-        try backlog.move(2, to: .done, listed: { _ in false }, at: Self.created.addingTimeInterval(60))
-        _ = try backlog.delete(3, listed: { _ in false })
-        let replica = BacklogReplica(id: "a", holding: backlog, now: 1_000)
-        #expect(replica.backlog == backlog)
-        #expect(replica.backlog.nextNumber == 4)
     }
 
     @Test("A task added between two keeps its place on the machine that gets it")

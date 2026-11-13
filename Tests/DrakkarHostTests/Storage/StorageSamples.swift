@@ -5,7 +5,7 @@ enum StorageSamples {
     static let project = "/Users/dev/Projects/sundial"
     static let fileName = "2508b95286c21963.json"
 
-    /// A backlog as the app writes it.
+    /// A backlog as Drakkar before remote mode wrote it: version 1, which the host does not read.
     static let backlog = #"""
         {
           "nextNumber" : 4,
@@ -48,55 +48,6 @@ enum StorageSamples {
               ],
               "status" : "inProgress",
               "title" : "Git log keeps the old branch"
-            }
-          ],
-          "version" : 1
-        }
-        """#
-
-    /// ``backlog`` after #4 was added and deleted again and #1 edited.
-    static let backlogChanged = #"""
-        {
-          "nextNumber" : 5,
-          "root" : "/Users/dev/Projects/sundial",
-          "tasks" : [
-            {
-              "body" : "",
-              "commit" : "1234567",
-              "createdAt" : 800000000,
-              "doneAt" : 800000000,
-              "link" : {
-                "mainSession" : {
-                  "paneID" : "11111111-2222-3333-4444-555555555555",
-                  "sessionID" : "abc"
-                }
-              },
-              "number" : 2,
-              "projects" : [
-                "web",
-                "api"
-              ],
-              "status" : "done",
-              "title" : "Show the Todo count"
-            },
-            {
-              "body" : "",
-              "createdAt" : 800000000,
-              "label" : "bug",
-              "link" : {
-                "workspace" : {
-                  "_0" : {
-                    "branch" : "fix/git-log",
-                    "path" : "/Users/dev/Projects/sundial/.worktrees/ws-1"
-                  }
-                }
-              },
-              "number" : 1,
-              "projects" : [
-
-              ],
-              "status" : "inProgress",
-              "title" : "Git log keeps the old branch, again"
             }
           ],
           "version" : 1
@@ -498,71 +449,6 @@ enum StorageSamples {
           },
           "root" : "/Users/dev/Projects/sundial",
           "version" : 2
-        }
-        """#
-
-    /// A backlog of fields left out, an entry that cannot be read, a label and a link of another build.
-    static let backlogOld = #"""
-        {"version": 1, "tasks": [
-          {"number": 3, "title": "Old task", "status": "todo", "createdAt": 700000000},
-          {"number": 5, "title": "Labelled", "status": "done", "createdAt": 700000100, "doneAt": 700000200,
-           "label": "unknown-label", "commit": "abc1234"},
-          {"title": "No number"},
-          {"number": 7, "title": "Linked", "status": "inProgress", "createdAt": 700000300,
-           "link": {"weird": true}, "projects": ["web"]}
-        ]}
-        """#
-
-    /// ``backlogOld`` after #8 was added and #3 edited.
-    static let backlogOldChanged = #"""
-        {
-          "nextNumber" : 9,
-          "root" : "/Users/dev/Projects/sundial",
-          "tasks" : [
-            {
-              "body" : "",
-              "createdAt" : 800000600,
-              "number" : 8,
-              "projects" : [
-
-              ],
-              "status" : "todo",
-              "title" : "Added on another Mac"
-            },
-            {
-              "body" : "now with a body",
-              "createdAt" : 700000000,
-              "number" : 3,
-              "projects" : [
-
-              ],
-              "status" : "todo",
-              "title" : "Old task, edited"
-            },
-            {
-              "body" : "",
-              "commit" : "abc1234",
-              "createdAt" : 700000100,
-              "doneAt" : 700000200,
-              "number" : 5,
-              "projects" : [
-
-              ],
-              "status" : "done",
-              "title" : "Labelled"
-            },
-            {
-              "body" : "",
-              "createdAt" : 700000300,
-              "number" : 7,
-              "projects" : [
-                "web"
-              ],
-              "status" : "inProgress",
-              "title" : "Linked"
-            }
-          ],
-          "version" : 1
         }
         """#
 

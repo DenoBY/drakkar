@@ -9,7 +9,7 @@ import Foundation
 /// One Backlog for a project on this Mac and a server of the run's own.
 ///
 /// After Connect a server, the project gets a place there, as Add to leaves it: a task added on this Mac reaches the
-/// server's backlog, both files then replicas; a task an agent adds on the server shows in the Backlog (⌘3) here; a
+/// server's backlog, both files replicas; a task an agent adds on the server shows in the Backlog (⌘3) here; a
 /// task taken in a shell tab of the server's place reads that machine's label in its row.
 enum ServerBacklogSyncScenario {
     static let scenario = Scenario(
@@ -26,7 +26,7 @@ enum ServerBacklogSyncScenario {
         ),
         summary:
             "One Backlog on this Mac and a Docker server: a task added on the Mac reaches the server's backlog, both "
-            + "files replicas from then on; a task an agent adds on the server shows in the Backlog (⌘3); a task taken "
+            + "files replicas; a task an agent adds on the server shows in the Backlog (⌘3); a task taken "
             + "in a shell tab of the server's place reads dev-1 in its row",
         launches: 2,
         needsServer: true
@@ -78,14 +78,11 @@ enum ServerBacklogSyncScenario {
             let text = try await server.run("cat \(folder)/*.json 2>/dev/null || true")
             try s.check(text.contains("Written on this Mac"), "the Mac's task on \(server.name)", got: text)
             try s.check(text.contains(#""version" : 2"#), "the server's backlog a replica", got: text)
-            let files = try FileManager.default.contentsOfDirectory(
-                atPath: s.root.url.appending(path: "support/backlog").path(percentEncoded: false)
-            )
-            try s.check(
-                files.contains { $0.hasSuffix(".v1.json") },
-                "this Mac's backlog as it was before the sync, kept beside it",
-                got: files.joined(separator: ", ")
-            )
+            let folder = s.root.url.appending(path: "support/backlog")
+            let files = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
+            try s.check(files.count == 1, "this Mac's backlog one file", got: files.joined(separator: ", "))
+            let mine = try String(contentsOf: folder.appending(path: files[0]), encoding: .utf8)
+            try s.check(mine.contains(#""version" : 2"#), "this Mac's backlog a replica", got: mine)
         }
 
         try await s.prepare("An agent on \(server.name) adds a task there") {

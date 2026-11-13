@@ -19,31 +19,19 @@ protocol ProjectFileContent: Codable, Sendable {
     /// True for a content that is kept as no file at all.
     var isEmpty: Bool { get }
 
-    /// The version of the layout the content is written in.
-    var version: Int { get }
-
-    /// The content written in this Drakkar's layout, ``currentVersion``.
-    func upgraded() -> Self
-}
-
-extension ProjectFileContent {
-    /// A content of one layout is written in it already.
-    func upgraded() -> Self { self }
 }
 
 /// One JSON file per project in `folder` (or none, to keep them in memory), named by a hash of the project's root,
 /// 0600: what these files hold quotes code.
 ///
-/// The store holds each project's content once read, and writes a change at once, in the layout it was read in: a
-/// file of an older layout stays readable by an older Drakkar until ``readyToSync(_:)`` upgrades it, the old file
-/// kept beside it. A broken file is moved aside (`<name>.broken.json`) and the project starts empty; a file from a
-/// newer Drakkar, or one that cannot be read, stays as it is and is not written over in this run. A content that
-/// tests empty is written as no file at all.
+/// The store holds each project's content once read, and writes a change at once. A broken file is moved aside
+/// (`<name>.broken.json`) and the project starts empty; a file of another layout, older or newer, or one that cannot be
+/// read, stays as it is and is not written over in this run. A content that tests empty is written as no file at all.
 actor ProjectFileStore<Content: ProjectFileContent> {
     private let folder: URL?
     private let log: any HostLog
     private var contents: [String: Content] = [:]
-    /// Projects whose file this run must not replace: unreadable, or from a newer Drakkar.
+    /// Projects whose file this run must not replace: unreadable, or of another layout.
     private var keptFiles: Set<String> = []
     /// Projects whose last write failed: what is kept for them is not on disk until a write goes through.
     private var unsaved: Set<String> = []
@@ -62,28 +50,15 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         return content
     }
 
-    /// Readies what is kept for `project` to go to other machines.
+    /// Readies what is kept for `project` to go to other machines: on disk, as the next run reads it.
     ///
-    /// It is upgraded to this Drakkar's layout and on disk, the file of the older layout kept beside it: read again,
-    /// an older layout could become something else, such as a replica of another id.
-    ///
-    /// - Returns: True when it is on disk in this Drakkar's layout, or the store keeps everything in memory: false
-    ///   for a file this run does not write, unreadable or of a newer Drakkar, an older file that could not be kept
-    ///   and a write that failed, which the next call tries again.
+    /// - Returns: True when it is on disk, or the store keeps everything in memory: false for a file this run does not
+    ///   write, unreadable or of another layout, and a write that failed, which the next call tries again.
     func readyToSync(_ project: String) -> Bool {
         let content = content(of: project)
-        guard folder != nil else {
-            contents[project] = content.upgraded()
-            return true
-        }
+        guard folder != nil else { return true }
         guard !keptFiles.contains(project) else { return false }
-        guard content.version < Content.currentVersion else {
-            return !unsaved.contains(project) || write(content, of: project)
-        }
-        if let older = olderFile(of: project), !keep(older, of: project) { return false }
-        let upgraded = content.upgraded()
-        contents[project] = upgraded
-        return write(upgraded, of: project)
+        return !unsaved.contains(project) || write(content, of: project)
     }
 
     /// Changes what is kept for `project` and writes it.
@@ -118,10 +93,10 @@ actor ProjectFileStore<Content: ProjectFileContent> {
             setAside(file, of: project)
             return nil
         }
-        // Reading a newer layout could drop what this version does not know, and the next write would erase it
-        // for the newer Drakkar too.
-        guard version <= Content.currentVersion else {
-            log.error("\(Content.name) comes from a newer Drakkar (version \(version)); left as it is")
+        // A newer layout could hold what this version does not know, and the next write would erase it; an older one
+        // is for `Scripts/migrate_data_to_remote_mode.py` to convert, with Drakkar and drakkar-host stopped.
+        guard version == Content.currentVersion else {
+            log.error("\(Content.name) is of version \(version), not \(Content.currentVersion); left as it is")
             keptFiles.insert(project)
             return nil
         }
@@ -130,37 +105,6 @@ actor ProjectFileStore<Content: ProjectFileContent> {
             return nil
         }
         return content
-    }
-
-    /// The project's file as it is on disk when it is of an older layout, `nil` for any other.
-    private func olderFile(of project: String) -> OlderFile? {
-        guard let file = file(of: project), let data = try? StoredFile.read(file),
-            let version = StoredFile.version(of: data), version < Content.currentVersion
-        else { return nil }
-        return OlderFile(version: version, data: data)
-    }
-
-    /// A project's file in a layout older than this Drakkar's.
-    private struct OlderFile {
-        var version: Int
-        var data: Data
-    }
-
-    /// Keeps a file of an older layout beside the project's, as `<name>.v<version>.json`, before its upgrade replaces
-    /// it; one that cannot be kept leaves the file as it is, in its layout, until the next upgrade.
-    ///
-    /// - Returns: True when the upgrade may replace the file.
-    private func keep(_ older: OlderFile, of project: String) -> Bool {
-        guard let file = file(of: project) else { return false }
-        let name = file.deletingPathExtension().lastPathComponent
-        let kept = file.deletingLastPathComponent().appending(path: "\(name).v\(older.version).json")
-        do throws(StoredFile.Failure) {
-            try StoredFile.write(older.data, to: kept)
-            return true
-        } catch {
-            log.error("\(Content.name) of version \(older.version) not kept", detail: error.reason)
-            return false
-        }
     }
 
     /// Writes what is kept for `project` to its file; one that fails leaves the project ``unsaved`` until one goes
@@ -211,73 +155,25 @@ actor ProjectFileStore<Content: ProjectFileContent> {
 }
 
 /// What a project's file in `backlog/` holds: the machine's replica of the project's backlog.
-///
-/// A file of version 1 holds the backlog alone, as an older Drakkar reads and writes it; read, it becomes the tasks
-/// of a new replica, and it stays version 1, written as such, until the machine first syncs the backlog: then it is
-/// written as version 2 with the replica, the old file kept beside it as `<name>.v1.json`. A new project's file
-/// starts as version 1 too.
 struct BacklogFile: ProjectFileContent {
     static let currentVersion = 2
-    /// The layout of a backlog the machine has not synced: the backlog alone.
-    static let unsyncedVersion = 1
     static let name = "Backlog"
     /// The folder the files go in, in the host's data folder.
     static let folderName = "backlog"
 
-    var version = Self.unsyncedVersion
+    var version = Self.currentVersion
     /// The project's root, for whoever opens the file.
     var root: String
     var replica: BacklogReplica
-
-    private enum CodingKeys: String, CodingKey {
-        case version, root, replica, nextNumber, tasks
-    }
 
     init(root: String) {
         self.root = root
         replica = BacklogReplica(id: Self.newReplicaID())
     }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        version = try container.decode(Int.self, forKey: .version)
-        root = try container.decodeIfPresent(String.self, forKey: .root) ?? ""
-        if version >= 2 {
-            replica = try container.decode(BacklogReplica.self, forKey: .replica)
-        } else {
-            let nextNumber = try container.decodeIfPresent(Int.self, forKey: .nextNumber) ?? 1
-            // A task this Drakkar cannot read costs only itself; its number is still never given again.
-            let tasks = try container.decodeEach(BacklogTask.self, forKey: .tasks)
-            replica = BacklogReplica(
-                id: Self.newReplicaID(),
-                holding: Backlog(tasks: tasks, nextNumber: nextNumber),
-                now: HybridClock.millis(of: Date())
-            )
-        }
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(version, forKey: .version)
-        try container.encode(root, forKey: .root)
-        guard version >= Self.currentVersion else {
-            let backlog = backlog
-            try container.encode(backlog.nextNumber, forKey: .nextNumber)
-            try container.encode(backlog.tasks, forKey: .tasks)
-            return
-        }
-        try container.encode(replica, forKey: .replica)
-    }
-
     var backlog: Backlog { replica.backlog }
 
     var isEmpty: Bool { replica.isUnused }
-
-    func upgraded() -> BacklogFile {
-        var upgraded = self
-        upgraded.version = Self.currentVersion
-        return upgraded
-    }
 
     /// The id of a replica made on this machine: each file its own, so one that starts again is a new replica.
     static func newReplicaID() -> String {

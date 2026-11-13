@@ -23,17 +23,9 @@ struct ReplicaMachine {
         func stop() async {}
     }
 
-    /// A machine whose data folder holds `backlog` as the backlog of `project`, when given.
-    init(backlog: String? = nil, of project: String) async throws {
+    /// A machine with a data folder of its own.
+    init() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "replica-\(UUID().uuidString)")
-        if let backlog {
-            let file = folder.appending(path: "backlog/\(Self.fileName(of: project))")
-            try FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            try Data(backlog.utf8).write(to: file)
-        }
         host = LocalHost.inProcess(storage: .inFolder(folder, log: SilentLog()))
         // The client the app has: this Mac's store calls its own machine through it.
         hostId = try await host.client.connect(over: await host.connect()).hostId
@@ -49,10 +41,9 @@ struct ReplicaMachine {
         SHA256Digest.digest(of: Data(project.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + ".json"
     }
 
-    /// The text of the backlog file of `project`; with `version`, of the file of that older layout kept beside it.
-    func backlogText(of project: String, version: Int? = nil) -> String? {
-        var name = Self.fileName(of: project)
-        if let version { name = name.replacingOccurrences(of: ".json", with: ".v\(version).json") }
+    /// The text of the backlog file of `project`.
+    func backlogText(of project: String) -> String? {
+        let name = Self.fileName(of: project)
         let data = FileManager.default.contents(atPath: folder.appending(path: "backlog/\(name)").path)
         return data.flatMap { String(bytes: $0, encoding: .utf8) }
     }
@@ -98,35 +89,21 @@ struct ReplicaRunnerTests {
     private static let onMac = "/Users/me/Projects/sundial"
     private static let onServer = "/home/dev/sundial"
 
-    /// The project on this Mac, before any replica, as the app wrote it.
-    private static let macBacklog = """
-        {
-          "nextNumber" : 3,
-          "root" : "/Users/me/Projects/sundial",
-          "tasks" : [
-            { "body" : "", "createdAt" : 800000000, "number" : 2, "projects" : [ ], "status" : "todo",
-              "title" : "Written on the Mac second" },
-            { "body" : "", "createdAt" : 800000000, "label" : "bug", "number" : 1, "projects" : [ ],
-              "status" : "todo", "title" : "Written on the Mac first" }
-          ],
-          "version" : 1
-        }
-        """
+    private static let created = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
-    /// The project on the server, before any replica, as an older host wrote it: its numbers clash with the Mac's.
-    private static let serverBacklog = """
-        {
-          "nextNumber" : 3,
-          "root" : "/home/dev/sundial",
-          "tasks" : [
-            { "body" : "", "createdAt" : 800000000, "number" : 2, "projects" : [ ], "status" : "todo",
-              "title" : "Written on the server second" },
-            { "body" : "", "createdAt" : 800000000, "number" : 1, "projects" : [ ], "status" : "done",
-              "doneAt" : 800000000, "title" : "Written on the server first" }
-          ],
-          "version" : 1
+    /// A machine whose backlog of `project` holds two tasks its clients wrote there, numbered 1 and 2 as on any other
+    /// machine that wrote two apart.
+    private static func machine(writing project: String, on name: String, firstDone: Bool = false) async throws
+        -> ReplicaMachine
+    {
+        let machine = try await ReplicaMachine()
+        try await machine.change(project) { backlog in
+            try backlog.add(title: "Written on the \(name) first", label: firstDone ? nil : .bug, at: created)
+            try backlog.add(title: "Written on the \(name) second", at: created)
+            if firstDone { _ = try backlog.move(1, to: .done, listed: { _ in false }, at: created) }
         }
-        """
+        return machine
+    }
 
     private let counts = ReplicaCounts()
 
@@ -154,9 +131,10 @@ struct ReplicaRunnerTests {
         machines.noteReached("dev-1", ServerReach(hostId: id, home: URL(filePath: "/home/dev")))
     }
 
-    @Test func backlogsOfAnOlderLayoutComeTogetherOnTheFirstSyncAndKeepTheirFilesAsTheyWere() async throws {
-        let mac = try await ReplicaMachine(backlog: Self.macBacklog, of: Self.onMac)
-        let server = try await ReplicaMachine(backlog: Self.serverBacklog, of: Self.onServer)
+    @Test func backlogsWrittenApartComeTogetherOnTheFirstSync() async throws {
+        let mac = try await Self.machine(writing: Self.onMac, on: "Mac")
+        let server = try await Self.machine(writing: Self.onServer, on: "server", firstDone: true)
+        let macText = mac.backlogText(of: Self.onMac)
         defer {
             mac.remove()
             server.remove()
@@ -167,10 +145,10 @@ struct ReplicaRunnerTests {
         counts.gate.open()
         runner.start()
 
-        // No server answers: nothing syncs, and the files stay as an older Drakkar reads them.
+        // No server answers: nothing syncs.
         #expect(await mac.backlog.load(project: Self.onMac)?.tasks.count == 2)
         #expect(counts.flushes.isEmpty)
-        #expect(mac.backlogText(of: Self.onMac) == Self.macBacklog)
+        #expect(mac.backlogText(of: Self.onMac) == macText)
 
         answer(id, machines)
         #expect(
@@ -192,17 +170,14 @@ struct ReplicaRunnerTests {
         )
         #expect(together.tasks.first { $0.title == "Written on the Mac first" }?.label == .bug)
         #expect(together.tasks.first { $0.title == "Written on the server first" }?.status == .done)
-        // Both files are replicas now, the files as they were kept beside them byte for byte.
-        #expect(mac.backlogText(of: Self.onMac)?.contains(#""version" : 2"#) == true)
-        #expect(server.backlogText(of: Self.onServer)?.contains(#""version" : 2"#) == true)
-        #expect(mac.backlogText(of: Self.onMac, version: 1) == Self.macBacklog)
-        #expect(server.backlogText(of: Self.onServer, version: 1) == Self.serverBacklog)
+        #expect(mac.backlogText(of: Self.onMac)?.contains("Written on the server first") == true)
+        #expect(server.backlogText(of: Self.onServer)?.contains("Written on the Mac first") == true)
         runner.stop()
     }
 
     @Test func changesMadeApartWhileTheServerWasAwayComeTogetherFieldByField() async throws {
-        let mac = try await ReplicaMachine(of: Self.onMac)
-        let server = try await ReplicaMachine(of: Self.onServer)
+        let mac = try await ReplicaMachine()
+        let server = try await ReplicaMachine()
         defer {
             mac.remove()
             server.remove()
@@ -245,8 +220,8 @@ struct ReplicaRunnerTests {
     }
 
     @Test func sharedSettingsReachTheServerAndItsOwnStayThere() async throws {
-        let mac = try await ReplicaMachine(of: Self.onMac)
-        let server = try await ReplicaMachine(of: Self.onServer)
+        let mac = try await ReplicaMachine()
+        let server = try await ReplicaMachine()
         defer {
             mac.remove()
             server.remove()
@@ -281,8 +256,8 @@ struct ReplicaRunnerTests {
     }
 
     @Test func changesCloseTogetherGoAsOneAndASyncsOwnWritesStartOneMoreThatWritesNothing() async throws {
-        let mac = try await ReplicaMachine(of: Self.onMac)
-        let server = try await ReplicaMachine(of: Self.onServer)
+        let mac = try await ReplicaMachine()
+        let server = try await ReplicaMachine()
         defer {
             mac.remove()
             server.remove()
@@ -319,7 +294,7 @@ struct ReplicaRunnerTests {
     }
 
     @Test func aProjectWithoutAPlaceOnAServerThatAnswersIsNeverSynced() async throws {
-        let mac = try await ReplicaMachine(backlog: Self.macBacklog, of: Self.onMac)
+        let mac = try await Self.machine(writing: Self.onMac, on: "Mac")
         defer { mac.remove() }
         let machines = MachineStore(thisMac: mac.host)
         let runner = runner(machines, server: nil)
@@ -331,8 +306,7 @@ struct ReplicaRunnerTests {
         #expect(runner.isIdle)
         #expect(counts.waits == 0)
         #expect(counts.flushes.isEmpty)
-        #expect(mac.backlogText(of: Self.onMac)?.contains(#""version" : 1"#) == true)
-        #expect(mac.backlogText(of: Self.onMac, version: 1) == nil)
+        #expect(mac.backlogText(of: Self.onMac)?.contains("Edited alone") == true)
         runner.stop()
     }
 }
