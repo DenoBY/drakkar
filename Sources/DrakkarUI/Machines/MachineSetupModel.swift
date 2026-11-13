@@ -231,6 +231,11 @@ package struct SetupProjectChoice: Identifiable, Hashable, Sendable {
 package protocol MachineSetting: AnyObject {
     /// Runs the command that fixes `requirement` with sudo, its password asked once.
     func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String)
+    /// Whether it can tell sudo asks no password, for ``fixWithoutPassword(_:)``.
+    var looksAtSudo: Bool { get }
+    /// Runs the fix of `requirement` at once when sudo asks no password there (root, or `NOPASSWD`); false, and
+    /// nothing run, when it does.
+    func fixWithoutPassword(_ requirement: ServerRequirement.Kind) async -> Bool
     /// Looks at the server again.
     func checkAgain()
     /// Uploads and starts the host, installs Claude Code.
@@ -251,6 +256,12 @@ package protocol MachineSetting: AnyObject {
     func newWorkspace()
     /// The card closes: what waits for the user, such as a sign-in, stops; an install goes on.
     func close()
+}
+
+extension MachineSetting {
+    package var looksAtSudo: Bool { false }
+
+    package func fixWithoutPassword(_ requirement: ServerRequirement.Kind) async -> Bool { false }
 }
 
 /// The setup of a server after Connect a server: requirements, install, Claude sign-in, git access, the first
@@ -314,8 +325,9 @@ package final class MachineSetupModel {
     @ObservationIgnored package var onClose: (() -> Void)?
     /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes.
     @ObservationIgnored package var onCancelSetup: (() -> Void)?
-    /// Whether the footer offers Cancel setup: the server's setup is not finished. A server set up before opens the
-    /// card to fix one step, and leaves the list only by Remove machine.
+    /// Whether the footer offers Cancel setup: the server's setup is not finished.
+    ///
+    /// A server set up before opens the card to fix one step, and leaves the list only by Remove machine.
     package var offersCancel = false
     /// Held by whoever shows the card, so a closed card does not keep the setup.
     @ObservationIgnored private weak var setting: (any MachineSetting)?
@@ -485,14 +497,23 @@ package final class MachineSetupModel {
 
     // MARK: - Requirements
 
-    /// Fix on server…: asks the sudo password for the command of `kind`.
+    /// Fix on server…: runs the command of `kind` at once where sudo asks no password, such as for root; else asks
+    /// the password.
     package func askToFix(_ kind: ServerRequirement.Kind) {
         // One password field at a time: another prompt still open closes.
         for index in requirements.indices where requirements[index].fix == .password {
             requirements[index].fix = .none
         }
-        update(kind) { $0.fix = .password }
         sudoPassword = ""
+        guard let setting, setting.looksAtSudo else {
+            update(kind) { $0.fix = .password }
+            return
+        }
+        update(kind) { $0.fix = .running }
+        Task { [weak self] in
+            guard await !setting.fixWithoutPassword(kind) else { return }
+            self?.update(kind) { $0.fix = .password }
+        }
     }
 
     /// Runs the fix of `kind` with the password typed.

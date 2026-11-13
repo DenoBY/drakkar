@@ -144,6 +144,17 @@ package final class ServerSetter: MachineSetting {
         }
     }
 
+    package var looksAtSudo: Bool { true }
+
+    package func fixWithoutPassword(_ requirement: ServerRequirement.Kind) async -> Bool {
+        // `sudo -n` fails rather than ask: root and NOPASSWD pass, a password to type does not.
+        let sudo = RemoteCommand(["sudo", "-n", "true"])
+        let probe = try? await server.session.run(sudo, input: [], limit: .seconds(15))
+        guard probe?.status == 0 else { return false }
+        fix(requirement, sudoPassword: "")
+        return true
+    }
+
     package func checkAgain() {
         Task {
             do {
