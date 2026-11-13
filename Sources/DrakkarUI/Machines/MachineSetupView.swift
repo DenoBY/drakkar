@@ -204,7 +204,7 @@ struct MachineSetupView: View {
         case .running:
             HStack(spacing: DesignTokens.Space.s8) {
                 Spinner()
-                Text("Running it on \(model.machine)…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                Text("Running it on the server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             }
         case .fixed:
             HStack(spacing: DesignTokens.Space.s8) {
@@ -226,7 +226,7 @@ struct MachineSetupView: View {
     private func doneWords(_ requirement: ServerRequirement) -> String {
         switch requirement.kind {
         case .linger: "Done: linger is on for \(sudoUser)."
-        case .sandbox: "Done: the sandbox starts on \(model.machine)."
+        case .sandbox: "Done: the sandbox starts on the server."
         default: "Done: \(requirement.title.lowercased())."
         }
     }
@@ -309,10 +309,10 @@ struct MachineSetupView: View {
                     SettingsLink(title: "Change", font: fonts.field) { model.changeSignIn() }
                 }
             }
-            note("Drakkar checked `claude auth status` in its Claude config on \(model.machine).")
+            note("Drakkar checked `claude auth status` in its Claude config on the server.")
         }
         if model.choosesSignIn {
-            Text(model.signedIn == nil ? "How Claude agents on \(model.machine) sign in" : "Sign in another way")
+            Text(model.signedIn == nil ? "How Claude agents on the server sign in" : "Sign in another way")
                 .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             ForEach(ClaudeSignInMethod.allCases, id: \.self) { method in option(method) }
             secretInput
@@ -324,14 +324,14 @@ struct MachineSetupView: View {
             }
         }
         CheckLine(
-            title: "Sync my Claude instructions to \(model.machine)",
+            title: "Sync my Claude instructions to the server",
             note: "CLAUDE.md, skills, agents and commands from this Mac's ~/.claude. Sign-in, history and "
                 + "settings.json stay separate.",
             isOn: model.syncInstructions
         ) { model.syncInstructions.toggle() }
         CheckLine(
-            title: "Sync connections to \(model.machine)",
-            note: "Values are stored as files only your user on \(model.machine) can read. Turn it off any time in "
+            title: "Sync connections to the server",
+            note: "Values are stored as files only your user on the server can read. Turn it off any time in "
                 + "Settings › Machines.",
             isOn: model.syncConnections
         ) { model.syncConnections.toggle() }
@@ -394,10 +394,7 @@ struct MachineSetupView: View {
                     SettingsLink(title: "Open") {
                         if let link = URL(string: url) { NSWorkspace.shared.open(link) }
                     }
-                    SettingsLink(title: "Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(url, forType: .string)
-                    }
+                    CopyLink(text: url)
                 }
                 .padding(MachineMetrics.commandInsets)
                 .background(
@@ -442,7 +439,7 @@ struct MachineSetupView: View {
 
     private var git: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
-            Text("How \(model.machine) reaches origin — once, so its agents push while this Mac sleeps")
+            Text("How the server reaches origin — once, so its agents push while this Mac sleeps")
                 .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
                 HStack(spacing: DesignTokens.Space.s6) {
@@ -453,7 +450,7 @@ struct MachineSetupView: View {
                 CommandBox(text: model.serverKey)
             }
             note(
-                "Drakkar made it on \(model.machine); one key for every git hosting. Add it to your account there, or "
+                "Drakkar made it on the server; one key for every git hosting. Add it to your account there, or "
                     + "as a deploy key of a repository."
             )
             Text("Add it to").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
@@ -467,17 +464,17 @@ struct MachineSetupView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
             )
             note(
-                "Hostings from the origins of your projects. Check access runs `git ls-remote` on \(model.machine) "
+                "Hostings from the origins of your projects. Check access runs `git ls-remote` on the server "
                     + "against one of their origins. A hosting without access only blocks putting its projects on "
-                    + "\(model.machine)."
+                    + "the server."
             )
             Theme.Color.borderDivider.color.frame(height: 1)
-            Text("Commits on \(model.machine)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            Text("Commits on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             HStack(spacing: DesignTokens.Space.s10) {
                 identityField("Name", text: $model.commitName)
                 identityField("Email", text: $model.commitEmail)
             }
-            note("From this Mac's git config. Set on \(model.machine) only where it's empty (`git config --global`).")
+            note("From this Mac's git config. Set on the server only where it's empty (`git config --global`).")
         }
     }
 
@@ -553,7 +550,7 @@ struct MachineSetupView: View {
 
     private var project: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-            Text("Put a project on \(model.machine)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            Text("Put a project on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             ForEach(model.projects) { choice in
                 let isOn = model.pickedProject == choice.name
                 HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
@@ -593,7 +590,7 @@ struct MachineSetupView: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 Text("Another project or folder…").font(fonts.field).fontWeight(.semibold)
                     .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
-                Text("Pick from Welcome, or a folder already on \(model.machine).").font(fonts.small)
+                Text("Pick from Welcome, or a folder already on the server.").font(fonts.small)
                     .foregroundStyle(Theme.Color.textMuted.color)
             }
             Spacer(minLength: 0)
@@ -618,7 +615,7 @@ struct MachineSetupView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             HStack(spacing: DesignTokens.Space.s8) {
                 MachineIcon(icon: .check, color: Theme.Color.statusDone)
-                Text("\(model.machine) is ready").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                Text("The server is ready").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
             }
             .padding(.bottom, DesignTokens.Space.s6)
             ForEach(summary, id: \.text) { line in
@@ -643,7 +640,7 @@ struct MachineSetupView: View {
                 .frame(height: MachineSetupMetrics.rowHeight)
             }
             note(
-                "\(model.machine) is in Settings › Machines. New workspace in \(model.placedProject?.name ?? "a project") now offers it."
+                "The server is in Settings › Machines. New workspace in \(model.placedProject?.name ?? "a project") now offers it."
             )
             .padding(.top, DesignTokens.Space.s6)
         }

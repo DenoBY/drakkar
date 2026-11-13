@@ -813,6 +813,28 @@ struct SettingsLink: View {
     }
 }
 
+/// Copy as a link: puts `text` on the pasteboard and says Copied for a moment, so the click shows it took.
+struct CopyLink: View {
+    var text: String
+    var font: Font?
+    @State private var copied = false
+    @State private var reset: Task<Void, Never>?
+
+    var body: some View {
+        SettingsLink(title: copied ? "Copied" : "Copy", font: font) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            reset?.cancel()
+            reset = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { return }
+                copied = false
+            }
+        }
+    }
+}
+
 /// A mono text field that saves on Return and when it loses focus; Esc puts back what it had.
 struct SettingsTextField: View {
     var value: String
