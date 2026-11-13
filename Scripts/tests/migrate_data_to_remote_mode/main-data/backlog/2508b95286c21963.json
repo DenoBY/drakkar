@@ -1,0 +1,45 @@
+{
+  "nextNumber" : 4,
+  "root" : "/Users/dev/Projects/sundial",
+  "tasks" : [
+    {
+      "body" : "",
+      "commit" : "1234567",
+      "createdAt" : 800000000,
+      "doneAt" : 800000000,
+      "link" : {
+        "mainSession" : {
+          "paneID" : "11111111-2222-3333-4444-555555555555",
+          "sessionID" : "abc"
+        }
+      },
+      "number" : 2,
+      "projects" : [
+        "web",
+        "api"
+      ],
+      "status" : "done",
+      "title" : "Show the Todo count"
+    },
+    {
+      "body" : "`a.swift:12`",
+      "createdAt" : 800000000,
+      "label" : "bug",
+      "link" : {
+        "workspace" : {
+          "_0" : {
+            "branch" : "fix/git-log",
+            "path" : "/Users/dev/Projects/sundial/.worktrees/ws-1"
+          }
+        }
+      },
+      "number" : 1,
+      "projects" : [
+
+      ],
+      "status" : "inProgress",
+      "title" : "Git log keeps the old branch"
+    }
+  ],
+  "version" : 1
+}
