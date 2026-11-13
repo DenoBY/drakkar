@@ -168,6 +168,10 @@ struct ConnectServerView: View {
                 }
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(height: ConnectServerMetrics.fieldHeight)
+                // The fill of every field, as Port's beside it; the accent border while the field has the keyboard.
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
+                )
                 .overlay(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
                         .strokeBorder((focus == .query ? Theme.Color.accent : Theme.Color.borderControl).color)
