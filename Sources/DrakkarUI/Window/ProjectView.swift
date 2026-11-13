@@ -70,10 +70,7 @@ package final class ProjectView: FlippedView {
         sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project, machines: hooks.machines)
-        panelRail = PanelRail(project: project) { [weak project, weak hooks] in
-            guard let project, let hooks else { return }
-            Self.review(project, hooks: hooks)
-        }
+        panelRail = PanelRail(project: project)
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
@@ -172,16 +169,6 @@ package final class ProjectView: FlippedView {
     /// Width the Files panel and the work area share: right of the side panel.
     private var filesRoomWidth: CGFloat {
         panelsWidth - (isPanelShown ? PanelLimits.sidebarWidth(wantedSidebarWidth, totalWidth: panelsWidth) : 0)
-    }
-
-    /// Opens Review as ⌘4 does: on the current copy, or in Review its panel shown or hidden.
-    private static func review(_ project: ProjectStore, hooks: WindowHooks) {
-        guard project.repository.hasRepositories else { return }
-        if project.mode == .review {
-            project.pick(.review)
-        } else {
-            hooks.review?(project, hooks.currentCopy(of: project))
-        }
     }
 
     /// Height of the work area and the Git log together: everything above the status bar.

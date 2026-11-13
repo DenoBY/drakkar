@@ -150,26 +150,22 @@ package final class ModeRail: Surface {
     }
 }
 
-/// The rail at the window's right edge, a mirror of the mode rail: Files, which shows and hides the Files panel, and
-/// Review.
+/// The rail at the window's right edge, a mirror of the mode rail: Files, which shows and hides the Files panel.
 ///
 /// It is on screen in the Workspaces and Review modes; the Files panel is the Workspaces mode's only, so Files from
-/// Review goes to Workspaces with the panel shown. A folder without repositories has no Review.
+/// Review goes to Workspaces with the panel shown.
 package final class PanelRail: Surface {
     private weak var project: ProjectStore?
     private let files = RailButton(nil, name: "Files", icon: .folder, command: "files")
-    private let review = RailButton(nil, name: "Review", icon: .review, command: "reviewMode")
     private var loop: ObservationLoop?
 
-    /// Creates the rail of `project`; `onReview` is Review's button, as ⌘4.
-    package init(project: ProjectStore, onReview: @escaping () -> Void) {
+    /// Creates the rail of `project`.
+    package init(project: ProjectStore) {
         self.project = project
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.left]
         files.onPick = { [weak project] in project?.toggleFilesPanel() }
-        review.onPick = onReview
         addSubview(files)
-        addSubview(review)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -184,10 +180,6 @@ package final class PanelRail: Surface {
         let isCovered = project.isInboxOpen
         files.selection = project.mode == .workspaces && project.isFilesPanelShown && !isCovered ? .on : .off
         files.toolTip = Keymap.tip(files.name, command: files.command, in: keymap)
-        let inReview = project.mode == .review && !isCovered
-        review.selection = inReview ? (project.isSidebarHidden ? .panelHidden : .on) : .off
-        review.toolTip = Keymap.tip(review.name, command: review.command, in: keymap)
-        review.isHidden = !project.repository.hasRepositories
         needsLayout = true
     }
 
@@ -196,11 +188,7 @@ package final class PanelRail: Surface {
         let side = DesignTokens.Size.railButton
         // The mirror of the mode rail: as far from the divider, now on the left, as there from its right one.
         let x = bounds.width - side - RailButton.leadingInset(railWidth: bounds.width)
-        var y = Metrics.sidebarPadding
-        for button in [files, review] where !button.isHidden {
-            button.frame = NSRect(x: x, y: y, width: side, height: side)
-            y += side + DesignTokens.Space.s4
-        }
+        files.frame = NSRect(x: x, y: Metrics.sidebarPadding, width: side, height: side)
     }
 }
 

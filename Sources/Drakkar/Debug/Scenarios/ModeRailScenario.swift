@@ -4,7 +4,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The mode rail at the window's left edge, the right rail with Files and Review, and the View menu's modes.
+/// The mode rail at the window's left edge, the right rail with Files, and the View menu's modes.
 ///
 /// A click on an icon switches the mode; Sessions and Backlog have no side panel; a click on the current
 /// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
@@ -13,7 +13,7 @@ import Foundation
 /// panel staying; ⌘W closes the tab, ⌘5 hides the panel. The panel names no mode: the first row of Workspaces
 /// (YOUR BRANCH), Review (the target) and the Files panel (`Project | Changes` and the tree buttons) sits on its top
 /// padding in each, and with a workspace the copy of the tab in front, a plain label, takes its own row under the
-/// Files header. View › Review in Review hides and shows its panel, the Review icon of the right rail lit; Files there
+/// Files header. View › Review in Review hides and shows its panel; Files on the right rail there
 /// goes back to Workspaces with the Files panel shown; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog,
 /// the third icon. The Git log icon at the left rail's bottom, under Scratch and the Inbox, opens and closes the log
 /// without changing the mode and is lit while the log is open; the title bar has no Git log button. The Scratch icon,
@@ -38,7 +38,7 @@ enum ModeRailScenario {
             + "on the right, a file there opens as a tab of the strip without split buttons, ⌘W closes it, ⌘5 hides "
             + "the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
             + "copy of the tab in front on its own row under it; View › Review in Review hides and shows its panel, "
-            + "Review lit on the right rail, and Files there goes to Workspaces; View › Hide Sidebar is off in "
+            + "and Files on the right rail there goes to Workspaces; View › Hide Sidebar is off in "
             + "Sessions; ⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit "
             + "while it is open; the Scratch icon shows and hides the Scratch window in place, lit while it is shown"
     ) { s in
@@ -103,9 +103,11 @@ enum ModeRailScenario {
             try s.user.choose("View", "Review", in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
-            let review = try s.ui.railButton("Review", in: window)
-            try s.check(review.isAccessibilitySelected(), "the Review icon of the right rail lit", got: "not lit")
-            try ScenarioCheckFailure.requireEqual(review.toolTip, "Review (⌘4)", "the Review icon's tooltip")
+            try s.check(
+                (try? s.ui.railButton("Review", in: window)) == nil,
+                "no Review icon on the rails",
+                got: "a Review icon"
+            )
             try s.check(
                 !s.ui.views(in: window).contains { $0 is FilesSidebarView },
                 "no Files panel in Review",
@@ -249,7 +251,11 @@ enum ModeRailScenario {
             try s.check(project.isFilesPanelShown, "the Files panel shown", got: "hidden")
             try requireList(in: window, s: s)
             let views = s.ui.views(in: window)
-            let tree = try s.found(views.first { $0 is FilesSidebarView }, "the Files tree", got: s.ui.summary(of: window))
+            let tree = try s.found(
+                views.first { $0 is FilesSidebarView },
+                "the Files tree",
+                got: s.ui.summary(of: window)
+            )
             let list = try s.found(views.first { $0 is SidebarView }, "the side panel")
             try s.check(
                 tree.convert(tree.bounds, to: nil).minX > list.convert(list.bounds, to: nil).maxX,
