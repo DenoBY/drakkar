@@ -178,6 +178,18 @@ struct MachineMergeTests {
 @MainActor
 @Suite("Notices of the hosts in the window", .hangGuard)
 struct HostNoticeRelayTests {
+    /// A harness whose notices stay in the stack: on the real clock a loaded machine lets one expire, missed, before
+    /// the test looks.
+    private func stoppedHarness() -> Harness {
+        let harness = Harness()
+        let start = ContinuousClock.now
+        harness.store.noticeCenter.clock = NoticeClock(
+            now: { start },
+            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
+        )
+        return harness
+    }
+
     private func otherClient(of harness: Harness) async throws -> HostClient {
         let thisMac = harness.thisMac
         let client = HostClient(
@@ -218,7 +230,7 @@ struct HostNoticeRelayTests {
 
     @Test("A notice dismissed on another client leaves this window, not missed")
     func dismissedElsewhere() async throws {
-        let harness = Harness()
+        let harness = stoppedHarness()
         let pane = try await hiddenAgent(harness).pane
         ask(harness, pane)
         await harness.noticesTold()
@@ -234,7 +246,7 @@ struct HostNoticeRelayTests {
 
     @Test("A notice closed here, or whose tab the user opened, is dismissed on every client")
     func answeredHere() async throws {
-        let harness = Harness()
+        let harness = stoppedHarness()
         let hidden = try await hiddenAgent(harness)
         let project = hidden.project
         let tab = hidden.tab
@@ -257,7 +269,7 @@ struct HostNoticeRelayTests {
 
     @Test("A notice of an agent the user looks at is not shown, and goes on every client")
     func seenAtOnce() async throws {
-        let harness = Harness()
+        let harness = stoppedHarness()
         let hidden = try await hiddenAgent(harness)
         let project = hidden.project
         let tab = hidden.tab
@@ -273,7 +285,7 @@ struct HostNoticeRelayTests {
 
     @Test("A server's agent with no pane here is shown by its notice's words; its troubles go to the machines")
     func agentWithoutPane() {
-        let harness = Harness()
+        let harness = stoppedHarness()
         let server = HostID(rawValue: "server-1")
         var troubles: [HostNotice] = []
         harness.store.hostNotices.onNotices = { _, posted, _ in troubles += posted }
@@ -298,7 +310,7 @@ struct HostNoticeRelayTests {
 
     @Test("What a server posted while this Mac was away is one summary; this Mac's own old news none")
     func away() {
-        let harness = Harness()
+        let harness = stoppedHarness()
         var told: [(HostID, NoticeSummary)] = []
         harness.store.hostNotices.onAway = { told.append(($0, $1)) }
         let server = HostID(rawValue: "server-1")
@@ -314,7 +326,7 @@ struct HostNoticeRelayTests {
 
     @Test("The summary's macOS notification goes only with Drakkar in the background, one for the summary")
     func awayNotification() async throws {
-        let harness = Harness()
+        let harness = stoppedHarness()
         harness.store.notifyAway(title: "While this Mac was away", body: "3 events on your servers.", waiting: false)
         harness.store.isActive = false
         harness.store.notifyAway(
@@ -332,7 +344,7 @@ struct HostNoticeRelayTests {
 
     @Test("How far this Mac read a machine's notices is kept in its cache for the next run")
     func positionKept() async throws {
-        let harness = Harness()
+        let harness = stoppedHarness()
         let pane = try await hiddenAgent(harness).pane
         ask(harness, pane)
         await harness.noticesTold()
