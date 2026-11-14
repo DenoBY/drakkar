@@ -164,6 +164,42 @@ struct UIProbe {
         return button
     }
 
+    /// Fails unless `view` is centred on the inner tab strip's line, its bottom divider aside, under the top of the
+    /// window's content: the rails, the panels, the strip and the headers of the modes start there.
+    func requireOnStripLine(_ view: NSView, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let top = try contentTop(in: window)
+        // Window coordinates grow upwards: a top is a frame's maxY.
+        let centre = top - view.convert(view.bounds, to: nil).midY
+        let wanted = (Metrics.tabStripHeight - 1) / 2
+        guard abs(centre - wanted) <= 1 else {
+            throw ScenarioCheckFailure(
+                expected: "\(Self.name(of: view)) centred \(wanted) under the window's content top",
+                actual: "\(centre)"
+            )
+        }
+    }
+
+    /// Fails unless `header`, a mode's bar over its content, starts at the top of the window's content and is as
+    /// tall as the inner tab strip.
+    func requireStripHigh(_ header: NSView, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let frame = header.convert(header.bounds, to: nil)
+        let top = try contentTop(in: window)
+        guard abs(frame.maxY - top) <= 0.5, abs(frame.height - Metrics.tabStripHeight) <= 0.5 else {
+            throw ScenarioCheckFailure(
+                expected: "\(Self.name(of: header)) \(Metrics.tabStripHeight) tall at the window's content top",
+                actual: "\(frame.height) tall, \(top - frame.maxY) under it"
+            )
+        }
+    }
+
+    /// The top of the window's content, in window coordinates: the mode rail's top.
+    private func contentTop(in window: NSWindow) throws(ScenarioCheckFailure) -> CGFloat {
+        guard let rail = views(in: window).first(where: { $0 is ModeRail }) else {
+            throw ScenarioCheckFailure(expected: "the mode rail", actual: "none")
+        }
+        return rail.convert(rail.bounds, to: nil).maxY
+    }
+
     /// The status dot on the rail button named `name`; `.hidden` while it draws nothing.
     func railDot(of name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> DotStyle {
         let button = try railButton(name, in: window)

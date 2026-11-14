@@ -5,11 +5,10 @@ import DrakkarCore
 enum ReviewMetrics {
     // MARK: - Header
 
-    /// `min-height: 48px; padding: 8px 16px`, items 10 apart.
-    static let headerHeight = Scale.length(48)
+    /// As tall as the inner tab strip, its parts on the strip's line; `padding: 0 16px`, items 10 apart.
+    static let headerHeight = Metrics.tabStripHeight
     static let headerGap = Scale.length(10)
-    /// The view switch: 26-point segments in a 2-point padded track with 8-point corners.
-    static let modeHeight = Scale.length(26)
+    /// The view switch: segments as tall as the compare switch's, in a 2-point padded track with 8-point corners.
     static let modePadding = Scale.length(2)
     static let modeSegmentPadding = Scale.length(10)
     /// The compare switch: 24-point segments in the same track, `padding: 0 8px 0 10px` and a 10-point

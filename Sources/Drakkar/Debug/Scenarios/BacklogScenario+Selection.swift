@@ -226,7 +226,13 @@ extension BacklogScenario {
             try ScenarioCheckFailure.requireEqual(place.screen.opened, 3, "the task opened")
             try ScenarioCheckFailure.requireEqual(place.screen.selection, [3], "the tasks selected")
             try ScenarioCheckFailure.requireEqual(cardTexts(in: window, s: s), [ideaTitle], "the text over the area")
-            _ = try s.ui.button("Backlog", in: window)
+            // The bar over the task stands on the tab strip's line, as the bars of the other modes.
+            let back = try s.ui.button("Backlog", in: window)
+            let task = try s.found(back.superview, "the task over the area")
+            // The bar is the task's backmost view, under its buttons.
+            try s.ui.requireStripHigh(try s.found(task.subviews.first, "the bar over the task"), in: window)
+            try s.ui.requireOnStripLine(back, in: window)
+            try s.ui.requireOnStripLine(try s.ui.button("Edit", in: window, inside: task), in: window)
             try s.check(
                 (window.firstResponder as? NSView)?.accessibilityLabel() == "Task",
                 "the task with the keys",

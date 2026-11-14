@@ -8,9 +8,9 @@ import DrakkarState
 enum BacklogMetrics {
     // MARK: Toolbar and list
 
-    /// The bar over the list: `min-height: 44px; padding: 0 16px; gap: 8px`, the filter 280 × 28; a narrow bar
-    /// takes the filter down to 200, then to 160.
-    static let toolbarHeight = Scale.length(44)
+    /// The bar over the list: as tall as the inner tab strip, its controls on the strip's line;
+    /// `padding: 0 16px; gap: 8px`, the filter 280 × 28; a narrow bar takes the filter down to 200, then to 160.
+    static let toolbarHeight = Metrics.tabStripHeight
     static let toolbarPadding = Scale.length(16)
     static let toolbarGap = Scale.length(8)
     static let filterWidth = Scale.length(280)
@@ -92,8 +92,9 @@ enum BacklogMetrics {
 
     // MARK: Over the whole area
 
-    /// The bar: `min-height: 44px; padding: 0 16px 0 10px; gap: 10px`, its buttons 28 tall.
-    static let barHeight = Scale.length(44)
+    /// The bar: as tall as the inner tab strip, its controls on the strip's line; `padding: 0 16px 0 10px;
+    /// gap: 10px`, its buttons 28 tall.
+    static let barHeight = Metrics.tabStripHeight
     static let barLeft = Scale.length(10)
     static let barRight = Scale.length(16)
     static let barGap = Scale.length(10)

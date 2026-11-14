@@ -284,7 +284,8 @@ package final class SegmentedControl: Surface {
         case form
         /// 26 points tall, for panels (`All | Changes`).
         case compact
-        /// 32 points tall with a border inset, for Review's header (`Whole file w | Changes c | Final f`).
+        /// 30 points tall with a border inset, as the compare switch beside it, for Review's header
+        /// (`Whole file w | Changes c | Final f`).
         case review
 
         /// Space between the track's border and the segments.
@@ -307,7 +308,7 @@ package final class SegmentedControl: Surface {
             switch self {
             case .form: DesignTokens.Size.field
             case .compact: ControlMetrics.compactHeight
-            case .review: ReviewMetrics.modeHeight + (ReviewMetrics.modePadding + ControlMetrics.border) * 2
+            case .review: ReviewMetrics.compareHeight + (ReviewMetrics.modePadding + ControlMetrics.border) * 2
             }
         }
 

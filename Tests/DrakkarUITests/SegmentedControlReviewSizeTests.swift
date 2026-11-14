@@ -4,7 +4,8 @@ import Testing
 
 @testable import DrakkarUI
 
-/// Whole file w / Changes c / Final f in Review's header: 32 tall, keys in mono after the titles.
+/// Whole file w / Changes c / Final f in Review's header: 30 tall, as the compare switch beside it, keys in mono
+/// after the titles.
 @MainActor
 @Suite("The review size of SegmentedControl")
 struct SegmentedControlReviewSizeTests {
@@ -25,12 +26,12 @@ struct SegmentedControlReviewSizeTests {
 
     @Test func sizeAndSegments() {
         let control = makeSwitch()
-        #expect(control.fittingSize == NSSize(width: 267, height: 32))
+        #expect(control.fittingSize == NSSize(width: 267, height: 30))
         #expect(
             control.subviews.map(\.frame) == [
-                NSRect(x: 3, y: 3, width: 98, height: 26),
-                NSRect(x: 103, y: 3, width: 91, height: 26),
-                NSRect(x: 196, y: 3, width: 68, height: 26),
+                NSRect(x: 3, y: 3, width: 98, height: 24),
+                NSRect(x: 103, y: 3, width: 91, height: 24),
+                NSRect(x: 196, y: 3, width: 68, height: 24),
             ]
         )
     }
@@ -39,9 +40,9 @@ struct SegmentedControlReviewSizeTests {
         let labels = makeSwitch().subviews.map { $0.subviews.map(\.frame) }
         #expect(
             labels == [
-                [NSRect(x: 10, y: 5.5, width: 61, height: 15), NSRect(x: 77, y: 6, width: 11, height: 14)],
-                [NSRect(x: 10, y: 5.5, width: 54, height: 15), NSRect(x: 70, y: 6, width: 11, height: 14)],
-                [NSRect(x: 10, y: 5.5, width: 31, height: 15), NSRect(x: 47, y: 6, width: 11, height: 14)],
+                [NSRect(x: 10, y: 4.5, width: 61, height: 15), NSRect(x: 77, y: 5, width: 11, height: 14)],
+                [NSRect(x: 10, y: 4.5, width: 54, height: 15), NSRect(x: 70, y: 5, width: 11, height: 14)],
+                [NSRect(x: 10, y: 4.5, width: 31, height: 15), NSRect(x: 47, y: 5, width: 11, height: 14)],
             ]
         )
     }

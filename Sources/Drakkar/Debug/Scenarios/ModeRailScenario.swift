@@ -6,7 +6,8 @@ import Foundation
 
 /// The mode rail at the window's left edge, the right rail with Files, and the View menu's modes.
 ///
-/// A click on an icon switches the mode; Sessions and Backlog have no side panel; a click on the current
+/// A click on an icon switches the mode; Sessions and Backlog have no side panel, the bars over their lists as tall
+/// as the inner tab strip with their controls on its line; a click on the current
 /// Workspaces icon hides its panel, and the icon then wears the project's status dot, which it drops while the
 /// list of workspaces is on screen. Files on the right rail shows its tree in a panel on the right, the list staying
 /// on the left; a file clicked there opens as a tab of the strip, the split buttons gone while it is in front, the
@@ -29,11 +30,14 @@ enum ModeRailScenario {
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarUI/Tabs/WorkspacesArea.swift",
             "Sources/DrakkarUI/Sessions/SessionsMode.swift",
+            "Sources/DrakkarUI/Sessions/SessionFiltersBar.swift",
             "Sources/DrakkarUI/Backlog/BacklogMode.swift",
+            "Sources/DrakkarUI/Backlog/BacklogList.swift",
             "Sources/DrakkarUI/App/Keymap.swift",
         ),
         summary:
-            "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
+            "Rail icons switch the mode; Sessions and Backlog have no panel, their bars on the tab strip's line; "
+            + "the current Workspaces icon hides its "
             + "panel and then shows the status dot, gone again with the list; Files on the right rail shows its tree "
             + "on the right, a file there opens as a tab of the strip without split buttons, its editor ending at the "
             + "panel's divider, ⌘W closes it, ⇧⌘E hides the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, "
@@ -56,9 +60,9 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
             try requireFirstRow(try yourBranch(in: window, s: s), in: window, s: s)
-            try requireOnStripLine(try s.ui.railButton("Workspaces", in: window), in: window, s: s)
+            try s.ui.requireOnStripLine(try s.ui.railButton("Workspaces", in: window), in: window)
             let split = s.ui.views(in: window).first { $0.toolTip?.hasPrefix("Split right") == true }
-            try requireOnStripLine(try s.found(split, "the Split right button"), in: window, s: s)
+            try s.ui.requireOnStripLine(try s.found(split, "the Split right button"), in: window)
         }
         await s.shot("workspaces", of: window)
 
@@ -68,6 +72,12 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(project.mode, .sessions, "the mode")
             try requireNoPanel(in: window, s: s)
             try requireDot(project.status.dotStyle, in: window, s: s)
+            let live = s.ui.views(in: window).first {
+                $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == "Live only" && UIProbe.isOnScreen($0)
+            }
+            let toggle = try s.found(live, "the Live only filter")
+            try s.ui.requireStripHigh(try s.found(toggle.superview, "the filters row"), in: window)
+            try s.ui.requireOnStripLine(toggle, in: window)
         }
         await s.shot("sessions", of: window)
 
@@ -76,6 +86,11 @@ enum ModeRailScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(project.mode, .backlog, "the mode")
             try requireNoPanel(in: window, s: s)
+            let query = try BacklogScenario.query(in: window, s: s)
+            let bar = try s.found(query.superview?.superview, "the bar over the list")
+            try s.ui.requireStripHigh(bar, in: window)
+            try s.ui.requireOnStripLine(query, in: window)
+            try s.ui.requireOnStripLine(try s.ui.button("New task", in: window, inside: bar), in: window)
         }
 
         try await s.step("Click Workspaces in the rail") {
@@ -276,7 +291,7 @@ enum ModeRailScenario {
             try requireFirstRow(segment, in: window, s: s)
             try requireFirstRow(try s.ui.treeButton("Expand all", in: window), in: window, s: s)
             let button = try s.ui.railButton("Files", in: window)
-            try requireOnStripLine(button, in: window, s: s)
+            try s.ui.requireOnStripLine(button, in: window)
             try s.check(button.isAccessibilitySelected(), "the Files icon lit", got: "not lit")
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Files (⇧⌘E)", "the Files icon's tooltip")
             let left = s.ui.views(in: window).filter { $0 is ModeRail }.flatMap(UIProbe.subtree)
@@ -429,21 +444,7 @@ enum ModeRailScenario {
         let named = views.compactMap { $0 as? NSTextField }
             .filter { $0.isDescendant(of: panel) && !$0.isHiddenOrHasHiddenAncestor && modes.contains($0.stringValue) }
         try s.check(named.isEmpty, "no mode's name in the panel", got: named.map(\.stringValue).joined(separator: ", "))
-        try requireOnStripLine(first, in: window, s: s)
-    }
-
-    /// Fails unless `view` is centred on the inner tab strip's line, its bottom divider aside, under the top of the
-    /// window's content: the rails, the panels and the strip start there.
-    private static func requireOnStripLine(_ view: NSView, in window: NSWindow, s: ScenarioContext) throws {
-        let rail = try s.found(s.ui.views(in: window).first { $0 is ModeRail }, "the mode rail")
-        // Window coordinates grow upwards: the rail's top is its frame's maxY.
-        let centre = rail.convert(rail.bounds, to: nil).maxY - view.convert(view.bounds, to: nil).midY
-        let wanted = (Metrics.tabStripHeight - 1) / 2
-        try s.check(
-            abs(centre - wanted) <= 1,
-            "\(type(of: view)) centred \(wanted) under the window's content top",
-            got: "\(centre)"
-        )
+        try s.ui.requireOnStripLine(first, in: window)
     }
 
     /// Fails unless no side panel is on screen.

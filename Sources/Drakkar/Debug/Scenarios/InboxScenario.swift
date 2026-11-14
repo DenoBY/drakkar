@@ -128,6 +128,10 @@ enum InboxScenario {
             )
             let report = try run.row(InboxSample.Title.report)
             try s.check(!run.isLit(report), "a row not chosen unlit", got: "lit")
+            // The head over the list stands on the tab strip's line, as the bars of the modes.
+            let switcher = try s.found(try run.segment("Archive").superview, "Inbox | Archive")
+            try s.ui.requireStripHigh(try s.found(switcher.superview, "the head over the list"), in: window)
+            try s.ui.requireOnStripLine(switcher, in: window)
         }
         try await s.step("Right-click the report's row: its own menu, not the side panel's, and the row lit") {
             try s.user.rightClick(try run.row(InboxSample.Title.report))

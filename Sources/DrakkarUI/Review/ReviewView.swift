@@ -1132,7 +1132,8 @@ private final class ReviewHeader: Surface {
     override func layout() {
         super.layout()
         let gap = ReviewMetrics.headerGap
-        let height = bounds.height
+        // The band above the bottom divider: its middle is the tab strip's line.
+        let height = bounds.height - 1
         let modesSize = modes.fittingSize
         let modesX = bounds.width - DesignTokens.Space.s16 - modesSize.width
         modes.frame = NSRect(

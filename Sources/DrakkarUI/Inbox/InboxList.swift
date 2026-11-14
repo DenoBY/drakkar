@@ -290,10 +290,12 @@ final class InboxListColumn: Surface {
         typealias Dims = InboxMetrics
         let width = bounds.width - 1
         head.frame = NSRect(x: 0, y: 0, width: width, height: Dims.headHeight)
+        // The band above the bottom divider: its middle is the tab strip's line.
+        let line = Dims.headHeight - 1
         let segmentsSize = segments.fittingSize
         segments.frame = NSRect(
             x: Dims.headLeft,
-            y: (Dims.headHeight - segmentsSize.height) / 2,
+            y: (line - segmentsSize.height) / 2,
             width: segmentsSize.width,
             height: segmentsSize.height
         )
@@ -316,7 +318,7 @@ final class InboxListColumn: Surface {
             right -= chipSize.width
             view.frame = NSRect(
                 x: right,
-                y: (Dims.headHeight - chipSize.height) / 2,
+                y: (line - chipSize.height) / 2,
                 width: chipSize.width,
                 height: chipSize.height
             )
@@ -325,7 +327,7 @@ final class InboxListColumn: Surface {
         // The count goes before it would run into Inbox | Archive.
         let fitsShown = right - shown.fittingWidth >= segments.frame.maxX + DesignTokens.Space.s8
         let shownWidth = shown.stringValue.isEmpty || !fitsShown ? 0 : shown.fittingWidth
-        head.place(shown, x: right - shownWidth, height: Dims.headHeight, width: shownWidth)
+        head.place(shown, x: right - shownWidth, height: line, width: shownWidth)
         scroll.frame = NSRect(x: 0, y: Dims.headHeight, width: width, height: max(0, bounds.height - Dims.headHeight))
         let documentWidth = scroll.contentSize.width
         var y = Dims.rowsInset

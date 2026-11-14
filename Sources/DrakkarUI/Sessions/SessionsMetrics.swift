@@ -5,8 +5,8 @@ import DrakkarCore
 enum SessionListMetrics {
     // MARK: - Filters row
 
-    /// `min-height: 44px; padding: 0 16px; gap: 8px`.
-    static let filtersHeight = Scale.length(44)
+    /// As tall as the inner tab strip, its controls on the strip's line; `padding: 0 16px; gap: 8px`.
+    static let filtersHeight = Metrics.tabStripHeight
     static let filtersPadding = Scale.length(16)
     static let filtersGap = Scale.length(8)
     /// The text filter: `width: 280px; height: 28px; padding: 0 8px`, icon 13, × 18 with an 11 icon.

@@ -6,7 +6,8 @@ import DrakkarState
 /// Sizes of the Inbox.
 enum InboxMetrics {
     static let listWidth = Scale.length(360)
-    static let headHeight = Scale.length(40)
+    /// The head over the list: as tall as the inner tab strip, its controls on the strip's line.
+    static let headHeight = Metrics.tabStripHeight
     static let headRight = Scale.length(12)
     static let headLeft = Scale.length(10)
     static let rowsInset = DesignTokens.Space.s6

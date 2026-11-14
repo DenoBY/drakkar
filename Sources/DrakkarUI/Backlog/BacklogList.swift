@@ -174,14 +174,16 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
             plus: Dims.filterHeight
         )
         let fit = BacklogToolbarFit.fit(width: width, parts: parts)
-        let controlY = (barHeight - Dims.filterHeight) / 2
+        // The band above the bottom divider: its middle is the tab strip's line.
+        let line = barHeight - SessionLine.width
+        let controlY = (line - Dims.filterHeight) / 2
         queryBox.frame = NSRect(x: Dims.toolbarPadding, y: controlY, width: fit.fieldWidth, height: Dims.filterHeight)
         layoutQuery()
         var x = queryBox.frame.maxX + Dims.toolbarGap
         for (chip, chipWidth) in zip(chips, fit.chipWidths) {
             chip.showsName = fit.stage.showsChipNames
             let height = chip.fittingSize.height
-            chip.frame = NSRect(x: x, y: (barHeight - height) / 2, width: chipWidth, height: height)
+            chip.frame = NSRect(x: x, y: (line - height) / 2, width: chipWidth, height: height)
             x += chipWidth + Dims.toolbarGap
         }
         // Only on a change: a new title re-lays the button out, and this runs on every layout pass.
@@ -195,7 +197,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
             height: Dims.filterHeight
         )
         let shownWidth = shown.fittingWidth
-        toolbar.place(shown, x: newTask.frame.minX - Dims.toolbarGap - shownWidth, height: barHeight, width: shownWidth)
+        toolbar.place(shown, x: newTask.frame.minX - Dims.toolbarGap - shownWidth, height: line, width: shownWidth)
     }
 
     /// Lays out the search icon, the text and ⌘F inside Filter.

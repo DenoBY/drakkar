@@ -30,7 +30,9 @@ enum ReviewRollbackScenario {
             "Sources/DrakkarUI/Components/FileIcons/",
             "Sources/DrakkarState/TreeNavigation.swift",
         ).adding(Scenarios.notices, Scenarios.hostFiles, Scenarios.hostReview),
-        summary: "Review two uncommitted files: CHANGED FILES, +3 −2; ⌥⌘Z rolls back one block, the rest stays"
+        summary:
+            "Review two uncommitted files: CHANGED FILES, +3 −2, the header on the tab strip's line; "
+            + "⌥⌘Z rolls back one block, the rest stays"
     ) { s in
         let repo = try await s.prepare("Make shop with \(notes) and \(todo), then change both without committing") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -64,6 +66,7 @@ enum ReviewRollbackScenario {
                 "CHANGED FILES focused",
                 got: "\(s.ui.focus(in: window)) focused"
             )
+            try requireHeaderOnStripLine(in: window, s: s)
         }
         await s.shot("review", of: window)
 
@@ -107,6 +110,26 @@ enum ReviewRollbackScenario {
             _ = try s.ui.label("+2 −1", in: window)
         }
         await s.shot("rolled-back", of: window)
+    }
+
+    /// Fails unless the header is as tall as the inner tab strip, with Whole file / Changes / Final as tall as the
+    /// compare switch and it and the counts on the strip's line, level with the rail icons.
+    @MainActor
+    private static func requireHeaderOnStripLine(in window: NSWindow, s: ScenarioContext) throws {
+        let modes = try s.found(modeSegment("Whole file", in: window, s: s).superview, "Whole file / Changes / Final")
+        let header = try s.found(modes.superview, "the review header")
+        try s.ui.requireStripHigh(header, in: window)
+        // As the compare switch: 24-point segments in a track of 2-point padding and a 1-point border.
+        let wanted = Scale.length(30)
+        try s.check(
+            abs(modes.frame.height - wanted) <= 0.5,
+            "Whole file / Changes / Final \(wanted) tall, as the compare switch",
+            got: "\(modes.frame.height)"
+        )
+        try s.ui.requireOnStripLine(modes, in: window)
+        let texts = header.subviews.filter { $0 is NSTextField && !$0.isHidden }
+        try s.check(!texts.isEmpty, "the target's name and the counts in the header", got: "no text")
+        for text in texts { try s.ui.requireOnStripLine(text, in: window) }
     }
 
     /// The segment `title` of Whole file / Changes / Final in the review header.

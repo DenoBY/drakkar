@@ -251,7 +251,8 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         typealias Dims = SessionListMetrics
-        let height = bounds.height
+        // The band above the bottom divider: its middle is the tab strip's line.
+        let height = bounds.height - SessionLine.width
         var x = Dims.filtersPadding
         queryBox.frame = NSRect(
             x: x,

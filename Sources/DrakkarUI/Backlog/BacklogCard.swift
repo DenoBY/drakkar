@@ -305,40 +305,42 @@ final class BacklogFullView: BacklogTaskView {
         typealias Dims = BacklogMetrics
         let barHeight = Dims.barHeight
         bar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: barHeight)
+        // The band above the bottom divider: its middle is the tab strip's line.
+        let line = barHeight - SessionLine.width
         let control = Dims.barButton
         // The right end first: what is left goes to the facts, which shorten.
         var right = bounds.width - Dims.barRight
         let buttons: [ChromeButton] = isEditing ? [saveButton, cancelButton] : [goButton, editButton]
         for button in buttons where !button.isHidden {
             let width = button.intrinsicContentSize.width
-            button.frame = NSRect(x: right - width, y: (barHeight - control) / 2, width: width, height: control)
+            button.frame = NSRect(x: right - width, y: (line - control) / 2, width: width, height: control)
             right -= width + Dims.barGap
         }
         var x = Dims.barLeft
         let backWidth = back.intrinsicContentSize.width
-        back.frame = NSRect(x: x, y: (barHeight - control) / 2, width: backWidth, height: control)
+        back.frame = NSRect(x: x, y: (line - control) / 2, width: backWidth, height: control)
         x += backWidth + Dims.barGap
         let separatorHeight = Dims.barSeparator
-        separator.frame = NSRect(x: x, y: (barHeight - separatorHeight) / 2, width: 1, height: separatorHeight)
+        separator.frame = NSRect(x: x, y: (line - separatorHeight) / 2, width: 1, height: separatorHeight)
         x += 1 + Dims.barGap
-        place(numberLabel, x: x, height: barHeight, width: numberLabel.fittingWidth)
+        place(numberLabel, x: x, height: line, width: numberLabel.fittingWidth)
         x += numberLabel.fittingWidth + Dims.barGap
         for select in [labelSelect, statusSelect] {
             let size = select.fittingSize
-            select.frame = NSRect(x: x, y: (barHeight - size.height) / 2, width: size.width, height: size.height)
+            select.frame = NSRect(x: x, y: (line - size.height) / 2, width: size.width, height: size.height)
             x += size.width + Dims.barGap
         }
         if projects.isShown {
             let width = projects.fittingWidth
-            projects.frame = NSRect(x: x, y: 0, width: width, height: barHeight)
+            projects.frame = NSRect(x: x, y: 0, width: width, height: line)
             x += width + Dims.barGap
         }
         if !placeBlock.isHidden {
             let width = placeBlock.lineWidth
-            placeBlock.frame = NSRect(x: x, y: 0, width: width, height: barHeight)
+            placeBlock.frame = NSRect(x: x, y: 0, width: width, height: line)
             x += width + Dims.barGap
         }
-        meta.frame = NSRect(x: x, y: 0, width: max(0, right - x), height: barHeight)
+        meta.frame = NSRect(x: x, y: 0, width: max(0, right - x), height: line)
         let insets = Dims.fullInsets
         let width = min(Dims.fullColumn, max(0, bounds.width - insets.width * 2))
         layoutText(
