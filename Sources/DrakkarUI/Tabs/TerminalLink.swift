@@ -9,16 +9,28 @@ enum TerminalLink {
     /// that ends a sentence brings its `.` along (libghostty trims it only from scheme links), so
     /// trailing punctuation is dropped when the path with it names nothing.
     static func url(for link: String, relativeTo directory: URL) -> URL? {
-        // Only `scheme://` makes a URL: `file.swift:12` would otherwise parse as scheme `file.swift`.
-        if link.contains("://"), let url = URL(string: link), let scheme = url.scheme?.lowercased() {
-            if ["http", "https"].contains(scheme) { return url }
-            if scheme == "file" { return existing(url.path) }
-            return nil
+        if let url = schemeURL(link) {
+            if let web = webURL(for: link) { return web }
+            return url.scheme?.lowercased() == "file" ? existing(url.path) : nil
         }
         var path = (link as NSString).expandingTildeInPath
         if !path.hasPrefix("/") { path = directory.appendingPathComponent(path).path }
         let trimmed = String(path.reversed().drop(while: { ".;!?".contains($0) }).reversed())
         return [path, trimmed].lazy.compactMap { existing($0) ?? existing(withoutPosition($0)) }.first
+    }
+
+    /// The web page `link` names, or nil for anything else.
+    ///
+    /// All a server's terminal opens: its paths name files on the server, and one that happens to
+    /// exist on this Mac too must not open the Mac's file.
+    static func webURL(for link: String) -> URL? {
+        guard let url = schemeURL(link), let scheme = url.scheme?.lowercased() else { return nil }
+        return ["http", "https"].contains(scheme) ? url : nil
+    }
+
+    // Only `scheme://` makes a URL: `file.swift:12` would otherwise parse as scheme `file.swift`.
+    private static func schemeURL(_ link: String) -> URL? {
+        link.contains("://") ? URL(string: link) : nil
     }
 
     private static func existing(_ path: String) -> URL? {

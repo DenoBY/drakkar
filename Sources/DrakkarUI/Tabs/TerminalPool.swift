@@ -304,7 +304,10 @@ package final class TerminalPool {
         case .gridSizeChanged(let size):
             pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
         case .openURL(let link):
-            if let url = TerminalLink.url(for: link, relativeTo: pane.directory) { NSWorkspace.shared.open(url) }
+            let url =
+                pane.serverSession == nil
+                ? TerminalLink.url(for: link, relativeTo: pane.directory) : TerminalLink.webURL(for: link)
+            if let url { NSWorkspace.shared.open(url) }
         case .bell:
             ringBell()
         default:

@@ -44,6 +44,15 @@ struct TerminalLinkTests {
         #expect(TerminalLink.url(for: "shot.png?!", relativeTo: folder) == file)
     }
 
+    @Test("A server's terminal opens only web pages, never a file of this Mac")
+    func server() {
+        let file = folder.appendingPathComponent("shot.png").standardizedFileURL
+        #expect(TerminalLink.webURL(for: "https://example.com/a")?.absoluteString == "https://example.com/a")
+        #expect(TerminalLink.webURL(for: file.path) == nil)
+        #expect(TerminalLink.webURL(for: file.absoluteString) == nil)
+        #expect(TerminalLink.webURL(for: "ssh://example.com") == nil)
+    }
+
     @Test("A path to nothing opens nothing")
     func missing() {
         #expect(TerminalLink.url(for: "nope.png", relativeTo: folder) == nil)
