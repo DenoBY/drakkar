@@ -3,6 +3,7 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
+import DrakkarTestSupport
 import DrakkarUI
 import Foundation
 import Synchronization

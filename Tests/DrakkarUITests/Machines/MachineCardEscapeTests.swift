@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarTestSupport
 import SwiftUI
 import Testing
 
@@ -95,7 +96,7 @@ struct MachineCardEscapeTests {
         opening.loaded(model)
         let host = try #require(OverlayHost.of(window))
         let surface = try #require(host.subviews.compactMap { $0 as? Surface }.last)
-        let fields = await eventuallyValue {
+        let fields = await eventuallyRead {
             surface.layoutSubtreeIfNeeded()
             let fields = textFields(in: surface)
             return fields.count >= 2 ? fields : nil
@@ -139,13 +140,5 @@ struct MachineCardEscapeTests {
         upperCard.close()
         try pressEscape()
         #expect(closed == ["dev-5", "dev-4"])
-    }
-
-    private func eventuallyValue<Value>(_ find: () -> Value?) async -> Value? {
-        for _ in 0..<200 {
-            if let value = find() { return value }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return nil
     }
 }

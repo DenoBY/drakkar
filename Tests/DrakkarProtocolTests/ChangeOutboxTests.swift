@@ -1,4 +1,5 @@
 import DrakkarProtocol
+import DrakkarTestSupport
 import Synchronization
 import Testing
 

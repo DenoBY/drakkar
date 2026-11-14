@@ -119,6 +119,11 @@ custom_rules:
     regex: "^\\s*import\\s+(DrakkarServices|DrakkarTerminal|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
     message: "REM-3: DrakkarMachineLink joins the machine screens to DrakkarRemote and DrakkarProtocol, nothing else"
     severity: error
+  test_support_imports:
+    included: "Tests/DrakkarTestSupport/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarRemote|DrakkarMachineLink|DrakkarHost[A-Za-z]+)\\b"
+    message: "The tests' shared support builds on Linux with the host's tests: DrakkarModel, DrakkarProtocol, DrakkarHost, Foundation, Synchronization, Testing"
+    severity: error
   ghostty_outside_terminal:
     excluded: "(Sources/DrakkarTerminal|Sources/DrakkarHostLinux/Terminal|Tests/DrakkarHostLinuxTests/Terminal)/.*"
     regex: "\\bghostty_[a-z_]+\\s*\\("

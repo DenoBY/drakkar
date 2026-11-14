@@ -3,6 +3,7 @@ import DrakkarCore
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Testing
 
 @testable import DrakkarState

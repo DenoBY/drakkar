@@ -1,4 +1,5 @@
 import Dispatch
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing

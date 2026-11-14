@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarHostDarwin
+import DrakkarTestSupport
 import Foundation
 import Testing
 

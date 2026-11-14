@@ -1,6 +1,7 @@
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 
 /// A home folder of a test's own on a Linux machine, so its host, daemon and sessions are the test's alone.

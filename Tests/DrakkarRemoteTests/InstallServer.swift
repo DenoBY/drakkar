@@ -1,4 +1,5 @@
 import DrakkarRemote
+import DrakkarTestSupport
 import Foundation
 import Testing
 

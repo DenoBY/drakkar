@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Synchronization
 import Testing
 

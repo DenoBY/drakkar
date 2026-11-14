@@ -6,16 +6,6 @@ import Testing
 
 @testable import DrakkarHost
 
-/// What `read` comes to give within the looks of ``eventually(looks:every:_:)``, `nil` when it gives nothing.
-func eventuallyRead<Value>(_ read: () async -> Value?) async -> Value? {
-    var found: Value?
-    _ = await eventually {
-        found = await read()
-        return found != nil
-    }
-    return found
-}
-
 /// Terminals of a server that run each program in a session of their own, kept so a test sees what started.
 final class ServerSessionTerminals: HostTerminals {
     let opened = Mutex<[TerminalOpenParams]>([])

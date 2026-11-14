@@ -2,6 +2,7 @@ import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
+import DrakkarTestSupport
 import DrakkarUI
 import Foundation
 import Testing
