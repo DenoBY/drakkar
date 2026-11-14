@@ -2,7 +2,6 @@
 .DS_Store
 
 # Xcode / SwiftPM
-build/
 DerivedData/
 .build/
 .swiftpm/
