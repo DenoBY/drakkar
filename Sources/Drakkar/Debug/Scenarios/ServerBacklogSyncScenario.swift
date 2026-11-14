@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -150,3 +151,4 @@ enum ServerBacklogSyncScenario {
         await s.shot("task-on-server", of: window)
     }
 }
+#endif

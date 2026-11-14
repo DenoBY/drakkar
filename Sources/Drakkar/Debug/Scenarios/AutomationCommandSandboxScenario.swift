@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -162,3 +163,4 @@ enum AutomationCommandSandboxScenario {
         return settings
     }
 }
+#endif

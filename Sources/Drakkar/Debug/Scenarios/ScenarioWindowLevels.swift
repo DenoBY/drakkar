@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 
 /// Keeps a scenario's windows under every window of the user's apps, just over the desktop: the run never
@@ -30,3 +31,4 @@ enum ScenarioWindowLevels {
         }
     }
 }
+#endif

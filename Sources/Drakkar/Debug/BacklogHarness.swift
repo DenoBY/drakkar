@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarModel
 import DrakkarServices
@@ -386,3 +387,4 @@ private final class HarnessBacklogStorage: BacklogStorage {
         return Backlog(tasks: tasks, nextNumber: 42)
     }
 }
+#endif

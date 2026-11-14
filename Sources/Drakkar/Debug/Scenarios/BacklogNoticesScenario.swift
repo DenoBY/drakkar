@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -180,3 +181,4 @@ enum BacklogNoticesScenario {
         try s.check(screen.contains(answer), "the answer “\(answer)”", got: s.tail(screen))
     }
 }
+#endif

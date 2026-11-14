@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -296,3 +297,4 @@ enum ServerScratchScenario {
             + "&& echo '\(encoded)' | base64 -d > $folder/claude && chmod 755 $folder/claude; done"
     }
 }
+#endif

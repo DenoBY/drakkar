@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarHostDarwin
 import DrakkarServices
@@ -132,3 +133,4 @@ nonisolated final class ScenarioChildren: Sendable {
         try? Data(text.utf8).write(to: file, options: .atomic)
     }
 }
+#endif

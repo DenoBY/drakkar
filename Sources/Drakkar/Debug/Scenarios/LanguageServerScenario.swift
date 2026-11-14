@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -764,3 +765,4 @@ extension UIProbe {
         return bar
     }
 }
+#endif

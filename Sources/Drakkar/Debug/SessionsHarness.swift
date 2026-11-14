@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarHostDarwin
 import DrakkarModel
@@ -557,3 +558,4 @@ private struct QuietNotifier: Notifier {
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
 }
+#endif

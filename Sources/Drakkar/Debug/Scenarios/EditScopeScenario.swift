@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -90,3 +91,4 @@ enum EditScopeScenario {
         }
     }
 }
+#endif

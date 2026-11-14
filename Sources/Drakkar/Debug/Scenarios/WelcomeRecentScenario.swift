@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarServices
@@ -221,3 +222,4 @@ enum WelcomeRecentScenario {
         )
     }
 }
+#endif

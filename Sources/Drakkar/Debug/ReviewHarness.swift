@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -1002,3 +1003,4 @@ struct HarnessNotifier: Notifier {
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
 }
+#endif

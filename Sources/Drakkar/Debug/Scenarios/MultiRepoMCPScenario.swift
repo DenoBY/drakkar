@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -370,3 +371,4 @@ enum MultiRepoMCPScenario {
         await s.shot("merged", of: window)
     }
 }
+#endif

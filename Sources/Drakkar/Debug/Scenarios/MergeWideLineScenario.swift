@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -131,3 +132,4 @@ enum MergeWideLineScenario {
         }
     }
 }
+#endif

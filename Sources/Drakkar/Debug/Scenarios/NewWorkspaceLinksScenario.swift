@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -108,3 +109,4 @@ enum NewWorkspaceLinksScenario {
         "\(select.accessibilityLabel() ?? ""): \(select.accessibilityValue() ?? "")"
     }
 }
+#endif

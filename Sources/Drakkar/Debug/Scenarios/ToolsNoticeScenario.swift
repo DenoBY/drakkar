@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -90,3 +91,4 @@ enum ToolsNoticeScenario {
         try ScenarioCheckFailure.requireEqual(status, 401, "the server's answer to the unfilled token")
     }
 }
+#endif

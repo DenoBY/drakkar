@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarHost
 import DrakkarModel
@@ -687,3 +688,4 @@ private struct NoKeychain: KeychainStore {
     func remove(_ account: String) async throws(KeychainError) {}
     func accounts() async throws(KeychainError) -> [String] { [] }
 }
+#endif

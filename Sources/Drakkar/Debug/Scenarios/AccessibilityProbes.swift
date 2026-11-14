@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import Foundation
@@ -210,3 +211,4 @@ extension UserInput {
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -498,3 +499,4 @@ enum InboxSample {
         ]
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -456,3 +457,4 @@ enum FilesImageViewerScenario {
         return data as Data
     }
 }
+#endif

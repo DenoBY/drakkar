@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -222,3 +223,4 @@ extension UIProbe {
         try ScenarioCheckFailure.require(!headings.isEmpty, "the title “\(title)” over the page", got: "none")
     }
 }
+#endif

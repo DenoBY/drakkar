@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -91,3 +92,4 @@ enum CheckoutRevisionScenario {
         rows.map { $0.isSelected ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
     }
 }
+#endif

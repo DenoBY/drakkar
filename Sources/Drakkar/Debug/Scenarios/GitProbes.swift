@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -304,3 +305,4 @@ extension UIProbe {
         return diff
     }
 }
+#endif

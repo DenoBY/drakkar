@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -296,3 +297,4 @@ extension WorkspaceSettingsScenario {
         return try s.found(trashed, "the trashed folder")
     }
 }
+#endif

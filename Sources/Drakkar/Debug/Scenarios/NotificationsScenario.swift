@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -273,3 +274,4 @@ enum NotificationsScenario {
         return try s.found(titled, "the row “\(title)” in the history")
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHostDarwin
@@ -566,3 +567,4 @@ final class DialogResizes: NSObject {
         changes.append("\(NSStringFromSize(last)) → \(NSStringFromSize(size))")
     }
 }
+#endif

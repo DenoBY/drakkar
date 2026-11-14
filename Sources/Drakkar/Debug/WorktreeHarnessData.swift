@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -103,3 +104,4 @@ nonisolated struct DemoOccupancy: WorktreeOccupancy {
         pids
     }
 }
+#endif

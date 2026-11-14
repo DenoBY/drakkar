@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -240,3 +241,4 @@ enum DeleteDialogIconsScenario {
         return (CGFloat(first) / scale, CGFloat(bitmap.pixelsWide - 1 - last) / scale)
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -329,3 +330,4 @@ enum FlowsHarnessFixture {
         (["---", "kind: \(kind)", "title: \(title)"] + fields + ["---", "", text, ""]).joined(separator: "\n")
     }
 }
+#endif

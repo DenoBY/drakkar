@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarServices
 import Foundation
@@ -24,3 +25,4 @@ extension ScenarioRun {
         return nil
     }
 }
+#endif

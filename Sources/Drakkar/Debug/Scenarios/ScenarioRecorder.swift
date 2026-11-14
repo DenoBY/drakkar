@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarModel
 import Foundation
@@ -172,3 +173,4 @@ nonisolated final class ScenarioRecorder: Sendable {
         try? report.encoded().write(to: file, options: .atomic)
     }
 }
+#endif

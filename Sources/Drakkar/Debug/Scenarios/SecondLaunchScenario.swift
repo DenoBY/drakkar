@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -308,3 +309,4 @@ extension DiskProbe {
         return output.split(separator: "\n").filter { $0.hasPrefix("n") }.map { String($0.dropFirst()) }
     }
 }
+#endif

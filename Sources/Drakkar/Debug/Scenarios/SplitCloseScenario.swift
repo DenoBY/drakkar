@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -181,3 +182,4 @@ enum SplitCloseScenario {
         _ = try s.ui.requireDialog("Close the pane?", in: window)
     }
 }
+#endif

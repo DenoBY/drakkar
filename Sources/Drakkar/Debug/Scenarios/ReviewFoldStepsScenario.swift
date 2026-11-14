@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -123,3 +124,4 @@ enum ReviewFoldStepsScenario {
         return document.convert(point, to: nil)
     }
 }
+#endif

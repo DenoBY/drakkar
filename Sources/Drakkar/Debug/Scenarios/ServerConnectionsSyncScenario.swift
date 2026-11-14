@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -174,3 +175,4 @@ enum ServerConnectionsSyncScenario {
         return settings
     }
 }
+#endif

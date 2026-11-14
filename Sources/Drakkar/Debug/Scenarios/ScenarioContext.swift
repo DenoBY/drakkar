@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -268,3 +269,4 @@ final class ScenarioContext {
         return value
     }
 }
+#endif

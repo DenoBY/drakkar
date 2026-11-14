@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -210,3 +211,4 @@ enum ScrollersScenario {
         return nil
     }
 }
+#endif

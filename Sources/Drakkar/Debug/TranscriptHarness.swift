@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarModel
 import DrakkarServices
@@ -560,3 +561,4 @@ enum TranscriptBoardSample {
         return FileEdit(id: file, path: path(file), hunks: [hunk], additions: additions, deletions: deletions)
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarState
 import Foundation
 
@@ -36,3 +37,4 @@ extension AppStore {
         }.last
     }
 }
+#endif

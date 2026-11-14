@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -121,3 +122,4 @@ enum ServerOpenFolderScenario {
         await s.shot("tab-again", of: try s.ui.projectWindow(of: project.project.root))
     }
 }
+#endif

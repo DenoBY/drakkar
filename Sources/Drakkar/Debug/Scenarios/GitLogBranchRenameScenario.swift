@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -339,3 +340,4 @@ enum GitLogBranchRenameScenario {
         String(branch.split(separator: "/").last ?? Substring(branch))
     }
 }
+#endif

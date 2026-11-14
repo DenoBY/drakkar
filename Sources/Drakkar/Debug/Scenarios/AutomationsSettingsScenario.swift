@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -1369,3 +1370,4 @@ enum AutomationsSettingsScenario {
         s.ui.accessibleElements(in: window).filter { $0.role == .button && $0.name.contains(", done") }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -329,3 +330,4 @@ enum TabRowsScenario {
         view.convert(view.bounds, to: nil)
     }
 }
+#endif

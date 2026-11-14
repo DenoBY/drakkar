@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarHost
 import DrakkarModel
@@ -407,3 +408,4 @@ final class DiffHarness: NSObject, DiffViewDelegate {
 
         """#
 }
+#endif

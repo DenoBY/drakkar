@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarHost
 import DrakkarHostDarwin
@@ -368,3 +369,4 @@ final class GitHarness {
         }
     }
 }
+#endif

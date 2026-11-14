@@ -45,38 +45,40 @@ struct LaunchEnvironment {
         LaunchEnvironment(folder: folder, homes: nil, fakeClaude: nil, postsNotifications: true, checksForUpdates: true)
     }
 
-    /// The data folder of a scenario's launch: `<root>/support`.
-    static func scenarioFolder(root: URL) -> AppSupportFolder {
-        AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
-    }
+    #if DEBUG
+        /// The data folder of a scenario's launch: `<root>/support`.
+        static func scenarioFolder(root: URL) -> AppSupportFolder {
+            AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
+        }
 
-    /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
-    static func scenario(root: URL, fakeClaude: URL) -> LaunchEnvironment {
-        let home = root.appending(path: "home", directoryHint: .isDirectory)
-        // Without a trailing slash, as a shell spells HOME.
-        let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
-        let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        return LaunchEnvironment(
-            folder: scenarioFolder(root: root),
-            homes: SandboxHomes(root: home),
-            fakeClaude: fakeClaude,
-            postsNotifications: false,
-            checksForUpdates: false,
-            activatesApp: false,
-            playsSounds: false,
-            // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
-            // neither the user's rc files nor their history are touched. A subcommand the app starts must find this
-            // data folder: Foundation ignores `HOME`, and it would run on the user's own.
-            processVariables: [
-                "HOME": homePath,
-                "ZDOTDIR": homePath,
-                DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
-            ],
-            flowTrash: trash,
-            gitTrash: { _ = try trash($0) },
-            connectionsKeychain: ThrowawayKeychain()
-        )
-    }
+        /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
+        static func scenario(root: URL, fakeClaude: URL) -> LaunchEnvironment {
+            let home = root.appending(path: "home", directoryHint: .isDirectory)
+            // Without a trailing slash, as a shell spells HOME.
+            let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
+            let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+            return LaunchEnvironment(
+                folder: scenarioFolder(root: root),
+                homes: SandboxHomes(root: home),
+                fakeClaude: fakeClaude,
+                postsNotifications: false,
+                checksForUpdates: false,
+                activatesApp: false,
+                playsSounds: false,
+                // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
+                // neither the user's rc files nor their history are touched. A subcommand the app starts must find this
+                // data folder: Foundation ignores `HOME`, and it would run on the user's own.
+                processVariables: [
+                    "HOME": homePath,
+                    "ZDOTDIR": homePath,
+                    DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
+                ],
+                flowTrash: trash,
+                gitTrash: { _ = try trash($0) },
+                connectionsKeychain: ThrowawayKeychain()
+            )
+        }
+    #endif
 
     /// The home folder: `~/` of the Location setting and the `~` Welcome shows.
     var home: URL {
@@ -133,13 +135,17 @@ struct LaunchEnvironment {
 
     /// Finds the claude new agent tabs run.
     func claudeLocator(runner: any ProcessRunner) -> any AgentLocator {
-        guard let fakeClaude else { return LoginShellClaudeLocator(runner: runner) }
-        return HarnessLocator(claude: fakeClaude)
+        #if DEBUG
+            if let fakeClaude { return HarnessLocator(claude: fakeClaude) }
+        #endif
+        return LoginShellClaudeLocator(runner: runner)
     }
 
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.
     func notifier(playSound: @escaping @Sendable (NotificationSound) -> Void) -> any Notifier {
-        guard postsNotifications else { return HarnessNotifier() }
+        #if DEBUG
+            guard postsNotifications else { return HarnessNotifier() }
+        #endif
         let notifier = UserNotifier(playSound: playSound)
         notifier.handleClicks()
         return notifier

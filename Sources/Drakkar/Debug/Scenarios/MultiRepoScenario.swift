@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -657,3 +658,4 @@ enum MultiRepoScenario {
             == second.standardizedFileURL.resolvingSymlinksInPath().path
     }
 }
+#endif

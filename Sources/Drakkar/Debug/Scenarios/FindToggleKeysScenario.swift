@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -185,3 +186,4 @@ enum FindToggleKeysScenario {
         try s.found(UIProbe.subtree(container).first { $0.toolTip == text }, "a toggle with the tooltip “\(text)”")
     }
 }
+#endif

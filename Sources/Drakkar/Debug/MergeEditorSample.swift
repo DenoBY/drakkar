@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarModel
 import DrakkarUI
@@ -136,3 +137,4 @@ enum MergeEditorSample {
         )
     }
 }
+#endif

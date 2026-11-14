@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -171,3 +172,4 @@ enum NoticeHistoryScenario {
         await s.shot("merge-undone", of: window)
     }
 }
+#endif

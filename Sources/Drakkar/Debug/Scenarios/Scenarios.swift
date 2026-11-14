@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -531,3 +532,4 @@ extension ScenarioContext {
         try check(window.firstResponder === terminal, "the pane's terminal focused", got: "\(focused) focused")
     }
 }
+#endif

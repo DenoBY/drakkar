@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -256,3 +257,4 @@ enum TeardownAtPurgeScenario {
         return try s.ui.button("Delete anyway", in: window, inside: dialog)
     }
 }
+#endif

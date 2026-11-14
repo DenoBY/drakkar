@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -253,3 +254,4 @@ extension NSRect {
     /// The middle of the rect.
     var center: NSPoint { NSPoint(x: midX, y: midY) }
 }
+#endif

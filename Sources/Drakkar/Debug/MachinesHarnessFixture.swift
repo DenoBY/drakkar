@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarModel
 import DrakkarState
@@ -529,3 +530,4 @@ final class SampleSetting: MachineSetting {
     func addProject(_ name: String) {}
     func close() {}
 }
+#endif

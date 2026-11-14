@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -206,3 +207,4 @@ enum ReviewNotesKeptScenario {
             .joined(separator: "\n")
     }
 }
+#endif

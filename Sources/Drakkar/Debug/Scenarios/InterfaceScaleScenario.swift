@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -57,3 +58,4 @@ enum InterfaceScaleScenario {
         await s.shot("git-log", of: window)
     }
 }
+#endif

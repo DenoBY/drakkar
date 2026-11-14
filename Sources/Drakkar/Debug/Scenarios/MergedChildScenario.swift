@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -328,3 +329,4 @@ enum MergedChildScenario {
         await s.shot("\(name)-merged-into-main", of: window)
     }
 }
+#endif

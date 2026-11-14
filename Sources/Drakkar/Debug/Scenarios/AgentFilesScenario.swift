@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -695,3 +696,4 @@ enum AgentFilesScenario {
     /// The question before the first workspace of a project never set up.
     private static let question = "Set up workspaces for shop?"
 }
+#endif

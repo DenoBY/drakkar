@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -246,3 +247,4 @@ enum SetupStopScenario {
         try s.check((try? stopButton(in: row, s: s)) == nil, "no × once stopped", got: "it is still there")
     }
 }
+#endif

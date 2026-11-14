@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -928,3 +929,4 @@ enum FilesEditorScenario {
         }
     }
 }
+#endif

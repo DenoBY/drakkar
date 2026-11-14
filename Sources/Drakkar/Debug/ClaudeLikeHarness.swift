@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarTerminal
 import Foundation
@@ -123,3 +124,4 @@ final class ClaudeLikeHarness {
         return lines.joined(separator: "\r\n") + "\(esc)?25l"
     }
 }
+#endif

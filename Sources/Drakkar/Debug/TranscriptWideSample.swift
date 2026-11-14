@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarModel
 import Foundation
 
@@ -71,3 +72,4 @@ enum TranscriptWideSample {
         Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 13, hour: 16, minute: minute))
     }
 }
+#endif

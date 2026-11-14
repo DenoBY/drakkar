@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
@@ -92,3 +93,4 @@ extension AppStore {
         return feed
     }
 }
+#endif

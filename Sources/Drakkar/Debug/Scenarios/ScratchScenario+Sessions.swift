@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -312,3 +313,4 @@ extension ScratchScenario {
         }
     }
 }
+#endif

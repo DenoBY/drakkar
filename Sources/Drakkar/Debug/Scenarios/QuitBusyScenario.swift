@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -143,3 +144,4 @@ enum QuitBusyScenario {
         }
     }
 }
+#endif
