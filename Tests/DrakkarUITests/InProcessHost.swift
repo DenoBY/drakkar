@@ -3,6 +3,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
+import DrakkarTestSupport
 import Foundation
 
 extension LocalHost {
@@ -73,25 +74,4 @@ extension AutomationRunnerParts {
 private struct NoSleepHold: SleepHold {
     func hold(reason: String) -> Bool { true }
     func release() {}
-}
-
-/// Connections for automations that never run: none stands, none is reached.
-private struct NoAutomationConnections: AutomationConnectionSource {
-    func stands(_ automation: Automation) async -> Bool { false }
-    func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
-    func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }
-    func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
-        []
-    }
-    func turnedOff(for automation: Automation) async -> [String] {
-        []
-    }
-
-    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
-    {
-        nil
-    }
-    func sshNames(of automation: Automation) async -> [String] { [] }
-    func writeSSHCommand(for names: [String], in folder: URL) throws {}
-    func removeLeftovers(olderThan moment: Date) {}
 }

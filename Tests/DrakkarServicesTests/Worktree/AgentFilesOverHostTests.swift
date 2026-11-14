@@ -3,6 +3,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Testing
 

@@ -1,12 +1,12 @@
 import Foundation
 
 /// Output of real runs of `claude -p --output-format stream-json`, as Drakkar recorded it.
-enum ClaudeStreamSamples {
+package enum ClaudeStreamSamples {
     /// The session of ``blockedNetwork``.
-    static let blockedSession = "b383fcb0-b571-4aaf-beb0-9c2ae691d12b"
+    package static let blockedSession = "b383fcb0-b571-4aaf-beb0-9c2ae691d12b"
 
     /// The text of the API error of ``blockedNetwork``.
-    static let blockedText =
+    package static let blockedText =
         "API Error: Request blocked before it reached Anthropic's API (HTTP 403) · the network this request came "
         + "from isn't allowed: usually an unsupported region, or a VPN, proxy or hosting network · signing in "
         + "again won't change this · check your VPN or network and retry · supported regions: "
@@ -15,7 +15,7 @@ enum ClaudeStreamSamples {
     /// A run that the network in front of Anthropic's API refused, a line of Run first before the agent's lines.
     ///
     /// The `init` line is cut down to its fields that matter; the others are whole.
-    static let blockedNetwork = [
+    package static let blockedNetwork = [
         "Collect file: /tmp/automations/check/data/collect-2026-11-06-1242.md",
         """
         {"type":"system","subtype":"init","cwd":"/tmp/automations/check","session_id":"\(blockedSession)",\
@@ -55,7 +55,7 @@ enum ClaudeStreamSamples {
     ]
 
     /// ``blockedNetwork`` with `api_error` replaced by `code`, on both lines that carry it.
-    static func failure(code: String) -> [String] {
+    package static func failure(code: String) -> [String] {
         blockedNetwork.map {
             $0.replacingOccurrences(of: #""api_error":"network_edge_blocked""#, with: #""api_error":"\#(code)""#)
         }

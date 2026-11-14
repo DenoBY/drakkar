@@ -1,5 +1,6 @@
 import DrakkarProtocol
 import DrakkarRemote
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -191,10 +192,6 @@ struct DockerSSHServer: Sendable {
         }
         try? FileManager.default.removeItem(atPath: folder)
     }
-}
-
-struct FixtureError: Error, CustomStringConvertible {
-    let description: String
 }
 
 /// Runs a suite with the container up, once for the whole suite, and removes it afterwards.

@@ -1,16 +1,12 @@
 import Darwin
 import DrakkarCore
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Testing
 
 @testable import DrakkarHost
 @testable import DrakkarServices
-
-/// Says every port is free, so the blocks given depend only on the markers.
-private struct FreePorts: PortProbe {
-    func isFree(_ block: PortBlock) -> Bool { true }
-}
 
 @Suite("Workspace ports", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorkspacePortsTests {

@@ -1,31 +1,12 @@
 import DrakkarCore
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
 
 @testable import DrakkarState
-
-/// A clock the test moves by hand; the center's own wake never comes, the test ticks instead.
-private nonisolated final class HandClock: Sendable {
-    private let current = Mutex(ContinuousClock.now)
-
-    var clock: NoticeClock {
-        NoticeClock(
-            now: { [self] in self.now },
-            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
-        )
-    }
-
-    var now: ContinuousClock.Instant {
-        current.withLock { $0 }
-    }
-
-    func advance(by duration: Duration) {
-        current.withLock { $0 += duration }
-    }
-}
 
 /// The app state a center reads, set by the test.
 private final class FakeDomain: NoticeDomain {

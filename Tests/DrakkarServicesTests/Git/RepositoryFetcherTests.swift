@@ -11,11 +11,6 @@ import Testing
 struct RepositoryFetcherTests {
     private let repo = URL(filePath: "/repos/a", directoryHint: .isDirectory)
 
-    private final class Clock: @unchecked Sendable {
-        var instant = ContinuousClock.now
-        func advance(_ seconds: Int) { instant += .seconds(seconds) }
-    }
-
     private static func fetches(_ runner: FakeProcessRunner) -> Int {
         runner.requests.count { $0.arguments.contains("fetch") }
     }
@@ -23,14 +18,14 @@ struct RepositoryFetcherTests {
     @Test("A fetch within the minimum age is skipped, an older one runs; no age always runs")
     func throttle() async throws {
         let runner = FakeProcessRunner { _ in ProcessResult(status: 0) }
-        let clock = Clock()
-        let fetcher = RepositoryFetcher(git: CLIGitClient(runner: runner), now: { clock.instant })
+        let clock = HandClock()
+        let fetcher = RepositoryFetcher(git: CLIGitClient(runner: runner), now: { clock.now })
 
         #expect(try await fetcher.fetch(repo, unlessFetchedWithin: .seconds(60)) == .unchanged)
-        clock.advance(30)
+        clock.advance(by: .seconds(30))
         #expect(try await fetcher.fetch(repo, unlessFetchedWithin: .seconds(60)) == .skipped)
         #expect(try await fetcher.fetch(repo) == .unchanged)
-        clock.advance(61)
+        clock.advance(by: .seconds(61))
         #expect(try await fetcher.fetch(repo, unlessFetchedWithin: .seconds(60)) == .unchanged)
         #expect(Self.fetches(runner) == 3)
     }

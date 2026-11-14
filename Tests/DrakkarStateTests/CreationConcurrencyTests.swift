@@ -6,24 +6,6 @@ import Testing
 
 @testable import DrakkarState
 
-/// Holds a fake creation in its copy and setup until released.
-@MainActor
-private final class Latch {
-    private var isOpen = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
-
-    func wait() async {
-        guard !isOpen else { return }
-        await withCheckedContinuation { waiters.append($0) }
-    }
-
-    func release() {
-        isOpen = true
-        waiters.forEach { $0.resume() }
-        waiters = []
-    }
-}
-
 /// Creations running alongside refreshes, removals, other projects and agents' MCP calls.
 @Suite("Workspace creation alongside other work", .hangGuard)
 @MainActor
@@ -113,7 +95,7 @@ struct CreationConcurrencyTests {
         #expect(project.workspaces.isEmpty)
         #expect(project.creatingWorkspaces.count == 1)
 
-        latch.release()
+        latch.open()
         let made = try await creation.value.get()
         #expect(project.workspaces.map(\.folderName) == ["ws-2"])
         #expect(project.workspaces.first === made)
@@ -211,7 +193,7 @@ struct CreationConcurrencyTests {
         #expect(try entries(again).first?["workspace"] == entry["workspace"])
         #expect(harness.worktrees.createdOptions.withLock { $0.count } == 1)
 
-        latch.release()
+        latch.open()
         #expect(await eventually { project.creatingWorkspaces.isEmpty })
         let child = try #require(project.workspaces.first)
         #expect(project.tab(for: child)?.customTitle == "form")
@@ -233,7 +215,7 @@ struct CreationConcurrencyTests {
         let tasks: [String: JSONValue] = ["tasks": [["task": "Build the form", "name": "form"]]]
         let result = await broker.call(tool: DrakkarMCPTools.createWorkspaces, arguments: tasks, agentID: agent)
         #expect(try entries(result).first?["status"] == "waiting_for_setup_approval")
-        latch.release()
+        latch.open()
         #expect(await eventually { project.setupApproval != nil })
     }
 }

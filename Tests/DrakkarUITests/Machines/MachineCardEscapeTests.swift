@@ -5,20 +5,6 @@ import Testing
 
 @testable import DrakkarUI
 
-@MainActor
-private final class QuietSetting: MachineSetting {
-    func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {}
-    func checkAgain() {}
-    func install() {}
-    func prepareSignIn(_ method: ClaudeSignInMethod?) {}
-    func signIn(_ method: ClaudeSignInMethod, secret: String) {}
-    func keepSync(instructions: Bool, connections: Bool) {}
-    func checkAccess(_ hosting: String) {}
-    func setIdentity(name: String, email: String) {}
-    func addProject(_ name: String) {}
-    func close() {}
-}
-
 /// Esc closes the setup card from any step, while it loads, and while a field of it has the keyboard.
 @MainActor
 struct MachineCardEscapeTests {

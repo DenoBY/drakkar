@@ -215,7 +215,7 @@ func agentSupport() throws {
     .hangGuard
 )
 func copyAnsweredInTime() async {
-    let windDown = Latch()
+    let windDown = Latch(endsOnCancellation: false)
     let answer = await HostEngine.answer(within: .milliseconds(50), else: .accepted) {
         try? await Task.sleep(for: .seconds(3600))
         // A copy that takes its time to stop: cancelled, it ends only once the test has its answer. An answer that
@@ -226,31 +226,6 @@ func copyAnsweredInTime() async {
     windDown.open()
     #expect(answer == .accepted)
     #expect(await HostEngine.answer(within: .seconds(3600), else: .accepted) { .notFound } == .notFound)
-}
-
-/// A wait that cancellation does not end: it lasts until ``open()``.
-private final class Latch: Sendable {
-    private let state = Mutex<(isOpen: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
-
-    func wait() async {
-        await withCheckedContinuation { continuation in
-            let resumeNow = state.withLock { state in
-                if state.isOpen { return true }
-                state.waiters.append(continuation)
-                return false
-            }
-            if resumeNow { continuation.resume() }
-        }
-    }
-
-    func open() {
-        let waiters = state.withLock { state in
-            state.isOpen = true
-            defer { state.waiters = [] }
-            return state.waiters
-        }
-        for waiter in waiters { waiter.resume() }
-    }
 }
 
 @Test("Hooks are read in the order they were queued: a large one queued first is not overtaken by a small one")

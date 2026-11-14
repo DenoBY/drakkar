@@ -16,17 +16,6 @@ import Testing
 @MainActor
 @Suite(.hangGuard)
 struct ServerMachinesTests {
-    actor MemoryList: MachineListStore {
-        var list: MachineList
-
-        init(_ list: MachineList) {
-            self.list = list
-        }
-
-        func load() -> MachineList { list }
-        func save(_ list: MachineList) { self.list = list }
-    }
-
     final class Seen {
         var sessions: [FakeSession] = []
         var cards: [MachineCard] = []

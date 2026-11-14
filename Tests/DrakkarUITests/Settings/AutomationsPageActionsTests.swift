@@ -24,18 +24,6 @@ private struct NoKeychain: KeychainStore {
     func accounts() async throws(KeychainError) -> [String] { [] }
 }
 
-private struct NoReleases: ReleaseFeed {
-    func latest() async throws(ReleaseFeedError) -> Release {
-        Release(version: "0.1.0", page: URL(filePath: "/"))
-    }
-}
-
-private struct NoLanguageServers: LanguageServerScanning {
-    let userConfigPath = "/nowhere/lsp.json"
-    func scan() async -> LanguageServerScan { LanguageServerScan(entries: [], found: [:], homeDirectory: "/") }
-    func createUserConfigIfMissing() async throws {}
-}
-
 /// The page's actions on a real automation folder, with its files read.
 ///
 /// A row picked right after an action comes before the action's first `await`: its queued work only starts once the

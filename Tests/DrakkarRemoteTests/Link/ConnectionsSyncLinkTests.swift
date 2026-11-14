@@ -115,7 +115,7 @@ struct ConnectionsSyncLinkTests {
         await setup.host.tell(home: "/home/me")
         var saved = server("dev-1", syncs: true)
         saved.signInMethod = "account"
-        let list = ServerMachinesTests.MemoryList(MachineList(client: "mac-1", servers: [saved]))
+        let list = MemoryList(MachineList(client: "mac-1", servers: [saved]))
         let (machines, store) = setup.machines(list)
         let source = CountingSource()
         let runner = ConnectionsSyncRunner(machines: store, source: source, debounce: .zero)

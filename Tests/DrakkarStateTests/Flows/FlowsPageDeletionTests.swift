@@ -1,26 +1,11 @@
 import DrakkarModel
 import DrakkarServices
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
 
 @testable import DrakkarState
-
-/// A clock the test moves by hand; the deletions' own wake never comes, the test expires them instead.
-private nonisolated final class HandClock: Sendable {
-    private let current = Mutex(ContinuousClock.now)
-
-    var clock: NoticeClock {
-        NoticeClock(
-            now: { [self] in current.withLock { $0 } },
-            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
-        )
-    }
-
-    func advance(by duration: Duration) {
-        current.withLock { $0 += duration }
-    }
-}
 
 /// The Undo of deletions on Settings › Flows: a queue kept by the flows, not the page, for two minutes each.
 extension FlowsPageTests {

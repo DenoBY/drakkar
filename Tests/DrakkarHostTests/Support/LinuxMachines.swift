@@ -132,10 +132,6 @@ extension Trait where Self == LinuxMachinesTrait {
 @Suite(.linuxMachines)
 enum HostSuites {}
 
-struct FixtureError: Error, CustomStringConvertible {
-    let description: String
-}
-
 enum LinuxFixture {
     static let hostID = HostID(rawValue: UUID().uuidString.lowercased())
 

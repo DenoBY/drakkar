@@ -16,20 +16,6 @@ private final class SilentConnector: ServerConnecting {
     func cancel() {}
 }
 
-@MainActor
-private final class QuietSetting: MachineSetting {
-    func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {}
-    func checkAgain() {}
-    func install() {}
-    func prepareSignIn(_ method: ClaudeSignInMethod?) {}
-    func signIn(_ method: ClaudeSignInMethod, secret: String) {}
-    func keepSync(instructions: Bool, connections: Bool) {}
-    func checkAccess(_ hosting: String) {}
-    func setIdentity(name: String, email: String) {}
-    func addProject(_ name: String) {}
-    func close() {}
-}
-
 /// A machine card takes its form's height as the form changes.
 @MainActor
 struct MachineCardTests {

@@ -35,7 +35,7 @@ struct ChangeMemoryTests {
     }
 
     @Test func outcomeIsForgottenOnlyAfterItsLifetime() async throws {
-        let clock = Clock()
+        let clock = HandClock()
         let memory = ChangeMemory(lifetime: .seconds(600)) { clock.now }
         let key = UUID()
         _ = await memory.outcome(of: key) { .value("first") }
@@ -46,7 +46,7 @@ struct ChangeMemoryTests {
     }
 
     @Test func runStillGoingIsNotForgottenPastTheLifetime() async throws {
-        let clock = Clock()
+        let clock = HandClock()
         let memory = ChangeMemory(lifetime: .seconds(600)) { clock.now }
         let key = UUID()
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
@@ -68,17 +68,6 @@ struct ChangeMemoryTests {
     static func text(_ outcome: CallOutcome) -> String? {
         guard case .value(let value) = outcome else { return nil }
         return value as? String
-    }
-}
-
-/// A clock the test moves by hand.
-private final class Clock: Sendable {
-    private let instant = Mutex(ContinuousClock.now)
-
-    var now: ContinuousClock.Instant { instant.withLock { $0 } }
-
-    func advance(by duration: Duration) {
-        instant.withLock { $0 += duration }
     }
 }
 

@@ -1,28 +1,27 @@
+import DrakkarHost
 import DrakkarModel
 import Foundation
-
-@testable import DrakkarHost
 
 /// A git repository in a temporary folder, deleted with the object.
 ///
 /// Git runs with the user's and the system's config switched off, so hooks, signing
 /// and aliases on the developer's Mac do not change what the tests see.
-final class TempRepository {
-    static let environment = TestProcesses.environment
+package final class TempRepository {
+    package static let environment = TestProcesses.environment
 
-    static let gitAvailable = (environment["PATH"] ?? "").split(separator: ":").contains { folder in
+    package static let gitAvailable = (environment["PATH"] ?? "").split(separator: ":").contains { folder in
         FileManager.default.isExecutableFile(atPath: "\(folder)/git")
     }
-    static let runner = TestProcesses()
+    package static let runner = TestProcesses()
     /// A client whose Trash refuses everything: a test that removes a file by a conflict's choice takes
     /// ``trashingClient``, and nothing ever reaches the user's Trash.
-    static let client = CLIGitClient(runner: runner) { _ in throw CocoaError(.featureUnsupported) }
+    package static let client = CLIGitClient(runner: runner) { _ in throw CocoaError(.featureUnsupported) }
 
-    let url: URL
+    package let url: URL
     private let cleanupRoot: URL
 
     /// Creates an empty folder, initialised as a repository on `main` unless `initialise` is false.
-    init(initialise: Bool = true, bare: Bool = false) async throws {
+    package init(initialise: Bool = true, bare: Bool = false) async throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-tests-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -47,12 +46,12 @@ final class TempRepository {
     }
 
     /// A sibling folder inside the same temporary root, removed together with the repository.
-    func sibling(_ name: String) -> URL {
+    package func sibling(_ name: String) -> URL {
         cleanupRoot.appending(path: name, directoryHint: .isDirectory)
     }
 
     /// A client whose Trash is the folder `Trash` next to the repository, never the user's.
-    var trashingClient: CLIGitClient {
+    package var trashingClient: CLIGitClient {
         let bin = sibling("Trash")
         return CLIGitClient(runner: Self.runner) { item in
             try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
@@ -61,12 +60,12 @@ final class TempRepository {
     }
 
     @discardableResult
-    func git(_ arguments: String..., in folder: URL? = nil) async throws -> String {
+    package func git(_ arguments: String..., in folder: URL? = nil) async throws -> String {
         try await Self.git(arguments, in: folder ?? url)
     }
 
     @discardableResult
-    static func git(_ arguments: [String], in folder: URL) async throws -> String {
+    package static func git(_ arguments: [String], in folder: URL) async throws -> String {
         let result = try await runner.run(
             ProcessRequest(executable: "git", arguments: arguments, currentDirectory: folder)
         )
@@ -80,23 +79,23 @@ final class TempRepository {
         return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    func write(_ path: String, _ content: String, in folder: URL? = nil) throws {
+    package func write(_ path: String, _ content: String, in folder: URL? = nil) throws {
         let file = (folder ?? url).appending(path: path)
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(content.utf8).write(to: file)
     }
 
-    func read(_ path: String, in folder: URL? = nil) -> String? {
+    package func read(_ path: String, in folder: URL? = nil) -> String? {
         try? String(contentsOf: (folder ?? url).appending(path: path), encoding: .utf8)
     }
 
-    func exists(_ path: String, in folder: URL? = nil) -> Bool {
+    package func exists(_ path: String, in folder: URL? = nil) -> Bool {
         FileManager.default.fileExists(atPath: (folder ?? url).appending(path: path).path(percentEncoded: false))
     }
 
     /// Commits every change and returns the new commit.
     @discardableResult
-    func commitAll(_ message: String, in folder: URL? = nil) async throws -> String {
+    package func commitAll(_ message: String, in folder: URL? = nil) async throws -> String {
         try await git("add", "--all", in: folder)
         try await git("commit", "--quiet", "-m", message, in: folder)
         return try await git("rev-parse", "HEAD", in: folder)
@@ -109,7 +108,7 @@ extension CLIGitClient {
     ///
     /// - Returns: What came of the choices beyond their resolutions.
     @discardableResult
-    func accepting(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL)
+    package func accepting(_ side: ConflictSide, paths: [String], of operation: GitOperation, in repository: URL)
         async throws -> [ConflictChoiceOutcome]
     {
         let texts = paths.filter { operation.conflictKinds[$0] == nil }

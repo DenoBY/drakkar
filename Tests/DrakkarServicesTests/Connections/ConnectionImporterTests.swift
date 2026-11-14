@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarTestSupport
 import Foundation
 import Testing
 

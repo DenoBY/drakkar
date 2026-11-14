@@ -1,14 +1,10 @@
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
 
 @testable import DrakkarHost
-
-/// Says every port is free, so the blocks given depend only on the markers.
-private struct FreePorts: PortProbe {
-    func isFree(_ block: PortBlock) -> Bool { true }
-}
 
 /// The host's maker of workspaces: the one gate, ledger and writer of markers every creation goes through.
 @Suite("Workspace maker", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

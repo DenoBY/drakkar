@@ -23,13 +23,6 @@ import Testing
 struct LiveServerMachinesTests {
     let environment = ProcessInfo.processInfo.environment
 
-    actor MemoryList: MachineListStore {
-        var list = MachineList(client: "live-mac")
-
-        func load() -> MachineList { list }
-        func save(_ list: MachineList) { self.list = list }
-    }
-
     final class Seen {
         var cards: [MachineCard] = []
     }
@@ -108,7 +101,7 @@ struct LiveServerMachinesTests {
     func connectAddsTheServerAndALaterLaunchReachesItAgain() async throws {
         let folder = try ShortDirectory()
         let askpass = try AskpassServer.start(in: folder.directory)
-        let list = MemoryList()
+        let list = MemoryList(MachineList(client: "live-mac"))
         let seen = Seen()
 
         let first = try launch(list, folder: folder, askpass: askpass, asks: true, seen: seen)
@@ -144,7 +137,7 @@ struct LiveServerMachinesTests {
         let folder = try ShortDirectory()
         let askpass = try AskpassServer.start(in: folder.directory)
         defer { Task { await askpass.stop() } }
-        let list = MemoryList()
+        let list = MemoryList(MachineList(client: "live-mac"))
         let launch = try launch(list, folder: folder, askpass: askpass, asks: true, seen: Seen())
         await connect(launch, list: list)
         let name = "live-setup"

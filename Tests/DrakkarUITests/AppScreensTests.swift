@@ -360,15 +360,3 @@ struct AppScreensTests {
         #expect(ShortAge.text(since: now.addingTimeInterval(-15 * 86400), now: now) == "2w")
     }
 }
-
-private struct NoReleases: ReleaseFeed {
-    func latest() async throws(ReleaseFeedError) -> Release {
-        Release(version: "0.1.0", page: URL(filePath: "/"))
-    }
-}
-
-private struct NoLanguageServers: LanguageServerScanning {
-    let userConfigPath = "/nowhere/lsp.json"
-    func scan() async -> LanguageServerScan { LanguageServerScan(entries: [], found: [:], homeDirectory: "/") }
-    func createUserConfigIfMissing() async throws {}
-}

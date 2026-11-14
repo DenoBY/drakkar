@@ -1,31 +1,13 @@
 import DrakkarCore
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
 
 @testable import DrakkarHost
 @testable import DrakkarServices
-
-/// A clock the test moves by hand.
-final class FakeBackgroundClock: Sendable {
-    private let moment: Mutex<Date>
-
-    init(_ start: Date) {
-        moment = Mutex(start)
-    }
-
-    var now: Date { moment.withLock { $0 } }
-
-    func move(by interval: TimeInterval) {
-        moment.withLock { $0 += interval }
-    }
-
-    func set(_ date: Date) {
-        moment.withLock { $0 = date }
-    }
-}
 
 /// An agent whose every run does what the test says, and which starts no program.
 final class FakeHeadlessAgent: AgentHeadlessRunning {
@@ -123,27 +105,6 @@ final class FakeBanners: AutomationBanners {
     }
 }
 
-/// A hold that keeps what the engine asked of it.
-final class RecordingSleepHold: SleepHold {
-    private let state = Mutex<(isHeld: Bool, holds: Int)>((false, 0))
-
-    func hold(reason: String) -> Bool {
-        state.withLock { state in
-            if !state.isHeld { state.holds += 1 }
-            state.isHeld = true
-            return true
-        }
-    }
-
-    func release() {
-        state.withLock { $0.isHeld = false }
-    }
-
-    var isHeld: Bool { state.withLock { $0.isHeld } }
-    /// How many times the hold was taken from released.
-    var holdCount: Int { state.withLock { $0.holds } }
-}
-
 /// Remembers what it was asked to stop; nothing is signalled.
 final class FakeLeftBehind: LeftBehindProcesses {
     private let stops = Mutex<[Set<String>]>([])
@@ -229,7 +190,7 @@ final class FakeLaunchControl: LaunchControl {
 final class AutomationRunnerFixture: Sendable {
     let temp: TempFolder
     let support: AppSupportFolder
-    let clock: FakeBackgroundClock
+    let clock = HandDateClock()
     let agent = FakeHeadlessAgent()
     let banners = FakeBanners()
     let hold = RecordingSleepHold()
@@ -245,11 +206,6 @@ final class AutomationRunnerFixture: Sendable {
     init() throws {
         temp = try TempFolder()
         support = AppSupportFolder(url: try temp.folder("support"))
-        // In the future of the moments ticks are written at, on a whole hour.
-        let hour = 3600.0
-        clock = FakeBackgroundClock(
-            Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / hour).rounded(.up) * hour + 86400)
-        )
     }
 
     /// The automations' folders, as the host reads and writes them.

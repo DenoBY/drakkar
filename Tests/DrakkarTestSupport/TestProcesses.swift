@@ -8,8 +8,8 @@ import Synchronization
 /// Git runs with the user's and the system's config switched off, so hooks, signing and aliases of the
 /// machine do not change what the tests see. A request's script goes in a temporary file after its arguments, as the
 /// app's runner passes it; a stop ends the program, not its whole group.
-struct TestProcesses: ProcessRunner {
-    static let environment: [String: String] = {
+package struct TestProcesses: ProcessRunner {
+    package static let environment: [String: String] = {
         var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DRAKKAR_") }
         environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
         environment["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -20,6 +20,8 @@ struct TestProcesses: ProcessRunner {
         return environment
     }()
 
+    package init() {}
+
     /// Programs running at once.
     ///
     /// A parallel run of hundreds of git tests would use up the descriptors of the process, and `Process` would fail
@@ -28,7 +30,7 @@ struct TestProcesses: ProcessRunner {
     /// another, as a move's does, wait its turn behind the whole run for each of them, past its hang guard.
     private static let gate = ProcessGate(permits: max(16, ProcessInfo.processInfo.activeProcessorCount * 8))
 
-    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+    package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         let (events, continuation) = AsyncThrowingStream.makeStream(of: ProcessEvent.self, throwing: (any Error).self)
         let task = Task {
             let program = ([request.executable] + request.arguments).joined(separator: " ")

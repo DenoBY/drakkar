@@ -108,26 +108,14 @@ private final class NewsRecord: Sendable {
 
 @Suite("The host's scheduler of automations", .hangGuard)
 struct HostAutomationRunnerTests {
-    private final class Clock: Sendable {
-        private let moment: Mutex<Date>
-        init(_ start: Date) { moment = Mutex(start) }
-        var now: Date { moment.withLock { $0 } }
-        func move(by interval: TimeInterval) { moment.withLock { $0 += interval } }
-    }
-
     private struct Fixture {
         let temp: TempFolder
-        let clock: Clock
+        let clock = HandDateClock()
         let agent = ScriptedAgent()
         let record = NewsRecord()
 
         init() throws {
             temp = try TempFolder()
-            // On a whole hour in the future of the moments ticks are written at.
-            let hour = 3600.0
-            clock = Clock(
-                Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / hour).rounded(.up) * hour + 86400)
-            )
         }
 
         var parts: AutomationRunnerParts {

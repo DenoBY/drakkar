@@ -449,7 +449,7 @@ struct AutomationRunnerTests {
         #expect(fixture.inbox.all().isEmpty)
         // The last run to end lets go of the guard after its record is gone, which ends the wait above.
         #expect(await eventually { !fixture.hold.isHeld })
-        #expect(fixture.hold.holdCount > 0)
+        #expect(fixture.hold.holds > 0)
     }
 
     @Test("The Mac may sleep when the setting says so")

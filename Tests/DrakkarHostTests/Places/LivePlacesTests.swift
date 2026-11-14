@@ -1,6 +1,7 @@
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
