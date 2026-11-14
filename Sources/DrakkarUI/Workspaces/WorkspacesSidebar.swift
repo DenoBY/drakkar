@@ -57,8 +57,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private let noGit = NoGitBlock()
     /// Rows of agents' copies and external worktrees, by path.
     let worktreeRows = WorktreeRowCache()
-    /// The `⑂ agent worktrees` rows that are open; all start closed.
-    var openGroups = CopyGroupOpenness()
+    /// The `⑂ agent worktrees` rows that are open, of every place's sidebar in the window; all start closed.
+    let copyGroups: CopyGroupStates
     /// EXTERNAL starts closed, like UNVERSIONED in Review.
     var isExternalOpen = false
     /// Clean up is reading the copies or asking: a second click, such as a double-click's, does nothing.
@@ -71,10 +71,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private var order: [Slot] = []
     private var loop: ObservationLoop?
 
-    /// Creates the sidebar content for `project`.
-    package init(project: ProjectStore, hooks: WindowHooks) {
+    /// Creates the sidebar content for `project`; `copyGroups` is the window's, shared by its places' sidebars.
+    package init(project: ProjectStore, hooks: WindowHooks, copyGroups: CopyGroupStates) {
         self.project = project
         self.hooks = hooks
+        self.copyGroups = copyGroups
         var openOptions: (() -> Void)?
         var showMenu: ((ChromeButton) -> Void)?
         var create: ((AgentKind) -> Void)?
@@ -126,11 +127,21 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         loop?.renderNow()
     }
 
+    // Another place's sidebar may have opened or closed a row of this one's meanwhile, which no store tells.
+    override package func viewDidUnhide() {
+        super.viewDidUnhide()
+        renderObserved()
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { renderObserved() }
+    }
+
     func render() {
         guard let project else { return }
         let isGit = project.repository.isGit
         let hasRepositories = project.repository.hasRepositories
-        let activeTab = project.activeTab
         var order: [Slot] = []
         // Before any row is placed, YOUR BRANCH's children included: the field is one workspace's, and
         // a workspace gone meanwhile has none.
@@ -154,30 +165,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         order.append(
             Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, banners.isEmpty ? 0 : MachineMetrics.bannerGap)
         )
-        let places = otherPlaces(of: project)
-        appendPlaceMains(places.before, into: &order)
-        let mainTabs = project.mainTabs
-        var mainContent = Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow)
-        mainContent.machine = placeMachine(of: project)
-        mainRow.show(mainContent)
-        mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
-        order.append(Slot(mainRow, mainRow.height, 0))
-
-        if isGit {
-            appendAgentCopies(of: project.main, madeBy: nil, project: project, into: &order)
-        }
+        // Every place's rows, each with its tabs and copies, in the same order in every place's sidebar.
+        let places = listedPlaces(of: project)
         var shownTabRows = Set<UUID>()
-        if project.listsTabRows(at: project.main.path) {
-            for tab in mainTabs {
-                order.append(tabRow(tab, isCurrent: activeTab === tab))
-                shownTabRows.insert(tab.id)
-                if isGit {
-                    appendAgentCopies(of: project.main, madeBy: tab, project: project, into: &order)
-                }
-            }
+        for store in places {
+            appendMain(of: store, into: &order, shown: &shownTabRows)
         }
-
-        appendPlaceMains(places.after, into: &order)
 
         noGit.isHidden = hasRepositories || project.repository == .unknown
         if !noGit.isHidden {
@@ -186,8 +179,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
         renderWorkspaces(
             project,
+            places: places,
             hasRepositories: hasRepositories,
-            activeTab: activeTab,
             into: &order,
             tabRows: &shownTabRows
         )
@@ -197,7 +190,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         }
         worktreeRows.prune(keeping: Set(order.map { ObjectIdentifier($0.view) }))
         prunePlaceRows(keeping: order)
-        openGroups.keepTabs(Set(project.tabs.map(\.id)))
+        copyGroups[project].keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.app?.settings.keymap ?? [:])
         for case let row as WorkspaceRowView in subviews { row.reviewTip = reviewTip }
@@ -240,10 +233,36 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return content
     }
 
+    /// YOUR BRANCH's row of `store`, this sidebar's place or another one, with what stands under it: the agents'
+    /// copies whose tab is closed, then its tabs with the copies of each.
+    ///
+    /// Another place's rows show what they show in its own sidebar, only none of them lit: its tab is not in front.
+    private func appendMain(of store: ProjectStore, into order: inout [Slot], shown: inout Set<UUID>) {
+        let activeTab = frontTab(of: store)
+        let row = mainRow(of: store)
+        var content = Self.mainContent(of: store, activeTab: activeTab, rootRow: store.multiRepoRootRow)
+        content.machine = placeMachine(of: store)
+        row.show(content)
+        row.showUnseen(store.unseenEvent(ofRow: store.main))
+        order.append(Slot(row, row.height, 0))
+        let isGit = store.repository.isGit
+        if isGit {
+            appendAgentCopies(of: store.main, madeBy: nil, project: store, into: &order)
+        }
+        guard store.listsTabRows(at: store.main.path) else { return }
+        for tab in store.mainTabs {
+            order.append(tabRow(tab, of: store, isCurrent: activeTab === tab))
+            shown.insert(tab.id)
+            if isGit {
+                appendAgentCopies(of: store.main, madeBy: tab, project: store, into: &order)
+            }
+        }
+    }
+
     private func renderWorkspaces(
         _ project: ProjectStore,
+        places: [ProjectStore],
         hasRepositories: Bool,
-        activeTab: TabModel?,
         into order: inout [Slot],
         tabRows shownTabRows: inout Set<UUID>
     ) {
@@ -267,17 +286,21 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             row.removeFromSuperview()
             rows[path] = nil
         }
-        let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
         // One an agent in the main checkout made is listed here too, as one made with New workspace:
         // nothing stands under YOUR BRANCH.
-        let places = otherPlaces(of: project)
-        appendPlaceWorkspaces(places.before, into: &order)
-        for workspace in project.topLevelWorkspaces {
-            appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
-            appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
+        for store in places {
+            let isOwn = store === project
+            let context = RowContext(
+                project: store,
+                activeTab: frontTab(of: store),
+                renamingPath: isOwn ? Self.renamingPath(of: project) : nil
+            )
+            for workspace in store.topLevelWorkspaces {
+                appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
+                appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
+            }
+            if isOwn { appendPending(project, into: &order) }
         }
-        appendPending(project, into: &order)
-        appendPlaceWorkspaces(places.after, into: &order)
         // The rows this section shows, those of other projects' children and of the ones being made
         // included.
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
@@ -288,7 +311,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             order.insert(Slot(noWorkspaces, WorkspacesSidebarMetrics.labelHeight, 0), at: firstRow)
         }
         order.append(Slot(newWorkspace, Metrics.modeRowHeight, WorkspacesSidebarMetrics.newWorkspaceGap))
-        appendExternal(project: project, activeTab: activeTab, into: &order)
+        appendExternal(project: project, activeTab: project.activeTab, into: &order)
     }
 
     /// The workspaces being created at the end of the list and the card of one that could not be;
@@ -372,7 +395,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             rows[workspace.path]?.isHidden = true
             return
         }
-        let row = rows[workspace.path] ?? makeRow(workspace)
+        let row = workspaceRow(workspace, of: project)
         row.isHidden = false
         var content = rowContent(workspace, status: status, project: project, activeTab: context.activeTab)
         content.depth = depth
@@ -402,6 +425,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             appendWorkspace(child, depth: depth, context: context, into: &order, shown: &shown)
             appendChildren(of: child, depth: depth + 1, context: context, into: &order, shown: &shown)
         }
+        // The rows being made are this place's own: another place's sidebar lists only its workspaces.
+        guard project === self.project else { return }
         let key = Self.pathKey(workspace.path)
         let pending = project.creatingWorkspaces.filter {
             !$0.name.isEmpty && $0.parent.map(Self.pathKey) == key
@@ -426,7 +451,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     ) {
         guard project.listsTabRows(at: workspace.path) else { return }
         for tab in project.tabs(for: workspace) {
-            order.append(tabRow(tab, isCurrent: false))
+            order.append(tabRow(tab, of: project, isCurrent: false))
             shown.insert(tab.id)
             appendAgentCopies(of: workspace, madeBy: tab, project: project, into: &order)
         }
@@ -491,25 +516,32 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     // MARK: - Row factories
 
-    /// The row of a tab under its copy's row, named after what it runs unless renamed.
-    private func tabRow(_ tab: TabModel, isCurrent: Bool) -> Slot {
-        let row = tabRows[tab.id] ?? makeTabRow(tab)
+    /// The row of a tab of `store` under its copy's row, named after what it runs unless renamed.
+    private func tabRow(_ tab: TabModel, of store: ProjectStore, isCurrent: Bool) -> Slot {
+        let row = tabRows[tab.id] ?? makeTabRow(tab, of: store)
         let kindName = tab.primaryKind.name
         row.show(
             tab: tab,
             title: tab.customTitle ?? kindName,
             isCurrent: isCurrent,
-            context: project?.contextMeter(of: tab),
-            unseen: project?.unseenEvent(of: tab)
+            context: store.contextMeter(of: tab),
+            unseen: store.unseenEvent(of: tab)
         )
         return Slot(row, Metrics.subRowHeight, 0)
     }
 
-    private func makeTabRow(_ tab: TabModel) -> TabRowView {
+    /// A click on a tab's row brings the tab forward; another place's shows that place with it, as its tab in the
+    /// strip does.
+    private func makeTabRow(_ tab: TabModel, of store: ProjectStore) -> TabRowView {
         let row = TabRowView()
-        row.onOpen = { [weak project, weak tab] in
-            guard let project, let tab else { return }
-            project.activate(tab)
+        let isOwn = store === project
+        row.onOpen = { [weak store, weak tab] in
+            guard let store, let tab else { return }
+            if isOwn {
+                store.activate(tab)
+            } else {
+                store.tabStore.activate(PlaceTab(store: store, tab: tab))
+            }
         }
         tabRows[tab.id] = row
         addSubview(row)
@@ -539,7 +571,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
-    private func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
+    func makeRow(_ workspace: WorkspaceModel) -> WorkspaceRowView {
         let row = WorkspaceRowView()
         let path = workspace.path
         row.onOpen = { [weak self] in

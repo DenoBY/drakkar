@@ -67,12 +67,46 @@ package struct CopyGroupOpenness {
     }
 }
 
+/// Which `⑂ agent worktrees` rows are open, by the store of their place: one for the sidebars of a window, so a
+/// place's rows are open or closed alike in every place's sidebar that lists them, and showing another place opens or
+/// closes none.
+package final class CopyGroupStates {
+    private struct Entry {
+        weak var store: ProjectStore?
+        var openness: CopyGroupOpenness
+    }
+
+    private var entries: [ObjectIdentifier: Entry] = [:]
+
+    package init() {}
+
+    /// The rows of `store` that are open; all closed for a store not seen before.
+    subscript(store: ProjectStore) -> CopyGroupOpenness {
+        get {
+            // An identifier outlives its store: a new one at the same address starts with every row closed.
+            guard let entry = entries[ObjectIdentifier(store)], entry.store === store else {
+                return CopyGroupOpenness()
+            }
+            return entry.openness
+        }
+        set {
+            entries = entries.filter { $0.value.store != nil }
+            entries[ObjectIdentifier(store)] = Entry(store: store, openness: newValue)
+        }
+    }
+}
+
 /// The rows of agents' copies and external worktrees, kept between renders by path.
 final class WorktreeRowCache {
     var groups: [CopyGroupKey: WorktreeGroupRow] = [:]
     var copies: [URL: AgentCopyRow] = [:]
     var actions: [URL: RowActionsView] = [:]
     var external: [URL: WorkspaceRowView] = [:]
+
+    /// True when it keeps no row.
+    var isEmpty: Bool {
+        groups.isEmpty && copies.isEmpty && actions.isEmpty && external.isEmpty
+    }
 
     /// Drops the rows the last render did not place.
     func prune(keeping shown: Set<ObjectIdentifier>) {
@@ -115,8 +149,9 @@ extension WorkspacesSidebar {
         guard !copies.isEmpty else { return }
         let key = CopyGroupKey(parentPath: parent.path, tab: tab?.id)
         let tabIndent = tab == nil ? 0 : SidebarGridMetrics.levelStep
-        let isOpen = openGroups.show(key)
-        let group = worktreeRows.groups[key] ?? makeGroupRow(for: key)
+        let isOpen = copyGroups[project].show(key)
+        let rows = copyRows(of: project)
+        let group = rows.groups[key] ?? makeGroupRow(for: key, of: project, in: rows)
         group.tabIndent = tabIndent
         group.toolTip = tab == nil && project.listsTabRows(at: parent.path) ? "Copies whose tab is closed" : nil
         // "N clean · Clean up" shows whenever there are clean copies, open or closed; a closed row
@@ -130,8 +165,9 @@ extension WorkspacesSidebar {
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
         let columns = CopyCountColumns(copies.map { CopyStateDisplay($0, in: project) })
+        let front = frontTab(of: project)
         for copy in copies {
-            let row = worktreeRows.copies[copy.path] ?? makeCopyRow(for: copy)
+            let row = rows.copies[copy.path] ?? makeCopyRow(for: copy, of: project, in: rows)
             row.tabIndent = tabIndent
             let display = CopyStateDisplay(copy, in: project)
             let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
@@ -143,11 +179,11 @@ extension WorkspacesSidebar {
                 hint: copy.ownerName.map { "\($0)'s copy" },
                 stateHint: display == .state(.merged) ? mergedHint : nil
             )
-            let isSelected = project.activeTab?.workspacePath == copy.path
+            let isSelected = front?.workspacePath == copy.path
             row.background = isSelected ? Theme.Color.surfaceSelected : nil
             order.append(Slot(row, Metrics.subRowHeight, 0))
             if isSelected, display == .state(.abandoned) {
-                let actions = abandonedActions(for: copy, parent: parent, project: project)
+                let actions = abandonedActions(for: copy, parent: parent, project: project, rows: rows)
                 (actions.view as? RowActionsView)?.tabIndent = tabIndent
                 order.append(actions)
             }
@@ -162,40 +198,60 @@ extension WorkspacesSidebar {
         return .state(state)
     }
 
-    private func makeGroupRow(for key: CopyGroupKey) -> WorktreeGroupRow {
+    /// The rows of the agents' copies of `store`: this sidebar's place's, or another place's listed here.
+    private func copyRows(of store: ProjectStore) -> WorktreeRowCache {
+        store === project ? worktreeRows : placeRows.copyRows(of: store)
+    }
+
+    private func makeGroupRow(for key: CopyGroupKey, of store: ProjectStore, in rows: WorktreeRowCache)
+        -> WorktreeGroupRow
+    {
         let row = WorktreeGroupRow()
-        row.onToggle = { [weak self] in self?.toggleGroup(key) }
-        row.onCleanUp = { [weak self] in self?.confirmCleanup(under: key.parentPath, tab: key.tab) }
-        row.onMenu = { [weak self] point in self?.showGroupMenu(for: key, at: point) }
-        worktreeRows.groups[key] = row
+        row.onToggle = { [weak self, weak store] in
+            guard let self, let store else { return }
+            self.toggleGroup(key, of: store)
+        }
+        row.onCleanUp = { [weak self, weak store] in
+            guard let self, let store else { return }
+            self.confirmCleanup(under: key.parentPath, tab: key.tab, in: store)
+        }
+        row.onMenu = { [weak self, weak store] point in
+            guard let self, let store else { return }
+            self.showGroupMenu(for: key, of: store, at: point)
+        }
+        rows.groups[key] = row
         return row
     }
 
-    private func makeCopyRow(for copy: WorkspaceModel) -> AgentCopyRow {
+    /// A click on a copy's row opens its Review; on another place's, that place shown first.
+    private func makeCopyRow(for copy: WorkspaceModel, of store: ProjectStore, in rows: WorktreeRowCache)
+        -> AgentCopyRow
+    {
         let row = AgentCopyRow()
-        row.onOpen = { [weak self, weak copy] in
-            guard let self, let project = self.project, let copy else { return }
-            self.hooks.review?(project, copy)
+        let hooks = self.hooks
+        row.onOpen = { [weak self, weak store, weak copy] in
+            guard let self, let store, let copy else { return }
+            self.inPlace(of: store) { hooks.review?(store, copy) }()
         }
-        row.onMenu = { [weak self, weak copy] point in
-            guard let self, let copy else { return }
-            self.showWorktreeMenu(for: copy, at: point)
+        row.onMenu = { [weak self, weak store, weak copy] point in
+            guard let self, let store, let copy else { return }
+            self.showWorktreeMenu(for: copy, of: store, at: point)
         }
-        worktreeRows.copies[copy.path] = row
+        rows.copies[copy.path] = row
         return row
     }
 
     /// Opening a group checks who works in its copies: that walks the user's processes, so it is not
     /// done on every refresh.
-    private func toggleGroup(_ key: CopyGroupKey) {
-        if openGroups.toggle(key) { refreshBusy() }
+    private func toggleGroup(_ key: CopyGroupKey, of store: ProjectStore) {
+        if copyGroups[store].toggle(key) { refreshBusy(of: store) }
         renderObserved()
     }
 
-    /// Opens every `⑂ agent worktrees` row and EXTERNAL.
+    /// Opens every `⑂ agent worktrees` row of this sidebar's place and EXTERNAL.
     package func openWorktreeGroups() {
         guard let project else { return }
-        openGroups.open(
+        copyGroups[project].open(
             only: project.agentWorktrees.keys.flatMap { parentPath in
                 let tabs = project.tabs.filter { $0.workspacePath == parentPath }
                 return [CopyGroupKey(parentPath: parentPath)]
@@ -203,32 +259,33 @@ extension WorkspacesSidebar {
             }
         )
         isExternalOpen = true
-        refreshBusy()
+        refreshBusy(of: project)
         renderObserved()
     }
 
     func toggleExternal() {
         isExternalOpen.toggle()
-        if isExternalOpen { refreshBusy() }
+        if isExternalOpen, let project { refreshBusy(of: project) }
         renderObserved()
     }
 
-    private func refreshBusy() {
-        Task { @MainActor [weak project] in await project?.refreshBusy() }
+    private func refreshBusy(of store: ProjectStore) {
+        Task { @MainActor [weak store] in await store?.refreshBusy() }
     }
 
     // MARK: - Clean up
 
-    /// The menu of `⑂ N agent worktrees`: Delete clean copies (N)…, Show folder in Finder.
-    private func showGroupMenu(for key: CopyGroupKey, at point: NSPoint) {
-        guard let window, let project else { return }
+    /// The menu of `⑂ N agent worktrees` of `project`: Delete clean copies (N)…, Show folder in Finder.
+    private func showGroupMenu(for key: CopyGroupKey, of project: ProjectStore, at point: NSPoint) {
+        guard let window else { return }
         let copies = project.agentWorktrees(under: key.parentPath, tab: key.tab)
         let clean = project.cleanCopyCount(under: key.parentPath, tab: key.tab)
         var delete = MenuItem(
             clean.map { "Delete clean copies (\($0))…" } ?? "Delete clean copies…",
             hint: "The copies with no uncommitted changes whose commits are all in their parent; asks first"
-        ) { [weak self] in
-            self?.confirmCleanup(under: key.parentPath, tab: key.tab)
+        ) { [weak self, weak project] in
+            guard let project else { return }
+            self?.confirmCleanup(under: key.parentPath, tab: key.tab, in: project)
         }
         delete.isEnabled = clean != 0
         let folder = Self.copiesFolder(copies.map(\.path)).map(FinderPaths.nearestFolder(to:))
@@ -250,12 +307,12 @@ extension WorkspacesSidebar {
         paths.first?.deletingLastPathComponent()
     }
 
-    /// Reads the copies of the row under `parentPath` (under its tab `tab`) afresh and asks before Clean
-    /// up removes the clean ones.
+    /// Reads the copies of the row under `parentPath` (under its tab `tab`) of `store`, this sidebar's place by
+    /// default, afresh and asks before Clean up removes the clean ones.
     ///
     /// One at a time: a second dialog would plan the same copies, and its Delete would find them gone.
-    package func confirmCleanup(under parentPath: URL, tab: UUID? = nil) {
-        guard let project, !isAskingCleanup else { return }
+    package func confirmCleanup(under parentPath: URL, tab: UUID? = nil, in store: ProjectStore? = nil) {
+        guard let project = store ?? project, !isAskingCleanup else { return }
         isAskingCleanup = true
         Task { @MainActor [weak self, weak project] in
             // Without an overlay host the dialog would not show, and nothing would clear the flag.
@@ -286,8 +343,13 @@ extension WorkspacesSidebar {
 
     // MARK: - Abandoned copies
 
-    private func abandonedActions(for copy: WorkspaceModel, parent: WorkspaceModel, project: ProjectStore) -> Slot {
-        let row = worktreeRows.actions[copy.path] ?? makeActions(for: copy.path)
+    private func abandonedActions(
+        for copy: WorkspaceModel,
+        parent: WorkspaceModel,
+        project: ProjectStore,
+        rows: WorktreeRowCache
+    ) -> Slot {
+        let row = rows.actions[copy.path] ?? makeActions(for: copy.path, in: rows)
         let hooks = self.hooks
         let target = agentPane(in: parent, project: project)
         let agent = target?.1.kind.name ?? AgentKind.defaultAgent.name
@@ -379,19 +441,22 @@ extension WorkspacesSidebar {
         let shown = FinderPaths.nearestFolder(to: workspace.path)
         let display = (shown.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         return [
-            RowAction(title: "Forget") { [weak project, weak workspace] in
-                guard let project, let workspace else { return }
-                project.requestForget(workspace)
-            },
+            RowAction(
+                title: "Forget",
+                run: inPlace(of: project) { [weak project, weak workspace] in
+                    guard let project, let workspace else { return }
+                    project.requestForget(workspace)
+                }
+            ),
             RowAction(title: "Show where it was", hint: "The nearest folder still there: \(display)") {
                 NSWorkspace.shared.activateFileViewerSelecting([shown])
             },
         ]
     }
 
-    private func makeActions(for path: URL) -> RowActionsView {
+    private func makeActions(for path: URL, in rows: WorktreeRowCache) -> RowActionsView {
         let row = RowActionsView(indent: WorktreeRowMetrics.copyActionIndent)
-        worktreeRows.actions[path] = row
+        rows.actions[path] = row
         return row
     }
 
@@ -442,8 +507,8 @@ extension WorkspacesSidebar {
         row.onOpen = review
         row.onReview = review
         row.onMenu = { [weak self, weak copy] point in
-            guard let self, let copy else { return }
-            self.showWorktreeMenu(for: copy, at: point)
+            guard let self, let project = self.project, let copy else { return }
+            self.showWorktreeMenu(for: copy, of: project, at: point)
         }
         worktreeRows.external[copy.path] = row
         return row
@@ -451,15 +516,17 @@ extension WorkspacesSidebar {
 
     // MARK: - Menu
 
-    /// The menu of an agent's copy or an external worktree: Review, Open terminal here, Reveal in
+    /// The menu of an agent's copy or an external worktree of `project`: Review, Open terminal here, Reveal in
     /// Finder, Copy path, Unlock… on a locked one, Delete… (Forget… once the folder is gone).
-    private func showWorktreeMenu(for copy: WorkspaceModel, at point: NSPoint) {
-        guard let window, let project else { return }
+    ///
+    /// The menu of another place's copy shows over this place; only an item that acts in that place shows it.
+    private func showWorktreeMenu(for copy: WorkspaceModel, of project: ProjectStore, at point: NSPoint) {
+        guard let window else { return }
         let hooks = self.hooks
         let isMissing = copy.availability == .missing
         // Menu actions hold the project and the copy weakly: the menu may outlive a refresh.
         func act(_ run: @escaping (ProjectStore, WorkspaceModel) -> Void) -> () -> Void {
-            { [weak project, weak copy] in
+            inPlace(of: project) { [weak project, weak copy] in
                 guard let project, let copy else { return }
                 run(project, copy)
             }
@@ -483,9 +550,9 @@ extension WorkspacesSidebar {
         entries += revealItems(for: copy.path, revealing: isMissing ? FinderPaths.nearestFolder(to: copy.path) : nil)
         entries.append(.divider)
         if copy.lock != nil, !isMissing {
-            let unlock: () -> Void = { [weak self, weak copy] in
-                guard let self, let copy else { return }
-                self.confirmUnlock(copy)
+            let unlock: () -> Void = { [weak self, weak project, weak copy] in
+                guard let self, let project, let copy else { return }
+                self.confirmUnlock(copy, of: project)
             }
             entries.append(
                 .item(MenuItem("Unlock…", icon: .unlock, action: unlock))
@@ -511,11 +578,11 @@ extension WorkspacesSidebar {
 
     // MARK: - Unlock
 
-    /// Asks before removing the lock, naming who took it.
-    private func confirmUnlock(_ copy: WorkspaceModel) {
+    /// Asks before removing the lock of `copy`, one of `project`, naming who took it.
+    private func confirmUnlock(_ copy: WorkspaceModel, of project: ProjectStore) {
         guard let window, let lock = copy.lock else { return }
         let reason = TextLabel(
-            Self.describe(lock, agents: project?.agents),
+            Self.describe(lock, agents: project.agents),
             style: DesignTokens.Text.body,
             color: Theme.Color.textBody
         ).wraps()

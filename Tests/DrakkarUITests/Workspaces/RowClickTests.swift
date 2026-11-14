@@ -108,7 +108,8 @@ struct RowClickTests {
 
         button.mouseDown(with: try event(.leftMouseDown))
         #expect(matches(try color(of: button, at: blank), Theme.Color.surfaceSelected))
-        NSApp.sendEvent(try event(.leftMouseUp))
+        // NSApp stays nil until something asks for the shared application, which another test may not have done yet.
+        NSApplication.shared.sendEvent(try event(.leftMouseUp))
         try await Task.sleep(for: .milliseconds(50))
         #expect(try color(of: button, at: blank).alphaComponent == 0)
 

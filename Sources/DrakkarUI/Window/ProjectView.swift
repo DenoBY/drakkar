@@ -56,18 +56,25 @@ package final class ProjectView: FlippedView {
     private var sizeLoop: ObservationLoop?
     private var inboxLoop: ObservationLoop?
 
-    /// Creates the view; `onNewWorkspaceWithOptions` opens the New workspace form.
+    /// Creates the view; `copyGroups` is the window's, shared by the views of its places, `onNewWorkspaceWithOptions`
+    /// opens the New workspace form.
     package init(
         project: ProjectStore,
         pool: TerminalPool,
         hooks: WindowHooks,
+        copyGroups: CopyGroupStates,
         onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
         self.project = project
         self.hooks = hooks
         self.pool = pool
         rail = ModeRail(project: project)
-        sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
+        sidebar = SidebarView(
+            project: project,
+            hooks: hooks,
+            copyGroups: copyGroups,
+            onNewWorkspaceWithOptions: onNewWorkspaceWithOptions
+        )
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
         statusBar = StatusBarView(project: project, machines: hooks.machines)
         panelRail = PanelRail(project: project)

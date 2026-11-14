@@ -22,6 +22,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let titleBar: TitleBarView
     /// The view of every store of the window's projects, their servers' places included.
     private var projectViews: [ObjectIdentifier: ProjectView] = [:]
+    /// Which `⑂ agent worktrees` rows of the sidebars are open: one for the views of every place.
+    private let copyGroups = CopyGroupStates()
     private var shownProjectID: ObjectIdentifier?
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
@@ -124,10 +126,17 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         let tab = model.selectedProject
         let selected = tab?.shownStore
         for project in stores where projectViews[ObjectIdentifier(project)] == nil {
-            let view = ProjectView(project: project, pool: pool, hooks: hooks) { [weak self, weak project] request in
+            let newWorkspace: (NewWorkspaceRequest?) -> Void = { [weak self, weak project] request in
                 guard let project else { return }
                 self?.showNewWorkspaceDialog(for: project, filledWith: request)
             }
+            let view = ProjectView(
+                project: project,
+                pool: pool,
+                hooks: hooks,
+                copyGroups: copyGroups,
+                onNewWorkspaceWithOptions: newWorkspace
+            )
             root.addSubview(view, positioned: .below, relativeTo: titleBar)
             projectViews[ObjectIdentifier(project)] = view
         }

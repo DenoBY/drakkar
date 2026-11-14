@@ -25,15 +25,17 @@ package final class SidebarView: Surface {
     private var providedSidebars: [WorkMode: NSView] = [:]
     private var loop: ObservationLoop?
 
-    /// Creates the panel of `project`; `onNewWorkspaceWithOptions` opens the New workspace form.
+    /// Creates the panel of `project`; `copyGroups` is the window's, `onNewWorkspaceWithOptions` opens the New
+    /// workspace form.
     package init(
         project: ProjectStore,
         hooks: WindowHooks,
+        copyGroups: CopyGroupStates,
         onNewWorkspaceWithOptions: @escaping (NewWorkspaceRequest?) -> Void
     ) {
         self.project = project
         self.hooks = hooks
-        workspaces = WorkspacesSidebar(project: project, hooks: hooks)
+        workspaces = WorkspacesSidebar(project: project, hooks: hooks, copyGroups: copyGroups)
         super.init(background: Theme.Color.surfaceSidebar)
         dividers = [.right]
         workspaces.onNewWorkspaceWithOptions = onNewWorkspaceWithOptions
