@@ -998,6 +998,9 @@ package final class SectionLabel: FlippedView {
         }
     }
 
+    /// The width the label's field needs for the text on one line.
+    var textWidth: CGFloat { label.fittingWidth }
+
     init() {
         super.init(frame: .zero)
         addSubview(label)
