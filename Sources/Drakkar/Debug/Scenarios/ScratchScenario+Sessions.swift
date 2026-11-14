@@ -63,7 +63,7 @@ extension ScratchScenario {
                 inside: dialog
             )
             _ = try s.ui.label("scratch", in: window, inside: dialog)
-            _ = try s.ui.label("working", in: window, inside: dialog)
+            try s.ui.statusDot("working", in: window, inside: dialog)
             _ = try s.ui.button("Start new", in: window, inside: dialog)
         }
         await s.shot("new-question", of: window)

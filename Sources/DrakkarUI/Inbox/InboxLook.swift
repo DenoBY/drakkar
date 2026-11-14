@@ -134,16 +134,24 @@ struct InboxItemLook: Equatable {
     var dot: DotStyle
     /// The working dot's halo.
     var isLive = false
+    /// A calm agent status, working, idle or done: a dot beside the word shows alone, the word in its tooltip.
+    var isCalm = false
 
     /// What a session in the terminal says of its item, `nil` without one.
     private static func session(_ state: InboxSessionState) -> InboxItemLook? {
         switch state {
         case .busy:
-            InboxItemLook(word: AgentStatus.working.word, color: Theme.Color.statusWorking, dot: .working, isLive: true)
+            InboxItemLook(
+                word: AgentStatus.working.word,
+                color: Theme.Color.statusWorking,
+                dot: .working,
+                isLive: true,
+                isCalm: true
+            )
         case .needsYou:
             InboxItemLook(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
         case .idle:
-            InboxItemLook(word: AgentStatus.idle.word, color: Theme.Color.textMuted, dot: .idle)
+            InboxItemLook(word: AgentStatus.idle.word, color: Theme.Color.textMuted, dot: .idle, isCalm: true)
         case .noSession:
             nil
         }
@@ -173,11 +181,12 @@ struct InboxItemLook: Equatable {
         self = inbox.rerunning.contains(item.id) ? .runningAgain : .of(item.kind)
     }
 
-    private init(word: String, color: RGBA, dot: DotStyle, isLive: Bool = false) {
+    private init(word: String, color: RGBA, dot: DotStyle, isLive: Bool = false, isCalm: Bool = false) {
         self.word = word
         self.color = color
         self.dot = dot
         self.isLive = isLive
+        self.isCalm = isCalm
     }
 
     /// A failure the user runs again.
@@ -209,8 +218,8 @@ struct InboxItemLook: Equatable {
     static func started(_ status: InboxStartedTask.Status) -> Self {
         switch status {
         case .queued: Self(word: "in queue", color: Theme.Color.textMuted, dot: .idle)
-        case .working: Self(word: "working", color: Theme.Color.statusWorking, dot: .working, isLive: true)
-        case .done: Self(word: "done", color: Theme.Color.statusDone, dot: .done)
+        case .working: Self(word: "working", color: Theme.Color.statusWorking, dot: .working, isLive: true, isCalm: true)
+        case .done: Self(word: "done", color: Theme.Color.statusDone, dot: .done, isCalm: true)
         case .needsYou: Self(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
         }
     }

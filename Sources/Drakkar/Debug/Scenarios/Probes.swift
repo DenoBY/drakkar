@@ -71,6 +71,27 @@ struct UIProbe {
         return found
     }
 
+    /// The status `word` on screen in `window`, inside `container` when given: a dot with the word beside it, or a dot
+    /// alone with the word in its tooltip, as a calm status shows it.
+    ///
+    /// - Returns: The view that holds the dot and says the word.
+    @discardableResult
+    func statusDot(_ word: String, in window: NSWindow, inside container: NSView? = nil) throws(ScenarioCheckFailure)
+        -> NSView
+    {
+        let found = views(in: window).first { view in
+            guard container.map({ view.isDescendant(of: $0) }) ?? true, !view.isHiddenOrHasHiddenAncestor,
+                UIProbe.subtree(view).contains(where: { $0 is StatusDotView && !$0.isHidden })
+            else { return false }
+            let shown = UIProbe.subtree(view).contains { ($0 as? NSTextField)?.stringValue == word && !$0.isHidden }
+            return view.toolTip == word || (view is StatusWordView && shown)
+        }
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "a status dot saying “\(word)”", actual: summary(of: window))
+        }
+        return found
+    }
+
     /// The enabled-or-not button on screen in `window` titled `title`, inside `container` when given.
     func button(_ title: String, in window: NSWindow, inside container: NSView? = nil) throws(ScenarioCheckFailure)
         -> ChromeButton

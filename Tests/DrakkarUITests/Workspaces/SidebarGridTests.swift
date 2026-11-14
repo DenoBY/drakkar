@@ -35,9 +35,10 @@ struct SidebarGridTests {
         #expect((1...3).map(SidebarGridMetrics.nameX(level:)) == [39, 56, 73])
     }
 
-    @Test("The status column is 71 wide, wider only for a word that does not fit")
+    @Test("The status column is the dot alone, wider only by a word before it")
     func statusColumn() {
-        #expect(SidebarGridMetrics.statusWidth(40) == 71)
+        #expect(SidebarGridMetrics.statusColumn == Metrics.dotMedium)
+        #expect(SidebarGridMetrics.statusWidth(0) == Metrics.dotMedium)
         #expect(SidebarGridMetrics.statusWidth(90) == 90)
     }
 
@@ -63,7 +64,7 @@ struct SidebarGridTests {
         #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 56.5)
     }
 
-    @Test("A copy's dot starts the status column 81 from the right; a long word moves only its own dot")
+    @Test("A copy's dot ends 10 from the right whatever its word, which stands before it")
     func dotColumn() {
         let column = width - SidebarGridMetrics.rightPadding - SidebarGridMetrics.statusColumn
         func dotX(_ display: CopyStateDisplay) -> CGFloat? {
@@ -74,10 +75,10 @@ struct SidebarGridTests {
         #expect(dotX(.state(.working)) == column)
         #expect(dotX(.state(.clean)) == column)
         #expect(dotX(.workingWithChanges(additions: 797, deletions: 77)) == column)
-        #expect(dotX(.state(.abandoned)).map { $0 < column } == true)
+        #expect(dotX(.state(.abandoned)) == column)
     }
 
-    @Test("A state without a dot keeps the dot's place empty before its word, its counts 8 before that place")
+    @Test("A state without a dot keeps the dot's place empty after its word, its counts 8 before the word")
     func wordColumn() {
         let row = AgentCopyRow()
         row.show(name: "fix/io", state: .state(.unmerged(additions: 24, deletions: 3)), hint: "")
@@ -88,15 +89,14 @@ struct SidebarGridTests {
         #expect(labels.count == 3)
         let countsEnd = labels.dropLast().last.map { origin + $0.maxX } ?? 0
         let wordStart = labels.last.map { origin + $0.minX } ?? 0
-        #expect(wordStart - countsEnd == SidebarGridMetrics.countsGap + 7 + SidebarGridMetrics.dotGap)
-        #expect(labels.last.map { origin + $0.maxX } == width - SidebarGridMetrics.rightPadding)
+        #expect(wordStart - countsEnd == SidebarGridMetrics.countsGap)
         #expect(
-            wordStart <= width - SidebarGridMetrics.rightPadding - SidebarGridMetrics.statusColumn + 7
-                + SidebarGridMetrics.dotGap
+            labels.last.map { origin + $0.maxX }
+                == width - SidebarGridMetrics.rightPadding - Metrics.dotMedium - SidebarGridMetrics.dotGap
         )
     }
 
-    @Test("A copy's state word is caption whatever the state holds; only +N −M is mono")
+    @Test("A copy's state word is caption whatever the state holds, none while it works; only +N −M is mono")
     func wordFont() {
         let caption = DesignTokens.Text.caption.nsFont
         let mono = DesignTokens.Text.monoSmall.nsFont
@@ -109,9 +109,10 @@ struct SidebarGridTests {
             state.show(display)
             state.frame = NSRect(origin: .zero, size: state.intrinsicContentSize)
             state.layoutSubtreeIfNeeded()
-            let labels = state.subviews.compactMap { $0 as? TextLabel }.filter { !$0.isHidden }
-            #expect(labels.last?.font == caption, "\(display)")
-            let counts = labels.dropLast().map { $0.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) }
+            let shown = state.subviews.compactMap { $0 as? TextLabel }.filter { !$0.isHidden }
+            let hasWord = !display.shownWord.isEmpty
+            if hasWord { #expect(shown.last?.font == caption, "\(display)") }
+            let counts = (hasWord ? Array(shown.dropLast()) : shown).map { $0.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) }
             #expect(counts.allSatisfy { $0 as? NSFont == mono }, "\(display)")
         }
     }
@@ -142,14 +143,14 @@ struct SidebarGridTests {
         return all(row).first { ($0 as? NSTextField)?.stringValue == "2 panes" && !$0.isHidden }?.frame
     }
 
-    @Test("A shell tab's 2 panes starts where a word of the status column does; with a status, 8 before the dot")
+    @Test("A shell tab's 2 panes ends where a word of the status column does; with a calm status, 8 before the dot")
     func paneCount() throws {
         typealias Grid = SidebarGridMetrics
         let column = width - Grid.rightPadding - Grid.statusColumn
         let shell = TabRowView()
         shell.show(tab: tab(first: .shell), title: "shell", isCurrent: false, context: nil)
         let shellCount = try #require(countFrame(laidOut(shell)))
-        #expect(shellCount.minX == column + 7 + Grid.dotGap)
+        #expect(shellCount.maxX == column - Grid.dotGap)
 
         let claude = TabRowView()
         claude.show(tab: tab(first: .claude), title: "claude", isCurrent: false, context: nil)
@@ -199,8 +200,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "The bar stays while the whole name fits, from 231 at 81%; the share while the name keeps three letters, from 180",
-        arguments: [(81, 231.0, 180.0), (53, 233.0, 182.0), (100, 238.0, 187.0)]
+        "The bar stays while the whole name fits, from 167 at 81%; the share while the name keeps three letters, from 116",
+        arguments: [(81, 167.0, 116.0), (53, 169.0, 118.0), (100, 174.0, 123.0)]
     )
     func meterGivesWay(percent: Int, withBar: CGFloat, withShare: CGFloat) throws {
         let whole = agentRow(context: percent, rowWidth: withBar)
@@ -224,7 +225,7 @@ struct SidebarGridTests {
         #expect(name.frame.width >= name.fittingSize.width)
     }
 
-    @Test("The background work stands 8 before the dot, in caption, with only the word after the dot")
+    @Test("The background work stands 8 before the dot, in caption; waiting is only in the tooltip")
     func backgroundWorkBeforeTheDot() throws {
         typealias Grid = SidebarGridMetrics
         let row = agentRow(.waiting(agents: 1), rowWidth: width)
@@ -232,16 +233,16 @@ struct SidebarGridTests {
         let work = try #require(label("1 agent", in: row))
         #expect(work.frame.maxX == column - Grid.countsGap)
         #expect(work.font == DesignTokens.Text.caption.nsFont)
-        #expect(label("waiting", in: row) != nil)
+        #expect(label("waiting", in: row) == nil)
         #expect(label("waiting · 1 agent", in: row) == nil)
         #expect(statusHint(row) == "waiting · 1 agent")
     }
 
     @Test("The background work goes as soon as the name would be cut; its tooltip stays")
     func backgroundWorkGivesWay() {
-        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name", rowWidth: width)
+        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name that runs on and on", rowWidth: width)
         #expect(label("1 agent", in: row) == nil)
-        #expect(label("waiting", in: row) != nil)
+        #expect(frames(of: StatusDotView.self, in: row).count == 1)
         #expect(statusHint(row) == "waiting · 1 agent")
     }
 
@@ -255,7 +256,7 @@ struct SidebarGridTests {
 
     @Test("2 panes is in the status tooltip once the row hides it, after the status and before the context share")
     func hiddenPanesInTheHint() {
-        let narrow = agentRow(.waiting(agents: 1), context: 81, shells: 1, rowWidth: 140)
+        let narrow = agentRow(.waiting(agents: 1), context: 81, shells: 1, rowWidth: 76)
         #expect(label("2 panes", in: narrow) == nil)
         #expect(label("2", in: narrow) == nil)
         #expect(statusHint(narrow) == "waiting · 1 agent · 2 panes · Context 81% full")
@@ -295,7 +296,7 @@ struct SidebarGridTests {
 
     @Test("A bare 2 on the row still leaves 2 panes to the tooltip")
     func shortPanesInTheHint() {
-        let row = agentRow(shells: 1, rowWidth: 200)
+        let row = agentRow(shells: 1, rowWidth: 136)
         #expect(label("2", in: row) != nil)
         #expect(label("2 panes", in: row) == nil)
         #expect(statusHint(row) == "idle · 2 panes")
@@ -334,8 +335,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "A row of the default sidebar, 256 wide, keeps the share and the work without the bar; 25 more bring it back",
-        arguments: [(81, 253.0, 281.0), (53, 255.0, 283.0), (100, 260.0, 288.0)]
+        "A row keeps the share and the work without the bar from 189 at 81%; 29 more bring the bar back",
+        arguments: [(81, 189.0, 217.0), (53, 191.0, 219.0), (100, 196.0, 224.0)]
     )
     func barGivesWayToTheWork(percent: Int, least: CGFloat, withBar: CGFloat) throws {
         let row = agentRow(.waiting(agents: 1), context: percent, rowWidth: least)
@@ -356,7 +357,7 @@ struct SidebarGridTests {
 
     @Test("The share keeps its level's colour without the bar")
     func shareColourWithoutTheBar() {
-        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 256)
+        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 200)
         #expect(!showsBar(row))
         #expect(label("81%", in: row)?.textColor == Theme.Color.statusError.nsColor)
     }
@@ -370,7 +371,7 @@ struct SidebarGridTests {
 
     @Test("A long name sends the work to the tooltip; the bar stays, as going would not show the name whole")
     func longNameKeepsTheBar() {
-        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name", context: 81, rowWidth: width)
+        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name that runs on and on", context: 81, rowWidth: width)
         #expect(label("1 agent", in: row) == nil)
         #expect(showsBar(row))
         #expect(statusHint(row) == "waiting · 1 agent")
@@ -378,7 +379,7 @@ struct SidebarGridTests {
 
     @Test("A very narrow row has no share, in the tooltip instead; the name stays")
     func veryNarrowRow() throws {
-        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 170)
+        let row = agentRow(.waiting(agents: 1), context: 81, rowWidth: 106)
         #expect(meter(in: row) == nil)
         #expect(try #require(label("claude", in: row)).frame.width > 0)
         #expect(statusHint(row) == "waiting · 1 agent · Context 81% full")

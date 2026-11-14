@@ -191,7 +191,7 @@ enum TabRowsScenario {
                 "the ⑂ of the group and of its copy each \(SidebarGridMetrics.levelStep) further in",
                 got: steps.map { "\($0)" }.joined(separator: ", ")
             )
-            // The dots of the two tabs stand one under the other, at the start of the status column.
+            // The dots of the two tabs stand one under the other, ending the status column 10 from the edge.
             let dots = rows.compactMap { row in
                 UIProbe.subtree(row).first { $0 is StatusDotView && !$0.isHidden }
                     .map { frame(of: $0).minX - frame(of: row).minX }

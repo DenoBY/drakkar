@@ -38,8 +38,9 @@ private enum RowMetrics {
 ///
 /// Left: a row of level L has the icon in a 14-point column, a gap of 3, then the name; each level is 17
 /// further in, so a level's icon stands under its parent's text. The group's 10-point chevron ends 3 before
-/// the icon, its centre under the workspace's ring. Right: one status column 71 wide ending 10 from the
-/// edge, the dot at its start and the word after it, everything else before it.
+/// the icon, its centre under the workspace's ring. Right: the dot ends 10 from the edge, so the dots of all
+/// rows stand in one column; a word stands 6 before the dot (a row without a dot keeps its place empty),
+/// everything else 8 before the word or the dot.
 package enum SidebarGridMetrics {
     /// How far each level sits in from the one above.
     package static let levelStep = Scale.length(17)
@@ -51,8 +52,8 @@ package enum SidebarGridMetrics {
     static let iconColumn = Scale.length(14)
     /// Between the icon column and the name.
     static let nameGap = Scale.length(3)
-    /// The status column's least width, 10 from the row's right edge.
-    package static let statusColumn: CGFloat = DesignTokens.Size.statusColumn
+    /// The status column's least width, 10 from the row's right edge: the dot alone.
+    package static let statusColumn: CGFloat = Metrics.dotMedium
     package static let rightPadding = Scale.length(10)
     /// Between the dot and the word.
     static let dotGap = Scale.length(6)
@@ -74,8 +75,8 @@ package enum SidebarGridMetrics {
         iconX(level: level) + iconColumn + nameGap
     }
 
-    /// Width of the status column around a dot and its word `content` wide: 71, or wider for a word
-    /// that does not fit, which moves only that row's dot left.
+    /// Width of the status column around a dot and the word before it, `content` wide: the dot alone at
+    /// least; a word widens the column leftwards, the dot keeps its place.
     static func statusWidth(_ content: CGFloat) -> CGFloat {
         max(statusColumn, content)
     }
@@ -654,7 +655,7 @@ package final class TabRowView: Surface, DepthIndented {
     private let name = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
     /// The first letters of the name: how much of it the row keeps showing.
     private let nameStart = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
-    private let trailing = StatusWordView(diameter: Metrics.dotMedium)
+    private let trailing = StatusWordView(diameter: Metrics.dotMedium, wordLeads: true)
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// What the agent waits on, before the dot: `1 agent · 1 shell`.
     private let backgroundWork = TextLabel("", style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
@@ -726,7 +727,7 @@ package final class TabRowView: Surface, DepthIndented {
         var right = bounds.width - Grid.rightPadding
         if hasStatus { fitStatusTime(room: right - depthIndent - Grid.nameX(level: 1) - gap) }
         if hasStatus {
-            // The dot starts the status column, so the dots of tabs and copies stand one under another.
+            // The dot ends the status column, so the dots of tabs and copies stand one under another.
             let width = Grid.statusWidth(trailing.intrinsicContentSize.width)
             trailing.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + gap
@@ -792,7 +793,7 @@ package final class TabRowView: Surface, DepthIndented {
     }
 
     /// The room `2 panes` and `2` take with their gaps: 0 without a count, and without a status the word's
-    /// place in the status column.
+    /// place before the empty dot.
     private func paneWidths(hasStatus: Bool) -> (full: CGFloat, short: CGFloat) {
         guard !countText.isEmpty else { return (0, 0) }
         count.stringValue = countText
@@ -808,8 +809,8 @@ package final class TabRowView: Surface, DepthIndented {
         return hasStatus ? width + gap : Grid.statusWidth(Metrics.dotMedium + Grid.dotGap + width) + gap
     }
 
-    /// Places the count as `fit` says, 8 before the dot; without a status it is the word of the status
-    /// column, where `working` starts after the dot.
+    /// Places the count as `fit` says, 8 before the status; without a status it is the word of the status
+    /// column, 6 before the dot's empty place.
     ///
     /// - Returns: Where the next thing to the left ends.
     private func placeCount(_ fit: CountFit, right: CGFloat, hasStatus: Bool) -> CGFloat {
@@ -821,7 +822,7 @@ package final class TabRowView: Surface, DepthIndented {
         count.stringValue = fit == .full ? countText : shortCountText
         let width = count.fittingWidth
         let dotSlot = Metrics.dotMedium + Grid.dotGap
-        let x = hasStatus ? right - width : right - Grid.statusWidth(dotSlot + width) + dotSlot
+        let x = hasStatus ? right - width : right - dotSlot - width
         place(count, x: x, height: bounds.height, width: width)
         count.isHidden = false
         return right - paneRoom(width, hasStatus: hasStatus)

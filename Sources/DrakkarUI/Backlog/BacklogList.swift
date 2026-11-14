@@ -682,9 +682,11 @@ final class BacklogRowView: NSView {
             dot.style = status.dotStyle
             dot.showsHalo = status == .working
             dot.unseenRing = look.unseen?.dotStyle
-            word.stringValue = status.word
+            word.stringValue = status.shownWord(status.word)
             word.color = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
+            dot.toolTip = word.stringValue.isEmpty ? status.word : nil
         } else {
+            dot.toolTip = nil
             word.stringValue = look.doneWord ?? ""
             word.color = Theme.Color.textMuted
         }
@@ -726,7 +728,7 @@ final class BacklogRowView: NSView {
         let span = inner - (x - Dims.rowPadding)
         let rightCell = Dims.statusColumn + Dims.columnGap * 2
         let timeCell = Dims.timeColumn + Dims.columnGap
-        let showsRight = !(placeLabel.isHidden && word.isHidden) && span - rightCell >= Dims.titleMinWidth
+        let showsRight = !(placeLabel.isHidden && word.isHidden && dot.isHidden) && span - rightCell >= Dims.titleMinWidth
         let titleSpan = span - (showsRight ? rightCell : 0)
         let showsTime = titleSpan - timeCell >= Dims.titleMinWidth
         let rest = max(0, titleSpan - (showsTime ? timeCell : 0))

@@ -177,7 +177,7 @@ struct ScratchRun {
     /// Fails unless the header tells `word` next to a dot of `dot`.
     func requireStatus(_ word: String, _ dot: DotStyle) throws {
         let content = try content()
-        _ = try s.ui.label(word, in: scratchWindow, inside: content)
+        try s.ui.statusDot(word, in: scratchWindow, inside: content)
         let dots = UIProbe.subtree(content).compactMap { $0 as? StatusDotView }
         try ScenarioCheckFailure.requireEqual(dots.first?.style, dot, "the dot next to “\(word)”")
     }

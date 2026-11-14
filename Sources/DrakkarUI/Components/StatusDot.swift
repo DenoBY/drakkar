@@ -149,23 +149,29 @@ package final class StatusDotView: NSView {
     }
 }
 
-/// A status dot followed by its word, such as `● needs you`.
+/// A status dot with its word, such as `● needs you`; a calm status shows its dot alone, the word in the tooltip.
 package final class StatusWordView: FlippedView {
     private let dot: StatusDotView
     private let label: TextLabel
+    /// True when the word stands before the dot, which then ends the view: the sidebar's status column.
+    private let wordLeads: Bool
 
-    /// Creates the pair; `wordColor` defaults to the muted caption colour.
+    /// Creates the pair; `wordColor` defaults to the muted caption colour, `wordLeads` puts the word before the dot.
     package init(
         _ status: AgentStatus = .idle,
         diameter: CGFloat = Metrics.dotMedium,
         style: TextStyle = DesignTokens.Text.caption,
-        wordColor: RGBA = Theme.Color.textMuted
+        wordColor: RGBA = Theme.Color.textMuted,
+        wordLeads: Bool = false
     ) {
         dot = StatusDotView(status.dotStyle, diameter: diameter)
-        label = TextLabel(status.word, style: style, color: wordColor)
+        label = TextLabel(status.shownWord(status.word), style: style, color: wordColor)
+        self.wordLeads = wordLeads
         super.init(frame: .zero)
+        if wordLeads { label.alignment = .right }
         addSubview(dot)
         addSubview(label)
+        toolTip = label.stringValue.isEmpty ? status.word : nil
     }
 
     @available(*, unavailable)
@@ -179,7 +185,10 @@ package final class StatusWordView: FlippedView {
         set { dot.showsHalo = newValue }
     }
 
-    /// Shows `status` with its word, or `word` instead when given.
+    /// The word beside the dot, empty while a calm status shows its dot alone.
+    package var shownWord: String { label.stringValue }
+
+    /// Shows `status` with its word, or `word` instead when given; a calm status's own word goes to the tooltip.
     ///
     /// - Parameters:
     ///   - status: The status of the word and of the dot.
@@ -187,19 +196,23 @@ package final class StatusWordView: FlippedView {
     ///   - color: The word's colour.
     ///   - unseen: An event the user has not seen: a ring of its colour around the dot.
     package func show(_ status: AgentStatus, word: String? = nil, color: RGBA? = nil, unseen: AgentStatus? = nil) {
+        let whole = word ?? status.word
         dot.style = status.dotStyle
         dot.unseenRing = unseen?.dotStyle
-        label.stringValue = word ?? status.word
-        if let color { label.color = color }
-        needsLayout = true
-        invalidateIntrinsicContentSize()
+        show(word: status.shownWord(whole), whole: whole, color: color)
     }
 
-    /// Shows a dot style with free text.
-    package func show(_ style: DotStyle, word: String, color: RGBA? = nil) {
+    /// Shows a dot style with free text; `isCalm` shows the dot alone and puts `word` in the tooltip.
+    package func show(_ style: DotStyle, word: String, color: RGBA? = nil, isCalm: Bool = false) {
         dot.style = style
         dot.unseenRing = nil
+        show(word: isCalm ? "" : word, whole: word, color: color)
+    }
+
+    private func show(word: String, whole: String, color: RGBA?) {
         label.stringValue = word
+        label.isHidden = word.isEmpty
+        toolTip = word == whole ? nil : whole
         if let color { label.color = color }
         needsLayout = true
         invalidateIntrinsicContentSize()
@@ -207,18 +220,24 @@ package final class StatusWordView: FlippedView {
 
     override package var intrinsicContentSize: NSSize {
         let height = max(dot.intrinsicContentSize.height, label.fittingSize.height)
-        let wordWidth = label.stringValue.isEmpty ? 0 : DesignTokens.Space.s6 + label.fittingWidth
         return NSSize(width: dot.intrinsicContentSize.width + wordWidth, height: height)
     }
 
     override package var fittingSize: NSSize { intrinsicContentSize }
 
+    /// The word and its gap to the dot, 0 without a word.
+    private var wordWidth: CGFloat {
+        label.stringValue.isEmpty ? 0 : DesignTokens.Space.s6 + label.fittingWidth
+    }
+
     override package func layout() {
         super.layout()
         let dotSize = dot.intrinsicContentSize
-        dot.frame = NSRect(x: 0, y: (bounds.height - dotSize.height) / 2, width: dotSize.width, height: dotSize.height)
+        let dotX = wordLeads ? bounds.width - dotSize.width : 0
+        dot.frame = NSRect(x: dotX, y: (bounds.height - dotSize.height) / 2, width: dotSize.width, height: dotSize.height)
         let labelHeight = label.fittingSize.height
-        let x = dotSize.width + DesignTokens.Space.s6
-        label.frame = NSRect(x: x, y: (bounds.height - labelHeight) / 2, width: bounds.width - x, height: labelHeight)
+        let x = wordLeads ? 0 : dotSize.width + DesignTokens.Space.s6
+        let width = max(0, bounds.width - dotSize.width - DesignTokens.Space.s6)
+        label.frame = NSRect(x: x, y: (bounds.height - labelHeight) / 2, width: width, height: labelHeight)
     }
 }

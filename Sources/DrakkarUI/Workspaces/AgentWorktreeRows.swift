@@ -79,6 +79,14 @@ enum CopyStateDisplay: Equatable {
         }
     }
 
+    /// The word beside the dot: none while an agent works in the copy, its dot tells it.
+    var shownWord: String {
+        switch self {
+        case .state(.working), .workingWithChanges: ""
+        default: word
+        }
+    }
+
     /// `+24`, `` for no additions.
     var additionsText: String { counts.additions > 0 ? "+\(counts.additions)" : "" }
 
@@ -117,7 +125,7 @@ struct CopyCountColumns: Equatable {
         for display in displays where !display.countsText.isEmpty {
             additions = max(additions, width(display.additionsText))
             deletions = max(deletions, width(display.deletionsText))
-            statusColumn = max(statusColumn, CopyStateView.columnWidth(word: display.word))
+            statusColumn = max(statusColumn, CopyStateView.columnWidth(word: display.shownWord))
         }
     }
 
@@ -141,11 +149,11 @@ struct CopyCountColumns: Equatable {
     }
 }
 
-/// A copy's state at the end of its row, in the sidebar's status column: `● working`, `+24 −3 · unmerged`,
-/// `2 synced files`, `○ abandoned`, `no agent running`, `○ merged`, `○ clean`, `○ missing`.
+/// A copy's state at the end of its row, in the sidebar's status column: `●` (working), `+24 −3 unmerged`,
+/// `2 synced files`, `abandoned ○`, `no agent running`, `merged ○`, `clean ○`, `missing ○`.
 ///
-/// The dot starts the column and the word follows it; a state without a dot keeps the dot's place
-/// empty, so every word starts in one column. `+N −M` stands before the column, in the columns the group shares.
+/// The dot ends the column and the word stands before it; a state without a dot keeps the dot's place
+/// empty, so every word ends on one line. `+N −M` stands before the column, in the columns the group shares.
 final class CopyStateView: FlippedView {
     private let additions = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusDone)
     private let deletions = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
@@ -177,10 +185,17 @@ final class CopyStateView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The state in words, as the row shows it: `working`, `+1  unmerged`; the counts also while they are hidden.
+    /// The state in words: `working`, `+1  unmerged`; the counts also while they are hidden.
     var spokenWord: String {
         let counts = display?.countsText ?? ""
-        return counts.isEmpty ? word.stringValue : counts + "  " + word.stringValue
+        let word = display?.word ?? ""
+        return counts.isEmpty ? word : counts + "  " + word
+    }
+
+    /// The tooltip of a state that shows its dot alone, `working`; `nil` while the word shows.
+    var wordHint: String? {
+        guard let display, display.shownWord.isEmpty else { return nil }
+        return display.word
     }
 
     /// `+24 −3`, `` for no lines of its own.
@@ -195,7 +210,7 @@ final class CopyStateView: FlippedView {
         dot.isHidden = false
         dot.ringColor = Theme.Color.statusIdle
         word.color = Theme.Color.textMuted
-        word.stringValue = display.word
+        word.stringValue = display.shownWord
         style(display)
         showCounts()
         invalidateIntrinsicContentSize()
@@ -229,14 +244,15 @@ final class CopyStateView: FlippedView {
         deletions.isHidden = !showsCounts || deletions.stringValue.isEmpty
     }
 
-    /// Width of a status column around `word`: the dot's place, its gap and the word, at least the grid's 71.
+    /// Width of a status column around `word`: the word, its gap and the dot's place; the dot alone without a word.
     static func columnWidth(word: String) -> CGFloat {
+        guard !word.isEmpty else { return SidebarGridMetrics.statusColumn }
         let label = TextLabel(word, style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
         return SidebarGridMetrics.statusWidth(Metrics.dotMedium + SidebarGridMetrics.dotGap + label.fittingWidth)
     }
 
     private var columnWidth: CGFloat {
-        SidebarGridMetrics.statusWidth(Metrics.dotMedium + SidebarGridMetrics.dotGap + word.fittingWidth)
+        Self.columnWidth(word: word.stringValue)
     }
 
     /// The width with the group's counts before the status column, whether this row has counts or not: the
@@ -255,10 +271,12 @@ final class CopyStateView: FlippedView {
     override func layout() {
         super.layout()
         let size = Metrics.dotMedium
-        let columnX = bounds.width - columnWidth
-        dot.frame = NSRect(x: columnX, y: (bounds.height - size) / 2, width: size, height: size)
-        let wordX = columnX + size + SidebarGridMetrics.dotGap
-        place(word, x: wordX, height: bounds.height, width: bounds.width - wordX)
+        let dotX = bounds.width - size
+        dot.frame = NSRect(x: dotX, y: (bounds.height - size) / 2, width: size, height: size)
+        let wordEnd = dotX - SidebarGridMetrics.dotGap
+        let wordWidth = min(word.fittingWidth, max(0, wordEnd))
+        word.isHidden = word.stringValue.isEmpty
+        place(word, x: wordEnd - wordWidth, height: bounds.height, width: wordWidth)
         let end = bounds.width - columns.statusColumn - SidebarGridMetrics.countsGap
         if !deletions.isHidden {
             let width = deletions.fittingWidth
@@ -328,6 +346,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         let saysClean = rollup == .state(.clean) || rollup == .state(.merged)
         state.isHidden = rollup == nil || (showsClean && saysClean)
         if let rollup { state.show(rollup) }
+        state.toolTip = state.wordHint
         isShownOpen = isOpen
         needsLayout = true
     }
@@ -501,7 +520,7 @@ final class AgentCopyRow: Surface, DepthIndented {
         self.name.stringValue = shownName ?? name
         self.hint = hint
         state.show(display, columns: columns)
-        state.toolTip = stateHint
+        state.toolTip = stateHint ?? state.wordHint
         needsLayout = true
     }
 

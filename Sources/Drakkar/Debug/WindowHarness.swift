@@ -53,7 +53,8 @@ import Synchronization
 /// fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over its scroller),
 /// tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53% working and a shell), for
 /// the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the first claude's copies open under
-/// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
+/// its tab, one of them +327 −31), tabrows-mixed (tabrows with two more claude tabs, one asking and one done).
+/// `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
 /// with servers (``RemoteScreensHarness``).
 /// notices-missed and notices-problem: notices-history with the history closed, the bell orange, or red with the
 /// lost hook server.
@@ -310,6 +311,7 @@ final class WindowHarness {
             "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
             "notices-history": showNoticeHistory, "notices-missed": showNoticeHistory,
             "notices-problem": showNoticeHistory, "tabrows": showTabRows, "tabrows-copies": showTabRows,
+            "tabrows-mixed": showTabRows,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -414,7 +416,14 @@ final class WindowHarness {
         if let waiting { project.activate(waiting) }
         let working = project.newTab(.claude)
         _ = project.newTab(.shell)
+        let mixed = state == "tabrows-mixed" ? [project.newTab(.claude), project.newTab(.claude)] : []
         try? await Task.sleep(for: .seconds(1))
+        for (index, tab) in mixed.enumerated() {
+            guard let pane = tab.agentPane else { continue }
+            send(pane, .sessionStart)
+            send(pane, .userPromptSubmit)
+            send(pane, index == 0 ? .permissionRequest : .stop)
+        }
         if let pane = waiting?.agentPane {
             if state == "tabrows-copies" {
                 store.handle(

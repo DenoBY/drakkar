@@ -811,7 +811,7 @@ private final class InboxStartedRow: FlippedView, InboxSizedRow {
         name = TextLabel(task.title, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
         super.init(frame: .zero)
         let look = InboxItemLook.started(task.status)
-        status.show(look.dot, word: look.word, color: Theme.Color.textMuted)
+        status.show(look.dot, word: look.word, color: Theme.Color.textMuted, isCalm: look.isCalm)
         status.showsHalo = look.isLive
         addSubview(name)
         addSubview(status)
@@ -852,7 +852,7 @@ private final class InboxStatusRow: FlippedView, InboxSizedRow {
 
     init(look: InboxItemLook) {
         super.init(frame: .zero)
-        status.show(look.dot, word: look.word, color: look.color)
+        status.show(look.dot, word: look.word, color: look.color, isCalm: look.isCalm)
         status.showsHalo = look.isLive
         addSubview(status)
     }
