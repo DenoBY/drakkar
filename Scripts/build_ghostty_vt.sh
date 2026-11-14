@@ -19,16 +19,11 @@
 # Docker's layer cache keys the build on the archive, Zig and flags, so a second run takes seconds.
 set -eu
 
-# Tag vt-1.0.0, and the shasum of GitHub's archive of it.
-GHOSTTY_VT_COMMIT=0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec
-GHOSTTY_VT_SHA256=2f38f10edcc7498a91a4b02baf317f408c9808f637b341c22966b2c7522b95ea
-# minimum_zig_version of that commit; shasums of zig-<arch>-linux-$ZIG_VERSION in
-# https://ziglang.org/download/index.json. The Zig that runs is the build host's architecture.
-ZIG_VERSION=0.17.0
-ZIG_AARCH64_SHA256=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
-ZIG_X86_64_SHA256=1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026
+# GHOSTTY_VT_COMMIT and its archive's shasum, its Zig (GHOSTTY_VT_ZIG_*: the Zig that runs is the build host's
+# architecture) and ALPINE_IMAGE.
+# shellcheck source=Scripts/pins.env
+. "$(dirname "$0")/pins.env"
 ZIG_BUILD_FLAGS="-Demit-lib-vt -Doptimize=ReleaseSmall"
-ALPINE_IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 case "${1:-}" in
   aarch64 | x86_64) ARCH=$1 ;;
@@ -86,10 +81,10 @@ docker build \
   -f - "$CONTEXT" <<EOF
 ARG BUILDARCH
 FROM $ALPINE_IMAGE AS zig-arm64
-ADD --checksum=sha256:$ZIG_AARCH64_SHA256 https://ziglang.org/download/$ZIG_VERSION/zig-aarch64-linux-$ZIG_VERSION.tar.xz /zig.tar.xz
+ADD --checksum=sha256:$GHOSTTY_VT_ZIG_AARCH64_SHA256 https://ziglang.org/download/$GHOSTTY_VT_ZIG_VERSION/zig-aarch64-linux-$GHOSTTY_VT_ZIG_VERSION.tar.xz /zig.tar.xz
 
 FROM $ALPINE_IMAGE AS zig-amd64
-ADD --checksum=sha256:$ZIG_X86_64_SHA256 https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz /zig.tar.xz
+ADD --checksum=sha256:$GHOSTTY_VT_ZIG_X86_64_SHA256 https://ziglang.org/download/$GHOSTTY_VT_ZIG_VERSION/zig-x86_64-linux-$GHOSTTY_VT_ZIG_VERSION.tar.xz /zig.tar.xz
 
 FROM zig-\${BUILDARCH} AS build
 RUN mkdir /zig && tar -xJf /zig.tar.xz -C /zig --strip-components=1 && rm /zig.tar.xz

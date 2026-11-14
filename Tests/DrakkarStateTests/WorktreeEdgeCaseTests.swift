@@ -644,8 +644,8 @@ struct WorktreeEdgeCaseTests {
     }
 
     // Only a git that makes such worktrees reads them: older ones refuse the `relativeWorktrees`
-    // extension git 2.48 sets, so a folder written by hand would test nothing real. CI's git is new
-    // enough; on a Mac with an older one, `brew upgrade git` makes this run.
+    // extension git 2.48 sets, so a folder written by hand would test nothing real. On a Mac with an older
+    // one, `brew upgrade git` makes this run.
     @Test(
         "Relative gitdir worktrees are read like absolute ones",
         .enabled(if: DiskGit.supportsRelativePaths, "needs git 2.48+ for worktree add --relative-paths")

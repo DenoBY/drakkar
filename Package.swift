@@ -269,7 +269,8 @@ let appTargets: [Target] = [
         name: "Drakkar",
         dependencies: hostPackages,
         targets: sharedTargets + [
-            // Links the shared modules alone into a static executable, so CI can see what they pull in.
+            // Links the shared modules alone into a static executable: Scripts/check_shared_linux.sh sees what they
+            // pull in.
             .executableTarget(
                 name: "DrakkarSharedProbe",
                 dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],

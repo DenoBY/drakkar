@@ -162,7 +162,7 @@ enum LinuxFixture {
                 .appending(path: "drakkar-host").path
             guard FileManager.default.isExecutableFile(atPath: program) else {
                 let reason = "No drakkar-host at \(program)."
-                // CI builds it: missing there, it is a failure, not a test to skip.
+                // Scripts/check_shared_linux.sh (CI=1) builds it: missing there, it is a failure, not a test to skip.
                 return (ProcessInfo.processInfo.environment["CI"] == nil ? .unavailable(reason) : .failed(reason), {})
             }
             // Short: the daemon's sockets live in the home only while their paths fit a socket address.

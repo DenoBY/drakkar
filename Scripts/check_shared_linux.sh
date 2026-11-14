@@ -5,19 +5,48 @@
 # Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS they compile
 # against Foundation. Scripts/build_host.sh checks the release drakkar-host the same way.
 #
-# Runs on Linux with the Static Linux SDK of the toolchain's version installed, as a user other than root whom the
-# password database knows, with a home of its own, under an init that reaps: CI's linux jobs, or locally on a copy of
-# the checkout in a volume that user owns (Package.swift Package.resolved Sources Tests Scripts, the gnu
-# libghostty-vt in .build/ghostty-vt)
-#   docker run --rm --init --user ubuntu -v <volume>:/work -w /work/src swift:<version>-noble \
-#     sh -c 'swift sdk install <static-sdk-url> --checksum <sha256> && Scripts/check_shared_linux.sh'
-# On Linux the manifest leaves out the app, so no Vendor or GhosttyKit is needed.
+# On macOS the script runs itself in SWIFT_IMAGE in Docker (Scripts/linux_docker.sh), after
+# Scripts/build_ghostty_vt.sh <arch> gnu: as root it installs the Static Linux SDK in the shared volume and runs again
+# as the image's user ubuntu on a copy of the checkout (Package.swift Package.resolved Sources Tests Scripts) in a
+# volume of its own, drakkar-shared-linux-<hash of its path>, one run per checkout at a time. On Linux it needs Swift
+# SWIFT_VERSION, a user other than root whom the password database knows, with a home of its own, and an init that
+# reaps. The manifest on Linux leaves out the app, so no Vendor or GhosttyKit is needed.
 set -eu
 cd "$(dirname "$0")/.."
+# shellcheck source=Scripts/pins.env
+. Scripts/pins.env
+# shellcheck source=Scripts/linux_docker.sh
+. Scripts/linux_docker.sh
 
+if [ "$(uname -s)" = Darwin ]; then
+    case $(uname -m) in
+        arm64 | aarch64) arch=aarch64 ;;
+        *) arch=x86_64 ;;
+    esac
+    sh Scripts/build_ghostty_vt.sh "$arch" gnu >&2
+    swift_docker --init -e DRAKKAR_SHARED_WORK=/work -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
+        -v "$PWD":/repo:ro -v "$(checkout_volume drakkar-shared-linux)":/work \
+        -v "$PWD/.build/ghostty-vt/$arch-gnu":/ghostty-vt:ro \
+        "$SWIFT_IMAGE" sh /repo/Scripts/check_shared_linux.sh
+    exit
+fi
 if [ "$(uname -s)" != Linux ]; then
-    echo "Linux only: on macOS the shared modules build with the app." >&2
+    echo "Runs on Linux, or on macOS through Docker." >&2
     exit 2
+fi
+check_swift_version
+
+# In Docker from macOS: root installs the SDK and gives the volume to ubuntu, who copies the checkout into it.
+if [ -n "${DRAKKAR_SHARED_WORK:-}" ] && [ "$(id -u)" = 0 ]; then
+    install_static_sdk
+    mkdir -p "$DRAKKAR_SHARED_WORK/src"
+    chown ubuntu:ubuntu "$DRAKKAR_SHARED_WORK" "$DRAKKAR_SHARED_WORK/src"
+    exec flock "$DRAKKAR_SHARED_WORK/.lock" \
+        setpriv --reuid=ubuntu --regid=ubuntu --init-groups env HOME=/home/ubuntu sh -c '
+            cd "$1/src" && rm -rf Sources Tests Scripts \
+                && cp -Rp /repo/Package.swift /repo/Package.resolved /repo/Sources /repo/Tests /repo/Scripts . \
+                && exec sh Scripts/check_shared_linux.sh
+        ' copy "$DRAKKAR_SHARED_WORK"
 fi
 # Root passes every permission the tests of permissions expect refused, and git run by root replaces /dev/null;
 # ssh-keygen and ssh refuse a user the password database does not know, and SwiftPM keeps its SDKs in the home that
@@ -27,6 +56,14 @@ if [ "$(id -u)" = 0 ] || [ -z "$home" ] || [ ! -w "$home" ]; then
     echo "Run as a user other than root whom /etc/passwd knows, with a home it can write (docker run --user ubuntu)." >&2
     exit 2
 fi
+
+sdks=$(static_sdk_flags)
+# $sdks is unquoted: it is empty or a flag and a path without spaces.
+# shellcheck disable=SC2086
+swift sdk list $sdks | grep -qx "$STATIC_SDK" || install_static_sdk
+# A test that needs drakkar-host fails here instead of skipping without it (LinuxMachines).
+CI=1
+export CI
 
 # The versions Package.resolved pins, and imports only of declared dependencies, as on macOS.
 set -- --force-resolved-versions --explicit-target-dependency-import-check error
@@ -45,7 +82,8 @@ export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH
 swift test "$@" -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
 
 scratch=.build/static
-swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+# shellcheck disable=SC2086
+swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" $sdks --scratch-path "$scratch" \
     --product DrakkarSharedProbe
 autolink=$(find "$scratch" -name DrakkarSharedProbe.autolink | head -1)
 if [ -z "$autolink" ]; then
@@ -59,7 +97,8 @@ if grep -qxE -- '-l(Foundation|FoundationInternationalization|_FoundationICU)' "
     exit 1
 fi
 
-binary="$(swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+# shellcheck disable=SC2086
+binary="$(swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" $sdks --scratch-path "$scratch" \
     --show-bin-path)/DrakkarSharedProbe"
 llvm-objcopy --strip-all "$binary" "$scratch/DrakkarSharedProbe-stripped"
 echo "Probe size after strip: $(wc -c <"$scratch/DrakkarSharedProbe-stripped") bytes"

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Renders assets/Drakkar.icns from assets/logo.svg. Run after the logo changes
-# and commit the result: packaging copies the .icns, so CI and other machines
-# need no SVG renderer. Needs rsvg-convert (brew install librsvg).
+# and commit the result: packaging copies the .icns, so other machines need no
+# SVG renderer. Needs rsvg-convert (brew install librsvg).
 set -eu
 cd "$(dirname "$0")/.."
 

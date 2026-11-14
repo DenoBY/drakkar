@@ -3,7 +3,7 @@
 # build, lint, format, tests. Stops at the first failure.
 #
 # Prints one line per step, the errors of a failed step and the test summary;
-# the whole output goes to .build/check.log (and to the console on CI).
+# the whole output goes to .build/check.log.
 #
 # Usage: Scripts/check.sh                    every test
 #        Scripts/check.sh DrakkarStateTests  build, lint and format as always, tests of the named
@@ -19,6 +19,16 @@ for target in "$@"; do
     [ -d "Tests/$target" ] || { echo "No test target $target; there are: $(ls Tests | tr '\n' ' ')" >&2; exit 1; }
 done
 
+# The pinned SwiftLint: another version passes or fails other code than everyone else's.
+# shellcheck source=Scripts/pins.env
+. Scripts/pins.env
+swiftlint=$(swiftlint version 2>/dev/null)
+if [ "$swiftlint" != "$SWIFTLINT_VERSION" ]; then
+    echo "SwiftLint here is ${swiftlint:-missing}, the pinned one is $SWIFTLINT_VERSION (Scripts/pins.env)." >&2
+    echo "Install that one: brew upgrade swiftlint, or portable_swiftlint.zip of github.com/realm/SwiftLint/releases." >&2
+    exit 1
+fi
+
 log=.build/check.log
 mkdir -p .build
 : >"$log"
@@ -33,13 +43,9 @@ step() {
         return
     fi
     echo "FAILED ($(($(date +%s) - started)) s)"
-    if [ -n "${CI:-}" ]; then
-        cat "$log"
-    else
-        errors=$(grep -E 'error:|✘' "$log" | sort -u | head -40)
-        if [ -n "$errors" ]; then echo "$errors"; else tail -20 "$log"; fi
-        echo "Full log: $log"
-    fi
+    errors=$(grep -E 'error:|✘' "$log" | sort -u | head -40)
+    if [ -n "$errors" ]; then echo "$errors"; else tail -20 "$log"; fi
+    echo "Full log: $log"
     exit 1
 }
 

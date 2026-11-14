@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds Vendor/GhosttyKit.xcframework and Vendor/ghostty-resources from a
-# pinned Ghostty commit. Needs Xcode with the Metal Toolchain
+# pinned Ghostty commit (Scripts/pins.env). Needs Xcode with the Metal Toolchain
 # (xcodebuild -downloadComponent MetalToolchain); Zig is fetched here because
 # Ghostty requires an exact version that Homebrew does not ship.
 #
@@ -11,15 +11,14 @@
 # the first and then reuses its artifact.
 set -eu
 
-GHOSTTY_COMMIT=291fd050b9e9c293c8adb6a140742649b7e42d3a
-ZIG_VERSION=0.16.0
-# shasum of zig-aarch64-macos-$ZIG_VERSION in https://ziglang.org/download/index.json
-ZIG_SHA256=b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+# GHOSTTY_COMMIT, ZIG_VERSION and ZIG_SHA256.
+# shellcheck source=Scripts/pins.env
+. "$ROOT/Scripts/pins.env"
 ZIG_BUILD_FLAGS="-Demit-xcframework=true -Demit-macos-app=false -Doptimize=ReleaseFast"
 # native for local builds, universal for releases.
 XCFRAMEWORK_TARGET=${XCFRAMEWORK_TARGET:-native}
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
 CACHE=${DRAKKAR_CACHE:-$HOME/.cache/drakkar}
 VENDOR=$ROOT/Vendor
 STAMP=$VENDOR/GhosttyKit.commit
@@ -68,10 +67,22 @@ if [ -n "$COMMON" ] && [ "$MAIN" != "$ROOT" ]; then
     exit 0
   fi
   # A different build goes into a Vendor of the worktree's own: drop the link
-  # (never write through it) and SwiftPM's cached manifests, which may still
-  # point at the main checkout's.
+  # (never write through it).
   if [ -L "$VENDOR" ]; then rm "$VENDOR"; fi
-  rm -f "$HOME"/Library/Caches/org.swift.swiftpm/manifests/manifest.db*
+  # A manifest SwiftPM evaluated here before Vendor existed points at the main
+  # checkout's GhosttyKit, and SwiftPM keeps it by the manifest's text, not by
+  # what is on disk. Its cache serves every package on this Mac: only this
+  # package's manifests that took that fallback go.
+  MANIFESTS=$HOME/Library/Caches/org.swift.swiftpm/manifests/manifest.db
+  if [ -f "$MANIFESTS" ]; then
+    manifest=$(printf '%s' "$ROOT/Package.swift" | sed "s/'/''/g")
+    if ! sqlite3 -cmd '.timeout 10000' "$MANIFESTS" "DELETE FROM MANIFEST_CACHE
+      WHERE instr(CAST(value AS TEXT), '$manifest') > 0
+      AND instr(CAST(value AS TEXT), '../../../Vendor/GhosttyKit.xcframework') > 0;"; then
+      echo "Could not drop the cached manifests of $ROOT: swift package purge-cache drops every package's." >&2
+      exit 1
+    fi
+  fi
 fi
 
 if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
