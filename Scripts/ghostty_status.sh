@@ -17,8 +17,10 @@ DIFF_LINES=${DIFF_LINES:-200}
 
 trap 'echo "ghostty_status: stopped at line $LINENO"; exit 0' ERR
 
-PIN=$(sed -n 's/^GHOSTTY_COMMIT=//p' Scripts/build_ghosttykit.sh)
-ZIG_PIN=$(sed -n 's/^ZIG_VERSION=//p' Scripts/build_ghosttykit.sh)
+# shellcheck source=Scripts/pins.env
+. Scripts/pins.env
+PIN=$GHOSTTY_COMMIT
+ZIG_PIN=$ZIG_VERSION
 PATCHES=(Patches/ghostty/*.patch)
 [ -e "${PATCHES[0]}" ] || PATCHES=()
 
@@ -39,7 +41,7 @@ echo "pin:    $(info "$PIN")"
 echo "main:   $(info "$MAIN")"
 echo "behind: $(g rev-list --count "$PIN..$MAIN") commits"
 zig_main=$(g show "$MAIN:build.zig.zon" | sed -n 's/.*minimum_zig_version = "\(.*\)".*/\1/p')
-echo "zig:    pinned $ZIG_PIN, main needs ${zig_main:-?}$([ "$zig_main" = "$ZIG_PIN" ] || echo '  <- bump ZIG_VERSION and ZIG_SHA256 (ziglang.org/download/index.json)')"
+echo "zig:    pinned $ZIG_PIN, main needs ${zig_main:-?}$([ "$zig_main" = "$ZIG_PIN" ] || echo '  <- bump ZIG_VERSION and ZIG_SHA256 in Scripts/pins.env (ziglang.org/download/index.json)')"
 
 echo
 echo "== $HEADER pin..main"

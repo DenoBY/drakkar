@@ -20,12 +20,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# swift:6.4.2-noble; the toolchain and the Static Linux SDK must be the same version.
-SWIFT_IMAGE=swift@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
-SWIFT_VERSION=6.4.2
-STATIC_SDK=swift-6.4.2-RELEASE_static-linux-0.1.0
-STATIC_SDK_URL=https://download.swift.org/swift-6.4.2-release/static-sdk/swift-6.4.2-RELEASE/$STATIC_SDK.artifactbundle.tar.gz
-STATIC_SDK_SHA256=3786b179936d9cc9e266dd506bd1654176358d7b25288e243359f4d17cc4dc5a
+# SWIFT_IMAGE, SWIFT_VERSION and the Static Linux SDK of the same version.
+# shellcheck source=Scripts/pins.env
+. Scripts/pins.env
 # Full Foundation with ICU alone is 56 MB: the limit catches it with room for the host's own code.
 MAX_BYTES=$((40 * 1024 * 1024))
 

@@ -11,6 +11,7 @@
 # libghostty-vt in .build/ghostty-vt)
 #   docker run --rm --init --user ubuntu -v <volume>:/work -w /work/src swift:<version>-noble \
 #     sh -c 'swift sdk install <static-sdk-url> --checksum <sha256> && Scripts/check_shared_linux.sh'
+# with the image, URL and shasum of Scripts/pins.env.
 # On Linux the manifest leaves out the app, so no Vendor or GhosttyKit is needed.
 set -eu
 cd "$(dirname "$0")/.."
