@@ -37,7 +37,7 @@ extension DesignTokens {
         package static let textMuted = RGBA(hex: 0x9AA0A6)
         /// Diff line numbers, and through text-disabled everything that cannot be used now. 3.0:1 on surface-terminal, 2.7:1 on surface-chrome: fails 4.5:1, so never for anything you must read to act.
         package static let textFaint = RGBA(hex: 0x6E7379)
-        /// Anything that cannot be used now: title, icon and shortcut of a disabled menu row, label of a disabled secondary button, disabled icon buttons. Readable but quiet; disabled controls are never dimmed with alpha.
+        /// Anything that cannot be used now: title, icon and shortcut of a disabled menu row, label of a disabled secondary button, disabled icon buttons. Also the border of the `+N −M` chip under the pointer. Readable but quiet; disabled controls are never dimmed with alpha.
         package static let textDisabled = RGBA(hex: 0x6E7379)
         /// The one brand hue: active tab underline, primary button fill (text on it: backdrop, 5.1:1), checked controls, selected-radio border. As text it is 4.3:1 on surface-terminal: use accent-text for words.
         package static let accent = RGBA(hex: 0xCC7832)
@@ -394,8 +394,6 @@ extension DesignTokens {
         package static var panelHeader: Double { InterfaceScale.length(Base.panelHeader) }
         /// Shortest a split pane can be dragged to: its header and a few terminal rows. Workspace rows are 44px (Metrics.workspaceRowHeight).
         package static var row: Double { InterfaceScale.length(Base.row) }
-        /// Least width of the sidebar's status column: the dot and its word, `needs you` and `unmerged` included.
-        package static var statusColumn: Double { InterfaceScale.length(Base.statusColumn) }
         /// Width of the thin scroller knob; its corners are fully round.
         package static let scrollerKnob: Double = 6
         /// Width of a scroller knob under the pointer or while dragged.
@@ -416,7 +414,6 @@ extension DesignTokens {
             package static let railButton: Double = 28
             package static let panelHeader: Double = 28
             package static let row: Double = 52
-            package static let statusColumn: Double = 71
         }
     }
 
