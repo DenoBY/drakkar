@@ -16,7 +16,7 @@ struct AgentFileCopiesTests {
     let manager = GitWorktreeManager(
         git: TempRepository.client,
         workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-        runner: TempRepository.runner,
+        runner: TempRepository.appRunner,
         shell: "/bin/sh"
     )
 
@@ -198,7 +198,7 @@ struct AgentFileCopiesTests {
             into: workspace,
             roots: ClaudeAgent.files.roots,
             files: ClaudeAgent.files,
-            platform: DarwinPlatform(processes: TempRepository.runner)
+            platform: DarwinPlatform(processes: TempRepository.appRunner)
         )
         #expect(repo.read(".claude/skills/own.md", in: workspace) == "mine\n")
         #expect(!repo.exists(".claude/skills/build", in: workspace))
@@ -344,7 +344,7 @@ struct AgentFileCopiesTests {
             into: workspace,
             roots: ["docs/private"],
             files: ClaudeAgent.files,
-            platform: DarwinPlatform(processes: TempRepository.runner)
+            platform: DarwinPlatform(processes: TempRepository.appRunner)
         )
         #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "private").path(percentEncoded: false)))
     }

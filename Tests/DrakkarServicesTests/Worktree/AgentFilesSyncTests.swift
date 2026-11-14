@@ -22,11 +22,11 @@ struct AgentFilesSyncTests {
         let manager = GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
         /// Counts the processes the sync starts.
-        let counter = CountingRunner(TempRepository.runner)
+        let counter = CountingRunner(TempRepository.appRunner)
         let sync: AgentFilesSync
         let layout: WorktreeLayout
         var base: AgentFilesBase { AgentFilesBase(folder: repo.url, ref: "main") }
@@ -795,7 +795,7 @@ struct AgentFilesSyncTests {
         let manager = GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
         var settings = Settings()
@@ -816,7 +816,7 @@ struct AgentFilesSyncTests {
         )
         #expect(!repo.exists("CLAUDE.md", in: workspace.path))
         #expect(!repo.exists(".claude", in: workspace.path))
-        let counter = CountingRunner(TempRepository.runner)
+        let counter = CountingRunner(TempRepository.appRunner)
         let sync = AgentFilesSync(git: CLIGitClient(runner: counter))
         #expect(
             await sync.check(workspace.path, base: AgentFilesBase(folder: repo.url, ref: "main"), mergedTip: nil)

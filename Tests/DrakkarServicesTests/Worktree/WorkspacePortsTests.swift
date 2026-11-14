@@ -14,7 +14,7 @@ struct WorkspacePortsTests {
         GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/bin/sh",
             ports: PortLedger(probe: FreePorts())
         )

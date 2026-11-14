@@ -91,7 +91,7 @@ struct WorktreeEdgeServicesTests {
         let manager = GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
         let result = await manager.remove(
@@ -117,7 +117,7 @@ struct WorktreeEdgeServicesTests {
         let manager = GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
         let one = try await manager.layout(for: first.url, settings: Settings())

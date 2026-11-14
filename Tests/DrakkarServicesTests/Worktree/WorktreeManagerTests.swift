@@ -14,7 +14,7 @@ struct WorktreeManagerTests {
     let manager = GitWorktreeManager(
         git: TempRepository.client,
         workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-        runner: TempRepository.runner,
+        runner: TempRepository.appRunner,
         shell: "/bin/sh"
     )
 
@@ -1025,7 +1025,7 @@ struct WorktreeManagerTests {
         let broken = GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/nonexistent/drakkar-shell"
         )
         let created = try await broken.create(
@@ -1399,7 +1399,7 @@ private final class EndlessSetupRunner: ProcessRunner {
     }
 
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
-        guard request.script != nil else { return TempRepository.runner.stream(request) }
+        guard request.script != nil else { return TempRepository.appRunner.stream(request) }
         // Yielded before the setup reads the stream: it is buffered, so it reaches the setup even when
         // the cancel comes first.
         let (stream, continuation) = AsyncThrowingStream<ProcessEvent, any Error>.makeStream()

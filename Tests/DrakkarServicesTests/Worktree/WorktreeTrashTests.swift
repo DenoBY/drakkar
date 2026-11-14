@@ -30,7 +30,7 @@ struct WorktreeTrashTests {
             manager = GitWorktreeManager(
                 git: TempRepository.client,
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-                runner: TempRepository.runner,
+                runner: TempRepository.appRunner,
                 shell: "/bin/sh",
                 trash: trash
             )
@@ -361,7 +361,7 @@ struct WorktreeTrashTests {
         let other = GitWorktreeManager(
             git: TempRepository.client,
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            runner: TempRepository.runner,
+            runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
         #expect(await other.purge(result.trashed, teardown: .run(limit: .seconds(600))).teardowns.isEmpty)

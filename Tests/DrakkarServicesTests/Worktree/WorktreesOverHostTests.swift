@@ -25,7 +25,7 @@ struct WorktreesOverHostTests {
     private static func connected(home: URL) async throws -> (engine: HostEngine, worktrees: HostWorktrees) {
         let engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
-            platform: DarwinPlatform(processes: TempRepository.runner),
+            platform: DarwinPlatform(processes: TempRepository.appRunner),
             storage: .inMemory,
             claude: ClaudeFolders(root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID())")),
             agents: AgentAdapters.registry,

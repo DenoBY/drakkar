@@ -200,7 +200,7 @@ struct WorktreeServicesTests {
         let version = install.appending(path: "2.1.310", directoryHint: .notDirectory)
         try FileManager.default.copyItem(at: URL(filePath: "/bin/sleep"), to: version)
         // A copied system binary is killed at launch until it is signed again.
-        let sign = try await TempRepository.runner.run(
+        let sign = try await TempRepository.appRunner.run(
             ProcessRequest(executable: "/usr/bin/codesign", arguments: ["--force", "-s", "-", version.path])
         )
         try #require(sign.succeeded)
@@ -245,7 +245,7 @@ struct WorktreeServicesTests {
     }
 
     private func commandName(of pid: Int32) async throws -> String {
-        let result = try await TempRepository.runner.run(
+        let result = try await TempRepository.appRunner.run(
             ProcessRequest(executable: "/bin/ps", arguments: ["-o", "ucomm=", "-p", String(pid)])
         )
         return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -318,7 +318,7 @@ struct WorktreeServicesTests {
     }
 
     private func startTime(of pid: Int32) async throws -> String {
-        let result = try await TempRepository.runner.run(
+        let result = try await TempRepository.appRunner.run(
             ProcessRequest(
                 executable: "/bin/ps",
                 arguments: ["-o", "lstart=", "-p", String(pid)],

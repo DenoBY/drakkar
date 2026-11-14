@@ -15,7 +15,7 @@ struct GroupWorktreesTests {
     let manager = GitWorktreeManager(
         git: TempRepository.client,
         workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-        runner: TempRepository.runner,
+        runner: TempRepository.appRunner,
         shell: "/bin/sh"
     )
 

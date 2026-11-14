@@ -12,7 +12,7 @@ extension ClaudeCopyProbe {
         home: ClaudeFolders = ClaudeFolders(root: URL(filePath: "/nonexistent-claude", directoryHint: .isDirectory)),
         isAlive: @escaping @Sendable (Int32) -> Bool = MachineProcesses.isAlive
     ) -> ClaudeCopyProbe {
-        let platform = DarwinPlatform(processes: TempRepository.runner)
+        let platform = DarwinPlatform(processes: TempRepository.appRunner)
         return ClaudeCopyProbe(home: home, processStart: { platform.processStart(of: $0) }, isAlive: isAlive)
     }
 }
