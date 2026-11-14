@@ -21,8 +21,10 @@ extension WorkspacesSidebar {
                 return view
             }
         }
+        // A card, not a row: the first keeps the panel's padding above it, not the tab strip's line.
+        let firstMargin = max(0, Metrics.sidebarPadding - Metrics.panelContentTop)
         for (index, banner) in banners.enumerated() {
-            order.append(Slot(banner, 0, index == 0 ? 0 : MachineMetrics.bannerGap))
+            order.append(Slot(banner, 0, index == 0 ? firstMargin : MachineMetrics.bannerGap))
         }
     }
 

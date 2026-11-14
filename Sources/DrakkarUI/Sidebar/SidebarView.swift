@@ -11,7 +11,7 @@ private enum SidebarMetrics {
     static let labelSlack: CGFloat = 4
 }
 
-/// The side panel right of the mode rail, with the mode's content from its top padding.
+/// The side panel right of the mode rail, with the mode's first row on the inner tab strip's line.
 ///
 /// It names no mode, the rail shows it; Review heads its content with its own row (the target).
 ///
@@ -89,10 +89,11 @@ package final class SidebarView: Surface {
 
     override package func layout() {
         super.layout()
-        let padding = Metrics.sidebarPadding
-        // The scrollers lie at the divider; only the content keeps the padding. Content with scrollers of its
-        // own pads itself, so those reach the divider too.
-        scroll.frame = NSRect(x: 0, y: padding, width: bounds.width - 1, height: max(0, bounds.height - padding * 2))
+        // The first row on the tab strip's line. The scrollers lie at the divider; only the content keeps the
+        // padding. Content with scrollers of its own pads itself, so those reach the divider too.
+        let top = Metrics.panelContentTop
+        let height = max(0, bounds.height - top - Metrics.sidebarPadding)
+        scroll.frame = NSRect(x: 0, y: top, width: bounds.width - 1, height: height)
         if let document = scroll.documentView {
             let documentWidth = scroll.contentSize.width
             // The new width first: wrapping cards and links measure their height at it.

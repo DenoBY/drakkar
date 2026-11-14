@@ -345,8 +345,10 @@ private final class FilesPanelView: Surface {
 
     override func layout() {
         super.layout()
-        // From the panel's top padding, as the side panel's content; the tree's scroller reaches the window's edge.
-        let padding = Metrics.sidebarPadding
-        content.frame = NSRect(x: 1, y: padding, width: bounds.width - 1, height: max(0, bounds.height - padding * 2))
+        // Its header on the tab strip's line, as the side panel's first row; the tree's scroller reaches the window's
+        // edge.
+        let top = Metrics.panelContentTop
+        let height = max(0, bounds.height - top - Metrics.sidebarPadding)
+        content.frame = NSRect(x: 1, y: top, width: bounds.width - 1, height: height)
     }
 }

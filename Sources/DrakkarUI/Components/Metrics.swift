@@ -21,6 +21,13 @@ package enum Metrics {
     package static let sidebarTrailingPadding = sidebarPadding - 1
     /// Height of the inner tab strip above the panes.
     package static let tabStripHeight = Scale.length(36)
+    /// Top of a control `height` tall in the window's first row, centred on the inner tab strip's line (its bottom
+    /// divider aside): the rail icons and the side panels' first rows stand level with the tabs.
+    package static func tabStripLineTop(height: CGFloat) -> CGFloat {
+        (tabStripHeight - 1 - height) / 2
+    }
+    /// Top of a side panel's content: its first row, `size-panel-header` tall, on the tab strip's line.
+    package static var panelContentTop: CGFloat { tabStripLineTop(height: DesignTokens.Size.panelHeader) }
     /// Height of a pane header (`✻ claude  path  ● status`).
     package static let paneHeaderHeight = Scale.length(26)
     /// Height of the status bar at the bottom of the window.

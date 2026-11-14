@@ -11,8 +11,8 @@ import Foundation
 /// list of workspaces is on screen. Files on the right rail shows its tree in a panel on the right, the list staying
 /// on the left; a file clicked there opens as a tab of the strip, the split buttons gone while it is in front, the
 /// panel staying and the editor ending at its divider, at the right rail while ⇧⌘E hides it; ⌘W closes the tab, ⇧⌘E hides the panel. The panel names no mode: the first row of Workspaces
-/// (YOUR BRANCH), Review (the target) and the Files panel (`Project | Changes` and the tree buttons) sits on its top
-/// padding in each, and with a workspace the copy of the tab in front, a plain label, takes its own row under the
+/// (YOUR BRANCH), Review (the target) and the Files panel (`Project | Changes` and the tree buttons) sits on the inner
+/// tab strip's line in each, level with the rail icons and the strip's split buttons, and with a workspace the copy of the tab in front, a plain label, takes its own row under the
 /// Files header. View › Review in Review hides and shows its panel; Files on the right rail there
 /// goes back to Workspaces with the Files panel shown; View › Hide Sidebar is off in Sessions. ⌘3 shows the Backlog,
 /// the third icon. The Git log icon at the left rail's bottom, under Scratch and the Inbox, opens and closes the log
@@ -36,7 +36,8 @@ enum ModeRailScenario {
             "Rail icons switch the mode; Sessions and Backlog have no panel; the current Workspaces icon hides its "
             + "panel and then shows the status dot, gone again with the list; Files on the right rail shows its tree "
             + "on the right, a file there opens as a tab of the strip without split buttons, its editor ending at the "
-            + "panel's divider, ⌘W closes it, ⇧⌘E hides the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, the "
+            + "panel's divider, ⌘W closes it, ⇧⌘E hides the panel; the panel names no mode and its first row is level in Workspaces, Review and Files, "
+            + "on the tab strip's line with the rail icons and the split buttons, the "
             + "copy of the tab in front on its own row under it; View › Review in Review hides and shows its panel, "
             + "and Files on the right rail there goes to Workspaces; View › Hide Sidebar is off in "
             + "Sessions; ⌘3 shows the Backlog; the Git log icon at the foot opens and closes the log in place, lit "
@@ -55,6 +56,9 @@ enum ModeRailScenario {
             try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
             try requireList(in: window, s: s)
             try requireFirstRow(try yourBranch(in: window, s: s), in: window, s: s)
+            try requireOnStripLine(try s.ui.railButton("Workspaces", in: window), in: window, s: s)
+            let split = s.ui.views(in: window).first { $0.toolTip?.hasPrefix("Split right") == true }
+            try requireOnStripLine(try s.found(split, "the Split right button"), in: window, s: s)
         }
         await s.shot("workspaces", of: window)
 
@@ -272,6 +276,7 @@ enum ModeRailScenario {
             try requireFirstRow(segment, in: window, s: s)
             try requireFirstRow(try s.ui.treeButton("Expand all", in: window), in: window, s: s)
             let button = try s.ui.railButton("Files", in: window)
+            try requireOnStripLine(button, in: window, s: s)
             try s.check(button.isAccessibilitySelected(), "the Files icon lit", got: "not lit")
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Files (⇧⌘E)", "the Files icon's tooltip")
             let left = s.ui.views(in: window).filter { $0 is ModeRail }.flatMap(UIProbe.subtree)
@@ -304,7 +309,11 @@ enum ModeRailScenario {
             let rail = try s.found(s.ui.views(in: window).first { $0 is PanelRail }, "the right rail")
             let right = scroll.convert(scroll.bounds, to: nil).maxX
             let railLeft = rail.convert(rail.bounds, to: nil).minX
-            try s.check(abs(right - railLeft) <= 0.5, "the editor ending at the right rail, \(railLeft)", got: "\(right)")
+            try s.check(
+                abs(right - railLeft) <= 0.5,
+                "the editor ending at the right rail, \(railLeft)",
+                got: "\(right)"
+            )
         }
 
         try await s.step("Press ⇧⌘E again: the panel back, the editor ends at its divider") {
@@ -369,7 +378,7 @@ enum ModeRailScenario {
             let row = try s.found(label?.superview, "the copy \(name) over the tree", got: s.ui.summary(of: window))
             try s.check(!row.isAccessibilityElement(), "the copy's row a label, not a button", got: "a button")
             // Window coordinates grow upwards: a top is a frame's maxY.
-            let headerBottom = Metrics.sidebarPadding + DesignTokens.Size.panelHeader
+            let headerBottom = Metrics.panelContentTop + DesignTokens.Size.panelHeader
             let rowTop = panel.convert(panel.bounds, to: nil).maxY - row.convert(row.bounds, to: nil).maxY
             let gap = rowTop - headerBottom
             try s.check(
@@ -390,7 +399,11 @@ enum ModeRailScenario {
         let panel = try s.found(tree.superview, "the Files panel")
         let right = scroll.convert(scroll.bounds, to: nil).maxX
         let divider = panel.convert(panel.bounds, to: nil).minX
-        try s.check(abs(right - divider) <= 0.5, "the editor ending at the Files panel's divider, \(divider)", got: "\(right)")
+        try s.check(
+            abs(right - divider) <= 0.5,
+            "the editor ending at the Files panel's divider, \(divider)",
+            got: "\(right)"
+        )
     }
 
     /// Fails unless the panel shows the list of workspaces and the Workspaces icon has no dot.
@@ -407,8 +420,8 @@ enum ModeRailScenario {
         return try s.found(label, "YOUR BRANCH in the panel")
     }
 
-    /// Fails unless the panel names no mode and `first`, the content of its first row, is centred in a
-    /// `size-panel-header` row on the panel's top padding: level with the first row of the other modes.
+    /// Fails unless the panel names no mode and `first`, the content of its first row, is centred on the inner tab
+    /// strip's line: level with the first row of the other modes.
     private static func requireFirstRow(_ first: NSView, in window: NSWindow, s: ScenarioContext) throws {
         let views = s.ui.views(in: window)
         let panel = try s.found(views.lazy.compactMap { $0 as? SidebarView }.first, "the side panel")
@@ -416,12 +429,19 @@ enum ModeRailScenario {
         let named = views.compactMap { $0 as? NSTextField }
             .filter { $0.isDescendant(of: panel) && !$0.isHiddenOrHasHiddenAncestor && modes.contains($0.stringValue) }
         try s.check(named.isEmpty, "no mode's name in the panel", got: named.map(\.stringValue).joined(separator: ", "))
-        // Window coordinates grow upwards: the panel's top is its frame's maxY.
-        let centre = panel.convert(panel.bounds, to: nil).maxY - first.convert(first.bounds, to: nil).midY
-        let wanted = Metrics.sidebarPadding + DesignTokens.Size.panelHeader / 2
+        try requireOnStripLine(first, in: window, s: s)
+    }
+
+    /// Fails unless `view` is centred on the inner tab strip's line, its bottom divider aside, under the top of the
+    /// window's content: the rails, the panels and the strip start there.
+    private static func requireOnStripLine(_ view: NSView, in window: NSWindow, s: ScenarioContext) throws {
+        let rail = try s.found(s.ui.views(in: window).first { $0 is ModeRail }, "the mode rail")
+        // Window coordinates grow upwards: the rail's top is its frame's maxY.
+        let centre = rail.convert(rail.bounds, to: nil).maxY - view.convert(view.bounds, to: nil).midY
+        let wanted = (Metrics.tabStripHeight - 1) / 2
         try s.check(
             abs(centre - wanted) <= 1,
-            "\(type(of: first)) centred \(wanted) under the panel's top",
+            "\(type(of: view)) centred \(wanted) under the window's content top",
             got: "\(centre)"
         )
     }

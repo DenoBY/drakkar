@@ -4,8 +4,8 @@ import DrakkarUI
 import Foundation
 
 /// The app's scrollers over a long file tree and a long file: hidden at rest, shown by the wheel, then gone;
-/// wide under the pointer; a click on the track jumps there; in the sidebar at the divider, over the code
-/// clear of the text.
+/// wide under the pointer; a click on the track jumps there; in the Files panel at the right rail's divider, over
+/// the code clear of the text.
 enum ScrollersScenario {
     static let scenario = Scenario(
         block: .files,
@@ -39,19 +39,20 @@ enum ScrollersScenario {
             let scroller = try treeScroller(in: window, s: s)
             try s.check(scroller.isScrollable, "a tree too long for the panel", got: "it fits")
             try s.check(!scroller.isShown, "the scroller hidden at rest", got: "shown")
-            let panel = try s.found(panel(of: scroller), "the side panel")
-            let edge = panel.convert(panel.bounds, to: nil).maxX - 1
+            let panel = try s.found(filesPanel(of: scroller), "the Files panel")
+            // Its divider is on the left; the right rail's divider is past its right edge.
+            let frame = panel.convert(panel.bounds, to: nil)
             let knob = scroller.convert(scroller.knobFrame, to: nil).maxX
             try s.check(
-                edge - knob == CGFloat(DesignTokens.Size.scrollerInset),
-                "the knob \(DesignTokens.Size.scrollerInset) points off the divider",
-                got: "\(edge - knob) points"
+                frame.maxX - knob == CGFloat(DesignTokens.Size.scrollerInset),
+                "the knob \(DesignTokens.Size.scrollerInset) points off the right rail's divider",
+                got: "\(frame.maxX - knob) points"
             )
             let row = try s.ui.treeRow(files[0], in: window)
-            let rowX = row.convert(row.bounds, to: nil).minX - panel.convert(panel.bounds, to: nil).minX
+            let rowX = row.convert(row.bounds, to: nil).minX - (frame.minX + 1)
             try s.check(
                 rowX == Metrics.sidebarPadding,
-                "the row at the sidebar's padding",
+                "the row at the sidebar's padding from the divider",
                 got: "\(rowX)"
             )
         }
@@ -199,11 +200,11 @@ enum ScrollersScenario {
         return try s.found(vertical, "the tree's scroller")
     }
 
-    /// The sidebar panel the scroller lies in.
-    private static func panel(of scroller: NSView) -> NSView? {
+    /// The Files panel the scroller lies in: the Files tree's superview.
+    private static func filesPanel(of scroller: NSView) -> NSView? {
         var view: NSView? = scroller
         while let current = view {
-            if current is SidebarView { return current }
+            if current is FilesSidebarView { return current.superview }
             view = current.superview
         }
         return nil

@@ -134,7 +134,7 @@ package final class ModeRail: Surface {
         let padding = Metrics.sidebarPadding
         let gap = DesignTokens.Space.s4
         let x = RailButton.leadingInset(railWidth: bounds.width)
-        var y = padding
+        var y = Metrics.tabStripLineTop(height: side)
         for button in top {
             button.frame = NSRect(x: x, y: y, width: side, height: side)
             y += side + gap
@@ -188,7 +188,7 @@ package final class PanelRail: Surface {
         let side = DesignTokens.Size.railButton
         // The mirror of the mode rail: as far from the divider, now on the left, as there from its right one.
         let x = bounds.width - side - RailButton.leadingInset(railWidth: bounds.width)
-        files.frame = NSRect(x: x, y: Metrics.sidebarPadding, width: side, height: side)
+        files.frame = NSRect(x: x, y: Metrics.tabStripLineTop(height: side), width: side, height: side)
     }
 }
 
