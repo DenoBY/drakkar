@@ -369,7 +369,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("1 agent worktree", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(name, in: window))
+            try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(name, in: window))
             try ScenarioCheckFailure.requireEqual(
                 try s.disk.read("CLAUDE.md", in: repo),
                 "# Shop\n\nRun the tests.\n",
@@ -422,7 +422,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("1 agent worktree", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(declinedName, in: window))
+            try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(declinedName, in: window))
         }
 
         try await s.prepare("The main agent's turn ends: Stop with no background subagent in flight") {
@@ -474,7 +474,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("1 agent worktree", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(strayName, in: window))
+            try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(strayName, in: window))
             try s.check(!project.checksSubagentCopies, "the check of its stop done", got: "still checking")
             try s.check(s.disk.exists(copy), "the copy kept while the sleep runs in it", got: "removed")
         }
@@ -575,7 +575,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("1 agent worktree", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("working", in: window, inside: try s.ui.sidebarButton(ownCopyName, in: window))
+            try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(ownCopyName, in: window))
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
         }
         await s.shot("claude-w-working", of: window)

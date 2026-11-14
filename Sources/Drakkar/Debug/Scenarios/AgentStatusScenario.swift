@@ -628,12 +628,13 @@ enum AgentStatusScenario {
         return s.ui.labels(text, in: window).filter { label in rows.contains { label.isDescendant(of: $0) } }
     }
 
-    /// Checks a tab's row says `waiting` by its dot and `work` before it.
+    /// Checks a tab's row shows `work` before its dot, which says `waiting` only in its tooltip.
     private static func tabRow(says work: String, in window: NSWindow, s: ScenarioContext) throws {
         let rows = s.ui.views(in: window).compactMap { $0 as? TabRowView }
         let saying = rows.filter { row in
-            !s.ui.labels(work, in: window).filter { $0.isDescendant(of: row) }.isEmpty
-                && !s.ui.labels("waiting", in: window).filter { $0.isDescendant(of: row) }.isEmpty
+            let status = UIProbe.subtree(row).compactMap { $0 as? StatusWordView }.first
+            return !s.ui.labels(work, in: window).filter { $0.isDescendant(of: row) }.isEmpty
+                && status?.toolTip?.hasPrefix("waiting") == true && status?.shownWord.isEmpty == true
         }
         try s.check(!saying.isEmpty, "a tab's row says waiting and \(work)", got: s.ui.summary(of: window))
     }

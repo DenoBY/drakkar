@@ -90,7 +90,7 @@ final class SessionListView: NSView {
 }
 
 /// Draws the headings and rows of the list; the selected row gets real buttons or the rename field.
-private final class SessionListCanvas: NSView, NSTextFieldDelegate {
+private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTipOwner {
     var onKey: ((NSEvent) -> Bool)?
     private let actions: SessionRowActions
     private var entries: [Entry] = []
@@ -157,6 +157,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         }
         self.query = query
         updateOverlay()
+        resetStatusTips()
         needsDisplay = true
         window?.invalidateCursorRects(for: self)
     }
@@ -719,13 +720,16 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             Theme.Color.statusIdle.nsColor.setStroke()
             ring.stroke()
         }
+        // A calm status shows its dot alone; the word is the column's tooltip.
+        let word = status.shownWord(status.word)
+        guard !word.isEmpty else { return }
         let color = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
         var wordRect = rect
         wordRect.origin.x += diameter + Dims.markGap
         wordRect.size.width -= diameter + Dims.markGap
         drawCentered(
             NSAttributedString(
-                string: status.word,
+                string: word,
                 attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: color.nsColor]
             ),
             in: wordRect,
@@ -751,6 +755,33 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             ),
             options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
         )
+    }
+
+    // MARK: - Tooltips
+
+    /// The status of a row that shows its dot alone, as its word; `nil` when the row shows the word itself.
+    private func statusTip(of row: SessionRow) -> String? {
+        if let machine = actions.machine(row), !machine.health.isReachable { return nil }
+        guard let status = row.liveness.status, status.shownWord(status.word).isEmpty else { return nil }
+        return status.word
+    }
+
+    /// Puts a tooltip over the status column of each row whose status shows its dot alone.
+    private func resetStatusTips() {
+        removeAllToolTips()
+        for case .row(let row, let top) in entries where statusTip(of: row) != nil {
+            let columns = columns(in: rowRect(of: row.id, top: top), actionsWidth: 0)
+            addToolTip(columns.status, owner: self, userData: nil)
+        }
+    }
+
+    func view(
+        _ view: NSView,
+        stringForToolTip tag: NSView.ToolTipTag,
+        point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        row(at: point).flatMap { statusTip(of: $0.row) } ?? ""
     }
 
     // MARK: - Mouse and keys
@@ -866,6 +897,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        resetStatusTips()
         guard let rowElements else { return }
         let tops = Dictionary(
             entries.compactMap { entry -> (String, CGFloat)? in

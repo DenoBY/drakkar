@@ -452,6 +452,24 @@ nonisolated extension AgentStatus {
     /// The word next to the dot.
     package var word: String { wordParts.joined }
 
+    /// True for working, waiting, idle and done: the dot alone tells them, so their word stays in a tooltip.
+    package var isCalm: Bool {
+        switch self {
+        case .working, .waiting, .idle, .done: true
+        case .needsYou, .limit, .error, .exited, .notFound, .stopped: false
+        }
+    }
+
+    /// What stands by the dot of this status shown as `word`: nothing for a calm status's own word, only the
+    /// background work after it (`1 agent · 1 shell` of `waiting · 1 agent · 1 shell`), any other word whole.
+    package func shownWord(_ word: String) -> String {
+        guard isCalm else { return word }
+        let own = wordParts.word
+        if word == own { return "" }
+        let lead = own + StatusWordParts.separator
+        return word.hasPrefix(lead) ? String(word.dropFirst(lead.count)) : word
+    }
+
     /// ``word`` apart from when it ends and what the agent waits on.
     package var wordParts: StatusWordParts {
         wordParts(now: Date())

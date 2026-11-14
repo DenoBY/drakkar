@@ -416,8 +416,9 @@ private final class BacklogPlaceBlock: NSView {
         dot.style = status.dotStyle
         dot.showsHalo = status == .working
         dot.unseenRing = controller.unseenEvent(of: task)?.dotStyle
-        word.stringValue = status.word
+        word.stringValue = status.shownWord(status.word)
         word.color = status == .needsYou ? Theme.Color.statusWaiting : Theme.Color.textBody
+        dot.toolTip = word.stringValue.isEmpty ? status.word : nil
         box.isHidden = !inProgress
         box.fill = compact ? nil : Theme.Color.surfaceChrome
         box.border = compact ? nil : Theme.Color.borderDivider
@@ -502,8 +503,10 @@ private final class BacklogPlaceBlock: NSView {
             box.place(mark, x: x, top: y, height: line, width: mark.fittingWidth)
             x += mark.fittingWidth + DesignTokens.Space.s8 - 4
         }
-        let wordWidth = word.fittingWidth
-        let statusX = padding.width + inner - wordWidth - DesignTokens.Space.s6 - Metrics.dotLarge
+        // A calm status shows its dot alone, at the right end.
+        let wordRoom = word.stringValue.isEmpty ? 0 : word.fittingWidth + DesignTokens.Space.s6
+        let wordWidth = max(0, wordRoom - DesignTokens.Space.s6)
+        let statusX = padding.width + inner - wordRoom - Metrics.dotLarge
         box.place(
             name,
             x: x,

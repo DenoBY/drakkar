@@ -355,7 +355,7 @@ enum ScratchScenario {
             let dialog = try s.ui.requireDialog(QuitBusyScenario.question, in: window)
             _ = try s.ui.label(ScratchStore.name, in: window, inside: dialog)
             _ = try s.ui.label("scratch", in: window, inside: dialog)
-            _ = try s.ui.label("working", in: window, inside: dialog)
+            try s.ui.statusDot("working", in: window, inside: dialog)
         }
         await s.shot("quit-question", of: window)
 
