@@ -88,30 +88,11 @@ package final class SessionsStore {
     package func resume() {
         guard !isFollowing else { return }
         isFollowing = true
-        takeBranchRequest()
         followGeneration += 1
         followSessionRequest(generation: followGeneration)
         followSummaries(generation: followGeneration)
         followListing(generation: followGeneration)
         viewer?.resume()
-    }
-
-    /// Lists what All N sessions… of a sidebar row asked for: that branch alone, every other filter
-    /// cleared so the list holds the N sessions, and the list rather than a session.
-    ///
-    /// N counts interactive sessions only, so the sdk toggle goes off too: left on, the list held
-    /// the branch's sdk sessions besides the N.
-    private func takeBranchRequest() {
-        guard let branch = project.sessionsBranchRequest else { return }
-        project.sessionsBranchRequest = nil
-        var request = filter
-        request.text = ""
-        request.liveOnly = false
-        request.favouritesOnly = false
-        request.showsSDK = false
-        request.branch = branch
-        filter = request
-        if viewer != nil { closeViewer() }
     }
 
     /// Takes what ``ProjectStore/showSession(_:)`` asks, which with the mode already on screen, under the Inbox, comes

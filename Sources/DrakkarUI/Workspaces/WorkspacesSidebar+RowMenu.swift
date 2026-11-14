@@ -23,14 +23,8 @@ extension WorkspacesSidebar {
             MachineSheets.present(move, over: window)
             return
         }
-        rowClicks += 1
-        let click = rowClicks
-        Task { [weak self, weak project, weak workspace] in
-            guard let project, let workspace, let menu = await project.clickRow(workspace) else { return }
-            // A later click or another mode wins over this one's menu; another place shown hides the row.
-            guard let self, click == self.rowClicks, self.project?.mode == .workspaces else { return }
-            self.showRowMenu(menu, for: workspace, project: project)
-        }
+        guard project.clickRow(workspace) == .opensMenu else { return }
+        showRowMenu(for: workspace, project: project)
     }
 
     /// Opens the menu of a row without tabs as a click on it would; for the harness.
@@ -41,10 +35,10 @@ extension WorkspacesSidebar {
         clickRow(workspace, project: project)
     }
 
-    private func showRowMenu(_ menu: RowMenu, for workspace: WorkspaceModel, project: ProjectStore) {
+    private func showRowMenu(for workspace: WorkspaceModel, project: ProjectStore) {
         guard let window, let row = row(of: workspace, in: project), !row.isHiddenOrHasHiddenAncestor else { return }
         let menuView = PopupMenu(
-            Self.rowMenuEntries(menu, workspace: workspace, project: project),
+            Self.rowMenuEntries(workspace: workspace, project: project),
             width: RowMenuMetrics.width
         )
         let frame = row.convert(row.bounds, to: nil)
@@ -53,24 +47,9 @@ extension WorkspacesSidebar {
         menuView.show(in: window, anchor: nil, placement: .at(point)) { [weak row] in row?.isMenuOpen = false }
     }
 
-    /// All N sessions… of the row's branch, then the New items; without sessions only the New items.
-    private static func rowMenuEntries(_ menu: RowMenu, workspace: WorkspaceModel, project: ProjectStore)
-        -> [MenuEntry]
-    {
-        var entries: [MenuEntry] = []
-        if menu.total > 0 {
-            let noun = menu.total == 1 ? "session" : "sessions"
-            let showAll: () -> Void = { [weak project] in project?.showSessions(of: menu) }
-            // The Sessions key picks the row while the menu is open: the sessions of this workspace.
-            let sessionsKey = Keymap.shortcut(ofCommand: "sessions", in: project.app?.settings.keymap ?? [:])
-            var all = MenuItem("All \(menu.total) \(noun)…", key: sessionsKey?.text, action: showAll)
-            // An empty glyph keeps the icon column, so the title lines up with the New items'.
-            all.glyph = ""
-            all.titleColor = Theme.Color.textBody
-            all.commandKey = sessionsKey
-            entries += [.item(all), .divider]
-        }
-        let kinds: [MenuEntry] = (AgentKind.agents + [.shell]).enumerated().map { index, kind in
+    /// The New items: a tab of each agent, then a shell.
+    private static func rowMenuEntries(workspace: WorkspaceModel, project: ProjectStore) -> [MenuEntry] {
+        (AgentKind.agents + [.shell]).enumerated().map { index, kind in
             let key = Character(String(index + 1))
             let open = { [weak project, weak workspace] in
                 guard let workspace else { return }
@@ -81,6 +60,5 @@ extension WorkspacesSidebar {
             item.accessKey = key
             return .item(item)
         }
-        return entries + kinds
     }
 }

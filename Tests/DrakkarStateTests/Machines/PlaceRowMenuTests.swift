@@ -38,19 +38,12 @@ struct PlaceRowMenuTests {
         let project = fixture.project
         let place = fixture.place
 
-        let menu = try #require(await place.clickRow(place.main))
+        #expect(place.clickRow(place.main) == .opensMenu)
 
-        #expect(menu.workspacePath == place.main.path)
         #expect(project.shownStore === project)
         #expect(project.activeTab === fixture.macTab)
         #expect(project.mode == .workspaces)
         #expect(place.tabs.isEmpty)
-
-        // All N sessions… filters the Sessions list, which holds every place's sessions: the place shown keeps it.
-        place.showSessions(of: menu)
-        #expect(project.shownStore === project)
-        #expect(project.mode == .sessions)
-        #expect(project.sessionsBranchRequest == menu.sessionsFilter)
         await fixture.server.client.disconnect()
     }
 
@@ -59,7 +52,7 @@ struct PlaceRowMenuTests {
         let fixture = try await fixture()
         let project = fixture.project
         let place = fixture.place
-        _ = try #require(await place.clickRow(place.main))
+        #expect(place.clickRow(place.main) == .opensMenu)
 
         place.openNewTab(.claude, in: place.main)
 
@@ -79,9 +72,8 @@ struct PlaceRowMenuTests {
         let placeTab = place.newTab(.shell)
         project.show(.review)
 
-        let menu = await place.clickRow(place.main)
+        #expect(place.clickRow(place.main) == .showedTab)
 
-        #expect(menu == nil)
         #expect(project.shownStore === place)
         #expect(place.activeTab === placeTab)
         #expect(place.mode == .workspaces)

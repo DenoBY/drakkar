@@ -49,9 +49,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         color: Theme.Color.textMuted
     )
     var rows: [URL: WorkspaceRowView] = [:]
-    /// Counts row clicks; the menu of a row without tabs shows only for the latest one, as its
-    /// sessions are read meanwhile.
-    var rowClicks = 0
     /// "creating…" rows of the workspaces being made, by ``PendingWorkspace/id``.
     private var creatingRows: [UUID: WorkspaceRowView] = [:]
     private var renameRow: (URL, WorkspaceRenameRow)?

@@ -2,51 +2,12 @@ import DrakkarHost
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
-import Synchronization
 import Testing
 
 @testable import DrakkarModel
 @testable import DrakkarState
 
 private let now = Date(timeIntervalSince1970: 1_791_900_000)
-
-/// Claude Code's real session store whose next listing first runs a step of the test, as other work
-/// would on the main actor while the transcripts are read.
-private final class GatedSessions: SessionStore, Sendable {
-    let inner: ClaudeSessions
-    let duringListing = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
-
-    init(home: ClaudeHome) {
-        inner = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher())
-    }
-
-    func sessions(in scope: SessionScope) async -> [SessionSummary] {
-        let step = duringListing.withLock { step in
-            defer { step = nil }
-            return step
-        }
-        if let step { await step() }
-        return await inner.sessions(in: scope)
-    }
-
-    var renameNote: String { inner.renameNote }
-    func copyFolders(inProject root: URL) -> [URL] { inner.copyFolders(inProject: root) }
-    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> { inner.sessionUpdates(in: scope) }
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
-        try await inner.transcript(at: file)
-    }
-    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
-        inner.followTranscript(at: file)
-    }
-    func liveSessions() async -> [AgentPresence] { await inner.liveSessions() }
-    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { inner.liveSessionUpdates() }
-    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
-        try await inner.rename(session, to: title)
-    }
-    func hasTranscript(ofSession sessionID: String) async -> Bool? {
-        await inner.hasTranscript(ofSession: sessionID)
-    }
-}
 
 extension DiskWorkspaces {
     /// Leaves a transcript as Claude Code writes it for a session that ran in `folder`.
@@ -73,19 +34,10 @@ extension DiskWorkspaces {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (line + Data("\n".utf8)).write(to: file)
     }
-
-    /// Registers `session` as run by a live Claude Code, this test process standing in for it.
-    fileprivate func liveSession(_ session: String, in folder: URL) throws {
-        try FileManager.default.createDirectory(at: claudeHome.sessions, withIntermediateDirectories: true)
-        let pid = getpid()
-        let json =
-            #"{"pid":\#(pid),"sessionId":"\#(session)","cwd":"\#(Self.realPath(folder))","status":"busy","kind":"interactive"}"#
-        try Data(json.utf8).write(to: claudeHome.sessions.appending(path: "\(pid).json"))
-    }
 }
 
 /// The row menu of a sidebar row without tabs on real repositories and Claude Code's real session
-/// files: what it lists, what its items open, and that nothing opens a tab by itself.
+/// files: what its items open, and that nothing opens a tab by itself.
 @Suite("Row menu end to end", .serialized)
 @MainActor
 struct RowMenuEndToEndTests {
@@ -105,43 +57,30 @@ struct RowMenuEndToEndTests {
         return workspace
     }
 
-    @Test("A workspace row without tabs counts its branch's sessions for All N sessions… and opens nothing by itself")
+    @Test("A workspace row without tabs gets its menu and opens nothing by itself; with a tab, brings it forward")
     func workspaceRow() async throws {
         let disk = try await disk()
         let repo = disk.repo()
         let project = await disk.open(repo)
         let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
         let branch = try #require(workspace.branch)
-        for index in 1...7 {
-            try disk.transcript("w\(index)", in: workspace.path, branch: branch, hoursAgo: Double(index))
-        }
-        try disk.transcript("deeper", in: workspace.path.appending(path: "src"), branch: branch, hoursAgo: 3.5)
-        try disk.transcript("sdk", in: workspace.path, branch: branch, hoursAgo: 0.1, entrypoint: "sdk-cli")
-        // A session that runs now counts as any other: the Sessions list shows it too.
-        try disk.transcript("live", in: workspace.path, branch: branch, hoursAgo: 0.2)
-        try disk.liveSession("live", in: workspace.path)
-        try disk.transcript("main", in: repo, branch: "main", hoursAgo: 0.3)
-        // The main checkout was on the workspace's branch once: All N sessions… counts it.
-        try disk.transcript("main-on-branch", in: repo, branch: branch, hoursAgo: 0.4)
+        try disk.transcript("w1", in: workspace.path, branch: branch, hoursAgo: 1)
 
         let tabs = project.tabs.count
-        let menu = try #require(await project.clickRow(workspace))
+        #expect(project.clickRow(workspace) == .opensMenu)
         #expect(project.tabs.count == tabs)
         #expect(project.tab(for: workspace) == nil)
-        #expect(menu.workspacePath == workspace.path)
-        #expect(menu.sessionsFilter == .branch(branch))
-        #expect(menu.total == 10)
 
         // A row with a tab: the click brings it forward and shows no menu.
         let tab = try #require(project.openNewTabForTest(.shell, in: workspace))
         project.newTab(.shell)
         #expect(project.activeTab !== tab)
-        #expect(await project.clickRow(workspace) == nil)
+        #expect(project.clickRow(workspace) == .showedTab)
         #expect(project.activeTab === tab)
         #expect(project.tabs(for: workspace).count == 1)
     }
 
-    @Test("The main row brings its last tab forward; without tabs its menu counts the sessions of main only")
+    @Test("The main row brings its last tab forward; without tabs its menu's New items open tabs in the checkout")
     func mainRow() async throws {
         let disk = try await disk()
         let repo = disk.repo()
@@ -156,15 +95,13 @@ struct RowMenuEndToEndTests {
         project.activate(first)
         let wsTab = project.openNewTabForTest(.shell, in: workspace)
         #expect(project.activeTab === wsTab)
-        #expect(await project.clickRow(project.main) == nil)
+        #expect(project.clickRow(project.main) == .showedTab)
         #expect(project.activeTab === first)
 
         for tab in project.mainTabs { project.close(tab, answer: .stop) }
         #expect(second.workspacePath == project.main.path)
-        let menu = try #require(await project.clickRow(project.main))
+        #expect(project.clickRow(project.main) == .opensMenu)
         #expect(project.mainTabs.isEmpty)
-        #expect(menu.sessionsFilter == .branch("main"))
-        #expect(menu.total == 2)
 
         // 1 is New claude tab, 2 New shell tab; each opens a tab of its own in the checkout.
         project.openNewTab(.claude, in: project.main)
@@ -191,23 +128,23 @@ struct RowMenuEndToEndTests {
 
         project.activate(original)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace) == nil)
+        #expect(project.clickRow(workspace) == .showedTab)
         #expect(project.activeTab === original)
 
         project.activate(moved)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace) == nil)
+        #expect(project.clickRow(workspace) == .showedTab)
         #expect(project.activeTab === moved)
 
         project.close(moved, answer: .keepRunning)
         #expect(!moved.isOpen)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace) == nil)
+        #expect(project.clickRow(workspace) == .showedTab)
         #expect(project.activeTab === moved && moved.isOpen)
 
         project.close(moved, answer: .stop)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace) == nil)
+        #expect(project.clickRow(workspace) == .showedTab)
         #expect(project.activeTab === original)
         #expect(project.tabs(for: workspace).count == 1)
 
@@ -216,63 +153,9 @@ struct RowMenuEndToEndTests {
         project.activate(mainTab)
         project.close(mainTab, answer: .keepRunning)
         project.activate(original)
-        #expect(await project.clickRow(project.main) == nil)
+        #expect(project.clickRow(project.main) == .showedTab)
         #expect(project.activeTab === mainTab && mainTab.isOpen)
         #expect(project.mainTabs.count == 2 && second.isOpen)
-    }
-
-    @Test("All N sessions… lists exactly the N sessions of the row's branch in the Sessions mode")
-    func allSessions() async throws {
-        let disk = try await disk()
-        let repo = disk.repo()
-        let project = await disk.open(repo)
-        let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
-        let branch = try #require(workspace.branch)
-        for index in 1...6 {
-            try disk.transcript("w\(index)", in: workspace.path, branch: branch, hoursAgo: Double(index))
-        }
-        try disk.transcript("sdk", in: workspace.path, branch: branch, hoursAgo: 0.1, entrypoint: "sdk-cli")
-        try disk.transcript("main", in: repo, branch: "main", hoursAgo: 0.3)
-        try disk.transcript("main-on-branch", in: repo, branch: branch, hoursAgo: 0.4)
-
-        let store = SessionsStore(project: project)
-        // Every filter the user left on, the sdk toggle too: the list must hold the menu's N.
-        store.filter = SessionFilter(text: "nothing matches", liveOnly: true, favouritesOnly: true, showsSDK: true)
-        let menu = try #require(await project.clickRow(workspace))
-        #expect(menu.total == 7)
-        project.showSessions(of: menu)
-        #expect(project.mode == .sessions)
-        store.resume()
-        defer { store.pause() }
-        #expect(store.filter.branch == .branch(branch))
-        #expect(await eventually { store.listed?.rows.count == menu.total })
-        #expect(Set(store.listed?.rows.map(\.summary.id) ?? []) == Set((1...6).map { "w\($0)" } + ["main-on-branch"]))
-    }
-
-    @Test("A child workspace's row counts the child's sessions, not its parent's; the parent's not the child's")
-    func childRow() async throws {
-        let disk = try await disk()
-        let project = await disk.open(disk.repo())
-        let parent = try await disk.newWorkspace(in: project, type: "feature", name: "login-redirect")
-        let results = await project.newChildWorkspaces(
-            parent: parent,
-            requests: [ChildWorkspaceRequest(task: "Build the form", name: "form", type: "feature")]
-        )
-        let child = try #require(try? results.first?.get()).workspace
-        #expect(project.children(of: parent).contains { $0 === child })
-        for workspace in [parent, child] {
-            for tab in project.tabs(for: workspace) { project.close(tab, answer: .stop) }
-        }
-        try disk.transcript("parent", in: parent.path, branch: parent.branch, hoursAgo: 2)
-        try disk.transcript("child", in: child.path, branch: child.branch, hoursAgo: 1)
-
-        let childMenu = try #require(await project.clickRow(child))
-        #expect(childMenu.total == 1)
-        #expect(childMenu.sessionsFilter == .branch("feature/form"))
-        let parentMenu = try #require(await project.clickRow(parent))
-        #expect(parentMenu.total == 1)
-        #expect(parentMenu.sessionsFilter == .branch("feature/login-redirect"))
-        #expect(project.tab(for: child) == nil && project.tab(for: parent) == nil)
     }
 
     @Test("Opening, closing and relaunching start no shell and resume no session by themselves")
@@ -309,37 +192,16 @@ struct RowMenuEndToEndTests {
             project.workspaces.first { $0.path.standardizedFileURL == workspace.path.standardizedFileURL }
         )
         #expect(project.tab(for: again) == nil)
-        let menu = try #require(await project.clickRow(again))
-        #expect(menu.total == 1)
+        #expect(project.clickRow(again) == .opensMenu)
     }
 
-    @Test("A tab that appears or a workspace that goes while the sessions are read leaves no menu")
-    func racesWhileReading() async throws {
-        let gated = Mutex<GatedSessions?>(nil)
-        let disk = try await DiskWorkspaces { home in
-            let store = GatedSessions(home: home)
-            gated.withLock { $0 = store }
-            return store
-        }
-        await disk.app.start(launchDirectory: nil)
-        let sessions = try #require(gated.withLock { $0 })
+    @Test("New claude tab picked from the menu of a workspace that went meanwhile opens nothing")
+    func workspaceGone() async throws {
+        let disk = try await disk()
         let project = await disk.open(disk.repo())
         let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
-        try disk.transcript("ws", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
-
-        sessions.duringListing.withLock { $0 = { [weak project] in project?.openNewTab(.shell, in: workspace) } }
-        #expect(await project.clickRow(workspace) == nil)
-        #expect(project.tabs(for: workspace).count == 1)
-        for tab in project.tabs(for: workspace) { project.close(tab, answer: .stop) }
-
-        sessions.duringListing.withLock {
-            $0 = { [weak project] in
-                guard let project else { return }
-                project.workspaces.removeAll { $0 === workspace }
-            }
-        }
-        #expect(await project.clickRow(workspace) == nil)
-        // New claude tab picked from a menu whose workspace is gone opens nothing.
+        #expect(project.clickRow(workspace) == .opensMenu)
+        project.workspaces.removeAll { $0 === workspace }
         let tabs = project.tabs.count
         project.openNewTab(.claude, in: workspace)
         #expect(project.tabs.count == tabs)

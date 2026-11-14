@@ -45,8 +45,7 @@ import Synchronization
 /// `notes/`, which git sees, copied: Ignore on this Mac under it), synced-add (both presets removed, the menu of Add
 /// file or folder open), synced-project (the list in `.drakkar/workspace/workspace.json`, read-only), shareddb-dialog
 /// and shareddb-strip (a `.env` that names a database, no setup), rowmenu (docs-update's tab closed, its row clicked:
-/// All 7 sessions… over the New items) and rowmenu-main (the main checkout's tabs closed, its row clicked: no
-/// sessions), context
+/// the New items) and rowmenu-main (the same for the main checkout), context
 /// (status line updates: ring-buffer's claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%),
 /// notstarted (fix-reattach's shell marked as refused by libghostty once its terminal is up), tabs-many (eleven tabs
 /// and nine projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the same
@@ -90,7 +89,6 @@ final class WindowHarness {
             thisMac: thisMac.client,
             withCopies: state.hasPrefix("worktrees") || state == "tabrows-copies",
             manyCopies: manyCopies,
-            withSessions: state.hasPrefix("rowmenu"),
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: Self.visibleToGit(in: state),
@@ -1562,7 +1560,6 @@ private final class DemoServices: Sendable {
         thisMac client: HostClient,
         withCopies: Bool,
         manyCopies: Bool = false,
-        withSessions: Bool,
         realCommandLines: Bool = false,
         asksFirstWorkspaceSetup: Bool = false,
         visibleToGit: Set<String> = [],
@@ -1584,9 +1581,7 @@ private final class DemoServices: Sendable {
                 )
             ]),
             hookServer: hookServer,
-            sessions: DemoSessions(
-                rowMenuFolder: withSessions ? root.appending(path: "drakkar/.worktrees/docs-update") : nil
-            ),
+            sessions: DemoSessions(),
             settings: DemoSettings(),
             appState: DemoAppState(),
             notifier: DemoNotifier(),
@@ -2226,37 +2221,11 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
 }
 
 private struct DemoSessions: SessionStore {
-    /// The folder whose sessions the row menu states count; `nil` has none.
-    var rowMenuFolder: URL?
     let renameNote = "Claude Code shows it too (/rename)"
 
     func copyFolders(inProject root: URL) -> [URL] { [] }
 
-    /// Recent sessions for the row menu states, seven of them from two hours to six days old.
-    func sessions(in scope: SessionScope) async -> [SessionSummary] {
-        guard let folder = rowMenuFolder else { return [] }
-        let titles = [
-            "Add login form validation", "Show server errors on fields", "Login form: first draft",
-            "Password strength meter", "Remember me checkbox", "Login page layout", "Form tests",
-        ]
-        let hoursAgo: [Double] = [2, 5, 26, 50, 75, 100, 140]
-        let messages = [14, 9, 32, 6, 11, 21, 4]
-        return titles.indices.map { index in
-            SessionSummary(
-                id: "row-menu-\(index)",
-                agent: .claude,
-                cwd: folder,
-                title: titles[index],
-                titleSource: .generated,
-                branch: "worktree-docs-update",
-                messageCount: messages[index],
-                startedAt: nil,
-                updatedAt: Date().addingTimeInterval(-hoursAgo[index] * 3600 - 300),
-                isHeadless: false,
-                transcript: URL(filePath: "/")
-            )
-        }
-    }
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { [] }
 
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         AsyncStream { continuation in
