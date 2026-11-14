@@ -15,7 +15,8 @@ struct TerminalLinkTests {
 
     @Test("A web link opens as it is, other schemes do not")
     func web() {
-        #expect(TerminalLink.url(for: "https://example.com/a", relativeTo: folder)?.absoluteString == "https://example.com/a")
+        let web = TerminalLink.url(for: "https://example.com/a", relativeTo: folder)
+        #expect(web?.absoluteString == "https://example.com/a")
         #expect(TerminalLink.url(for: "ssh://example.com", relativeTo: folder) == nil)
     }
 
@@ -33,6 +34,14 @@ struct TerminalLinkTests {
         let file = folder.appendingPathComponent("shot.png").standardizedFileURL
         #expect(TerminalLink.url(for: "shot.png:12", relativeTo: folder) == file)
         #expect(TerminalLink.url(for: "shot.png:12:4", relativeTo: folder) == file)
+    }
+
+    @Test("A path that ends a sentence opens without its punctuation")
+    func sentence() {
+        let file = folder.appendingPathComponent("shot.png").standardizedFileURL
+        #expect(TerminalLink.url(for: file.path + ".", relativeTo: URL(fileURLWithPath: "/")) == file)
+        #expect(TerminalLink.url(for: "shot.png:12.", relativeTo: folder) == file)
+        #expect(TerminalLink.url(for: "shot.png?!", relativeTo: folder) == file)
     }
 
     @Test("A path to nothing opens nothing")

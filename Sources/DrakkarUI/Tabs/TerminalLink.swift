@@ -5,7 +5,9 @@ enum TerminalLink {
     /// The URL to open for `link`, or nil when it names nothing that can be opened.
     ///
     /// A path may be absolute, start with `~` or be relative to the pane's folder, and may end in
-    /// `:line` or `:line:column` as compilers and agents print them; that suffix is dropped.
+    /// `:line` or `:line:column` as compilers and agents print them; that suffix is dropped. A path
+    /// that ends a sentence brings its `.` along (libghostty trims it only from scheme links), so
+    /// trailing punctuation is dropped when the path with it names nothing.
     static func url(for link: String, relativeTo directory: URL) -> URL? {
         // Only `scheme://` makes a URL: `file.swift:12` would otherwise parse as scheme `file.swift`.
         if link.contains("://"), let url = URL(string: link), let scheme = url.scheme?.lowercased() {
@@ -15,7 +17,8 @@ enum TerminalLink {
         }
         var path = (link as NSString).expandingTildeInPath
         if !path.hasPrefix("/") { path = directory.appendingPathComponent(path).path }
-        return existing(path) ?? existing(withoutPosition(path))
+        let trimmed = String(path.reversed().drop(while: { ".;!?".contains($0) }).reversed())
+        return [path, trimmed].lazy.compactMap { existing($0) ?? existing(withoutPosition($0)) }.first
     }
 
     private static func existing(_ path: String) -> URL? {
