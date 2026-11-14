@@ -176,7 +176,6 @@ package enum MachineAction: Hashable, Sendable {
     case continueSetup(String)
     /// Shows the key the server reaches git hostings with.
     case showKey(String)
-    case checkGitAccess(String)
     case changeCommitIdentity(String)
     case addProject(String)
     case setSyncConnections(String, Bool)

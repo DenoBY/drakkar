@@ -37,8 +37,6 @@ package struct ServerKit {
     package var notify: (AwaySummary) -> Void
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
-    /// This Mac's projects with their origins: Settings › Machines lists their hostings under a server's git access.
-    package var origins: () async -> [ProjectOrigin] = { [] }
     /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
     package var macClaudeVersion: () async -> ClaudeVersion? = { nil }
     /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
@@ -160,8 +158,6 @@ package final class ServerMachines {
     var gits: [String: GitAccessStatus] = [:]
     /// How each server's git reaches each hosting, by the server's name and the hosting, as Check access last found.
     var hostingAccess: [String: [String: GitHosting.Access]] = [:]
-    /// This Mac's projects with their origins, whose hostings Settings › Machines lists for git access.
-    var origins: [ProjectOrigin] = []
     /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
     package var connectionsSync: ConnectionsSyncRunner? {
         didSet {
@@ -834,9 +830,7 @@ package final class ServerMachines {
         case .reconnect(let name):
             reconnect(name)
         case .continueSetup(let name):
-            // The install starts from Requirements, where its button is; later steps open where it stopped.
-            let step = store.server(named: name)?.setupStep.flatMap(SetupStep.init(key:))
-            continueSetup(name, resumed: step.flatMap { $0 > .install ? SetupResume(step: $0) : nil })
+            continueSetup(name, resumed: resumeOfSetup(name))
         case .signIn(let name):
             continueSetup(name, resumed: SetupResume(step: .signIn))
         case .installClaude(let name):
@@ -851,8 +845,8 @@ package final class ServerMachines {
         case .setSyncInstructions(let name, let on):
             store.update(name) { $0.syncInstructions = on }
             refresh()
-        case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .checkGitAccess, .addProject,
-            .fixSandbox, .retrySync:
+        case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject, .fixSandbox,
+            .retrySync:
             performInPanel(action)
         }
     }

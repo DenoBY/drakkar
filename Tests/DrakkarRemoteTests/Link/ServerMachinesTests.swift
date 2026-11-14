@@ -378,12 +378,12 @@ struct ServerMachinesTests {
         let (machines, store) = try await onlineServer()
         #expect(await eventually { machines.model.details["dev-1"]?.commits == "Novak.J · deno@example.com" })
         #expect(machines.model.details["dev-1"]?.git != nil)
-        // The link of the strip of what the server lacks opens the setup at that step.
+        // Continue setup… of the strip opens the setup at the first step the server lacks: it has its key.
         let detail = try #require(machines.model.details["dev-1"])
-        let left = try #require(detail.stepsLeft.first)
         let link = try #require(machines.model.servers.first?.banner(detail)?.action)
+        #expect(link == MachineFactRow.Link("Continue setup…", .continueSetup("dev-1")))
         machines.perform(link.action)
-        #expect(await eventually { machines.setup?.model.step == left })
+        #expect(await eventually { machines.setup?.model.step == .project })
         machines.setup?.model.close()
         machines.perform(.showKey("dev-1"))
         #expect(await eventually { machines.setup?.model.step == .git })
@@ -406,28 +406,32 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
-    @Test func doneOnTheSetupsLastStepTakesTheStepsLeftOffThePanelForGood() async throws {
+    @Test func doneOnTheSetupsLastStepTakesTheStripOffThePanelForGood() async throws {
         let (machines, store) = try await onlineServer()
         #expect(await eventually { machines.model.details["dev-1"]?.git != nil })
         func strip() -> MachineBanner? {
             machines.model.details["dev-1"].flatMap { machines.model.servers.first?.banner($0) }
         }
-        #expect(strip()?.text == "No project on the server yet")
-        // Closed before its last step, the card leaves the strip up.
-        machines.perform(.addProject("dev-1"))
-        #expect(await eventually { machines.setup?.model.step == .project })
+        #expect(strip()?.text == "Setup not finished")
+        // Closed before its last step, the card leaves the strip up, and Continue setup… picks it up where it was.
+        machines.perform(.showKey("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .git })
         machines.setup?.model.close()
         #expect(store.servers.first?.setupCardDone == nil)
-        #expect(strip() != nil)
-        // Skip, then Done: the user decided.
-        machines.perform(.addProject("dev-1"))
-        #expect(await eventually { machines.setup?.model.step == .project })
+        #expect(store.servers.first?.setupStep == "git")
+        #expect(strip()?.text == "Setup not finished")
+        machines.perform(.continueSetup("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .git })
+        // Set up later, then Skip and Done: the user decided.
         let model = try #require(machines.setup?.model)
+        model.skip()
+        #expect(model.step == .project)
         model.skip()
         model.confirm()
         #expect(machines.setup == nil)
         #expect(store.servers.first?.setupCardDone == true)
-        #expect(machines.model.details["dev-1"]?.stepsLeft.contains(.project) == true)
+        #expect(store.servers.first?.setupStep == nil)
+        #expect(machines.model.details["dev-1"]?.projects.isEmpty == true)
         #expect(strip() == nil)
         await store.stop()
     }

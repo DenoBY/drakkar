@@ -139,10 +139,7 @@ package final class MachineBell {
         switch attention {
         case .noGitAccess:
             // The hostings its git is refused by, as Check access or the look at the places' origins found.
-            let refused =
-                detail?.git?.hostings.compactMap { hosting -> String? in
-                    if case .denied = hosting.access { hosting.host } else { nil }
-                } ?? []
+            let refused = detail?.git?.refused ?? []
             let origin = detail?.git?.unreachableOrigin.map { [$0] } ?? []
             let what = (refused.isEmpty ? origin : refused).joined(separator: ", ")
             return Row(

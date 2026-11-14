@@ -102,9 +102,6 @@ struct ServerWiring {
             }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
-        kit.origins = { [weak store] in
-            GitHostings.origins(of: await store?.projectsWithOrigins() ?? [])
-        }
         kit.macClaudeVersion = { await facts.claudeVersion() }
         kit.placedOrigins = { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
         let machines = ServerMachines(

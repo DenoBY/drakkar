@@ -216,7 +216,7 @@ extension ServerMachines {
         model.onOpenInTab = { [weak self] command in self?.onOpenInTab?(command) }
         model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
         if let resumed {
-            await setter.resume(at: resumed.step, fixing: resumed.fixing, checkingAccess: resumed.checkingAccess)
+            await setter.resume(at: resumed.step, fixing: resumed.fixing)
             // Re-check after await: the card may have been closed, or the server gone or renamed.
             guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
             name = current
@@ -294,16 +294,21 @@ extension ServerMachines {
         guard let open = setup else { return }
         setup = nil
         open.shown.close()
-        // Where Continue setup… picks it up, and what Settings › Machines says it stopped at.
         let finished = store.server(named: open.name)?.setupFinished != false
-        if !finished {
+        let saved = store.server(named: open.name)
+        if atItsEnd || open.model.step == .done {
+            // Gone through to its end, the card left its optional steps undone by the user's choice: the panel stops
+            // asking for them.
+            if saved?.setupCardDone != true || saved?.setupStep != nil {
+                store.update(open.name) { saved in
+                    saved.setupCardDone = true
+                    saved.setupStep = nil
+                }
+                refresh()
+            }
+        } else if !finished || saved?.setupCardDone != true {
+            // Where Continue setup… picks it up, and what Settings › Machines says an unfinished setup stopped at.
             store.update(open.name) { $0.setupStep = open.model.step.key }
-            refresh()
-        }
-        // Gone through to its end, the card left its optional steps undone by the user's choice: the panel stops
-        // asking for them.
-        if atItsEnd || open.model.step == .done, store.server(named: open.name)?.setupCardDone != true {
-            store.update(open.name) { $0.setupCardDone = true }
             refresh()
         }
         let installed = !open.model.installItems.isEmpty

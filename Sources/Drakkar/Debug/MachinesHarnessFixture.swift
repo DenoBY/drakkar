@@ -14,7 +14,7 @@ import os
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
 /// done, loading, loading-failed>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
-/// settings-machines-<dev, left (no git access yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
+/// settings-machines-<dev, left (setup card not ended, no key, no project yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
 /// mac, empty, remove, remove-stopping, remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
@@ -94,12 +94,14 @@ enum MachinesHarnessFixture {
 
     private static let logger = Logger(subsystem: "dev.drakkar", category: "app")
 
-    /// The details of `state`: `settings-machines-left` has dev-1 without a key and its host restarting, for the
-    /// strip of the steps left and `restarting…` on the host's line.
+    /// The details of `state`: `settings-machines-left` has dev-1 with its setup card not ended, without a key or a
+    /// project and its host restarting, for Setup not finished, No key yet and `restarting…` on the host's line.
     private static func details(for state: String) -> [String: MachineDetail] {
         var details = details
         if state == "settings-machines-left" {
+            details[dev1.name]?.setupCardDone = false
             details[dev1.name]?.git = .noKey
+            details[dev1.name]?.projects = []
             details[dev1.name]?.restarting = true
         }
         return details
@@ -118,11 +120,7 @@ enum MachinesHarnessFixture {
         dev1.timeZone = "Etc/UTC"
         dev1.claude = ClaudeFacts(version: "2.1.96", updatingTo: "2.1.97")
         dev1.signIn = SignInFacts(method: .account, account: "deno@example.com")
-        dev1.git = GitFacts(hostings: [
-            GitHosting(host: "github.com", projects: ["drakkar", "familiar"], access: .fetchAndPush),
-            GitHosting(host: "gitlab.com", projects: ["drakkar"], access: .denied("Permission denied (publickey)")),
-            GitHosting(host: "git.home.lan", projects: ["drakkar"]),
-        ])
+        dev1.git = GitFacts()
         dev1.commits = "Novak.J · deno@example.com"
         dev1.projects = [
             MachineProject(
@@ -146,6 +144,7 @@ enum MachinesHarnessFixture {
             ),
         ]
         dev1.sync = SyncFacts(connections: true, synced: 5, instructions: true)
+        dev1.setupCardDone = true
 
         var home = MachineDetail()
         home.architecture = "aarch64"

@@ -29,7 +29,7 @@ extension ServerMachines {
         detail.claude = detail.claude ?? known.claudeVersion.map { ClaudeFacts(version: $0, sameAsThisMac: false) }
         detail.commits = detail.commits ?? known.commits
         if detail.git == nil, let hasKey = known.hasGitKey {
-            detail.git = hasKey ? GitFacts(hostings: GitHostings.of(origins)) : .noKey
+            detail.git = hasKey ? GitFacts() : .noKey
         }
     }
 }

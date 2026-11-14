@@ -46,15 +46,6 @@ package struct MachineDetail: Hashable, Sendable {
 
     package init() {}
 
-    /// The steps a setup may leave undone that this server still lacks, in the setup's order: Git access while it
-    /// has no key, or reaches none of the hostings with it; First project while it has none.
-    package var stepsLeft: [SetupStep] {
-        // A key with no hosting to check is all Git access can make.
-        let gitLeft = git.map { git in
-            !git.hasKey || (!git.hostings.isEmpty && !git.hostings.contains { $0.access.isReached })
-        }
-        return [gitLeft == true ? .git : nil, projects.isEmpty ? .project : nil].compactMap(\.self)
-    }
 }
 
 /// What keeps automations' commands from Claude Code's sandbox on a server, as its panel says it.
@@ -134,14 +125,15 @@ package struct SignInFacts: Hashable, Sendable {
 
 /// How a server reaches git hostings.
 package struct GitFacts: Hashable, Sendable {
-    package var hostings: [GitHosting]
+    /// The hostings that refused the server's key, as Check access or the look at its places' origins found.
+    package var refused: [String]
     /// The origin of a project there the server cannot reach.
     package var unreachableOrigin: String?
     /// Whether the server has its key: the setup's Git access makes it.
     package var hasKey: Bool
 
-    package init(hostings: [GitHosting] = [], unreachableOrigin: String? = nil, hasKey: Bool = true) {
-        self.hostings = hostings
+    package init(refused: [String] = [], unreachableOrigin: String? = nil, hasKey: Bool = true) {
+        self.refused = refused
         self.unreachableOrigin = unreachableOrigin
         self.hasKey = hasKey
     }
@@ -343,25 +335,23 @@ extension MachineSummary {
                 leads: true
             )
         case .online, .attention:
-            return stepsLeftBanner(detail)
+            return setupNotDoneBanner(detail)
         case .connecting, .failed(.host):
             return nil
         }
     }
 
-    /// What a server that answers lacks of the steps its finished setup left undone, with the link straight to it:
-    /// Add a project…, Check… at Git access with the check run, or Continue setup… at the first of both; none once the
-    /// user ended the setup card on its last step.
-    private func stepsLeftBanner(_ detail: MachineDetail) -> MachineBanner? {
-        let left = detail.stepsLeft
-        guard kind == .server, !detail.setupCardDone, !left.isEmpty else { return nil }
-        let (text, link): (String, MachineFactRow.Link) =
-            switch (left.contains(.git), left.contains(.project)) {
-            case (true, true): ("No project and no git access yet", .init("Continue setup…", .showKey(name)))
-            case (true, false): ("Git access not checked yet", .init("Check…", .checkGitAccess(name)))
-            default: ("No project on the server yet", .init("Add a project…", .addProject(name)))
-            }
-        return MachineBanner(look: .plain, title: nil, text: text, action: link, isStrip: true)
+    /// `Setup not finished` with Continue setup… for a server that answers while the user has not ended its setup
+    /// card on the last step; what the card leaves undone is not asked for one by one.
+    private func setupNotDoneBanner(_ detail: MachineDetail) -> MachineBanner? {
+        guard kind == .server, !detail.setupCardDone else { return nil }
+        return MachineBanner(
+            look: .plain,
+            title: nil,
+            text: "Setup not finished",
+            action: .init("Continue setup…", .continueSetup(name)),
+            isStrip: true
+        )
     }
 
     /// The lines of the machine's panel, in order.
@@ -464,7 +454,7 @@ extension MachineSummary {
             detail.signIn.map(signInRow) ?? MachineFactRow("Claude sign-in", lines: [[.init("not yet", .muted)]])
         )
         rows.append(
-            detail.git.map(gitRow) ?? MachineFactRow("Git access", lines: [[.init("not checked yet", .muted)]])
+            detail.git.map(gitRow) ?? MachineFactRow("Git access", lines: [[.init("not yet", .muted)]])
         )
         rows.append(
             detail.projects.isEmpty
@@ -528,19 +518,11 @@ extension MachineSummary {
                 links: [.init("Set up git access…", .showKey(name))]
             )
         }
-        var line: [MachineFactRow.Span] = []
-        for (index, hosting) in git.hostings.enumerated() {
-            if index > 0 { line.append(.init(" · ", .muted)) }
-            switch hosting.access {
-            case .fetchAndPush, .keyAccepted: line += [.init("✓ ", .ok), .init(hosting.host)]
-            case .denied: line += [.init("✕ ", .attention), .init(hosting.host)]
-            case .unchecked, .checking: line.append(.init("\(hosting.host) not checked", .muted))
-            }
-        }
+        // Access is checked where it is needed: when a project is added there, and by the setup card's Check access.
         return MachineFactRow(
             "Git access",
-            lines: line.isEmpty ? [[.init("Key for this server")]] : [[.init("Key for this server")], line],
-            links: [.init("Show key", .showKey(name)), .init("Check…", .checkGitAccess(name))]
+            lines: [[.init("Key for this server")]],
+            links: [.init("Show key", .showKey(name))]
         )
     }
 }

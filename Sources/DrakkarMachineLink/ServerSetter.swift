@@ -460,8 +460,7 @@ package final class ServerSetter: MachineSetting {
     /// - Parameters:
     ///   - step: The step the card opens at.
     ///   - fixing: The requirement whose Fix on server… asks the sudo password at once, when the server lacks it.
-    ///   - checkingAccess: Whether every hosting's Check access runs at once, as Check… asks.
-    func resume(at step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false) async {
+    func resume(at step: SetupStep, fixing: ServerRequirement.Kind? = nil) async {
         replacesIdentity = true
         if step > .install {
             let claudeVersion = try? await claude.status().current
@@ -486,9 +485,6 @@ package final class ServerSetter: MachineSetting {
         model.resume(at: step)
         if let fixing, model.requirements.contains(where: { $0.kind == fixing && $0.command != nil }) {
             model.askToFix(fixing)
-        }
-        if checkingAccess {
-            for hosting in model.hostings { model.checkAccess(hosting.host) }
         }
     }
 

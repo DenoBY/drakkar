@@ -11,33 +11,38 @@ struct SetupResume {
     var step: SetupStep
     /// The requirement whose Fix on server… asks the sudo password at once: Fix on <machine>… of Automations.
     var fixing: ServerRequirement.Kind?
-    /// Whether every hosting's Check access runs at once: Check… of Git access.
-    var checkingAccess = false
     /// Whether the install starts at once, as Set up… of a pane whose server lacks Claude Code asks.
     var installs = false
 
     /// Where the link of `action` opens the card: Show key, Set up git access… and Change… of Commits as at Git
-    /// access, Check… there with the checks run, Add a project… at First project, Fix on server… of a missing
-    /// sandbox at Requirements with its sudo password asked. Continue setup… of the strip of a server with neither git
-    /// access nor a project is Show key.
+    /// access, Add a project… at First project, Fix on server… of a missing sandbox at Requirements with its sudo
+    /// password asked.
     init(of action: MachineAction) {
         switch action {
-        case .checkGitAccess: self.init(step: .git, checkingAccess: true)
         case .addProject: self.init(step: .project)
         case .fixSandbox: self.init(step: .requirements, fixing: .sandbox)
         default: self.init(step: .git)
         }
     }
 
-    init(step: SetupStep, fixing: ServerRequirement.Kind? = nil, checkingAccess: Bool = false, installs: Bool = false) {
+    init(step: SetupStep, fixing: ServerRequirement.Kind? = nil, installs: Bool = false) {
         self.step = step
         self.fixing = fixing
-        self.checkingAccess = checkingAccess
         self.installs = installs
     }
 }
 
 extension ServerMachines {
+    /// Where Continue setup… opens the card of `name`: an unfinished setup's install from Requirements, where its button
+    /// is, a later step where it stopped; a finished one where its card was closed, or at the first step it lacks of
+    /// Git access and First project while that is not known.
+    func resumeOfSetup(_ name: String) -> SetupResume? {
+        guard let saved = store.server(named: name) else { return nil }
+        let step = saved.setupStep.flatMap(SetupStep.init(key:))
+        guard saved.setupFinished else { return step.flatMap { $0 > .install ? SetupResume(step: $0) : nil } }
+        return SetupResume(step: step ?? (gits[name]?.key == nil ? .git : .project))
+    }
+
     /// Runs a link of a server's panel in Settings › Machines, its rename, or Remove machine.
     func performInPanel(_ action: MachineAction) {
         switch action {
@@ -53,8 +58,7 @@ extension ServerMachines {
             if onOpenLogs?(name) != true {
                 Self.log.notice("Logs: \(name, privacy: .private) does not answer")
             }
-        case .showKey(let name), .changeCommitIdentity(let name), .checkGitAccess(let name), .addProject(let name),
-            .fixSandbox(let name):
+        case .showKey(let name), .changeCommitIdentity(let name), .addProject(let name), .fixSandbox(let name):
             continueSetup(name, resumed: SetupResume(of: action))
         case .retrySync(let name):
             connectionsSync?.retry(name)
@@ -192,7 +196,7 @@ extension ServerMachines {
 
     // MARK: - Git access and commits
 
-    /// Reads the server's key and the commits' name and email again, with this Mac's projects' origins.
+    /// Reads the server's key and the commits' name and email again.
     func lookAtGit(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
@@ -203,11 +207,9 @@ extension ServerMachines {
                 Self.log.error("Git access of \(name, privacy: .private) not read: \(error, privacy: .public)")
                 status = nil
             }
-            let origins = await kit.origins()
             // Re-check after await: the server may have gone, or been renamed.
             guard let name = currentName(of: remote) else { return }
             gits[name] = status
-            self.origins = origins
             refresh()
         }
     }
@@ -285,20 +287,19 @@ extension ServerMachines {
         refresh()
     }
 
-    /// Puts what the server's git has into its panel: Git access with this Mac's projects' hostings as Check access
-    /// last found them while it has its key, No key yet without; Commits as while it has a name and an email.
+    /// Puts what the server's git has into its panel: its key, or No key yet without; the hostings that refused it
+    /// and the first origin of its places it does not reach, which the bell names; Commits as while it has a name and
+    /// an email.
     func fillGit(of server: SavedServer, into detail: inout MachineDetail) {
         guard let status = gits[server.name] else { return }
         if status.key == nil {
             detail.git = .noKey
         } else {
-            let checked = hostingAccess[server.name] ?? [:]
+            let refused = (hostingAccess[server.name] ?? [:]).compactMap { hosting, access -> String? in
+                if case .denied = access { hosting } else { nil }
+            }
             detail.git = GitFacts(
-                hostings: GitHostings.of(origins).map { hosting in
-                    var hosting = hosting
-                    hosting.access = checked[hosting.host] ?? .unchecked
-                    return hosting
-                },
+                refused: refused.sorted(),
                 unreachableOrigin: deniedOrigins[server.name]?.first.map(PlaceAdder.shown(origin:))
             )
         }

@@ -162,6 +162,15 @@ struct MachinesModelTests {
         #expect(dev4.rows(detail).first { $0.label == "Git access" }?.lines[0].first?.text == "No key yet")
     }
 
+    /// The hostings are listed and checked on the setup card alone: the page shows the key and opens the card at it.
+    @Test func aServerWithItsKeyShowsItWithoutItsHostings() {
+        var detail = MachineDetail()
+        detail.git = GitFacts(refused: ["github.com"])
+        let row = Self.dev1.rows(detail).first { $0.label == "Git access" }
+        #expect(row?.lines == [[MachineFactRow.Span("Key for this server")]])
+        #expect(row?.links == [MachineFactRow.Link("Show key", .showKey("dev-1"))])
+    }
+
     @Test func aProjectNotOpenIsDimmedWithoutItsWorkspacesAndCanBeRemoved() {
         var detail = MachineDetail()
         detail.projects = [
@@ -206,7 +215,7 @@ struct MachinesModelTests {
         detail.hostVersion = "0.1.0 (1842)"
         detail.claude = ClaudeFacts(version: "2.1.96")
         detail.signIn = SignInFacts(method: .account, account: "me@example.com")
-        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: ["drakkar"], access: .fetchAndPush)])
+        detail.git = GitFacts()
         detail.commits = "Novak.J · deno@example.com"
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2)]
         let online = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8")
@@ -339,7 +348,7 @@ struct MachinesModelTests {
         let rows = dev4.rows(detail)
         #expect(rows.map(\.label) == ["Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Projects"])
         #expect(rows[2].lines == [[MachineFactRow.Span("not yet", .muted)]])
-        #expect(rows[3].lines == [[MachineFactRow.Span("not checked yet", .muted)]])
+        #expect(rows[3].lines == [[MachineFactRow.Span("not yet", .muted)]])
         #expect(rows[4].lines == [[MachineFactRow.Span("none yet", .muted)]])
         #expect(rows[2...].allSatisfy { $0.links.isEmpty })
         // Closed before the host was there: neither the host nor Claude Code has a line.
@@ -363,46 +372,31 @@ struct MachinesModelTests {
         #expect(row?.links.map(\.title) == ["Add a project…"])
     }
 
-    @Test func aFinishedSetupTellsWhatTheServerLacksInAOneLineStripWithTheLinkToIt() {
-        func left(_ detail: MachineDetail) -> MachineBanner? { Self.dev1.banner(detail) }
+    @Test func aSetupCardNotEndedOnItsLastStepLeavesAOneLineStripToContinueIt() {
+        func strip(_ detail: MachineDetail) -> MachineBanner? { Self.dev1.banner(detail) }
         var detail = MachineDetail()
         detail.git = .noKey
-        #expect(left(detail)?.text == "No project and no git access yet")
-        #expect(left(detail)?.title == nil && left(detail)?.look == .plain && left(detail)?.isStrip == true)
-        #expect(left(detail)?.action == MachineFactRow.Link("Continue setup…", .showKey("dev-1")))
+        #expect(strip(detail)?.text == "Setup not finished")
+        #expect(strip(detail)?.title == nil && strip(detail)?.look == .plain && strip(detail)?.isStrip == true)
+        #expect(strip(detail)?.action == MachineFactRow.Link("Continue setup…", .continueSetup("dev-1")))
         #expect(!Self.dev1.rows(detail).contains { $0.label == "Setup" })
-        // Checked and refused, or not checked yet, is not access.
-        detail.git = GitFacts(hostings: [
-            GitHosting(host: "github.com", projects: ["drakkar", "familiar"], access: .denied("Permission denied (publickey)")),
-            GitHosting(host: "gitlab.com", projects: ["drakkar"]),
-        ])
+        // What the server lacks is not asked for one by one: a project or git access does not change the strip.
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 0)]
-        #expect(left(detail)?.text == "Git access not checked yet")
-        #expect(left(detail)?.action == MachineFactRow.Link("Check…", .checkGitAccess("dev-1")))
-        detail.git?.hostings[1].access = .fetchAndPush
-        #expect(left(detail) == nil)
+        detail.git = GitFacts(refused: ["github.com"])
+        #expect(strip(detail)?.text == "Setup not finished")
+        // The setup card ended on its last step: what it left undone was the user's choice.
         detail.projects = []
-        #expect(left(detail)?.text == "No project on the server yet")
-        #expect(left(detail)?.action == MachineFactRow.Link("Add a project…", .addProject("dev-1")))
+        detail.git = .noKey
+        detail.setupCardDone = true
+        #expect(strip(detail) == nil)
         let projects = Self.dev1.rows(detail).first { $0.label == "Projects" }
         #expect(projects?.lines == [[MachineFactRow.Span("none yet", .muted)]])
         #expect(projects?.links == [MachineFactRow.Link("Add a project…", .addProject("dev-1"))])
-        // A key with no hosting to check is all Git access makes.
-        detail.git = GitFacts()
-        detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 0)]
-        #expect(left(detail) == nil)
-        // The setup card ended on its last step: what it left undone was the user's choice.
-        detail.git = .noKey
-        detail.projects = []
-        detail.setupCardDone = true
-        #expect(detail.stepsLeft == [.git, .project])
-        #expect(left(detail) == nil)
-        #expect(Self.dev1.rows(detail).first { $0.label == "Projects" }?.links.map(\.title) == ["Add a project…"])
         // This Mac has no setup.
         #expect(Self.thisMac.banner(MachineDetail()) == nil)
     }
 
-    @Test func theStepsLeftAreNotToldOfAServerThatDoesNotAnswerOrIsStillSetUp() {
+    @Test func theStripIsNotShownForAServerThatDoesNotAnswerOrIsStillSetUp() {
         var detail = MachineDetail()
         detail.git = .noKey
         let quiet: [MachineHealth] = [
@@ -410,10 +404,10 @@ struct MachinesModelTests {
         ]
         for health in quiet {
             let server = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12", health: health)
-            #expect(server.banner(detail)?.text.hasSuffix(" yet") != true, "\(health)")
+            #expect(server.banner(detail)?.text != "Setup not finished", "\(health)")
         }
         let noAccess = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12", health: .attention(.noGitAccess))
-        #expect(noAccess.banner(detail)?.text == "No project and no git access yet")
+        #expect(noAccess.banner(detail)?.text == "Setup not finished")
         // Offline, a server with no project keeps its Projects line; its Add a project… waits for the server.
         #expect(Self.home.rows(detail).first { $0.label == "Projects" }?.lines == [[.init("none yet", .muted)]])
     }

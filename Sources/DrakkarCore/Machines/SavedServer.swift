@@ -23,8 +23,8 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     package var syncConnections: Bool
     /// Whether the setup went past the sign-in: an unfinished one shows on the machine.
     package var setupFinished: Bool
-    /// The step the setup was closed at before its end, by its name (`install`, `signIn`…), where Continue setup…
-    /// picks it up; `nil` once it finished.
+    /// The step the setup card was closed at before its end, by its name (`install`, `signIn`…), where Continue
+    /// setup… picks it up; `nil` once the card was ended on its last step, or while not known.
     package var setupStep: String?
     /// Whether the user ended the setup card on its last step: the optional steps it left undone were their choice,
     /// and the panel no longer asks for them; `nil` until then.
