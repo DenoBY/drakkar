@@ -67,10 +67,22 @@ if [ -n "$COMMON" ] && [ "$MAIN" != "$ROOT" ]; then
     exit 0
   fi
   # A different build goes into a Vendor of the worktree's own: drop the link
-  # (never write through it) and SwiftPM's cached manifests, which may still
-  # point at the main checkout's.
+  # (never write through it).
   if [ -L "$VENDOR" ]; then rm "$VENDOR"; fi
-  rm -f "$HOME"/Library/Caches/org.swift.swiftpm/manifests/manifest.db*
+  # A manifest SwiftPM evaluated here before Vendor existed points at the main
+  # checkout's GhosttyKit, and SwiftPM keeps it by the manifest's text, not by
+  # what is on disk. Its cache serves every package on this Mac: only this
+  # package's manifests that took that fallback go.
+  MANIFESTS=$HOME/Library/Caches/org.swift.swiftpm/manifests/manifest.db
+  if [ -f "$MANIFESTS" ]; then
+    manifest=$(printf '%s' "$ROOT/Package.swift" | sed "s/'/''/g")
+    if ! sqlite3 -cmd '.timeout 10000' "$MANIFESTS" "DELETE FROM MANIFEST_CACHE
+      WHERE instr(CAST(value AS TEXT), '$manifest') > 0
+      AND instr(CAST(value AS TEXT), '../../../Vendor/GhosttyKit.xcframework') > 0;"; then
+      echo "Could not drop the cached manifests of $ROOT: swift package purge-cache drops every package's." >&2
+      exit 1
+    fi
+  fi
 fi
 
 if [ ! -d "$ARTIFACT/GhosttyKit.xcframework" ]; then
