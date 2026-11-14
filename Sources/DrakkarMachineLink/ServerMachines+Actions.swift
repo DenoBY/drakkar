@@ -6,29 +6,30 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Where a link of Settings › Machines opens the setup card of a server set up before.
-struct SetupResume {
-    var step: SetupStep
-    /// The requirement whose Fix on server… asks the sudo password at once: Fix on <machine>… of Automations.
-    var fixing: ServerRequirement.Kind?
-    /// Whether the install starts at once, as Set up… of a pane whose server lacks Claude Code asks.
-    var installs = false
+/// Where the setup card of a server in the list opens: the setup at a step, or the card of one task.
+enum SetupResume: Equatable {
+    /// The setup with its steps at `step`, as Continue setup… opens it; with `installs`, the install starts at once,
+    /// as Set up… of a pane whose server lacks Claude Code asks.
+    case step(SetupStep, installs: Bool = false)
+    /// The card of one task, as the links of the server's page open it.
+    case card(SetupTask)
 
-    /// Where the link of `action` opens the card: Show key, Set up git access… and Change… of Commits as at Git
-    /// access, Add a project… at First project, Fix on server… of a missing sandbox at Requirements with its sudo
-    /// password asked.
-    init(of action: MachineAction) {
+    /// The card the link of `action` opens: Show key and Set up git access… Git access, Change… of Commits as,
+    /// Add a project…, Fix on server… of a missing sandbox, and the sign-in's Change…, Replace token…, Sign in again….
+    static func card(of action: MachineAction) -> Self? {
         switch action {
-        case .addProject: self.init(step: .project)
-        case .fixSandbox: self.init(step: .requirements, fixing: .sandbox)
-        default: self.init(step: .git)
+        case .showKey: .card(.gitAccess)
+        case .changeCommitIdentity: .card(.commits)
+        case .addProject: .card(.addProject)
+        case .fixSandbox: .card(.fix(.sandbox))
+        case .signIn: .card(.signIn)
+        default: nil
         }
     }
 
-    init(step: SetupStep, fixing: ServerRequirement.Kind? = nil, installs: Bool = false) {
-        self.step = step
-        self.fixing = fixing
-        self.installs = installs
+    /// The task of a card of one; `nil` for the setup.
+    var task: SetupTask? {
+        if case .card(let task) = self { task } else { nil }
     }
 }
 
@@ -39,8 +40,8 @@ extension ServerMachines {
     func resumeOfSetup(_ name: String) -> SetupResume? {
         guard let saved = store.server(named: name) else { return nil }
         let step = saved.setupStep.flatMap(SetupStep.init(key:))
-        guard saved.setupFinished else { return step.flatMap { $0 > .install ? SetupResume(step: $0) : nil } }
-        return SetupResume(step: step ?? (gits[name]?.key == nil ? .git : .project))
+        guard saved.setupFinished else { return step.flatMap { $0 > .install ? .step($0) : nil } }
+        return .step(step ?? (gits[name]?.key == nil ? .git : .project))
     }
 
     /// Runs a link of a server's panel in Settings › Machines, its rename, or Remove machine.
@@ -59,7 +60,7 @@ extension ServerMachines {
                 Self.log.notice("Logs: \(name, privacy: .private) does not answer")
             }
         case .showKey(let name), .changeCommitIdentity(let name), .addProject(let name), .fixSandbox(let name):
-            continueSetup(name, resumed: SetupResume(of: action))
+            continueSetup(name, resumed: SetupResume.card(of: action))
         case .retrySync(let name):
             connectionsSync?.retry(name)
         default:

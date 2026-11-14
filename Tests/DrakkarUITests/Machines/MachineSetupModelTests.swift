@@ -4,6 +4,16 @@ import Testing
 @MainActor
 private final class RecordingSetting: MachineSetting {
     var calls: [String] = []
+    /// Whether the setup tells sudo asking no password: Fix on tries it first.
+    var looksAtSudo = false
+    /// Whether sudo asks no password on the server: Fix runs at once.
+    var sudoWithoutPassword = false
+
+    func fixWithoutPassword(_ requirement: ServerRequirement.Kind) async -> Bool {
+        guard sudoWithoutPassword else { return false }
+        calls.append("fix \(requirement.rawValue) without password")
+        return true
+    }
 
     func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {
         calls.append("fix \(requirement.rawValue) \(sudoPassword)")
@@ -77,7 +87,7 @@ struct MachineSetupModelTests {
         model.resume(at: .git)
         #expect(model.step == .git)
         #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
-        #expect(model.canOpen(.requirements) && !model.canOpen(.project))
+        #expect(model.canOpen(.requirements) && model.canOpen(.project) && model.canOpen(.done))
         model.commitName = "Novak.J"
         model.commitEmail = "deno@example.com"
         model.confirm()
@@ -180,7 +190,6 @@ struct MachineSetupModelTests {
         model.open(.requirements)
         #expect(model.step == .requirements)
         #expect(model.canOpen(.git))
-        #expect(!model.canOpen(.project))
         model.open(.git)
         model.back()
         #expect(model.step == .signIn)
@@ -196,7 +205,7 @@ struct MachineSetupModelTests {
         #expect(model.hostings[0].access == .checking)
         #expect(setting.calls.last == "access github.com")
         model.accessChecked("github.com", .denied("Permission denied (publickey)"))
-        #expect(model.skipTitle == "Set up later")
+        #expect(model.skipTitle == "Skip")
         model.skip()
         #expect(model.step == .project)
     }
@@ -218,7 +227,7 @@ struct MachineSetupModelTests {
         // Git access was left unchecked: no hosting took the key, so it has no tick.
         #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .project])
         model.accessChecked("github.com", .keyAccepted)
-        #expect(SetupStep.listed.allSatisfy(model.isPassed))
+        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn, .git, .project])
         var closed = 0
         model.onClose = { closed += 1 }
         model.confirm()
@@ -247,8 +256,8 @@ struct MachineSetupModelTests {
         #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
         #expect(!model.isDone(.git) && !model.isDone(.project))
         // A project the server had before the card opened counts.
-        model.hadProject = true
-        #expect(model.isPassed(.project))
+        model.projectsThere = ["drakkar"]
+        #expect(model.isPassed(.project) && !model.isSkipped(.project))
     }
 
     @Test func anotherProjectEndsTheSetupAndShowsWelcome() {
@@ -274,7 +283,7 @@ struct MachineSetupModelTests {
         model.cancelSetup()
         #expect(cancelled == 0)
         model.offersCancel = true
-        for step in SetupStep.listed {
+        for step in SetupStep.listed where step != .done {
             model.resume(at: step)
             #expect(model.hasCancelSetup, "\(step)")
         }
@@ -299,5 +308,131 @@ struct MachineSetupModelTests {
         model.askToFix(.linger)
         model.askToFix(.sandbox)
         #expect(model.requirements.map(\.fix) == [.none, .none, .none, .password])
+    }
+
+    @Test func gitProjectAndTheLastStepOpenOnlyOnceTheRequiredStepsAreDone() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.confirm()
+        model.confirm()
+        // At Claude sign-in: the steps passed open, the rest are greyed.
+        #expect(model.step == .signIn)
+        #expect(model.canOpen(.requirements) && model.canOpen(.install))
+        for step in [SetupStep.git, .project, .done] {
+            #expect(!model.canOpen(step) && model.isLocked(step), "\(step)")
+        }
+        model.open(.done)
+        #expect(model.step == .signIn)
+        model.confirm()
+        // Signed in: any of them opens, The server is ready too.
+        #expect(model.step == .git)
+        #expect(model.canOpen(.project) && model.canOpen(.done))
+        #expect(SetupStep.listed.allSatisfy { !model.isLocked($0) })
+        model.open(.done)
+        #expect(model.step == .done)
+        #expect(model.actionTitle == "Done" && !model.hasBack && model.skipTitle == nil)
+    }
+
+    @Test func onlyWhatIsDoneIsTickedAndAnOptionalStepLeftUndoneIsSkipped() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        for _ in 0..<3 { model.confirm() }
+        #expect(model.step == .git)
+        #expect(!model.isSkipped(.git) && !model.isSkipped(.project))
+        // Left without a hosting that took the key: skipped, no tick.
+        model.skip()
+        #expect(model.isSkipped(.git) && !model.isPassed(.git))
+        #expect(!model.isSkipped(.project))
+        // The last step reached: First project, not done, is skipped too.
+        model.open(.done)
+        #expect(model.isSkipped(.project) && !model.isPassed(.project))
+        #expect(!model.isPassed(.done))
+        // A hosting that takes the key later ticks Git access.
+        model.accessChecked("github.com", .fetchAndPush)
+        #expect(model.isPassed(.git) && !model.isSkipped(.git))
+        // Continue setup… at First project: Git access, not done, counts as skipped.
+        let resumed = self.model()
+        resumed.resume(at: .project)
+        #expect(resumed.isSkipped(.git) && !resumed.isSkipped(.project))
+        #expect(SetupStep.listed.filter(resumed.isPassed) == [.requirements, .install, .signIn])
+    }
+
+    @Test func aCardOfOneTaskHasNoStepsAndDoneOnlyCloses() {
+        let model = model()
+        var closed = 0
+        model.onClose = { closed += 1 }
+        model.openCard(.gitAccess)
+        #expect(model.task == .gitAccess)
+        #expect(SetupStep.listed.allSatisfy { !model.canOpen($0) })
+        #expect(KeyHintLine.line(model.taskHints) == "Esc close")
+        model.finish()
+        #expect(closed == 1 && setting.calls == ["close"])
+        #expect(SetupTask.gitAccess.title(on: "dev-1") == "Git access")
+        #expect(SetupTask.gitAccess.subtitle(on: "dev-1") == "dev-1")
+        #expect(SetupTask.addProject.title(on: "dev-1") == "Add a project to dev-1")
+        #expect(SetupTask.fix(.sandbox).title(on: "dev-1") == "Fix on dev-1")
+        #expect(SetupTask.fix(.sandbox).subtitle(on: "dev-1") == nil)
+    }
+
+    @Test func commitsAsSavesOnDoneAndEscCancels() {
+        let model = model()
+        model.commitName = "Novak.J"
+        model.commitEmail = "deno@example.com"
+        model.openCard(.commits)
+        #expect(KeyHintLine.line(model.taskHints) == "↵ done · Esc cancel")
+        // Esc: the card closes and the server's git keeps its own.
+        model.commitName = "Other"
+        model.close()
+        #expect(setting.calls == ["close"])
+        // An empty email: Done waits.
+        model.commitEmail = " "
+        #expect(!model.canFinish)
+        model.finish()
+        #expect(setting.calls == ["close"])
+        model.commitEmail = " o@example.com "
+        model.confirm()
+        #expect(setting.calls == ["close", "identity Other o@example.com", "close"])
+    }
+
+    @Test func theSignInCardShowsTheWaysSignsInAndStays() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me@example.com", method: .token)
+        model.openCard(.signIn)
+        #expect(model.choosesSignIn && model.method == .token)
+        #expect(setting.calls.last == "prepare token")
+        model.signInSecret = " sk-ant-oat01-y "
+        model.confirm()
+        #expect(setting.calls.last == "signIn token sk-ant-oat01-y")
+        model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .token))
+        // No setup moves on, nothing synced: the card stays, saying so.
+        #expect(model.task == .signIn && model.step == .requirements)
+        #expect(model.signedInNow && model.choosesSignIn)
+        #expect(!setting.calls.contains { $0.hasPrefix("sync") })
+    }
+
+    @Test func addOfTheProjectCardHandsOverToAddTo() {
+        let model = model()
+        model.projectsThere = ["backend"]
+        model.openCard(.addProject)
+        model.add("drakkar")
+        #expect(setting.calls == ["add drakkar"])
+    }
+
+    @Test func fixOnRunsAtOnceWhereSudoAsksNoPasswordElseAsksIt() async {
+        setting.looksAtSudo = true
+        let model = model()
+        model.openCard(.fix(.linger))
+        #expect(model.requirements[2].fix == .running)
+        #expect(await eventually { model.requirements[2].fix == .password })
+        #expect(setting.calls.isEmpty)
+        setting.sudoWithoutPassword = true
+        let other = self.model()
+        other.openCard(.fix(.linger))
+        #expect(await eventually { setting.calls == ["fix linger without password"] })
+        #expect(other.requirements[2].fix == .running)
+        // A requirement met has nothing to run.
+        let met = self.model()
+        met.openCard(.fix(.system))
+        #expect(met.requirements[0].fix == .none)
     }
 }

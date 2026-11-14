@@ -100,8 +100,8 @@ extension ServerMachines {
         }
     }
 
-    /// Continue setup… and Sign in again… of a server in the list: the setup opens over its ssh, the server looked
-    /// at anew; with `resumed`, at that step of the card, as the links of Settings › Machines open it.
+    /// Continue setup… and the links of a server's page: the setup opens over its ssh, the server looked at anew; with
+    /// `resumed`, at that step, or the card of one task the link opens.
     ///
     /// The card comes up at the click, with a spinner until what it opens on came from the server, or why it did not.
     func continueSetup(_ name: String, resumed: SetupResume? = nil) {
@@ -118,7 +118,7 @@ extension ServerMachines {
             port: saved.port,
             configHost: saved.configHost
         )
-        let opener = showOpening(name, subtitle: saved.address)
+        let opener = showOpening(name, subtitle: saved.address, task: resumed?.task)
         Task {
             // Closed before the sign-in began: nothing to stop.
             guard opening === opener else { return }
@@ -137,9 +137,9 @@ extension ServerMachines {
         }
     }
 
-    /// Shows the setup's card at once, a spinner in it until its setup comes.
-    private func showOpening(_ name: String, subtitle: String) -> SetupOpener {
-        let opener = SetupOpener(name: name, card: MachineSetupOpening(machine: name, subtitle: subtitle))
+    /// Shows the setup's card, or the card of `task`, at once, a spinner in it until its setup comes.
+    private func showOpening(_ name: String, subtitle: String, task: SetupTask? = nil) -> SetupOpener {
+        let opener = SetupOpener(name: name, card: MachineSetupOpening(machine: name, subtitle: subtitle, task: task))
         opener.card.onClose = { [weak self, weak opener] in
             guard let opener else { return }
             self?.closeOpening(opener)
@@ -209,14 +209,17 @@ extension ServerMachines {
         let model = setter.makeModel()
         // What this run knows of the server: a hosting that took its key and a project there tick their steps.
         for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
-        model.hadProject = !(projects[name] ?? []).isEmpty
+        model.projectsThere = Set((projects[name] ?? []).map(\.name))
         model.onClose = { [weak self] in self?.closeSetup() }
         model.offersCancel = store.server(named: name)?.setupFinished == false
         model.onCancelSetup = { [weak self] in self?.cancelSetup() }
         model.onOpenInTab = { [weak self] command in self?.onOpenInTab?(command) }
         model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
         if let resumed {
-            await setter.resume(at: resumed.step, fixing: resumed.fixing)
+            switch resumed {
+            case .step(let step, _): await setter.resume(at: step)
+            case .card(let task): await setter.openCard(task)
+            }
             // Re-check after await: the card may have been closed, or the server gone or renamed.
             guard isOpen(opener, of: name, remote: remote), let current = currentName(of: remote) else { return }
             name = current
@@ -225,7 +228,7 @@ extension ServerMachines {
         setup = SetupCard(name: name, setter: setter, model: model, shown: opener.shown)
         opener.card.loaded(model)
         // Set up… of a pane whose server lacks Claude Code: Install, as its button on Requirements would.
-        if resumed?.installs == true { model.confirm() }
+        if resumed == .step(.requirements, installs: true) { model.confirm() }
     }
 
     /// Takes what the setup tells of the server by its client, not its name: it may be renamed while the card is up.
@@ -250,7 +253,7 @@ extension ServerMachines {
         }
         setter.onAddProject = { [weak self] project in
             guard let self, let name = currentName(of: remote) else { return }
-            // Add to takes over from the setup, which is done by then.
+            // Add to takes over from the card: the setup is done by then, Add a project to has done its part.
             closeSetup(atItsEnd: true)
             onAddProject?(name, project)
         }
@@ -288,15 +291,17 @@ extension ServerMachines {
     ///   - startingLink: Whether the server's link starts, once its setup finished or Install ran: a setup closed
     ///     before Install puts nothing on the server, not even an update of a host left there before, until Install or
     ///     Continue setup… asks for it.
-    ///   - atItsEnd: Whether the user ended the card on its last step another way than from Done, as Add <project>…
-    ///     does.
+    ///   - atItsEnd: Whether the user ended the setup on its last step another way than from Done, as Add <project>…
+    ///     does; a card of one task ends no setup.
     func closeSetup(startingLink: Bool = true, atItsEnd: Bool = false) {
         guard let open = setup else { return }
         setup = nil
         open.shown.close()
         let finished = store.server(named: open.name)?.setupFinished != false
         let saved = store.server(named: open.name)
-        if atItsEnd || open.model.step == .done {
+        // A card of one task leaves the setup where it was: its strip and Continue setup… stay as they were.
+        let isSetup = open.model.task == nil
+        if isSetup, atItsEnd || open.model.step == .done {
             // Gone through to its end, the card left its optional steps undone by the user's choice: the panel stops
             // asking for them.
             if saved?.setupCardDone != true || saved?.setupStep != nil {
@@ -306,15 +311,16 @@ extension ServerMachines {
                 }
                 refresh()
             }
-        } else if !finished || saved?.setupCardDone != true {
+        } else if isSetup, !finished || saved?.setupCardDone != true {
             // Where Continue setup… picks it up, and what Settings › Machines says an unfinished setup stopped at.
             store.update(open.name) { $0.setupStep = open.model.step.key }
             refresh()
         }
         let installed = !open.model.installItems.isEmpty
         if startingLink, finished || installed, let remote = remotes[open.name] { Task { await remote.start() } }
-        // Its git step may have made the key or set the commits' name and email.
-        lookAtGit(open.name)
+        // Its git step may have made the key or set the commits' name and email. Commits as tells what the server's
+        // git took once it took it: a look now may read the old name and come back after.
+        if open.model.task != .commits { lookAtGit(open.name) }
     }
 
     /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes as Remove machine

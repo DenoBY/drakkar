@@ -2,12 +2,12 @@ import DrakkarCore
 import Foundation
 import Observation
 
-/// A step of setting a server up, in order; Done follows the last.
+/// A step of setting a server up, in order; The server is ready is the last.
 package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
     case requirements, install, signIn, git, project, done
 
-    /// The steps listed on the left.
-    package static let listed: [SetupStep] = [.requirements, .install, .signIn, .git, .project]
+    /// The steps listed on the left, the last among them.
+    package static let listed: [SetupStep] = allCases
 
     package var title: String {
         switch self {
@@ -16,7 +16,7 @@ package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
         case .signIn: "Claude sign-in"
         case .git: "Git access"
         case .project: "First project"
-        case .done: "Done"
+        case .done: "The server is ready"
         }
     }
 
@@ -42,6 +42,40 @@ package enum SetupStep: Int, CaseIterable, Comparable, Sendable {
     }
 
     package static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// One thing to change on a server set up before, as a link of its page opens it: a card of its own, without the
+/// steps of the setup.
+package enum SetupTask: Hashable, Sendable {
+    /// Show key and Set up git access…: the server's key and the hostings of the user's projects.
+    case gitAccess
+    /// Change…, Replace token… and Sign in again… of the Claude sign-in.
+    case signIn
+    /// Change… of Commits as: the name and email of the server's commits.
+    case commits
+    /// Add a project…: the projects of Welcome with an origin.
+    case addProject
+    /// Fix on server… of a requirement the server lacks.
+    case fix(ServerRequirement.Kind)
+
+    /// The card's title, with the server's name in it where the title is an action: `Add a project to dev-1`.
+    package func title(on machine: String) -> String {
+        switch self {
+        case .gitAccess: "Git access"
+        case .signIn: "Claude sign-in"
+        case .commits: "Commits as"
+        case .addProject: "Add a project to \(machine)"
+        case .fix: "Fix on \(machine)"
+        }
+    }
+
+    /// The server's name after the title, grey, where the title does not name it.
+    package func subtitle(on machine: String) -> String? {
+        switch self {
+        case .gitAccess, .signIn, .commits: machine
+        case .addProject, .fix: nil
+        }
+    }
 }
 
 /// One line of what the server has and lacks, from the first look at it.
@@ -284,6 +318,10 @@ package final class MachineSetupModel {
     package private(set) var step: SetupStep = .requirements
     /// The furthest step reached: a click goes back to any step up to it.
     package private(set) var reached: SetupStep = .requirements
+    /// The optional steps left undone: their circle stays empty, `skipped` in place of `optional`.
+    private var leftUndone: Set<SetupStep> = []
+    /// The one thing the card changes, opened from a link of the server's page; `nil` for the setup with its steps.
+    package private(set) var task: SetupTask?
 
     package var requirements: [ServerRequirement]
     /// The requirement whose fix asks for the sudo password.
@@ -294,6 +332,8 @@ package final class MachineSetupModel {
 
     /// The sign-in found on the server, `nil` while there is none.
     package var signedIn: ClaudeSignedIn?
+    /// Whether the sign-in shown took in this card: Claude sign-in says `signed in just now`.
+    package private(set) var signedInNow = false
     /// The user asked to sign in another way though a sign-in is there.
     package private(set) var changingSignIn = false
     package var method: ClaudeSignInMethod = .account {
@@ -333,8 +373,11 @@ package final class MachineSetupModel {
     @ObservationIgnored package var onOpenInTab: ((String) -> Void)?
     /// The project put on the server, for the summary.
     package private(set) var placedProject: (name: String, path: String)?
-    /// Whether the server had a project before the card opened: First project counts as done.
-    package var hadProject = false
+    /// The names of the projects the server had before the card opened: First project counts as done with one, and
+    /// Add a project to greys them.
+    package var projectsThere: Set<String> = []
+    /// Whether the server had a project before the card opened.
+    package var hadProject: Bool { !projectsThere.isEmpty }
 
     /// Closes the card; the machine stays in Settings › Machines.
     @ObservationIgnored package var onClose: (() -> Void)?
@@ -361,28 +404,58 @@ package final class MachineSetupModel {
 
     // MARK: - Steps
 
-    /// Whether a click on `step` in the list opens it.
+    /// Whether a click on `step` in the list opens it: a step reached; Git access, First project and The server is
+    /// ready too once Requirements, Install and Claude sign-in are done.
     package func canOpen(_ step: SetupStep) -> Bool {
-        step <= reached && step != self.step
+        guard task == nil, step != self.step else { return false }
+        return step <= reached || ((step.isOptional || step == .done) && requiredDone)
     }
 
-    /// Opens a step already reached.
+    /// Whether Requirements, Install and Claude sign-in are behind: the server works.
+    private var requiredDone: Bool { reached > .signIn }
+
+    /// Opens a step of the list.
     package func open(_ step: SetupStep) {
         guard canOpen(step) else { return }
-        self.step = step
-    }
-
-    /// Opens the setup of a server set up before at `step`, as the links of Settings › Machines do: the steps before it
-    /// count as passed.
-    package func resume(at step: SetupStep) {
         advance(to: step)
     }
 
-    /// Whether the step's tick shows in the list: passed, and not the one shown; an optional one only once done, not
-    /// when it was skipped.
+    /// Opens the setup at `step`, as Continue setup… does: the steps before it count as passed, the optional ones
+    /// among them not done as skipped.
+    package func resume(at step: SetupStep) {
+        leftUndone.formUnion(SetupStep.listed.filter { $0 < step && $0.isOptional })
+        advance(to: step)
+    }
+
+    /// Opens the card of `task` alone, as a link of the server's page does: Claude sign-in shows the ways to sign in,
+    /// Fix on runs the fix, or asks the sudo password for it.
+    package func openCard(_ task: SetupTask) {
+        self.task = task
+        switch task {
+        case .signIn: changeSignIn()
+        case .fix(let kind): if unmet.contains(where: { $0.kind == kind }) { askToFix(kind) }
+        case .gitAccess, .commits, .addProject: break
+        }
+    }
+
+    /// Whether the step's tick shows in the list: a required step passed; an optional one only once done, not when it
+    /// was skipped; never The server is ready.
     package func isPassed(_ step: SetupStep) -> Bool {
-        let passed = step < reached || (reached == .done && step != .done)
-        return passed && (!step.isOptional || isDone(step))
+        switch step {
+        case .git, .project: isDone(step)
+        case .done: false
+        default: step < reached
+        }
+    }
+
+    /// Whether an optional step was left undone: its circle stays empty and it says `skipped`.
+    package func isSkipped(_ step: SetupStep) -> Bool {
+        step.isOptional && leftUndone.contains(step) && !isDone(step)
+    }
+
+    /// Whether a step is out of reach yet: greyed in the list, with no hover.
+    package func isLocked(_ step: SetupStep) -> Bool {
+        step != self.step && !canOpen(step) && step > reached
     }
 
     /// Whether an optional step did its job: Git access once a hosting takes the server's key, First project once the
@@ -395,9 +468,12 @@ package final class MachineSetupModel {
         }
     }
 
+    /// Shows `next`: an optional step left undone counts as skipped, and so do all of them once the last step shows.
     private func advance(to next: SetupStep) {
+        if step.isOptional, next != step, !isDone(step) { leftUndone.insert(step) }
         step = next
         if next > reached { reached = next }
+        if next == .done { leftUndone.formUnion(SetupStep.listed.filter(\.isOptional)) }
     }
 
     /// Whether a requirement still keeps the host from installing.
@@ -410,8 +486,9 @@ package final class MachineSetupModel {
         !installItems.isEmpty && installItems.allSatisfy { $0.progress == .done }
     }
 
-    /// Whether the sign-in step shows the ways to sign in rather than the sign-in found.
-    package var choosesSignIn: Bool { signedIn == nil || changingSignIn }
+    /// Whether the sign-in step shows the ways to sign in rather than the sign-in found; the card of Claude sign-in
+    /// always does.
+    package var choosesSignIn: Bool { signedIn == nil || changingSignIn || task == .signIn }
 
     // MARK: - Footer
 
@@ -436,17 +513,11 @@ package final class MachineSetupModel {
         }
     }
 
-    /// The link on the left of the footer: Set up later on Git access, Skip on First project.
-    package var skipTitle: String? {
-        switch step {
-        case .git: "Set up later"
-        case .project: "Skip"
-        default: nil
-        }
-    }
+    /// Skip of the optional steps.
+    package var skipTitle: String? { step.isOptional ? "Skip" : nil }
 
     /// Back on the steps after the install; the install itself runs on.
-    package var hasBack: Bool { step == .signIn || step == .git }
+    package var hasBack: Bool { step == .signIn || step.isOptional }
 
     /// Whether the footer shows Cancel setup: on every step but Done.
     package var hasCancelSetup: Bool { offersCancel && step != .done }
@@ -462,23 +533,20 @@ package final class MachineSetupModel {
         }
     }
 
-    /// ↵ and the default button.
+    /// ↵ and the default button; in a card of one task, Sign in of Claude sign-in, else Done.
     package func confirm() {
+        if let task {
+            if task == .signIn { signInNow() } else { finish() }
+            return
+        }
         guard canConfirm, let setting else { return }
         switch step {
         case .requirements:
-            advance(to: .install)
-            if installItems.isEmpty || !isInstalled { setting.install() }
+            startInstall(setting)
         case .install:
             advance(to: .signIn)
         case .signIn:
-            if choosesSignIn {
-                signInFailure = nil
-                setting.signIn(method, secret: signInSecret.trimmingCharacters(in: .whitespaces))
-                signInSecret = ""
-            } else {
-                leaveSignIn()
-            }
+            if choosesSignIn { signInNow() } else { leaveSignIn() }
         case .git:
             leaveGit(setting)
         case .project:
@@ -486,6 +554,12 @@ package final class MachineSetupModel {
         case .done:
             close()
         }
+    }
+
+    /// Install of Requirements: the install starts, unless it ran.
+    private func startInstall(_ setting: any MachineSetting) {
+        advance(to: .install)
+        if installItems.isEmpty || !isInstalled { setting.install() }
     }
 
     /// Add <project>… on First project; Another project or folder… ends the setup and shows Welcome.
@@ -510,7 +584,7 @@ package final class MachineSetupModel {
     /// Back: the step before.
     package func back() {
         guard hasBack, let previous = SetupStep(rawValue: step.rawValue - 1) else { return }
-        step = previous
+        advance(to: previous)
     }
 
     /// Set up later and Skip: the step is left for later.
@@ -604,12 +678,17 @@ package final class MachineSetupModel {
         setting?.prepareSignIn(nil)
     }
 
-    /// The server signed in: the sign-in step can move on.
+    /// The server signed in: the sign-in step can move on; the card of Claude sign-in stays, saying so.
     package func signedIn(_ signIn: ClaudeSignedIn) {
         signedIn = signIn
         changingSignIn = false
         signInFailure = nil
         signInURL = nil
+        signInSecret = ""
+        guard task == nil else {
+            signedInNow = true
+            return
+        }
         if step == .signIn { leaveSignIn() }
     }
 
@@ -636,6 +715,47 @@ package final class MachineSetupModel {
     package func accessChecked(_ host: String, _ access: GitHosting.Access) {
         guard let index = hostings.firstIndex(where: { $0.host == host }) else { return }
         hostings[index].access = access
+    }
+
+    // MARK: - A card of one task
+
+    /// Sign in of the card of Claude sign-in, by its button or ↵ in its field.
+    package func signInNow() {
+        let secret = signInSecret.trimmingCharacters(in: .whitespaces)
+        guard !secret.isEmpty, let setting else { return }
+        signInFailure = nil
+        setting.signIn(method, secret: secret)
+        signInSecret = ""
+    }
+
+    /// Whether Done of the card can be clicked: Commits as wants both a name and an email.
+    package var canFinish: Bool {
+        guard task == .commits else { return true }
+        return !commitName.trimmingCharacters(in: .whitespaces).isEmpty
+            && !commitEmail.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The key hints of the card: Commits as is a form that Done saves and Esc cancels; the rest act at once and Done
+    /// only closes.
+    package var taskHints: [KeyHint] {
+        task == .commits ? [KeyHint("↵", "done"), KeyHint("Esc", "cancel")] : [KeyHint("Esc", "close")]
+    }
+
+    /// Done of the card: Commits as gives the server's git the name and email typed; the card closes.
+    package func finish() {
+        guard canFinish else { return }
+        if task == .commits {
+            setting?.setIdentity(
+                name: commitName.trimmingCharacters(in: .whitespaces),
+                email: commitEmail.trimmingCharacters(in: .whitespaces)
+            )
+        }
+        close()
+    }
+
+    /// Add… of a project in Add a project to: the sheet of how it gets to the server follows.
+    package func add(_ project: String) {
+        setting?.addProject(project)
     }
 
     // MARK: - Project and done

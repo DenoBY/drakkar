@@ -374,7 +374,7 @@ struct ServerMachinesTests {
         return (machines, store)
     }
 
-    @Test func theServersPanelShowsItsGitAccessAndCommitsAndTheirLinksOpenTheSetupAtGitAccess() async throws {
+    @Test func theServersPanelShowsItsGitAccessAndCommitsAndTheirLinksOpenTheirCards() async throws {
         let (machines, store) = try await onlineServer()
         #expect(await eventually { machines.model.details["dev-1"]?.commits == "Novak.J · deno@example.com" })
         #expect(machines.model.details["dev-1"]?.git != nil)
@@ -384,25 +384,50 @@ struct ServerMachinesTests {
         #expect(link == MachineFactRow.Link("Continue setup…", .continueSetup("dev-1")))
         machines.perform(link.action)
         #expect(await eventually { machines.setup?.model.step == .project })
+        #expect(machines.setup?.model.task == nil)
         machines.setup?.model.close()
         machines.perform(.showKey("dev-1"))
-        #expect(await eventually { machines.setup?.model.step == .git })
+        #expect(await eventually { machines.setup?.model.task == .gitAccess })
+        let key = try #require(machines.setup?.model)
+        #expect(key.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-1")
+        key.finish()
+        #expect(machines.setup == nil)
+        machines.perform(.changeCommitIdentity("dev-1"))
+        #expect(await eventually { machines.setup?.model.task == .commits })
         let model = try #require(machines.setup?.model)
-        #expect(model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-1")
         #expect(model.commitName == "Novak.J" && model.commitEmail == "deno@example.com")
-        #expect(SetupStep.listed.filter(model.isPassed) == [.requirements, .install, .signIn])
-        // Change… puts what is typed in place of the server's own.
+        // Done puts what is typed in place of the server's own.
         try await host.answer("gitAccess.identity.set", with: GitIdentity(name: "Other", email: "o@example.com"))
         model.commitName = "Other"
         model.commitEmail = "o@example.com"
-        model.confirm()
+        model.finish()
+        #expect(machines.setup == nil)
         #expect(await eventually { machines.model.details["dev-1"]?.commits == "Other · o@example.com" })
         let set = try #require(await host.params(of: "gitAccess.identity.set").last ?? nil)
         let call = try JSONDecoder().decode(GitAccessCall.self, from: JSONEncoder().encode(set))
         #expect(call == .identitySet(name: "Other", email: "o@example.com", replacing: true))
-        model.close()
-        machines.perform(.addProject("dev-1"))
-        #expect(await eventually { machines.setup?.model.step == .project })
+        await store.stop()
+    }
+
+    @Test func eachLinkOfTheServersPageOpensItsOwnCardNotTheSetup() async throws {
+        let (machines, store) = try await onlineServer()
+        let links: [(MachineAction, SetupTask)] = [
+            (.showKey("dev-1"), .gitAccess),
+            (.signIn("dev-1"), .signIn),
+            (.changeCommitIdentity("dev-1"), .commits),
+            (.addProject("dev-1"), .addProject),
+            (.fixSandbox("dev-1"), .fix(.sandbox)),
+        ]
+        for (action, task) in links {
+            machines.perform(action)
+            // Up at the click as that card, without the steps.
+            #expect(machines.opening?.card.task == task, "\(action)")
+            #expect(await eventually { machines.setup?.model.task == task }, "\(action)")
+            machines.setup?.model.close()
+            #expect(machines.setup == nil)
+        }
+        // None of them moved the setup: the strip and Continue setup… stay where they were.
+        #expect(store.servers.first?.setupStep == nil && store.servers.first?.setupCardDone == nil)
         await store.stop()
     }
 
@@ -413,16 +438,19 @@ struct ServerMachinesTests {
             machines.model.details["dev-1"].flatMap { machines.model.servers.first?.banner($0) }
         }
         #expect(strip()?.text == "Setup not finished")
-        // Closed before its last step, the card leaves the strip up, and Continue setup… picks it up where it was.
-        machines.perform(.showKey("dev-1"))
-        #expect(await eventually { machines.setup?.model.step == .git })
-        machines.setup?.model.close()
+        // Closed before its last step, the setup leaves the strip up, and Continue setup… picks it up where it was.
+        machines.perform(.continueSetup("dev-1"))
+        #expect(await eventually { machines.setup?.model.step == .project })
+        let first = try #require(machines.setup?.model)
+        first.back()
+        #expect(first.step == .git)
+        first.close()
         #expect(store.servers.first?.setupCardDone == nil)
         #expect(store.servers.first?.setupStep == "git")
         #expect(strip()?.text == "Setup not finished")
         machines.perform(.continueSetup("dev-1"))
         #expect(await eventually { machines.setup?.model.step == .git })
-        // Set up later, then Skip and Done: the user decided.
+        // Skip, Skip, then Done: the user decided.
         let model = try #require(machines.setup?.model)
         model.skip()
         #expect(model.step == .project)
@@ -449,7 +477,7 @@ struct ServerMachinesTests {
         machines.perform(.addProject("dev-1"))
         #expect(machines.opening === opener && seen.cards.count == 1)
         gate.open()
-        #expect(await eventually { machines.setup?.model.step == .git })
+        #expect(await eventually { machines.setup?.model.task == .gitAccess })
         #expect(opener.card.model === machines.setup?.model)
         #expect(machines.setup?.shown === opener.shown && machines.opening == nil)
         #expect(seen.cards.count == 1)
@@ -470,7 +498,7 @@ struct ServerMachinesTests {
         let again = try #require(machines.opening)
         #expect(await eventually { gate.held == 2 })
         gate.open()
-        #expect(await eventually { machines.setup?.model.step == .git })
+        #expect(await eventually { machines.setup?.model.task == .gitAccess })
         #expect(machines.setup?.shown === again.shown && opener.card.model == nil)
         await store.stop()
     }
@@ -622,8 +650,9 @@ struct ServerMachinesTests {
 
     @Test func aSetupOpenedOnAServerSetUpBeforeOffersNoCancelSetup() async throws {
         let (machines, store) = try await onlineServer()
-        machines.perform(.showKey("dev-1"))
-        #expect(await eventually { machines.setup?.model.step == .git })
+        machines.perform(.continueSetup("dev-1"))
+        #expect(await eventually { machines.setup != nil })
+        #expect(machines.setup?.model.task == nil)
         #expect(machines.setup?.model.hasCancelSetup == false)
         await store.stop()
     }

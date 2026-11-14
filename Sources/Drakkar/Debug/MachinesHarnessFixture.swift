@@ -13,7 +13,8 @@ import os
 /// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
 /// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
-/// done, loading, loading-failed>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
+/// done, loading, loading-failed, card-git, card-signin, card-commits, card-project, card-fix (the cards of one task
+/// the links of a server's page open)>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
 /// settings-machines-<dev, left (setup card not ended, no key, no project yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
 /// mac, empty, remove, remove-stopping, remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
@@ -304,12 +305,30 @@ enum MachinesHarnessFixture {
             setting: setting
         )
         fill(model, installing: step == "install")
-        if step.hasPrefix("req") {
+        if let task = task(of: step) {
+            model.signedIn = ClaudeSignedIn(account: "deno@example.com", method: .account)
+            model.accessChecked("github.com", .fetchAndPush)
+            model.accessChecked("gitlab.com", .denied("Permission denied (publickey)"))
+            model.projectsThere = ["backend"]
+            model.openCard(task)
+        } else if step.hasPrefix("req") {
             fix(model, step)
         } else {
             walk(model, to: step)
         }
         return model
+    }
+
+    /// The card of one task a `card-…` state shows.
+    private static func task(of step: String) -> SetupTask? {
+        switch step {
+        case "card-git": .gitAccess
+        case "card-signin": .signIn
+        case "card-commits": .commits
+        case "card-project": .addProject
+        case "card-fix": .fix(.sandbox)
+        default: nil
+        }
     }
 
     private static func requirements(blocking: Bool) -> [ServerRequirement] {
@@ -403,6 +422,7 @@ enum MachinesHarnessFixture {
                 note: "Clone from origin into ~/projects/drakkar. Its Backlog and shared settings come along."
             ),
             SetupProjectChoice(name: "backend", origin: "gitlab.com:acme/backend", note: "Open on this Mac."),
+            SetupProjectChoice(name: "apex_lap", origin: "github.com:DenoBY/apex_lap", note: ""),
         ]
         model.pickedProject = "drakkar"
     }

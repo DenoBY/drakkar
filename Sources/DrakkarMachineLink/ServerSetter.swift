@@ -397,12 +397,16 @@ package final class ServerSetter: MachineSetting {
 
     // MARK: - Git
 
-    /// Shows the server's key, made when it has none, and the commits' name and email it has.
-    private func prepareGit() async {
+    /// Shows the server's key, made when it has none unless `makingKey` is false, and the commits' name and email it
+    /// has.
+    private func prepareGit(makingKey: Bool = true) async {
         do {
             let status = try await git.status()
-            let key = if let key = status.key { key } else { try await git.createKey() }
-            model?.serverKey = key.publicKey
+            if let key = status.key {
+                model?.serverKey = key.publicKey
+            } else if makingKey {
+                model?.serverKey = try await git.createKey().publicKey
+            }
             if let name = status.identity.name { model?.commitName = name }
             if let email = status.identity.email { model?.commitEmail = email }
         } catch {
@@ -454,13 +458,11 @@ package final class ServerSetter: MachineSetting {
 
     // MARK: - Opened from Settings › Machines
 
-    /// Opens the card of a server set up before at `step`, as the links of Settings › Machines do: the install and the
-    /// sign-in show what the server has, Git access its key and identity.
+    /// Opens the setup of a server in the list at `step`, as Continue setup… does: the install and the sign-in show
+    /// what the server has, Git access its key and identity.
     ///
-    /// - Parameters:
-    ///   - step: The step the card opens at.
-    ///   - fixing: The requirement whose Fix on server… asks the sudo password at once, when the server lacks it.
-    func resume(at step: SetupStep, fixing: ServerRequirement.Kind? = nil) async {
+    /// - Parameter step: The step the card opens at.
+    func resume(at step: SetupStep) async {
         replacesIdentity = true
         if step > .install {
             let claudeVersion = try? await claude.status().current
@@ -481,11 +483,25 @@ package final class ServerSetter: MachineSetting {
             model?.signedIn = Self.signedIn(status)
         }
         if step >= .git { await prepareGit() }
-        guard let model else { return }
-        model.resume(at: step)
-        if let fixing, model.requirements.contains(where: { $0.kind == fixing && $0.command != nil }) {
-            model.askToFix(fixing)
+        model?.resume(at: step)
+    }
+
+    /// Opens the card of `task` of a server set up before, as a link of its page does: Git access shows the server's
+    /// key, made when it has none, Commits as the name and email the server's git has, Claude sign-in the sign-in
+    /// found.
+    func openCard(_ task: SetupTask) async {
+        replacesIdentity = true
+        switch task {
+        case .gitAccess:
+            await prepareGit()
+        case .commits:
+            await prepareGit(makingKey: false)
+        case .signIn:
+            if let status = try? await claude.authStatus(), status.signedIn { model?.signedIn = Self.signedIn(status) }
+        case .addProject, .fix:
+            break
         }
+        model?.openCard(task)
     }
 
     // MARK: - Project

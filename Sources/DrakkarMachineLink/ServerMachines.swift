@@ -832,9 +832,9 @@ package final class ServerMachines {
         case .continueSetup(let name):
             continueSetup(name, resumed: resumeOfSetup(name))
         case .signIn(let name):
-            continueSetup(name, resumed: SetupResume(step: .signIn))
+            continueSetup(name, resumed: .card(.signIn))
         case .installClaude(let name):
-            continueSetup(name, resumed: SetupResume(step: .requirements, installs: true))
+            continueSetup(name, resumed: .step(.requirements, installs: true))
         case .addTo(let project, let name):
             onAddTo?(project, name)
         case .removeFrom(let project, let name):

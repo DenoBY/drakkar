@@ -183,9 +183,11 @@ extension MachineCard {
         setup(MachineSetupOpening(ready: model))
     }
 
-    /// The setup card of `opening`, up before its setup came; Esc closes it, an install under way goes on.
+    /// The setup card of `opening`, or the card of its one task, up before its setup came; Esc closes it, an install
+    /// under way goes on.
     package static func setup(_ opening: MachineSetupOpening) -> MachineCard {
-        let card = MachineCard(width: MachineSetupMetrics.width) { AnyView(MachineSetupOpeningView(opening: opening)) }
+        let width = opening.task == nil ? MachineSetupMetrics.width : MachineSetupMetrics.taskWidth
+        let card = MachineCard(width: width) { AnyView(MachineSetupOpeningView(opening: opening)) }
         card.onCancel = { opening.close() }
         return card
     }
