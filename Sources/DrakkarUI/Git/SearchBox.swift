@@ -1,8 +1,9 @@
 import AppKit
 import DrakkarCore
 
-/// A field with a search icon and a muted note at the right: `⌕ feat         3 matches`.
-package final class SearchBox: Surface {
+/// A field with a search icon and a muted note at the right: `⌕ feat         3 matches`; the border turns accent
+/// while the field has the keyboard.
+package final class SearchBox: FieldSurface {
     /// The editable text field inside.
     let field = NSTextField()
     /// The note at the right edge, such as a match count.
@@ -22,11 +23,8 @@ package final class SearchBox: Surface {
         icon = IconView(.search, size: iconSize, color: Theme.Color.textMuted)
         self.padding = padding
         self.iconSize = iconSize
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.sm
-        )
+        super.init()
+        input = field
         field.font = font
         field.textColor = Theme.Color.textPrimary.nsColor
         field.isBordered = false

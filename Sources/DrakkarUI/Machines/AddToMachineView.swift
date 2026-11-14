@@ -16,6 +16,7 @@ enum AddToMachineMetrics {
 struct AddToMachineView: View {
     @Bindable var model: AddToMachineModel
     @Environment(\.settingsFonts) private var fonts
+    @FocusState private var pathFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -87,14 +88,10 @@ struct AddToMachineView: View {
             TextField("", text: $model.path)
                 .textFieldStyle(.plain)
                 .font(fonts.mono)
+                .focused($pathFocused)
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(height: MachineMetrics.smallFieldHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-                )
+                .modifier(SettingsFieldBackground(focused: pathFocused))
                 .onSubmit { model.pathChanged() }
             MachineButton(title: "Choose…", small: true) { model.chooseFolder() }
         }

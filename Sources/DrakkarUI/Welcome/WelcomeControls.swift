@@ -200,18 +200,16 @@ package class WelcomeHoverRow: Surface {
     }
 }
 
-/// The search field over the project list: magnifier, placeholder and `⌘F`.
-package final class WelcomeSearchField: Surface {
+/// The search field over the project list: magnifier, placeholder and `⌘F`; the border turns accent while the
+/// field has the keyboard.
+package final class WelcomeSearchField: FieldSurface {
     let field = NSTextField()
     private let icon = IconView(.search, size: WelcomeMetrics.primaryIcon, color: Theme.Color.textMuted)
     private let shortcut = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     init(placeholder: String) {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.sm
-        )
+        super.init()
+        input = field
         let font = DesignTokens.Text.body.nsFont
         field.font = font
         field.textColor = Theme.Color.textPrimary.nsColor

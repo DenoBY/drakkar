@@ -25,11 +25,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         selectedIndex: 0,
         size: .compact
     )
-    private let folderBox = Surface(
-        background: Theme.Color.surfaceTerminal,
-        border: Theme.Color.borderControl,
-        cornerRadius: DesignTokens.Radius.sm
-    )
+    private let folderBox = FieldSurface()
     private let folderIcon = ChromeButton(icon: .folder, style: .statusIcon)
     private let folderField = PlainField(font: FilesFonts.pathCaption, placeholder: "folder/")
     private let copyIcon = IconView(.branch, size: FilesMetrics.smallIcon, color: Theme.Color.statusRemote)
@@ -60,6 +56,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         )
         field.delegate = self
         folderField.delegate = self
+        folderBox.input = folderField
         field.stringValue = search.query.text
         matchCase.isOn = search.query.matchCase
         words.isOn = search.query.wholeWords

@@ -40,6 +40,7 @@ enum ServerPlaceScenario {
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+NewWorkspace.swift",
             "Sources/DrakkarMachineLink/PlaceSheets.swift",
+            "Sources/DrakkarUI/Machines/AddToMachineView.swift",
             "Sources/DrakkarMachineLink/PlaceSheets+Remove.swift",
             "Sources/DrakkarState/Machines/AppStore+PlaceRemoval.swift",
             "Sources/DrakkarUI/Machines/MachinePlaceMenu.swift",

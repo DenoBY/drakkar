@@ -437,18 +437,6 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         refresh()
     }
 
-    package func controlTextDidBeginEditing(_ notification: Notification) {
-        box(of: notification)?.showsFocus = true
-    }
-
-    package func controlTextDidEndEditing(_ notification: Notification) {
-        box(of: notification)?.showsFocus = false
-    }
-
-    private func box(of notification: Notification) -> FieldBox? {
-        (notification.object as? NSView)?.superview as? FieldBox
-    }
-
     package func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):

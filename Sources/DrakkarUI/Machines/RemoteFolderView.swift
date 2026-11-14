@@ -311,6 +311,7 @@ struct RemoteFolderView: View {
     @Bindable var model: RemoteFolderModel
     @State private var machineMenu = false
     @Environment(\.settingsFonts) private var fonts
+    @FocusState private var pathFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -376,12 +377,10 @@ struct RemoteFolderView: View {
             TextField("", text: $model.path)
                 .textFieldStyle(.plain)
                 .font(fonts.mono)
+                .focused($pathFocused)
                 .padding(.horizontal, DesignTokens.Space.s10)
                 .frame(height: MachineMetrics.smallFieldHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
-                )
-                .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.accent.color))
+                .modifier(SettingsFieldBackground(focused: pathFocused))
                 .onSubmit { model.load() }
         }
     }

@@ -136,11 +136,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     private let agent: AgentKind?
     /// The commit a note on a commit is written on, and the copy whose agent reads it.
     private let noteCommit: NoteCommit?
-    private let box = Surface(
-        background: Theme.Color.surfaceChrome,
-        border: Theme.Color.borderControl,
-        cornerRadius: DesignTokens.Radius.sm
-    )
+    private let box = FieldSurface(background: Theme.Color.surfaceChrome)
     private let textView = NSTextView()
     private let caption: TextLabel
     private let cancel = ChromeButton("Cancel", style: .plain)
@@ -179,6 +175,7 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         textView.textContainer?.lineFragmentPadding = 0
         textView.isVerticallyResizable = false
         textView.delegate = self
+        box.input = textView
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = ReviewMetrics.editorLineHeight
         paragraph.maximumLineHeight = ReviewMetrics.editorLineHeight

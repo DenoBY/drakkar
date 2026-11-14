@@ -80,11 +80,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
     )
     private let close = ChromeButton(icon: .close, style: .toolbar)
     private let replaceRow = FlippedView()
-    private let replaceBox = Surface(
-        background: Theme.Color.surfaceTerminal,
-        border: Theme.Color.borderControl,
-        cornerRadius: DesignTokens.Radius.sm
-    )
+    private let replaceBox = FieldSurface()
     private let replaceIcon = PathButton(path: FilesIcon.replace, iconSize: FilesMetrics.tabIcon)
     private let replaceField = NSTextField()
     private let replaceOne = ChromeButton("Replace", style: .secondary)
@@ -103,6 +99,7 @@ package final class FindBar: Surface, NSTextFieldDelegate {
             text.cell?.isScrollable = true
             text.cell?.wraps = false
         }
+        replaceBox.input = replaceField
         replaceField.placeholderAttributedString = NSAttributedString(
             string: "Replace with",
             attributes: [.font: FilesFonts.findField, .foregroundColor: Theme.Color.textMuted.nsColor]

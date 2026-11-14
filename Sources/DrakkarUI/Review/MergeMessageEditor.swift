@@ -23,11 +23,7 @@ final class MergeMessageEditor: FlippedView, DialogBody, NSTextViewDelegate {
     private let label = TextLabel("Message", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let purpose = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let title = FieldBox(font: ReviewType.mono12)
-    private let bodyBox = Surface(
-        background: Theme.Color.surfaceTerminal,
-        border: Theme.Color.borderControl,
-        cornerRadius: DesignTokens.Radius.sm
-    )
+    private let bodyBox = FieldSurface()
     private let bodyScroll = ChromeScrollView()
     private let bodyView = NSTextView()
 
@@ -77,6 +73,7 @@ final class MergeMessageEditor: FlippedView, DialogBody, NSTextViewDelegate {
         bodyView.autoresizingMask = [.width]
         bodyView.textContainer?.widthTracksTextView = true
         bodyView.delegate = self
+        bodyBox.input = bodyView
         bodyScroll.drawsBackground = false
         bodyScroll.hasVerticalScroller = true
         bodyScroll.scrollerRoom = .always

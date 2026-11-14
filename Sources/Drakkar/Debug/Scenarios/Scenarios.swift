@@ -155,6 +155,7 @@ enum Scenarios {
         "Sources/DrakkarUI/Components/TabScroller.swift",
         "Sources/DrakkarUI/Components/DividerHandle.swift",
         "Sources/DrakkarUI/Components/Controls.swift",
+        "Sources/DrakkarUI/Components/FieldSurface.swift",
         "Sources/DrakkarUI/Window/WindowCoordinator.swift",
         "Sources/DrakkarUI/Window/WindowHooks.swift",
         "Sources/DrakkarUI/Window/ProjectWindowController.swift",

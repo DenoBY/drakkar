@@ -156,8 +156,9 @@ private final class FileNameBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let problem = form.problem
         problemLine.show(problem.map(Self.sentence))
         field.isInvalid = problem != nil
-        field.showsFocus = !form.isBusy
+        // First the read-only state: the box shows no accent around a field that takes no typing.
         setWaiting(form.isBusy)
+        field.showsFocus = !form.isBusy
         updating.isHidden = !showsUpdating
         spinner.isHidden = !showsUpdating
         spinner.isSpinning = showsUpdating

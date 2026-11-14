@@ -35,18 +35,10 @@ private enum ControlMetrics {
 
 /// A text field in the form look: 34 points tall, terminal surface, control border, 6-point corners.
 ///
-/// The border turns accent while editing and red when ``isInvalid`` is set.
-package final class FieldBox: Surface {
+/// The border turns accent while the field has the keyboard and red when ``isInvalid`` is set.
+package final class FieldBox: FieldSurface {
     /// The editable text field inside.
     package let field: NSTextField
-    /// Red border, for a value that cannot be used.
-    package var isInvalid = false {
-        didSet { updateBorder() }
-    }
-    /// Accent border, as the inline rename field has while it is open.
-    package var showsFocus = false {
-        didSet { updateBorder() }
-    }
     private let horizontalPadding: CGFloat
 
     /// Creates a field.
@@ -66,11 +58,8 @@ package final class FieldBox: Surface {
     ) {
         horizontalPadding = padding
         field = isSecure ? NSSecureTextField() : NSTextField()
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderControl,
-            cornerRadius: DesignTokens.Radius.sm
-        )
+        super.init()
+        input = field
         field.stringValue = text
         field.font = font
         field.textColor = Theme.Color.textPrimary.nsColor
@@ -88,11 +77,6 @@ package final class FieldBox: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
-    }
-
-    private func updateBorder() {
-        border =
-            isInvalid ? Theme.Color.statusError : (showsFocus ? Theme.Color.accent : Theme.Color.borderControl)
     }
 
     override package func layout() {
