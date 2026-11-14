@@ -26,11 +26,6 @@ enum WorktreeRowMetrics {
     /// Left edge of the links: under a copy's name, past its label's inset, or under a workspace's name.
     static let copyActionIndent = SidebarGridMetrics.nameX(level: 2) + ContextMeterMetrics.labelInset
     static let workspaceActionIndent = WorkspaceRowContent.textX
-    /// EXTERNAL's chevron sits left of the label (`margin-left: -14px` on `padding: 0 10px`), pulled in
-    /// to stay inside the sidebar's clip.
-    static let externalChevronX: CGFloat = -2
-    static let labelPadding = Scale.length(10)
-    static let countWidth = Scale.length(30)
     /// The lock after an external worktree's name.
     static let lockSize: CGFloat = 12
     static let lockGap = Scale.length(6)
@@ -667,7 +662,8 @@ final class RowActionsView: FlippedView, DepthIndented {
     }
 }
 
-/// `› EXTERNAL  3`: the closed group of worktrees Drakkar did not make, at the bottom of the list.
+/// `EXTERNAL 3 ›`: the group of worktrees Drakkar did not make, at the bottom of the list, closed at first. The count
+/// follows the label; the chevron stands in the column of the `⌄` of New workspace above.
 final class ExternalHeader: Surface {
     var onToggle: (() -> Void)?
     private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
@@ -678,7 +674,6 @@ final class ExternalHeader: Surface {
         super.init()
         showsPointingHand = true
         label.text = "EXTERNAL"
-        count.alignment = .right
         [chevron, label, count].forEach(addSubview)
     }
 
@@ -697,19 +692,18 @@ final class ExternalHeader: Surface {
         super.layout()
         typealias Dims = WorktreeRowMetrics
         let height = bounds.height
+        let chevronX = SplitChromeButton.moreMidX(width: bounds.width, trailingInset: SidebarGridMetrics.rightPadding)
         chevron.frame = NSRect(
-            x: Dims.externalChevronX,
+            x: chevronX - Dims.chevronSize / 2,
             y: (height - Dims.chevronSize) / 2,
             width: Dims.chevronSize,
             height: Dims.chevronSize
         )
         label.frame = bounds
-        place(
-            count,
-            x: bounds.width - Dims.labelPadding - Dims.countWidth,
-            height: height,
-            width: Dims.countWidth
-        )
+        // 8 between the texts, past the insets the two fields keep around theirs.
+        let inset = ContextMeterMetrics.labelInset
+        let countX = WorkspacesSidebarMetrics.labelPadding + label.textWidth - inset + DesignTokens.Space.s8 - inset
+        place(count, x: countX, height: height, width: count.fittingWidth)
     }
 
     override func mouseUp(with event: NSEvent) {

@@ -38,7 +38,11 @@ extension DiskFiles {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: path)
         } catch {
-            throw ProjectFilesError.failed(FileFailure.text(of: error))
+            switch FileFailure.code(of: error) {
+            case ENOENT: throw ProjectFilesError.notFound(path)
+            case EACCES, EPERM: throw ProjectFilesError.permissionDenied(path)
+            default: throw ProjectFilesError.failed(FileFailure.text(of: error))
+            }
         }
         let base = path.hasSuffix("/") ? path : path + "/"
         let home = Self.realPath(path)

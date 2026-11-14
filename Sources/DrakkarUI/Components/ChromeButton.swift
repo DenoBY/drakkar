@@ -538,10 +538,15 @@ package final class SplitChromeButton: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The middle of the `▾` part of a pair `width` wide with `trailingInset`, for a mark in the same column.
+    package static func moreMidX(width: CGFloat, trailingInset: CGFloat) -> CGFloat {
+        width - trailingInset - DesignTokens.Size.control / 2
+    }
+
     override package func layout() {
         super.layout()
         let side = DesignTokens.Size.control
-        let moreX = bounds.width - trailingInset - side
+        let moreX = Self.moreMidX(width: bounds.width, trailingInset: trailingInset) - side / 2
         main.frame = NSRect(x: 0, y: 0, width: moreX - DesignTokens.Space.s2, height: bounds.height)
         more.frame = NSRect(x: moreX, y: (bounds.height - side) / 2, width: side, height: side)
     }

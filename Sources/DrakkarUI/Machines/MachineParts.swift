@@ -267,13 +267,31 @@ struct CommandBox: View {
 struct ProblemBox<Actions: View>: View {
     var reason: String
     var detail: String?
+    /// A way out at the end of the detail, such as Go up.
+    var link: ProblemLink?
     @ViewBuilder var actions: Actions
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(reason).foregroundStyle(Theme.Color.statusError.color)
-            if let detail { Text(detail).foregroundStyle(Theme.Color.textBody.color) }
+            if let detail {
+                if let link {
+                    // After the detail on its line while it fits, else under it.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s4) {
+                            detailText(detail)
+                            linkButton(link)
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            detailText(detail)
+                            linkButton(link)
+                        }
+                    }
+                } else {
+                    detailText(detail)
+                }
+            }
             if Actions.self != EmptyView.self {
                 HStack(spacing: DesignTokens.Space.s8) { actions }.padding(.top, DesignTokens.Space.s6)
             }
@@ -286,12 +304,26 @@ struct ProblemBox<Actions: View>: View {
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.statusErrorFill.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.statusError.color))
     }
+
+    private func detailText(_ detail: String) -> some View {
+        Text(detail).foregroundStyle(Theme.Color.textBody.color)
+    }
+
+    private func linkButton(_ link: ProblemLink) -> some View {
+        SettingsLink(title: link.title, font: fonts.field, hovers: true, action: link.action)
+    }
 }
 
 extension ProblemBox where Actions == EmptyView {
-    init(reason: String, detail: String? = nil) {
-        self.init(reason: reason, detail: detail) { EmptyView() }
+    init(reason: String, detail: String? = nil, link: ProblemLink? = nil) {
+        self.init(reason: reason, detail: detail, link: link) { EmptyView() }
     }
+}
+
+/// A link at the end of the detail of a ``ProblemBox``.
+struct ProblemLink {
+    var title: String
+    var action: () -> Void
 }
 
 /// The footer of a machine card: a link on the left, the key hint, the buttons on the right.

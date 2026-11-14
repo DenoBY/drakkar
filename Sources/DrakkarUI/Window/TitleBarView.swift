@@ -40,12 +40,10 @@ private enum TitleBarMetrics {
     static let projectMenuWidth = Scale.length(300)
     /// Branches under Recent in the branch menu.
     static let recentBranches = 3
-    /// The bell: a 16-point icon, 6 on each side of the icon and the count; 4 after the branch, 8 from the
-    /// window's edge, 12 between the tabs and what is right of them.
+    /// The bell: a 16-point icon on a square button centred over the right rail; 4 after the branch, 12 between
+    /// the tabs and what is right of them.
     static let bellIcon: CGFloat = 16
-    static let bellPadding = DesignTokens.Space.s6
     static let bellGap = DesignTokens.Space.s4
-    static let bellEdge = DesignTokens.Space.s8
     static let trailingGap = DesignTokens.Space.s12
 }
 
@@ -71,7 +69,7 @@ package final class TitleBarView: Surface {
     private var reveal = RevealTrigger<ObjectIdentifier>()
     private let openButton = ChromeButton(icon: .plus, style: .toolbar)
     private let branchButton = BranchButton()
-    /// The history of notices: the missed count, red while a problem is unsolved.
+    /// The history of notices: orange while something went missed, red while a problem is unsolved.
     private let bellButton = ChromeButton(icon: .bell, style: .toolbar)
     private var bellLoop: ObservationLoop?
     /// The history popover while it is open.
@@ -106,7 +104,6 @@ package final class TitleBarView: Surface {
         openButton.onPress = { [weak self] in self?.showProjectPicker() }
         branchButton.onPress = { [weak self] in self?.showBranchMenu() }
         bellButton.iconSize = TitleBarMetrics.bellIcon
-        bellButton.textFont = DesignTokens.Text.monoSmall.nsFont
         bellButton.setAccessibilityLabel("Notifications")
         bellButton.setAccessibilityIdentifier(Self.bellIdentifier)
         bellButton.onPress = { [weak self] in self?.toggleNotifications() }
@@ -199,9 +196,9 @@ package final class TitleBarView: Surface {
         let lightsWidth =
             isFullScreen ? 0 : Metrics.trafficLightInset * 2 + Metrics.trafficLightSpacing * 2 + Dims.trafficLight
         let left = lightsWidth
-        let bellWidth = self.bellWidth
-        let bellX = bounds.width - Dims.bellEdge - bellWidth
-        bellButton.frame = NSRect(x: bellX, y: buttonTop, width: bellWidth, height: Dims.button)
+        // Over the middle of the right rail, whether or not the rail is on screen: the bell stays put in every mode.
+        let bellX = bounds.width - DesignTokens.Size.rail / 2 - Dims.button / 2
+        bellButton.frame = NSRect(x: bellX, y: buttonTop, width: Dims.button, height: Dims.button)
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let branchX = bellX - Dims.bellGap - branchWidth
         let right = (branchButton.isHidden ? bellX : branchX) - Dims.trailingGap
@@ -539,14 +536,15 @@ package final class TitleBarView: Surface {
         NoticeStack.of(window)?.presenter ?? ownPresenter
     }
 
-    /// The bell: orange with the missed count, red while a problem is unsolved, the tooltip
-    /// naming the problems.
+    /// The bell: orange while something went missed, red while a problem is unsolved; no number on it, the
+    /// tooltip and the spoken value give the missed count, and the tooltip names the problems.
     private func renderBell() {
         let center = store.noticeCenter
         let bell = hooks.machineBell
         let missed = center.missedCount + (bell?.missed ?? 0)
         let problems = center.problems
-        bellButton.title = missed > 0 ? "\(missed)" : ""
+        let missedText = missed > 0 ? "\(missed) missed" : nil
+        bellButton.setAccessibilityValue(missedText)
         if !problems.isEmpty || bell?.hasProblem == true {
             bellButton.textColor = Theme.Color.statusError
             bellButton.hoverTextColor = nil
@@ -559,15 +557,8 @@ package final class TitleBarView: Surface {
         }
         let presenter = self.presenter
         let titles = problems.map { presenter.face(of: $0).title } + (bell?.problemTitles ?? [])
-        let name = (["Notifications"] + titles).joined(separator: " · ")
+        let name = (["Notifications"] + (missedText.map { [$0] } ?? []) + titles).joined(separator: " · ")
         bellButton.toolTip = Keymap.tip(name, command: "showNotifications", in: store.settings.keymap)
-        needsLayout = true
-    }
-
-    /// The bell's width: a square without a count, else the icon and the count with room on each side.
-    private var bellWidth: CGFloat {
-        guard !bellButton.title.isEmpty else { return TitleBarMetrics.button }
-        return max(TitleBarMetrics.button, bellButton.intrinsicContentSize.width + TitleBarMetrics.bellPadding * 2)
     }
 
     /// Opens the history of notices under the bell; an open one stays.

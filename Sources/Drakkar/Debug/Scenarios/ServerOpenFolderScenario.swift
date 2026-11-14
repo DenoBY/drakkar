@@ -8,9 +8,10 @@ import Foundation
 
 /// A folder of a server opened as a project that lives only there, and its tab back after a relaunch.
 ///
-/// After Connect a server, Welcome's Open folder asks for the machine; dev-1… opens the picker of its folders, a click
-/// lights `backend`, a git repository there, and Open opens it as a project of its own: one tab whose store is the
-/// server's place, kept on Welcome with its server. The next launch opens its tab again once the server answers.
+/// After Connect a server, Welcome's Open folder asks for the machine; dev-1… opens the picker of its folders. A path
+/// typed that the server lacks lists the nearest folder above it, `~`, with a line saying so. A click lights `backend`,
+/// a git repository there, and Open opens it as a project of its own: one tab whose store is the server's place, kept
+/// on Welcome with its server. The next launch opens its tab again once the server answers.
 enum ServerOpenFolderScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -23,8 +24,8 @@ enum ServerOpenFolderScenario {
         ),
         summary:
             "A folder of a Docker server opened from Welcome's Open folder ▾ › dev-1…: the picker lists the server's "
-            + "folders, Open opens backend as a project that lives only there, its tab a store of the server's "
-            + "place, kept on Welcome with its server; the next launch opens the tab again once the server answers",
+            + "folders, a missing path typed lists ~ with a line saying so, Open opens backend as a project that "
+            + "lives only there, its tab a store of the server's place, kept on Welcome with its server; the next launch opens the tab again once the server answers",
         launches: 3,
         needsServer: true
     ) { s in
@@ -84,6 +85,7 @@ enum ServerOpenFolderScenario {
             _ = try s.ui.accessibleButton(folder, in: welcome)
         }
         await s.shot("picker", of: welcome)
+        try await typeMissingPath(on: server, in: welcome, s: s)
         try await s.step("Click \(folder)") {
             try s.user.press(try s.ui.accessibleButton(folder, in: welcome))
         } expect: {
@@ -103,6 +105,40 @@ enum ServerOpenFolderScenario {
         let window = try s.ui.projectWindow(of: root)
         await s.shot("opened", of: window)
         try await s.quitForNextLaunch(from: window)
+    }
+
+    /// A path typed that the server lacks: the picker lists the nearest folder above it that exists, `~`, and says
+    /// why over its rows.
+    private static func typeMissingPath(on server: ScenarioServer, in welcome: NSWindow, s: ScenarioContext)
+        async throws
+    {
+        let missing = "~/projects/\(folder)"
+        try await s.step("Click the path") {
+            try s.user.focus(try pathField(showing: "~/", in: welcome, s: s))
+        } expect: {
+            let field = try pathField(showing: "~/", in: welcome, s: s)
+            try s.check(field.currentEditor() != nil, "the path focused", got: s.ui.focus(in: welcome))
+        }
+        try await s.step("Type \(missing) and press ↵: \(server.name) lacks it, ~ is listed", within: .seconds(30)) {
+            let field = try pathField(showing: "~/", in: welcome, s: s)
+            let editor = try s.found(field.currentEditor() as? NSTextView, "the path's editor")
+            editor.selectAll(nil)
+            s.user.type(missing + "\n", in: welcome)
+        } expect: {
+            let note = "\(missing) doesn't exist on \(server.name)."
+            try s.check(s.ui.showsText(note, in: welcome), "“\(note)”", got: "no such line")
+            _ = try pathField(showing: "~/", in: welcome, s: s)
+            _ = try s.ui.accessibleButton(folder, in: welcome)
+        }
+        await s.shot("picker-missing", of: welcome)
+    }
+
+    /// The picker's path field while it reads `text`.
+    private static func pathField(showing text: String, in window: NSWindow, s: ScenarioContext)
+        throws(ScenarioCheckFailure) -> NSTextField
+    {
+        let fields = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+        return try s.found(fields.first { $0.isEditable && $0.stringValue == text }, "the path showing “\(text)”")
     }
 
     // MARK: - Third launch

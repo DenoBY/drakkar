@@ -377,8 +377,17 @@ struct ProjectFilesTests {
         let path = folder.url.appending(path: "private").path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
-        await #expect(throws: ProjectFilesError.self) {
+        await #expect(throws: ProjectFilesError.permissionDenied(path)) {
             try await files.entries(of: folder.url.appending(path: "private"))
+        }
+    }
+
+    @Test("A folder that does not exist reads as not found")
+    func missingFolder() async throws {
+        let folder = try await TempRepository(initialise: false)
+        let missing = folder.url.appending(path: "projects/drakkar")
+        await #expect(throws: ProjectFilesError.notFound(missing.path(percentEncoded: false))) {
+            try await files.entries(of: missing)
         }
     }
 

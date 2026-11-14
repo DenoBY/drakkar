@@ -70,6 +70,8 @@ package protocol RemoteFolderBrowsing: AnyObject {
     /// Adds the folder as the place of the project matched on the machine: one tab, both machines.
     func addAsPlace(of match: OriginMatch, _ path: String, on machine: String)
     func reconnect(_ machine: String)
+    /// The absolute path of the home folder of `machine`, which `~` stands for; `nil` while it does not answer.
+    func home(of machine: String) -> String?
 }
 
 extension RemoteFolderBrowsing {
@@ -105,6 +107,13 @@ package final class RemoteFolderModel {
     @ObservationIgnored private let choose: ((String) -> Void)?
     /// Whether it picks a file, which its browser lists after the folders, rather than a folder.
     package let picksFile: Bool
+    /// Whether it is Choose… of Add to, which creates the folder picked for a new place on its one server.
+    ///
+    /// The title names the server, and there is no other to pick.
+    package let choosesPlace: Bool
+    /// The folder asked for that does not exist on the machine, as typed without its trailing `/`: the picker lists
+    /// the nearest folder above it instead, until the user goes elsewhere.
+    package private(set) var missing: String?
 
     /// - Parameters:
     ///   - servers: The servers to pick from.
@@ -112,6 +121,7 @@ package final class RemoteFolderModel {
     ///   - path: The folder listed first.
     ///   - browser: What lists and opens the folders.
     ///   - picksFile: Whether it picks a file: only a file lit can be chosen, and folders are gone into.
+    ///   - choosesPlace: Whether it is Choose… of Add to, which creates the folder picked.
     ///   - choose: Takes the folder picked, for a picker that chooses rather than opens.
     package init(
         servers: [MachineSummary],
@@ -119,6 +129,7 @@ package final class RemoteFolderModel {
         path: String = "~/",
         browser: any RemoteFolderBrowsing,
         picksFile: Bool = false,
+        choosesPlace: Bool = false,
         choose: ((String) -> Void)? = nil
     ) {
         self.servers = servers
@@ -126,12 +137,27 @@ package final class RemoteFolderModel {
         self.path = path
         self.browser = browser
         self.picksFile = picksFile && choose != nil
+        self.choosesPlace = choosesPlace && !picksFile && choose != nil
         self.choose = choose
     }
 
-    /// The card's title: `Choose a file on <machine>` for a picker of a file, else `Open folder on a server`.
+    /// The card's title: `Choose a file on <machine>` for a picker of a file, `Choose a folder on <machine>` for
+    /// Choose… of Add to, else `Open folder on a server`.
     package var title: String {
-        picksFile ? "Choose a file on \(machine)" : "Open folder on a server"
+        if picksFile { return "Choose a file on \(machine)" }
+        return choosesPlace ? "Choose a folder on \(machine)" : "Open folder on a server"
+    }
+
+    /// Whether the card offers the servers to pick from: Choose… of Add to has its one in the title.
+    package var offersMachines: Bool { !choosesPlace }
+
+    /// The line over the folders listed in place of a missing one: `~/projects doesn't exist on dev-1.`, with `yet —
+    /// Add to creates it` for Choose… of Add to.
+    package var missingNote: String? {
+        guard let missing, case .folders = listing else { return nil }
+        return choosesPlace
+            ? "\(missing) doesn't exist on \(machine) yet — Add to creates it."
+            : "\(missing) doesn't exist on \(machine)."
     }
 
     /// The button's title: `Choose` for a picker that fills a field, else `Open`.
@@ -144,6 +170,12 @@ package final class RemoteFolderModel {
 
     /// Lists the folder typed on the machine picked; an offline machine lists nothing.
     package func load() {
+        missing = nil
+        list()
+    }
+
+    /// Lists the folder of the path on the machine picked, keeping what is said of a missing folder.
+    private func list() {
         selected = nil
         match = nil
         refusal = nil
@@ -162,6 +194,52 @@ package final class RemoteFolderModel {
     /// What the server answered of the folder listed.
     package func listed(_ listing: RemoteListing) {
         self.listing = listing
+    }
+
+    /// The folder listed does not exist: the folder above it is listed instead, up to the nearest that does.
+    package func notFound() {
+        guard let parent = parentPath else {
+            listing = .denied("It doesn't exist.")
+            return
+        }
+        if missing == nil { missing = Self.trimmed(path) }
+        path = parent
+        list()
+    }
+
+    /// The folder above the one typed: `~/` of `~/projects/`, the real parent of the home for `~/`; `nil` at `/`.
+    package var parentPath: String? {
+        Self.parent(of: path, home: browser.home(of: machine))
+    }
+
+    /// The folder above `path`, ending with `/`: `~/` of `~/projects/`, `/home/` of `~/` with the home
+    /// `/home/deno`; `nil` for `/`, a path without a folder above, and `~` of a home not known.
+    package static func parent(of path: String, home: String?) -> String? {
+        let bare = trimmed(path.trimmingCharacters(in: .whitespaces))
+        if bare == "~" {
+            guard let home, home.hasPrefix("/") else { return nil }
+            return parent(of: home, home: nil)
+        }
+        guard let slash = bare.lastIndex(of: "/") else { return nil }
+        let above = String(bare[..<slash])
+        return above.isEmpty ? (bare == "/" ? nil : "/") : above + "/"
+    }
+
+    /// `path` without its trailing `/`, `/` itself kept.
+    private static func trimmed(_ path: String) -> String {
+        var path = path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+
+    /// The folder's path as the card names it: `~/deploy` of `~/deploy/`.
+    package var shownPath: String { Self.trimmed(path) }
+
+    /// Go up of a folder that could not be read: the folder above it.
+    package func goUp() {
+        guard let parent = parentPath else { return }
+        path = parent
+        load()
     }
 
     /// The folder's origin is a project's without a place on the machine.
@@ -213,10 +291,8 @@ package final class RemoteFolderModel {
     package func enter(_ name: String) {
         guard !isFile(name) else { return }
         if name == ".." {
-            var parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-            while parts.last == "" { parts.removeLast() }
-            if parts.count > 1 { parts.removeLast() }
-            path = parts.joined(separator: "/") + "/"
+            guard let parent = parentPath else { return }
+            path = parent
         } else {
             path = (path.hasSuffix("/") ? path : path + "/") + name + "/"
         }
@@ -359,21 +435,7 @@ struct RemoteFolderView: View {
 
     private var pathRow: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s8) {
-            SettingsSelect(
-                options: model.servers.map { server in
-                    SettingsOption(
-                        id: server.name,
-                        label: server.name,
-                        note: server.health.isReachable ? nil : server.health.word
-                    )
-                },
-                selected: model.machine,
-                width: RemoteFolderMetrics.machineWidth,
-                height: MachineMetrics.smallFieldHeight,
-                // The closed field names the machine only; the list says which is offline.
-                ticksCurrent: true,
-                isOpen: $machineMenu
-            ) { model.pick(machine: $0) }
+            if model.offersMachines { machineSelect }
             TextField("", text: $model.path)
                 .textFieldStyle(.plain)
                 .font(fonts.mono)
@@ -383,6 +445,24 @@ struct RemoteFolderView: View {
                 .modifier(SettingsFieldBackground(focused: pathFocused))
                 .onSubmit { model.load() }
         }
+    }
+
+    private var machineSelect: some View {
+        SettingsSelect(
+            options: model.servers.map { server in
+                SettingsOption(
+                    id: server.name,
+                    label: server.name,
+                    note: server.health.isReachable ? nil : server.health.word
+                )
+            },
+            selected: model.machine,
+            width: RemoteFolderMetrics.machineWidth,
+            height: MachineMetrics.smallFieldHeight,
+            // The closed field names the machine only; the list says which is offline.
+            ticksCurrent: true,
+            isOpen: $machineMenu
+        ) { model.pick(machine: $0) }
     }
 
     @ViewBuilder private var list: some View {
@@ -408,9 +488,22 @@ struct RemoteFolderView: View {
                         .padding(DesignTokens.Space.s12)
                     Spacer(minLength: 0)
                 case .denied(let reason):
-                    ProblemBox(reason: "Can't read \(model.path)", detail: reason).padding(DesignTokens.Space.s10)
+                    ProblemBox(
+                        reason: "Can't open \(model.shownPath)",
+                        detail: reason,
+                        link: model.parentPath == nil ? nil : ProblemLink(title: "Go up") { model.goUp() }
+                    )
+                    .padding(DesignTokens.Space.s10)
                     Spacer(minLength: 0)
                 case .folders:
+                    // Where a missing folder was asked for, over the folder above it that is listed.
+                    if let note = model.missingNote {
+                        Text(note).font(fonts.field)
+                            .foregroundStyle(Theme.Color.textMuted.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding([.horizontal, .top], DesignTokens.Space.s12)
+                            .padding(.bottom, DesignTokens.Space.s4)
+                    }
                     if model.isEmpty {
                         VStack(spacing: DesignTokens.Space.s4) {
                             Text("\(model.folderName) is empty").font(fonts.field).fontWeight(.semibold)

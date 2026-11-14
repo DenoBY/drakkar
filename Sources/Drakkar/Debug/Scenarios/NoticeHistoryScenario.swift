@@ -7,8 +7,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The history behind the bell when it is long: the bell turns orange with what went missed, the history opens at
-/// its top with lines between the rows; the same row twice shows once with ×2; a child workspace merged and then
+/// The history behind the bell when it is long: the bell turns orange while something went missed, the history opens
+/// at its top with lines between the rows; the same row twice shows once with ×2; a child workspace merged and then
 /// removed by Drakkar shows as one row, with the Undo of the removal, and Undo brings it back for good.
 enum NoticeHistoryScenario {
     static let scenario = Scenario(
@@ -20,8 +20,8 @@ enum NoticeHistoryScenario {
         ).adding(Scenarios.notices),
         summary:
             "claude's child workspace form merges into its parent and Drakkar removes it after its claude stops; a "
-            + "long history behind it: the bell is orange with the count, the history opens at its top with a line "
-            + "between the rows; claude finished twice shows once with ×2; the merge and the removal "
+            + "long history behind it: the bell is orange with the count in its tooltip, the history opens at its "
+            + "top with a line between the rows; claude finished twice shows once with ×2; the merge and the removal "
             + "show as one row with Undo and View in Git log; Undo brings form back for good and the row says Undone"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps .claude out of git, with the skill its children take") {
@@ -56,7 +56,10 @@ enum NoticeHistoryScenario {
         } expect: {
             try s.check((try? s.notice(merge, in: window)) == nil, "the merge's notice gone", got: "still there")
             let bell = try NotificationsScenario.bell(in: window, s: s)
-            try s.check(!bell.title.isEmpty, "a count on the bell", got: "none")
+            try s.check(bell.title.isEmpty, "no number on the bell", got: bell.title)
+            let missed = try NotificationsScenario.missed(in: window, s: s)
+            try s.check(missed.hasSuffix(" missed"), "a missed count on the bell", got: missed)
+            try s.check(bell.toolTip?.contains(missed) == true, "the count in the tooltip", got: bell.toolTip ?? "none")
             try ScenarioCheckFailure.requireEqual(bell.textColor, Theme.Color.accentText, "the bell's colour")
         }
 

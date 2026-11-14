@@ -606,10 +606,13 @@ package final class Chip: Surface {
     }
 }
 
-/// The `+56 −8` chip of a sidebar row; it opens the review of that copy.
+/// The `+56 −8` chip of a sidebar row; it opens the review of that copy. Its border lightens under the pointer.
 package final class DiffStatChip: Surface {
     package var onPress: (() -> Void)?
     private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
+    private var hovering = false {
+        didSet { border = hovering ? Theme.Color.textDisabled : Theme.Color.borderControl }
+    }
 
     /// Creates an empty chip; set the counts with ``show(additions:deletions:)``.
     package init() {
@@ -667,6 +670,23 @@ package final class DiffStatChip: Surface {
         super.layout()
         let padding = ControlMetrics.diffChipPadding
         place(label, x: padding, height: bounds.height, width: bounds.width - padding - ControlMetrics.chipRemoveRight)
+    }
+
+    override package func updateTrackingAreas() {
+        resetTrackingArea()
+        super.updateTrackingAreas()
+        // A chip that a scroll or a layout moves from under a resting pointer gets no `mouseExited`, and one that
+        // moves under it no `mouseEntered`.
+        let inside = isMouseInside
+        if hovering != inside { hovering = inside }
+    }
+
+    override package func mouseEntered(with event: NSEvent) {
+        hovering = true
+    }
+
+    override package func mouseExited(with event: NSEvent) {
+        hovering = false
     }
 
     override package func mouseUp(with event: NSEvent) {

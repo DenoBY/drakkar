@@ -22,9 +22,15 @@ enum FileFailure {
     /// The words for an error a file operation threw: a `POSIXError` or a `CocoaError` by the `errno` it
     /// stands for, anything else as it describes itself.
     static func text(of error: any Error) -> String {
-        if let posix = error as? POSIXError { return text(errno: posix.code.rawValue) }
-        if let cocoa = error as? CocoaError, let code = errnoCodes[cocoa.code.rawValue] { return text(errno: code) }
-        return String(describing: error)
+        code(of: error).map { text(errno: $0) } ?? String(describing: error)
+    }
+
+    /// The `errno` a file operation's error stands for: a `POSIXError`'s own, a `CocoaError`'s by its code; `nil`
+    /// for anything else.
+    static func code(of error: any Error) -> Int32? {
+        if let posix = error as? POSIXError { return posix.code.rawValue }
+        if let cocoa = error as? CocoaError { return errnoCodes[cocoa.code.rawValue] }
+        return nil
     }
 
     /// The `errno` each file error of Foundation stands for.

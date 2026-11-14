@@ -169,9 +169,10 @@ enum ServerConnectScenario {
             try ScenarioCheckFailure.requireEqual(id, hostId, "the server's host id, the one saved")
         }
 
-        // Close shows only once the setup is done: before that Esc closes the card.
+        // Close shows only once the setup is done: before that Esc closes the card. The card hears Esc in a local
+        // monitor, which a key sent straight to the window passes by.
         try await s.step("Press Esc") {
-            s.user.pressInFocus("\u{1b}", [], in: welcome)
+            s.user.postKey("\u{1b}", [], in: welcome)
         } expect: {
             try s.check(!s.ui.showsText("Set up server", in: welcome), "the setup closed", got: "still up")
             _ = try s.ui.label("MACHINES", in: welcome)
@@ -275,7 +276,7 @@ enum ServerConnectScenario {
         }
         await s.shot("continue-setup", of: settings)
         try await s.step("Press Esc") {
-            s.user.pressInFocus("\u{1b}", [], in: settings)
+            s.user.postKey("\u{1b}", [], in: settings)
         } expect: {
             try s.check(!s.ui.showsText("Set up server", in: settings), "the setup closed", got: "still up")
         }

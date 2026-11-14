@@ -527,6 +527,69 @@ struct SidebarGridTests {
         #expect(stop.frame.maxX == edge)
     }
 
+    @Test("The +N −M chip's border lightens under the pointer and goes back once the pointer is not over it")
+    func chipHover() throws {
+        let chip = DiffStatChip()
+        chip.show(additions: 66, deletions: 117)
+        chip.frame = NSRect(origin: .zero, size: chip.fittingSize)
+        let event = try #require(
+            NSEvent.enterExitEvent(
+                with: .mouseEntered,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                trackingNumber: 0,
+                userData: nil
+            )
+        )
+        #expect(chip.border == Theme.Color.borderControl)
+        #expect(chip.background == nil)
+        chip.mouseEntered(with: event)
+        #expect(chip.border == Theme.Color.textDisabled)
+        #expect(chip.background == nil)
+        chip.mouseExited(with: event)
+        #expect(chip.border == Theme.Color.borderControl)
+
+        // Moved from under the pointer by a scroll or a layout, it gets no `mouseExited`.
+        chip.mouseEntered(with: event)
+        chip.updateTrackingAreas()
+        #expect(chip.border == Theme.Color.borderControl)
+    }
+
+    @Test("EXTERNAL: the label where YOUR BRANCH's is, its count 8 after it, the chevron in New workspace's ⌄ column")
+    func externalHeader() throws {
+        let header = ExternalHeader()
+        header.show(count: 3, isOpen: false)
+        header.frame = NSRect(x: 0, y: 0, width: width, height: WorkspacesSidebarMetrics.labelHeight)
+        header.layoutSubtreeIfNeeded()
+        let own = SectionLabel()
+        own.text = "YOUR BRANCH"
+        own.frame = header.frame
+        own.layoutSubtreeIfNeeded()
+        let inset = ContextMeterMetrics.labelInset
+        let name = try #require(label("EXTERNAL", in: header) as? TextLabel)
+        let ownName = try #require(label("YOUR BRANCH", in: own))
+        #expect(name.convert(name.bounds, to: header).minX == ownName.convert(ownName.bounds, to: own).minX)
+        let count = try #require(label("3", in: header))
+        let nameEnd = name.convert(name.bounds, to: header).minX + name.fittingWidth - inset
+        #expect(abs(count.frame.minX + inset - (nameEnd + DesignTokens.Space.s8)) < 0.01)
+
+        let split = SplitChromeButton("New workspace", onMain: {}, onMore: { _ in })
+        split.trailingInset = SidebarGridMetrics.rightPadding
+        split.frame = NSRect(x: 0, y: 0, width: width, height: Metrics.modeRowHeight)
+        split.layoutSubtreeIfNeeded()
+        let chevron = try #require(header.subviews.compactMap { $0 as? IconView }.first)
+        #expect(chevron.icon == .chevronRight)
+        #expect(abs(chevron.frame.midX - split.more.frame.midX) < 0.01)
+        #expect(chevron.frame.minX > count.frame.maxX)
+
+        header.show(count: 3, isOpen: true)
+        #expect(chevron.icon == .chevronDown)
+    }
+
     @Test("A child workspace's ring stands at 22, in the column of its parent's tab glyphs")
     func childRing() {
         #expect(WorkspaceRowContent.indent(ofDepth: 1) + 10 == SidebarGridMetrics.iconX(level: 1))
