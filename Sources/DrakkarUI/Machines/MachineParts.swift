@@ -398,6 +398,7 @@ struct CheckLine: View {
             }
         }
         .contentShape(Rectangle())
+        .clickablePointer(enabled: isEnabled)
         .onTapGesture { if isEnabled { toggle() } }
     }
 }

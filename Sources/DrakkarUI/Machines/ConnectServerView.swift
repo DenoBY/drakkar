@@ -271,6 +271,7 @@ struct ConnectServerView: View {
                 .fill(isOn ? Theme.Color.surfaceSelected.color : .clear)
         )
         .contentShape(Rectangle())
+        .clickablePointer(enabled: !host.isAdded)
         .onTapGesture(count: 2) { model.pick(host) }
         .onTapGesture { if !host.isAdded { model.highlighted = host.name } }
     }

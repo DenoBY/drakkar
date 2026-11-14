@@ -173,6 +173,7 @@ struct SetupSignInWays: View {
                 .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
         )
         .contentShape(Rectangle())
+        .clickablePointer()
         .onTapGesture {
             model.method = method
             model.signInSecret = ""

@@ -54,7 +54,9 @@ package final class NoticeView: Surface {
 
     /// Where the notice is drawn; a row whose time or ring changes is drawn anew.
     let style: Style
-    package private(set) var face: NoticeFace
+    package private(set) var face: NoticeFace {
+        didSet { showsClickable() }
+    }
     private var mark: NoticeMarkView
     private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
     /// The server the notice comes from, after the title.
@@ -96,6 +98,7 @@ package final class NoticeView: Surface {
         [title, count, time, closeButton, machineLabel].forEach(addSubview)
         machineLabel.isHidden = true
         build()
+        showsClickable()
     }
 
     @available(*, unavailable)
@@ -177,6 +180,12 @@ package final class NoticeView: Surface {
     }
 
     // MARK: - Click
+
+    /// The pointing hand over the notice while a click on it does something.
+    private func showsClickable() {
+        let clickable = face.onClick != nil
+        if showsPointingHand != clickable { showsPointingHand = clickable }
+    }
 
     override package func mouseDown(with event: NSEvent) {
         guard let onClick = face.onClick else { return super.mouseDown(with: event) }

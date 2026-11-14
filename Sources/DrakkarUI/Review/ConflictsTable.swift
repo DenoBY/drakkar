@@ -258,6 +258,7 @@ private final class ConflictsRow: Surface {
         right = Self.side(of: entry, left: false)
         super.init(cornerRadius: DesignTokens.Radius.sm)
         ([icon, name, folder, left, right] + [link, syncedTag].compactMap(\.self)).forEach(addSubview)
+        showsPointingHand = true
         setAccessibilityElement(true)
         setAccessibilityRole(.row)
         setAccessibilityLabel(entry.path)

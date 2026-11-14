@@ -293,6 +293,7 @@ struct MachineSetupView: View {
                 .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
         )
         .contentShape(Rectangle())
+        .clickablePointer()
         .onTapGesture { model.pickedProject = choice.name }
     }
 
@@ -319,6 +320,7 @@ struct MachineSetupView: View {
                 .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
         )
         .contentShape(Rectangle())
+        .clickablePointer()
         .onTapGesture { model.pickedProject = MachineSetupModel.anotherProject }
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
     }

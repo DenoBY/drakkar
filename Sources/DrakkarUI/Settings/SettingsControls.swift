@@ -199,8 +199,26 @@ struct SettingsButtonStyle: ButtonStyle {
 
 extension View {
     /// The plain look of the Settings buttons, with the pointing hand while the button can be clicked.
+    ///
+    /// A `.disabled` container around the button takes the hand away too.
     func settingsButtonStyle(enabled: Bool = true) -> some View {
-        buttonStyle(SettingsButtonStyle()).pointerStyle(enabled ? .link : nil)
+        buttonStyle(SettingsButtonStyle()).clickablePointer(enabled: enabled)
+    }
+
+    /// The pointing hand over something clickable that is not a button, such as a row with a tap gesture, while
+    /// `enabled` and no `.disabled` container around it turns it off; the arrow otherwise.
+    func clickablePointer(enabled: Bool = true) -> some View {
+        modifier(ClickablePointer(enabled: enabled))
+    }
+}
+
+/// The pointing hand while the view can be clicked: `enabled`, and enabled in its environment.
+private struct ClickablePointer: ViewModifier {
+    var enabled: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content.pointerStyle(enabled && isEnabled ? .link : nil)
     }
 }
 

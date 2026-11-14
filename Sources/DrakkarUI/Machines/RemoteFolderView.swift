@@ -548,6 +548,7 @@ struct RemoteFolderView: View {
                 .fill(isLit ? Theme.Color.surfaceSelected.color : .clear)
         )
         .contentShape(Rectangle())
+        .clickablePointer()
         .onTapGesture(count: 2) { model.pick(folder) }
         .onTapGesture { model.selected = folder.name }
         // VoiceOver lights a row as a click does.

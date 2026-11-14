@@ -46,10 +46,14 @@ struct AgentHomeSheet: View {
             .padding(.horizontal, -DesignTokens.Space.s20)
             HStack(spacing: DesignTokens.Space.s10) {
                 Spacer()
-                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
-                Button(picked.isEmpty ? "Add" : "Add \(picked.count)", action: add)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(picked.isEmpty)
+                MachineButton(title: "Cancel", kind: .plain, action: cancel).keyboardShortcut(.cancelAction)
+                MachineButton(
+                    title: picked.isEmpty ? "Add" : "Add \(picked.count)",
+                    kind: .primary,
+                    isEnabled: !picked.isEmpty,
+                    action: add
+                )
+                .keyboardShortcut(.defaultAction)
             }
         }
         .padding(DesignTokens.Space.s20)
@@ -58,14 +62,14 @@ struct AgentHomeSheet: View {
     }
 
     private func row(_ item: AgentHomeItem) -> some View {
-        Toggle(
-            isOn: Binding(
-                get: { picked.contains(item.id) },
-                set: { on in
-                    if on { picked.insert(item.id) } else { picked.remove(item.id) }
-                }
-            )
-        ) {
+        let isOn = picked.contains(item.id)
+        let toggle: () -> Void = {
+            if isOn { picked.remove(item.id) } else { picked.insert(item.id) }
+        }
+        return HStack(alignment: .top, spacing: DesignTokens.Space.s8) {
+            MachineCheckbox(isOn: isOn, toggle: toggle)
+                .accessibilityLabel(item.line.title)
+                .padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 HStack(spacing: DesignTokens.Space.s8) {
                     Text(item.line.title).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
@@ -83,7 +87,10 @@ struct AgentHomeSheet: View {
                 }
             }
         }
-        .toggleStyle(.checkbox)
+        // The whole line ticks, as a checkbox's title does.
+        .contentShape(Rectangle())
+        .clickablePointer()
+        .onTapGesture(perform: toggle)
     }
 
     private func kindName(_ kind: AgentHomeItem.Kind) -> String {

@@ -546,6 +546,22 @@ struct NoticeViewTests {
         #expect(row.subviews.compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" }?.isHidden != false)
     }
 
+    @Test("The hand shows over a notice whose click does something, in the stack and the history, and only then")
+    func handWhenClickable() {
+        let row = NoticeView.Style.historyRow(time: "3m", isMissed: false, isPinned: false)
+        var clickable = face(text: "x")
+        clickable.onClick = {}
+        #expect(laidOut(clickable).showsPointingHand)
+        #expect(laidOut(clickable, style: row).showsPointingHand)
+        #expect(!laidOut(face(text: "x")).showsPointingHand)
+        #expect(!laidOut(face(text: "x"), style: row).showsPointingHand)
+        let notice = laidOut(face(text: "x"))
+        notice.update(clickable)
+        #expect(notice.showsPointingHand)
+        notice.update(face(text: "x"))
+        #expect(!notice.showsPointingHand)
+    }
+
     @Test("A history row shows the time Undo has left after it, and Undone in its place once it ran")
     func undoTimeLeft() throws {
         var face = NoticeFace(mark: .dot(.done), title: "Deleted collect.sh", text: "Moved to the Trash.")

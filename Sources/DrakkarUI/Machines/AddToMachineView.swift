@@ -134,6 +134,7 @@ struct AddToMachineView: View {
                 .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderDivider).color)
         )
         .contentShape(Rectangle())
+        .clickablePointer(enabled: reason == nil)
         .onTapGesture { model.pick(way) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
