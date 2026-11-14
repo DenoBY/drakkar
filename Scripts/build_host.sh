@@ -15,14 +15,16 @@
 # package versions Package.resolved pins. On macOS the script runs itself in that image in Docker: built from
 # macOS, SwiftNIO's manifest adds a resource and with it all of Foundation and ICU. The SDK is kept in the
 # volume drakkar-host-sdk, shared by every checkout; each checkout's copy of the sources and its build folders
-# in a volume of its own, drakkar-host-build-<hash of its path>. On Linux (CI) the script needs that toolchain
-# and SDK installed.
+# in a volume of its own, drakkar-host-build-<hash of its path> (Scripts/linux_docker.sh). On Linux the script
+# needs that toolchain and installs the SDK.
 set -eu
 cd "$(dirname "$0")/.."
 
 # SWIFT_IMAGE, SWIFT_VERSION and the Static Linux SDK of the same version.
 # shellcheck source=Scripts/pins.env
 . Scripts/pins.env
+# shellcheck source=Scripts/linux_docker.sh
+. Scripts/linux_docker.sh
 # Full Foundation with ICU alone is 56 MB: the limit catches it with room for the host's own code.
 MAX_BYTES=$((40 * 1024 * 1024))
 
@@ -47,53 +49,31 @@ case $DRAKKAR_HOST_BUILD in
 esac
 
 if [ "$(uname -s)" = Darwin ]; then
-    command -v docker >/dev/null || {
-        echo "Docker is needed to build the Linux host on macOS." >&2
-        exit 1
-    }
     out=${DRAKKAR_HOST_OUT:-build/host}
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
-    volume="drakkar-host-build-$(printf '%s' "$PWD" | shasum -a 256 | cut -c1-12)"
+    volume=$(checkout_volume drakkar-host-build)
     vt=${DRAKKAR_GHOSTTY_VT:-}
     if [ -z "$vt" ]; then
         sh Scripts/build_ghostty_vt.sh "$arch" >&2
         vt=$PWD/.build/ghostty-vt/$arch
     fi
-    # A proxy of this Mac goes into the container by name only: its value stays out of the command line.
     # The lock keeps two builds of this checkout, of either CPU, from sharing its volume at once.
-    exec docker run --rm \
-        -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e https_proxy -e http_proxy -e no_proxy \
+    swift_docker \
         -e DRAKKAR_HOST_BUILD="$DRAKKAR_HOST_BUILD" -e DRAKKAR_HOST_WORK=/work -e DRAKKAR_HOST_OUT=/out \
-        -e DRAKKAR_HOST_SDKS=/sdk -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
-        -v "$PWD":/repo:ro -v "$volume":/work -v drakkar-host-sdk:/sdk -v "$out":/out -v "$vt":/ghostty-vt:ro \
+        -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
+        -v "$PWD":/repo:ro -v "$volume":/work -v "$out":/out -v "$vt":/ghostty-vt:ro \
         "$SWIFT_IMAGE" flock /work/.lock sh /repo/Scripts/build_host.sh "$arch"
+    exit
 fi
 
 if [ "$(uname -s)" != Linux ]; then
     echo "Builds on Linux, or on macOS through Docker." >&2
     exit 2
 fi
-case $(swift --version 2>&1) in
-    *"Swift version $SWIFT_VERSION "*) ;;
-    *)
-        echo "Needs Swift $SWIFT_VERSION, the version of the Static Linux SDK." >&2
-        exit 1
-        ;;
-esac
-
-# The SDK: in the shared folder Docker gives, under a lock of its own, or where SwiftPM keeps it.
-if [ -n "${DRAKKAR_HOST_SDKS:-}" ]; then
-    export STATIC_SDK STATIC_SDK_URL STATIC_SDK_SHA256
-    set -- --swift-sdks-path "$DRAKKAR_HOST_SDKS"
-    flock "$DRAKKAR_HOST_SDKS/.lock" sh -c '
-        swift sdk list "$@" | grep -qx "$STATIC_SDK" || swift sdk install "$STATIC_SDK_URL" --checksum "$STATIC_SDK_SHA256" "$@"
-    ' install_sdk "$@"
-else
-    set --
-    swift sdk list | grep -qx "$STATIC_SDK" || swift sdk install "$STATIC_SDK_URL" --checksum "$STATIC_SDK_SHA256"
-fi
-sdks="$*"
+check_swift_version
+install_static_sdk
+sdks=$(static_sdk_flags)
 
 vt=${DRAKKAR_GHOSTTY_VT:-$PWD/.build/ghostty-vt/$arch}
 if [ ! -f "$vt/lib/libghostty-vt.a" ]; then
