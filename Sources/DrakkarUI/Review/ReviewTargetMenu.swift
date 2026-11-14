@@ -91,7 +91,9 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 color: Theme.Color.textMuted
             )
             // Under the copies' names.
-            let left = CGFloat(depth - 1) * Dims.targetChildIndent + SidebarGridMetrics.nameX(level: 1)
+            let left =
+                CGFloat(depth - 1) * Dims.targetChildIndent
+                + SidebarGridMetrics.nameX(level: 1, parentText: Dims.targetTextX)
             note.frame = NSRect(
                 x: padding + left,
                 y: y + Dims.targetCopyNoteTop,
@@ -337,7 +339,7 @@ private final class TargetRow: TargetMenuRow {
             width: countsWidth,
             height: countsHeight
         )
-        let textX = left + Dims.targetDot + Dims.targetTextGap
+        let textX = indent + Dims.targetTextX
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
         let top = (height - nameHeight - Dims.targetNoteLine) / 2
@@ -348,7 +350,11 @@ private final class TargetRow: TargetMenuRow {
 
 /// An agent's copy under its parent: the sidebar's row of the copy, its `⑂` under the parent's name.
 private final class CopyTargetRow: TargetMenuRow {
-    private let row = AgentCopyRow(level: 1, rightPadding: ReviewMetrics.targetRowRight)
+    private let row = AgentCopyRow(
+        level: 1,
+        parentText: ReviewMetrics.targetTextX,
+        rightPadding: ReviewMetrics.targetRowRight
+    )
 
     /// Creates the row of `copy`, `depth` steps in: one under main or a top workspace.
     init(copy: WorkspaceModel, in project: ProjectStore, depth: Int, isCurrent: Bool) {

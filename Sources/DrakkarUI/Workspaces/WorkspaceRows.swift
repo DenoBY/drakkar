@@ -5,10 +5,12 @@ import DrakkarState
 
 /// Sizes of the sidebar rows under YOUR BRANCH and WORKSPACES.
 private enum RowMetrics {
-    /// Left padding of a row and the dot's column (`grid-template-columns: 10px …; padding-left: 10px`).
-    static let padding = Scale.length(10)
-    /// Gap between the dot column and the text: with the label's own inset, 6 between the ring and the text.
-    static let dotGap = Scale.length(2)
+    /// Left edge of the dot's column, 14 from the row's highlight: room for the unseen ring.
+    static let dotX = Scale.length(14)
+    /// The dot's column (`grid-template-columns: 10px …`).
+    static let dotColumn = Scale.length(10)
+    /// Gap between the dot column and the text: with the label's own inset, 10 between the ring and the text.
+    static let dotGap = Scale.length(6)
     /// The `+a −d` chip.
     static let chipHeight = Scale.length(24)
     static let noteHeight = Scale.length(16)
@@ -16,8 +18,8 @@ private enum RowMetrics {
     static let renameTop = Scale.length(6)
     static let renameBottom = Scale.length(8)
     static let renameFieldPull = Scale.length(7)
-    /// A child workspace sits one step in: its ring at 22, in the column of its parent's tab glyphs.
-    static let childIndent = Scale.length(12)
+    /// A child workspace sits one step in: its ring at 30, in the column of its parent's tab glyphs.
+    static let childIndent = dotColumn + dotGap
     /// A row with links on a third line (a missing workspace): `padding: 4px 0`, the name on an 18-point
     /// line, 2 between the note and the links.
     static let blockPadding = Scale.length(4)
@@ -37,15 +39,13 @@ private enum RowMetrics {
 /// The grid of the rows under a workspace or main: tabs, `⑂ N agent worktrees` and copies.
 ///
 /// Left: a row of level L has the icon in a 14-point column, a gap of 3, then the name; each level is 17
-/// further in, so a level's icon stands under its parent's text. The group's 10-point chevron ends 3 before
-/// the icon, its centre under the workspace's ring. Right: the dot ends 10 from the edge, so the dots of all
+/// further in, so a level's icon stands under its parent's text, level 1's under the workspace's. The group's
+/// 10-point chevron ends 3 before the icon. Right: the dot ends 10 from the edge, so the dots of all
 /// rows stand in one column; a word stands 6 before the dot (a row without a dot keeps its place empty),
 /// everything else 8 before the word or the dot.
 package enum SidebarGridMetrics {
     /// How far each level sits in from the one above.
     package static let levelStep = Scale.length(17)
-    /// Where level 0 would have its icon column; level 1, tabs and the group, is one step further.
-    static let firstLevel = Scale.length(5)
     static let chevronSlot: CGFloat = 10
     /// Between the chevron and the icon column.
     static let chevronGap: CGFloat = DesignTokens.Space.s3
@@ -60,19 +60,21 @@ package enum SidebarGridMetrics {
     /// Between `+N −M` and the dot.
     static let countsGap = Scale.length(8)
 
-    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 9, 26, 43.
+    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 17, 34, 51.
     static func chevronX(level: Int) -> CGFloat {
         iconX(level: level) - (chevronSlot + chevronGap)
     }
 
-    /// Left edge of the icon column of a row at `level`: 22, 39, 56.
-    static func iconX(level: Int) -> CGFloat {
-        firstLevel + CGFloat(level) * levelStep
+    /// Left edge of the icon column of a row at `level`, level 1 under the text of its parent row, which
+    /// starts at `parentText`: 30, 47, 64 under a workspace's row.
+    static func iconX(level: Int, parentText: CGFloat = WorkspaceRowContent.textX) -> CGFloat {
+        parentText + CGFloat(level - 1) * levelStep
     }
 
-    /// Left edge of the name of a row at `level`: 39, 56, 73.
-    static func nameX(level: Int) -> CGFloat {
-        iconX(level: level) + iconColumn + nameGap
+    /// Left edge of the name of a row at `level` under a parent whose text starts at `parentText`: 47, 64, 81
+    /// under a workspace's row.
+    static func nameX(level: Int, parentText: CGFloat = WorkspaceRowContent.textX) -> CGFloat {
+        iconX(level: level, parentText: parentText) + iconColumn + nameGap
     }
 
     /// Width of the status column around a dot and the word before it, `content` wide: the dot alone at
@@ -116,10 +118,10 @@ struct WorkspaceRowContent: Equatable {
 
     /// Left edge of the name and the note in a row at depth 0, past the padding, the dot's column and
     /// the gap: the links under the row start here too, so both take this one sum of scaled lengths.
-    static let textX = RowMetrics.padding * 2 + RowMetrics.dotGap
+    static let textX = RowMetrics.dotX + RowMetrics.dotColumn + RowMetrics.dotGap
 
     /// Where the centre of a depth 0 row's dot stands: what lines up under the ring in the sidebar uses it.
-    static let dotCenterX = RowMetrics.padding + Metrics.dotLarge / 2
+    static let dotCenterX = RowMetrics.dotX + Metrics.dotLarge / 2
 
     /// Lines `button` up with the rows: its icon centred under their rings, its title on the line of their text.
     static func alignWithRows(_ button: ChromeButton) {
@@ -287,7 +289,7 @@ package final class WorkspaceRowView: Surface {
         let hasLinks = !links.isHidden
         // With links the dot stays on the name's line, not in the middle of the block.
         let dotY = hasLinks ? Dims.blockPadding + (Dims.nameLine - dotSize) / 2 : (height - dotSize) / 2
-        dot.frame = NSRect(x: indent + Dims.padding, y: dotY, width: dotSize, height: dotSize)
+        dot.frame = NSRect(x: indent + Dims.dotX, y: dotY, width: dotSize, height: dotSize)
         // The chip and the × end on the status column's right edge.
         var right = bounds.width - SidebarGridMetrics.rightPadding
         for view in [stopSetup, chip] as [NSView] where !view.isHidden {
@@ -870,7 +872,8 @@ package final class WorkspaceRenameRow: Surface, DepthIndented {
     private var textX: CGFloat { depthIndent + WorkspaceRowContent.textX }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        RowMetrics.renameTop + field.height(forWidth: width - textX - RowMetrics.padding) + RowMetrics.renameBottom
+        RowMetrics.renameTop + field.height(forWidth: width - textX - SidebarGridMetrics.rightPadding)
+            + RowMetrics.renameBottom
     }
 
     override package func layout() {
@@ -879,7 +882,7 @@ package final class WorkspaceRenameRow: Surface, DepthIndented {
         field.frame = NSRect(
             x: textX - Dims.renameFieldPull,
             y: Dims.renameTop,
-            width: bounds.width - textX - Dims.padding + Dims.renameFieldPull,
+            width: bounds.width - textX - SidebarGridMetrics.rightPadding + Dims.renameFieldPull,
             height: bounds.height - Dims.renameTop - Dims.renameBottom
         )
     }

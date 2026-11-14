@@ -452,6 +452,7 @@ final class AgentCopyRow: Surface, DepthIndented {
     private let name: TextLabel
     private let state = CopyStateView()
     private let level: Int
+    private let parentText: CGFloat
     private let rightPadding: CGFloat
     /// The whole name: the tooltip and VoiceOver read it, the row may show it shorter.
     private var fullName = ""
@@ -459,10 +460,15 @@ final class AgentCopyRow: Surface, DepthIndented {
     /// The press began on this row as a plain click.
     private var isPressed = false
 
-    /// Creates a row whose `⑂` and name sit in the columns of grid level `level`, its state
-    /// `rightPadding` from the right edge.
-    init(level: Int = 2, rightPadding: CGFloat = SidebarGridMetrics.rightPadding) {
+    /// Creates a row whose `⑂` and name sit in the columns of grid level `level` under a parent whose text
+    /// starts at `parentText`, its state `rightPadding` from the right edge.
+    init(
+        level: Int = 2,
+        parentText: CGFloat = WorkspaceRowContent.textX,
+        rightPadding: CGFloat = SidebarGridMetrics.rightPadding
+    ) {
         self.level = level
+        self.parentText = parentText
         self.rightPadding = rightPadding
         let font = DesignTokens.Text.code.resized(to: WorktreeRowMetrics.nameFont)
         name = TextLabel("", font: font, color: Theme.Color.textBody)
@@ -535,13 +541,13 @@ final class AgentCopyRow: Surface, DepthIndented {
         // In the sidebar level 2, one step in from its group; level 3 under a tab.
         let indent = depthIndent + tabIndent
         icon.frame = NSRect(
-            x: indent + Grid.iconX(level: level) + (Grid.iconColumn - Dims.iconSize) / 2,
+            x: indent + Grid.iconX(level: level, parentText: parentText) + (Grid.iconColumn - Dims.iconSize) / 2,
             y: (height - Dims.iconSize) / 2,
             width: Dims.iconSize,
             height: Dims.iconSize
         )
         let right = bounds.width - rightPadding
-        let nameX = indent + Grid.nameX(level: level)
+        let nameX = indent + Grid.nameX(level: level, parentText: parentText)
         // One width for the whole group, so its rows drop their counts together.
         state.showsCounts = right - state.widthWithCounts - Dims.gap - nameX >= Dims.minCopyName
         let width = state.intrinsicContentSize.width

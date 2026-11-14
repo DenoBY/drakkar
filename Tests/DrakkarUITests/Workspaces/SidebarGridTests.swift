@@ -28,11 +28,11 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("Each level is 17 further in: chevrons at 9, 26 and 43, icons at 22, 39 and 56, names at 39, 56 and 73")
+    @Test("Each level is 17 further in: chevrons at 17, 34 and 51, icons at 30, 47 and 64, names at 47, 64 and 81")
     func levels() {
-        #expect((1...3).map(SidebarGridMetrics.chevronX(level:)) == [9, 26, 43])
-        #expect((1...3).map(SidebarGridMetrics.iconX(level:)) == [22, 39, 56])
-        #expect((1...3).map(SidebarGridMetrics.nameX(level:)) == [39, 56, 73])
+        #expect((1...3).map { SidebarGridMetrics.chevronX(level: $0) } == [17, 34, 51])
+        #expect((1...3).map { SidebarGridMetrics.iconX(level: $0) } == [30, 47, 64])
+        #expect((1...3).map { SidebarGridMetrics.nameX(level: $0) } == [47, 64, 81])
     }
 
     @Test("The status column is the dot alone, wider only by a word before it")
@@ -44,7 +44,7 @@ struct SidebarGridTests {
 
     @Test("The links under a copy start at the text of its name")
     func copyLinks() {
-        #expect(WorktreeRowMetrics.copyActionIndent == 58)
+        #expect(WorktreeRowMetrics.copyActionIndent == 66)
     }
 
     @Test("The group's ⑂ stands in the tabs' glyph column, its copies' one step in; under a tab one more")
@@ -55,13 +55,13 @@ struct SidebarGridTests {
         copy.show(name: "agent-a19", state: .state(.clean), hint: "")
         // The chevron, then the ⑂ centred in its 14-point column.
         let groupIcons = frames(of: IconView.self, in: laidOut(group))
-        #expect(groupIcons.map(\.minX) == [9, 22.5])
-        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 39.5)
+        #expect(groupIcons.map(\.minX) == [17, 30.5])
+        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 47.5)
 
         group.tabIndent = SidebarGridMetrics.levelStep
         copy.tabIndent = SidebarGridMetrics.levelStep
-        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [26, 39.5])
-        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 56.5)
+        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [34, 47.5])
+        #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 64.5)
     }
 
     @Test("A copy's dot ends 10 from the right whatever its word, which stands before it")
@@ -119,7 +119,7 @@ struct SidebarGridTests {
 
     @Test("In Review's target list a copy's ⑂ sits at 22, its name at 39 and its state 8 from the right")
     func targetListColumns() {
-        let row = AgentCopyRow(level: 1, rightPadding: 8)
+        let row = AgentCopyRow(level: 1, parentText: ReviewMetrics.targetTextX, rightPadding: 8)
         row.show(name: "fix/flaky-stale-lock", state: .state(.working), hint: nil)
         _ = laidOut(row)
         #expect(frames(of: IconView.self, in: row).first?.minX == 22.5)
@@ -200,8 +200,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "The bar stays while the whole name fits, from 167 at 81%; the share while the name keeps three letters, from 116",
-        arguments: [(81, 167.0, 116.0), (53, 169.0, 118.0), (100, 174.0, 123.0)]
+        "The bar stays while the whole name fits, from 175 at 81%; the share while the name keeps three letters, from 124",
+        arguments: [(81, 175.0, 124.0), (53, 177.0, 126.0), (100, 182.0, 131.0)]
     )
     func meterGivesWay(percent: Int, withBar: CGFloat, withShare: CGFloat) throws {
         let whole = agentRow(context: percent, rowWidth: withBar)
@@ -335,8 +335,8 @@ struct SidebarGridTests {
     }
 
     @Test(
-        "A row keeps the share and the work without the bar from 189 at 81%; 29 more bring the bar back",
-        arguments: [(81, 189.0, 217.0), (53, 191.0, 219.0), (100, 196.0, 224.0)]
+        "A row keeps the share and the work without the bar from 197 at 81%; 29 more bring the bar back",
+        arguments: [(81, 197.0, 225.0), (53, 199.0, 227.0), (100, 204.0, 232.0)]
     )
     func barGivesWayToTheWork(percent: Int, least: CGFloat, withBar: CGFloat) throws {
         let row = agentRow(.waiting(agents: 1), context: percent, rowWidth: least)
@@ -458,7 +458,7 @@ struct SidebarGridTests {
         #expect(name.width > WorktreeRowMetrics.minCopyName)
 
         // Enough more to leave the name its 33.
-        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 260)
+        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 268)
         #expect(labelEnd("+327", in: barely[0]) != nil)
         #expect(labelEnd("+13", in: barely[1]) != nil)
 
@@ -499,7 +499,7 @@ struct SidebarGridTests {
         #expect(abs(icon.minX + 1.68 - titleText) < 0.5)
     }
 
-    @Test("A workspace row's chip and × end on the status column's right edge, its text at 22")
+    @Test("A workspace row's chip and × end on the status column's right edge, its text at 30")
     func chipAndStopOnTheGrid() throws {
         func row(_ change: (inout WorkspaceRowContent) -> Void) -> WorkspaceRowView {
             var content = WorkspaceRowContent(
@@ -520,7 +520,7 @@ struct SidebarGridTests {
         let withChip = row { $0.diff = (additions: 66, deletions: 117) }
         let chip = try #require(withChip.subviews.compactMap { $0 as? DiffStatChip }.first)
         #expect(chip.frame.maxX == edge)
-        #expect(label("cart", in: withChip)?.frame.minX == 22)
+        #expect(label("cart", in: withChip)?.frame.minX == 30)
 
         let running = row { $0.runningSetup = "make" }
         let stop = try #require(running.subviews.compactMap { $0 as? ChromeButton }.first { !$0.isHidden })
@@ -590,9 +590,9 @@ struct SidebarGridTests {
         #expect(chevron.icon == .chevronDown)
     }
 
-    @Test("A child workspace's ring stands at 22, in the column of its parent's tab glyphs")
+    @Test("A child workspace's ring stands at 30, in the column of its parent's tab glyphs")
     func childRing() {
-        #expect(WorkspaceRowContent.indent(ofDepth: 1) + 10 == SidebarGridMetrics.iconX(level: 1))
+        #expect(WorkspaceRowContent.indent(ofDepth: 1) + 14 == SidebarGridMetrics.iconX(level: 1))
     }
 
     @Test("While a workspace is renamed its row has no dot, the field's text where the name was")
@@ -609,7 +609,7 @@ struct SidebarGridTests {
         let button = ChromeButton("New workspace", icon: .plus, style: .row)
         WorkspaceRowContent.alignWithRows(button)
         let iconX = button.leadingPadding ?? 0
-        #expect(iconX + button.iconSize / 2 == 14)
-        #expect(iconX + button.iconSize + (button.iconTitleGap ?? 0) == 24)
+        #expect(iconX + button.iconSize / 2 == 18)
+        #expect(iconX + button.iconSize + (button.iconTitleGap ?? 0) == 32)
     }
 }

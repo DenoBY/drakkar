@@ -87,10 +87,12 @@ enum ReviewMetrics {
     static let targetRowRight = Scale.length(8)
     /// Between a row's text and its chip.
     static let targetRowGap = Scale.length(10)
-    /// Between a row's dot and its text: with the label's own inset, 6, as in the sidebar.
+    /// Between a row's dot and its text: with the label's own inset, 6.
     static let targetTextGap = Scale.length(4)
+    /// Left edge of a top row's text: an agent's copy under it has its `⑂` here.
+    static let targetTextX = targetRowLeft + targetDot + targetTextGap
     static let targetNoteLine = Scale.length(16)
-    /// A child workspace sits one step in, as in the sidebar.
+    /// A child workspace sits one step in.
     static let targetChildIndent = Scale.length(12)
     /// An agent's copy: the sidebar's row of a copy, as tall; the clean-copies line under them.
     static let targetCopyHeight: CGFloat = Metrics.subRowHeight
