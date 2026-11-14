@@ -53,27 +53,18 @@ extension WorkspacesSidebar {
         menuView.show(in: window, anchor: nil, placement: .at(point)) { [weak row] in row?.isMenuOpen = false }
     }
 
-    /// CONTINUE with the folder's sessions and All N sessions…, then the two New items; without
-    /// sessions only the New items.
+    /// All N sessions… of the row's branch, then the New items; without sessions only the New items.
     private static func rowMenuEntries(_ menu: RowMenu, workspace: WorkspaceModel, project: ProjectStore)
         -> [MenuEntry]
     {
         var entries: [MenuEntry] = []
-        if !menu.sessions.isEmpty {
-            entries.append(.header("CONTINUE"))
-            for session in menu.sessions {
-                let resume: () -> Void = { [weak project] in Task { await project?.continueSession(session) } }
-                var item = MenuItem(session.title, glyph: "↻", action: resume)
-                item.iconColor = Theme.Color.textMuted
-                item.note = session.note
-                entries.append(.item(item))
-            }
+        if menu.total > 0 {
             let noun = menu.total == 1 ? "session" : "sessions"
             let showAll: () -> Void = { [weak project] in project?.showSessions(of: menu) }
             // The Sessions key picks the row while the menu is open: the sessions of this workspace.
             let sessionsKey = Keymap.shortcut(ofCommand: "sessions", in: project.app?.settings.keymap ?? [:])
             var all = MenuItem("All \(menu.total) \(noun)…", key: sessionsKey?.text, action: showAll)
-            // An empty glyph keeps the icon column, so the title lines up with the sessions'.
+            // An empty glyph keeps the icon column, so the title lines up with the New items'.
             all.glyph = ""
             all.titleColor = Theme.Color.textBody
             all.commandKey = sessionsKey

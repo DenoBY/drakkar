@@ -105,7 +105,7 @@ struct RowMenuEndToEndTests {
         return workspace
     }
 
-    @Test("A workspace row without tabs lists its five newest resumable sessions and opens nothing by itself")
+    @Test("A workspace row without tabs counts its branch's sessions for All N sessions… and opens nothing by itself")
     func workspaceRow() async throws {
         let disk = try await disk()
         let repo = disk.repo()
@@ -117,47 +117,31 @@ struct RowMenuEndToEndTests {
         }
         try disk.transcript("deeper", in: workspace.path.appending(path: "src"), branch: branch, hoursAgo: 3.5)
         try disk.transcript("sdk", in: workspace.path, branch: branch, hoursAgo: 0.1, entrypoint: "sdk-cli")
+        // A session that runs now counts as any other: the Sessions list shows it too.
         try disk.transcript("live", in: workspace.path, branch: branch, hoursAgo: 0.2)
         try disk.liveSession("live", in: workspace.path)
         try disk.transcript("main", in: repo, branch: "main", hoursAgo: 0.3)
-        // The main checkout was on the workspace's branch once: All N sessions… counts it, CONTINUE does not.
+        // The main checkout was on the workspace's branch once: All N sessions… counts it.
         try disk.transcript("main-on-branch", in: repo, branch: branch, hoursAgo: 0.4)
 
         let tabs = project.tabs.count
-        let menu = try #require(await project.clickRow(workspace, now: now))
+        let menu = try #require(await project.clickRow(workspace))
         #expect(project.tabs.count == tabs)
         #expect(project.tab(for: workspace) == nil)
         #expect(menu.workspacePath == workspace.path)
-        // Newest first: the menu preselects the first one, which Enter continues.
-        #expect(menu.sessions.map(\.id) == ["w1", "w2", "w3", "deeper", "w4"])
-        #expect(menu.sessions.first?.note == "1h · 1 msg")
         #expect(menu.sessionsFilter == .branch(branch))
         #expect(menu.total == 10)
 
-        let first = try #require(menu.sessions.first)
-        await project.continueSession(first)
-        let tab = try #require(project.tab(for: workspace))
-        #expect(project.activeTab === tab)
-        let pane = try #require(tab.agentPane)
-        #expect(pane.directory.standardizedFileURL == workspace.path.standardizedFileURL)
-        #expect(await eventually { pane.command != nil })
-        #expect(pane.command?.command?.contains("--resume w1") == true)
-
         // A row with a tab: the click brings it forward and shows no menu.
+        let tab = try #require(project.openNewTabForTest(.shell, in: workspace))
         project.newTab(.shell)
         #expect(project.activeTab !== tab)
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         #expect(project.activeTab === tab)
         #expect(project.tabs(for: workspace).count == 1)
-
-        // The resumed session runs in a pane now: the menu of another click leaves it out.
-        project.close(tab, answer: .stop)
-        let again = try #require(await project.clickRow(workspace, now: now))
-        #expect(!again.sessions.map(\.id).contains("live"))
-        #expect(again.sessions.count == 5)
     }
 
-    @Test("The main row brings its last tab forward; without tabs its menu lists the checkout's sessions only")
+    @Test("The main row brings its last tab forward; without tabs its menu counts the sessions of main only")
     func mainRow() async throws {
         let disk = try await disk()
         let repo = disk.repo()
@@ -172,14 +156,13 @@ struct RowMenuEndToEndTests {
         project.activate(first)
         let wsTab = project.openNewTabForTest(.shell, in: workspace)
         #expect(project.activeTab === wsTab)
-        #expect(await project.clickRow(project.main, now: now) == nil)
+        #expect(await project.clickRow(project.main) == nil)
         #expect(project.activeTab === first)
 
         for tab in project.mainTabs { project.close(tab, answer: .stop) }
         #expect(second.workspacePath == project.main.path)
-        let menu = try #require(await project.clickRow(project.main, now: now))
+        let menu = try #require(await project.clickRow(project.main))
         #expect(project.mainTabs.isEmpty)
-        #expect(menu.sessions.map(\.id) == ["newer", "root"])
         #expect(menu.sessionsFilter == .branch("main"))
         #expect(menu.total == 2)
 
@@ -208,23 +191,23 @@ struct RowMenuEndToEndTests {
 
         project.activate(original)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         #expect(project.activeTab === original)
 
         project.activate(moved)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         #expect(project.activeTab === moved)
 
         project.close(moved, answer: .keepRunning)
         #expect(!moved.isOpen)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         #expect(project.activeTab === moved && moved.isOpen)
 
         project.close(moved, answer: .stop)
         project.activate(mainTab)
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         #expect(project.activeTab === original)
         #expect(project.tabs(for: workspace).count == 1)
 
@@ -233,7 +216,7 @@ struct RowMenuEndToEndTests {
         project.activate(mainTab)
         project.close(mainTab, answer: .keepRunning)
         project.activate(original)
-        #expect(await project.clickRow(project.main, now: now) == nil)
+        #expect(await project.clickRow(project.main) == nil)
         #expect(project.activeTab === mainTab && mainTab.isOpen)
         #expect(project.mainTabs.count == 2 && second.isOpen)
     }
@@ -255,7 +238,7 @@ struct RowMenuEndToEndTests {
         let store = SessionsStore(project: project)
         // Every filter the user left on, the sdk toggle too: the list must hold the menu's N.
         store.filter = SessionFilter(text: "nothing matches", liveOnly: true, favouritesOnly: true, showsSDK: true)
-        let menu = try #require(await project.clickRow(workspace, now: now))
+        let menu = try #require(await project.clickRow(workspace))
         #expect(menu.total == 7)
         project.showSessions(of: menu)
         #expect(project.mode == .sessions)
@@ -266,7 +249,7 @@ struct RowMenuEndToEndTests {
         #expect(Set(store.listed?.rows.map(\.summary.id) ?? []) == Set((1...6).map { "w\($0)" } + ["main-on-branch"]))
     }
 
-    @Test("A child workspace's row lists the child's sessions, not its parent's; the parent's not the child's")
+    @Test("A child workspace's row counts the child's sessions, not its parent's; the parent's not the child's")
     func childRow() async throws {
         let disk = try await disk()
         let project = await disk.open(disk.repo())
@@ -283,19 +266,13 @@ struct RowMenuEndToEndTests {
         try disk.transcript("parent", in: parent.path, branch: parent.branch, hoursAgo: 2)
         try disk.transcript("child", in: child.path, branch: child.branch, hoursAgo: 1)
 
-        let childMenu = try #require(await project.clickRow(child, now: now))
-        #expect(childMenu.sessions.map(\.id) == ["child"])
+        let childMenu = try #require(await project.clickRow(child))
+        #expect(childMenu.total == 1)
         #expect(childMenu.sessionsFilter == .branch("feature/form"))
-        let parentMenu = try #require(await project.clickRow(parent, now: now))
-        #expect(parentMenu.sessions.map(\.id) == ["parent"])
+        let parentMenu = try #require(await project.clickRow(parent))
+        #expect(parentMenu.total == 1)
+        #expect(parentMenu.sessionsFilter == .branch("feature/login-redirect"))
         #expect(project.tab(for: child) == nil && project.tab(for: parent) == nil)
-
-        await project.continueSession(try #require(childMenu.sessions.first))
-        let tab = try #require(project.tab(for: child))
-        #expect(project.tab(for: parent) == nil)
-        let pane = try #require(tab.agentPane)
-        #expect(await eventually { pane.command != nil })
-        #expect(pane.command?.command?.contains("--resume child") == true)
     }
 
     @Test("Opening, closing and relaunching start no shell and resume no session by themselves")
@@ -332,8 +309,8 @@ struct RowMenuEndToEndTests {
             project.workspaces.first { $0.path.standardizedFileURL == workspace.path.standardizedFileURL }
         )
         #expect(project.tab(for: again) == nil)
-        let menu = try #require(await project.clickRow(again, now: now))
-        #expect(menu.sessions.map(\.id) == ["ws"])
+        let menu = try #require(await project.clickRow(again))
+        #expect(menu.total == 1)
     }
 
     @Test("A tab that appears or a workspace that goes while the sessions are read leaves no menu")
@@ -351,7 +328,7 @@ struct RowMenuEndToEndTests {
         try disk.transcript("ws", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
 
         sessions.duringListing.withLock { $0 = { [weak project] in project?.openNewTab(.shell, in: workspace) } }
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         #expect(project.tabs(for: workspace).count == 1)
         for tab in project.tabs(for: workspace) { project.close(tab, answer: .stop) }
 
@@ -361,7 +338,7 @@ struct RowMenuEndToEndTests {
                 project.workspaces.removeAll { $0 === workspace }
             }
         }
-        #expect(await project.clickRow(workspace, now: now) == nil)
+        #expect(await project.clickRow(workspace) == nil)
         // New claude tab picked from a menu whose workspace is gone opens nothing.
         let tabs = project.tabs.count
         project.openNewTab(.claude, in: workspace)

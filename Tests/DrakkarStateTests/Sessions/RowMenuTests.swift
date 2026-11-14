@@ -41,13 +41,13 @@ struct RowMenuTests {
         let tab = project.openNewTabForTest(.shell, in: workspace)
         project.newTab(.shell)
         #expect(project.activeTab !== tab)
-        let menu = await project.clickRow(workspace, now: now)
+        let menu = await project.clickRow(workspace)
         #expect(menu == nil)
         #expect(project.activeTab === tab)
     }
 
-    @Test("A row without tabs opens nothing and lists its own resumable sessions, newest first, at most five")
-    func sessionsOfTheFolder() async throws {
+    @Test("A row without tabs opens nothing and counts every interactive session of its branch, a running one too")
+    func sessionsOfTheBranch() async throws {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let folder = harness.folder(".worktrees/ws-1")
         harness.sessions.summaries.withLock {
@@ -65,41 +65,11 @@ struct RowMenuTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         let tabs = project.tabs.count
-        let menu = try #require(await project.clickRow(workspace, now: now))
+        let menu = try #require(await project.clickRow(workspace))
         #expect(project.tabs.count == tabs)
-        #expect(menu.sessions.map(\.id) == ["s1", "s2", "s3", "s4", "s5"])
-        // The time part depends on the time zone; the next test pins it.
-        #expect(menu.sessions.first?.note.hasSuffix(" · 14 msg") == true)
         #expect(menu.sessionsFilter == .branch("worktree-ws-1"))
         // Every interactive session on the branch, wherever it ran, as the filtered list shows them.
         #expect(menu.total == 9)
-    }
-
-    @Test("The session the workspace's last tab ran stays in the menu however many came after it")
-    func lastSessionStays() async throws {
-        let harness = SessionsHarness(workspaces: ["ws-1"])
-        let folder = harness.folder(".worktrees/ws-1")
-        harness.sessions.summaries.withLock {
-            $0 = (1...7).map { session("s\($0)", in: folder, hoursAgo: Double($0)) }
-        }
-        let project = await harness.open()
-        let workspace = try #require(project.workspaces.first)
-        workspace.lastSessionID = "s7"
-        let menu = try #require(await project.clickRow(workspace, now: now))
-        #expect(menu.sessions.map(\.id) == ["s1", "s2", "s3", "s4", "s7"])
-    }
-
-    @Test("A session's note writes its time as the Scratch history does: 2h today, Yesterday, then the date")
-    func noteTime() async throws {
-        let harness = SessionsHarness(workspaces: ["ws-1"])
-        let folder = harness.folder(".worktrees/ws-1")
-        let project = await harness.open()
-        let workspace = try #require(project.workspaces.first)
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = .gmt
-        let sessions = [2, 30, 24 * 10].map { session("s\($0)", in: folder, hoursAgo: Double($0)) }
-        let menu = project.rowMenu(for: workspace, sessions: sessions, live: [], now: now, calendar: utc)
-        #expect(menu.sessions.map(\.note) == ["2h · 14 msg", "Yesterday · 14 msg", "3 Oct · 14 msg"])
     }
 
     @Test("The main row without tabs and without sessions offers only new tabs")
@@ -107,32 +77,23 @@ struct RowMenuTests {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let project = await harness.open()
         for tab in project.mainTabs { project.close(tab, answer: .stop) }
-        let menu = try #require(await project.clickRow(project.main, now: now))
-        #expect(menu.sessions.isEmpty)
+        let menu = try #require(await project.clickRow(project.main))
+        #expect(menu.total == 0)
         #expect(menu.sessionsFilter == .branch("main"))
         #expect(project.mainTabs.isEmpty)
     }
 
-    @Test("Continue resumes the session in a new claude tab; New claude and New shell open in the row's folder")
+    @Test("New claude and New shell open in the row's folder; a tab that appeared meanwhile takes a split")
     func actions() async throws {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let folder = harness.folder(".worktrees/ws-1")
         harness.files.add(folder, .folder)
-        harness.sessions.summaries.withLock { $0 = [session("a", in: folder, hoursAgo: 1)] }
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
-        let menu = try #require(await project.clickRow(workspace, now: now))
-        let first = try #require(menu.sessions.first)
-        await project.continueSession(first)
-        let tab = try #require(project.tab(for: workspace))
-        #expect(project.activeTab === tab)
-        let pane = try #require(tab.agentPane)
-        #expect(await eventually { pane.command != nil })
-        #expect(pane.command?.command?.contains("--resume a") == true)
-
-        project.close(tab, answer: .stop)
+        _ = try #require(await project.clickRow(workspace))
         project.openNewTab(.shell, in: workspace)
         let shellTab = try #require(project.tab(for: workspace))
+        #expect(project.activeTab === shellTab)
         #expect(shellTab.orderedPanes.map(\.kind) == [.shell])
         #expect(shellTab.orderedPanes.first?.directory == workspace.path)
         // A tab that appeared while the menu was open takes the new claude as a split.
@@ -153,7 +114,7 @@ struct RowMenuTests {
         let workspace = try #require(project.workspaces.first)
         let store = SessionsStore(project: project)
         store.filter = SessionFilter(text: "login", liveOnly: true)
-        let menu = try #require(await project.clickRow(workspace, now: now))
+        let menu = try #require(await project.clickRow(workspace))
         project.showSessions(of: menu)
         #expect(project.mode == .sessions)
         store.resume()
@@ -181,7 +142,7 @@ struct RowMenuTests {
         let workspace = try #require(project.workspaces.first)
         let store = SessionsStore(project: project)
         store.filter.showsSDK = true
-        let menu = try #require(await project.clickRow(workspace, now: now))
+        let menu = try #require(await project.clickRow(workspace))
         #expect(menu.total == 2)
         project.showSessions(of: menu)
         store.resume()

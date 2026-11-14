@@ -45,7 +45,8 @@ import Synchronization
 /// `notes/`, which git sees, copied: Ignore on this Mac under it), synced-add (both presets removed, the menu of Add
 /// file or folder open), synced-project (the list in `.drakkar/workspace/workspace.json`, read-only), shareddb-dialog
 /// and shareddb-strip (a `.env` that names a database, no setup), rowmenu (docs-update's tab closed, its row clicked:
-/// sessions to continue) and rowmenu-main (the main checkout's tabs closed, its row clicked: no sessions), context
+/// All 7 sessions… over the New items) and rowmenu-main (the main checkout's tabs closed, its row clicked: no
+/// sessions), context
 /// (status line updates: ring-buffer's claude at 81% of its context, fix-reattach's at 58%, docs-update's at 7%),
 /// notstarted (fix-reattach's shell marked as refused by libghostty once its terminal is up), tabs-many (eleven tabs
 /// and nine projects that do not fit, fix-reattach active, the ▾ list of the tabs open), tabs-many-projects (the same
@@ -2225,7 +2226,7 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
 }
 
 private struct DemoSessions: SessionStore {
-    /// The folder whose sessions the row menu states list; `nil` lists none.
+    /// The folder whose sessions the row menu states count; `nil` has none.
     var rowMenuFolder: URL?
     let renameNote = "Claude Code shows it too (/rename)"
 
