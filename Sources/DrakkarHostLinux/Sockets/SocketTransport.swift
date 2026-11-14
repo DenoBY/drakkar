@@ -114,7 +114,8 @@ package final class UnixSocketServer: Sendable {
         return UnixSocketServer(connections: connections, channel: channel, identity: FileIdentity(of: path))
     }
 
-    /// Stops taking connections; the socket file stays, for whoever replaces or removes it.
+    /// Stops taking connections. NIO removes a socket still at the path it was bound at; one renamed into place
+    /// from there stays, for whoever replaces or removes it (`removeSocket(_:ifStill:)`).
     package func close() async {
         try? await channel.close().get()
     }
