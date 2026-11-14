@@ -14,15 +14,18 @@ enum Relay {
     /// Copies stdin to the socket and the socket to stdout until the socket closes: the daemon hangs up, or ends
     /// the connection after stdin ended and the end reached it.
     ///
-    /// - Parameter socket: A connected socket, which the relay takes over.
-    static func run(socket: Int32) async {
+    /// - Parameters:
+    ///   - socket: A connected socket, which the relay takes over.
+    ///   - input: The side the client writes, stdin unless a test gives another.
+    ///   - output: The side the client reads, stdout unless a test gives another.
+    static func run(socket: Int32, input: Int32 = STDIN_FILENO, output: Int32 = STDOUT_FILENO) async {
         UnixSocket.makeBlocking(socket)
         BlockingThread.start {
-            copy(from: STDIN_FILENO, to: socket)
+            copy(from: input, to: socket)
             // stdin ended: the daemon reads the end and closes its side, which ends the other direction.
             shutdown(socket, Int32(SHUT_WR))
         }
-        _ = await BlockingThread.run { copy(from: socket, to: STDOUT_FILENO) }
+        _ = await BlockingThread.run { copy(from: socket, to: output) }
         POSIX.closeDescriptor(socket)
     }
 
