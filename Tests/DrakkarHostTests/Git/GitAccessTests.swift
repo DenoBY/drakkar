@@ -175,7 +175,8 @@ struct GitAccessTests {
         let github = "Hi deno! You've successfully authenticated, but GitHub does not provide shell access.\n"
         #expect(GitRemoteAccess.greeting(status: 1, output: github) == .reachable)
         #expect(GitRemoteAccess.greeting(status: 0, output: "Welcome to GitLab, @deno!\n") == .reachable)
-        let bitbucket = "authenticated via ssh key.\n\nYou can use git to connect to Bitbucket. Shell access is disabled\n"
+        let bitbucket =
+            "authenticated via ssh key.\n\nYou can use git to connect to Bitbucket. Shell access is disabled\n"
         #expect(GitRemoteAccess.greeting(status: 0, output: bitbucket) == .reachable)
         #expect(GitRemoteAccess.greeting(status: 0, output: "logged in as deno.\n") == .reachable)
         let firstTime = "Warning: Permanently added 'github.com' (ED25519) to the list of known hosts.\n"
@@ -183,7 +184,8 @@ struct GitAccessTests {
         #expect(GitRemoteAccess.greeting(status: 255, output: firstTime + denied) == .denied(message: denied))
         let host = "ssh: Could not resolve hostname gitlab.com: Name or service not known"
         #expect(GitRemoteAccess.greeting(status: 255, output: host) == .unreachable(message: host))
-        #expect(GitRemoteAccess.greeting(status: 0, output: "") == .failed(message: "ssh ended with 0 and no greeting."))
+        let silent = GitRemoteAccess.greeting(status: 0, output: "")
+        #expect(silent == .failed(message: "ssh ended with 0 and no greeting."))
     }
 
     @Test func onlyTheHostingsThatGreetAreAskedBySSH() async throws {

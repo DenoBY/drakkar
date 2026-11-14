@@ -201,7 +201,9 @@ struct MachinesModelTests {
         let rows = Self.home.rows(detail)
         #expect(rows.map(\.label) == ["Drakkar host", "Projects"])
         #expect(
-            rows[0].lines == [[MachineFactRow.Span("0.1.0 (1842)", .muted), MachineFactRow.Span(" · as of 14:02", .muted)]]
+            rows[0].lines == [
+                [MachineFactRow.Span("0.1.0 (1842)", .muted), MachineFactRow.Span(" · as of 14:02", .muted)]
+            ]
         )
     }
 
@@ -220,7 +222,11 @@ struct MachinesModelTests {
         detail.projects = [MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2)]
         let online = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8")
         let shown = online.rows(detail)
-        #expect(shown.map(\.label) == ["Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Commits as", "Projects"])
+        #expect(
+            shown.map(\.label) == [
+                "Drakkar host", "Claude Code", "Claude sign-in", "Git access", "Commits as", "Projects",
+            ]
+        )
         for health: MachineHealth in [.updating, .offline(since: "14:02"), .connecting] {
             let server = MachineSummary(name: "5.6.7.8", address: "root@5.6.7.8", health: health)
             var during = detail
@@ -239,7 +245,9 @@ struct MachinesModelTests {
         let connected: [MachineHealth] = [
             .online, .attention(.noGitAccess), .attention(.setupUnfinished), .failed(.signInExpired),
         ]
-        let notConnected: [MachineHealth] = [.updating, .offline(since: "14:02"), .connecting, .failed(.host("crashed"))]
+        let notConnected: [MachineHealth] = [
+            .updating, .offline(since: "14:02"), .connecting, .failed(.host("crashed")),
+        ]
         for health in connected {
             #expect(MachineSummary(name: "dev-1", address: "me@dev-1", health: health).takesActions, "\(health)")
         }
@@ -256,7 +264,8 @@ struct MachinesModelTests {
         detail.claude = ClaudeFacts(version: "2.1.96")
         #expect(failed.banner(detail)?.title == "Claude sign-in expired on 6 Nov")
         #expect(failed.banner(detail)?.look == .error)
-        #expect(failed.banner(detail)?.text == "Agents on the server wait until you sign in again; their sessions are kept.")
+        let waiting = "Agents on the server wait until you sign in again; their sessions are kept."
+        #expect(failed.banner(detail)?.text == waiting)
         #expect(failed.rows(detail).isEmpty)
     }
 

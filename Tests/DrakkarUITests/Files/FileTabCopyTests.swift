@@ -1,6 +1,6 @@
-import Foundation
 import DrakkarHost
 import DrakkarServices
+import Foundation
 import Testing
 
 @testable import DrakkarState
@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("File tabs: the copy's name")
 struct FileTabCopyTests {
-    @Test("A file's tab names its copy unless it is the main checkout, whatever the tree shows; the tooltip always does")
+    @Test("A file's tab names its copy unless it's the main checkout, whatever the tree shows; its tooltip always does")
     func copyUnlessMain() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }

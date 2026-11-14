@@ -20,7 +20,9 @@ struct SetupNote: View {
 }
 
 /// What fixes a requirement the server lacks: why it matters, its command, then Fix on server…, the sudo password, the
-/// run, or what it did. Requirements of the setup and the card Fix on <server> show it.
+/// run, or what it did.
+///
+/// Requirements of the setup and the card Fix on <server> show it.
 struct SetupFixBlock: View {
     @Bindable var model: MachineSetupModel
     var requirement: ServerRequirement
@@ -111,7 +113,9 @@ struct SetupFixBlock: View {
 }
 
 /// The ways Claude agents on the server sign in, the account's page, the field of the code, token or key, and why the
-/// last sign-in did not take. Claude sign-in of the setup and its own card show it.
+/// last sign-in did not take.
+///
+/// Claude sign-in of the setup and its own card show it.
 struct SetupSignInWays: View {
     @Bindable var model: MachineSetupModel
     /// Whether Sign in stands beside the field, as in the card, rather than in the footer.
@@ -238,8 +242,9 @@ struct SetupSignInWays: View {
     }
 }
 
-/// The server's key with Copy, and the hostings of the user's projects with Check access. Git access of the setup
-/// and its own card show it.
+/// The server's key with Copy, and the hostings of the user's projects with Check access.
+///
+/// Git access of the setup and its own card show it.
 struct SetupGitKey: View {
     var model: MachineSetupModel
     @Environment(\.settingsFonts) private var fonts

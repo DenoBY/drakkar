@@ -101,7 +101,11 @@ enum FilesCompareScenario {
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
+            try s.check(
+                project.mode == .workspaces && project.isFilesPanelShown,
+                "the Files panel",
+                got: "\(project.mode)"
+            )
             _ = try s.ui.treeRow(file, in: window)
         }
 

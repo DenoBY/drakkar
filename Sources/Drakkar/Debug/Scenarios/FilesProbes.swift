@@ -248,7 +248,11 @@ extension ScenarioContext {
         try await step("Press ⇧⌘E (Files)") {
             try user.press("e", [.command, .shift], in: window)
         } expect: {
-            try check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
+            try check(
+                project.mode == .workspaces && project.isFilesPanelShown,
+                "the Files panel",
+                got: "\(project.mode)"
+            )
             _ = try ui.treeRow(startingWith: file, in: window)
         }
 

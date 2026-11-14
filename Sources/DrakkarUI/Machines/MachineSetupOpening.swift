@@ -85,7 +85,9 @@ package final class MachineSetupOpening {
 }
 
 /// The setup card: the setup once it came; till then its frame, the steps greyed, and a spinner or the failure in its
-/// body. The card of one task is the same without the steps.
+/// body.
+///
+/// The card of one task is the same without the steps.
 struct MachineSetupOpeningView: View {
     var opening: MachineSetupOpening
     @Environment(\.settingsFonts) private var fonts

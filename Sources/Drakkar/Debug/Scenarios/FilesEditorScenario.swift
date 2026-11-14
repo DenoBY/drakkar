@@ -101,7 +101,11 @@ enum FilesEditorScenario {
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
+            try s.check(
+                project.mode == .workspaces && project.isFilesPanelShown,
+                "the Files panel",
+                got: "\(project.mode)"
+            )
             try ScenarioCheckFailure.requireEqual(
                 s.ui.treeRowNames(in: window).sorted(),
                 byDefault.sorted(),
@@ -397,7 +401,11 @@ enum FilesEditorScenario {
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
+            try s.check(
+                project.mode == .workspaces && project.isFilesPanelShown,
+                "the Files panel",
+                got: "\(project.mode)"
+            )
             _ = try s.ui.treeRow(row, in: window)
         }
 
@@ -833,7 +841,11 @@ enum FilesEditorScenario {
         try await s.step("Press ⇧⌘E (Files)") {
             try s.user.press("e", [.command, .shift], in: window)
         } expect: {
-            try s.check(project.mode == .workspaces && project.isFilesPanelShown, "the Files panel", got: "\(project.mode)")
+            try s.check(
+                project.mode == .workspaces && project.isFilesPanelShown,
+                "the Files panel",
+                got: "\(project.mode)"
+            )
             // The tree of an empty project is on screen before ⇧⌘O.
             try s.check(
                 s.ui.views(in: window).contains { $0 is FilesSidebarView },

@@ -351,7 +351,10 @@ package final class MachinesModel {
     /// Stop drakkar-host ticked or not; unticked, Delete ~/.drakkar-host goes off with it.
     package func toggleStopHost() {
         guard removal != .stopping else { return }
-        removeChoice = RemoveMachineChoice(stopHost: !removeChoice.stopHost, deleteHostFolder: removeChoice.deleteHostFolder)
+        removeChoice = RemoveMachineChoice(
+            stopHost: !removeChoice.stopHost,
+            deleteHostFolder: removeChoice.deleteHostFolder
+        )
     }
 
     /// Delete ~/.drakkar-host ticked or not; only with Stop drakkar-host.

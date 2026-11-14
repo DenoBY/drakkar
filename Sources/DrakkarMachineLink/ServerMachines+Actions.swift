@@ -78,8 +78,9 @@ extension ServerMachines {
     // MARK: - Restart host
 
     /// Restart host: a fresh daemon of this build takes over from the running one by the daemons' handover, so the
-    /// agents, shells and automation runs go on; the link reconnects to it by itself. The panel says `restarting…`
-    /// from the click until the restart's command returns.
+    /// agents, shells and automation runs go on; the link reconnects to it by itself.
+    ///
+    /// The panel says `restarting…` from the click until the restart's command returns.
     func restartHost(_ name: String) {
         guard !restarting.contains(name), let session = sessions[name], let remote = remotes[name],
             statuses[name].map(Self.isOnline) == true, let command = try? RemoteCommand.hostRestart(build: kit.build)

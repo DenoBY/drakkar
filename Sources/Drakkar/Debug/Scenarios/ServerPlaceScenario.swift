@@ -361,7 +361,11 @@ enum ServerPlaceScenario {
         }
         try await s.step("Look back at the card while drakkar-host stopped") {
         } expect: {
-            try s.check(stopping.cut == nil, "the card as tall as its form with the stop's row", got: stopping.cut ?? "")
+            try s.check(
+                stopping.cut == nil,
+                "the card as tall as its form with the stop's row",
+                got: stopping.cut ?? ""
+            )
         }
         await s.shot("removed", of: settings)
     }
