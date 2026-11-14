@@ -423,6 +423,19 @@ package final class ServerMachines {
         }
     }
 
+    /// Try again of a screen that waits for the server named `name`: connects again as Reconnect does, and waits for
+    /// the end of that attempt.
+    ///
+    /// - Returns: Whether the attempt connected; false when it failed, or the sign-in it needed was not given.
+    func tryAgain(_ name: String) async -> Bool {
+        if case .needsAttention(.ssh) = statuses[name] {
+            guard await signIn(name) else { return false }
+        }
+        // Re-check after await: the server may have been removed meanwhile.
+        guard let remote = remotes[name] else { return false }
+        return await remote.attemptNow()
+    }
+
     /// Forgets the server named `name`: its link stops, nothing on the server is touched.
     func forget(_ name: String) async {
         if setup?.name == name { closeSetup(startingLink: false) }

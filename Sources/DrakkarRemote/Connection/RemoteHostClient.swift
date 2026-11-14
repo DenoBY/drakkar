@@ -96,6 +96,10 @@ package actor RemoteHostClient {
     private var waiting: (continuation: AsyncStream<Kick>.Continuation, takesSystem: Bool)?
     /// A kick that came while no pause waited: the next pause is skipped.
     private var missedKick: Kick?
+    /// The number of the last attempt to connect that started, counted from the start.
+    private var attemptsStarted = 0
+    /// The callers of ``attemptNow()``, by the number of the attempt each waits to end.
+    private var attemptWaiters: [(attempt: Int, continuation: CheckedContinuation<Bool, Never>)] = []
 
     /// Whether a kick waits for the next pause.
     var hasMissedKick: Bool { missedKick != nil }
@@ -144,6 +148,20 @@ package actor RemoteHostClient {
         kick(.user)
     }
 
+    /// Tries now, as ``reconnectNow()``, and waits for the end of the attempt it starts.
+    ///
+    /// A failed attempt may leave the status as it was (`offline` since the same moment): this tells its end anyway.
+    ///
+    /// - Returns: Whether that attempt connected; true at once while online, false once stopped.
+    package func attemptNow() async -> Bool {
+        if case .online = status { return true }
+        guard !stopped, loop != nil else { return false }
+        // The attempt under way, if any, started before the kick: the next one is the user's.
+        let attempt = attemptsStarted + 1
+        kick(.user)
+        return await withCheckedContinuation { attemptWaiters.append((attempt, $0)) }
+    }
+
     /// Disconnects for good and stops Drakkar's ssh master; pending calls fail with `offline`.
     ///
     /// The app calls it for every machine when it quits, so no master of Drakkar's stays signed in.
@@ -164,6 +182,7 @@ package actor RemoteHostClient {
         await client.disconnect()
         await client.abandonPending()
         if !keepingLink { await link.close() }
+        endAttempts(connected: false)
         publish(.stopped)
         statusContinuation.finish()
         observers.values.forEach { $0.finish() }
@@ -209,8 +228,11 @@ package actor RemoteHostClient {
         var state = LoopState()
         while !Task.isCancelled {
             publishAttempt(state)
+            attemptsStarted += 1
+            let number = attemptsStarted
             let outcome = await attempt(interactive: state.interactive)
             state.interactive = false
+            attemptEnded(number, outcome)
             switch outcome {
             case .cancelled:
                 return
@@ -234,6 +256,24 @@ package actor RemoteHostClient {
                 }
             }
         }
+    }
+
+    /// Tells the callers of ``attemptNow()`` waiting for attempt `number` or an earlier one how it ended; an attempt
+    /// that leads to an install ends with the attempt after it.
+    private func attemptEnded(_ number: Int, _ outcome: Outcome) {
+        if case .install = outcome { return }
+        if case .connected = outcome {
+            endAttempts(connected: true, through: number)
+        } else {
+            endAttempts(connected: false, through: number)
+        }
+    }
+
+    /// Resumes the callers of ``attemptNow()`` waiting for attempt `number` or an earlier one; all of them by default.
+    private func endAttempts(connected: Bool, through number: Int = .max) {
+        let ended = attemptWaiters.filter { $0.attempt <= number }
+        attemptWaiters.removeAll { $0.attempt <= number }
+        for waiter in ended { waiter.continuation.resume(returning: connected) }
     }
 
     /// Installs this build's host after a connect found none there, or another build.

@@ -284,6 +284,24 @@ struct RemoteHostClientTests {
         await remote.stop()
     }
 
+    @Test func tryingAgainTellsTheEndOfItsAttemptEvenWhenTheStatusStaysOffline() async throws {
+        await link.fail(.unreachable("Connection refused"), .unreachable("Connection refused"))
+        // Offline at the first failure, and no attempt of its own for an hour: only the user's.
+        let remote = remote(backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)), offlineAfter: .zero)
+        await remote.start()
+        #expect(await eventually { if case .offline = await remote.status { true } else { false } })
+        let offline = await remote.status
+        // The user's attempt fails too: it ends, and the status is offline since the same moment as before.
+        #expect(await remote.attemptNow() == false)
+        #expect(await link.opens == 2)
+        #expect(await remote.status == offline)
+        #expect(await remote.attemptNow())
+        #expect(await isOnline(remote))
+        #expect(await remote.attemptNow())
+        await remote.stop()
+        #expect(await remote.attemptNow() == false)
+    }
+
     @Test func refusedHandshakeNeedsTheUser() async throws {
         await host.setRefuses(true)
         let remote = remote()

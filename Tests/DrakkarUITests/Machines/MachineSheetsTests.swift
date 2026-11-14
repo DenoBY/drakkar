@@ -465,13 +465,17 @@ struct MachineSheetsTests {
         #expect(!model.canOpen)
         model.listed(.unreachable("The server took none of the keys or passwords offered."))
         #expect(!model.canOpen)
-        // Try again connects again and waits; the folder comes once the server answers.
+        // Try again connects again and waits; an attempt that fails too brings the box back, with Try again.
         model.tryAgain()
         #expect(model.listing == .connecting)
+        model.listed(.unreachable("No connection since 14:02."))
+        #expect(!model.canOpen)
+        model.tryAgain()
+        // The folder comes once the server answers.
         model.listed(.folders([RemoteFolder("drakkar", isGit: true)]))
         // The summary the picker opened with still says connecting: the listing says the server answered.
         #expect(model.canOpen)
-        #expect(recorder.asked == ["list ~/projects/ on dev-1", "reconnect dev-1"])
+        #expect(recorder.asked == ["list ~/projects/ on dev-1", "reconnect dev-1", "reconnect dev-1"])
     }
 
     @Test func anEmptyFolderKeepsItsWayUpAndSaysWhatItCanBe() {

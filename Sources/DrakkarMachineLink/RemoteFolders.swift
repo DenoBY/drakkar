@@ -212,7 +212,16 @@ final class RemoteFolders: RemoteFolderBrowsing {
     }
 
     func reconnect(_ machine: String) {
-        machines?.model.perform(.reconnect(machine))
+        guard let machines else { return }
+        Task { [weak self] in
+            let connected = await machines.tryAgain(machine)
+            // Re-check after await: the picker may have gone elsewhere, or been closed.
+            guard !connected, let self, let model, model.machine == machine, model.listing == .connecting else {
+                return
+            }
+            // The attempt ended without the server, maybe leaving its status as it was: why, read afresh.
+            follow(model.path, on: machine, afterChange: false)
+        }
     }
 
     /// `~/projects/` with the server's home for `~`; an absolute path as it is.
