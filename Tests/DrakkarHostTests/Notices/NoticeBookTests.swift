@@ -119,7 +119,7 @@ struct NoticeBookTests {
 }
 
 @Suite("The notices of an agent's turn")
-struct AgentNoticesTests {
+struct TurnNoticesTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     func turn(_ status: AgentStatus, reachedLimit: Bool = false) -> AgentTurn {

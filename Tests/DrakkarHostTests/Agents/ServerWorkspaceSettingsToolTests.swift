@@ -10,7 +10,7 @@ import Testing
 /// The workspace settings tools of a server's agent: the engine reads the settings as the project's files and the Mac's
 /// preferences make them, runs a setup or a trial the user allowed, and has the Mac save what the agent saves.
 @Suite("Workspace settings tools of a server's agent")
-struct WorkspaceSettingsToolTests {
+struct ServerWorkspaceSettingsToolTests {
     private static let setup = #"{"setup":"echo ran >> setup-ran.txt","fullSetup":"echo full > full-ran.txt"}"#
 
     /// The commands of ``setup`` as the engine reads them now, for the user's approval.

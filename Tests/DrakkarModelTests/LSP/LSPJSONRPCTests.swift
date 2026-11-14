@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
-struct JSONRPCTests {
+struct LSPJSONRPCTests {
     private func frame(_ body: String) -> Data {
         RPCFrame.encode(Data(body.utf8))
     }

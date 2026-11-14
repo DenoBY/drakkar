@@ -10,10 +10,10 @@ import Testing
 /// Times the Sessions mode (⌘2) of a project with 2000 sessions: the first frame, the filled list, a
 /// show again, and the list's part of one filter keystroke.
 ///
-/// Run with `DRAKKAR_BENCH=1 swift test --filter SessionsBenchmarks`.
+/// Run with `DRAKKAR_BENCH=1 swift test --filter SessionListViewBenchmarks`.
 @MainActor
 @Suite("Sessions benchmarks", .enabled(if: Bench.isOn))
-struct SessionsBenchmarks {
+struct SessionListViewBenchmarks {
     @Test("⌘2 on 2000 sessions")
     func sessionsMode() async throws {
         let project = try BenchProject(name: "shop")
