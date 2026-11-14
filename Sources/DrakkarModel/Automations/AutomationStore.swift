@@ -31,6 +31,9 @@ package protocol AutomationCatalog: Sendable {
     /// Reads every folder under `automations/` with its status, in byte order of the folders' names.
     func list() async -> [AutomationEntry]
 
+    /// Reads every folder as ``list()`` does; `nil` when they could not be read, as when the host did not answer.
+    func listIfRead() async -> [AutomationEntry]?
+
     /// Checks one automation right before a step of its run: `Run first`, the agent, `Run after`, a resume.
     ///
     /// Reads the whole folder again. A caller holding on to the run's first `hash` can also tell a form edit made
@@ -54,6 +57,12 @@ package protocol AutomationCatalog: Sendable {
     /// Writes under `data/` are left out: scripts and agents write there all the time. Watching stops when the
     /// iteration ends.
     func changes() -> AsyncStream<Void>
+}
+
+extension AutomationCatalog {
+    package func listIfRead() async -> [AutomationEntry]? {
+        await list()
+    }
 }
 
 /// What only the app does to automations.

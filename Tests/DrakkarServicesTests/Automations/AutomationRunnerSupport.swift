@@ -167,6 +167,7 @@ final class FakeLaunchControl: LaunchControl {
         var bootstrapStatus: Int32 = 0
         var kickstartStatus: Int32 = 113
         var isTurnedOff = false
+        var bootoutUnloads = true
         var calls: [String] = []
     }
 
@@ -180,6 +181,11 @@ final class FakeLaunchControl: LaunchControl {
             if let bootstrapStatus { state.bootstrapStatus = bootstrapStatus }
             if let kickstartStatus { state.kickstartStatus = kickstartStatus }
         }
+    }
+
+    /// Makes every later `bootout` leave the job loaded, as one launchd refused.
+    func refuseBootout() {
+        state.withLock { $0.bootoutUnloads = false }
     }
 
     func turnOffInLoginItems() {
@@ -201,6 +207,7 @@ final class FakeLaunchControl: LaunchControl {
     func bootout(label: String) async -> Int32 {
         state.withLock { state in
             state.calls.append("bootout")
+            guard state.bootoutUnloads else { return 5 }
             state.status = .notLoaded
             return 0
         }

@@ -100,6 +100,15 @@ struct AutomationRunnerLaunchTests {
         #expect(fixture.control.calls == ["bootstrap", "bootout"])
     }
 
+    @Test("A job bootout left loaded keeps its file and asks for a retry: Login Items would lose the job")
+    func removeKeepsFileOfLoadedJob() async throws {
+        let fixture = try Fixture()
+        await fixture.agent.sync(state())
+        fixture.control.refuseBootout()
+        #expect(await fixture.agent.sync(state(hasTicks: false)) == .retryLater)
+        #expect(fixture.isInstalled)
+    }
+
     @Test("Syncing again changes nothing; a moved app rewrites the file and loads the job again")
     func pathCheck() async throws {
         let fixture = try Fixture()

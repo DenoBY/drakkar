@@ -140,6 +140,22 @@ struct AutomationsStoreTests {
         #expect(fixture.control.calls.contains("bootout"))
     }
 
+    @Test("A host that does not answer, as one stopping while the app quits, keeps the automations and the job")
+    func silentHostKeepsJob() async throws {
+        let fixture = try AutomationsFixture(ownsJob: true)
+        await fixture.app.start(launchDirectory: nil)
+        let entry = try await fixture.create()
+        try await fixture.automations.setEnabled(true, slug: entry.slug)
+        #expect(fixture.control.calls.contains("bootstrap"))
+
+        fixture.host.goSilent()
+        await fixture.automations.refresh()
+        #expect(!fixture.control.calls.contains("bootout"))
+        #expect(fixture.automations.hasTicks)
+        let file = try #require(fixture.automations.services?.launchAgent.plist)
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
     @Test("Off: the mode goes first, then Stop all, then the job goes")
     func setOff() async throws {
         let fixture = try AutomationsFixture(ownsJob: true)

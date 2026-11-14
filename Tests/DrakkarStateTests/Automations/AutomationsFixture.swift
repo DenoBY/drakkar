@@ -134,13 +134,30 @@ final class HeldCheck: Sendable {
     }
 }
 
+/// Whether the host leaves a read of the automations' folders unanswered, as one stopping while the app quits.
+nonisolated final class SilentHost: Sendable {
+    private let silent = Mutex(false)
+
+    var isSilent: Bool { silent.withLock { $0 } }
+
+    /// Leaves every later read unanswered.
+    func goSilent() {
+        silent.withLock { $0 = true }
+    }
+}
+
 /// The automations' folders as the app has them, with a check of one that a test can hold back once it was read.
 struct HoldingAutomationStore: AutomationStore {
     let store: any AutomationStore
     let heldCheck: HeldCheck
+    let host: SilentHost
 
     func list() async -> [AutomationEntry] {
-        await store.list()
+        await listIfRead() ?? []
+    }
+
+    func listIfRead() async -> [AutomationEntry]? {
+        host.isSilent ? nil : await store.listIfRead()
     }
 
     func check(_ id: UUID, inFolder slug: String) async -> AutomationCheck {
@@ -222,6 +239,8 @@ struct AutomationsFixture {
     let keychain = MemoryKeychain()
     /// Holds the next check of an automation's folder, as a start of a task makes before its project opens.
     let heldCheck = HeldCheck()
+    /// Leaves the reads of the automations' folders unanswered once the test says so.
+    let host = SilentHost()
 
     /// - Parameters:
     ///   - root: The project folder; a new empty one by default.
@@ -251,7 +270,7 @@ struct AutomationsFixture {
             control: control,
             keychain: keychain
         )
-        services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck)
+        services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck, host: host)
         self.base = base
         self.support = support
         harness = Harness(

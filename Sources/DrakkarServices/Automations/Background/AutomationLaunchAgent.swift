@@ -207,6 +207,9 @@ package struct AutomationLaunchAgent: Sendable {
     private func remove() async -> AutomationLaunchOutcome {
         if await control.status(label: label) == .loaded {
             _ = await control.bootout(label: label)
+            // A job left loaded without its file is one Login Items no longer knows: macOS counts it as the app's
+            // own, and the Dock keeps the quit app running in the background.
+            guard await control.status(label: label) != .loaded else { return .retryLater }
         }
         // Removed only after `bootout`: launchd reads the file no more, and a missing one is fine.
         try? FileManager.default.removeItem(at: plist)

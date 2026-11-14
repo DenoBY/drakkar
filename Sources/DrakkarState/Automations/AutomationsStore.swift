@@ -314,7 +314,9 @@ package final class AutomationsStore {
         guard let services else { return }
         refreshes += 1
         let current = refreshes
-        let read = await services.store.list()
+        // A host that did not answer, as one stopping while the app quits, is no list without automations: that
+        // would take the launchd job away.
+        guard let read = await services.store.listIfRead() else { return }
         let found = await authors(of: read, services: services)
         // Re-check after await: a later read is newer.
         guard current == refreshes else { return }

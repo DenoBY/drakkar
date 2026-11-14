@@ -18,7 +18,11 @@ package struct HostAutomations: AutomationStore {
     // MARK: - The store
 
     package func list() async -> [AutomationEntry] {
-        (try? await call(.list, as: [AutomationEntry].self)) ?? []
+        await listIfRead() ?? []
+    }
+
+    package func listIfRead() async -> [AutomationEntry]? {
+        try? await call(.list, as: [AutomationEntry].self)
     }
 
     package func check(_ id: UUID, inFolder slug: String) async -> AutomationCheck {
