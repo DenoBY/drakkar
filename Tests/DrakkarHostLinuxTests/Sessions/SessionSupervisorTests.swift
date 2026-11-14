@@ -241,10 +241,8 @@ private final class FakeSession: Sendable {
 
     /// Listens at `<folder>/<id>.sock` and answers there.
     ///
-    /// - Parameters:
-    ///   - endsOn: The signals the session ends on, as its program would.
-    ///   - refusing: The methods it refuses, and with what.
-    ///   - holding: The methods it never answers.
+    /// The session ends on the signals in `endsOn`, as its program would, refuses the methods in `refusing` with
+    /// their errors and never answers those in `holding`.
     static func start(
         _ id: String,
         in folder: String,
