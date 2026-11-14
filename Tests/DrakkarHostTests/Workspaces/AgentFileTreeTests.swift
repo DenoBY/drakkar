@@ -4,7 +4,6 @@ import Foundation
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
 /// Agent files are read one by one: a file or folder that cannot be read is named, never taken as
 /// missing, and the others are still read.

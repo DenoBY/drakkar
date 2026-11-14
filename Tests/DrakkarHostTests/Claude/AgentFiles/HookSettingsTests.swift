@@ -4,16 +4,17 @@ import Foundation
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
 @Suite("Hook settings")
 struct HookSettingsTests {
-    private func endpoint() throws -> HookEndpoint {
-        HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:49152/hook")), token: "secret")
-    }
+    private let address = HookAddress(
+        hookURL: "http://127.0.0.1:49152/hook",
+        mcpURL: "http://127.0.0.1:49152/mcp",
+        token: "secret"
+    )
 
     private func settings() throws -> [String: Any] {
-        let object = try JSONSerialization.jsonObject(with: HookSettings.json(for: try endpoint().address))
+        let object = try JSONSerialization.jsonObject(with: HookSettings.json(for: address))
         return try #require(object as? [String: Any])
     }
 
@@ -31,7 +32,7 @@ struct HookSettingsTests {
     @Test("The settings of a clean start report status and nothing else")
     func cleanSettings() throws {
         let script = URL(filePath: "/support/hooks/statusline")
-        let data = HookSettings.cleanJSON(for: try endpoint().address, statusLine: script)
+        let data = HookSettings.cleanJSON(for: address, statusLine: script)
         let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let hooks = try #require(file["hooks"] as? [String: Any])
         #expect(Set(hooks.keys) == Set(HookSettings.httpEvents + ["SessionStart", "SubagentStart"]))
@@ -75,7 +76,7 @@ struct HookSettingsTests {
     @Test("statusLine runs Drakkar's proxy, its path quoted for the shell")
     func statusLineProxy() throws {
         let script = URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/statusline")
-        let data = HookSettings.json(for: try endpoint().address, statusLine: script)
+        let data = HookSettings.json(for: address, statusLine: script)
         let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let statusLine = try #require(file["statusLine"] as? [String: String])
         #expect(
@@ -116,7 +117,7 @@ struct HookSettingsTests {
 
     @Test("The token itself never goes into the file; it comes from the environment")
     func noSecretInFile() throws {
-        let text = String(bytes: HookSettings.json(for: try endpoint().address), encoding: .utf8) ?? ""
+        let text = String(bytes: HookSettings.json(for: address), encoding: .utf8) ?? ""
         #expect(!text.contains("secret"))
     }
 
@@ -164,7 +165,7 @@ struct HookSettingsTests {
         try folder.write(script + "\n", to: "bin/curl")
         let fakeCurl = folder.url.appending(path: "bin/curl").path(percentEncoded: false)
         #expect(chmod(fakeCurl, 0o755) == 0)
-        let runner = SystemProcessRunner(environment: TestEnvironment.inherited)
+        let runner = TestProcesses()
         let result = try await runner.run(
             ProcessRequest(
                 executable: "/bin/sh",
@@ -190,31 +191,13 @@ struct HookSettingsTests {
         #expect(request.contains(#"{"hook_event_name":"SessionStart"}"#))
     }
 
-    @Test("The file is written into the Application Support folder, with the worktree hooks and the status line proxy")
-    func writesFile() throws {
-        let folder = try TempFolder()
-        let support = AppSupportFolder(url: folder.url)
-        let file = try MacAgentFiles.write(for: try endpoint(), in: support, shim: nil).settings
-        #expect(file.lastPathComponent == "claude-hooks.json")
-        let scripts = WorktreeHooks.paths(in: support.url)
-        let statusLine = StatusLineScript.path(in: support.url)
-        #expect(
-            try Data(contentsOf: file)
-                == HookSettings.json(for: try endpoint().address, worktreeHooks: scripts, statusLine: statusLine)
-        )
-        let attributes = try FileManager.default.attributesOfItem(atPath: statusLine.path(percentEncoded: false))
-        #expect(attributes[.posixPermissions] as? Int == 0o700)
-        #expect(FileManager.default.isExecutableFile(atPath: scripts.create.path(percentEncoded: false)))
-        #expect(FileManager.default.isExecutableFile(atPath: scripts.remove.path(percentEncoded: false)))
-    }
-
     @Test("WorktreeCreate and WorktreeRemove run Drakkar's scripts, their paths quoted for the shell")
     func worktreeHooks() throws {
         let scripts = WorktreeHooks.Paths(
             create: URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/worktree-create"),
             remove: URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/worktree-remove")
         )
-        let data = HookSettings.json(for: try endpoint().address, worktreeHooks: scripts)
+        let data = HookSettings.json(for: address, worktreeHooks: scripts)
         let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let hooks = try #require(file["hooks"] as? [String: Any])
         for (event, script) in [("WorktreeCreate", "worktree-create"), ("WorktreeRemove", "worktree-remove")] {

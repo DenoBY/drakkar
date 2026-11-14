@@ -102,6 +102,28 @@ package final class TempRepository {
     }
 }
 
+extension TempRepository {
+    /// A repository that ignores the usual heavy folders, with `Vendor/` (150 bytes and a link out),
+    /// `node_modules/`, `.env` and an unignored `.venv/` on disk.
+    package static func withIgnoredFiles() async throws -> TempRepository {
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", "vendor/\nnode_modules/\n.env\n")
+        try repo.write("README.md", "readme\n")
+        try await repo.commitAll("init")
+        try repo.write("Vendor/a.txt", String(repeating: "a", count: 100))
+        try repo.write("Vendor/sub/b.txt", String(repeating: "b", count: 50))
+        try repo.write("outside.txt", String(repeating: "o", count: 1000), in: repo.sibling("elsewhere"))
+        try FileManager.default.createSymbolicLink(
+            at: repo.url.appending(path: "Vendor/link"),
+            withDestinationURL: repo.sibling("elsewhere").appending(path: "outside.txt")
+        )
+        try repo.write("node_modules/pkg/index.js", "x")
+        try repo.write(".env", "KEY=1\n")
+        try repo.write(".venv/bin/python", "py")
+        return repo
+    }
+}
+
 extension CLIGitClient {
     /// Takes `side` for `paths` of the stopped `operation` as Review's Accept does: the text files by
     /// ``accept(_:paths:of:in:)``, each conflict no edit resolves by the choice that takes `side`.

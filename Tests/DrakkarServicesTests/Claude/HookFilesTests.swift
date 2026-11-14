@@ -11,6 +11,24 @@ struct HookFilesTests {
         HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:49152/hook")), token: "secret")
     }
 
+    @Test("The file is written into the Application Support folder, with the worktree hooks and the status line proxy")
+    func writesFile() throws {
+        let folder = try TempFolder()
+        let support = AppSupportFolder(url: folder.url)
+        let file = try MacAgentFiles.write(for: try endpoint(), in: support, shim: nil).settings
+        #expect(file.lastPathComponent == "claude-hooks.json")
+        let scripts = WorktreeHooks.paths(in: support.url)
+        let statusLine = StatusLineScript.path(in: support.url)
+        #expect(
+            try Data(contentsOf: file)
+                == HookSettings.json(for: try endpoint().address, worktreeHooks: scripts, statusLine: statusLine)
+        )
+        let attributes = try FileManager.default.attributesOfItem(atPath: statusLine.path(percentEncoded: false))
+        #expect(attributes[.posixPermissions] as? Int == 0o700)
+        #expect(FileManager.default.isExecutableFile(atPath: scripts.create.path(percentEncoded: false)))
+        #expect(FileManager.default.isExecutableFile(atPath: scripts.remove.path(percentEncoded: false)))
+    }
+
     @Test("Hooks, MCP config and shim are written; the shim passes the MCP config")
     func all() throws {
         let temp = try TempFolder()

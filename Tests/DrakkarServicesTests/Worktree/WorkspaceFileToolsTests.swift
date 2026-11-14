@@ -13,26 +13,6 @@ struct WorkspaceFileToolsTests {
         settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
     )
 
-    /// A repository that ignores the usual heavy folders, with `Vendor/` (150 bytes and a link out),
-    /// `node_modules/`, `.env` and an unignored `.venv/` on disk.
-    static func project() async throws -> TempRepository {
-        let repo = try await TempRepository()
-        try repo.write(".gitignore", "vendor/\nnode_modules/\n.env\n")
-        try repo.write("README.md", "readme\n")
-        try await repo.commitAll("init")
-        try repo.write("Vendor/a.txt", String(repeating: "a", count: 100))
-        try repo.write("Vendor/sub/b.txt", String(repeating: "b", count: 50))
-        try repo.write("outside.txt", String(repeating: "o", count: 1000), in: repo.sibling("elsewhere"))
-        try FileManager.default.createSymbolicLink(
-            at: repo.url.appending(path: "Vendor/link"),
-            withDestinationURL: repo.sibling("elsewhere").appending(path: "outside.txt")
-        )
-        try repo.write("node_modules/pkg/index.js", "x")
-        try repo.write(".env", "KEY=1\n")
-        try repo.write(".venv/bin/python", "py")
-        return repo
-    }
-
     @Test("The paths git ignores are named, nested ones too; a tracked, unignored or folder-only missing one is not")
     func ignoredPaths() async throws {
         let repo = try await TempRepository()
@@ -52,7 +32,7 @@ struct WorkspaceFileToolsTests {
 
     @Test("Ignored folders the copy list misses are named as on disk, sized without following links")
     func notCopied() async throws {
-        let repo = try await Self.project()
+        let repo = try await TempRepository.withIgnoredFiles()
         let missed = await tools.notCopied(in: repo.url, copy: AgentAdapters.registry.defaultCopy)
         #expect(
             missed == [
@@ -68,14 +48,14 @@ struct WorkspaceFileToolsTests {
 
     @Test("A part of a folder in the copy list leaves the folder not copied")
     func partlyCopied() async throws {
-        let repo = try await Self.project()
+        let repo = try await TempRepository.withIgnoredFiles()
         let missed = await tools.notCopied(in: repo.url, copy: ["Vendor/sub/", "node_modules/", ".env"])
         #expect(missed.map(\.name) == ["Vendor"])
     }
 
     @Test("Sizes not counted within the budget are left out, the entries stay")
     func sizeBudget() async throws {
-        let repo = try await Self.project()
+        let repo = try await TempRepository.withIgnoredFiles()
         let hurried = LocalWorkspaceFileTools(
             git: TempRepository.client,
             settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client, sizeBudget: .zero)
@@ -152,7 +132,7 @@ struct WorkspaceFileToolsTests {
 
     @Test("Files of .drakkar/ outside workspace/, tracked or not, are no facts of the folder")
     func otherFilesAreNoFacts() async throws {
-        let repo = try await Self.project()
+        let repo = try await TempRepository.withIgnoredFiles()
         try repo.write(".drakkar/automations/PROMPT.md", "prompt\n")
         try repo.write(".drakkar/automations/tracked.md", "tracked\n")
         try await repo.git("add", ".drakkar/automations/tracked.md")
@@ -198,25 +178,5 @@ struct WorkspaceFileToolsTests {
         let plain = try await TempRepository(initialise: false)
         try plain.write(".drakkar/workspace/a.sh", "a\n")
         #expect(await tools.drakkarFolder(in: plain.url).isTracked == nil)
-    }
-}
-
-/// Runs every program but `/bin/sh`, which never starts.
-final class NoShellRunner: ProcessRunner {
-    private let inner: any ProcessRunner
-
-    init(_ inner: any ProcessRunner) {
-        self.inner = inner
-    }
-
-    func run(_ request: ProcessRequest) async throws -> ProcessResult {
-        guard request.executable != "/bin/sh" else {
-            throw ProcessError.launchFailed(executable: request.executable, reason: "not started")
-        }
-        return try await inner.run(request)
-    }
-
-    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
-        inner.stream(request)
     }
 }

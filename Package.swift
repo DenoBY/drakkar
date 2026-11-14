@@ -215,6 +215,12 @@ let appTargets: [Target] = [
         exclude: ["Fixtures"],
         swiftSettings: strict
     ),
+    // The host's macOS platform on its own: what the host's tests do not reach through the engine.
+    .testTarget(
+        name: "DrakkarHostDarwinTests",
+        dependencies: ["DrakkarHostDarwin", "DrakkarTestSupport"],
+        swiftSettings: strict
+    ),
     .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
     // The git the services run in their tests is the host's own.
     .testTarget(
