@@ -526,6 +526,38 @@ struct SidebarGridTests {
         #expect(stop.frame.maxX == edge)
     }
 
+    @Test("The +N −M chip's border lightens under the pointer and goes back once the pointer is not over it")
+    func chipHover() throws {
+        let chip = DiffStatChip()
+        chip.show(additions: 66, deletions: 117)
+        chip.frame = NSRect(origin: .zero, size: chip.fittingSize)
+        let event = try #require(
+            NSEvent.enterExitEvent(
+                with: .mouseEntered,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                trackingNumber: 0,
+                userData: nil
+            )
+        )
+        #expect(chip.border == Theme.Color.borderControl)
+        #expect(chip.background == nil)
+        chip.mouseEntered(with: event)
+        #expect(chip.border == Theme.Color.textDisabled)
+        #expect(chip.background == nil)
+        chip.mouseExited(with: event)
+        #expect(chip.border == Theme.Color.borderControl)
+
+        // Moved from under the pointer by a scroll or a layout, it gets no `mouseExited`.
+        chip.mouseEntered(with: event)
+        chip.updateTrackingAreas()
+        #expect(chip.border == Theme.Color.borderControl)
+    }
+
     @Test("A child workspace's ring stands at 22, in the column of its parent's tab glyphs")
     func childRing() {
         #expect(WorkspaceRowContent.indent(ofDepth: 1) + 10 == SidebarGridMetrics.iconX(level: 1))
