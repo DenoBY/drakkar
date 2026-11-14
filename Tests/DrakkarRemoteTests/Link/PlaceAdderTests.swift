@@ -1,4 +1,5 @@
 import DrakkarProtocol
+import DrakkarUI
 import Foundation
 import Testing
 
@@ -101,5 +102,31 @@ struct PlaceAdderTests {
         #expect(RemoteFolders.resolved("~/", home: home) == home)
         #expect(RemoteFolders.resolved("/srv/", home: home).path(percentEncoded: false) == "/srv/")
         #expect(RemoteFolders.resolved("", home: home).path(percentEncoded: false) == "/")
+    }
+
+    @Test
+    func useAFolderTellsAFolderMissingWithoutGitOfAnotherProjectOrUnanswered() {
+        let mac = PlaceRepository(origin: "git@github.com:acme/primrose.git", roots: ["a1"], branch: "main", head: "f0")
+        let folder = "~/projects/Primrose"
+        let path = URL(filePath: "/home/dev/projects/Primrose", directoryHint: .isDirectory)
+        func check(_ facts: Result<PlaceFacts, HostError>) -> PlaceAdder.FolderCheck {
+            PlaceAdder.checked(facts, folder: folder, project: "Primrose", source: mac)
+        }
+        // No answer is no verdict: the check waits for the server.
+        #expect(check(.failure(.offline)) == .unanswered)
+        #expect(check(.failure(.outcomeUnknown)) == .unanswered)
+        #expect(check(.success(PlaceFacts(path: path, exists: false))) == .problem(.missingFolder(folder)))
+        #expect(check(.success(PlaceFacts(path: path, exists: true))) == .problem(.notARepository(folder)))
+        let other = PlaceRepository(origin: nil, roots: ["d4"], branch: "main", head: "f2")
+        #expect(
+            check(.success(PlaceFacts(path: path, exists: true, repository: other)))
+                == .problem(.notThisRepository(folder: folder, origin: nil))
+        )
+        #expect(check(.failure(.place(.invalidPath))) == .problem(.invalidPath(folder)))
+        let same = PlaceRepository(origin: nil, roots: ["a1"], branch: "main", head: "f0")
+        #expect(
+            check(.success(PlaceFacts(path: path, exists: true, repository: same)))
+                == .found("Primrose: shares the first commit · on main, clean")
+        )
     }
 }

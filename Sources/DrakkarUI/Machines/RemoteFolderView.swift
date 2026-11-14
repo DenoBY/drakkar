@@ -28,6 +28,10 @@ package struct RemoteFolder: Hashable, Sendable {
 /// What the server answered of a folder.
 package enum RemoteListing: Hashable, Sendable {
     case loading
+    /// The server does not answer yet: the folder is listed once it does.
+    case connecting
+    /// Connecting to the server failed: why, in a sentence.
+    case unreachable(String)
     case folders([RemoteFolder])
     /// The folder could not be read: why, in the server's words.
     case denied(String)
@@ -69,6 +73,7 @@ package protocol RemoteFolderBrowsing: AnyObject {
     func open(_ path: String, on machine: String, separately: Bool)
     /// Adds the folder as the place of the project matched on the machine: one tab, both machines.
     func addAsPlace(of match: OriginMatch, _ path: String, on machine: String)
+    /// Connects to `machine` again, as its Reconnect does; the folder is listed once it answers.
     func reconnect(_ machine: String)
     /// The absolute path of the home folder of `machine`, which `~` stands for; `nil` while it does not answer.
     func home(of machine: String) -> String?
@@ -168,7 +173,7 @@ package final class RemoteFolderModel {
     /// The machine picked.
     package var shown: MachineSummary? { servers.first { $0.name == machine } }
 
-    /// Lists the folder typed on the machine picked; an offline machine lists nothing.
+    /// Lists the folder typed on the machine picked, once it answers.
     package func load() {
         missing = nil
         list()
@@ -179,7 +184,6 @@ package final class RemoteFolderModel {
         selected = nil
         match = nil
         refusal = nil
-        guard shown?.health.isReachable == true else { return }
         listing = .loading
         browser.list(path, on: machine)
     }
@@ -282,6 +286,13 @@ package final class RemoteFolderModel {
         return false
     }
 
+    /// The line under `<folder> is empty`: what can be done with it, `nil` for a picker of a file, which a folder is
+    /// not.
+    package var emptyNote: String? {
+        if picksFile { return nil }
+        return choose == nil ? "Open it as a project, or go up." : "Choose it, or go up."
+    }
+
     /// The folder's own name: `archive` of `~/projects/archive/`.
     package var folderName: String {
         path.split(separator: "/").last.map(String.init) ?? path
@@ -315,10 +326,10 @@ package final class RemoteFolderModel {
 
     /// Whether Open is on.
     ///
-    /// The machine answers and the folder was read; a picker of a file needs a file lit. A folder of the same origin
+    /// The folder was read, so the machine answered; a picker of a file needs a file lit. A folder of the same origin
     /// as a project is opened by the buttons of its box instead, and nothing opens twice at once.
     package var canOpen: Bool {
-        guard shown?.health.isReachable == true, case .folders = listing, match == nil, !isOpening else { return false }
+        guard case .folders = listing, match == nil, !isOpening else { return false }
         return !picksFile || selected.map(isFile) == true
     }
 
@@ -368,8 +379,9 @@ package final class RemoteFolderModel {
         browser.addAsPlace(of: match, target, on: machine)
     }
 
-    /// Reconnect of a machine that does not answer.
-    package func reconnect() {
+    /// Try again of a machine that can't be reached: it is connected again, and the folder listed once it answers.
+    package func tryAgain() {
+        listing = .connecting
         browser.reconnect(machine)
     }
 }
@@ -467,61 +479,53 @@ struct RemoteFolderView: View {
 
     @ViewBuilder private var list: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let machine = model.shown, case .offline(let since) = machine.health {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-                    Text("No connection to \(machine.name) since \(since)").font(fonts.field)
-                        .foregroundStyle(Theme.Color.textBody.color)
-                    MachineButton(title: "Reconnect", small: true) { model.reconnect() }
-                }
-                .padding(DesignTokens.Space.s12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color)
+            switch model.listing {
+            case .loading: waitLine("Reading \(model.path) on \(model.machine)…")
+            case .connecting: waitLine("Connecting to \(model.machine)…")
+            case .unreachable(let reason):
+                ProblemBox(
+                    reason: "Can't reach \(model.machine)",
+                    detail: reason,
+                    link: ProblemLink(title: "Try again") { model.tryAgain() }
                 )
                 .padding(DesignTokens.Space.s10)
                 Spacer(minLength: 0)
-            } else {
-                switch model.listing {
-                case .loading:
-                    Text("Reading \(model.path) on \(model.machine)…").font(fonts.field)
+            case .denied(let reason):
+                ProblemBox(
+                    reason: "Can't open \(model.shownPath)",
+                    detail: reason,
+                    link: model.parentPath == nil ? nil : ProblemLink(title: "Go up") { model.goUp() }
+                )
+                .padding(DesignTokens.Space.s10)
+                Spacer(minLength: 0)
+            case .folders:
+                // Where a missing folder was asked for, over the folder above it that is listed.
+                if let note = model.missingNote {
+                    Text(note).font(fonts.field)
                         .foregroundStyle(Theme.Color.textMuted.color)
-                        .padding(DesignTokens.Space.s12)
-                    Spacer(minLength: 0)
-                case .denied(let reason):
-                    ProblemBox(
-                        reason: "Can't open \(model.shownPath)",
-                        detail: reason,
-                        link: model.parentPath == nil ? nil : ProblemLink(title: "Go up") { model.goUp() }
-                    )
-                    .padding(DesignTokens.Space.s10)
-                    Spacer(minLength: 0)
-                case .folders:
-                    // Where a missing folder was asked for, over the folder above it that is listed.
-                    if let note = model.missingNote {
-                        Text(note).font(fonts.field)
-                            .foregroundStyle(Theme.Color.textMuted.color)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding([.horizontal, .top], DesignTokens.Space.s12)
-                            .padding(.bottom, DesignTokens.Space.s4)
-                    }
-                    if model.isEmpty {
-                        VStack(spacing: DesignTokens.Space.s4) {
-                            Text("\(model.folderName) is empty").font(fonts.field).fontWeight(.semibold)
-                                .foregroundStyle(Theme.Color.textPrimary.color)
-                            // A folder is no file to choose.
-                            if !model.picksFile {
-                                Text("Open it as a project, or go up.").font(fonts.small)
-                                    .foregroundStyle(Theme.Color.textMuted.color)
-                            }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding([.horizontal, .top], DesignTokens.Space.s12)
+                        .padding(.bottom, DesignTokens.Space.s4)
+                }
+                if model.isEmpty {
+                    // `..` stays over an empty folder: go up is a click or the arrows away.
+                    VStack(spacing: 0) { ForEach(model.folders, id: \.name) { row($0) } }
+                        .padding(DesignTokens.Space.s4)
+                    VStack(spacing: DesignTokens.Space.s4) {
+                        Text("\(model.folderName) is empty").font(fonts.field).fontWeight(.semibold)
+                            .foregroundStyle(Theme.Color.textPrimary.color)
+                        if let note = model.emptyNote {
+                            Text(note).font(fonts.small)
+                                .foregroundStyle(Theme.Color.textMuted.color)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ScrollView {
-                            VStack(spacing: 0) { ForEach(model.folders, id: \.name) { row($0) } }
-                                .padding(DesignTokens.Space.s4)
-                        }
-                        .chromeScrollers()
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 0) { ForEach(model.folders, id: \.name) { row($0) } }
+                            .padding(DesignTokens.Space.s4)
+                    }
+                    .chromeScrollers()
                 }
             }
         }
@@ -529,6 +533,14 @@ struct RemoteFolderView: View {
         .frame(maxWidth: .infinity)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color))
         .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderDivider.color))
+    }
+
+    /// A muted line at the top of the list while the folder waits: being read, or its server being connected.
+    @ViewBuilder private func waitLine(_ text: String) -> some View {
+        Text(text).font(fonts.field)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .padding(DesignTokens.Space.s12)
+        Spacer(minLength: 0)
     }
 
     private func row(_ folder: RemoteFolder) -> some View {

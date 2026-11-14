@@ -160,6 +160,8 @@ struct AddToMachineView: View {
             }
         } else if let text = model.problemText {
             ProblemBox(reason: text.reason, detail: text.detail)
+        } else if let wait = model.waitText {
+            Text(wait).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
         }
     }
 

@@ -19,18 +19,46 @@ final class RemoteFolders: RemoteFolderBrowsing {
     private let includesFiles: Bool
     private var listing: Task<Void, Never>?
     private var looking: Task<Void, Never>?
+    /// Waits for the machine listed to answer: a picker opened before it does lists once it does.
+    private let answers: ServerAnswerWait
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
     init(app: AppStore, machines: ServerMachines, includesFiles: Bool = false) {
         self.app = app
         self.machines = machines
         self.includesFiles = includesFiles
+        answers = ServerAnswerWait(store: app.machines, machines: machines)
     }
 
     func list(_ path: String, on machine: String) {
         listing?.cancel()
-        guard let app, let link = app.machines.link(of: machine), let reach = app.machines.reached[machine] else {
-            model?.listed(.denied("\(machine) does not answer."))
+        follow(path, on: machine, afterChange: false)
+    }
+
+    /// Lists `path` once `machine` answers, saying meanwhile that it is being connected or why it can't be reached.
+    private func follow(_ path: String, on machine: String, afterChange: Bool) {
+        answers.follow(machine, afterChange: afterChange) { [weak self] answer in
+            guard let self else { return }
+            // Re-check: another folder or machine may have been picked meanwhile.
+            guard let model, model.machine == machine, model.path == path else {
+                answers.cancel()
+                return
+            }
+            switch answer {
+            case .connecting: model.listed(.connecting)
+            case .unreachable(let reason): model.listed(.unreachable(reason))
+            case .reached(let reach):
+                model.listed(.loading)
+                read(path, on: machine, reach: reach)
+            }
+        }
+    }
+
+    /// Lists `path` of `machine`, which answers.
+    private func read(_ path: String, on machine: String, reach: ServerReach) {
+        guard let app, let link = app.machines.link(of: machine) else {
+            model?.listed(.connecting)
+            follow(path, on: machine, afterChange: true)
             return
         }
         let folder = Self.resolved(path, home: reach.home)
@@ -39,6 +67,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
         let includesFiles = includesFiles
         listing = Task { [weak self] in
             let listed: RemoteListing?
+            var unanswered = false
             do {
                 async let entries = files.entries(of: folder)
                 async let repositories = files.nestedRepositories(in: folder)
@@ -59,12 +88,21 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 }
                 listed = .folders(folders + plain)
             } catch {
-                listed = Self.isNotFound(error) ? nil : .denied(Self.reason(error))
+                unanswered = Self.isUnanswered(error)
+                listed = Self.isNotFound(error) || unanswered ? nil : .denied(Self.reason(error))
             }
             // Re-check after await: another folder or machine may have been picked meanwhile.
             guard let self, !Task.isCancelled, let model = self.model, model.machine == machine, model.path == path
             else { return }
-            if let listed { model.listed(listed) } else { model.notFound() }
+            if unanswered {
+                // The connection went while it read: the folder is read again once the machine answers again.
+                model.listed(.connecting)
+                follow(path, on: machine, afterChange: true)
+            } else if let listed {
+                model.listed(listed)
+            } else {
+                model.notFound()
+            }
         }
     }
 
@@ -268,6 +306,14 @@ final class RemoteFolders: RemoteFolderBrowsing {
         var path = url.standardized.path(percentEncoded: false)
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         return path
+    }
+
+    /// Whether the call went unanswered: the connection is gone, or went before the answer came.
+    static func isUnanswered(_ error: any Error) -> Bool {
+        switch error as? HostError {
+        case .offline?, .outcomeUnknown?, .cancelled?: true
+        default: false
+        }
     }
 
     /// Whether the host found nothing at the folder asked for.

@@ -109,8 +109,9 @@ package final class PlaceSheets {
     /// Shows Add <project> to <server> for the project at `root` on this Mac.
     package func addTo(projectAt root: URL, on server: String) {
         guard let app, let target = target(root, on: server, in: app) else { return }
+        let answers = ServerAnswerWait(store: app.machines, machines: machines)
         Task { [weak self] in
-            let sheet = await PlaceAdder.sheet(for: target) { [weak app] place in
+            let sheet = await PlaceAdder.sheet(for: target, answers: answers) { [weak app] place in
                 app?.addPlace(place, toProjectAt: root)
             }
             guard let self, let (model, adder) = sheet else {

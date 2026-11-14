@@ -304,6 +304,43 @@ struct MachineSheetsTests {
         #expect(recorder.asked == ["check ~/projects/drakkar", "add clone ~/projects/drakkar"])
     }
 
+    @Test func useAFolderSaysWhyAFolderIsNotTheProjectAndWaitsForItsServer() {
+        let model = AddToMachineModel(
+            project: "Primrose",
+            machine: "HardBox",
+            origin: "github.com:acme/primrose",
+            path: "~/projects/Primrose",
+            adder: Recorder()
+        )
+        model.pick(.folder)
+        // Not a failure while the server is being connected: a muted line, and the button off.
+        model.checkWaits()
+        #expect(model.waitText == "Connecting to HardBox…")
+        #expect(model.problemText == nil)
+        #expect(!model.canConfirm)
+        model.failed(.unreachable("No connection since 14:02."))
+        #expect(model.waitText == nil)
+        #expect(model.problemText?.reason == "Can't reach HardBox")
+        #expect(model.problemText?.detail == "No connection since 14:02.")
+        model.failed(.missingFolder("~/projects/Primrose"))
+        #expect(model.problemText?.reason == "~/projects/Primrose doesn't exist on HardBox")
+        #expect(model.problemText?.detail == "Pick Clone from origin or Send from this Mac to make it.")
+        model.failed(.notARepository("~/projects/Primrose"))
+        #expect(model.problemText?.reason == "~/projects/Primrose isn't a git repository")
+        #expect(model.problemText?.detail == "Use a folder takes a clone of Primrose that is already there.")
+        model.failed(.notThisRepository(folder: "~/projects/Primrose", origin: nil))
+        #expect(model.problemText?.reason == "~/projects/Primrose isn't Primrose")
+        #expect(model.problemText?.detail == "No commit in common, and it has no origin.")
+        model.failed(.invalidPath("projects/Primrose"))
+        #expect(model.problemText?.reason == "projects/Primrose isn't a path on HardBox")
+        #expect(!model.canConfirm)
+        // The folder checked once the server answers.
+        model.folderChecked("Primrose: shares the first commit")
+        model.pathChanged()
+        model.folderChecked("Primrose: shares the first commit")
+        #expect(model.canConfirm)
+    }
+
     @Test func aFolderOfSeveralRepositoriesIsAddedAsAFolderOnly() {
         let model = AddToMachineModel(
             project: "shop",
@@ -404,11 +441,67 @@ struct MachineSheetsTests {
         #expect(model.path == "~/projects/")
         model.pick(machine: "home")
         #expect(!model.canOpen)
+        // An offline server is asked too: its browser says it can't be reached, and lists once it answers.
         #expect(
             recorder.asked == [
                 "list ~/projects/ on dev-1", "list ~/projects/archive/ on dev-1", "list ~/projects/ on dev-1",
+                "list ~/projects/ on home",
             ]
         )
+    }
+
+    @Test func thePickerWaitsForItsServerAndTriesAgainWhenItCantBeReached() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1", health: .connecting)
+        let model = RemoteFolderModel(
+            servers: [dev1],
+            machine: "dev-1",
+            path: "~/projects/",
+            browser: recorder,
+            choosesPlace: true
+        ) { _ in }
+        model.load()
+        model.listed(.connecting)
+        #expect(!model.canOpen)
+        model.listed(.unreachable("The server took none of the keys or passwords offered."))
+        #expect(!model.canOpen)
+        // Try again connects again and waits; the folder comes once the server answers.
+        model.tryAgain()
+        #expect(model.listing == .connecting)
+        model.listed(.folders([RemoteFolder("drakkar", isGit: true)]))
+        // The summary the picker opened with still says connecting: the listing says the server answered.
+        #expect(model.canOpen)
+        #expect(recorder.asked == ["list ~/projects/ on dev-1", "reconnect dev-1"])
+    }
+
+    @Test func anEmptyFolderKeepsItsWayUpAndSaysWhatItCanBe() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        let choose = RemoteFolderModel(
+            servers: [dev1],
+            machine: "dev-1",
+            path: "~/projects/archive/",
+            browser: recorder,
+            choosesPlace: true
+        ) { _ in }
+        choose.load()
+        choose.listed(.folders([]))
+        #expect(choose.isEmpty)
+        #expect(choose.emptyNote == "Choose it, or go up.")
+        // `..` stays over the empty folder: the arrows light it and → goes up.
+        #expect(choose.folders.map(\.name) == [".."])
+        choose.move(by: 1)
+        #expect(choose.selected == "..")
+        choose.enter("..")
+        #expect(choose.path == "~/projects/")
+        let open = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "/", browser: recorder)
+        open.load()
+        open.listed(.folders([]))
+        #expect(open.emptyNote == "Open it as a project, or go up.")
+        // Nothing is above /.
+        #expect(open.folders.isEmpty)
+        let key = RemoteFolderModel(servers: [dev1], machine: "dev-1", browser: recorder, picksFile: true) { _ in }
+        #expect(key.emptyNote == nil)
     }
 
     @Test func openOfAFolderWaitsForTheServerAndAMatchOpensByItsBox() {

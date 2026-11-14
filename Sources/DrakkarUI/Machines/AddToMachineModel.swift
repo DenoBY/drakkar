@@ -19,6 +19,16 @@ package enum AddProblem: Hashable, Sendable {
     case noSpace(free: String, needed: String, in: String)
     /// The folder picked is another repository: its origin, `nil` without one.
     case notThisRepository(folder: String, origin: String?)
+    /// The folder typed is not on the machine.
+    case missingFolder(String)
+    /// The folder typed holds no git repository.
+    case notARepository(String)
+    /// The path typed is neither absolute nor under the home with `~/`.
+    case invalidPath(String)
+    /// The machine does not answer yet: the folder is checked once it does. Not a failure: the sheet says it muted.
+    case connecting
+    /// Connecting to the machine failed: why, in a sentence.
+    case unreachable(String)
     /// Anything else that stopped it, in git's words.
     case failed(String)
 }
@@ -214,6 +224,12 @@ package final class AddToMachineModel {
         stage = .choose
     }
 
+    /// The folder's check waits for the machine to answer.
+    package func checkWaits() {
+        folderCheck = nil
+        failed(.connecting)
+    }
+
     /// The machine has the place: its folder and its head, such as `main at a41c9e2`.
     package func added(path: String, head: String) {
         stage = .done(path: path, head: head)
@@ -237,10 +253,15 @@ package final class AddToMachineModel {
         }
     }
 
+    /// The muted line where the problem goes while the folder's check waits for the machine: `Connecting to dev-1…`.
+    package var waitText: String? {
+        problem == .connecting ? "Connecting to \(machine)…" : nil
+    }
+
     /// The reason in red and the line under it.
     package var problemText: (reason: String, detail: String?)? {
         switch problem {
-        case nil: nil
+        case nil, .connecting: nil
         case .noOriginAccess: ("\(machine) can't reach origin", nil)
         case .noSpace(let free, let needed, let place):
             (
@@ -252,6 +273,13 @@ package final class AddToMachineModel {
                 "\(folder) isn't \(project)",
                 "No commit in common" + (origin.map { ", and its origin is \($0)." } ?? ", and it has no origin.")
             )
+        case .missingFolder(let folder):
+            ("\(folder) doesn't exist on \(machine)", "Pick Clone from origin or Send from \(source) to make it.")
+        case .notARepository(let folder):
+            ("\(folder) isn't a git repository", "Use a folder takes a clone of \(project) that is already there.")
+        case .invalidPath(let folder):
+            ("\(folder) isn't a path on \(machine)", "Start it with ~/ for the home there, or with / from the root.")
+        case .unreachable(let reason): ("Can't reach \(machine)", reason)
         case .failed(let words): ("Couldn't add \(project) to \(machine)", words)
         }
     }

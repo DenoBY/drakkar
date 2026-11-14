@@ -16,13 +16,16 @@ import Foundation
 ///   setupfailed, kept>: Move
 ///   fix-reattach to dev-1 (dev-3 for noplace), and remote-moveto: its row menu with Move to ›;
 /// - remote-addto-<choose, cloning, sending, folder, errorigin, errspace, errlink, errclone, errlong, nogit, done>,
+///   remote-addto-<connecting, unreachable, missing, notrepo> (Use a folder's check while dev-4 is being connected,
+///   after connecting failed, of a folder not there, of a folder without git),
 ///   remote-remove, remote-remove-<blocked, tabs, changed>; remote-branch-menu (YOUR BRANCH's menu with Add to and
 ///   Remove from), remote-removed (its notice with Undo);
 /// - remote-startfail-<claude, other>: ring-buffer's agent the server did not start; remote-flow (a server agent's
 ///   change of a flow);
-/// - remote-folder-<browse, loading, empty, error (with Go up), offline, match, choose (Choose… of Add to), missing
-///   (~/projects/ not on dev-1, ~ listed), missing-choose (the same in Choose… of Add to)>, remote-picker (the "+"
-///   menu);
+/// - remote-folder-<browse, loading, empty, empty-choose (the same in Choose… of Add to), error (with Go up),
+///   offline, connecting (dev-1 being connected), unreachable (connecting to dev-1 failed, with Try again), match,
+///   choose (Choose… of Add to), missing (~/projects/ not on dev-1, ~ listed), missing-choose (the same in Choose… of
+///   Add to)>, remote-picker (the "+" menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
 /// - remote-notice-<moved, restarted, signin> (a machine's news in the stack);
@@ -384,9 +387,21 @@ final class RemoteScreensHarness {
                 )
             )
         case "done": model.added(path: "~/projects/\(project)", head: "main at a41c9e2")
-        default: break
+        default: checkFolder(model, stage: stage)
         }
         return model
+    }
+
+    /// Use a folder's check of the remote-addto-<connecting, unreachable, missing, notrepo> states.
+    private func checkFolder(_ model: AddToMachineModel, stage: String) {
+        let problems: [String: AddProblem] = [
+            "unreachable": .unreachable("The server took none of the keys or passwords offered."),
+            "missing": .missingFolder(model.path),
+            "notrepo": .notARepository(model.path),
+        ]
+        guard stage == "connecting" || problems[stage] != nil else { return }
+        model.pick(.folder)
+        if let problem = problems[stage] { model.failed(problem) } else { model.checkWaits() }
     }
 
     private func remove(_ project: String) -> RemoveFromMachineModel {
@@ -421,7 +436,7 @@ final class RemoteScreensHarness {
         let model = RemoteFolderModel(
             servers: servers,
             machine: stage == "offline" ? "home-server" : "dev-1",
-            path: stage == "empty" ? "~/projects/archive/" : stage == "error" ? "~/deploy/" : "~/projects/",
+            path: stage.hasPrefix("empty") ? "~/projects/archive/" : stage == "error" ? "~/deploy/" : "~/projects/",
             browser: quiet,
             choosesPlace: chooses,
             choose: chooses ? { _ in } : nil
@@ -429,7 +444,11 @@ final class RemoteScreensHarness {
         held.append(model)
         switch stage {
         case "loading": break
-        case "empty": model.listed(.folders([]))
+        case "empty", "empty-choose": model.listed(.folders([]))
+        case "connecting": model.listed(.connecting)
+        case "offline": model.listed(.unreachable("No connection since 14:02."))
+        case "unreachable":
+            model.listed(.unreachable("The server took none of the keys or passwords offered."))
         case "error":
             model.listed(.denied("Permission denied. Drakkar works as the ssh user; pick a folder it owns."))
         case "missing", "missing-choose":

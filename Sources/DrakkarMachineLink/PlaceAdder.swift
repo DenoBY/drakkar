@@ -66,6 +66,8 @@ package final class PlaceAdder: PlaceAdding {
     private let added: (ProjectPlace) -> Void
     private var run: Task<Void, Never>?
     private var check: Task<Void, Never>?
+    /// Waits for the server to answer: a folder typed before it does is checked once it does.
+    private let answers: ServerAnswerWait
     /// The repository on this Mac, read once.
     private var source: PlaceRepository?
     /// The bundle's size as the send told it.
@@ -77,9 +79,11 @@ package final class PlaceAdder: PlaceAdding {
 
     /// - Parameters:
     ///   - target: The project and the server.
+    ///   - answers: Waits for the server to answer.
     ///   - added: Keeps the place the server made.
-    package init(target: Target, added: @escaping (ProjectPlace) -> Void) {
+    init(target: Target, answers: ServerAnswerWait, added: @escaping (ProjectPlace) -> Void) {
         self.target = target
+        self.answers = answers
         self.added = added
     }
 
@@ -88,14 +92,17 @@ package final class PlaceAdder: PlaceAdding {
     ///
     /// - Parameters:
     ///   - target: The project and the server.
+    ///   - answers: Waits for the server to answer.
     ///   - added: Keeps the place the server made.
     /// - Returns: The sheet and the adder that fills it: whoever shows the sheet holds both.
-    package static func sheet(for target: Target, added: @escaping (ProjectPlace) -> Void) async
-        -> (AddToMachineModel, PlaceAdder)?
-    {
+    static func sheet(
+        for target: Target,
+        answers: ServerAnswerWait,
+        added: @escaping (ProjectPlace) -> Void
+    ) async -> (AddToMachineModel, PlaceAdder)? {
         let mac = try? await HostPlaces(client: target.thisMac).info(target.root.path(percentEncoded: false))
         guard let mac, mac.exists else { return nil }
-        let adder = PlaceAdder(target: target, added: added)
+        let adder = PlaceAdder(target: target, answers: answers, added: added)
         adder.source = mac.repository
         let model = AddToMachineModel(
             project: target.name,
@@ -134,16 +141,46 @@ package final class PlaceAdder: PlaceAdding {
 
     package func check(folder: String) {
         check?.cancel()
-        check = Task { [weak self] in
+        follow(folder, afterChange: false)
+    }
+
+    /// Checks `folder` once the server answers, saying meanwhile that it is being connected or why it can't be reached.
+    private func follow(_ folder: String, afterChange: Bool) {
+        answers.follow(target.server, afterChange: afterChange) { [weak self] answer in
             guard let self else { return }
-            let facts = try? await HostPlaces(client: target.client).info(folder)
-            // Re-check after await: the path may have been typed on, or another way picked.
-            guard !Task.isCancelled, let model, model.way == .folder, model.path == folder else { return }
-            guard let repository = facts?.repository, let source, Self.isSame(repository, as: source) else {
-                model.failed(.notThisRepository(folder: folder, origin: facts?.repository?.origin.map(Self.shown)))
+            // Re-check: the path may have been typed on, or another way picked.
+            guard let model, model.way == .folder, model.path == folder else {
+                answers.cancel()
                 return
             }
-            model.folderChecked(Self.found(repository, of: target.name, sharing: source))
+            switch answer {
+            case .connecting: model.checkWaits()
+            case .unreachable(let reason): model.failed(.unreachable(reason))
+            case .reached: read(folder)
+            }
+        }
+    }
+
+    /// Checks `folder` on the server, which answers.
+    private func read(_ folder: String) {
+        check = Task { [weak self] in
+            guard let self else { return }
+            let facts: Result<PlaceFacts, HostError>
+            do throws(HostError) {
+                facts = .success(try await HostPlaces(client: target.client).info(folder))
+            } catch {
+                facts = .failure(error)
+            }
+            // Re-check after await: the path may have been typed on, or another way picked.
+            guard !Task.isCancelled, let model, model.way == .folder, model.path == folder else { return }
+            switch Self.checked(facts, folder: folder, project: target.name, source: source) {
+            case .found(let found): model.folderChecked(found)
+            case .problem(let problem): model.failed(problem)
+            case .unanswered:
+                // The connection went while it asked: the folder is checked again once the server answers again.
+                model.checkWaits()
+                follow(folder, afterChange: true)
+            }
         }
     }
 
@@ -233,19 +270,14 @@ package final class PlaceAdder: PlaceAdding {
     private func failed(_ error: HostError, at path: String, by way: AddWay) async {
         guard let model else { return }
         if case .cancelled = error { return }
+        if case .place(let refusal) = error, let problem = Self.problem(of: refusal, at: path, by: way) {
+            model.failed(problem)
+            return
+        }
         switch error {
         case .place(.projectHasPlace(let existing)):
             // The server has the project already: the project takes that place.
             await done(HostPlace(project: target.project, path: existing), at: existing.path(percentEncoded: false))
-        case .place(.folderTaken) where way != .folder:
-            // The host refuses before git runs, in the words git has for it.
-            model.failed(.failed("fatal: destination path '\(path)' already exists and is not an empty directory."))
-        case .place(.failed(let words)):
-            model.failed(.failed(words))
-        case .place(.folderTaken), .place(.invalidPath), .place(.placeOfAnother), .place(.notARepository):
-            model.failed(.notThisRepository(folder: path, origin: nil))
-        case .place(.originUnreachable(let message)):
-            model.failed(.noOriginAccess(message))
         case .place(.noSpace):
             let facts = try? await HostPlaces(client: target.client).info(path)
             let parent = facts.map { $0.path.deletingLastPathComponent().path(percentEncoded: false) } ?? path
@@ -263,6 +295,54 @@ package final class PlaceAdder: PlaceAdding {
     }
 
     // MARK: - Words
+
+    /// What the sheet says of a refusal of the server to add the place at `path` by `way`; `nil` for one it says
+    /// otherwise.
+    private static func problem(of refusal: PlaceRefusal, at path: String, by way: AddWay) -> AddProblem? {
+        switch refusal {
+        case .folderTaken where way != .folder:
+            // The host refuses before git runs, in the words git has for it.
+            .failed("fatal: destination path '\(path)' already exists and is not an empty directory.")
+        case .failed(let words): .failed(words)
+        case .notARepository: .notARepository(path)
+        case .invalidPath: .invalidPath(path)
+        case .folderTaken, .placeOfAnother: .notThisRepository(folder: path, origin: nil)
+        case .originUnreachable(let message): .noOriginAccess(message)
+        default: nil
+        }
+    }
+
+    /// What the check of a folder found.
+    enum FolderCheck: Equatable {
+        /// The folder is the project: what it shares and where it is.
+        case found(String)
+        /// It is not, or can't be checked: why.
+        case problem(AddProblem)
+        /// The server did not answer: the folder is checked again once it does.
+        case unanswered
+    }
+
+    /// What the server's facts of `folder` say of it as a place of `project`, whose repository on this Mac is `source`.
+    static func checked(
+        _ facts: Result<PlaceFacts, HostError>,
+        folder: String,
+        project: String,
+        source: PlaceRepository?
+    ) -> FolderCheck {
+        let found: PlaceFacts
+        switch facts {
+        case .success(let facts): found = facts
+        case .failure(.place(.invalidPath)): return .problem(.invalidPath(folder))
+        case .failure(let error):
+            return RemoteFolders.isUnanswered(error) ? .unanswered : .problem(.failed(MachineWords.of(error)))
+        }
+        guard found.exists else { return .problem(.missingFolder(folder)) }
+        guard let repository = found.repository else { return .problem(.notARepository(folder)) }
+        guard let source, isSame(repository, as: source) else {
+            return .problem(.notThisRepository(folder: folder, origin: repository.origin.map(shown(origin:))))
+        }
+        return .found(Self.found(repository, of: project, sharing: source))
+    }
 
     /// Whether the folder there is the project: a root commit in common, or the same origin.
     static func isSame(_ repository: PlaceRepository, as source: PlaceRepository) -> Bool {
