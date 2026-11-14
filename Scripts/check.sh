@@ -3,7 +3,7 @@
 # build, lint, format, tests. Stops at the first failure.
 #
 # Prints one line per step, the errors of a failed step and the test summary;
-# the whole output goes to .build/check.log (and to the console on CI).
+# the whole output goes to .build/check.log.
 #
 # Usage: Scripts/check.sh                    every test
 #        Scripts/check.sh DrakkarStateTests  build, lint and format as always, tests of the named
@@ -43,13 +43,9 @@ step() {
         return
     fi
     echo "FAILED ($(($(date +%s) - started)) s)"
-    if [ -n "${CI:-}" ]; then
-        cat "$log"
-    else
-        errors=$(grep -E 'error:|✘' "$log" | sort -u | head -40)
-        if [ -n "$errors" ]; then echo "$errors"; else tail -20 "$log"; fi
-        echo "Full log: $log"
-    fi
+    errors=$(grep -E 'error:|✘' "$log" | sort -u | head -40)
+    if [ -n "$errors" ]; then echo "$errors"; else tail -20 "$log"; fi
+    echo "Full log: $log"
     exit 1
 }
 

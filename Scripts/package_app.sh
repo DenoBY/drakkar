@@ -143,7 +143,7 @@ PLIST
 
 # A certificate gives every build the same identity, so macOS keeps what the user allowed the app
 # (Screen Recording, Accessibility) across rebuilds; an ad hoc signature is a new app each time.
-# The first Apple Development identity in the keychain by default, ad hoc without one (CI).
+# The first Apple Development identity in the keychain by default, ad hoc without one.
 if [ -z "${SIGN_IDENTITY:-}" ]; then
     SIGN_IDENTITY=$(security find-identity -v -p codesigning 2>/dev/null |
         sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*$/\1/p' | head -n 1)
