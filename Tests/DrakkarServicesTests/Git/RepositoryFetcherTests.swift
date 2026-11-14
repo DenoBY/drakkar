@@ -42,11 +42,9 @@ struct RepositoryFetcherTests {
     @Test("Overlapping requests share one git fetch")
     func coalescing() async throws {
         // The fetch holds until all three callers wait for it, however late each arrives.
-        let open = Mutex(false)
+        let gate = Latch()
         let runner = FakeProcessRunner { request in
-            if request.arguments.contains("fetch") {
-                while !open.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(1)) }
-            }
+            if request.arguments.contains("fetch") { await gate.wait() }
             return ProcessResult(status: 0)
         }
         let fetcher = RepositoryFetcher(git: CLIGitClient(runner: runner))
@@ -54,7 +52,7 @@ struct RepositoryFetcherTests {
         async let second = fetcher.fetch(repo)
         async let third = fetcher.fetch(repo, unlessFetchedWithin: .seconds(60))
         #expect(await eventually { await fetcher.callers[repo.standardizedFileURL] == 3 })
-        open.withLock { $0 = true }
+        gate.open()
         let results = try await [first, second, third]
         #expect(results.allSatisfy { $0 == .unchanged })
         #expect(Self.fetches(runner) == 1)

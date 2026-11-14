@@ -220,13 +220,13 @@ struct GitBranchDeletionTests {
         let project = await harness.open()
         let log = GitLogStore(project: project, services: .fake)
         await log.reload()
-        harness.git.holdsBranchDeletion.withLock { $0 = true }
+        harness.git.branchDeletion.close()
         let plan = log.deletionPlan(for: [Self.local("old")])
         let first = Task { await log.deleteBranches(plan) }
         #expect(await eventually { log.isChangingBranches })
         #expect(await log.deleteBranches(log.deletionPlan(for: [Self.local("older")])) == nil)
         #expect(await log.undoDeletion(BranchDeletionUndo(branches: [])) == nil)
-        harness.git.holdsBranchDeletion.withLock { $0 = false }
+        harness.git.branchDeletion.open()
         let result = try #require(await first.value)
         #expect(result.deleted.map(\.ref.name) == ["old"])
         #expect(!log.isChangingBranches)

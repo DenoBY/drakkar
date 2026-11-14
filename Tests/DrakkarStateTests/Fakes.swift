@@ -85,8 +85,8 @@ final class FakeGit: GitClient, Sendable {
     let failsRepositoryCheck = Mutex(false)
     /// Makes `status` fail, as on a lock held by another process.
     let failsStatus = Mutex(false)
-    /// Holds `deleteBranch` until set back to false, as a slow git would.
-    let holdsBranchDeletion = Mutex(false)
+    /// Holds `deleteBranch` while closed, as a slow git would.
+    let branchDeletion = Latch(isOpen: true)
 
     init(root: URL, repository: FakeRepository = FakeRepository()) {
         self.root = root
@@ -178,7 +178,8 @@ final class FakeGit: GitClient, Sendable {
     func createBranch(_ name: String, at startPoint: String?, checkout: Bool, in repository: URL) async throws {}
     func checkout(_ branch: String, track: Bool, in repository: URL) async throws {}
     func deleteBranch(_ name: String, force: Bool, in repository: URL) async throws {
-        while holdsBranchDeletion.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+        await branchDeletion.wait()
+        try Task.checkCancellation()
         self.repository.withLock { $0.branches.removeAll { $0 == name } }
     }
     func deleteBranch(_ name: String, at tip: String, in repository: URL) async throws {
@@ -741,7 +742,8 @@ final class MarkedInventory: WorktreeInventory, Sendable {
 /// Holds the next call of a fake, after it has read its answer, until the test releases it.
 final class FakeHold: Sendable {
     private enum State {
-        case idle, armed, holding
+        case idle, armed
+        case holding(Latch)
     }
 
     private let state = Mutex(State.idle)
@@ -753,24 +755,31 @@ final class FakeHold: Sendable {
 
     /// True while a call waits.
     var isHolding: Bool {
-        state.withLock { $0 == .holding }
+        state.withLock { state in
+            guard case .holding = state else { return false }
+            return true
+        }
     }
 
     /// Lets the waiting call go on.
     func release() {
-        state.withLock { $0 = .idle }
+        let held = state.withLock { state -> Latch? in
+            defer { state = .idle }
+            guard case .holding(let latch) = state else { return nil }
+            return latch
+        }
+        held?.open()
     }
 
     /// Waits until ``release()`` when this is the call ``holdNext()`` armed; returns at once otherwise.
     func pass() async {
-        let holds = state.withLock { state in
-            guard state == .armed else { return false }
-            state = .holding
-            return true
+        let held = state.withLock { state -> Latch? in
+            guard case .armed = state else { return nil }
+            let latch = Latch()
+            state = .holding(latch)
+            return latch
         }
-        while holds, isHolding {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
+        await held?.wait()
     }
 }
 

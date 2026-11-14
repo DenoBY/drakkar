@@ -188,12 +188,8 @@ extension InboxStoreTests {
         let id = try await report(fixture)
         let project = try #require(fixture.app.project(at: fixture.harness.root))
         let shown = project.newTab(.shell)
-        let isHeld = Mutex(true)
-        fixture.harness.locator.pause.withLock { pause in
-            pause = {
-                while isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
-            }
-        }
+        let held = Latch()
+        fixture.harness.locator.pause.withLock { $0 = { await held.wait() } }
 
         try await fixture.inbox.startAgent(id, point: 0, in: .mainCheckout)
 
@@ -216,7 +212,7 @@ extension InboxStoreTests {
         await fixture.inbox.writesEnded()
         #expect(fixture.folder.all().first { $0.id == id }?.planPoints.first?.taken == taken)
 
-        isHeld.withLock { $0 = false }
+        held.open()
         #expect(await eventually { pane.command != nil })
         #expect(pane.sessionID == session)
         #expect(pane.command?.command?.contains(session) == true)
