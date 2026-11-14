@@ -100,15 +100,10 @@ package final class GitFeature {
         return candidateWindows.first { ($0.windowController as? ProjectWindowController)?.project === project }
     }
 
-    /// The window for the notice of `project`: the one that shows it, else one that has it among its projects,
-    /// as after a switch to another project while a push ran.
+    /// The window for the notice of `project`: the one that shows it, else the one that holds its tab, as after a
+    /// switch to another project or place while a push ran.
     func noticeWindow(for project: ProjectStore) -> NSWindow? {
-        let project = host(of: project)
-        return window(for: project)
-            ?? candidateWindows.first { window in
-                let projects = (window.windowController as? ProjectWindowController)?.model.projects ?? []
-                return projects.contains { $0 === project }
-            }
+        window(for: project) ?? ProjectWindowController.holding(project)?.window
     }
 
     private var candidateWindows: [NSWindow] {

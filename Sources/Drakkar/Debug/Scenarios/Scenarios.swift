@@ -93,6 +93,7 @@ enum Scenarios {
         ("server-place", ServerPlaceScenario.scenario),
         ("server-tab-switch", ServerTabSwitchScenario.scenario),
         ("server-open-folder", ServerOpenFolderScenario.scenario),
+        ("server-place-dialogs", ServerPlaceDialogsScenario.scenario),
         ("server-move", ServerMoveScenario.scenario),
         ("workspace-move", WorkspaceMoveScenario.scenario),
         ("server-scratch", ServerScratchScenario.scenario),

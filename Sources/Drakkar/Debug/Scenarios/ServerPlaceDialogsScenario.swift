@@ -1,0 +1,264 @@
+#if DEBUG
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// Workspace settings and Delete of a workspace on a server's place, which the window holds through its project's tab.
+///
+/// The place shown, ▾ › Shell makes a workspace there with the server's setup; ▾ › Workspace settings… shows the
+/// server's setup, not this Mac's, and Done keeps an edit on the server; a right click › Delete workspace… asks, and
+/// Delete workspace, with the setup's file ticked away, deletes it there: the host lists it no more and its folder is
+/// gone.
+enum ServerPlaceDialogsScenario {
+    static let scenario = Scenario(
+        block: .machines,
+        covers: ScenarioPaths(
+            "Sources/DrakkarUI/Window/WindowCoordinator.swift",
+            "Sources/DrakkarUI/Window/ProjectWindowController.swift",
+            "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
+            "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
+            "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
+        ),
+        summary:
+            "On a project's place on a Docker server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
+            + "Workspace settings… opens over the window with the server's setup and Done keeps an edit there; "
+            + "Delete workspace… asks, and Delete workspace deletes it on the server: its host lists it no more, its "
+            + "folder is gone",
+        launches: 2,
+        needsServer: true
+    ) { s in
+        let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
+        s.ui.exposeSwiftUIAccessibility()
+        switch s.launch {
+        case 1: try await ServerConnectScenario.connect(server, s: s)
+        default: try await dialogs(on: server, s: s)
+        }
+    }
+
+    private static let serverSetup = "touch setup-ran"
+    private static let macSetup = "touch mac-setup-ran"
+
+    private static func dialogs(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let (project, window) = try await openPlace(on: server, s: s)
+        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        let name = try await makeWorkspace(on: server, place: place, in: window, s: s)
+        try await editSettings(on: server, project: project, place: place, in: window, s: s)
+        try await delete(name, on: server, place: place, in: window, s: s)
+    }
+
+    /// Opens sundial with a place on the server, each machine with a setup of its own, and shows the place.
+    private static func openPlace(
+        on server: ScenarioServer,
+        s: ScenarioContext
+    ) async throws -> (ProjectStore, NSWindow) {
+        let store = s.app.store
+        let folder = try await s.prepare("A checkout of sundial on \(server.name)") {
+            try await server.run(
+                "mkdir -p projects/sundial && cd projects/sundial && git init -q -b main"
+                    + " && git -c user.name=Scenario -c user.email=scenario@drakkar.dev commit -q --allow-empty"
+                    + " -m 'Start sundial' && pwd"
+            )
+        }
+        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
+        let window = try await s.openProject(repo)
+        var hostId: HostID?
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
+        } expect: {
+            hostId = try s.found(store.machines.reached[server.name], "\(server.name) answering").hostId
+        }
+        try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
+            let id = try s.found(hostId, "the host id of \(server.name)")
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+            _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
+            let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
+            store.addPlace(place, toProjectAt: repo)
+        }
+        let project = try s.ui.project(at: repo)
+        try await s.step("Wait for the place on \(server.name) to be read", within: .seconds(30)) {
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
+            _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
+        }
+        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        try await s.prepare("Each machine sets workspaces up with a command of its own") {
+            let there = place.workspaceSettings()
+            place.saveWorkspaceSettings(setup: serverSetup, teardown: nil, copy: there.copy, shown: there)
+            let here = project.workspaceSettings()
+            project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy, shown: here)
+        }
+
+        try await s.step("Click main on \(server.name)") {
+            try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
+        } expect: {
+            _ = try s.ui.menuItem("New shell tab", in: window)
+        }
+        try await s.step("Click New shell tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("New shell tab", in: window))
+        } expect: {
+            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
+            let shown = s.ui.views(in: window).compactMap { $0 as? ProjectView }.map(\.project)
+            try s.check(shown.contains { $0 === place }, "the place's view on screen", got: "\(shown.count) others")
+        }
+        return (project, window)
+    }
+
+    /// ▾ › Shell on the place shown: a workspace there, set up with the server's setup.
+    private static func makeWorkspace(
+        on server: ScenarioServer,
+        place: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws -> String {
+        try await clickMore(of: place, in: window, s: s)
+        var made: WorkspaceModel?
+        try await s.step("Click Shell", within: .seconds(60)) {
+            try s.user.press(try s.ui.menuItem("Shell", in: window))
+        } expect: {
+            let mac = place.tabStore.workspaces.map(\.name)
+            let texts = s.ui.accessibleElements(in: window).map(\.name).filter { !$0.isEmpty }.suffix(12)
+            let workspace = try s.found(
+                place.workspaces.first,
+                "a workspace on \(server.name)",
+                got: "none; this Mac's: \(mac); on screen: \(texts.joined(separator: " | "))"
+            )
+            try s.check(!place.isPreparing(workspace), "it set up", got: "still preparing")
+            _ = try row(workspace.name, in: window)
+            made = workspace
+        }
+        let workspace = try s.found(made, "the new workspace")
+        try await s.step("Read the workspace on \(server.name)", within: .seconds(30)) {
+        } expect: {
+            let path = workspace.path.path(percentEncoded: false)
+            let ran = try await server.run("test -e '\(path)/setup-ran' && echo ran || echo no")
+            try ScenarioCheckFailure.requireEqual(ran, "ran", "the setup of \(server.name) run there")
+        }
+        await s.shot("workspace", of: window)
+        return workspace.name
+    }
+
+    /// ▾ › Workspace settings… shows the server's setup; an edit and Done keep it on the server, not on this Mac.
+    private static func editSettings(
+        on server: ScenarioServer,
+        project: ProjectStore,
+        place: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await clickMore(of: place, in: window, s: s)
+        try await s.step("Click Workspace settings…") {
+            try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet("Only you see these settings.", in: window, s: s)
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, serverSetup, "the Setup field: \(server.name)'s")
+        }
+        await s.shot("settings", of: window)
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try WorkspaceSettingsScenario.setupEditor(in: window, s: s))
+        } expect: {
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
+        let edited = serverSetup + " && echo there"
+        try await s.step("Type && echo there") {
+            s.user.type(" && echo there", in: window)
+        } expect: {
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, edited, "the Setup field")
+        }
+        let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        try await s.step("Click Done", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(place.workspaceSettings().setup, edited, "the place's setup")
+            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, macSetup, "this Mac's setup")
+            let kept = await HostProjectPreferences(client: client, delay: .zero).load() ?? []
+            let root = PathKey.normalized(place.project.root)
+            let entry = kept.first { PathKey.normalized($0.root) == root }
+            try ScenarioCheckFailure.requireEqual(entry?.setupCommand, edited, "the setup kept on \(server.name)")
+        }
+    }
+
+    /// Right click › Delete workspace… asks; Delete workspace deletes the workspace on the server.
+    private static func delete(
+        _ name: String,
+        on server: ScenarioServer,
+        place: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let workspace = try s.found(place.workspaces.first { $0.name == name }, "\(name) on \(server.name)")
+        let path = workspace.path
+        try await s.step("Right-click \(name)") {
+            try s.user.rightClick(try row(name, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Delete workspace…", in: window)
+        }
+        try await s.step("Click Delete workspace…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Delete workspace…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            _ = try s.ui.button("Delete workspace", in: window, inside: dialog)
+            // The setup's file is uncommitted work there.
+            _ = try s.ui.label("1 uncommitted file in \(name): setup-ran", in: window, inside: dialog)
+        }
+        await s.shot("delete", of: window)
+        let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        let layout = try s.found(place.workspaceLayout, "where \(server.name) keeps sundial's workspaces")
+        try await s.step("Tick Delete this work too and click Delete workspace", within: .seconds(60)) {
+            let dialog = try s.ui.requireDialog("Delete workspace", in: window)
+            try s.user.press(try s.ui.checkbox("Delete this work too", in: window, inside: dialog))
+            try s.user.press(try s.ui.button("Delete workspace", in: window, inside: dialog))
+        } expect: {
+            if let open = s.ui.dialog("Delete workspace", in: window) {
+                let texts = UIProbe.subtree(open).compactMap { ($0 as? NSTextField)?.stringValue }
+                throw ScenarioCheckFailure(expected: "the dialog closed", actual: texts.joined(separator: " | "))
+            }
+            let key = PathKey.normalized(path)
+            try s.check(
+                !place.workspaces.contains { PathKey.normalized($0.path) == key },
+                "no \(name) on the place",
+                got: "still listed"
+            )
+            let listed = try await HostWorktrees(client: client).list(of: place.project.root, layout: layout)
+            let paths = listed.inventory.entries.map { PathKey.normalized($0.worktree.path) }
+            try s.check(!paths.contains(key), "the host of \(server.name) listing no \(name)", got: "\(paths)")
+            let folder = path.path(percentEncoded: false)
+            let there = try await server.run("test -e '\(folder)' && echo there || echo gone")
+            try ScenarioCheckFailure.requireEqual(there, "gone", "its folder on \(server.name)")
+        }
+        await s.shot("deleted", of: window)
+    }
+
+    /// Clicks the ▾ next to New workspace in the view of `place`, up to its menu.
+    private static func clickMore(of place: ProjectStore, in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click ▾ next to New workspace") {
+            let views = UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? ProjectView }
+            let view = views.first { $0.project === place }
+            let shown = try s.found(view, "the view of the place")
+            let more = UIProbe.subtree(shown).compactMap { $0 as? ChromeButton }.first { button in
+                button.toolTip == "Shell or options" && UIProbe.isOnScreen(button)
+            }
+            try s.user.press(try s.found(more, "the ▾ of New workspace on screen"))
+        } expect: {
+            _ = try s.ui.menuItem("Workspace settings…", in: window)
+        }
+    }
+
+    /// The sidebar row on screen whose name reads `name`: every place's sidebar lists every place's rows.
+    private static func row(_ name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> WorkspaceRowView {
+        let rows = UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? WorkspaceRowView }
+        let row = rows.first { row in
+            UIProbe.isOnScreen(row) && UIProbe.subtree(row).contains { ($0 as? NSTextField)?.stringValue == name }
+        }
+        guard let row else { throw ScenarioCheckFailure(expected: "a row of \(name) on screen", actual: "none") }
+        return row
+    }
+}
+#endif

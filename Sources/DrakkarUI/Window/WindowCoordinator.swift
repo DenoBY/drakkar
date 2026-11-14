@@ -1,9 +1,11 @@
 import AppKit
 import DrakkarState
+import os
 
 /// Keeps one project window per ``WindowModel`` and shows Welcome when none is open.
 @MainActor
 package final class WindowCoordinator {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private let store: AppStore
     private let pool: TerminalPool
     private let hooks: WindowHooks
@@ -180,7 +182,7 @@ package final class WindowCoordinator {
     package func installInTerminal(_ command: String, in project: ProjectStore? = nil) -> String? {
         let controller: ProjectWindowController?
         if let project {
-            controller = controllers.values.first { $0.model.projects.contains { $0 === project } }
+            controller = ProjectWindowController.holding(project, among: Array(controllers.values))
         } else {
             controller = frontmostController
         }
@@ -224,10 +226,10 @@ package final class WindowCoordinator {
     /// Shows a project's Workspace settings over its window and brings the window forward; a repository of
     /// a folder of several shows in the folder's window, picked in its list.
     package func openWorkspaceSettings(for project: ProjectStore) {
-        let shown = project.owner ?? project
-        guard let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === shown } })
-        else { return }
-        bringForward(shown, in: controller)
+        guard let controller = ProjectWindowController.holding(project, among: Array(controllers.values)) else {
+            return Self.log.error("No window holds the project whose Workspace settings were asked for")
+        }
+        bringForward(project, in: controller)
         controller.showWorkspaceSettings(for: project)
     }
 
@@ -235,14 +237,14 @@ package final class WindowCoordinator {
     package func showInstallPane() {
         guard let project = lastInstall.project, let pane = lastInstall.pane,
             let tab = project.tabs.first(where: { $0.orderedPanes.contains { $0 === pane } }),
-            let controller = controllers.values.first(where: { $0.model.projects.contains { $0 === project } })
+            let controller = ProjectWindowController.holding(project, among: Array(controllers.values))
         else { return }
         project.activate(tab)
         bringForward(project, in: controller)
     }
 
     private func bringForward(_ project: ProjectStore, in controller: ProjectWindowController) {
-        store.select(project)
+        controller.bringToFront(project)
         controller.window?.makeKeyAndOrderFront(nil)
         hooks.activateApp()
     }

@@ -110,6 +110,29 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// The project shown in the window: the store of its tab, or of the server's place the tab shows.
     package var project: ProjectStore? { model.selectedProject?.shownStore }
 
+    /// The controller of the window that holds the tab `project` shows in (``WindowModel/holding(_:among:)``).
+    ///
+    /// - Parameters:
+    ///   - project: Any store: a tab's, a server's place's, or a hidden repository of a folder of several.
+    ///   - controllers: The windows to look in; `nil` looks in all of the app's.
+    package static func holding(
+        _ project: ProjectStore,
+        among controllers: [ProjectWindowController]? = nil
+    ) -> ProjectWindowController? {
+        let controllers = controllers ?? NSApp.windows.compactMap { $0.windowController as? ProjectWindowController }
+        let window = WindowModel.holding(project, among: controllers.map(\.model))
+        return controllers.first { $0.model === window }
+    }
+
+    /// Puts `project` in front in this window: its tab selected, showing its place; a hidden repository of a folder of
+    /// several shows the folder.
+    package func bringToFront(_ project: ProjectStore) {
+        let shown = project.owner ?? project
+        let tab = shown.tabStore
+        store.select(tab)
+        tab.showPlace(shown)
+    }
+
     private var projectView: ProjectView? {
         project.flatMap { projectViews[ObjectIdentifier($0)] }
     }

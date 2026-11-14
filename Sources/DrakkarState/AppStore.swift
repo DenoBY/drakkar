@@ -48,6 +48,15 @@ package final class WindowModel: Identifiable {
     package var selectedProject: ProjectStore? {
         projects.first { $0.id == selectedProjectID } ?? projects.first
     }
+
+    /// The window that holds the tab `project` shows in, the one with it in front first: a server's place shows in
+    /// its project's tab and a hidden repository of a folder of several in the folder's, neither in ``projects``.
+    package static func holding(_ project: ProjectStore, among windows: [WindowModel]) -> WindowModel? {
+        let shown = project.owner ?? project
+        let tab = shown.tabStore
+        let holding = windows.filter { window in window.projects.contains { $0 === tab } }
+        return holding.first { $0.selectedProject?.shownStore === shown } ?? holding.first
+    }
 }
 
 /// Root of the app state: settings, windows, open projects, and the agents' hook events.

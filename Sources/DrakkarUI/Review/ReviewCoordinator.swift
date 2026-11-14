@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarState
+import os
 
 /// Plugs Review into the project window: the Review mode (View › Review), the workspace row's Merge, Push and
 /// Delete, and the dialogs and notices of each project's ``ReviewStore``.
@@ -251,12 +252,10 @@ package final class ReviewCoordinator {
         }
     }
 
-    /// The window that shows `project`; a project of a folder of several shows in the folder's.
+    /// The window that shows `project`: a server's place shows in its project's tab, a project of a folder of
+    /// several in the folder's.
     fileprivate static func window(of project: ProjectStore) -> NSWindow? {
-        let project = project.owner ?? project
-        let controllers = NSApp.windows.compactMap { $0.windowController as? ProjectWindowController }
-        let holding = controllers.filter { controller in controller.model.projects.contains { $0 === project } }
-        return (holding.first { $0.project === project } ?? holding.first)?.window
+        ProjectWindowController.holding(project)?.window
     }
 }
 
@@ -325,6 +324,7 @@ private final class ReviewModeProvider: WorkAreaProvider {
 /// Shows the dialogs and notices of one project's review in its window.
 @MainActor
 private final class Presenter {
+    private static let log = Logger(subsystem: "dev.drakkar", category: "review")
     private(set) weak var project: ProjectStore?
     private weak var store: ReviewStore?
     private weak var coordinator: ReviewCoordinator?
@@ -347,11 +347,19 @@ private final class Presenter {
             shownGeneration = generation
             shown?.view.close()
             shown = nil
-            if let dialog, let window = ReviewCoordinator.window(of: project) {
-                let made = ReviewDialogs.make(dialog, store: store, links: links(project))
-                made.view.show(in: window, focus: Self.focus(of: made.owner))
-                shown = made
+            guard let dialog else { return }
+            guard let controller = ProjectWindowController.holding(project), let window = controller.window else {
+                // A dialog no one sees would stay open for good, and keep its workspace from a Delete.
+                Self.log.error("No window holds the project of a Review dialog; it is closed unshown")
+                store.closeDialog()
+                return
             }
+            // Asked for a place the tab does not show: the dialog speaks of what is in front.
+            let place = project.owner ?? project
+            if controller.project !== place { place.tabStore.showPlace(place) }
+            let made = ReviewDialogs.make(dialog, store: store, links: links(project))
+            made.view.show(in: window, focus: Self.focus(of: made.owner))
+            shown = made
         }
     }
 
