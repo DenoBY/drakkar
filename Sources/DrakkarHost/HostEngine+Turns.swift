@@ -30,6 +30,13 @@ package struct AgentTurnTimings: Sendable {
     package var now: @Sendable () -> Date = { Date() }
     /// The current instant the checks of shells for servers go by.
     package var instant: @Sendable () -> ContinuousClock.Instant = { .now }
+    /// Runs the lapse it is given once the wake grace it is given passed; a test lapses the waits itself.
+    package var afterWakeGrace: @Sendable (Duration, @escaping @Sendable () -> Void) -> Void = { grace, lapse in
+        Task {
+            try? await Task.sleep(for: grace)
+            lapse()
+        }
+    }
 
     package init(wakeGrace: Duration? = nil, promptGrace: Duration? = nil) {
         self.wakeGrace = wakeGrace
@@ -222,9 +229,7 @@ extension HostEngine {
     /// Ends the turn of an agent whose last background work ended unless it wakes within its grace: no event of it
     /// since `since`.
     private func awaitWake(of agentID: String, since: Date?, kind: AgentKind) {
-        let grace = wakeGrace(of: kind)
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
+        turnTimings.afterWakeGrace(wakeGrace(of: kind)) { [weak self] in
             self?.queueTake(.wakeLapsed(since: since), of: agentID)
         }
     }

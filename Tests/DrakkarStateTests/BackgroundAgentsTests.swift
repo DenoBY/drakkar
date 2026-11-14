@@ -2,6 +2,7 @@ import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -42,8 +43,8 @@ struct BackgroundAgentsTests {
         var posted: [String] { harness.notifier.posted.withLock { $0.map(\.body) } }
     }
 
-    private func agent(wakeGrace: Duration = .milliseconds(50)) async throws -> Agent {
-        let harness = Harness(turns: .harness(wakeGrace: wakeGrace))
+    private func agent(turns: AgentTurnTimings = .harness(wakeGrace: .milliseconds(50))) async throws -> Agent {
+        let harness = Harness(turns: turns)
         let project = await harness.open()
         let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
@@ -101,21 +102,30 @@ struct BackgroundAgentsTests {
 
     @Test("A wait the agent's wake ended does not end a later one early")
     func earlierWaitEndsNothing() async throws {
-        let agent = try await agent(wakeGrace: .seconds(1))
+        let wakes = HeldWakes()
+        var turns = AgentTurnTimings.harness()
+        turns.afterWakeGrace = wakes.start
+        let agent = try await agent(turns: turns)
+        let clock = agent.harness.clock.stop()
         agent.send(.userPromptSubmit, source: "user")
         agent.send(.subagentStart, subagent: "a1")
         agent.send(.stop)
         agent.send(.subagentStop, subagent: "a1")
-        try await Task.sleep(for: .milliseconds(500))
-        // Woken, it starts another background agent that is quick to finish.
+        #expect(await eventually { wakes.count == 1 })
+        // Woken a moment later, it starts another background agent that is quick to finish.
+        clock.date += 1
         agent.send(.userPromptSubmit, source: "system")
         agent.send(.subagentStart, subagent: "a2")
         agent.send(.stop)
         agent.send(.subagentStop, subagent: "a2")
+        #expect(await eventually { wakes.count == 2 })
         // Past the first wait, before the second ends.
-        try await Task.sleep(for: .milliseconds(750))
+        wakes.lapse(0)
+        await agent.harness.hooks.engine.withLock { $0 }?.waitForQueued()
+        #expect(await agent.harness.hostTurn(of: agent.pane)?.status == .waiting(agents: 0))
         #expect(agent.pane.status == .waiting(agents: 0))
         #expect(agent.posted.isEmpty)
+        wakes.lapse(1)
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
@@ -510,5 +520,22 @@ private enum Real {
     static func toolDone(by id: String) -> String {
         #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
             + #""tool_name":"Bash","tool_input":{"command":"swift test"},"tool_response":{"stdout":"ok"}}"#
+    }
+}
+
+/// The waits for agents' wakes, which lapse only when the test lapses them.
+private nonisolated final class HeldWakes: Sendable {
+    private let lapses = Mutex<[@Sendable () -> Void]>([])
+
+    /// How many waits started.
+    var count: Int { lapses.withLock { $0.count } }
+
+    func start(_: Duration, lapse: @escaping @Sendable () -> Void) {
+        lapses.withLock { $0.append(lapse) }
+    }
+
+    /// Lapses the wait that started `index`-th, as if its grace passed.
+    func lapse(_ index: Int) {
+        lapses.withLock { $0[index] }()
     }
 }
