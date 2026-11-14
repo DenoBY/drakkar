@@ -19,6 +19,16 @@ for target in "$@"; do
     [ -d "Tests/$target" ] || { echo "No test target $target; there are: $(ls Tests | tr '\n' ' ')" >&2; exit 1; }
 done
 
+# The pinned SwiftLint: another version passes or fails other code than everyone else's.
+# shellcheck source=Scripts/pins.env
+. Scripts/pins.env
+swiftlint=$(swiftlint version 2>/dev/null)
+if [ "$swiftlint" != "$SWIFTLINT_VERSION" ]; then
+    echo "SwiftLint here is ${swiftlint:-missing}, the pinned one is $SWIFTLINT_VERSION (Scripts/pins.env)." >&2
+    echo "Install that one: brew upgrade swiftlint, or portable_swiftlint.zip of github.com/realm/SwiftLint/releases." >&2
+    exit 1
+fi
+
 log=.build/check.log
 mkdir -p .build
 : >"$log"
