@@ -28,7 +28,12 @@ struct FlowCheckServerTests {
     private let body = Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)","stop_hook_active":false}"#.utf8)
     private let decision = Data(#"{"decision":"block","reason":"Tests fail."}"#.utf8)
 
-    private func post(_ url: URL, token: String?, body: Data? = nil) async throws -> (Int, Data) {
+    private func post(
+        _ url: URL,
+        token: String?,
+        body: Data? = nil,
+        timeout: TimeInterval = 30
+    ) async throws -> (Int, Data) {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.httpBody = body ?? self.body
@@ -37,7 +42,7 @@ struct FlowCheckServerTests {
         request.setValue("pane-1", forHTTPHeaderField: "X-Drakkar-Agent")
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
-        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForRequest = timeout
         let (data, response) = try await URLSession(configuration: configuration).data(for: request)
         return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
     }
@@ -141,7 +146,8 @@ struct FlowCheckServerTests {
     @Test("A check past its line's limit plus the margin is dropped and cancelled")
     func deadline() async throws {
         // The default request timeout, 10 s, does not cut the request before it is read, as 200 ms did
-        // under load; once it is read, only the check's deadline, 1 s plus the margin, ends it.
+        // under load; once it is read, only the check's deadline, 1 s plus the margin, ends it. The check and
+        // the caller wait longer than the hang guard: no other end comes first.
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(
             receiver: receiver,
@@ -151,16 +157,16 @@ struct FlowCheckServerTests {
         let endpoint = try await server.start()
         let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
         await server.provideFlowChecks { _ in
-            try? await Task.sleep(for: .seconds(30))
+            try? await Task.sleep(for: .seconds(3600))
             ended.yield(Task.isCancelled)
             return nil
         }
         let started = ContinuousClock.now
         let url = endpoint.flowURL(line: "tests", check: "c0ffee", limit: .seconds(1))
-        await #expect(throws: (any Error).self) { try await post(url, token: "t0k") }
-        let waited = ContinuousClock.now - started
-        #expect(waited >= .milliseconds(1300) && waited < .seconds(9))
-        // The check ends as soon as it is cancelled; uncancelled, only after its 30 s.
+        await #expect(throws: (any Error).self) { try await post(url, token: "t0k", timeout: 3600) }
+        // Not before the deadline; a loaded machine only makes the wait longer.
+        #expect(ContinuousClock.now - started >= .milliseconds(1300))
+        // The check ends as soon as it is cancelled; uncancelled, only after its hour.
         var end = ends.makeAsyncIterator()
         #expect(await end.next() == true)
         await server.stop()
