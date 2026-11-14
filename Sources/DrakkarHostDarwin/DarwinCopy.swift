@@ -37,6 +37,9 @@ private final class CloneCopy {
         var info = stat()
         guard lstat(source, &info) == 0 else { return errno }
         let isFolder = (info.st_mode & S_IFMT) == S_IFDIR
+        // A folder onto one that exists would land inside it, as `cp -R` puts it, and report a copy that went through.
+        var existing = stat()
+        if isFolder, lstat(destination, &existing) == 0 { return EEXIST }
         let state = copyfile_state_alloc()
         defer { copyfile_state_free(state) }
         // COPYFILE_CLONE falls back to a plain copy off APFS; in a folder it clones file by file.
