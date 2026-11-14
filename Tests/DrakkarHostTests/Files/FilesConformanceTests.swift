@@ -144,8 +144,9 @@ extension HostSuites.HostConformanceTests {
         await #expect(throws: ProjectFilesError.alreadyExists("README.md")) {
             try await files.move(moved, to: fixture.repository.appending(path: "README.md"))
         }
-        await #expect(throws: ProjectFilesError.self) {
-            try await files.entries(of: fixture.repository.appending(path: "nowhere"))
+        let nowhere = fixture.repository.appending(path: "nowhere")
+        await #expect(throws: ProjectFilesError.notFound(nowhere.path(percentEncoded: false))) {
+            try await files.entries(of: nowhere)
         }
     }
 

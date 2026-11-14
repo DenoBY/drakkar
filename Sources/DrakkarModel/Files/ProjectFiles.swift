@@ -140,6 +140,11 @@ package enum ProjectFilesError: Error, Codable, Sendable, Hashable {
     case failed(String)
     /// `git grep` stopped with an error, such as a broken regular expression.
     case searchFailed(String)
+    /// Nothing is at the path, the folder's own or one above it: ``ProjectFiles/entries(of:)`` of a folder that
+    /// does not exist.
+    case notFound(String)
+    /// The host's user may not read the folder at the path: ``ProjectFiles/entries(of:)`` without permission.
+    case permissionDenied(String)
 }
 
 /// Reads, writes and searches the files of a working copy; the tree's and the editor's only way to the disk.
@@ -160,7 +165,9 @@ package protocol ProjectFiles: Sendable {
     /// Reads the entries of one folder from disk for the Files tree, without `.git` and `.DS_Store`.
     ///
     /// The entries come in no particular order: the client sorts them as the user's locale does.
-    /// - Throws: ``ProjectFilesError/failed(_:)`` when the folder cannot be read, such as without permission.
+    /// - Throws: ``ProjectFilesError/notFound(_:)`` when the folder does not exist,
+    ///   ``ProjectFilesError/permissionDenied(_:)`` without permission, ``ProjectFilesError/failed(_:)`` when it
+    ///   cannot be read otherwise.
     func entries(of folder: URL) async throws -> [FolderEntry]
     /// Lists the files inside ignored entries of a copy, for Open file and Expand all.
     ///

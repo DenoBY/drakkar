@@ -20,8 +20,9 @@ import Foundation
 ///   Remove from), remote-removed (its notice with Undo);
 /// - remote-startfail-<claude, other>: ring-buffer's agent the server did not start; remote-flow (a server agent's
 ///   change of a flow);
-/// - remote-folder-<browse, loading, empty, error, offline, match, choose (Choose… of Add to)>, remote-picker (the
-///   "+" menu);
+/// - remote-folder-<browse, loading, empty, error (with Go up), offline, match, choose (Choose… of Add to), missing
+///   (~/projects/ not on dev-1, ~ listed), missing-choose (the same in Choose… of Add to)>, remote-picker (the "+"
+///   menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
 /// - remote-notice-<moved, restarted, signin> (a machine's news in the stack);
@@ -413,22 +414,37 @@ final class RemoteScreensHarness {
 
     private func folder() -> RemoteFolderModel {
         let stage = state.replacing("remote-folder-", with: "")
+        let chooses = stage.hasSuffix("choose")
         let servers = marks.machines.servers.filter {
-            $0.name == "dev-1" || $0.name == "home-server" && stage != "choose"
+            $0.name == "dev-1" || $0.name == "home-server" && !chooses
         }
         let model = RemoteFolderModel(
             servers: servers,
             machine: stage == "offline" ? "home-server" : "dev-1",
-            path: stage == "empty" ? "~/projects/archive/" : stage == "error" ? "/root/" : "~/projects/",
+            path: stage == "empty" ? "~/projects/archive/" : stage == "error" ? "~/deploy/" : "~/projects/",
             browser: quiet,
-            choose: stage == "choose" ? { _ in } : nil
+            choosesPlace: chooses,
+            choose: chooses ? { _ in } : nil
         )
         held.append(model)
         switch stage {
         case "loading": break
         case "empty": model.listed(.folders([]))
         case "error":
-            model.listed(.denied("Permission denied for deploy. Drakkar works as the ssh user; pick a folder it owns."))
+            model.listed(.denied("Permission denied. Drakkar works as the ssh user; pick a folder it owns."))
+        case "missing", "missing-choose":
+            // The browser found no ~/projects/: the picker lists ~ instead.
+            model.load()
+            model.notFound()
+            model.listed(
+                .folders([
+                    RemoteFolder("apps"),
+                    RemoteFolder("backups"),
+                    RemoteFolder("deploy"),
+                    RemoteFolder("primrose-old", isGit: true),
+                    RemoteFolder("scripts"),
+                ])
+            )
         default:
             model.listed(
                 .folders([
@@ -529,5 +545,6 @@ private final class QuietMachines: WorkspaceMoving, PlaceAdding, RemoteFolderBro
     func open(_ path: String, on machine: String, separately: Bool) {}
     func addAsPlace(of match: OriginMatch, _ path: String, on machine: String) {}
     func reconnect(_ machine: String) {}
+    func home(of machine: String) -> String? { "/home/deploy" }
 }
 #endif

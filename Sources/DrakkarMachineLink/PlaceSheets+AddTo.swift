@@ -21,7 +21,7 @@ extension PlaceSheets {
     }
 
     /// Choose… of Use a folder: the picker of the server's folders over the sheet, its Choose filling the Folder
-    /// field, from the folder of the path typed.
+    /// field, from the folder of the path typed or the nearest above it that exists.
     private func chooseFolder(on server: String) {
         guard let app, let machines, let sheet = open?.model,
             let summary = machines.model.servers.first(where: { $0.name == server })
@@ -31,7 +31,8 @@ extension PlaceSheets {
             servers: [summary],
             machine: server,
             path: Self.folder(holding: sheet.path),
-            browser: browser
+            browser: browser,
+            choosesPlace: true
         ) { [weak sheet] path in
             guard let sheet else { return }
             sheet.path = path

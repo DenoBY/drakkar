@@ -643,6 +643,8 @@ extension FilesStore {
         switch error {
         case ProjectFilesError.failed(let message), ProjectFilesError.searchFailed(let message): message
         case ProjectFilesError.alreadyExists(let name): "\(name) already exists"
+        case ProjectFilesError.notFound: "No such file or directory"
+        case ProjectFilesError.permissionDenied: "Permission denied"
         case let error as GitError: String(describing: error)
         case let error as HostError: HostErrorText.phrase(error)
         default: error.localizedDescription

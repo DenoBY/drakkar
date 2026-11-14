@@ -27,6 +27,7 @@ private final class Recorder: WorkspaceMoving, AutomationMoving, PlaceAdding, Re
         asked.append("place \(match.project) \(path) on \(machine)")
     }
     func reconnect(_ machine: String) { asked.append("reconnect \(machine)") }
+    func home(of machine: String) -> String? { "/home/deploy" }
 }
 
 @MainActor
@@ -456,9 +457,13 @@ struct MachineSheetsTests {
         let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
         var chosen: [String] = []
         var closed = false
-        let model = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "~/projects/", browser: recorder) {
-            chosen.append($0)
-        }
+        let model = RemoteFolderModel(
+            servers: [dev1],
+            machine: "dev-1",
+            path: "~/projects/",
+            browser: recorder,
+            choosesPlace: true
+        ) { chosen.append($0) }
         model.onClose = { closed = true }
         #expect(model.actionTitle == "Choose")
         model.load()
@@ -469,9 +474,106 @@ struct MachineSheetsTests {
         #expect(closed)
         // It chooses, it does not open: the servers are not asked to.
         #expect(recorder.asked == ["list ~/projects/ on dev-1"])
-        #expect(RemoteFolderModel(servers: [dev1], browser: recorder).actionTitle == "Open")
-        // Choose… of Add to picks a folder under the picker's own title.
-        #expect(model.title == "Open folder on a server")
+        let open = RemoteFolderModel(servers: [dev1], browser: recorder)
+        #expect(open.actionTitle == "Open")
+        // Choose… of Add to names its one server in the title and offers no other; Open folder keeps its list.
+        #expect(model.title == "Choose a folder on dev-1")
+        #expect(!model.offersMachines)
+        #expect(open.title == "Open folder on a server")
+        #expect(open.offersMachines)
+    }
+
+    @Test func aMissingFolderListsTheNearestFolderAboveThatExists() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        var chosen: [String] = []
+        let model = RemoteFolderModel(
+            servers: [dev1],
+            machine: "dev-1",
+            path: "~/projects/drakkar/",
+            browser: recorder,
+            choosesPlace: true
+        ) { chosen.append($0) }
+        model.load()
+        model.notFound()
+        // Still walking up: no line until a folder is listed.
+        #expect(model.path == "~/projects/")
+        #expect(model.missingNote == nil)
+        model.notFound()
+        #expect(model.path == "~/")
+        model.listed(.folders([RemoteFolder("apps")]))
+        #expect(model.missingNote == "~/projects/drakkar doesn't exist on dev-1 yet — Add to creates it.")
+        // Choose stays on, and takes the folder listed.
+        #expect(model.canOpen)
+        model.open()
+        #expect(chosen == ["~/"])
+        // Going anywhere takes the line away.
+        model.enter("apps")
+        #expect(model.missingNote == nil)
+        model.listed(.folders([]))
+        #expect(model.missingNote == nil)
+        #expect(
+            recorder.asked == [
+                "list ~/projects/drakkar/ on dev-1", "list ~/projects/ on dev-1", "list ~/ on dev-1",
+                "list ~/apps/ on dev-1",
+            ]
+        )
+
+        // Open folder on a server, where nothing creates it; a path typed by hand walks up too.
+        let open = RemoteFolderModel(servers: [dev1], machine: "dev-1", browser: recorder)
+        open.path = "/srv/www"
+        open.load()
+        open.notFound()
+        open.listed(.folders([]))
+        #expect(open.path == "/srv/")
+        #expect(open.missingNote == "/srv/www doesn't exist on dev-1.")
+        // A path typed anew goes back to the folder asked for.
+        open.path = "/srv/"
+        open.load()
+        open.listed(.folders([]))
+        #expect(open.missingNote == nil)
+    }
+
+    @Test func aFolderThatCannotBeReadGoesUpToTheFolderAbove() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        let model = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "~/deploy/", browser: recorder)
+        model.load()
+        model.listed(.denied("Permission denied. Drakkar works as the ssh user; pick a folder it owns."))
+        #expect(!model.canOpen)
+        #expect(model.shownPath == "~/deploy")
+        model.goUp()
+        #expect(model.path == "~/")
+        // `..` of the home goes to the folder above it on the server, and nothing is above /.
+        model.listed(.folders([]))
+        model.enter("..")
+        #expect(model.path == "/home/")
+        model.enter("..")
+        #expect(model.path == "/")
+        #expect(model.parentPath == nil)
+        model.goUp()
+        #expect(model.path == "/")
+        #expect(
+            recorder.asked == [
+                "list ~/deploy/ on dev-1", "list ~/ on dev-1", "list /home/ on dev-1", "list / on dev-1",
+            ]
+        )
+    }
+
+    @Test(arguments: [
+        ("~/projects/", "~/"), ("~/projects", "~/"), ("~/", "/home/"), ("~", "/home/"), ("/srv/www/", "/srv/"),
+        ("/root/", "/"),
+    ])
+    func theFolderAboveAPathOfAServerWhoseHomeIsHomeDeploy(path: String, parent: String) {
+        #expect(RemoteFolderModel.parent(of: path, home: "/home/deploy") == parent)
+    }
+
+    @Test func theFolderAboveTheHomeIsItsParentAndNothingIsAboveTheRootOrAHomeNotKnown() {
+        #expect(RemoteFolderModel.parent(of: "~", home: "/home/deploy/") == "/home/")
+        #expect(RemoteFolderModel.parent(of: "~/", home: "/root") == "/")
+        #expect(RemoteFolderModel.parent(of: "/", home: "/home/deploy") == nil)
+        #expect(RemoteFolderModel.parent(of: "~/", home: nil) == nil)
+        #expect(RemoteFolderModel.parent(of: "projects", home: nil) == nil)
     }
 
     @Test func chooseOfKeyOnAMachinePicksAFileAndGoesIntoFolders() {

@@ -38,7 +38,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
         let files = HostProjectFiles(client: link.client)
         let includesFiles = includesFiles
         listing = Task { [weak self] in
-            let listed: RemoteListing
+            let listed: RemoteListing?
             do {
                 async let entries = files.entries(of: folder)
                 async let repositories = files.nestedRepositories(in: folder)
@@ -59,13 +59,17 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 }
                 listed = .folders(folders + plain)
             } catch {
-                listed = .denied(Self.reason(error))
+                listed = Self.isNotFound(error) ? nil : .denied(Self.reason(error))
             }
             // Re-check after await: another folder or machine may have been picked meanwhile.
             guard let self, !Task.isCancelled, let model = self.model, model.machine == machine, model.path == path
             else { return }
-            model.listed(listed)
+            if let listed { model.listed(listed) } else { model.notFound() }
         }
+    }
+
+    func home(of machine: String) -> String? {
+        app?.machines.reached[machine]?.home.path(percentEncoded: false)
     }
 
     func inspect(_ path: String, on machine: String) {
@@ -266,10 +270,21 @@ final class RemoteFolders: RemoteFolderBrowsing {
         return path
     }
 
-    /// Why the server could not list the folder, in its words.
+    /// Whether the host found nothing at the folder asked for.
+    private static func isNotFound(_ error: any Error) -> Bool {
+        if case HostError.files(.notFound) = error { return true }
+        if case ProjectFilesError.notFound = error { return true }
+        return false
+    }
+
+    /// Why the server could not list the folder, as a sentence.
     private static func reason(_ error: any Error) -> String {
-        if case HostError.files(.failed(let message)) = error { return message }
-        if let failure = error as? ProjectFilesError, case .failed(let message) = failure { return message }
-        return MachineWords.of(error)
+        let failure: ProjectFilesError? =
+            if case HostError.files(let failure) = error { failure } else { error as? ProjectFilesError }
+        switch failure {
+        case .permissionDenied: return "Permission denied. Drakkar works as the ssh user; pick a folder it owns."
+        case .failed(let message): return message.hasSuffix(".") ? message : message + "."
+        default: return MachineWords.of(error)
+        }
     }
 }
