@@ -11,8 +11,8 @@ import Foundation
 ///
 /// After Connect a server, the project gets a checkout on the
 /// server, as Add to leaves it; the sidebar lists the server's main checkout with its machine label under this Mac's,
-/// a click on it shows the server's place with its branch button `main · dev-1`, and its New shell tab runs a shell in
-/// a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
+/// a click on it shows its row menu over this Mac's place, which Esc closes with nothing switched, and the menu's New
+/// shell tab shows the server's place and runs a shell in a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
 /// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
 /// place that follows the host's log, then removes the machine with Stop and Delete ticked.
 ///
@@ -54,8 +54,9 @@ enum ServerPlaceScenario {
         ),
         summary:
             "A project with a place on a Docker server: its main checkout there lists under this Mac's with the "
-            + "machine's label, a click shows that place with the branch button main · dev-1, and New shell tab runs "
-            + "a shell in a session on the server that the pane attaches to; after a relaunch the tab comes back with a "
+            + "machine's label, a click shows its menu over this Mac's place, its tab in front, Esc closing it with "
+            + "nothing switched, and New shell tab shows that place and runs a shell in a session on the server that "
+            + "the pane attaches to; after a relaunch the tab comes back with a "
             + "new shell, the old one ended at quit; Logs of Settings › Machines opens a tab there that follows the "
             + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host; Remove "
             + "from dev-1… of main's row there takes the folder to the server's Trash, Undo of its notice brings it "
@@ -132,21 +133,33 @@ enum ServerPlaceScenario {
             try requireStrip([tab], selected: 0, in: window, s: s)
         }
 
+        let macTab = try s.found(project.openTabs.first, "this Mac's tab")
         try await s.step("Click main on \(server.name)") {
-            let row = try mainRow(on: server.name, in: window)
-            let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
-            try s.user.click(at: center, in: window)
+            try clickMain(on: server.name, in: window, s: s)
         } expect: {
-            let place = try s.found(project.placeStores.first, "the store of the place")
-            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
             _ = try s.ui.menuItem("New shell tab", in: window)
+            try requireThisMacShown(project, tab: macTab, in: window, s: s)
         }
-        await s.shot("place-shown", of: window)
+        await s.shot("place-menu", of: window)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            let menus = s.ui.views(in: window).count { $0 is PopupMenu }
+            try s.check(menus == 0, "the menu closed", got: "\(menus) open")
+            try requireThisMacShown(project, tab: macTab, in: window, s: s)
+        }
+        try await s.step("Click main on \(server.name) again") {
+            try clickMain(on: server.name, in: window, s: s)
+        } expect: {
+            _ = try s.ui.menuItem("New shell tab", in: window)
+            try requireThisMacShown(project, tab: macTab, in: window, s: s)
+        }
 
         try await s.step("Click New shell tab", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
         } expect: {
             let place = try s.found(project.placeStores.first, "the store of the place")
+            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "a pane in the place's tab")
             try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
             let command = pane.command?.command ?? ""
@@ -544,6 +557,28 @@ enum ServerPlaceScenario {
     {
         let boxes = s.ui.accessibleElements(in: window).filter { $0.role == .checkBox }
         return try s.found(boxes.first { $0.reads(title) }, "the box of \(title)", got: "\(boxes.map(\.name))")
+    }
+
+    /// Clicks the row of main on `machine` in the sidebar on screen.
+    private static func clickMain(on machine: String, in window: NSWindow, s: ScenarioContext) throws {
+        let row = try mainRow(on: machine, in: window)
+        try s.user.click(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil), in: window)
+    }
+
+    /// Checks that the tab shows this Mac's place as it was: `tab` in front and YOUR BRANCH's row of this Mac lit.
+    private static func requireThisMacShown(
+        _ project: ProjectStore,
+        tab: TabModel,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) {
+        try s.check(project.shownStore === project, "the tab showing this Mac's place", got: "the server's")
+        try s.check(project.activeTab === tab, "this Mac's tab in front", got: "another")
+        let mainRow = s.ui.views(in: window).compactMap { $0 as? WorkspaceRowView }.first { row in
+            row.accessibilityIdentifier() == WorkspacesSidebar.mainRowIdentifier && UIProbe.isOnScreen(row)
+        }
+        let row = try s.found(mainRow, "this Mac's main row on screen")
+        try s.check(row.isAccessibilitySelected(), "this Mac's main row lit", got: "not lit")
     }
 
     /// The YOUR BRANCH row of main on the machine named `machine`: its name and its label.

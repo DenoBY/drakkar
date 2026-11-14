@@ -29,15 +29,17 @@ extension ProjectStore {
     /// The row menu lists at most this many sessions.
     static let rowMenuSessionLimit = 5
 
-    /// A single click on the row of `workspace` in the sidebar.
+    /// A single click on the row of `workspace` in the sidebar, of whichever place is shown.
     ///
-    /// A row with tabs shows its last one. A row without them starts nothing by itself: the menu it
-    /// gets lets the user continue a session or open a new tab.
+    /// A row with tabs shows its last one, and this place with it. A row without them starts nothing by
+    /// itself and leaves the shown place as it is: the menu it gets lets the user continue a session or
+    /// open a new tab, and only that shows this place.
     ///
     /// - Returns: The menu to show under the row; `nil` when a tab came forward, or when one
     ///   appeared or the workspace went away while the sessions were read.
     package func clickRow(_ workspace: WorkspaceModel, now: Date = Date()) async -> RowMenu? {
         if let tab = lastTab(of: workspace) {
+            tabStore.showPlace(self)
             activate(tab)
             return nil
         }
@@ -99,17 +101,19 @@ extension ProjectStore {
         )
     }
 
-    /// Continues a session of the row menu in a new tab of its agent in its folder.
+    /// Continues a session of the row menu in a new tab of its agent in its folder, this place shown.
     package func continueSession(_ session: RowMenuSession) async {
+        tabStore.showPlace(self)
         await reopen(session.summary, as: .continuing)
     }
 
-    /// Opens a new shell or agent in the folder of `workspace` (the row menu's New … tab).
+    /// Opens a new shell or agent in the folder of `workspace` (the row menu's New … tab), this place shown.
     ///
     /// A tab that appeared meanwhile gets the pane as a split, since a workspace has one tab.
     package func openNewTab(_ kind: AgentKind, in workspace: WorkspaceModel) {
         let start: AgentStart? = kind.isAgent ? .new(sessionID: UUID()) : nil
         if !workspace.isMain, let tab = tab(for: workspace) {
+            tabStore.showPlace(self)
             let pane = PaneModel(kind: kind, directory: workspace.path)
             tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
             launch(pane, start: start)
@@ -117,13 +121,16 @@ extension ProjectStore {
             return
         }
         guard workspace.isMain || self.workspace(at: workspace.path) === workspace else { return }
+        tabStore.showPlace(self)
         addTab(in: workspace.path, kind: kind, start: start)
     }
 
-    /// Shows the Sessions mode with the row's sessions (All N sessions…).
+    /// Shows the Sessions mode with the row's sessions (All N sessions…) in the place shown now: its list holds every
+    /// place's sessions, so the row of another place shows nothing of its own for it.
     package func showSessions(of menu: RowMenu) {
-        sessionsBranchRequest = menu.sessionsFilter
-        show(.sessions)
+        let shown = tabStore.shownStore
+        shown.sessionsBranchRequest = menu.sessionsFilter
+        shown.show(.sessions)
     }
 
     /// The tab a click on the row brings forward: the one shown last, or for the main checkout its

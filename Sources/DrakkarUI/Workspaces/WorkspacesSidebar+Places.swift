@@ -6,8 +6,9 @@ import DrakkarState
 /// BRANCH and the workspaces of every machine under WORKSPACES, in the same order in each place's sidebar, so a
 /// click that shows another place moves no row.
 ///
-/// A row of another place shows what it shows in that place's sidebar; a click shows that place in the tab and
-/// clicks the row there.
+/// A row of another place shows what it shows in that place's sidebar. A click on one with a tab shows that place with
+/// the tab in front; a click on one without tabs, or a right click, shows the row's menu here, over this place, and
+/// only a pick that acts in that place shows it.
 extension WorkspacesSidebar {
     /// The other stores of the project's tab before this one and after it, this Mac's first.
     func otherPlaces(of project: ProjectStore) -> (before: [ProjectStore], after: [ProjectStore]) {
@@ -75,21 +76,37 @@ extension WorkspacesSidebar {
     func wirePlaceRow(_ row: WorkspaceRowView, of store: ProjectStore, at path: URL) {
         row.onOpen = { [weak self, weak store] in
             guard let self, let store, let workspace = Self.placeCopy(at: path, in: store) else { return }
-            self.showPlace(store) { $0.clickRow(workspace, project: store) }
+            self.clickRow(workspace, project: store)
         }
         row.onReview = { [weak self, weak store] in
             guard let self, let store, let workspace = Self.placeCopy(at: path, in: store) else { return }
             self.showPlace(store) { $0.hooks.reviewChanges?(store, workspace) }
         }
-        row.onMenu = { [weak self, weak store] _ in
+        row.onMenu = { [weak self, weak store] point in
             guard let self, let store, let workspace = Self.placeCopy(at: path, in: store) else { return }
-            self.showPlace(store) { sidebar in
-                if workspace.isMain {
-                    sidebar.showMainMenu()
-                } else {
-                    sidebar.showMenu(forWorkspace: workspace.folderName)
-                }
+            if workspace.isMain {
+                self.showMainMenu(of: store, at: point)
+            } else {
+                self.showMenu(for: workspace, in: store, at: point)
             }
+        }
+    }
+
+    /// The row of `workspace` of `project` in this sidebar: its own or another place's.
+    func row(of workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceRowView? {
+        guard project === self.project else { return placeRows.existingRow(for: project, at: workspace.path) }
+        return workspace.isMain ? mainRow : rows[workspace.path]
+    }
+
+    /// `action` of a row menu's item that acts in the place of `project`, such as opening a tab or Review: that place
+    /// shown first when the menu is another place's row's here.
+    func inPlace(of project: ProjectStore, _ action: @escaping () -> Void) -> () -> Void {
+        { [weak self, weak project] in
+            guard let self, let project, project.tabStore.shownStore !== project else {
+                action()
+                return
+            }
+            self.showPlace(project) { _ in action() }
         }
     }
 
@@ -99,7 +116,7 @@ extension WorkspacesSidebar {
     }
 
     /// Shows `store` in the project's tab, then hands its sidebar `action` once it is on screen.
-    private func showPlace(_ store: ProjectStore, then action: @escaping (WorkspacesSidebar) -> Void) {
+    func showPlace(_ store: ProjectStore, then action: @escaping (WorkspacesSidebar) -> Void) {
         store.showPlace(store)
         guard let root = window?.contentView else { return }
         // The window shows the place's view as it lays out: at once when it can, else on one of its next passes.
@@ -152,6 +169,11 @@ final class PlaceRowCache {
         wire?(row, store, path)
         rows[key, default: [:]][path] = row
         return row
+    }
+
+    /// The row of the copy of `store` at `path`, if the sidebar lists it.
+    func existingRow(for store: ProjectStore, at path: URL) -> WorkspaceRowView? {
+        rows[ObjectIdentifier(store)]?[path]
     }
 
     /// Removes the rows whose views are not in `kept`.

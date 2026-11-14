@@ -13,8 +13,8 @@ private enum RowMenuMetrics {
 }
 
 extension WorkspacesSidebar {
-    /// A single click on the row of `workspace`: its last tab, or for a row without tabs the menu
-    /// under it.
+    /// A single click on the row of `workspace` of `project`, this sidebar's place or another one listed here: its
+    /// last tab, or for a row without tabs the menu under it, over this place.
     func clickRow(_ workspace: WorkspaceModel, project: ProjectStore) {
         // A row moving to another machine opens the move's sheet again.
         if hooks.machines?.moves[workspace.path.path] != nil, let window,
@@ -27,10 +27,8 @@ extension WorkspacesSidebar {
         let click = rowClicks
         Task { [weak self, weak project, weak workspace] in
             guard let project, let workspace, let menu = await project.clickRow(workspace) else { return }
-            // A later click, another mode or project wins over this one's menu.
-            guard let self, click == self.rowClicks, self.project === project, project.mode == .workspaces else {
-                return
-            }
+            // A later click or another mode wins over this one's menu; another place shown hides the row.
+            guard let self, click == self.rowClicks, self.project?.mode == .workspaces else { return }
             self.showRowMenu(menu, for: workspace, project: project)
         }
     }
@@ -44,8 +42,7 @@ extension WorkspacesSidebar {
     }
 
     private func showRowMenu(_ menu: RowMenu, for workspace: WorkspaceModel, project: ProjectStore) {
-        guard let window, let row = workspace.isMain ? mainRow : rows[workspace.path], !row.isHiddenOrHasHiddenAncestor
-        else { return }
+        guard let window, let row = row(of: workspace, in: project), !row.isHiddenOrHasHiddenAncestor else { return }
         let menuView = PopupMenu(
             Self.rowMenuEntries(menu, workspace: workspace, project: project),
             width: RowMenuMetrics.width

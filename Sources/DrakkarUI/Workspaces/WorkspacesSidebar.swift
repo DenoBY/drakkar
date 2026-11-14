@@ -103,7 +103,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             guard let self, let project else { return }
             self.reviewMain(of: project)
         }
-        mainRow.onMenu = { [weak self] point in self?.showMainMenu(at: point) }
+        mainRow.onMenu = { [weak self] point in
+            guard let self, let project = self.project else { return }
+            self.showMainMenu(of: project, at: point)
+        }
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
         noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
@@ -555,8 +558,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             self.hooks.reviewChanges?(project, workspace)
         }
         row.onMenu = { [weak self] point in
-            guard let self, let workspace = Self.workspace(at: path, in: self.project) else { return }
-            self.showMenu(for: workspace, at: point)
+            guard let self, let project = self.project, let workspace = Self.workspace(at: path, in: project) else {
+                return
+            }
+            self.showMenu(for: workspace, in: project, at: point)
         }
         row.onStopSetup = { [weak self] in
             guard let project = self?.project else { return }
@@ -739,45 +744,61 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         hooks.reviewChanges?(project, project.main)
     }
 
-    private func showMainMenu(at point: NSPoint) {
-        guard let window, let project else { return }
+    /// The context menu of YOUR BRANCH's row of `project`: this sidebar's, or another place's listed here.
+    ///
+    /// The menu of another place's row shows over this place; only an item that acts in that place shows it.
+    func showMainMenu(of project: ProjectStore, at point: NSPoint) {
+        guard let window else { return }
         var items: [MenuEntry] = [
             .item(
-                MenuItem("Open tab", icon: .terminal) { [weak project] in
-                    project?.openMain()
-                }
+                MenuItem(
+                    "Open tab",
+                    icon: .terminal,
+                    action: inPlace(of: project) { [weak project] in
+                        project?.openMain()
+                    }
+                )
             )
         ]
         if project.repository.isMultiRepo, !project.repository.isGit {
             items.append(
                 .item(
-                    MenuItem("Review", icon: .review) { [weak self, weak project] in
-                        guard let project else { return }
-                        self?.reviewMain(of: project)
-                    }
+                    MenuItem(
+                        "Review",
+                        icon: .review,
+                        action: inPlace(of: project) { [weak self, weak project] in
+                            guard let project else { return }
+                            self?.reviewMain(of: project)
+                        }
+                    )
                 )
             )
         }
         if project.repository.isGit {
             let hooks = self.hooks
-            let review = MenuItem("Review", icon: .review) { [weak project] in
-                guard let project else { return }
-                hooks.review?(project, project.main)
-            }
+            let review = MenuItem(
+                "Review",
+                icon: .review,
+                action: inPlace(of: project) { [weak project] in
+                    guard let project else { return }
+                    hooks.review?(project, project.main)
+                }
+            )
             items.append(.item(review))
             items.append(
                 .item(
                     MenuItem(
                         "Commit…",
                         icon: .commit,
-                        key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:])
-                    ) { [weak self, weak project] in
-                        guard let self, let project else { return }
-                        self.hooks.commit?(
-                            project,
-                            CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
-                        )
-                    }
+                        key: Keymap.keys(ofCommand: "commit", in: project.app?.settings.keymap ?? [:]),
+                        action: inPlace(of: project) { [weak project] in
+                            guard let project else { return }
+                            hooks.commit?(
+                                project,
+                                CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in }
+                            )
+                        }
+                    )
                 )
             )
         }
@@ -794,19 +815,19 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
-    /// Opens the context menu of YOUR BRANCH's row, as a right click on it would: for the harness, and for a right
-    /// click on it in the sidebar of another place.
+    /// Opens the context menu of YOUR BRANCH's row, as a right click on it would; for the harness.
     package func showMainMenu() {
+        guard let project else { return }
         let row = mainRow
-        showMainMenu(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
+        showMainMenu(of: project, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
     /// Opens the context menu of the row for `folderName`, as a right click on it would; for the harness.
     package func showMenu(forWorkspace folderName: String) {
-        guard let workspace = project?.workspaces.first(where: { $0.folderName == folderName }),
+        guard let project, let workspace = project.workspaces.first(where: { $0.folderName == folderName }),
             let row = rows[workspace.path]
         else { return }
-        showMenu(for: workspace, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
+        showMenu(for: workspace, in: project, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
     /// Disables a Merge or Push row and says why: briefly on the right, in full in the hint.
@@ -821,12 +842,16 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// Run full setup, disabled with the reason on the right while it cannot run; none without a full
     /// setup or while it runs.
-    private static func fullSetupItems(for path: URL, in project: ProjectStore) -> [MenuEntry] {
+    private func fullSetupItems(for path: URL, in project: ProjectStore) -> [MenuEntry] {
         guard project.workspaceSettings().fullSetup != nil, !project.runsFullSetup(at: path) else { return [] }
-        var item = MenuItem("Run full setup", icon: .update) { [weak project] in
-            guard let project else { return }
-            Task { await project.runFullSetup(in: path) }
-        }
+        var item = MenuItem(
+            "Run full setup",
+            icon: .update,
+            action: inPlace(of: project) { [weak project] in
+                guard let project else { return }
+                Task { await project.runFullSetup(in: path) }
+            }
+        )
         if let block = project.fullSetupBlock(at: path) {
             item.isEnabled = false
             item.note = block.reason
@@ -834,8 +859,11 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         return [.item(item)]
     }
 
-    private func showMenu(for workspace: WorkspaceModel, at point: NSPoint) {
-        guard let window, let project else { return }
+    /// The context menu of the row of `workspace` of `project`: this sidebar's, or another place's listed here.
+    ///
+    /// The menu of another place's row shows over this place; only an item that acts in that place shows it.
+    func showMenu(for workspace: WorkspaceModel, in project: ProjectStore, at point: NSPoint) {
+        guard let window else { return }
         let hooks = self.hooks
         let mergeInto = project.mergeTarget(of: workspace).name
         let path = workspace.path
@@ -856,40 +884,56 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             } ?? []
         let group = project.groupRow(of: workspace)
         // The root's full setup is its window's: a workspace of several repositories never runs it.
-        let fullSetup = group == nil ? Self.fullSetupItems(for: path, in: project) : []
+        let fullSetup = group == nil ? fullSetupItems(for: path, in: project) : []
         let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
         let mergeTitle = several.map { GroupFinishTitle.merge($0.finishCount) } ?? "Merge into \(mergeInto)…"
         let addProject: [MenuEntry] = group == nil ? [] : [.divider, .item(addProjectItem(to: workspace, in: project))]
         let entries: [MenuEntry] =
             stopSetup + [
                 .item(
-                    MenuItem("Open tab", icon: .terminal) { [weak project, weak workspace] in
-                        guard let workspace else { return }
-                        project?.open(workspace)
-                    }
+                    MenuItem(
+                        "Open tab",
+                        icon: .terminal,
+                        action: inPlace(of: project) { [weak project, weak workspace] in
+                            guard let workspace else { return }
+                            project?.open(workspace)
+                        }
+                    )
                 ),
                 .item(
-                    MenuItem("Review", icon: .review) { [weak project, weak workspace] in
-                        guard let project, let workspace else { return }
-                        hooks.review?(project, workspace)
-                    }
+                    MenuItem(
+                        "Review",
+                        icon: .review,
+                        action: inPlace(of: project) { [weak project, weak workspace] in
+                            guard let project, let workspace else { return }
+                            hooks.review?(project, workspace)
+                        }
+                    )
                 ),
             ] + fullSetup + [
                 .item(
                     Self.finishItem(
-                        MenuItem(mergeTitle, icon: .merge) { [weak project, weak workspace] in
-                            guard let project, let workspace else { return }
-                            hooks.merge?(project, workspace)
-                        },
+                        MenuItem(
+                            mergeTitle,
+                            icon: .merge,
+                            action: inPlace(of: project) { [weak project, weak workspace] in
+                                guard let project, let workspace else { return }
+                                hooks.merge?(project, workspace)
+                            }
+                        ),
                         block: workspace.mergeBlock
                     )
                 ),
                 .item(
                     Self.finishItem(
-                        MenuItem("Push branch", icon: .push) { [weak project, weak workspace] in
-                            guard let project, let workspace else { return }
-                            hooks.pushWorkspace?(project, workspace)
-                        },
+                        MenuItem(
+                            "Push branch",
+                            icon: .push,
+                            action: inPlace(of: project) { [weak project, weak workspace] in
+                                guard let project, let workspace else { return }
+                                hooks.pushWorkspace?(project, workspace)
+                            }
+                        ),
                         block: workspace.pushBlock
                     )
                 ),
@@ -898,20 +942,25 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     MenuItem(
                         "Rename…",
                         icon: .pencil,
-                        hint: "Renames it in the list and its tab; the branch and folder stay"
-                    ) { [weak project, weak workspace] in
-                        guard let workspace else { return }
-                        project?.beginRename(.workspace(workspace.path))
-                    }
+                        hint: "Renames it in the list and its tab; the branch and folder stay",
+                        action: inPlace(of: project) { [weak project, weak workspace] in
+                            guard let workspace else { return }
+                            project?.beginRename(.workspace(workspace.path))
+                        }
+                    )
                 )
             ] + revealItems(for: workspace.path) + [
                 .divider,
                 .item(
                     {
-                        var item = MenuItem("Delete workspace…", icon: .trash) { [weak project, weak workspace] in
-                            guard let project, let workspace else { return }
-                            hooks.deleteWorkspace?(project, workspace)
-                        }
+                        var item = MenuItem(
+                            "Delete workspace…",
+                            icon: .trash,
+                            action: inPlace(of: project) { [weak project, weak workspace] in
+                                guard let project, let workspace else { return }
+                                hooks.deleteWorkspace?(project, workspace)
+                            }
+                        )
                         item.isDestructive = true
                         return item
                     }()
