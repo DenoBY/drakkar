@@ -69,7 +69,7 @@ private struct BellFixture {
 @MainActor
 @Suite("The bell of the notifications in the title bar")
 struct NotificationsBellTests {
-    @Test("Without a branch the bell keeps its place: a 28-point square 8 from the right edge, the tabs 12 before it")
+    @Test("Without a branch the bell is a 28-point square centred over the right rail, the tabs 12 before it")
     func layoutWithoutBranch() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
@@ -78,15 +78,29 @@ struct NotificationsBellTests {
         #expect(fixture.branch?.isHidden == true)
         #expect(bell.frame.width == Scale.length(28))
         #expect(bell.frame.height == Scale.length(28))
-        #expect(abs(bell.frame.maxX - (BellFixture.width - DesignTokens.Space.s8)) <= 0.5)
+        #expect(abs(bell.frame.midX - (BellFixture.width - DesignTokens.Size.rail / 2)) <= 0.5)
         #expect(abs(bell.frame.midY - DesignTokens.Size.titlebar / 2) <= 0.5)
         let open = try #require(fixture.titleBar.subviews.first { ($0 as? ChromeButton)?.icon == .plus })
         #expect(open.frame.maxX <= bell.frame.minX - DesignTokens.Space.s12)
         #expect(bell.title.isEmpty)
         #expect(bell.toolTip == "Notifications")
+        #expect(bell.accessibilityLabel() == "Notifications")
+        #expect(bell.accessibilityValue() == nil)
     }
 
-    @Test("Missed notices turn the bell orange with their count; it grows leftwards, its right edge stays")
+    @Test("The branch widget ends 4 before the bell, which stays over the rail's middle")
+    func layoutWithBranch() async throws {
+        let fixture = try await BellFixture(git: true)
+        defer { fixture.remove() }
+        await fixture.settle()
+        let bell = try #require(fixture.bell)
+        let branch = try #require(fixture.branch)
+        #expect(!branch.isHidden)
+        #expect(abs(bell.frame.midX - (BellFixture.width - DesignTokens.Size.rail / 2)) <= 0.5)
+        #expect(abs(branch.frame.maxX - (bell.frame.minX - DesignTokens.Space.s4)) <= 0.5)
+    }
+
+    @Test("Missed notices turn the bell orange with no number on it: the count is in its tooltip and spoken value")
     func missedCount() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
@@ -95,20 +109,23 @@ struct NotificationsBellTests {
         await fixture.settle()
         let bell = try #require(fixture.bell)
         #expect(fixture.center.missedCount == 2)
-        #expect(bell.title == "2")
+        #expect(bell.title.isEmpty)
         #expect(bell.textColor == Theme.Color.accentText)
-        #expect(bell.frame.width > Scale.length(28))
-        #expect(abs(bell.frame.maxX - (BellFixture.width - DesignTokens.Space.s8)) <= 0.5)
+        #expect(bell.toolTip == "Notifications · 2 missed")
+        #expect(bell.accessibilityLabel() == "Notifications")
+        #expect(bell.accessibilityValue() as? String == "2 missed")
+        #expect(bell.frame.width == Scale.length(28))
+        #expect(abs(bell.frame.midX - (BellFixture.width - DesignTokens.Size.rail / 2)) <= 0.5)
 
         fixture.center.openHistory()
         await fixture.settle()
-        #expect(bell.title.isEmpty)
         #expect(bell.textColor == nil)
         #expect(bell.hoverTextColor == Theme.Color.textPrimary)
-        #expect(bell.frame.width == Scale.length(28))
+        #expect(bell.toolTip == "Notifications")
+        #expect(bell.accessibilityValue() == nil)
     }
 
-    @Test("An unsolved problem turns the bell and its count red and names itself in the tooltip until it is solved")
+    @Test("An unsolved problem turns the bell red and names itself in the tooltip, after the count, until it is solved")
     func problemIsRed() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
@@ -116,16 +133,18 @@ struct NotificationsBellTests {
         fixture.app.isHookServerDown = true
         await fixture.settle()
         let bell = try #require(fixture.bell)
-        #expect(bell.title == "1")
+        #expect(bell.title.isEmpty)
         #expect(bell.textColor == Theme.Color.statusError)
+        #expect(bell.accessibilityValue() as? String == "1 missed")
         let tip = try #require(bell.toolTip)
-        #expect(tip.hasPrefix("Notifications · "))
+        #expect(tip.hasPrefix("Notifications · 1 missed · "))
         #expect(tip.contains("lost touch"))
 
         fixture.center.openHistory()
         await fixture.settle()
-        #expect(bell.title.isEmpty)
         #expect(bell.textColor == Theme.Color.statusError)
+        #expect(bell.toolTip?.hasPrefix("Notifications · ") == true)
+        #expect(bell.toolTip?.contains("missed") == false)
 
         fixture.app.isHookServerDown = false
         await fixture.settle()
@@ -150,7 +169,9 @@ struct NotificationsBellTests {
         #expect(fixture.center.missedCount == 0)
         #expect(bell.isOn)
         let bellInHost = host.convert(bell.bounds, from: bell)
-        #expect(abs(menu.frame.maxX - bellInHost.maxX) <= 0.5)
+        // Under the bell, its right edge 8 inside the window's, as every popover keeps.
+        #expect(abs(menu.frame.maxX - min(bellInHost.maxX, host.bounds.width - DesignTokens.Space.s8)) <= 0.5)
+        #expect(menu.frame.minX < bellInHost.minX)
         #expect(menu.frame.minY >= bellInHost.maxY)
         #expect(menu.frame.width == Metrics.noticeWidth)
 

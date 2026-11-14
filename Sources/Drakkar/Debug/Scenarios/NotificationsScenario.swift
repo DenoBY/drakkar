@@ -5,8 +5,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The history behind the bell: a notice with Undo that goes by unanswered counts on the bell, the history
-/// opened from it zeroes the count and its Undo still works; a program in a tab out of sight tells twice, with
+/// The history behind the bell: a notice with Undo that goes by unanswered counts as missed on the bell, the
+/// history opened from it zeroes the count and its Undo still works; a program in a tab out of sight tells twice, with
 /// OSC 9 and OSC 777, one notice ×2; with In window off for terminals, the next one goes straight to the
 /// history, missed.
 ///
@@ -25,11 +25,11 @@ enum NotificationsScenario {
             "Sources/DrakkarTerminal/",
         ).adding(Scenarios.notices),
         summary:
-            "⌘⌫ in the Backlog: Task deleted with Undo; unanswered it leaves and the bell says 1; the bell opens "
-            + "the history, the count goes, Undo there brings the task back and the row says Undone; a shell tab "
+            "⌘⌫ in the Backlog: Task deleted with Undo; unanswered it leaves and the bell has 1 missed; the bell "
+            + "opens the history, the count goes, Undo there brings the task back and the row says Undone; a shell tab "
             + "out of sight tells Build done with OSC 9, then with OSC 777 and its text: one notice ×2; with In "
             + "window off for terminals in Settings › Notifications, the next Build done goes to the history, "
-            + "missed: the bell says 2, nothing in the window"
+            + "missed: the bell has 2 missed, nothing in the window"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -87,7 +87,7 @@ enum NotificationsScenario {
         try await s.step("Leave the notice unanswered until it goes", within: .seconds(20)) {
         } expect: {
             try s.check((try? s.notice("Task deleted", in: window)) == nil, "the notice gone", got: "still there")
-            try ScenarioCheckFailure.requireEqual(try bell(in: window, s: s).title, "1", "the bell's count")
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "1 missed", "the bell's count")
         }
 
         try await s.step("Click the bell") {
@@ -97,7 +97,7 @@ enum NotificationsScenario {
             let row = try historyRow("Task deleted", in: window, s: s)
             _ = try s.ui.label("shop · Backlog · \(taskTitle)", in: window, inside: row)
             _ = try s.ui.button("Undo", in: window, inside: row)
-            try ScenarioCheckFailure.requireEqual(try bell(in: window, s: s).title, "", "the bell's count")
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "", "the bell's count")
         }
         await s.shot("history", of: window)
 
@@ -168,7 +168,7 @@ enum NotificationsScenario {
         try await s.step("Leave it unanswered until it goes", within: .seconds(20)) {
         } expect: {
             try s.check((try? s.notice(built, in: window)) == nil, "the notice gone", got: "still there")
-            try ScenarioCheckFailure.requireEqual(try bell(in: window, s: s).title, "1", "the bell's count")
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "1 missed", "the bell's count")
         }
     }
 
@@ -212,7 +212,7 @@ enum NotificationsScenario {
             let row = try s.found(center.history.first, "a row in the history")
             try s.check(row.content == .terminal(title: built, body: ""), "Build done on top", got: "\(row.content)")
             try s.check(row.isMissed, "the row missed", got: "not missed")
-            try ScenarioCheckFailure.requireEqual(try bell(in: window, s: s).title, "2", "the bell's count")
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "2 missed", "the bell's count")
             try s.check((try? s.notice(built, in: window)) == nil, "nothing in the window", got: "a notice")
         }
     }
@@ -256,6 +256,11 @@ enum NotificationsScenario {
             $0.accessibilityIdentifier() == TitleBarView.bellIdentifier
         }
         return try s.found(bell, "the bell in the title bar")
+    }
+
+    /// The missed count the bell of `window` speaks, `3 missed`; empty when nothing went missed.
+    static func missed(in window: NSWindow, s: ScenarioContext) throws -> String {
+        try bell(in: window, s: s).accessibilityValue() as? String ?? ""
     }
 
     /// The rows of the open history: notices without ×.

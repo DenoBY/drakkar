@@ -55,6 +55,8 @@ import Synchronization
 /// the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the first claude's copies open under
 /// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
 /// with servers (``RemoteScreensHarness``).
+/// notices-missed and notices-problem: notices-history with the history closed, the bell orange, or red with the
+/// lost hook server.
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -91,7 +93,7 @@ final class WindowHarness {
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: Self.visibleToGit(in: state),
             backlog: BacklogHarness.storage(for: state),
-            losesHookServer: state == "notices-history"
+            losesHookServer: state == "notices-history" || state == "notices-problem"
         )
         var services = demo.services
         if state == "inbox" || state.hasPrefix("remote-inbox") {
@@ -306,7 +308,8 @@ final class WindowHarness {
             "tabdrag": dragTab, "closepane-live": closeLivePanes, "notstarted": markShellNotStarted,
             "tabs-many": showManyTabs, "tabs-many-projects": showManyTabs, "tabs-many-closed": showManyTabs,
             "terminal-find": showTerminalFind, "terminal-scroller": showTerminalFind,
-            "notices-history": showNoticeHistory, "tabrows": showTabRows, "tabrows-copies": showTabRows,
+            "notices-history": showNoticeHistory, "notices-missed": showNoticeHistory,
+            "notices-problem": showNoticeHistory, "tabrows": showTabRows, "tabrows-copies": showTabRows,
         ]
         if let script = scripted[state] {
             await script(project)
@@ -748,6 +751,8 @@ final class WindowHarness {
         for _ in 0..<2 { center.post(built, category: nil, from: tabSource, in: nil) }
         let updated = NoticeMessage(.done, title: "Updated 3 projects", detail: "drakkar, kitty, url-checker")
         center.post(.message(updated), category: nil, from: .app, in: nil)
+        // The bell alone, orange or red over the right rail, with the history closed.
+        guard state == "notices-history" else { return }
         let controller = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }.first
         controller?.showNotifications(nil)
     }
