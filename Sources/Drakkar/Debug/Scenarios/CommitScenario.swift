@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -209,3 +210,4 @@ enum CommitScenario {
         return try s.found(value as? Int, "a value of the box of \(file)", got: "\(String(describing: value))")
     }
 }
+#endif

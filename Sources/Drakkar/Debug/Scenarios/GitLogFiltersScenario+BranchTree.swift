@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -187,3 +188,4 @@ extension GitLogFiltersScenario {
         )
     }
 }
+#endif

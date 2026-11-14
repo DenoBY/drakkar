@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -248,3 +249,4 @@ final class AgentWorkspacesHarness {
         git -C "$DIR" -c user.email=demo@drakkar.dev -c user.name=Demo commit -q -m 'Work on the task'
         """#
 }
+#endif

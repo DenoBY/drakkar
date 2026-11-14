@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -110,3 +111,4 @@ enum ReviewWideLineScenario {
         return above + metrics.rowHeight / 2
     }
 }
+#endif

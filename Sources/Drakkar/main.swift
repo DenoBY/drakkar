@@ -1,11 +1,13 @@
 import AppKit
 import DrakkarTerminal
 
-// `Scripts/scenarios.sh --list`, `--changed` and its private ssh folder (`--ssh-folder`) ask the binary about its
-// scenarios; no app starts for that.
-if let status = Scenarios.answerRequest() {
-    exit(status)
-}
+#if DEBUG
+    // `Scripts/scenarios.sh --list`, `--changed` and its private ssh folder (`--ssh-folder`) ask the binary about its
+    // scenarios; no app starts for that.
+    if let status = Scenarios.answerRequest() {
+        exit(status)
+    }
+#endif
 // The background program and the MCP servers share this binary, for Keychain and the bundle id of banners.
 BackgroundCommands.answerIfAsked()
 

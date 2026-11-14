@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -228,3 +229,4 @@ enum KeymapSearchScenario {
         try s.check(!s.ui.showsText(text, in: window), "no text \(text)", got: "it is shown")
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarServices
@@ -354,3 +355,4 @@ extension ScratchRun {
         return fresh
     }
 }
+#endif

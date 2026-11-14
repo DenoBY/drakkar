@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -833,3 +834,4 @@ extension BacklogScenario {
         (try? s.ui.menuItem(title, in: window)) != nil
     }
 }
+#endif

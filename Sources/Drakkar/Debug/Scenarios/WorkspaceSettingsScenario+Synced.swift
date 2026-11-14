@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -481,3 +482,4 @@ extension WorkspaceSettingsScenario {
         return try s.found(shop, "shop's preferences in state.json")
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -392,3 +393,4 @@ enum FilesCompletionScenario {
         \#(LanguageServerScenario.pythonLoopTail)
         """#
 }
+#endif

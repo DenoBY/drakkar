@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -99,3 +100,4 @@ enum MergeToolConflictScenario {
         await s.shot("merged", of: window)
     }
 }
+#endif

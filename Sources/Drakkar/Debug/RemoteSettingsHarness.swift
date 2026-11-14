@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarUI
 import Foundation
@@ -128,3 +129,4 @@ private final class QuietAutomations: AutomationMoving {
     func resolve(_ blocker: MoveBlocker) {}
     func addOtherWays() {}
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -1802,3 +1803,4 @@ struct InboxRun {
         )
     }
 }
+#endif

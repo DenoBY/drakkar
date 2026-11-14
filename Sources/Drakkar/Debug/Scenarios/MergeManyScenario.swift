@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -383,3 +384,4 @@ enum MergeManyScenario {
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -161,3 +162,4 @@ enum GitLogFiltersScenario {
         rows.map { $0.value == "selected" ? "[\($0.name)]" : $0.name }.joined(separator: " | ")
     }
 }
+#endif

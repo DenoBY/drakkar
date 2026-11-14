@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarHost
 import DrakkarHostDarwin
@@ -435,3 +436,4 @@ final class FilesHarness {
         return nil
     }
 }
+#endif

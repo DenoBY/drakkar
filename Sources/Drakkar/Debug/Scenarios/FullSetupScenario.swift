@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -247,3 +248,4 @@ enum FullSetupScenario {
         }
     }
 }
+#endif

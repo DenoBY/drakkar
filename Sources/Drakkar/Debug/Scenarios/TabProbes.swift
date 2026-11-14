@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -108,3 +109,4 @@ extension UserInput {
         target.scrollWheel(with: event)
     }
 }
+#endif

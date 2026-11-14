@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -1270,3 +1271,4 @@ enum ConnectionsSettingsScenario {
         s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
     }
 }
+#endif

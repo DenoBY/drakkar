@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -648,3 +649,4 @@ enum WorkspaceWaitScenario {
         )
     }
 }
+#endif

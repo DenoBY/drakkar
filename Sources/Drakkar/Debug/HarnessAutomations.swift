@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarHost
 import DrakkarModel
@@ -39,3 +40,4 @@ enum HarnessAutomations {
         return host.client
     }
 }
+#endif

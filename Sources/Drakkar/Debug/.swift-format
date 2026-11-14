@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "indentation": {
+    "spaces": 4
+  },
+  "lineLength": 120,
+  "maximumBlankLines": 1,
+  "respectsExistingLineBreaks": true,
+  "lineBreakBeforeEachArgument": true,
+  "rules": {
+    "AllPublicDeclarationsHaveDocumentation": false,
+    "BeginDocumentationCommentWithOneLineSummary": true,
+    "NoBlockComments": true,
+    "UseTripleSlashForDocumentationComments": true,
+    "ValidateDocumentationComments": true,
+    "OrderedImports": true,
+    "NeverForceUnwrap": false,
+    "NeverUseForceTry": false
+  },
+  "indentConditionalCompilationBlocks": false
+}

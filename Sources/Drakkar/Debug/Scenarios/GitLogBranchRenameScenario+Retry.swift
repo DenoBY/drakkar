@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -222,3 +223,4 @@ extension GitLogBranchRenameScenario {
         )
     }
 }
+#endif

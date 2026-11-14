@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -448,3 +449,4 @@ private enum KeyCodes {
         return shifted[first] != nil || (first.isLetter && first.isUppercase)
     }
 }
+#endif

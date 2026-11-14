@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -108,3 +109,4 @@ enum MarkdownScrollerScenario {
         UIProbe.subtree(page).lazy.compactMap { $0 as? ChromeScroller }.first
     }
 }
+#endif

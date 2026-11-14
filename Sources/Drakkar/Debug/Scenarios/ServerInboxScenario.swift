@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -150,3 +151,4 @@ enum ServerInboxScenario {
         texts(of: window.contentView ?? NSView())
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarServices
@@ -121,3 +122,4 @@ enum DialogResizeScenario {
         return state?.panels.dialogs[DialogSizeKey.commit.rawValue]
     }
 }
+#endif

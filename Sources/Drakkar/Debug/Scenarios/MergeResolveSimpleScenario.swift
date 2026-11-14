@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -138,3 +139,4 @@ enum MergeResolveSimpleScenario {
         lines.joined(separator: "\n") + "\n"
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -211,3 +212,4 @@ enum MergeFoldStepsScenario {
         try s.user.scroll(at: middle, by: NSSize(width: 0, height: delta), in: window)
     }
 }
+#endif

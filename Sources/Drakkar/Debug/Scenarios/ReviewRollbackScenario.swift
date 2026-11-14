@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -143,3 +144,4 @@ enum ReviewRollbackScenario {
         )
     }
 }
+#endif

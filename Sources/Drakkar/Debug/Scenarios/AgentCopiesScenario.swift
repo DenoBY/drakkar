@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -1047,3 +1048,4 @@ extension UIProbe {
         return row
     }
 }
+#endif

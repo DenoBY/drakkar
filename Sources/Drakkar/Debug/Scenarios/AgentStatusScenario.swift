@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -781,3 +782,4 @@ enum AgentStatusScenario {
         "<task-notification>\n<task-id>\(id)</task-id>\n<status>completed</status>\n</task-notification>"
     }
 }
+#endif

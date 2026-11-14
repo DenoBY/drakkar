@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarTerminal
@@ -158,3 +159,4 @@ final class TerminalSpike: NSObject {
         return item
     }
 }
+#endif

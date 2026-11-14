@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -114,3 +115,4 @@ enum FilesWideLineScenario {
         return frame.offsetBy(dx: origin.x, dy: origin.y)
     }
 }
+#endif

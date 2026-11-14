@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -102,3 +103,4 @@ extension MarkdownViewMode {
     /// What VoiceOver would call its segment.
     fileprivate var segmentName: String { rawValue.capitalized }
 }
+#endif

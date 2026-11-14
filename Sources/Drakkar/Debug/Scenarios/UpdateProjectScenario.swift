@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -77,3 +78,4 @@ enum UpdateProjectScenario {
         await s.shot("updated", of: window)
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarModel
 import DrakkarRemote
@@ -185,3 +186,4 @@ enum SavedMachines {
         }
     }
 }
+#endif

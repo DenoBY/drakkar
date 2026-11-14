@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -173,3 +174,4 @@ enum MergeToolScenario {
         return try s.found(made, "the new workspace and its claude")
     }
 }
+#endif

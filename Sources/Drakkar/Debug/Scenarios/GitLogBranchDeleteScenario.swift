@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -307,3 +308,4 @@ enum GitLogBranchDeleteScenario {
         texts(in: try s.notice(title, in: window))
     }
 }
+#endif

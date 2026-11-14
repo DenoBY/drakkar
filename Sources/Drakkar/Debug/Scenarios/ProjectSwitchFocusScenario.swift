@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -113,3 +114,4 @@ enum ProjectSwitchFocusScenario {
         return try UIProbe.emptySpot(of: tab)
     }
 }
+#endif

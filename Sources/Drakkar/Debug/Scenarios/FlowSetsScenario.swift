@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -888,3 +889,4 @@ enum FlowSetsScenario {
         return "flows/" + path[range.upperBound...]
     }
 }
+#endif

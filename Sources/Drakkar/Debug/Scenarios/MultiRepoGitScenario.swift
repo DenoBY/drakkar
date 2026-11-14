@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -233,3 +234,4 @@ enum MultiRepoGitScenario {
         await s.shot("commit-in-review", of: window)
     }
 }
+#endif

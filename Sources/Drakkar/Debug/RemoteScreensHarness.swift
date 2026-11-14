@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarModel
 import DrakkarState
@@ -529,3 +530,4 @@ private final class QuietMachines: WorkspaceMoving, PlaceAdding, RemoteFolderBro
     func addAsPlace(of match: OriginMatch, _ path: String, on machine: String) {}
     func reconnect(_ machine: String) {}
 }
+#endif

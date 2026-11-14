@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -175,3 +176,4 @@ enum ServerMoveScenario {
         await s.shot("after-move", of: window)
     }
 }
+#endif

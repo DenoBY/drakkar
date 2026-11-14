@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -130,3 +131,4 @@ enum RebaseInProgressScenario {
         await s.shot("aborted", of: window)
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -288,3 +289,4 @@ enum TerminalFindScenario {
         try s.check(scroller.isShown == shown, "the scroller \(shown ? "shown" : "hidden")", got: "the other way")
     }
 }
+#endif

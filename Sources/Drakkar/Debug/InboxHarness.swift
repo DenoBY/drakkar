@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
@@ -114,3 +115,4 @@ enum InboxHarnessServices {
         await store.inbox.takeRequests()
     }
 }
+#endif

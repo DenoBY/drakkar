@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -601,3 +602,4 @@ enum ConflictChoicesScenario {
         return try s.found(rows.first { $0.path == path }?.row, "the row \(path)", got: "\(rows.map(\.path))")
     }
 }
+#endif

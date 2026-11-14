@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarServices
@@ -174,3 +175,4 @@ extension ScratchScenario {
         try s.check(after.contains(FakeClaude.reply), "“\(FakeClaude.reply)” after it", got: s.tail(screen))
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarUI
@@ -263,3 +264,4 @@ enum MergeInsertionScrollScenario {
         }
     }
 }
+#endif

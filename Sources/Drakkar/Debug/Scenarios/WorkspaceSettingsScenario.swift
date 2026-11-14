@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -681,3 +682,4 @@ enum WorkspaceSettingsScenario {
         return String(bytes: data, encoding: .utf8) ?? ""
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -302,3 +303,4 @@ enum BranchSwitchScenario {
         s.ui.views(in: window).count { $0 is PopupMenu }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -539,3 +540,4 @@ extension UIProbe {
         views(in: window).compactMap { $0 as? TranscriptView }.first
     }
 }
+#endif

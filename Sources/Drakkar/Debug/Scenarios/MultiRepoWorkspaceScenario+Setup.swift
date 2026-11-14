@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarModel
@@ -325,3 +326,4 @@ extension MultiRepoWorkspaceScenario {
         )
     }
 }
+#endif

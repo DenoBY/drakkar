@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
@@ -457,3 +458,4 @@ private struct NoLaunchControl: LaunchControl {
     func kickstart(label: String) async -> Int32 { 0 }
     func status(label: String) async -> LaunchJobStatus { .notLoaded }
 }
+#endif

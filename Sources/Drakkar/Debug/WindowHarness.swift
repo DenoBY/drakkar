@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarHost
@@ -2663,3 +2664,4 @@ nonisolated private struct DemoGitDetails: GitDetails {
     func pushDefault(in repository: URL) async throws -> String? { nil }
     func createdFrom(_ branch: String, in repository: URL) async throws -> String? { nil }
 }
+#endif

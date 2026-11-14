@@ -1,3 +1,4 @@
+#if DEBUG
 import DrakkarServices
 
 /// Values kept in memory for one run of a harness or a scenario: nothing reaches the user's Keychain.
@@ -24,3 +25,4 @@ actor ThrowawayKeychain: KeychainStore {
         Array(items.keys)
     }
 }
+#endif

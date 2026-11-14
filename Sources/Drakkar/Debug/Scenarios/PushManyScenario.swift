@@ -1,3 +1,4 @@
+#if DEBUG
 import AppKit
 import DrakkarCore
 import DrakkarState
@@ -535,3 +536,4 @@ enum PushManyScenario {
         )
     }
 }
+#endif

@@ -35,8 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openingRequests = 0
     /// What activates the app once the user came to it, set while a launch for a task keeps it behind.
     private var activateAppOnceActive: (() -> Void)?
-    /// Keeps a scenario run out of App Nap for as long as it runs.
-    private var scenarioActivity: NSObjectProtocol?
+    #if DEBUG
+        /// Keeps a scenario run out of App Nap for as long as it runs.
+        private var scenarioActivity: NSObjectProtocol?
+    #endif
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
@@ -59,7 +61,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Before libghostty spawns anything: terminals inherit this process environment.
         SessionEnvironment.scrubProcess()
         let folder = Self.supportFolder()
-        let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"]
+        #if DEBUG
+            let harness = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS"]
+        #else
+            // Harnesses and scenarios are not in a release build: the variable must not skip the folder's lock.
+            let harness: String? = nil
+        #endif
         // A harness keeps its state in scratch folders and may run beside the user's Drakkar.
         if harness == nil, !holdSupportFolder(folder) { return }
         start(folder: folder, harness: harness)
@@ -74,21 +81,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         NSApp.mainMenu = MainMenu.make()
-        if harness == ScenarioRun.harness {
-            runScenario(resources: resources)
-            return
-        }
-        if let harness {
-            guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
-            Self.scaleInterface(fontSize: nil)
-            // A harness that did not open quits: the app itself would run on the user's real state.
-            guard Harnesses.show(harness, terminalApp: terminalApp) else {
-                NSApp.terminate(nil)
+        #if DEBUG
+            if harness == ScenarioRun.harness {
+                runScenario(resources: resources)
                 return
             }
-            NSApp.activate()
-            return
-        }
+            if let harness {
+                guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
+                Self.scaleInterface(fontSize: nil)
+                // A harness that did not open quits: the app itself would run on the user's real state.
+                guard Harnesses.show(harness, terminalApp: terminalApp) else {
+                    NSApp.terminate(nil)
+                    return
+                }
+                NSApp.activate()
+                return
+            }
+        #endif
         let settingsStore = FileSettingsStore(folder: folder)
         Task {
             // Before any service, terminal or language server starts: children inherit this environment.
@@ -130,43 +139,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Runs the end-to-end scenario `DRAKKAR_SCENARIO` on the app as ``launch(terminalApp:settingsStore:environment:)``
-    /// builds it, everything under the scenario's root; exits with 1 when it cannot run.
-    ///
-    /// It holds its own data folder under the scenario's root and listens there for later launches, as
-    /// the user's launch does: it never meets the user's Drakkar.
-    private func runScenario(resources: URL) {
-        // The FAIL line says why; a run that did not start must not look like a pass.
-        guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
-        // Never active and under the user's windows, the run would go into App Nap once they cover it whole: its
-        // timers then fire tens of seconds late, and a step's wait outlasts its own limit many times over.
-        scenarioActivity = ProcessInfo.processInfo.beginActivity(
-            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
-            reason: "Scenario run"
-        )
-        if !run.environment.activatesApp {
-            hooks.activateApp = {}
-            ScenarioWindowLevels.keepBehind()
-        }
-        hold(lock, folder: run.environment.folder)
-        // Before the shell environment is read: the resolving shell and every pane inherit it.
-        for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
-        Task {
-            await ShellEnvironment.load()
-            guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
-            let environment = run.environment
-            let settingsStore = FileSettingsStore(folder: environment.folder)
-            let saved = await settingsStore.load()
-            Self.scaleInterface(fontSize: run.scenario.interfaceFontSize ?? saved.interfaceFontSize)
-            let app = launch(
-                terminalApp: terminalApp,
-                settingsStore: settingsStore,
-                keepAwake: saved.keepAwakeWhileWorking,
-                environment: environment
+    #if DEBUG
+        /// Runs the end-to-end scenario `DRAKKAR_SCENARIO` on the app as
+        /// ``launch(terminalApp:settingsStore:environment:)`` builds it, everything under the scenario's root; exits
+        /// with 1 when it cannot run.
+        ///
+        /// It holds its own data folder under the scenario's root and listens there for later launches, as
+        /// the user's launch does: it never meets the user's Drakkar.
+        private func runScenario(resources: URL) {
+            // The FAIL line says why; a run that did not start must not look like a pass.
+            guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
+            // Never active and under the user's windows, the run would go into App Nap once they cover it whole: its
+            // timers then fire tens of seconds late, and a step's wait outlasts its own limit many times over.
+            scenarioActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+                reason: "Scenario run"
             )
-            await run.perform(on: ScenarioApp(delegate: self, launched: app))
+            if !run.environment.activatesApp {
+                hooks.activateApp = {}
+                ScenarioWindowLevels.keepBehind()
+            }
+            hold(lock, folder: run.environment.folder)
+            // Before the shell environment is read: the resolving shell and every pane inherit it.
+            for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
+            Task {
+                await ShellEnvironment.load()
+                guard let terminalApp = startTerminal(resources: resources, drawsCoveredWindows: true) else { return }
+                let environment = run.environment
+                let settingsStore = FileSettingsStore(folder: environment.folder)
+                let saved = await settingsStore.load()
+                Self.scaleInterface(fontSize: run.scenario.interfaceFontSize ?? saved.interfaceFontSize)
+                let app = launch(
+                    terminalApp: terminalApp,
+                    settingsStore: settingsStore,
+                    keepAwake: saved.keepAwakeWhileWorking,
+                    environment: environment
+                )
+                await run.perform(on: ScenarioApp(delegate: self, launched: app))
+            }
         }
-    }
+    #endif
 
     /// Draws the interface of this run at `fontSize`, or at `DRAKKAR_INTERFACE_FONT_SIZE` in a debug
     /// build, so harnesses can show any size; a harness without the variable draws at the base size.
