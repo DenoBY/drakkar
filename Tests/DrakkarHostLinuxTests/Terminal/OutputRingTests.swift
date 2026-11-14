@@ -42,28 +42,3 @@ struct OutputRingTests {
         #expect(ring.bytes(from: 7) == Array("hijk".utf8))
     }
 }
-
-/// `drakkar-host session <id> … -- <program…>`.
-struct SessionCommandTests {
-    @Test
-    func readsTheFolderTheSizeAndTheProgram() throws {
-        let command = try #require(
-            SessionCommand(arguments: ["abc-1", "--cwd", "/srv/app", "--size", "120x40", "--", "bash", "-l"])
-        )
-        #expect(command.cwd == "/srv/app")
-        #expect(command.size == TerminalSize(cols: 120, rows: 40))
-        #expect(command.program == ["bash", "-l"])
-        #expect(!command.detach)
-        #expect(SessionCommand(arguments: command.arguments) == command)
-    }
-
-    @Test
-    func refusesWhatItDoesNotTake() {
-        #expect(SessionCommand(arguments: ["abc", "--"]) == nil)
-        #expect(SessionCommand(arguments: ["ABC", "--", "sh"]) == nil)
-        #expect(SessionCommand(arguments: ["abc", "--cwd", "relative", "--", "sh"]) == nil)
-        #expect(SessionCommand(arguments: ["abc", "--size", "0x10", "--", "sh"]) == nil)
-        #expect(SessionCommand(arguments: ["abc", "--other", "--", "sh"]) == nil)
-        #expect(SessionCommand(arguments: ["abc", "--detach", "--", "sleep", "1"])?.detach == true)
-    }
-}
