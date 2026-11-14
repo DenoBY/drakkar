@@ -89,7 +89,27 @@ if [ "$HOST_BINARIES" != none ]; then
             echo "$binary is not of the build $BUILD: Scripts/build_host.sh with DRAKKAR_HOST_BUILD=$BUILD makes it." >&2
             exit 1
         fi
-        compression_tool -encode -a lzma -i "$binary" -o "$APP/Contents/Resources/drakkar-host-$arch.xz"
+        # compression_tool now and then stops with "write: Input/output error" and leaves a cut archive: it is
+        # packed beside the bundle, read back against the binary, tried once more, and only a whole one goes in.
+        mkdir -p build/host-pack
+        packed=build/host-pack/drakkar-host-$arch.xz
+        unpacked=build/host-pack/drakkar-host-$arch
+        for attempt in 1 2; do
+            rm -f "$packed" "$unpacked"
+            if compression_tool -encode -a lzma -i "$binary" -o "$packed" \
+                && compression_tool -decode -a lzma -i "$packed" -o "$unpacked" \
+                && cmp -s "$binary" "$unpacked"; then
+                break
+            fi
+            if [ "$attempt" = 2 ]; then
+                echo "Packing $binary with compression_tool failed twice: the archive does not read back whole." >&2
+                rm -f "$packed" "$unpacked"
+                exit 1
+            fi
+            echo "Packing $binary failed; trying once more." >&2
+        done
+        rm -f "$unpacked"
+        mv "$packed" "$APP/Contents/Resources/drakkar-host-$arch.xz"
     done
 fi
 
