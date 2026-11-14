@@ -17,8 +17,8 @@ import Foundation
 /// place that follows the host's log, then removes the machine with Stop and Delete ticked.
 ///
 /// One strip holds the tabs of both places, this Mac's first, the server's with `· dev-1` after its name: a click on a
-/// tab shows its place, and the next launch lines them up the same once the place's tab is back, with the place on show
-/// at quit on show again. With sundial closed, Settings › Machines still lists its place, and Logs opens a window.
+/// tab shows its place, Files shown on one place's tab stays shown on the other's, and the next launch lines them up
+/// the same once the place's tab is back, with the place on show at quit on show again. With sundial closed, Settings › Machines still lists its place, and Logs opens a window.
 ///
 /// Remove from <server>… of the server's YOUR BRANCH row takes the place's folder to the server's Trash with a notice
 /// whose Undo brings it back; with tabs open on the place the card refuses until they are closed.
@@ -61,7 +61,8 @@ enum ServerPlaceScenario {
             + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host; Remove "
             + "from dev-1… of main's row there takes the folder to the server's Trash, Undo of its notice brings it "
             + "back, and with a tab open on the place the card refuses; one strip holds this Mac's tab and the "
-            + "server's with · dev-1 after its name, a click on either shows its place, and the next launch lines them "
+            + "server's with · dev-1 after its name, a click on either shows its place, Files shown on one stays shown "
+            + "on the other, and the next launch lines them "
             + "up the same with the server's place on show again; with sundial closed Settings › Machines still lists "
             + "its place there and Logs opens the host's log in a window of its own",
         launches: 4,
@@ -196,6 +197,40 @@ enum ServerPlaceScenario {
             try s.check(place.activeTab === placeTab, "the server's tab in front", got: "another")
             try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
         }
+        try await s.step("Press ⇧⌘E") {
+            try s.user.press("e", [.command, .shift], in: window)
+        } expect: {
+            try requireFilesShown(in: window, s: s)
+        }
+        // The Files panel belongs to the project's tab: this Mac's place shows it too, with its own tree.
+        try await s.step("Click this Mac's tab with Files shown") {
+            try s.user.press(try s.ui.tabStrip(in: window).tabs[0])
+        } expect: {
+            try s.check(project.shownStore === project, "the tab shows this Mac's place", got: "the server's")
+            try requireStrip([macTab, placeTab], selected: 0, in: window, s: s)
+            try requireFilesShown(in: window, s: s)
+        }
+        await s.shot("one-strip-files", of: window)
+        try await s.step("Click the tab on the server again") {
+            try s.user.press(try s.ui.tabStrip(in: window).tabs[1])
+        } expect: {
+            try s.check(project.shownStore === place, "the tab shows the server's place", got: "this Mac's")
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
+            try requireFilesShown(in: window, s: s)
+        }
+    }
+
+    /// Checks that the Files panel is on screen in `window` with its icon lit.
+    private static func requireFilesShown(in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
+        let project = try s.found(s.app.store.projects.first, "the project")
+        try s.check(project.shownStore.isFilesPanelShown, "the Files panel shown", got: "hidden")
+        try s.check(
+            s.ui.views(in: window).contains { $0 is FilesSidebarView },
+            "the Files tree on screen",
+            got: s.ui.summary(of: window)
+        )
+        let button = try s.ui.railButton("Files", in: window)
+        try s.check(button.isAccessibilitySelected(), "the Files icon lit", got: "not lit")
     }
 
     /// Checks that the strip on screen in `window` shows `tabs` in that order, each with its title, the one at

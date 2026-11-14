@@ -40,8 +40,12 @@ package final class FilesStore {
     package internal(set) var copyPath: URL {
         didSet { if copyPath != oldValue { revealActiveParents() } }
     }
-    /// `Project | Changes`; a folder without git shows Project only (``shownFilter``).
-    package var filter: TreeFilter = .project
+    /// `Project | Changes`, one for all places of the project's tab; a folder without git shows Project only
+    /// (``shownFilter``).
+    package var filter: TreeFilter {
+        get { project?.panels.filesFilter ?? .project }
+        set { project?.panels.filesFilter = newValue }
+    }
     package internal(set) var listings: [URL: Listing] = [:]
     /// Folders opened in Project per copy, paths without the trailing `/`; everything starts closed.
     package internal(set) var expanded: [URL: Set<String>] = [:]

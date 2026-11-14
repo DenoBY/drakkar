@@ -96,11 +96,9 @@ package final class ProjectStore: Identifiable {
     /// The UNVERSIONED group of the Commit window, per copy; the window comes and goes, the fold stays
     /// while Drakkar runs.
     var commitUnversionedFolds = CopyFolds()
-    package var isSidebarHidden = false
-    /// The Files panel right of the Workspaces work area (⇧⌘E); hidden at launch, and only ⇧⌘E and its button change it.
-    package var isFilesPanelShown = false
-    /// The Git log panel at the bottom of the work area (⌘9).
-    package var isGitLogOpen = false
+    /// The panels of the project's tab when this is its store; a store of a server's place reads its tab's
+    /// (``panels``).
+    var ownPanels = TabPanels()
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
     package var isInboxOpen: Bool {
         guard let window = app?.window(of: self) else { return false }

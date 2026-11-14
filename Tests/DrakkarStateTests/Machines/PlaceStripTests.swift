@@ -79,6 +79,57 @@ struct PlaceStripTests {
         await server.client.disconnect()
     }
 
+    @Test func thePanelsOfTheProjectsTabStayAsTheyWereWhenAnotherPlaceIsShown() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let macTab = project.newTab(.shell)
+        let placeTab = place.newTab(.shell)
+        // The Git log needs a repository read.
+        #expect(await eventually { project.repository.hasRepositories && place.repository.hasRepositories })
+
+        project.activate(try #require(project.strip.tabs.first { $0.tab === placeTab }))
+        place.toggleFilesPanel()
+        place.toggleGitLog()
+        place.toggleSidebar()
+        project.activate(try #require(project.strip.tabs.first { $0.tab === macTab }))
+        #expect(project.shownStore === project)
+        #expect(project.isFilesPanelShown)
+        #expect(project.isGitLogOpen)
+        #expect(project.isSidebarHidden)
+
+        project.toggleFilesPanel()
+        project.toggleGitLog()
+        project.toggleSidebar()
+        project.activate(try #require(project.strip.tabs.first { $0.tab === placeTab }))
+        #expect(project.shownStore === place)
+        #expect(!place.isFilesPanelShown)
+        #expect(!place.isGitLogOpen)
+        #expect(!place.isSidebarHidden)
+        await server.client.disconnect()
+    }
+
+    @Test func projectOrChangesOfFilesStaysWhenAnotherPlaceIsShown() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        let services = FilesServices(files: FakeProjectFiles(), languageServers: { _ in NoLanguageServers() })
+        let macFiles = FilesStore(project: project, services: services)
+        let placeFiles = FilesStore(project: place, services: services)
+
+        placeFiles.filter = .changes
+        #expect(macFiles.filter == .changes)
+        macFiles.filter = .project
+        #expect(placeFiles.filter == .project)
+        await server.client.disconnect()
+    }
+
     @Test func aTabMovesAmongTheTabsOfItsCopyInItsOwnPlace() async throws {
         let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
         let harness = Harness(servers: server.parts)

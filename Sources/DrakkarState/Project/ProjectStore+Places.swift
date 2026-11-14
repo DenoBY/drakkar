@@ -1,6 +1,18 @@
 import DrakkarModel
 import Foundation
 
+/// The panels of a project's tab, the same whichever of its places is in front.
+///
+/// The tree in Files and the log in the Git log are those of the place in front. None is saved: a launch shows the
+/// side panel, Files and the Git log hidden.
+struct TabPanels: Equatable {
+    var isSidebarHidden = false
+    var isFilesPanelShown = false
+    var isGitLogOpen = false
+    /// `Project | Changes` of Files.
+    var filesFilter: TreeFilter = .project
+}
+
 /// The places of a project in its one tab: the store of the tab reads this Mac's checkout, a store per server's
 /// place reads that one, and the tab shows the one of the row picked in the sidebar or the tab picked in the strip.
 extension ProjectStore {
@@ -18,6 +30,31 @@ extension ProjectStore {
     /// The store the project's tab shows: Review, Files, the Git log and the branch button follow it.
     package var shownStore: ProjectStore {
         shownPlace ?? self
+    }
+
+    /// The panels the project's tab shows: one value for all its places, so picking another place's row or tab
+    /// leaves them as they were.
+    var panels: TabPanels {
+        get { tabStore.ownPanels }
+        set { tabStore.ownPanels = newValue }
+    }
+
+    /// The side panel hidden with ⌘B; a switch of mode shows it again.
+    package var isSidebarHidden: Bool {
+        get { panels.isSidebarHidden }
+        set { panels.isSidebarHidden = newValue }
+    }
+
+    /// The Files panel right of the Workspaces work area (⇧⌘E); hidden at launch, and only ⇧⌘E and its button change it.
+    package var isFilesPanelShown: Bool {
+        get { panels.isFilesPanelShown }
+        set { panels.isFilesPanelShown = newValue }
+    }
+
+    /// The Git log panel at the bottom of the work area (⌘9).
+    package var isGitLogOpen: Bool {
+        get { panels.isGitLogOpen }
+        set { panels.isGitLogOpen = newValue }
     }
 
     /// What the screens of this store of a server's place call there; `nil` for this Mac's.
