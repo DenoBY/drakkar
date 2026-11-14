@@ -558,7 +558,6 @@ private final class QuietMachines: WorkspaceMoving, PlaceAdding, RemoteFolderBro
     func chooseFolder() {}
     func check(folder: String) {}
     func setUpGitAccess() {}
-    func newWorkspace() {}
     func initializeGit() {}
     func list(_ path: String, on machine: String) {}
     func open(_ path: String, on machine: String, separately: Bool) {}

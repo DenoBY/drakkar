@@ -120,7 +120,7 @@ package final class PlaceSheets {
                 )
                 return
             }
-            adder.actions = actions(ofProjectAt: root, on: target.server, hostId: target.hostId)
+            adder.actions = actions(ofProjectAt: root, on: target.server)
             open = (model, adder)
             let card = MachineSheets.card(of: model)
             let close = model.onClose

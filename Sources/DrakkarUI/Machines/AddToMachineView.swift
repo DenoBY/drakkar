@@ -272,8 +272,7 @@ struct AddToMachineView: View {
             case .cloning, .sending:
                 MachineButton(title: "Cancel") { model.cancel() }
             case .done:
-                MachineButton(title: "Close") { model.onClose() }
-                MachineButton(title: "New workspace on \(model.machine)", kind: .primary) { model.confirm() }
+                MachineButton(title: "Done", kind: .primary) { model.confirm() }
                     .keyboardShortcut(.defaultAction)
             }
         }

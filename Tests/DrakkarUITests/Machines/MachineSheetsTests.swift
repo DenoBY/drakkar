@@ -17,7 +17,6 @@ private final class Recorder: WorkspaceMoving, AutomationMoving, PlaceAdding, Re
     func chooseFolder() { asked.append("choose") }
     func check(folder: String) { asked.append("check \(folder)") }
     func setUpGitAccess() { asked.append("git access") }
-    func newWorkspace() { asked.append("new workspace") }
     func initializeGit() { asked.append("git init") }
     func list(_ path: String, on machine: String) { asked.append("list \(path) on \(machine)") }
     func open(_ path: String, on machine: String, separately: Bool) {
@@ -302,6 +301,25 @@ struct MachineSheetsTests {
         model.sendInstead()
         #expect(model.way == .send)
         #expect(recorder.asked == ["check ~/projects/drakkar", "add clone ~/projects/drakkar"])
+    }
+
+    @Test func addToDoneClosesOnReturnAndAsksNothingMore() {
+        let recorder = Recorder()
+        let model = AddToMachineModel(
+            project: "drakkar",
+            machine: "dev-4",
+            origin: "github.com:DenoBY/drakkar",
+            path: "~/projects/drakkar",
+            adder: recorder
+        )
+        var closed = 0
+        model.onClose = { closed += 1 }
+        model.added(path: "~/projects/drakkar", head: "main at a41c9e2")
+        #expect(model.hints == [KeyHint("↵", "done")])
+        model.confirm()
+        model.cancel()
+        #expect(closed == 2)
+        #expect(recorder.asked.isEmpty)
     }
 
     @Test func useAFolderSaysWhyAFolderIsNotTheProjectAndWaitsForItsServer() {

@@ -45,8 +45,6 @@ package protocol PlaceAdding: AnyObject {
     func check(folder: String)
     /// Settings › Machines on the machine's git access.
     func setUpGitAccess()
-    /// New workspace in the project on the machine, once it is there.
-    func newWorkspace()
     /// Makes a repository of a folder without git.
     func initializeGit()
 }
@@ -143,7 +141,7 @@ package final class AddToMachineModel {
         return true
     }
 
-    /// The button: adds the place by the way picked, or opens New workspace once it is there.
+    /// The button: adds the place by the way picked, or closes the card once it is there.
     package func confirm() {
         switch stage {
         case .choose:
@@ -154,7 +152,6 @@ package final class AddToMachineModel {
                 ? .sending(sendSteps(sent: nil)) : way == .clone ? .cloning(0, "Connecting to origin…") : .choose
             adder.add(way, at: path)
         case .done:
-            adder.newWorkspace()
             onClose()
         case .cloning, .sending:
             break
@@ -249,7 +246,8 @@ package final class AddToMachineModel {
         case .choose:
             folderWithoutGit == nil ? [KeyHint("↵", "add"), KeyHint("Esc", "cancel")] : [KeyHint("Esc", "cancel")]
         case .cloning, .sending: [KeyHint("Esc", "cancel")]
-        case .done: [KeyHint("↵", "new workspace"), KeyHint("Esc", "close")]
+        // Esc closes too; the line names the key once.
+        case .done: [KeyHint("↵", "done")]
         }
     }
 

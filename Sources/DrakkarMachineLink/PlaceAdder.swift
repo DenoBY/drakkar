@@ -47,8 +47,6 @@ package final class PlaceAdder: PlaceAdding {
     package struct Actions {
         /// Set up git access…: where the server's key for its hostings is.
         package var setUpGitAccess: () -> Void = {}
-        /// New workspace on <server>, once the project is there.
-        package var newWorkspace: () -> Void = {}
         /// git init…: a repository of the project's folder on this Mac.
         package var initializeGit: () -> Void = {}
         /// Choose…: the picker of the server's folders, which fills the Folder field.
@@ -186,10 +184,6 @@ package final class PlaceAdder: PlaceAdding {
 
     package func setUpGitAccess() {
         actions.setUpGitAccess()
-    }
-
-    package func newWorkspace() {
-        actions.newWorkspace()
     }
 
     package func initializeGit() {
