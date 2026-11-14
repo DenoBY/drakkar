@@ -73,7 +73,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
             var look = ReviewTargetLook(workspace, in: project)
             if workspace === current { look.useCounts(of: store) }
             let row = TargetRow(workspace: workspace, look: look, isCurrent: workspace === current)
-            row.indent = CGFloat(depth) * Dims.targetChildIndent
+            row.indent = WorkspaceRowContent.indent(ofDepth: depth)
             add(row, height: Dims.targetRowHeight)
         }
         func copies(under parent: WorkspaceModel, depth: Int) {
@@ -91,9 +91,7 @@ final class ReviewTargetMenu: Surface, OverlayMenu {
                 color: Theme.Color.textMuted
             )
             // Under the copies' names.
-            let left =
-                CGFloat(depth - 1) * Dims.targetChildIndent
-                + SidebarGridMetrics.nameX(level: 1, parentText: Dims.targetTextX)
+            let left = WorkspaceRowContent.indent(ofDepth: depth - 1) + SidebarGridMetrics.nameX(level: 1)
             note.frame = NSRect(
                 x: padding + left,
                 y: y + Dims.targetCopyNoteTop,
@@ -235,9 +233,9 @@ private final class MenuCaps: FlippedView {
         super.layout()
         let height = label.fittingSize.height
         label.frame = NSRect(
-            x: ReviewMetrics.targetRowLeft,
+            x: ReviewMetrics.targetLabelLeft,
             y: (bounds.height - height) / 2,
-            width: bounds.width - ReviewMetrics.targetRowLeft,
+            width: bounds.width - ReviewMetrics.targetLabelLeft,
             height: height
         )
     }
@@ -321,7 +319,7 @@ private final class TargetRow: TargetMenuRow {
         typealias Dims = ReviewMetrics
         let height = bounds.height
         let dotSize = Dims.targetDot
-        let left = indent + Dims.targetRowLeft
+        let left = indent + WorkspaceRowContent.dotX
         dot.frame = NSRect(x: left, y: (height - dotSize) / 2, width: dotSize, height: dotSize)
         let countsWidth = counts.fittingWidth
         let statWidth = countsWidth + Dims.targetStatPadding * 2
@@ -339,7 +337,7 @@ private final class TargetRow: TargetMenuRow {
             width: countsWidth,
             height: countsHeight
         )
-        let textX = indent + Dims.targetTextX
+        let textX = indent + WorkspaceRowContent.textX
         let textWidth = max(0, statX - Dims.targetRowGap - textX)
         let nameHeight = name.fittingSize.height
         let top = (height - nameHeight - Dims.targetNoteLine) / 2
@@ -350,16 +348,12 @@ private final class TargetRow: TargetMenuRow {
 
 /// An agent's copy under its parent: the sidebar's row of the copy, its `⑂` under the parent's name.
 private final class CopyTargetRow: TargetMenuRow {
-    private let row = AgentCopyRow(
-        level: 1,
-        parentText: ReviewMetrics.targetTextX,
-        rightPadding: ReviewMetrics.targetRowRight
-    )
+    private let row = AgentCopyRow(level: 1, rightPadding: ReviewMetrics.targetRowRight)
 
     /// Creates the row of `copy`, `depth` steps in: one under main or a top workspace.
     init(copy: WorkspaceModel, in project: ProjectStore, depth: Int, isCurrent: Bool) {
         super.init(workspace: copy, isCurrent: isCurrent)
-        row.depthIndent = CGFloat(depth - 1) * ReviewMetrics.targetChildIndent
+        row.depthIndent = WorkspaceRowContent.indent(ofDepth: depth - 1)
         row.show(copy: copy, in: project, state: CopyStateDisplay(copy, in: project))
         setAccessibilityLabel("\(row.accessibilityLabel() ?? ""), \(row.spokenState)")
         addSubview(row)

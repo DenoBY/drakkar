@@ -117,13 +117,13 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("In Review's target list a copy's ⑂ sits at 22, its name at 39 and its state 8 from the right")
+    @Test("In Review's target list a copy's ⑂ sits at 30, its name at 47 and its state 8 from the right")
     func targetListColumns() {
-        let row = AgentCopyRow(level: 1, parentText: ReviewMetrics.targetTextX, rightPadding: 8)
+        let row = AgentCopyRow(level: 1, rightPadding: 8)
         row.show(name: "fix/flaky-stale-lock", state: .state(.working), hint: nil)
         _ = laidOut(row)
-        #expect(frames(of: IconView.self, in: row).first?.minX == 22.5)
-        #expect(frames(of: TextLabel.self, in: row).first?.minX == 39)
+        #expect(frames(of: IconView.self, in: row).first?.minX == 30.5)
+        #expect(frames(of: TextLabel.self, in: row).first?.minX == 47)
         let state = row.subviews.compactMap { $0 as? CopyStateView }.first
         #expect(state?.frame.maxX == width - 8)
     }

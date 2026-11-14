@@ -65,16 +65,14 @@ package enum SidebarGridMetrics {
         iconX(level: level) - (chevronSlot + chevronGap)
     }
 
-    /// Left edge of the icon column of a row at `level`, level 1 under the text of its parent row, which
-    /// starts at `parentText`: 30, 47, 64 under a workspace's row.
-    static func iconX(level: Int, parentText: CGFloat = WorkspaceRowContent.textX) -> CGFloat {
-        parentText + CGFloat(level - 1) * levelStep
+    /// Left edge of the icon column of a row at `level`, level 1 under the text of a workspace's row: 30, 47, 64.
+    static func iconX(level: Int) -> CGFloat {
+        WorkspaceRowContent.textX + CGFloat(level - 1) * levelStep
     }
 
-    /// Left edge of the name of a row at `level` under a parent whose text starts at `parentText`: 47, 64, 81
-    /// under a workspace's row.
-    static func nameX(level: Int, parentText: CGFloat = WorkspaceRowContent.textX) -> CGFloat {
-        iconX(level: level, parentText: parentText) + iconColumn + nameGap
+    /// Left edge of the name of a row at `level`: 47, 64, 81.
+    static func nameX(level: Int) -> CGFloat {
+        iconX(level: level) + iconColumn + nameGap
     }
 
     /// Width of the status column around a dot and the word before it, `content` wide: the dot alone at
@@ -119,6 +117,9 @@ struct WorkspaceRowContent: Equatable {
     /// Left edge of the name and the note in a row at depth 0, past the padding, the dot's column and
     /// the gap: the links under the row start here too, so both take this one sum of scaled lengths.
     static let textX = RowMetrics.dotX + RowMetrics.dotColumn + RowMetrics.dotGap
+
+    /// Left edge of a depth 0 row's dot; Review's target rows put theirs here too.
+    static let dotX = RowMetrics.dotX
 
     /// Where the centre of a depth 0 row's dot stands: what lines up under the ring in the sidebar uses it.
     static let dotCenterX = RowMetrics.dotX + Metrics.dotLarge / 2

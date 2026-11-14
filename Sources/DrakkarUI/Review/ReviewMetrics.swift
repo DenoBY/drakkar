@@ -81,19 +81,14 @@ enum ReviewMetrics {
     static let targetMenuWidth = Scale.length(340)
     static let targetMenuGap = Scale.length(4)
     static let targetMenuPadding = Scale.length(6)
-    /// A row: at least 44 tall, `padding: 4px 8px 4px 10px`, columns `10px 1fr auto` 10 apart.
+    /// A row: at least 44 tall, `padding: 4px 8px`, its dot and text where the sidebar's rows have them.
     static let targetRowHeight = Scale.length(44)
-    static let targetRowLeft = Scale.length(10)
     static let targetRowRight = Scale.length(8)
+    /// Left edge of a caps group label.
+    static let targetLabelLeft = Scale.length(10)
     /// Between a row's text and its chip.
     static let targetRowGap = Scale.length(10)
-    /// Between a row's dot and its text: with the label's own inset, 6.
-    static let targetTextGap = Scale.length(4)
-    /// Left edge of a top row's text: an agent's copy under it has its `⑂` here.
-    static let targetTextX = targetRowLeft + targetDot + targetTextGap
     static let targetNoteLine = Scale.length(16)
-    /// A child workspace sits one step in.
-    static let targetChildIndent = Scale.length(12)
     /// An agent's copy: the sidebar's row of a copy, as tall; the clean-copies line under them.
     static let targetCopyHeight: CGFloat = Metrics.subRowHeight
     /// The clean-copies line: `padding: 2px 8px 6px`, under the copies' names, 16-point line.
