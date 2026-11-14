@@ -4,6 +4,7 @@ import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -402,21 +403,30 @@ struct BackgroundTasksTests {
 
     @Test("A shell that listens on a port of its own while it works, as a check whose tests serve, is waited for")
     func busyListenerIsNoServer() async throws {
-        let agent = try await agent(settle: .milliseconds(300))
+        let agent = try await agent(settle: .seconds(1))
+        // The time the checks go by stands still unless the test moves it: under load a check may come late.
+        let clock = agent.harness.probeClock.stop()
         let probe = agent.harness.serverProbe
+        let checks = { probe.asked.withLock { $0.count } }
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
         probe.working.withLock { $0 = ["Scripts/check.sh"] }
         #expect(await agent.listProcess(4242))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop("[\(Payload.shell("b1", "Scripts/check.sh"))]"))
-        #expect(await eventually { probe.asked.withLock { $0.count } >= 3 })
-        try await Task.sleep(for: .milliseconds(600))
+        #expect(await eventually { await agent.hostBackground()?.listeningSince["b1"] != nil })
+        // Past serverSettle, two more checks: the second starts once the first, which found it at work, was taken.
+        clock.now += .seconds(2)
+        var before = checks()
+        #expect(await eventually { checks() >= before + 2 })
+        #expect(await agent.hostBackground()?.servers == [])
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.pane.subagents.servers.isEmpty)
         #expect(agent.posted.isEmpty)
 
-        // It idles, listening: a server after all.
+        // It idles, listening: a server once a check found it quiet and serverSettle passed.
         probe.working.withLock { $0 = [] }
+        before = checks()
+        #expect(await eventually { checks() >= before + 2 })
+        clock.now += .seconds(2)
         #expect(await eventually { agent.pane.status == .done })
         #expect(await eventually { agent.posted == ["Finished"] })
     }
@@ -443,16 +453,22 @@ struct BackgroundTasksTests {
 
     @Test("Tests that listen on a port the system gave them are no server: waiting · 1 shell, no Finished")
     func testsListeningAreNoServer() async throws {
-        let agent = try await agent(probe: DarwinServerProbe())
+        let probe = CountedProbe(DarwinServerProbe())
+        let agent = try await agent(probe: probe)
         let tests =
-            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo tests"#
-        let shell = try Self.runInBackground(tests)
+            #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); print("listening", flush=True); time.sleep(60)'; echo tests"#
+        let output = Pipe()
+        let shell = try Self.runInBackground(tests, output: output)
         defer { Self.end(shell.processIdentifier) }
         #expect(await agent.listProcess(getpid()))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop(try Payload.shellList("b1", tests)))
-        // Long enough for python to bind and for many checks.
-        try await Task.sleep(for: .milliseconds(1500))
+        var lines = output.fileHandleForReading.bytes.lines.makeAsyncIterator()
+        #expect(try await lines.next() == "listening")
+        // Two more checks: the second starts once the first, which found python listening, was taken.
+        let before = probe.checks
+        #expect(await eventually { probe.checks >= before + 2 })
+        #expect(await agent.hostBackground()?.servers == [])
         #expect(agent.pane.statusWord == "waiting · 1 shell")
         #expect(agent.pane.subagents.servers.isEmpty)
         #expect(agent.posted.isEmpty)
@@ -483,11 +499,12 @@ struct BackgroundTasksTests {
 
     /// Runs `command` in the background as Claude Code's Bash tool does: in a shell whose `-c` script
     /// `eval`s it single-quoted.
-    private static func runInBackground(_ command: String) throws -> Process {
+    private static func runInBackground(_ command: String, output: Pipe? = nil) throws -> Process {
         let quoted = "'" + command.replacing("'", with: #"'"'"'"#) + "'"
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/zsh")
         shell.arguments = ["-c", "eval \(quoted) < /dev/null && pwd -P >| /dev/null"]
+        if let output { shell.standardOutput = output }
         try shell.run()
         return shell
     }
@@ -690,4 +707,22 @@ func statusWordParts() {
         nil,
         AgentStatus.notFound.word
     )
+}
+
+/// A probe that counts its checks.
+private final class CountedProbe: ServerProbe, Sendable {
+    private let probe: any ServerProbe
+    private let count = Mutex(0)
+
+    init(_ probe: any ServerProbe) {
+        self.probe = probe
+    }
+
+    /// How many checks started.
+    var checks: Int { count.withLock { $0 } }
+
+    func activity(of commands: [String: String], under pid: Int32) async -> [String: ShellActivity] {
+        count.withLock { $0 += 1 }
+        return await probe.activity(of: commands, under: pid)
+    }
 }
