@@ -104,7 +104,7 @@ enum ProjectSwitchFocusScenario {
     }
 
     /// A point of the project tab `name` where a click reaches the tab itself: a label would take it first.
-    private static func tabSpot(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
+    static func tabSpot(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
         let bar = try s.found(s.ui.views(in: window).compactMap { $0 as? TitleBarView }.first, "the title bar")
         // The bar makes its tabs anew on any change of a project and places them on the next layout pass.
         bar.layoutSubtreeIfNeeded()

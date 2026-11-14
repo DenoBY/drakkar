@@ -595,7 +595,7 @@ enum ServerPlaceScenario {
     }
 
     /// Clicks the row of main on `machine` in the sidebar on screen.
-    private static func clickMain(on machine: String, in window: NSWindow, s: ScenarioContext) throws {
+    static func clickMain(on machine: String, in window: NSWindow, s: ScenarioContext) throws {
         let row = try mainRow(on: machine, in: window)
         try s.user.click(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil), in: window)
     }

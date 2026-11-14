@@ -38,7 +38,7 @@ enum ServerScratchScenario {
     }
 
     /// What the server's claude prints when it starts.
-    private static let banner = "Fake claude on the server"
+    static let banner = "Fake claude on the server"
     /// Where the session's id goes between the launches.
     private static func keptFile(_ s: ScenarioContext) -> URL {
         s.root.url.appending(path: "server-scratch-session")
@@ -278,8 +278,8 @@ enum ServerScratchScenario {
     }
 
     /// A Claude Code of `version` for the server's host, signed in, that prints ``banner`` and answers each line typed
-    /// to it: the fixture has no curl to download one.
-    private static func plantedClaude(_ version: String) -> String {
+    /// to it, `size` with the rows and columns of its terminal: the fixture has no curl to download one.
+    static func plantedClaude(_ version: String) -> String {
         let program = """
             #!/bin/sh
             case "$1" in
@@ -287,7 +287,9 @@ enum ServerScratchScenario {
             auth) echo '{"loggedIn":true,"authMethod":"claude.ai"}' ;;
             *)
                 echo '\(banner)'
-                while IFS= read -r line; do echo "said: $line"; done
+                while IFS= read -r line; do
+                    if [ "$line" = size ]; then echo "size: $(stty size </dev/tty)"; else echo "said: $line"; fi
+                done
                 ;;
             esac
             """

@@ -223,6 +223,37 @@ struct AttachTests {
     }
 
     @Test
+    func helperOfANewSurfaceTakesTheWholeScreen() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let first = FrameConnection(transport: try LocalSocket.dial(broker.socketPath), role: .client)
+        await first.start()
+        let open = RPCRequest(
+            id: RequestID(rawValue: 1),
+            method: RPCMethod.attachOpen.name,
+            params: AttachOpenParams(pane: "pane", token: token, size: TerminalSize(cols: 80, rows: 24), inputStream: 1)
+        )
+        try first.sendRPC(try RPCCoding.encode(open))
+        var shown: [UInt8] = []
+        let stream = await first.inboundStream(1)
+        #expect(await eventually { terminals.attaches.count == 1 })
+        await terminals.send(Array("live".utf8))
+        for try await chunk in stream {
+            shown += chunk.bytes
+            if shown == Array("\u{1B}cscreenlive".utf8) { break }
+        }
+        await first.close()
+        #expect(await eventually { terminals.detaches == 1 })
+        let second = try helper(pane: "pane", token: token)
+        #expect(await eventually { second.written == "\u{1B}cscreen" })
+        #expect(terminals.attaches.last?.resume == nil)
+        await terminals.end()
+        #expect(await second.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
     func connectionThatNamesNoPaneInTimeIsClosed() async throws {
         let broker = AttachBroker(socketPath: folder.directory.file("silent.sock"), openTimeout: .milliseconds(100))
         try await broker.start()

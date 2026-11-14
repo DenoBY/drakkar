@@ -198,6 +198,8 @@ package actor AttachBroker {
             return
         }
         panes[params.pane]?.size = params.size
+        // A new helper runs in a new surface, whose screen is empty: it takes a snapshot, not what followed the last.
+        panes[params.pane]?.position = nil
         let stream: UInt32 = 1
         reply(id, TerminalAttachment(streamId: stream), on: connection)
         let input = await connection.inboundStream(params.inputStream)

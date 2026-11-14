@@ -234,7 +234,8 @@ package final class TerminalPool {
     }
 
     private func prune() {
-        var alive = Set(store.projects.flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
+        // The tabs of the servers' places too: their stores are not among the projects.
+        var alive = Set(store.projects.flatMap(\.placeGroup).flatMap(\.tabs).flatMap(\.orderedPanes).map(\.id))
         if let scratch = store.scratch.pane { alive.insert(scratch.id) }
         alive.formUnion(store.inboxPanes.allPanes.map(\.id))
         alive.formUnion(store.hostLogs.allPanes.map(\.id))
