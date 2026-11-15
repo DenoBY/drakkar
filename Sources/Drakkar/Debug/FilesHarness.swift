@@ -22,7 +22,8 @@ import Foundation
 /// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
 /// serveroff (the project's language servers not allowed yet: the question under the tabs),
-/// serversettings (Workspace settings once they are allowed: the Revoke line).
+/// serversettings (Workspace settings once they are allowed: the Revoke line), tree-deep (the tree four levels deep,
+/// to `daemon/proto/v1/frames.py`, which the worktree must hold beside `daemon/proto/codec.py`).
 /// `DRAKKAR_WINDOW_WIDTH=<points>` sets the window's width, for the narrow status bar.
 @MainActor
 final class FilesHarness {
@@ -198,8 +199,15 @@ final class FilesHarness {
             await makeConflict(files: files)
             if state != "conflict" { await showDifference(in: window) }
         default:
+            openDeepFile(files: files)
             await showMarkdownOrMarkers(files: files, window: window)
         }
+    }
+
+    /// For `tree-deep`, opens `daemon/proto/v1/frames.py` beside conn.py: the active file's folders open in the tree.
+    private func openDeepFile(files: FilesStore) {
+        guard state == "tree-deep", let conn = files.active else { return }
+        files.open("daemon/proto/v1/frames.py", in: conn.copy)
     }
 
     /// README.md in Split or Preview; for `markers`, the bar over conn.py with its conflict markers, and for

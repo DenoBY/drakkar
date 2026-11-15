@@ -285,7 +285,7 @@ final class TreeRowPainter {
     /// True when `x`, from the row's left edge, is on the chevron of a row of `depth` or just by it.
     static func isOnChevron(_ x: CGFloat, depth: Int) -> Bool {
         let start = rowStart(depth)
-        return x >= start - gap && x <= start + ReviewMetrics.chevron + gap
+        return x >= start - gap && x <= start + ReviewMetrics.chevron + ReviewMetrics.chevronGap
     }
 
     private func stamp(_ text: TreeRowText) -> TextStamp {
@@ -339,7 +339,7 @@ final class TreeRowPainter {
         }
         var parts: [Part] = []
         if let open = look.folds { parts.append(.chevron(open: open, x: x)) }
-        x += ReviewMetrics.chevron + Self.gap
+        x += ReviewMetrics.chevron + ReviewMetrics.chevronGap
         parts.append(.icon(look.icon ?? .folder, x: x))
         x += FileIcon.slot + FileIcon.nameGap
         switch look.kind {

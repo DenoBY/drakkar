@@ -45,6 +45,8 @@ enum ReviewMetrics {
     /// folder's icon does, past the chevron's room.
     static let treeIndent = FilesMetrics.treeIndent
     static let chevron: CGFloat = 10
+    /// From the chevron to the icon, as in the Files tree: a child's chevron stands centred under its parent's icon.
+    static let chevronGap = FilesMetrics.treeChevronGap
     /// A line icon such as the Rollback dialog's file outline; tree rows use the 16-point `FileIcon.slot`.
     static let folderIcon: CGFloat = 14
     static let filesHeaderBottom = Scale.length(4)

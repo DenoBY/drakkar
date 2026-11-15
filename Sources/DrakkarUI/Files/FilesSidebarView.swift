@@ -267,8 +267,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         guard let event = NSApp.currentEvent else { return false }
         let x = table.convert(event.locationInWindow, from: nil).x
         let start = FilesMetrics.treeLeftPadding + CGFloat(row.depth) * FilesMetrics.treeIndent
-        let slop = FilesMetrics.treeGap
-        return x >= start - slop && x <= start + FilesMetrics.treeChevron + slop
+        // A little room left of the chevron; on its right only the gap up to the icon.
+        return x >= start - FilesMetrics.treeGap && x <= start + FilesMetrics.treeChevron + FilesMetrics.treeChevronGap
     }
 
     // MARK: - Keys
@@ -717,7 +717,7 @@ final class TreeCell: Surface {
             width: Dims.treeChevron,
             height: Dims.treeChevron
         )
-        x += Dims.treeChevron + Dims.treeGap
+        x += Dims.treeChevron + Dims.treeChevronGap
         if isNote {
             // A note lines up with the icons of the folder's rows; its own icon is 13 points.
             icon.frame = NSRect(

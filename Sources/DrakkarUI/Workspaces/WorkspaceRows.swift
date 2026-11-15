@@ -40,15 +40,16 @@ private enum RowMetrics {
 ///
 /// Left: a row of level L has the icon in a 14-point column, a gap of 3, then the name; each level is 17
 /// further in, so a level's icon stands under its parent's text, level 1's under the workspace's. The group's
-/// 10-point chevron ends 3 before the icon. Right: the dot ends 10 from the edge, so the dots of all
-/// rows stand in one column; a word stands 6 before the dot (a row without a dot keeps its place empty),
-/// everything else 8 before the word or the dot.
+/// 10-point chevron ends 5 before the icon, so under a tab its centre stands under the centre of the tab's glyph.
+/// Right: the dot ends 10 from the edge, so the dots of all rows stand in one column; a word stands 6 before
+/// the dot (a row without a dot keeps its place empty), everything else 8 before the word or the dot.
 package enum SidebarGridMetrics {
     /// How far each level sits in from the one above.
     package static let levelStep = Scale.length(17)
     static let chevronSlot: CGFloat = 10
-    /// Between the chevron and the icon column.
-    static let chevronGap: CGFloat = DesignTokens.Space.s3
+    /// Between the chevron and the icon column: the chevron's centre then stands under the centre of the icon
+    /// one level up (`levelStep − iconColumn / 2 − chevronSlot / 2`).
+    static let chevronGap = Scale.length(5)
     static let iconColumn = Scale.length(14)
     /// Between the icon column and the name.
     static let nameGap = Scale.length(3)
@@ -60,7 +61,7 @@ package enum SidebarGridMetrics {
     /// Between `+N −M` and the dot.
     static let countsGap = Scale.length(8)
 
-    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 17, 34, 51.
+    /// Left edge of the chevron slot of a row at `level`, 1 for a tab: 15, 32, 49.
     static func chevronX(level: Int) -> CGFloat {
         iconX(level: level) - (chevronSlot + chevronGap)
     }

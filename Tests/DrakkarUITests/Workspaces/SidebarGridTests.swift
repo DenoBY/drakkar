@@ -28,11 +28,21 @@ struct SidebarGridTests {
         }
     }
 
-    @Test("Each level is 17 further in: chevrons at 17, 34 and 51, icons at 30, 47 and 64, names at 47, 64 and 81")
+    @Test("Each level is 17 further in: chevrons at 15, 32 and 49, icons at 30, 47 and 64, names at 47, 64 and 81")
     func levels() {
-        #expect((1...3).map { SidebarGridMetrics.chevronX(level: $0) } == [17, 34, 51])
+        #expect((1...3).map { SidebarGridMetrics.chevronX(level: $0) } == [15, 32, 49])
         #expect((1...3).map { SidebarGridMetrics.iconX(level: $0) } == [30, 47, 64])
         #expect((1...3).map { SidebarGridMetrics.nameX(level: $0) } == [47, 64, 81])
+    }
+
+    @Test("A group's chevron stands centred under the icon one level up: under a tab, at 37 under its glyph")
+    func chevronUnderParentIcon() {
+        typealias Grid = SidebarGridMetrics
+        for level in 2...3 {
+            let chevronMid = Grid.chevronX(level: level) + Grid.chevronSlot / 2
+            #expect(chevronMid == Grid.iconX(level: level - 1) + Grid.iconColumn / 2)
+        }
+        #expect(Grid.chevronX(level: 2) + Grid.chevronSlot / 2 == 37)
     }
 
     @Test("The status column is the dot alone, wider only by a word before it")
@@ -55,12 +65,12 @@ struct SidebarGridTests {
         copy.show(name: "agent-a19", state: .state(.clean), hint: "")
         // The chevron, then the ⑂ centred in its 14-point column.
         let groupIcons = frames(of: IconView.self, in: laidOut(group))
-        #expect(groupIcons.map(\.minX) == [17, 30.5])
+        #expect(groupIcons.map(\.minX) == [15, 30.5])
         #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 47.5)
 
         group.tabIndent = SidebarGridMetrics.levelStep
         copy.tabIndent = SidebarGridMetrics.levelStep
-        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [34, 47.5])
+        #expect(frames(of: IconView.self, in: laidOut(group)).map(\.minX) == [32, 47.5])
         #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 64.5)
     }
 

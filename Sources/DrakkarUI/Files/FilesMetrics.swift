@@ -22,6 +22,12 @@ enum FilesMetrics {
     /// Line icons (folders, files of no known type) fill the whole 16-point slot (`FileIcon.slot`), as type
     /// icons do and as the Git log's branch tree draws its folders.
     static let treeIcon: CGFloat = 16
+    /// From the chevron to the icon, so a child's chevron stands centred under its parent's icon.
+    ///
+    /// `treeIndent + treeChevron / 2 == treeChevron + treeChevronGap + treeIcon / 2`. A file keeps the chevron's
+    /// room empty, so the icons of one level stand in one column.
+    static let treeChevronGap = Scale.length(3)
+    /// Between a note's lock and its text, and between a link's name and its target.
     static let treeGap = Scale.length(6)
     /// A link's arrow badge: 9 points over the folder icon's corner, 3 points out.
     static let treeLinkBadge: CGFloat = 9
