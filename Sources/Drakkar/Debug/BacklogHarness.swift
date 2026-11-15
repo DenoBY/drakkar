@@ -13,20 +13,32 @@ import DrakkarUI
 /// and #18, which fix-reattach holds), backlog-many-menu (the right-click menu of #29 inside #30, #29 and #27),
 /// backlog-dialog (Add to Backlog over Workspaces),
 /// backlog-filter (the bug filter, its chip's menu open: the labels with their counts, bug ticked),
-/// backlog-empty (no tasks, no filter chips), multi-backlog (the folder of several repositories, the Project
-/// chip beside Status and Label, #34's `+3` beside the card) and multi-backlog-filter (the folder's Done and bug
-/// chips set, nothing shown: `0 of 11`).
+/// backlog-empty (no tasks, no filter chips), backlog-loading (the backlog never read: Loading backlog…; with
+/// `DRAKKAR_HARNESS_LOADING_FOR=<s>` it is read that many seconds after the start, the first task's card beside the list),
+/// multi-backlog (the folder of several repositories, the Project chip beside Status and Label, #34's `+3` beside
+/// the card) and multi-backlog-filter (the folder's Done and bug chips set, nothing shown: `0 of 11`).
 @MainActor
 enum BacklogHarness {
     /// The saved backlogs of the demo projects for `state`; `nil` for a state without the backlog.
     static func storage(for state: String) -> (any BacklogStorage)? {
         guard state.contains("backlog") else { return nil }
-        return HarnessBacklogStorage(empty: state == "backlog-empty")
+        let read: HarnessBacklogStorage.Read =
+            switch (state, ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_LOADING_FOR"].flatMap(Double.init)) {
+            case ("backlog-loading", nil): .never
+            case ("backlog-loading", let seconds?): .at(.now + .seconds(seconds))
+            default: .atOnce
+            }
+        return HarnessBacklogStorage(empty: state == "backlog-empty", read: read)
     }
 
     /// Shows the Backlog state `state` of `project` in `window`.
     static func show(_ state: String, project: ProjectStore, mode: BacklogMode, window: NSWindow) async {
         guard let backlog = project.rootBacklog else { return }
+        if state == "backlog-loading" {
+            // As at launch: the mode shows while the backlog is read.
+            project.show(.backlog)
+            return
+        }
         await backlog.load()
         takeTasks(of: project, in: backlog)
         let screen = mode.screen(of: project)
@@ -147,12 +159,27 @@ enum BacklogHarness {
 /// The made-up backlogs of drakkar and ivroshe; any other project has none.
 private final class HarnessBacklogStorage: BacklogStorage {
     private let isEmpty: Bool
+    private let read: Read
 
-    init(empty: Bool) {
+    /// When a backlog is read.
+    enum Read {
+        case atOnce
+        case at(ContinuousClock.Instant)
+        case never
+    }
+
+    init(empty: Bool, read: Read) {
         isEmpty = empty
+        self.read = read
     }
 
     func load(project: String) async -> Backlog? {
+        switch read {
+        case .atOnce: break
+        case .at(let instant): try? await Task.sleep(until: instant)
+        // A stream nothing ever yields to: the read waits until its task is cancelled.
+        case .never: for await _ in AsyncStream(Void.self, { _ in }) {}
+        }
         guard !isEmpty else { return Backlog() }
         let now = Date()
         if project.hasSuffix("/ivroshe") { return Self.folder(now: now) }

@@ -473,6 +473,11 @@ extension BacklogScenario {
         } expect: {
             let page = try description(in: window, s: s)
             try s.check(page.isLoaded, "the description's page loaded", got: "not yet")
+            // The card shows whole once its description is drawn, never its header over an empty description.
+            try s.check(page.isDrawn, "the description's page drawn with its fonts", got: "not yet")
+            let title = try cardText(bugTitle, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(title.alphaValue, 1, "the card's title shown")
+            try ScenarioCheckFailure.requireEqual(page.alphaValue, 1, "the description shown")
             shown = page
         }
         let page = try s.found(shown, "the description's page")

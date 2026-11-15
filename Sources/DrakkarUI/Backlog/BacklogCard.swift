@@ -45,6 +45,7 @@ final class BacklogCard: BacklogTaskView {
         severalDocument.addSubview(severalLines)
         [editButton, projectsCaption, placeBlock, severalTitle, severalScroll, heldNote].forEach(addSubview)
         setAccessibilityLabel("Task")
+        preview.onDrawn = { [weak self] in self?.showWhenDrawn() }
         startRendering()
     }
 
@@ -52,6 +53,7 @@ final class BacklogCard: BacklogTaskView {
 
     override func render() {
         super.render()
+        defer { showWhenDrawn() }
         guard let task else { return }
         let editing = isEditing
         let selected = controller.selectedTasks
@@ -71,6 +73,13 @@ final class BacklogCard: BacklogTaskView {
         let held = selected.filter { controller.isHeld($0) }
         heldNote.isHidden = held.isEmpty
         heldNote.stringValue = Self.heldSentence(of: held)
+    }
+
+    /// Shows the card whole only once its description's first page is drawn: until then its place is its fill alone,
+    /// and the number, the selects and the title never stand over an empty description.
+    private func showWhenDrawn() {
+        let alpha: CGFloat = preview.isHidden || preview.isDrawn ? 1 : 0
+        for view in subviews where view.alphaValue != alpha { view.alphaValue = alpha }
     }
 
     /// `#31 title` per task, in the words ⌘C copies them, the titles in one column and wrapped within it.

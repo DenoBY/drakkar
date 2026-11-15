@@ -15,6 +15,9 @@ package final class BacklogStore {
     package private(set) var backlog = Backlog()
     /// True once the saved backlog is read.
     package private(set) var isLoaded = false
+    /// True once the read has taken longer than the loading delay: the screen says it is loading rather than show
+    /// an empty backlog, and a quick read shows nothing in between.
+    package private(set) var isLoadingShown = false
     /// Tells whether the project lists the workspace at a normalized path: such a workspace holds its task.
     ///
     /// ``AppStore`` fills it.
@@ -28,13 +31,21 @@ package final class BacklogStore {
     @ObservationIgnored private let storage: (any BacklogStorage)?
     @ObservationIgnored private var waitingEvents: [BacklogEvent] = []
     @ObservationIgnored private var loading: Task<Void, Never>?
+    /// How long the read may take before the screen says it is loading.
+    @ObservationIgnored private let loadingDelay: Duration
+    @ObservationIgnored private var loadingShown: Task<Void, Never>?
     private static let log = Logger(subsystem: "dev.drakkar", category: "backlog")
 
     /// Creates the store of the project at the normalized `root`; `storage` `nil` keeps it only while
     /// Drakkar runs.
-    init(root: String, storage: (any BacklogStorage)?) {
+    init(root: String, storage: (any BacklogStorage)?, loadingDelay: Duration = .milliseconds(300)) {
         self.root = root
         self.storage = storage
+        self.loadingDelay = loadingDelay
+    }
+
+    isolated deinit {
+        loadingShown?.cancel()
     }
 
     package var tasks: [BacklogTask] { backlog.tasks }
@@ -55,6 +66,11 @@ package final class BacklogStore {
     func startLoading() {
         guard loading == nil else { return }
         loading = Task { await read() }
+        let delay = loadingDelay
+        loadingShown = Task { [weak self] in
+            guard (try? await Task.sleep(for: delay)) != nil, let self, !self.isLoaded else { return }
+            self.isLoadingShown = true
+        }
     }
 
     /// Reads the saved backlog, or waits for the read already started.
@@ -66,6 +82,9 @@ package final class BacklogStore {
     private func read() async {
         backlog = await storage?.load(project: root) ?? Backlog()
         isLoaded = true
+        loadingShown?.cancel()
+        loadingShown = nil
+        if isLoadingShown { isLoadingShown = false }
         // A Delete of an earlier run has no Undo any more: its batch left the trash with that run.
         let gone = Set(backlog.tasks.compactMap(\.deletion?.batch)).filter { !isUndoable($0) }
         let events = gone.map(BacklogEvent.batchPurged) + waitingEvents

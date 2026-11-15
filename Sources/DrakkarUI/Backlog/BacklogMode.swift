@@ -63,6 +63,9 @@ final class BacklogController {
     var machines: MachineMarks? { hooks?.machines }
     var tasks: [BacklogTask] { backlog?.tasks ?? [] }
 
+    /// True until the saved backlog is read: the screen shows neither the list nor an empty backlog.
+    var isReading: Bool { backlog.map { !$0.isLoaded } ?? false }
+
     func task(_ number: Int?) -> BacklogTask? {
         number.flatMap { backlog?.task($0) }
     }
@@ -455,6 +458,11 @@ private final class BacklogStatusBar: SessionsBarView {
     }
 
     private func render() {
+        if controller.isReading {
+            let loading = controller.backlog?.isLoadingShown == true
+            show(left: loading ? [StatusText.make("Loading backlog…")] : [], right: [])
+            return
+        }
         let screen = controller.screen
         let editing = screen.editing != nil
         let editHints = KeyHintLine.attributed([KeyHint("⌘↵", "save"), KeyHint("Esc", "cancel")])

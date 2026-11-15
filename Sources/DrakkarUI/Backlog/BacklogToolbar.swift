@@ -41,11 +41,11 @@ final class BacklogFilterChips {
         }
     }
 
-    /// Shows the filters of the screen: hidden while there is nothing to filter, Project only in a folder of
-    /// several repositories, each lit while it is set or its menu is open.
+    /// Shows the filters of the screen: hidden while there is nothing to filter or the backlog is still read,
+    /// Project only in a folder of several repositories, each lit while it is set or its menu is open.
     func show() {
         let screen = controller.screen
-        let hasChips = !controller.tasks.isEmpty || screen.isFiltered
+        let hasChips = !controller.isReading && (!controller.tasks.isEmpty || screen.isFiltered)
         status.isHidden = !hasChips
         label.isHidden = !hasChips
         project.isHidden = !hasChips || projectNames.isEmpty

@@ -38,6 +38,10 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private let flushBackground: RGBA?
     /// True once the first page finished loading.
     package private(set) var isLoaded = false
+    /// True once the first page is on screen with its fonts: before it the text is still unset or invisible.
+    package private(set) var isDrawn = false
+    /// Told once, when ``isDrawn`` turns true.
+    var onDrawn: (() -> Void)?
     private var isSplit = true
     /// The page to show once the first load finished, the line to scroll it to and whether it is split.
     private var pending: MarkdownPage?
@@ -91,6 +95,10 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         super.init(frame: .zero)
         let background = flush ?? Theme.Color.surfaceTerminal
         webView.underPageBackgroundColor = background.nsColor
+        // The page draws its own background: the view's white would show wherever the page is not drawn yet.
+        if webView.responds(to: NSSelectorFromString("setDrawsBackground:")) {
+            webView.setValue(false, forKey: "drawsBackground")
+        }
         webView.allowsMagnification = false
         webView.allowsBackForwardNavigationGestures = false
         webView.navigationDelegate = navigation
@@ -295,6 +303,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private func loaded() {
         isLoaded = true
         webView.isHidden = false
+        if !isDrawn { waitUntilDrawn() }
         // A new page has none of the areas.
         shownControls = nil
         controlsMoved()
@@ -308,6 +317,27 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         } else if let line = pendingLine {
             pendingLine = nil
             scroll(toLine: line)
+        }
+    }
+
+    /// Sets ``isDrawn`` once the loaded page has its fonts and has gone to the screen.
+    ///
+    /// The bundled fonts come after the page, and until they do its text is invisible; two frames after them the
+    /// page with them is on screen. A page out of sight gets no frames: there the wait ends after a moment.
+    private func waitUntilDrawn() {
+        Task { [weak self] in
+            let script = """
+                await document.fonts.ready;
+                await Promise.race([
+                    new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))),
+                    new Promise(done => setTimeout(done, 250)),
+                ]);
+                """
+            _ = await self?.evaluate(script, [:])
+            // Re-check after await: a reload after a crash may have drawn it meanwhile.
+            guard let self, !self.isDrawn else { return }
+            self.isDrawn = true
+            self.onDrawn?()
         }
     }
 

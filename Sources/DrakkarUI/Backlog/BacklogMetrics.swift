@@ -44,8 +44,9 @@ enum BacklogMetrics {
     static let chipGap = Scale.length(6)
     /// A line of the card's project chips and its +: the + is 20 square.
     static let chipLine = Scale.length(20)
-    /// The empty states: their block starts 170 below the list's top; 10 between its parts.
-    static let emptyTop = Scale.length(170)
+    /// The empty states: their block stands in the middle of the list's place, at least 24 below its top; 10
+    /// between its parts.
+    static let emptyMinTop = DesignTokens.Space.s24
     static let emptyGap = Scale.length(10)
     static let emptyIcon: CGFloat = 22
     static let emptyTextWidth = Scale.length(440)

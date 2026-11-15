@@ -76,6 +76,31 @@ struct BacklogStoreTests {
         #expect(written.nextNumber == 3)
     }
 
+    @Test("A read slower than the loading delay shows loading until the backlog is read")
+    func loadingShownWhileSlow() async throws {
+        let storage = HeldBacklogStorage(saved: try Self.saved())
+        let store = BacklogStore(root: "/projects/drakkar", storage: storage, loadingDelay: .milliseconds(20))
+        store.startLoading()
+        #expect(!store.isLoadingShown)
+        #expect(await eventually { store.isLoadingShown })
+        #expect(!store.isLoaded)
+        storage.release()
+        await store.load()
+        #expect(store.isLoaded)
+        #expect(!store.isLoadingShown)
+    }
+
+    @Test("A read that ends before the loading delay leaves loading off")
+    func quickReadShowsNoLoading() async throws {
+        let storage = HeldBacklogStorage(saved: try Self.saved())
+        // Longer than any run takes to read, so the delay never runs out here: only the read acts.
+        let store = BacklogStore(root: "/projects/drakkar", storage: storage, loadingDelay: .seconds(60))
+        storage.release()
+        await store.load()
+        #expect(store.isLoaded)
+        #expect(!store.isLoadingShown)
+    }
+
     @Test("A backlog read again while the host cannot be read stays as it is")
     func failedReloadKeepsTheBacklog() async throws {
         let storage = HeldBacklogStorage(saved: try Self.saved())

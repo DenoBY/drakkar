@@ -88,11 +88,17 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         shown.stringValue = screen.isFiltered ? "\(visible.count) of \(tasks.count)" : ""
         filters.show()
         newTask.toolTip = Keymap.tip("New task", command: "addToBacklog", in: controller.keymap)
+        // Until the backlog is read the area stays empty, and after the loading delay says it is loading.
+        let isReading = controller.isReading
         let state: BacklogEmptyView.State? =
-            tasks.isEmpty ? .noTasks : (visible.isEmpty ? .noMatch : nil)
+            if isReading {
+                controller.backlog?.isLoadingShown == true ? .loading : nil
+            } else {
+                tasks.isEmpty ? .noTasks : (visible.isEmpty ? .noMatch : nil)
+            }
         empty.show(state)
         let wasHidden = scroll.isHidden
-        scroll.isHidden = state != nil
+        scroll.isHidden = isReading || state != nil
         // A dialog closed over the empty list leaves the keyboard to the window; the list takes it with its rows.
         if wasHidden, !scroll.isHidden, window?.firstResponder === window, !isHiddenOrHasHiddenAncestor {
             focusList()
@@ -885,11 +891,11 @@ final class BacklogRowView: NSView {
     }
 }
 
-/// The list's place when there is nothing to list: an empty backlog with the ways to add a task, or no
-/// task the filters let through.
+/// The list's place when there is nothing to list: an empty backlog with the ways to add a task, no task the
+/// filters let through, or the backlog still being read; its block stands in the middle of the place.
 private final class BacklogEmptyView: NSView {
     enum State {
-        case noTasks, noMatch
+        case noTasks, noMatch, loading
     }
 
     private let controller: BacklogController
@@ -937,7 +943,16 @@ private final class BacklogEmptyView: NSView {
             message.isHidden = true
             button.title = "Clear filters"
             button.toolTip = nil
+        case .loading:
+            icon.icon = .backlog
+            title.stringValue = "Loading backlog…"
+            message.isHidden = true
         }
+        // Loading is no news: its line is quiet, and there is nothing to press.
+        let isLoading = state == .loading
+        title.font = (isLoading ? DesignTokens.Text.body : DesignTokens.Text.heading).nsFont
+        title.color = isLoading ? Theme.Color.textMuted : Theme.Color.textPrimary
+        button.isHidden = isLoading
         needsLayout = true
     }
 
@@ -974,7 +989,7 @@ private final class BacklogEmptyView: NSView {
             BacklogAddDialog.show(for: project, in: window, screen: controller.screen)
         case .noMatch:
             controller.screen.clearFilters()
-        case nil:
+        case .loading, nil:
             break
         }
     }
@@ -982,18 +997,26 @@ private final class BacklogEmptyView: NSView {
     override func layout() {
         super.layout()
         typealias Dims = BacklogMetrics
-        var y = Dims.emptyTop
         let size = Dims.emptyIcon
+        let titleHeight = CGFloat((state == .loading ? DesignTokens.Text.body : DesignTokens.Text.heading).lineHeight)
+        let messageWidth = min(Dims.emptyTextWidth, bounds.width - Dims.listSide * 2)
+        let messageHeight = message.isHidden ? 0 : message.fittingHeight(width: messageWidth)
+        let parts = [size, titleHeight, messageHeight, button.isHidden ? 0 : Dims.emptyButtonHeight].filter { $0 > 0 }
+        let height = parts.reduce(0, +) + Dims.emptyGap * CGFloat(parts.count - 1)
+        // In the middle of the place, any window height; a place too low for it keeps it clear of the top.
+        var y = max(Dims.emptyMinTop, ((bounds.height - height) / 2).rounded())
         icon.frame = NSRect(x: (bounds.width - size) / 2, y: y, width: size, height: size)
         y += size + Dims.emptyGap
-        let titleHeight = CGFloat(DesignTokens.Text.heading.lineHeight)
         title.frame = NSRect(x: 0, y: y, width: bounds.width, height: titleHeight)
         y += titleHeight + Dims.emptyGap
         if !message.isHidden {
-            let width = min(Dims.emptyTextWidth, bounds.width - Dims.listSide * 2)
-            let height = message.fittingHeight(width: width)
-            message.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: height)
-            y += height + Dims.emptyGap
+            message.frame = NSRect(
+                x: (bounds.width - messageWidth) / 2,
+                y: y,
+                width: messageWidth,
+                height: messageHeight
+            )
+            y += messageHeight + Dims.emptyGap
         }
         let buttonWidth = button.intrinsicContentSize.width
         button.frame = NSRect(
