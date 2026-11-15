@@ -34,7 +34,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private var machineChoices: [MachineFilterChoice] = []
     /// The machines the sessions live on, and the filter by one of them.
     var machines: MachineMarks?
-    /// The last listing shown, whose branches and counts the Branch menu lists.
+    /// The last listing shown, whose branches and counts the Branch menu lists; `nil` before the first one.
     private var listing: SessionListing?
     private var currentBranch = ""
     private let favourites = FilterToggle("Favourites", mark: .star)
@@ -73,8 +73,8 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         query.currentEditor()?.selectAll(nil)
     }
 
-    /// Shows the filters and counts of `listing`.
-    func show(_ listing: SessionListing, mainName: String, hasBranches: Bool) {
+    /// Shows the filters and counts of `listing`; before the first one, the filters alone.
+    func show(_ listing: SessionListing?, mainName: String, hasBranches: Bool) {
         let filter = store.filter
         if query.stringValue != filter.text, query.currentEditor() == nil { query.stringValue = filter.text }
         let hasText = !filter.text.isEmpty
@@ -84,10 +84,10 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         self.listing = listing
         currentBranch = mainName
         showBranch()
-        favourites.show(isOn: filter.favouritesOnly, count: listing.favourites)
-        liveOnly.show(isOn: filter.liveOnly, count: listing.live)
-        sdk.show(isOn: filter.showsSDK, count: listing.sdk)
-        shown.stringValue = "\(listing.rows.count) of \(listing.searched)"
+        favourites.show(isOn: filter.favouritesOnly, count: listing?.favourites)
+        liveOnly.show(isOn: filter.liveOnly, count: listing?.live)
+        sdk.show(isOn: filter.showsSDK, count: listing?.sdk)
+        shown.stringValue = listing.map { "\($0.rows.count) of \($0.searched)" } ?? ""
         needsLayout = true
     }
 
@@ -340,7 +340,8 @@ final class GlyphView: NSView {
     }
 }
 
-/// A toggle button with a checkbox or a star and a count: `☐ Live only 3`, `☆ Favourites 3`.
+/// A toggle button with a checkbox or a star and a count: `☐ Live only 3`, `☆ Favourites 3`; no count before the
+/// list is read.
 private final class FilterToggle: Panel {
     /// What shows the toggle is on: a ticked box, or a star filled in accent text.
     enum Mark {
@@ -352,7 +353,7 @@ private final class FilterToggle: Panel {
     private let title: String
     private let mark: Mark
     private var isOn = false
-    private var count = 0
+    private var count: Int?
 
     init(_ title: String, mark: Mark = .checkbox, hint: String? = nil) {
         self.title = title
@@ -361,7 +362,7 @@ private final class FilterToggle: Panel {
         toolTip = hint
     }
 
-    func show(isOn: Bool, count: Int) {
+    func show(isOn: Bool, count: Int?) {
         guard isOn != self.isOn || count != self.count else { return }
         self.isOn = isOn
         self.count = count
@@ -386,8 +387,10 @@ private final class FilterToggle: Panel {
     override var fittingSize: NSSize {
         typealias Dims = SessionListMetrics
         let titleWidth = ceil((title as NSString).size(withAttributes: titleAttributes).width)
-        let countWidth = ceil(("\(count)" as NSString).size(withAttributes: countAttributes).width)
-        let width = Dims.togglePadding * 2 + Dims.toggleBox + Dims.toggleGap * 2 + titleWidth + countWidth
+        let countWidth = count.map {
+            Dims.toggleGap + ceil(("\($0)" as NSString).size(withAttributes: countAttributes).width)
+        }
+        let width = Dims.togglePadding * 2 + Dims.toggleBox + Dims.toggleGap + titleWidth + (countWidth ?? 0)
         return NSSize(width: width, height: Dims.toggleHeight)
     }
 
@@ -406,6 +409,7 @@ private final class FilterToggle: Panel {
             at: NSPoint(x: x, y: (bounds.height - titleSize.height) / 2),
             withAttributes: titleAttributes
         )
+        guard let count else { return }
         x += ceil(titleSize.width) + Dims.toggleGap
         let countText = "\(count)" as NSString
         let countSize = countText.size(withAttributes: countAttributes)

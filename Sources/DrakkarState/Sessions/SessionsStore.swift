@@ -51,9 +51,15 @@ package final class SessionsStore {
     /// The list as the filters leave it, worked out off the main actor while the mode is on
     /// screen; `nil` until the first one is ready.
     package private(set) var listed: SessionListing?
+    /// True once the first list has taken longer than the loading delay: the screens say it is loading rather than
+    /// show an empty list, and a quick list shows nothing in between.
+    package private(set) var isLoadingShown = false
 
     @ObservationIgnored package let project: ProjectStore
     @ObservationIgnored private var listingTask: Task<Void, Never>?
+    /// How long the first list may take before the screens say it is loading.
+    @ObservationIgnored private let loadingDelay: Duration
+    @ObservationIgnored private var loadingTask: Task<Void, Never>?
     /// What the list follows of each place, by its machine.
     @ObservationIgnored private var follows: [HostID: PlaceFollow] = [:]
     /// The machine of the place each listed session ran in: its store is looked up in the project's places when asked,
@@ -66,8 +72,9 @@ package final class SessionsStore {
     private static let log = Logger(subsystem: "dev.drakkar", category: "session")
 
     /// Creates the store of `project` with its saved favourites; nothing is read until ``resume()``.
-    package init(project: ProjectStore) {
+    package init(project: ProjectStore, loadingDelay: Duration = .milliseconds(300)) {
         self.project = project
+        self.loadingDelay = loadingDelay
         if let saved = project.app?.preferences(for: project.project.root) {
             favourites = Set(saved.favouriteSessions)
             filter.favouritesOnly = saved.favouritesOnly
@@ -80,6 +87,7 @@ package final class SessionsStore {
     isolated deinit {
         for follow in follows.values { follow.cancel() }
         listingTask?.cancel()
+        loadingTask?.cancel()
     }
 
     // MARK: - Following the files
@@ -92,7 +100,18 @@ package final class SessionsStore {
         followSessionRequest(generation: followGeneration)
         followSummaries(generation: followGeneration)
         followListing(generation: followGeneration)
+        showLoadingIfSlow()
         viewer?.resume()
+    }
+
+    /// Sets ``isLoadingShown`` once the first list has not come within the loading delay.
+    private func showLoadingIfSlow() {
+        guard listed == nil, !isLoadingShown else { return }
+        let delay = loadingDelay
+        loadingTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: delay)) != nil, let self, self.listed == nil else { return }
+            self.isLoadingShown = true
+        }
     }
 
     /// Takes what ``ProjectStore/showSession(_:)`` asks, which with the mode already on screen, under the Inbox, comes
@@ -133,6 +152,8 @@ package final class SessionsStore {
         follows = [:]
         listingTask?.cancel()
         listingTask = nil
+        loadingTask?.cancel()
+        loadingTask = nil
         viewer?.pause()
     }
 
@@ -299,6 +320,9 @@ package final class SessionsStore {
             // Re-check after await: a newer change or a pause may have come meanwhile.
             guard !Task.isCancelled, let self, generation == self.followGeneration else { return }
             self.listed = listing
+            self.loadingTask?.cancel()
+            self.loadingTask = nil
+            if self.isLoadingShown { self.isLoadingShown = false }
         }
     }
 

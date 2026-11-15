@@ -46,6 +46,7 @@ final class SessionListScreen: Panel {
         actions.reconnect = { [weak machines] machine in machines?.machines.perform(.reconnect(machine.name)) }
         list = SessionListView(actions: actions)
         empty = EmptyResult()
+        empty.isHidden = true
         super.init(fill: Theme.Color.surfaceTerminal)
         empty.onClear = { [weak store] in store?.clearFilters() }
         empty.onShowAll = { [weak store] in store?.filter.favouritesOnly = false }
@@ -72,15 +73,23 @@ final class SessionListScreen: Panel {
 
     private func render() {
         let project = store.project
-        // Worked out off the main actor; nothing to show until the first one is ready.
-        guard let listing = store.listed else { return }
+        // Read before the list is there too: a change of any of them draws the screen again.
+        let isLoadingShown = store.isLoadingShown
+        let filter = store.filter
+        let hasBranches = project.repository.isGit
+        filters.show(store.listed, mainName: project.mainName, hasBranches: hasBranches)
+        // Worked out off the main actor; until the first one is ready, the list stays empty and keeps the keyboard.
+        guard let listing = store.listed else {
+            empty.isHidden = !isLoadingShown
+            if isLoadingShown { empty.showLoading() }
+            return
+        }
         let picked = machines?.filter(.sessions)
         // The rows draw their labels from the machines: a change there draws them again.
         _ = machines.map { ($0.places, $0.machines.servers) }
         let groups = Self.groups(of: listing, on: picked, machines: machines)
         let rows = groups.flatMap(\.rows)
         let selected = store.selectedRow(in: rows)
-        filters.show(listing, mainName: project.mainName, hasBranches: project.repository.isGit)
         if let machines {
             filters.showMachines(
                 machines.filterChoices(for: listing.rows.map { .session($0.id) }),
@@ -88,7 +97,7 @@ final class SessionListScreen: Panel {
                 of: listing.searched
             )
         }
-        list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
+        list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: filter.query)
         let roots = store.project.placeGroup.map(\.project.root.path)
         let loadingNames = (machines?.sessionsLoading(atPlaces: roots) ?? []).filter { picked == nil || picked == $0 }
             .sorted()
@@ -107,19 +116,22 @@ final class SessionListScreen: Panel {
             listLostKeyboard = false
             if window?.firstResponder === window { list.focus() }
         }
-        if isEmpty {
-            if let picked, !store.filter.narrows {
-                empty.showMachine(picked, loading: loading)
-            } else {
-                empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty)
-            }
-        }
+        if isEmpty { showEmpty(filter, searched: listing.searched, machine: picked, loading: loading) }
         // Asked for a row the list may not hold yet: its turn comes with the listing that has it.
         let isAsked = store.revealRequests != answeredReveals && selected?.id == store.selectedID
         if isAsked { answeredReveals = store.revealRequests }
         if selected?.id != revealedID || isAsked {
             revealedID = selected?.id
             list.revealSelection()
+        }
+    }
+
+    /// Shows why nothing is listed: the sessions of `machine` on their way or none there, or what the filters left.
+    private func showEmpty(_ filter: SessionFilter, searched: Int, machine: String?, loading: Bool) {
+        if let machine, !filter.narrows {
+            empty.showMachine(machine, loading: loading)
+        } else {
+            empty.show(filter, searched: searched, hasFavourites: !store.favourites.isEmpty)
         }
     }
 
@@ -215,7 +227,7 @@ enum SessionKey {
 
 /// Nothing left after the filters: what was searched, and Clear filters; with Favourites on and
 /// nothing starred, how to star a session and Show all sessions; with no filter on, where sessions
-/// come from.
+/// come from; while the first list is read, that it is loading.
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
     var onShowAll: (() -> Void)?
@@ -254,6 +266,17 @@ private final class EmptyResult: NSView {
         hint.attributedStringValue = Self.wrapped(
             loading ? "The list comes as \(machine) answers." : "Sessions of claude on \(machine) show up here."
         )
+        clear.isHidden = true
+        needsLayout = true
+    }
+
+    /// The first list, still being read after the loading delay.
+    func showLoading() {
+        isNoFavourites = false
+        icon.data = Icon.sessions.pathData
+        icon.lineWidth = Icon.sessions.strokeWidth
+        title.stringValue = "Loading sessions…"
+        hint.attributedStringValue = NSAttributedString()
         clear.isHidden = true
         needsLayout = true
     }

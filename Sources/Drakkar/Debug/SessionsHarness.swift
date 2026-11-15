@@ -18,7 +18,9 @@ import Foundation
 /// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
 /// under the list), `stars` (three favourites), `favourites` (the
 /// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
-/// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap).
+/// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap), `loading`
+/// (the list not given: Loading sessions…; with `DRAKKAR_HARNESS_LOADING_FOR=<s>` it comes that many seconds after
+/// the start, and ↓ moves the selection with the keyboard the list had before it came).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -48,9 +50,15 @@ final class SessionsHarness {
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let sample = TranscriptBoardSample.items + (state == "notices" ? TranscriptBoardSample.notices : [])
+        let listing: BoardSessions.Listing =
+            switch (state, environment["DRAKKAR_HARNESS_LOADING_FOR"].flatMap(Double.init)) {
+            case ("loading", nil): .never
+            case ("loading", let seconds?): .at(.now + .seconds(seconds))
+            default: .atOnce
+            }
         let sessions: any SessionStore =
             realRoot == nil
-            ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root)
+            ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root, listing: listing)
             : HostSessionStore(client: thisMac.client)
         // Even with the real sessions, the trash stays out of the user's folders.
         let homes = SandboxHomes(root: base)
@@ -160,7 +168,7 @@ final class SessionsHarness {
         window.setContentSize(NSSize(width: 1440, height: 860))
         window.center()
         // The sessions load after the window shows; the arrows only move once the selected row has its buttons.
-        for _ in 0..<50 {
+        for _ in 0..<(state == "loading" ? 300 : 50) {
             let controls = views(of: NSControl.self, in: window.contentView)
             if controls.contains(where: { $0.accessibilityLabel() == "View" }) { break }
             try? await Task.sleep(for: .milliseconds(100))
@@ -168,8 +176,9 @@ final class SessionsHarness {
         // Selects "Daemon: one pty per session", the fourth row without sdk sessions.
         if state != "live", !isReal {
             // The list takes the arrows only while it has the keyboard, which a window in the background never gave it.
+            // Loading: the list got the keyboard as the mode came on screen and keeps it while the rows come.
             let list = views(of: NSView.self, in: window.contentView).first { $0.accessibilityRole() == .list }
-            if let list { window.makeFirstResponder(list) }
+            if let list, state != "loading" { window.makeFirstResponder(list) }
             for _ in 0..<3 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
         }
         // The row's buttons appear on the next turn of the run loop.
@@ -288,14 +297,23 @@ final class SessionsHarness {
 /// The made-up sessions, in the harness project; every one reads as the same sample conversation.
 private struct BoardSessions: SessionStore {
     let root: URL
+    let listing: Listing
+
+    /// When the list is given.
+    enum Listing {
+        case atOnce
+        case at(ContinuousClock.Instant)
+        case never
+    }
     let renameNote = "Claude Code shows it too (/rename)"
 
     func copyFolders(inProject root: URL) -> [URL] { [] }
     /// The sample conversation, moved into `root`.
     let items: [TranscriptItem]
 
-    init(root: URL, sample: [TranscriptItem], sampleRoot: URL) {
+    init(root: URL, sample: [TranscriptItem], sampleRoot: URL, listing: Listing) {
         self.root = root
+        self.listing = listing
         items = Self.relocated(sample, from: sampleRoot, to: root)
     }
 
@@ -496,7 +514,18 @@ private struct BoardSessions: SessionStore {
 
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         let list = summaries
-        return AsyncStream { $0.yield(list) }
+        return switch listing {
+        case .atOnce: AsyncStream { $0.yield(list) }
+        case .never: AsyncStream { _ in }
+        case .at(let instant):
+            AsyncStream { continuation in
+                let wait = Task {
+                    guard (try? await Task.sleep(until: instant)) != nil else { return }
+                    continuation.yield(list)
+                }
+                continuation.onTermination = { _ in wait.cancel() }
+            }
+        }
     }
 
     func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { items }

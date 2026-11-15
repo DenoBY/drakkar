@@ -167,10 +167,14 @@ private final class SessionsStatusBar: SessionsBarView {
         let branch: [NSAttributedString] =
             project.repository.hasRepositories ? [] : [StatusText.make("no git")]
         guard let viewer = store.viewer else {
-            let total = store.listed?.total ?? 0
-            let sessions = total == 1 ? "1 session" : "\(total) sessions"
+            guard let listed = store.listed else {
+                let loading = store.isLoadingShown ? [StatusText.make("Loading sessions…")] : []
+                show(left: branch + loading, right: [])
+                return
+            }
+            let sessions = listed.total == 1 ? "1 session" : "\(listed.total) sessions"
             show(
-                left: branch + [StatusText.make("\(sessions) · \(store.listed?.live ?? 0) live")],
+                left: branch + [StatusText.make("\(sessions) · \(listed.live) live")],
                 right: [
                     KeyHintLine.attributed([
                         KeyHint("↑↓", "select"),

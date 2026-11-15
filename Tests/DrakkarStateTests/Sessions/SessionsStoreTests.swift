@@ -16,6 +16,8 @@ final class ListedSessions: SessionStore, Sendable {
     let items = Mutex<[TranscriptItem]>([])
     let renames = Mutex<[String]>([])
     let requestedFolders = Mutex<[[URL]]>([])
+    /// Holds the list back from new streams until ``publish(_:)``, as a slow read of many transcripts would.
+    let hold = Mutex(false)
     /// Runs inside the next rename, before it returns, as other work would while the file is written.
     let duringRename = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
@@ -28,8 +30,9 @@ final class ListedSessions: SessionStore, Sendable {
     func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         requestedFolders.withLock { $0.append(scope.directories) }
         let current = summaries.withLock { $0 }
+        let isHeld = hold.withLock { $0 }
         return AsyncStream { continuation in
-            continuation.yield(current)
+            if !isHeld { continuation.yield(current) }
             listeners.withLock { $0.append(continuation) }
         }
     }
@@ -416,6 +419,35 @@ struct SessionsStoreTests {
         store.closeViewer()
         #expect(store.viewer == nil)
         #expect(store.selectedRow(in: rows)?.id == selected.id)
+        store.pause()
+    }
+
+    @Test("A list slower than the loading delay shows loading until it comes")
+    func loadingShownWhileSlow() async {
+        let harness = SessionsHarness()
+        harness.sessions.hold.withLock { $0 = true }
+        let project = await harness.open()
+        let store = SessionsStore(project: project, loadingDelay: .milliseconds(20))
+        store.resume()
+        #expect(!store.isLoadingShown)
+        #expect(await eventually { store.isLoadingShown })
+        #expect(store.listed == nil)
+        harness.sessions.publish([summary("a", in: harness.folder(""))])
+        #expect(await eventually { store.listed != nil })
+        #expect(!store.isLoadingShown)
+        store.pause()
+    }
+
+    @Test("A list that comes within the loading delay never shows loading")
+    func quickListShowsNoLoading() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock { $0 = [summary("a", in: harness.folder(""))] }
+        let project = await harness.open()
+        // Longer than any run takes to list one session: the loading never comes.
+        let store = SessionsStore(project: project, loadingDelay: .seconds(60))
+        store.resume()
+        #expect(await eventually { store.listed != nil })
+        #expect(!store.isLoadingShown)
         store.pause()
     }
 
