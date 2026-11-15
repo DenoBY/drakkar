@@ -281,8 +281,8 @@ private final class ReplicatedPreferences: ProjectPreferencesStorage {
             for _ in 0..<2 {
                 for from in keys {
                     for to in keys where to != from {
-                        let changes = machines[from]!.replica.changes(since: machines[to]!.replica.position)
-                        machines[to]!.replica.apply(changes)
+                        guard let source = machines[from], let target = machines[to] else { continue }
+                        machines[to]?.replica.apply(source.replica.changes(since: target.replica.position))
                     }
                 }
             }
