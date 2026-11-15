@@ -86,6 +86,14 @@ final class WorkspaceSettingsForm {
     private var order: [String]?
     /// Counts reads of the facts: only the latest one is kept.
     @ObservationIgnored private var factsReads = 0
+    /// When the copy list was last edited here or taken from a form edited later, in the order of the edits of
+    /// every form, 0 for never.
+    ///
+    /// Of the forms of one project on several machines, the one edited last holds the list of all
+    /// (``takeCopyList(from:)``).
+    @ObservationIgnored private(set) var copyListEdit = 0
+    /// Counts the edits of the copy list in every form.
+    private static var copyListEdits = 0
     /// The read the form starts with.
     @ObservationIgnored private var initialRead: Task<Void, Never>?
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
@@ -300,22 +308,35 @@ final class WorkspaceSettingsForm {
     func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow) {
         guard canEditCopy else { return }
         Self.setMode(mode, of: row, in: &draft)
+        copyListEdited()
     }
 
     /// × of a line: a preset is remembered as removed, so it is not synced on its own.
     func removeCopy(_ row: WorkspaceCopyRow) {
         guard canEditCopy, row.kind == .line else { return }
         draft.removeRow(row.pattern)
+        copyListEdited()
         // Added back, it goes last.
         order?.removeAll { $0 == row.orderKey }
     }
 
-    /// Takes the copy list `other` shows when the user edited it there: the same project on another machine,
-    /// whose list is one with this one's.
+    private func copyListEdited() {
+        Self.copyListEdits += 1
+        copyListEdit = Self.copyListEdits
+    }
+
+    /// True when `other` shows the copy list of this form's project: the same project on another machine, whose
+    /// list is one with this one's.
+    func sharesCopyList(with other: WorkspaceSettingsForm) -> Bool {
+        other !== self && other.place == place && other.projectName == projectName
+    }
+
+    /// Takes the copy list `other` shows when it was edited there after here: the same project on another
+    /// machine, whose list is one with this one's.
     func takeCopyList(from other: WorkspaceSettingsForm) {
-        guard other !== self, other.place == place, other.projectName == projectName, canEditCopy,
-            other.draft.isCopyListEdited, other.draft.list != draft.list
-        else { return }
+        guard sharesCopyList(with: other), canEditCopy, other.copyListEdit > copyListEdit else { return }
+        copyListEdit = other.copyListEdit
+        guard other.draft.list != draft.list else { return }
         draft.takeCopyList(of: other.draft)
         // The lines keep the places they have there.
         order = other.order
@@ -340,12 +361,14 @@ final class WorkspaceSettingsForm {
     func addSuggestion(_ row: WorkspaceCopyRow) {
         guard canEditCopy else { return }
         Self.addSuggestion(row, to: &draft)
+        copyListEdited()
     }
 
     /// Adds files or folders the user picked in the project as copied lines (``addPicked(_:root:to:)``).
     func addCopy(_ urls: [URL]) {
         guard canEditCopy, let root = project?.project.root else { return }
         Self.addPicked(urls, root: root, to: &draft)
+        copyListEdited()
         Task { await refreshFacts() }
     }
 

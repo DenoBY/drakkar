@@ -23,9 +23,11 @@ package struct WorkspaceSettingsMachine {
 
 /// The machine whose settings Workspace settings show, and the settings of each machine shown so far.
 ///
-/// Setup, full setup, teardown and their Allow are each machine's own; the copy list is one for all. A project on
-/// two machines or more gets the Machine select in the title, on the machine the card was opened from; each
-/// machine picked keeps its projects and their edits until Done or Cancel, as the project list of a folder does
+/// Setup, full setup, teardown and their Allow are each machine's own; the copy list is one for all: the form
+/// edited last holds it, every form of the project shown takes it, and Done saves it on each machine shown, so none
+/// saves an older one; the replica of the shared settings brings it to the others. A project on two machines or
+/// more gets the Machine select in the title, on the machine the card was opened from; each machine picked keeps
+/// its projects and their edits until Done or Cancel, as the project list of a folder does
 /// (``WorkspaceSettingsSelection``).
 @Observable
 final class WorkspaceSettingsMachines {
@@ -56,6 +58,7 @@ final class WorkspaceSettingsMachines {
         self.selection = selection
         selected = index
         if let index { selections[index] = selection }
+        follow(selection)
     }
 
     /// Whether the card shows the Machine select: the project lives on two machines or more.
@@ -131,6 +134,7 @@ final class WorkspaceSettingsMachines {
             return nil
         }
         let next = selections[index] ?? WorkspaceSettingsSelection(project: machines[index].store)
+        if selections[index] == nil { follow(next) }
         selections[index] = next
         if let name = selection.shownName { next.select(named: name) }
         return next
@@ -138,8 +142,8 @@ final class WorkspaceSettingsMachines {
 
     private func show(_ next: WorkspaceSettingsSelection, at index: Int) {
         guard index != selected else { return }
-        // The copy list is one for every machine: an edit made on the one left shows on this one.
-        next.form.takeCopyList(from: form)
+        // The copy list is one for every machine: an edit made on another shows on this one.
+        takeLatestCopyList(into: next.form)
         if isCounting {
             selection.stopCounting()
             next.startCounting()
@@ -165,10 +169,23 @@ final class WorkspaceSettingsMachines {
     ///
     /// - Returns: False when a project's edits could not be kept: the card shows it, and it says why.
     func save() -> Bool {
+        // A form left with an older list would save it over the latest one.
+        for form in shownForms { takeLatestCopyList(into: form) }
         for (index, selection) in shownSelections where !selection.save() {
             if let index { show(selection, at: index) }
             return false
         }
         return true
+    }
+
+    /// Gives `form` the copy list of its project as last edited on any machine shown.
+    private func takeLatestCopyList(into form: WorkspaceSettingsForm) {
+        let latest = shownForms.filter { form.sharesCopyList(with: $0) }.max { $0.copyListEdit < $1.copyListEdit }
+        if let latest { form.takeCopyList(from: latest) }
+    }
+
+    /// Lets the forms `selection` shows as it picks a project of its folder take the list edited on another machine.
+    private func follow(_ selection: WorkspaceSettingsSelection) {
+        selection.onShow = { [weak self] form in self?.takeLatestCopyList(into: form) }
     }
 }

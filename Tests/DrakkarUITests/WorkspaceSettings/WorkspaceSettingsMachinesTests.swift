@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -13,6 +14,8 @@ struct WorkspaceSettingsMachinesTests {
     private struct Fixture {
         let benches: [BenchProject]
         let app: AppStore
+        /// Where each machine keeps its entry, the shared settings replicated between them.
+        let kept: ReplicatedPreferences
 
         var mac: ProjectStore { benches[0].store }
         var dev: ProjectStore { benches[1].store }
@@ -33,14 +36,27 @@ struct WorkspaceSettingsMachinesTests {
             return card
         }
 
+        /// Brings the replicas of the shared settings of every machine together.
+        func sync() { kept.sync(benches.map(\.store.project.root)) }
+
         func remove() { benches.forEach { $0.remove() } }
     }
 
     private func fixture() throws -> Fixture {
         let benches = try (0..<3).map { _ in try BenchProject(name: "sundial") }
-        let app = AppStore(services: benches[0].store.services, thisMac: .inProcess())
+        let kept = ReplicatedPreferences()
+        var services = benches[0].store.services
+        services.preferences = kept
+        let app = AppStore(services: services, thisMac: .inProcess())
         for bench in benches { bench.store.app = app }
-        return Fixture(benches: benches, app: app)
+        return Fixture(benches: benches, app: app, kept: kept)
+    }
+
+    /// Adds a file named `name` in the folder of `project` to the copy list the card shows.
+    private func addCopy(_ name: String, of project: ProjectStore, in card: WorkspaceSettingsMachines) throws {
+        let file = project.project.root.appending(path: name)
+        try Data("KEY=1\n".utf8).write(to: file)
+        card.form.addCopy([file])
     }
 
     @Test("The select lists every machine with its icon, opens on the card's own, and an offline one is grey")
@@ -130,6 +146,57 @@ struct WorkspaceSettingsMachinesTests {
         #expect(card.form.setup.isEmpty)
     }
 
+    @Test("The copy list edited on this Mac reaches a machine the card never showed once Done saved it")
+    func copyListReachesMachineNotShown() throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = fixture.card(showing: fixture.mac)
+        try addCopy(".env.local", of: fixture.mac, in: card)
+        #expect(card.save())
+        #expect(fixture.kept.entry(of: fixture.mac.project.root)?.copyPaths?.contains(".env.local") == true)
+        #expect(fixture.kept.entry(of: fixture.dev.project.root)?.copyPaths == nil)
+        fixture.sync()
+        let mac = fixture.kept.entry(of: fixture.mac.project.root)
+        let dev = fixture.kept.entry(of: fixture.dev.project.root)
+        #expect(dev?.copyPaths?.contains(".env.local") == true)
+        #expect(dev?.copyPaths == mac?.copyPaths)
+    }
+
+    @Test("Edited on two machines, the copy list as last edited is the one every machine keeps after Done")
+    func lastCopyListEditWins() throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = fixture.card(showing: fixture.mac)
+        try addCopy(".env.local", of: fixture.mac, in: card)
+        card.select(1)
+        try addCopy(".secrets", of: fixture.dev, in: card)
+        #expect(card.save())
+        let saved = { (project: ProjectStore) in fixture.app.preferences(for: project.project.root).copyPaths ?? [] }
+        #expect(saved(fixture.dev).contains(".env.local") && saved(fixture.dev).contains(".secrets"))
+        #expect(saved(fixture.mac) == saved(fixture.dev))
+        fixture.sync()
+        for project in [fixture.mac, fixture.dev, fixture.home] {
+            #expect(fixture.kept.entry(of: project.project.root)?.copyPaths == saved(fixture.dev))
+        }
+    }
+
+    @Test("An edit that takes the copy list back on another machine shows on the first, and Done keeps it as it was")
+    func copyListTakenBack() throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = fixture.card(showing: fixture.mac)
+        let before = card.form.copyRows.map(\.title)
+        try addCopy(".env.local", of: fixture.mac, in: card)
+        card.select(1)
+        let row = try #require(card.form.copyRows.first { $0.title == ".env.local" })
+        card.form.removeCopy(row)
+        card.select(0)
+        #expect(card.form.copyRows.map(\.title) == before)
+        #expect(card.save())
+        #expect(fixture.app.preferences(for: fixture.mac.project.root).copyPaths == nil)
+        #expect(fixture.app.preferences(for: fixture.dev.project.root).copyPaths == nil)
+    }
+
     @Test("The line under Stored in names the machine while the card offers several")
     func storedInLine() {
         let folder = DrakkarFolderFiles()
@@ -167,5 +234,69 @@ struct WorkspaceSettingsMachinesTests {
                 machine: "dev-1"
             ) == "In api/.drakkar/workspace/workspace.json on dev-1 — commit it in api."
         )
+    }
+}
+
+/// The entries of the projects' places, each root a machine of its own with its replica of the shared settings, as
+/// the hosts keep them: a change records the shared settings it names, and ``sync()`` brings the replicas together,
+/// the latest write of each winning, as the replica runner does.
+private final class ReplicatedPreferences: ProjectPreferencesStorage {
+    private struct Machine {
+        var entry: ProjectPreferences
+        var replica: PreferencesReplica
+    }
+
+    private let machines = Mutex<[String: Machine]>([:])
+    /// The clock of the writes: each later than the one before.
+    private let clock = Mutex<Int64>(1_000)
+
+    func load() async -> [ProjectPreferences]? { machines.withLock { $0.values.map(\.entry) } }
+
+    func keep(_ entry: ProjectPreferences, previous: ProjectPreferences) {
+        guard let change = try? ProjectPreferencesChange(from: previous, to: entry) else { return }
+        let now = clock.withLock { now in
+            now += 1
+            return now
+        }
+        let key = ProjectPreferencesChange.key(of: entry.root)
+        machines.withLock { machines in
+            var machine =
+                machines[key]
+                ?? Machine(entry: ProjectPreferences(root: entry.root), replica: PreferencesReplica(id: key))
+            if let changed = try? change.applied(to: [machine.entry]).first { machine.entry = changed }
+            machine.replica.record(machine.entry, keys: Array(change.values.keys) + change.removed, now: now)
+            machines[key] = machine
+        }
+    }
+
+    func flush() async {}
+
+    /// Brings the replicas of the machines of `roots` together and lays what each took over its entry.
+    func sync(_ roots: [URL]) {
+        machines.withLock { machines in
+            let keys = roots.map(ProjectPreferencesChange.key(of:))
+            for (key, root) in zip(keys, roots) where machines[key] == nil {
+                machines[key] = Machine(entry: ProjectPreferences(root: root), replica: PreferencesReplica(id: key))
+            }
+            for _ in 0..<2 {
+                for from in keys {
+                    for to in keys where to != from {
+                        let changes = machines[from]!.replica.changes(since: machines[to]!.replica.position)
+                        machines[to]!.replica.apply(changes)
+                    }
+                }
+            }
+            for key in keys {
+                guard let machine = machines[key], let change = machine.replica.change(of: machine.entry),
+                    let entry = try? change.applied(to: [machine.entry]).first
+                else { continue }
+                machines[key]?.entry = entry
+            }
+        }
+    }
+
+    /// The entry the machine of `root` keeps.
+    func entry(of root: URL) -> ProjectPreferences? {
+        machines.withLock { $0[ProjectPreferencesChange.key(of: root)]?.entry }
     }
 }

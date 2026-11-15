@@ -32,6 +32,8 @@ final class WorkspaceSettingsSelection {
     @ObservationIgnored private weak var root: ProjectStore?
     /// Counts the entries picked: an entry still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
+    /// Told when another entry's form comes on screen.
+    @ObservationIgnored var onShow: ((WorkspaceSettingsForm) -> Void)?
 
     /// How long the card waits for a read before it shows anyway: a slow git does not hold it back.
     static let readLimit: Duration = .milliseconds(400)
@@ -78,6 +80,7 @@ final class WorkspaceSettingsSelection {
         guard choices.indices.contains(index), index != selected else { return }
         guard let next = forms[index] ?? root.map({ Self.form(for: choices[index], in: $0) }) else { return }
         forms[index] = next
+        onShow?(next)
         selected = index
         form = next
         if isCounting { count(next.project) }
