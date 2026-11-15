@@ -1,7 +1,9 @@
+import DrakkarCore
 import Foundation
 
 /// News of a machine the window tells: a workspace moved there, its host started anew under open sessions, Claude's
-/// sign-in there expired, something there that waits for the user while its agents work.
+/// sign-in there expired, something there that waits for the user while its agents work, what the servers did while
+/// this Mac was away.
 package enum MachineNotice: Sendable, Hashable {
     /// A workspace went to another machine with its tabs.
     case moved(MovedWorkspace)
@@ -12,6 +14,8 @@ package enum MachineNotice: Sendable, Hashable {
     case signInExpired(machine: String, agents: [String])
     /// Something on `machine` waits for the user while its agents work, such as a setup-token close to its end.
     case attention(MachineConcern)
+    /// What the servers did while this Mac was off or asleep, all in one.
+    case away(AwaySummary)
 
     /// True for a workspace's move: good news, the rest wait for the user.
     package var isMoved: Bool {
@@ -26,6 +30,7 @@ package enum MachineNotice: Sendable, Hashable {
         case .signInExpired(let machine, let agents):
             ("Sign in to Claude on \(machine)", Self.waiting(agents))
         case .attention(let concern): (concern.title, concern.text)
+        case .away(let summary): (summary.systemNotification.title, summary.systemNotification.body)
         }
     }
 
@@ -111,5 +116,54 @@ package struct MachineConcern: Sendable, Hashable {
         self.text = text
         self.link = link
         self.fix = fix
+    }
+}
+
+/// What the servers did while this Mac was off or asleep, told once when Drakkar connects again: one row in the
+/// bell and one notice, in the window's stack or as a macOS banner, not a notice per event.
+package struct AwaySummary: Hashable, Sendable {
+    /// When this Mac went away, as the user reads it: `23:40`.
+    package var since: String
+    /// The notifications the servers would have shown meanwhile.
+    package var events: Int
+    /// The agents that wait for an answer now.
+    package var waiting: Int
+    /// The servers they come from.
+    package var machines: [String]
+
+    package init(since: String, events: Int, waiting: Int, machines: [String]) {
+        self.since = since
+        self.events = events
+        self.waiting = waiting
+        self.machines = machines
+    }
+
+    /// The switches in Settings › Notifications it goes by: an agent that waits for an answer makes it one that needs
+    /// the user, else it tells what the agents did, as their finishes do.
+    package var category: NoticeCategory {
+        waiting > 0 ? .needsYou : .finished
+    }
+
+    /// The row's title: `While this Mac was away`.
+    package var title: String { "While this Mac was away" }
+
+    /// `12 events on dev-1, dev-2 since 23:40 · 2 agents wait for an answer`.
+    package var text: String {
+        var text = "\(Self.count(events, "event")) on \(machines.joined(separator: ", ")) since \(since)"
+        if waiting > 0 { text += " · \(Self.count(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer" }
+        return text
+    }
+
+    /// The words of the one macOS banner for all of them.
+    package var systemNotification: (title: String, body: String) {
+        let body =
+            "\(Self.count(events, "event")) on your servers"
+            + (waiting > 0
+                ? "; \(Self.count(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer." : ".")
+        return (title, body)
+    }
+
+    private static func count(_ count: Int, _ noun: String) -> String {
+        count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
     }
 }

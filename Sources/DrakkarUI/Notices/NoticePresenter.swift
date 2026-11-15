@@ -272,7 +272,8 @@ package final class NoticePresenter {
     }
 
     /// A machine's news: a moved workspace and a restart with Show, an expired sign-in with Sign in…, a concern with
-    /// the link that fixes it.
+    /// the link that fixes it, what the servers did while this Mac was away with Show, which a click does too: the
+    /// history, where the bell's row of it stands.
     private func machineFace(_ news: MachineNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let words = news.words
         var face: NoticeFace
@@ -293,6 +294,12 @@ package final class NoticePresenter {
                 case .settings: nil
                 }
             actions = [open(concern.link, of: notice) { [weak self] in self?.perform(request, on: concern.machine) }]
+        case .away(let summary):
+            let mark = NoticeMark.dot(summary.waiting > 0 ? .waiting : .done)
+            face = NoticeFace(mark: mark, title: summary.title, text: summary.text)
+            let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
+            face.onClick = show.run
+            actions = [show]
         }
         // A machine's news is Drakkar's own: no project or tab line.
         face.project = ""

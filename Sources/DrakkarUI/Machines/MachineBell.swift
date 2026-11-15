@@ -1,48 +1,6 @@
+import DrakkarState
 import Foundation
 import Observation
-
-/// What the servers did while this Mac was off or asleep, told once when Drakkar connects again: one row in the
-/// bell and one macOS notification, not a notice per event.
-package struct AwaySummary: Hashable, Sendable {
-    /// When this Mac went away, as the user reads it: `23:40`.
-    package var since: String
-    /// The notifications the servers would have shown meanwhile.
-    package var events: Int
-    /// The agents that wait for an answer now.
-    package var waiting: Int
-    /// The servers they come from.
-    package var machines: [String]
-
-    package init(since: String, events: Int, waiting: Int, machines: [String]) {
-        self.since = since
-        self.events = events
-        self.waiting = waiting
-        self.machines = machines
-    }
-
-    /// The row's title: `While this Mac was away`.
-    package var title: String { "While this Mac was away" }
-
-    /// `12 events on dev-1, dev-2 since 23:40 · 2 agents wait for an answer`.
-    package var text: String {
-        var text = "\(Self.count(events, "event")) on \(machines.joined(separator: ", ")) since \(since)"
-        if waiting > 0 { text += " · \(Self.count(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer" }
-        return text
-    }
-
-    /// The one macOS notification for all of them.
-    package var systemNotification: (title: String, body: String) {
-        let body =
-            "\(Self.count(events, "event")) on your servers"
-            + (waiting > 0
-                ? "; \(Self.count(waiting, "agent")) \(waiting == 1 ? "waits" : "wait") for an answer." : ".")
-        return (title, body)
-    }
-
-    private static func count(_ count: Int, _ noun: String) -> String {
-        count == 1 ? "1 \(noun)" : "\(count) \(noun)s"
-    }
-}
 
 /// The machines in the bell: their problems in the history and the summary of what happened without this Mac.
 ///
@@ -243,7 +201,7 @@ package final class MachineBell {
         began[key] = date
     }
 
-    /// The servers told what happened without this Mac: one row, and the notification the connection posts.
+    /// The servers told what happened without this Mac: one row, and the notice the connection posts.
     package func cameBack(_ summary: AwaySummary) {
         away = summary
         awaySeen = false

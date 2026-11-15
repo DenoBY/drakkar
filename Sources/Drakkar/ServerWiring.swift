@@ -96,10 +96,7 @@ struct ServerWiring {
                 )
             },
             show: show,
-            notify: { [weak store] summary in
-                let (title, body) = summary.systemNotification
-                store?.notifyAway(title: title, body: body, waiting: summary.waiting > 0)
-            }
+            notify: { [weak store] summary in store?.tellAway(summary) }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
         kit.macClaudeVersion = { await facts.claudeVersion() }

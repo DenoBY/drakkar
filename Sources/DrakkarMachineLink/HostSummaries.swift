@@ -1,4 +1,5 @@
 import DrakkarProtocol
+import DrakkarState
 import DrakkarUI
 import Foundation
 
@@ -25,7 +26,7 @@ extension AwakeNow {
 }
 
 extension AwaySummary {
-    /// What the servers did while this Mac was away, as one row of the bell and one notification; `nil` when nothing
+    /// What the servers did while this Mac was away, as one row of the bell and one notice; `nil` when nothing
     /// happened.
     ///
     /// - Parameters:

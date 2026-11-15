@@ -33,7 +33,7 @@ package struct ServerKit {
     package var mac: () async -> MacSide
     /// Shows a card of the machine screens over the window the user works in.
     package var show: (MachineCard) -> Void
-    /// Posts the one notification of what the servers did while this Mac was away.
+    /// Posts the one notice of what the servers did while this Mac was away.
     package var notify: (AwaySummary) -> Void
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
@@ -637,7 +637,7 @@ package final class ServerMachines {
     }
 
     /// Takes what the server with the host id `host` posted while this Mac was not connected: the servers that come
-    /// back together make one row of the bell and one notification.
+    /// back together make one row of the bell and one notice.
     package func cameBack(host: HostID, _ summary: NoticeSummary) {
         guard summary.events > 0, let server = store.servers.first(where: { $0.hostId == host.rawValue }) else {
             return
@@ -645,7 +645,7 @@ package final class ServerMachines {
         cameBack(server.name, summary, since: awaySince[server.name] ?? server.lastSeen ?? Date())
     }
 
-    /// Gathers the summaries of the servers that come back together into one row of the bell and one notification.
+    /// Gathers the summaries of the servers that come back together into one row of the bell and one notice.
     private func cameBack(_ name: String, _ summary: NoticeSummary, since: Date) {
         away.removeAll { $0.machine == name }
         away.append(Away(machine: name, summary: summary, since: since))

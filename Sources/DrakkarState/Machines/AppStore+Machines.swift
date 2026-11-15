@@ -116,21 +116,6 @@ extension AppStore {
         return distinct
     }
 
-    /// Posts the one macOS notification of what the servers did while this Mac was away, as the other notifications
-    /// go: only while Drakkar is in the background, and only when Settings › Notifications shows the category's.
-    ///
-    /// - Parameters:
-    ///   - title: Its first line.
-    ///   - body: How many events, and how many agents wait for an answer.
-    ///   - waiting: Whether an agent waits for an answer: it then counts as one that needs the user.
-    package func notifyAway(title: String, body: String, waiting: Bool) {
-        let category: NoticeCategory = waiting ? .needsYou : .finished
-        let shown = settings.notifications[category]
-        guard !isActive, shown.macOS else { return }
-        let banner = BannerNotification(category: category, title: title, body: body, sound: shown.sound)
-        Task { [services] in await services.notifier.post(banner) }
-    }
-
     /// Tells in the bell that the machine a workspace moved from kept its copy, as the cleanup of the machines'
     /// journals found it: what changed there after the move is only there.
     ///

@@ -18,6 +18,7 @@ private struct BellFixture {
     let model: WindowModel
     let titleBar: TitleBarView
     let window: NSWindow
+    let hooks: WindowHooks
 
     var center: NoticeCenter { app.noticeCenter }
 
@@ -29,7 +30,8 @@ private struct BellFixture {
         model = WindowModel()
         model.projects = [bench.store]
         app.windows = [model]
-        titleBar = TitleBarView(window: model, store: app, hooks: WindowHooks())
+        hooks = WindowHooks()
+        titleBar = TitleBarView(window: model, store: app, hooks: hooks)
         let size = NSSize(width: Self.width, height: 600)
         let content = FlippedView(frame: NSRect(origin: .zero, size: size))
         window = Bench.window(with: content, size: size)
@@ -206,6 +208,51 @@ struct NotificationsBellTests {
         #expect(shown.contains("No notifications yet"))
         #expect(shown.contains("What Drakkar tells you stays here until you quit."))
         menu.close()
+    }
+
+    @Test("What happened while this Mac was away shows in the window, its click opening the history")
+    func awayToast() async throws {
+        let fixture = try await BellFixture()
+        defer { fixture.remove() }
+        fixture.app.keyWindowID = fixture.model.id
+        let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
+        let id = fixture.app.tellAway(summary)
+        let notice = try #require(fixture.center.stack(in: .project(fixture.model.id)).first { $0.id == id })
+        let presenter = NoticePresenter(store: fixture.app, hooks: fixture.hooks, window: fixture.window)
+        let face = presenter.face(of: notice)
+        #expect(face.mark == .dot(.waiting))
+        #expect(face.title == "While this Mac was away")
+        #expect(face.text == "1 event on HardBox since 12:03 · 1 agent waits for an answer")
+        #expect(face.actions.map(\.title) == ["Show"])
+        let click = try #require(face.onClick)
+        click()
+        #expect(fixture.app.historyToOpen == fixture.model.id)
+        #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
+        let quiet = AwaySummary(since: "12:03", events: 1, waiting: 0, machines: ["HardBox"])
+        let done = try #require(fixture.center.notice(fixture.app.tellAway(quiet)))
+        #expect(presenter.face(of: done).mark == .dot(.done))
+    }
+
+    @Test("Kept out of the window, the summary still has the bell's one row in the history")
+    func awayOutOfTheWindow() async throws {
+        let fixture = try await BellFixture()
+        defer { fixture.remove() }
+        let bell = MachineBell(machines: MachinesModel(thisMac: MachineSummary(name: "This Mac", address: "Mac")))
+        fixture.hooks.machineBell = bell
+        fixture.app.keyWindowID = fixture.model.id
+        fixture.app.settings.notifications[.needsYou].inWindow = false
+        let summary = AwaySummary(since: "12:03", events: 1, waiting: 1, machines: ["HardBox"])
+        bell.cameBack(summary)
+        fixture.app.tellAway(summary)
+        #expect(fixture.center.stack(in: .project(fixture.model.id)).isEmpty)
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let shown = Self.texts(in: try fixture.openMenu())
+        #expect(shown.count { $0 == "While this Mac was away" } == 1)
+        #expect(shown.contains("1 event on HardBox since 12:03 · 1 agent waits for an answer"))
+        #expect(bell.awaySeen)
+        try fixture.openMenu().close()
     }
 
     /// The words of every label under `view`, top to bottom in its document.

@@ -41,4 +41,16 @@ struct MachineNoticeTests {
         #expect(!NoticeContent.machine(.attention(concern)).awaitsReaction)
         #expect(NoticeContent.machine(.restarted(machine: "dev-1", sessions: 1, at: "03:12")).awaitsReaction)
     }
+
+    @Test func theAwaySummaryGoesByWhetherAnAgentWaits() {
+        let waiting = AwaySummary(since: "12:03", events: 2, waiting: 1, machines: ["HardBox"])
+        let quiet = AwaySummary(since: "12:03", events: 1, waiting: 0, machines: ["HardBox"])
+        #expect(waiting.category == .needsYou)
+        #expect(quiet.category == .finished)
+        let words = MachineNotice.away(waiting).words
+        #expect(words.title == "While this Mac was away")
+        #expect(words.detail == "2 events on your servers; 1 agent waits for an answer.")
+        // The bell's row of the summary counts it until the history is opened.
+        #expect(!NoticeContent.machine(.away(quiet)).awaitsReaction)
+    }
 }

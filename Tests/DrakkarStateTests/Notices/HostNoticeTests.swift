@@ -325,24 +325,6 @@ struct HostNoticeRelayTests {
         #expect(told.first?.1 == NoticeSummary(events: 2, waiting: 1))
     }
 
-    @Test("The summary's macOS notification goes only with Drakkar in the background, one for the summary")
-    func awayNotification() async throws {
-        let harness = stoppedHarness()
-        harness.store.notifyAway(title: "While this Mac was away", body: "3 events on your servers.", waiting: false)
-        harness.store.isActive = false
-        harness.store.notifyAway(
-            title: "While this Mac was away",
-            body: "3 events on your servers; 1 agent waits for an answer.",
-            waiting: true
-        )
-        #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
-        try await Task.sleep(for: .milliseconds(50))
-        let posted = harness.notifier.posted.withLock { $0 }
-        #expect(posted.count == 1)
-        #expect(posted.first?.category == .needsYou)
-        #expect(posted.first?.body == "3 events on your servers; 1 agent waits for an answer.")
-    }
-
     @Test("How far this Mac read a machine's notices is kept in its cache for the next run")
     func positionKept() async throws {
         let harness = stoppedHarness()

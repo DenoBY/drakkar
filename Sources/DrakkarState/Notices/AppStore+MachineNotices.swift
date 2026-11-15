@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 
 /// The news of machines in the window: a workspace moved, a host that started anew under open sessions, Claude's
-/// sign-in, a concern of a machine.
+/// sign-in, a concern of a machine, what the servers did while this Mac was away.
 extension AppStore {
     /// Posts news of a machine in the window in front; Show goes to `tab` of `store`, when given.
     ///
@@ -23,6 +23,16 @@ extension AppStore {
             )
         }
         return noticeCenter.post(.machine(notice), category: .app, from: source, in: appNoticeWindow)
+    }
+
+    /// Tells what the servers did while this Mac was away, as one notice of the summary's category: Settings ›
+    /// Notifications of it say whether it shows in the window in front or as a macOS banner in the background, and the
+    /// sound either plays; the history keeps it behind the bell's own row of it.
+    ///
+    /// - Returns: The notice's id.
+    @discardableResult
+    package func tellAway(_ summary: AwaySummary) -> UUID {
+        noticeCenter.post(.machine(.away(summary)), category: summary.category, in: appNoticeWindow)
     }
 
     /// Takes back the notice `id` of a machine whose news is over, such as a concern that went.
