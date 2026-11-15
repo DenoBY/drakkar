@@ -12,16 +12,28 @@ extension TerminalView: NSMenuItemValidation {
 
     /// Pastes the clipboard as the user would type it (Edit ▸ Paste, ⌘V).
     @IBAction package func paste(_ sender: Any?) {
-        if pasteImageAsControlV() { return }
+        if pasteBeyondText() { return }
         performBinding("paste_from_clipboard")
+    }
+
+    /// Pastes what libghostty's paste would not get to the program: files and an image alone go to
+    /// ``onTransfer`` when it is set, else an image alone is sent as ⌃V.
+    ///
+    /// - Returns: Whether the clipboard was pasted.
+    func pasteBeyondText() -> Bool {
+        if let onTransfer, let transfer = pasteboard.terminalTransfer {
+            onTransfer(transfer)
+            return true
+        }
+        return pasteImageAsControlV()
     }
 
     /// Sends ⌃V instead of a paste when the clipboard holds only an image: libghostty
     /// would paste nothing, and Claude Code reads the image from the pasteboard on ⌃V.
     ///
     /// - Returns: Whether ⌃V was sent.
-    func pasteImageAsControlV() -> Bool {
-        guard let surface, NSPasteboard.general.holdsOnlyImage else { return false }
+    private func pasteImageAsControlV() -> Bool {
+        guard let surface, pasteboard.holdsOnlyImage else { return false }
         // kVK_ANSI_V with no text: libghostty encodes it as the real key would be (0x16, or
         // CSI u under the kitty protocol). Text sent with ghostty_surface_text is a paste and
         // would arrive bracketed.
@@ -55,7 +67,6 @@ extension TerminalView: NSMenuItemValidation {
     /// Answers a read started in the callback with the requested representations.
     func completeClipboardRead(mimes: [String], listAvailable: Bool, request: UInt) {
         guard let surface, let state = UnsafeMutableRawPointer(bitPattern: request) else { return }
-        let pasteboard = NSPasteboard.general
         var contents: [ClipboardContent] = []
         for mime in Set(mimes).sorted() {
             if let data = pasteboard.terminalData(mime: mime) {
@@ -82,7 +93,6 @@ extension TerminalView: NSMenuItemValidation {
         }
         let typed = contents.map { (type: NSPasteboard.PasteboardType(mime: $0.mime), data: $0.data) }
         guard !typed.isEmpty else { return }
-        let pasteboard = NSPasteboard.general
         pasteboard.declareTypes(typed.map(\.type), owner: nil)
         for item in typed { pasteboard.setData(item.data, forType: item.type) }
     }
@@ -191,7 +201,8 @@ extension NSPasteboard {
         return result
     }
 
-    private var fileURLs: [URL] {
+    /// The files on the pasteboard, in their order.
+    var fileURLs: [URL] {
         (pasteboardItems ?? []).compactMap { item in
             guard let plist = item.propertyList(forType: .fileURL),
                 let url = NSURL(pasteboardPropertyList: plist, ofType: .fileURL) as URL?,

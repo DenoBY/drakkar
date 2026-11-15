@@ -22,6 +22,13 @@ package final class TerminalView: NSView {
     /// Runs when the user scrolls or ``scrollbar`` changes; `byUser` is true for the wheel, the scroll keys,
     /// find and ``scroll(toRow:)``, false for output that moved the screen.
     package var onScroll: ((_ byUser: Bool) -> Void)?
+    /// Takes the image or files pasted or dropped on the terminal in its place.
+    ///
+    /// For a program that can read neither this Mac's clipboard nor its paths, as one on another machine; `nil`
+    /// pastes them here. Capture the owner weakly.
+    package var onTransfer: ((TerminalTransfer) -> Void)?
+    /// The clipboard copy and paste use; scenarios give their own, so the user's stays as it was.
+    package var pasteboard = NSPasteboard.general
 
     let app: TerminalApp
     private let launch: TerminalLaunch
@@ -704,6 +711,10 @@ package final class TerminalView: NSView {
     }
 
     override package func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let onTransfer, let transfer = sender.draggingPasteboard.terminalTransfer {
+            onTransfer(transfer)
+            return true
+        }
         guard let text = sender.draggingPasteboard.terminalText else { return false }
         sendText(text)
         return true

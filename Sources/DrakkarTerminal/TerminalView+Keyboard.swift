@@ -102,8 +102,8 @@ extension TerminalView: NSTextInputClient {
 
     /// Handles Command and Control keys before the menu sees them.
     ///
-    /// Terminal bindings (⌘C, ⌘V, ⌘+…) run here; ⌘V with only an image on the
-    /// clipboard sends ⌃V (`pasteImageAsControlV`). Other ⌘/⌃ keys go to the menu
+    /// Terminal bindings (⌘C, ⌘V, ⌘+…) run here; ⌘V of an image or files the terminal
+    /// cannot paste goes past libghostty (`pasteBeyondText`). Other ⌘/⌃ keys go to the menu
     /// first; when nothing takes them, AppKit calls doCommand and the key is sent
     /// back through `NSApp.sendEvent` so keyDown can encode it. The event timestamp
     /// identifies that second pass.
@@ -112,7 +112,7 @@ extension TerminalView: NSTextInputClient {
 
         if isBinding(event, surface: surface) {
             noteScrollKey(event)
-            if isPasteKey(event), pasteImageAsControlV() { return true }
+            if isPasteKey(event), pasteBeyondText() { return true }
             keyDown(with: event)
             return true
         }

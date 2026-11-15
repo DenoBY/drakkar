@@ -101,7 +101,7 @@ extension AppStore {
     }
 
     /// The window that shows a notice of Drakkar itself, such as the hook server's: the key one, else the first.
-    var appNoticeWindow: NoticeWindow? {
+    package var appNoticeWindow: NoticeWindow? {
         if let keyWindowID, windows.contains(where: { $0.id == keyWindowID }) { return .project(keyWindowID) }
         return windows.first.map { .project($0.id) }
     }

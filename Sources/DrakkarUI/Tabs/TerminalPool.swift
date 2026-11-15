@@ -21,6 +21,7 @@ package final class TerminalPool {
     private var pendingInput: [UUID: String] = [:]
     /// What runs in front of each server session's shell as its host last told, by pane.
     private var serverForegrounds: [UUID: PaneForeground] = [:]
+    private lazy var serverPastes = ServerPastes(store: store)
     private var pruning: ObservationLoop?
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
     /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
@@ -87,6 +88,13 @@ package final class TerminalPool {
         )
         let view = TerminalView(app: app, launch: launch)
         view.onEvent = onEvent
+        // A session on a server can read neither this Mac's clipboard nor its paths.
+        if pane.serverSession != nil {
+            view.onTransfer = { [weak self, weak view, weak pane] transfer in
+                guard let self, let view, let pane else { return }
+                self.serverPastes.paste(transfer, into: view, of: pane)
+            }
+        }
         terminals[pane.id] = Entry(generation: pane.generation, view: view)
         return view
     }

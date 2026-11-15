@@ -92,6 +92,7 @@ enum Scenarios {
         ("server-connect", ServerConnectScenario.scenario),
         ("server-place", ServerPlaceScenario.scenario),
         ("server-tab-switch", ServerTabSwitchScenario.scenario),
+        ("server-paste", ServerPasteScenario.scenario),
         ("server-open-folder", ServerOpenFolderScenario.scenario),
         ("server-place-dialogs", ServerPlaceDialogsScenario.scenario),
         ("server-move", ServerMoveScenario.scenario),

@@ -4,7 +4,7 @@ import DrakkarProtocol
 /// git or the files.
 ///
 /// The words name no machine: this Mac's own host needs no name.
-enum HostErrorText {
+nonisolated enum HostErrorText {
     /// A sentence of its own, as a notice or the Git screens show a failure.
     static func sentence(_ error: HostError) -> String {
         switch error {
