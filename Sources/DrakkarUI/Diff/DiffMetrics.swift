@@ -26,8 +26,9 @@ package struct DiffMetrics {
     /// Space above the first row: none, so the first row starts right under whatever sits above the
     /// diff, with no empty band between them.
     package let topPadding: CGFloat = 0
-    /// Space below the last row.
-    package let bottomPadding: CGFloat = Theme.Space.Base.s8
+    /// Space below the last row: none, so the last row's tint meets the footer under the diff with no
+    /// band of the bare background between them.
+    package let bottomPadding: CGFloat = 0
 
     /// Column for note dots; clicking a line number adds a note there.
     package let noteColumn: CGFloat = Theme.Space.Base.s16
