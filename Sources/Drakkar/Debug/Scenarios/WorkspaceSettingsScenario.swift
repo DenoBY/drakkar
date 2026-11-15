@@ -11,7 +11,7 @@ import Foundation
 ///
 /// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it, Esc with the
 /// caret in Setup closes the sheet without saving, Stored in Project writes `.drakkar/workspace/workspace.json` and
-/// This Mac moves it back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
+/// Only me moves it back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
 /// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/workspace/` stays out
 /// of git on this Mac, asks Committed or Kept local on the way to the project and is kept out again on the way back.
 /// Then the synced lines (`WorkspaceSettingsScenario+Synced.swift`): the presets git ignores show synced with `claude`,
@@ -67,11 +67,11 @@ enum WorkspaceSettingsScenario {
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
             + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace/workspace.json, "
-            + "This Mac › Move deletes it; claude's "
+            + "Only me › Move deletes it; claude's "
             + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
             + ".drakkar/workspace/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
-            + "This Mac keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
+            + "Only me keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
             + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
             + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
             + "with synced files updated: 1 in the merged notice; a script changed since the Allow shows the box "
@@ -273,7 +273,7 @@ enum WorkspaceSettingsScenario {
         )
     }
 
-    /// Stored in Project writes `.drakkar/workspace/workspace.json`; This Mac asks "Move settings back to this Mac?",
+    /// Stored in Project writes `.drakkar/workspace/workspace.json`; Only me asks "Move settings back to this Mac?",
     /// and Move deletes the file and keeps the settings in Drakkar.
     private static func moveToProjectAndBack(
         project: ProjectStore,
@@ -300,8 +300,8 @@ enum WorkspaceSettingsScenario {
         }
         await s.shot("project", of: window)
 
-        try await s.step("Click This Mac") {
-            try s.user.press(try s.ui.accessibleButton("This Mac", in: window))
+        try await s.step("Click Only me") {
+            try s.user.press(try s.ui.accessibleButton("Only me", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog("Move settings back to this Mac?", in: window)
             _ = try s.ui.label("Setup, teardown and the copy list stay as they are.", in: window, inside: dialog)
@@ -530,7 +530,7 @@ enum WorkspaceSettingsScenario {
     /// A helper script in `.drakkar/workspace/` that git does not track, and a `.drakkar/workspace/` row someone added
     /// to Copy by hand (as primrose had): the sheet shows one grey `.drakkar/workspace/ · scripts` row and Drakkar
     /// keeps the folder out of git; Project asks "Move settings to the project?" with the script, and Move (Committed)
-    /// lets git see it; This Mac says the script stays on this Mac and keeps it out again.
+    /// lets git see it; Only me says the script stays on this Mac and keeps it out again.
     private static func drakkarFolderScripts(
         project: ProjectStore,
         repo: URL,
@@ -613,8 +613,8 @@ enum WorkspaceSettingsScenario {
         }
 
         let back = "Move settings back to this Mac?"
-        try await s.step("Click This Mac") {
-            try s.user.press(try s.ui.accessibleButton("This Mac", in: window))
+        try await s.step("Click Only me") {
+            try s.user.press(try s.ui.accessibleButton("Only me", in: window))
         } expect: {
             let dialog = try s.ui.requireDialog(back, in: window)
             _ = try s.ui.label(

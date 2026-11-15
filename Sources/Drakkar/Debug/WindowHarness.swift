@@ -1078,7 +1078,7 @@ final class WindowHarness {
                 ]
                 await callTool(WorkspaceSettingsMCPTools.saveWorkspaceSettings, arguments, from: drakkar)
             case "wssettings-moveback":
-                await pressAccessible("This Mac", in: controller.window)
+                await pressAccessible("Only me", in: controller.window)
             default:
                 break
             }
@@ -1226,20 +1226,30 @@ final class WindowHarness {
 
     /// Workspace settings of drakkar on this Mac, dev-1 and home-server, offline: remote-wssettings on This Mac,
     /// remote-wssettings-menu the same with the machine list open, remote-wssettings-dev on dev-1. backend and
-    /// familiar stand in for the places on the other machines.
+    /// familiar stand in for the places on the other machines; `.env.testing` is only on this Mac,
+    /// `storage/oauth-private.key` only on dev-1.
     private func showMachineSettings(_ state: String, _ drakkar: ProjectStore, in controller: ProjectWindowController) {
         let others = ["backend", "familiar"].compactMap { name in store.projects.first { $0.project.name == name } }
         guard others.count == 2 else { return }
+        let onDev = state == "remote-wssettings-dev"
+        let mac = onDev ? others[0] : drakkar
+        let dev = onDev ? drakkar : others[0]
+        let key = "storage/oauth-private.key"
+        try? FileManager.default.createDirectory(
+            at: dev.project.root.appending(path: "storage", directoryHint: .isDirectory),
+            withIntermediateDirectories: true
+        )
+        try? Data("KEY\n".utf8).write(to: dev.project.root.appending(path: key))
+        try? Data("APP_ENV=testing\n".utf8).write(to: mac.project.root.appending(path: ".env.testing"))
         drakkar.saveWorkspaceSettings(
             setup: "cp .env.example .env\ncomposer install",
             teardown: "./vendor/bin/sail down -v",
-            copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
+            copy: AgentAdapters.registry.defaultCopy + ["node_modules/", ".env.testing", key],
             shown: drakkar.workspaceSettings()
         )
-        let onDev = state == "remote-wssettings-dev"
         let machines = [
-            WorkspaceSettingsMachine(name: "This Mac", isThisMac: true, store: onDev ? others[0] : drakkar),
-            WorkspaceSettingsMachine(name: "dev-1", isThisMac: false, store: onDev ? drakkar : others[0]),
+            WorkspaceSettingsMachine(name: "This Mac", isThisMac: true, store: mac),
+            WorkspaceSettingsMachine(name: "dev-1", isThisMac: false, store: dev),
             WorkspaceSettingsMachine(name: "home-server", isThisMac: false, store: others[1]),
         ]
         controller.showWorkspaceSettings(

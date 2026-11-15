@@ -200,7 +200,7 @@ struct FileSendTests {
         // The question on screen stays the first one; the same send again is not asked twice.
         await setup.macFiles.send(".drakkar/workspace/setup.sh", isFolder: false, to: target)
         #expect(setup.macFiles.sendRequest == first)
-        #expect(setup.macFiles.sendQueue.map(\.item.path) == [".drakkar/workspace/workspace.json"])
+        #expect(setup.macFiles.sender.queue.map(\.item.path) == [".drakkar/workspace/workspace.json"])
 
         await setup.macFiles.answerSend(first, true)
         #expect(try folders.read("setup.sh", in: folders.server) == "echo setup\n")
@@ -240,6 +240,48 @@ struct FileSendTests {
         #expect(!folders.isExecutable("setup.sh", in: folders.mac))
         #expect(setup.place.notice?.isSent == true)
         await setup.server.client.disconnect()
+    }
+
+    @Test func replaceAfterThePlaceThereWentFailsAndWritesNothing() async throws {
+        let folders = try Folders()
+        defer { folders.remove() }
+        let setup = try await setUp(folders)
+        try folders.write("echo old\n", to: "setup.sh", in: folders.server)
+        let target = try #require(setup.macFiles.sendTargets.first)
+
+        await setup.macFiles.send(".drakkar/workspace/setup.sh", isFolder: false, to: target)
+        let request = try #require(setup.macFiles.sendRequest)
+        setup.harness.store.removePlace(on: setup.hostId, fromProjectAt: setup.project.project.root)
+        #expect(setup.project.placeStore(on: setup.hostId) == nil)
+
+        await setup.macFiles.answerSend(request, true)
+        #expect(try folders.read("setup.sh", in: folders.server) == "echo old\n")
+        #expect(
+            setup.project.notice
+                == .filesSent(
+                    FilesSentNotice(
+                        tone: .error,
+                        title: "Couldn’t send .drakkar/workspace/setup.sh to dev-1",
+                        text: "dev-1 has no place of the project"
+                    )
+                )
+        )
+        await setup.server.client.disconnect()
+    }
+
+    @Test func pathsSentTogetherKeepTheLimitsOfOne() {
+        let file = { (index: Int, size: Int) in
+            SentFile(path: "f\(index)", size: size, sha256: "", isExecutable: false)
+        }
+        #expect(!FileSender.outgrowsLimits(FileSendPlan(added: [file(0, 10)], same: [file(1, 10)])))
+        let many = (0...FileSendPath.fileLimit).map { file($0, 1) }
+        #expect(FileSender.outgrowsLimits(FileSendPlan(added: many)))
+        let half = FileSendPath.byteLimit / 2 + 1
+        #expect(FileSender.outgrowsLimits(FileSendPlan(added: [file(0, half)], same: [file(1, half)])))
+        #expect(
+            FileSender.reason(FileSendFailure.source(HostError.refused(.tooLarge)), from: "This Mac", to: "dev-1")
+                == "more than \(FileSendPath.fileLimit.formatted()) files or 256 MB to send"
+        )
     }
 
     @Test func aServerThatStopsAnsweringFailsTheSendWithItsName() async throws {

@@ -74,6 +74,8 @@ package struct FilesSentNotice: Sendable, Hashable {
     package var text: String
     /// Show on <machine>; `nil` for none.
     package var show: FileSendShow?
+    /// Where the send came from, as the notice names it after the project: `Files`, `Workspace settings`.
+    package var origin = "Files"
 
     /// How long it stays: a send that went goes soon, a failure stays to be read.
     package var lifetime: NoticeLifetime {
@@ -153,38 +155,22 @@ extension FilesStore {
     package func send(_ path: String, isFolder: Bool, to target: FileSendTarget) async {
         guard let project, let from = Self.sendTarget(of: project) else { return }
         let item = FileSendItem(path: path, isFolder: isFolder)
-        let copy = copyPath
-        guard let send = fileSend(from: copy, to: target) else { return tellSend(failed: item, to: target, "") }
-        let plan: FileSendPlan
-        do {
-            plan = try await send.plan(path)
-        } catch {
-            return tellSend(failed: item, to: target, Self.reason(error, from: from.name, to: target.name))
-        }
-        guard !plan.isAlreadyThere else {
-            let text = "\(item.shown) · \(FileSendWords.files(plan.same.count))"
-            project.notice = .filesSent(
-                FilesSentNotice(tone: .done, title: "Already the same on \(target.name)", text: text)
-            )
-            return
-        }
-        guard plan.replaced.isEmpty else {
-            return ask(FileSendRequest(item: item, copy: copy, from: from, target: target, plan: plan))
-        }
-        await run(send, plan, item: item, from: from.name, to: target)
+        let source = FileSendSource(item: item, from: FileSendEnd(machine: from, store: project, root: copyPath))
+        let place = project.placeStore(on: target.hostId)
+        let there = FileSendEnd(machine: target, store: place, root: place?.project.root ?? copyPath)
+        await sender.send(source, to: [there], notifying: project)
+    }
+
+    /// The question of Send to, Replace N files on <machine>, while it waits for the user.
+    package var sendRequest: FileSendRequest? {
+        sender.request
     }
 
     /// Answers `request`, the question of Send to on screen: Replace sends what it compared, Cancel nothing.
     ///
     /// The next question waiting comes up; an answer to a question no longer asked does nothing.
     package func answerSend(_ request: FileSendRequest, _ confirmed: Bool) async {
-        guard sendRequest == request else { return }
-        sendRequest = sendQueue.isEmpty ? nil : sendQueue.removeFirst()
-        guard confirmed else { return }
-        guard let send = fileSend(from: request.copy, to: request.target) else {
-            return tellSend(failed: request.item, to: request.target, "")
-        }
-        await run(send, request.plan, item: request.item, from: request.from.name, to: request.target)
+        await sender.answer(request, confirmed)
     }
 
     /// Shows the file or folder of a send in the tree of the place it went to: the place's main checkout, the
@@ -197,82 +183,6 @@ extension FilesStore {
         if item.isFolder { expanded[copyPath, default: []].insert(item.path) }
         expandParents(of: item.path)
         treeReveal = TreeReveal(copy: copyPath, path: item.path)
-    }
-
-    /// Asks `request` now, or once the questions already asked are answered.
-    ///
-    /// The question on screen never changes under the user's answer; the same files to the same machine are not
-    /// asked twice.
-    private func ask(_ request: FileSendRequest) {
-        let asked = (sendRequest.map { [$0] } ?? []) + sendQueue
-        let same = { (other: FileSendRequest) in
-            other.item == request.item && other.copy == request.copy && other.target.hostId == request.target.hostId
-        }
-        guard !asked.contains(where: same) else { return }
-        if sendRequest == nil { sendRequest = request } else { sendQueue.append(request) }
-    }
-
-    private func run(
-        _ send: FileSend,
-        _ plan: FileSendPlan,
-        item: FileSendItem,
-        from: String,
-        to target: FileSendTarget
-    )
-        async
-    {
-        do {
-            try await send.run(plan)
-        } catch {
-            return tellSend(failed: item, to: target, Self.reason(error, from: from, to: target.name))
-        }
-        let show = FileSendShow(hostId: target.hostId, machine: target.name, item: item)
-        project?.notice = .filesSent(
-            FilesSentNotice(
-                tone: .done,
-                title: "Sent \(item.shown) to \(target.name)",
-                text: FileSendWords.sent(plan),
-                show: show
-            )
-        )
-    }
-
-    /// The send from `copy` to the place on `target`; `nil` when the project has no place there any more.
-    private func fileSend(from copy: URL, to target: FileSendTarget) -> FileSend? {
-        guard let project, let source = project.placeClient, let place = project.placeStore(on: target.hostId),
-            let client = place.placeClient
-        else { return nil }
-        return FileSend(from: source, at: copy, to: client, at: place.project.root)
-    }
-
-    private func tellSend(failed item: FileSendItem, to target: FileSendTarget, _ reason: String) {
-        project?.notice = .filesSent(
-            FilesSentNotice(
-                tone: .error,
-                title: "Couldn’t send \(item.shown) to \(target.name)",
-                text: reason.isEmpty ? "\(target.name) has no place of the project" : reason
-            )
-        )
-    }
-
-    /// Why a send failed, in the words after its title.
-    static func reason(_ error: any Error, from: String, to: String) -> String {
-        switch error {
-        case FileSendFailure.changed(let path): return "\(path) changed on \(to) meanwhile"
-        case FileSendFailure.source(let error): return reason(of: error, on: from)
-        case FileSendFailure.target(let error): return reason(of: error, on: to)
-        default: return describe(error)
-        }
-    }
-
-    private static func reason(of error: any Error, on machine: String) -> String {
-        switch error {
-        case HostError.offline, HostError.outcomeUnknown: "\(machine) stopped answering"
-        case HostError.refused(.tooLarge):
-            "more than \(FileSendPath.fileLimit.formatted()) files or \(FileSendPath.byteLimit >> 20) MB to send"
-        case ProjectFilesError.notFound: "it is no longer on \(machine)"
-        default: describe(error)
-        }
     }
 
     /// The machine of a place as Send to lists it.

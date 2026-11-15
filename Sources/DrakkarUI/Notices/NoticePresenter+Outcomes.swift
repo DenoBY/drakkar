@@ -76,7 +76,7 @@ extension NoticePresenter {
         -> NoticeFace
     {
         var face = NoticeFace(mark: Self.mark(of: sent.tone), title: sent.title, text: sent.text)
-        face.tab = "Files"
+        face.tab = sent.origin
         if let show = sent.show, let place = project?.placeStore(on: show.hostId) {
             let link = open("Show on \(show.machine)", of: notice) { [weak self, weak place] in
                 guard let self, let place else { return }

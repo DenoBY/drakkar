@@ -52,8 +52,6 @@ enum WorkspaceSettingsMetrics {
     static let addMenuWidth = Scale.length(280)
     static let addIcon: CGFloat = 12
     static let portsIcon: CGFloat = 13
-    /// `Language servers: allowed · Revoke`: 36 tall over a divider.
-    static let languageServersHeight = Scale.length(36)
     static let buttonHeight = Scale.length(30)
     static let buttonPadding = Scale.length(14)
     /// The card keeps this much of the window free around it.
@@ -65,10 +63,27 @@ enum WorkspaceSettingsMetrics {
     /// The project list in the title: as wide as its choice up to 290, its open list 300 wide.
     static let projectPickerWidth = Scale.length(290)
     static let projectListWidth = Scale.length(300)
-    /// The machine list in the title, left of the project list: as wide as its choice up to 180, its open list
-    /// 220 wide.
+    /// The machine list in the head of the machine's part: as wide as its choice up to 180, its open list 220 wide.
     static let machinePickerWidth = Scale.length(180)
     static let machineListWidth = Scale.length(220)
+    /// The parts of a project on several machines: `MACHINE` with the select, `padding: 12px 16px 16px`, then over
+    /// a divider `ALL MACHINES`, `padding: 12px 16px 0`, its list 10 under its head; each head 28 tall.
+    static let machinePartInsets = EdgeInsets(
+        top: Scale.length(12),
+        leading: Scale.length(16),
+        bottom: Scale.length(16),
+        trailing: Scale.length(16)
+    )
+    static let sharedPartInsets = EdgeInsets(
+        top: Scale.length(12),
+        leading: Scale.length(16),
+        bottom: Scale.length(0),
+        trailing: Scale.length(16)
+    )
+    static let sharedPartSpacing = Scale.length(10)
+    static let partHeadHeight = Scale.length(28)
+    /// The line about `$DRAKKAR_WORKSPACE` sits this much closer to Teardown than the fields to each other.
+    static let envNoteLift = Scale.length(4)
 }
 
 /// The Workspace settings card of the machine and entry picked: a new form each time, so nothing of the last one
@@ -144,7 +159,6 @@ struct WorkspaceSettingsView: View {
             } else {
                 content()
             }
-            if form.languageServersAllowed { languageServersRow }
             footer
         }
         .frame(width: WorkspaceSettingsMetrics.width)
@@ -162,10 +176,7 @@ struct WorkspaceSettingsView: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
-            HStack(spacing: DesignTokens.Space.s8) {
-                if machines.showsMachines { machinePicker }
-                if !selection.choices.isEmpty { projectPicker }
-            }
+            if !selection.choices.isEmpty { projectPicker }
         }
         .padding(.horizontal, DesignTokens.Space.s16)
         .frame(height: WorkspaceSettingsMetrics.titleHeight)
@@ -180,7 +191,7 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// The machines the project lives on, at the right of the title, each with its icon.
+    /// The machines the project lives on, in the head of the machine's part, each with its icon.
     ///
     /// One that does not answer is grey and `offline`. Picking one shows its settings.
     private var machinePicker: some View {
@@ -193,7 +204,6 @@ struct WorkspaceSettingsView: View {
             height: WorkspaceSettingsMetrics.sharingHeight,
             captionNotes: true,
             hugsLabel: true,
-            listAlignsTrailing: true,
             isOpen: $machines.isMenuOpen
         ) { id in
             if let index = Int(id) { machines.selectOnceRead(index) }
@@ -224,22 +234,73 @@ struct WorkspaceSettingsView: View {
 
     private func content() -> some View {
         Group {
-            if form.place == .folder { folderContent } else { projectContent }
+            if machines.showsMachines {
+                splitContent
+            } else {
+                VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
+                    machineFields
+                    copyList
+                }
+                .padding(WorkspaceSettingsMetrics.bodyInsets)
+            }
         }
-        .padding(WorkspaceSettingsMetrics.bodyInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The folder of several repositories without git: where its settings are, whose setups run, what its
-    /// projects wait for, its files.
-    private var folderContent: some View {
-        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
-            storedIn.zIndex(1)
-            projectsSetupNote
-            if !selection.waitingProjects.isEmpty { FolderWaitingList(selection: selection) }
-            if !form.failedTeardowns.isEmpty { failedTeardowns }
-            copyList
+    /// A project on several machines: what is the machine's own under `MACHINE` and its select, then over a
+    /// divider what all machines share under `ALL MACHINES`.
+    private var splitContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
+                partHead("MACHINE", note: "its own on each machine") { machinePicker }
+                    // The list opens over the fields under it.
+                    .zIndex(2)
+                machineFields
+            }
+            .padding(WorkspaceSettingsMetrics.machinePartInsets)
+            .zIndex(1)
+            Theme.Color.borderDivider.color.frame(height: 1)
+            VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
+                partHead("ALL MACHINES", note: "each copies its own files") { EmptyView() }
+                copyList
+            }
+            .padding(WorkspaceSettingsMetrics.sharedPartInsets)
         }
+    }
+
+    /// The head of a part: its name in caps as the sidebar's sections have it, a control after it, a note at the
+    /// right.
+    private func partHead(_ name: String, note: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text(name)
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+                .foregroundStyle(Theme.Color.textMuted.color)
+            control()
+            Spacer(minLength: DesignTokens.Space.s8)
+            Text(note)
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+        }
+        .frame(minHeight: WorkspaceSettingsMetrics.partHeadHeight)
+    }
+
+    /// What is the machine's own: where the settings are, the commands, and whether language servers run.
+    @ViewBuilder
+    private var machineFields: some View {
+        if form.place == .folder { folderFields } else { projectFields }
+    }
+
+    /// The folder of several repositories without git: where its settings are, whose setups run, what its
+    /// projects wait for.
+    @ViewBuilder
+    private var folderFields: some View {
+        storedIn.zIndex(1)
+        projectsSetupNote
+        if !selection.waitingProjects.isEmpty { FolderWaitingList(selection: selection) }
+        if !form.failedTeardowns.isEmpty { failedTeardowns }
+        if form.languageServersAllowed { languageServersLine }
     }
 
     /// `Setup, full setup and teardown are each project's own: api, web. Nothing runs in ivroshe itself.`,
@@ -278,38 +339,38 @@ struct WorkspaceSettingsView: View {
     /// The links of the folder's projects in its line about their setups.
     private static let projectLinkScheme = "drakkar-settings-project"
 
-    private var projectContent: some View {
-        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
-            storedIn.zIndex(1)
-            changedScriptsBox
-            allowBox(over: .setup)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-                field(
-                    "Setup",
-                    note: "runs in each new workspace, not in agent copies",
-                    text: $form.setup,
-                    waits: waits(.setup)
-                )
-                portsNote
-            }
-            allowBox(over: .fullSetup)
+    @ViewBuilder
+    private var projectFields: some View {
+        storedIn.zIndex(1)
+        changedScriptsBox
+        allowBox(over: .setup)
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             field(
-                "Full setup",
-                note: "runs only when you or the agent ask: real data, full stack",
-                text: $form.fullSetup,
-                waits: waits(.fullSetup)
+                "Setup",
+                note: "runs in each new workspace, not in agent copies",
+                text: $form.setup,
+                waits: waits(.setup)
             )
-            allowBox(over: .teardown)
-            field(
-                "Teardown",
-                note: "runs when a deleted workspace is erased",
-                text: $form.teardown,
-                waits: waits(.teardown)
-            )
-            if !form.failedTeardowns.isEmpty { failedTeardowns }
-            copyList
-            envNote
+            portsNote
         }
+        allowBox(over: .fullSetup)
+        field(
+            "Full setup",
+            note: "runs only when you or the agent ask: real data, full stack",
+            text: $form.fullSetup,
+            waits: waits(.fullSetup)
+        )
+        allowBox(over: .teardown)
+        field(
+            "Teardown",
+            note: "runs when a deleted workspace is erased",
+            text: $form.teardown,
+            waits: waits(.teardown)
+        )
+        // It is about the commands above.
+        envNote.padding(.top, -WorkspaceSettingsMetrics.envNoteLift)
+        if !form.failedTeardowns.isEmpty { failedTeardowns }
+        if form.languageServersAllowed { languageServersLine }
     }
 
     // MARK: - Source
@@ -346,7 +407,8 @@ struct WorkspaceSettingsView: View {
         .overlay(alignment: .bottom) { Theme.Color.promptBorder.color.frame(height: 1) }
     }
 
-    /// `Stored in [This Mac | Project]`, Committed / Kept local for the file, and what that means.
+    /// `Stored in [Only me | Project]`, Committed / Kept local for the file, and what that means; the line under it
+    /// names the machine.
     private var storedIn: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             HStack(spacing: DesignTokens.Space.s10) {
@@ -355,7 +417,7 @@ struct WorkspaceSettingsView: View {
                     options: [
                         SettingsSegment(
                             id: StoredIn.thisMac.rawValue,
-                            label: machines.machine?.name ?? "This Mac",
+                            label: "Only me",
                             isEnabled: !form.isOverridden,
                             hint: "Runs without asking"
                         ),
@@ -632,7 +694,7 @@ struct WorkspaceSettingsView: View {
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             header(
                 form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies",
-                note: machines.showsMachines ? "same on all machines" : ""
+                note: ""
             )
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -662,18 +724,24 @@ struct WorkspaceSettingsView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
             )
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-            Text(
-                form.place == .folder
-                    ? WorkspaceSettingsForm.folderCopyNote(form.projectName)
-                    : WorkspaceSettingsForm.copyNote(
-                        fromRepository: form.snapshot.copyFromRepository,
-                        copyListFiles: form.snapshot.copyListFiles
-                    )
-            )
-            .font(fonts.small)
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .fixedSize(horizontal: false, vertical: true)
+            Text(copyNote)
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// The note under the copy list; on several machines it says what a machine that lacks a line does.
+    private var copyNote: String {
+        let note =
+            form.place == .folder
+            ? WorkspaceSettingsForm.folderCopyNote(form.projectName)
+            : WorkspaceSettingsForm.copyNote(
+                fromRepository: form.snapshot.copyFromRepository,
+                copyListFiles: form.snapshot.copyListFiles
+            )
+        guard machines.showsMachines else { return note }
+        return note.trimmingCharacters(in: .whitespaces) + " " + WorkspaceSettingsForm.missingNote
     }
 
     /// Add file or folder: the presets to suggest in a menu under it, else the system's open panel.
@@ -719,14 +787,51 @@ struct WorkspaceSettingsView: View {
 
     @ViewBuilder
     private func copyRow(_ row: WorkspaceCopyRow) -> some View {
-        if row.isVisibleToGit {
+        let absence = machines.absenceText(of: row)
+        if row.isVisibleToGit || absence != nil {
             VStack(spacing: 0) {
                 copyLine(row)
-                visibleToGitLine(row)
+                if let absence { absenceLine(row, text: absence) }
+                if row.isVisibleToGit { visibleToGitLine(row) }
             }
         } else {
             copyLine(row)
         }
+    }
+
+    /// `not on dev-1 · Send` under a line some machines of the project lack, `not on any machine` without Send when
+    /// none that answers has it; Send is a link, as an action on a row of a list is.
+    private func absenceLine(_ row: WorkspaceCopyRow, text: String) -> some View {
+        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let machines = machines
+        let absence = machines.absence(of: row)
+        return HStack(spacing: DesignTokens.Space.s6) {
+            Text(text)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let absence, let source = absence.source {
+                Text("·").foregroundStyle(Theme.Color.textMuted.color)
+                SettingsLink(title: WorkspaceSettingsForm.sendTitle, font: font, hovers: true) {
+                    Task { await machines.send(row) }
+                }
+                .lineLimit(1)
+                .fixedSize()
+                // Each line's Send says which line it sends.
+                .accessibilityLabel("\(WorkspaceSettingsForm.sendTitle) \(row.title)")
+                .help(
+                    WorkspaceSettingsForm.sendHint(
+                        from: machines.machines[source].inSentence,
+                        to: absence.machines.map { machines.machines[$0].inSentence }
+                    )
+                )
+            }
+            Spacer(minLength: 0)
+        }
+        .font(font)
+        .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
+        .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
+        .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
     }
 
     /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a line an agent saved,
@@ -775,8 +880,8 @@ struct WorkspaceSettingsView: View {
             case .line:
                 if let preset = row.preset {
                     rowLabel(preset.agent, help: WorkspaceSettingsForm.tagHint(preset))
-                } else if !row.meta.isEmpty {
-                    Text(row.meta)
+                } else if !machines.meta(of: row).isEmpty {
+                    Text(machines.meta(of: row))
                         .font(fonts.font(DesignTokens.Text.caption))
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .lineLimit(1)
@@ -918,26 +1023,19 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Language servers
 
-    /// `Language servers: allowed · Revoke` over the footer, only once the user answered Start; the body
-    /// has no bottom inset, so its divider keeps the footer's gap from the last note.
-    private var languageServersRow: some View {
-        VStack(spacing: 0) {
-            Theme.Color.borderDivider.color.frame(height: 1)
-            HStack(spacing: DesignTokens.Space.s6) {
-                Text("Language servers:").foregroundStyle(Theme.Color.textMuted.color)
-                Text("allowed").foregroundStyle(Theme.Color.textPrimary.color)
-                Text("·").foregroundStyle(Theme.Color.textMuted.color)
-                Button(action: form.revokeLanguageServers) {
-                    Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
-                }
-                .settingsButtonStyle()
-                Spacer(minLength: 0)
+    /// `Language servers: allowed · Revoke`, the machine's own, only once the user answered Start.
+    private var languageServersLine: some View {
+        HStack(spacing: DesignTokens.Space.s6) {
+            Text("Language servers:").foregroundStyle(Theme.Color.textMuted.color)
+            Text("allowed").foregroundStyle(Theme.Color.textPrimary.color)
+            Text("·").foregroundStyle(Theme.Color.textMuted.color)
+            Button(action: form.revokeLanguageServers) {
+                Text("Revoke").foregroundStyle(Theme.Color.accentText.color)
             }
-            .font(fonts.field)
-            .padding(.horizontal, DesignTokens.Space.s16)
-            .frame(height: WorkspaceSettingsMetrics.languageServersHeight)
+            .settingsButtonStyle()
+            Spacer(minLength: 0)
         }
-        .padding(.top, WorkspaceSettingsMetrics.footerPadding)
+        .font(fonts.field)
     }
 
     // MARK: - Footer

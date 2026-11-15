@@ -9,8 +9,10 @@ import Foundation
 
 /// Workspace settings and Delete of a workspace on a server's place, which the window holds through its project's tab.
 ///
-/// On this Mac's place, ▾ › Workspace settings… opens on This Mac with the Machine select; picking the server there
-/// shows the server's setup, and Done keeps an edit on the server, this Mac's setup as it was. The server's place
+/// On this Mac's place, ▾ › Workspace settings… opens on This Mac split in two: MACHINE with its select, then ALL
+/// MACHINES with the copy list, where `.env.testing`, only on this Mac, says `not on <server> · Send`; Send puts it
+/// on the server at once with a notice, and the line goes. Picking the server in the select shows the server's
+/// setup, and Done keeps an edit on the server, this Mac's setup as it was. The server's place
 /// shown, ▾ › Shell makes a workspace there with the server's setup; ▾ › Workspace settings… shows the server's
 /// setup, not this Mac's, and Done keeps an edit on the server; a right click › Delete workspace… asks, and Delete
 /// workspace, with the setup's file ticked away, deletes it there: the host lists it no more and its folder is gone.
@@ -24,10 +26,13 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
             "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
+            "Sources/DrakkarState/Files/FileSender.swift",
         ),
         summary:
-            "On this Mac's place, Workspace settings… opens on This Mac and its Machine select picks the Docker "
-            + "server: Done keeps an edit of the server's setup there, this Mac's as it was; on the project's place "
+            "On this Mac's place, Workspace settings… opens on This Mac split into MACHINE and ALL MACHINES; "
+            + ".env.testing says not on the server · Send, and Send puts it there with a notice; the Machine select "
+            + "picks the Docker server: Done keeps an edit of the server's setup there, this Mac's as it was; on the project's place "
             + "on the server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
             + "Workspace settings… opens over the window with the server's setup and Done keeps an edit there; "
             + "Delete workspace… asks, and Delete workspace deletes it on the server: its host lists it no more, its "
@@ -47,6 +52,8 @@ enum ServerPlaceDialogsScenario {
     private static let macSetup = "touch mac-setup-ran"
     /// The server's setup once edited from this Mac's place through the Machine select.
     private static let switchedSetup = serverSetup + " && echo switched"
+    /// A copied file only this Mac has.
+    private static let envFile = ".env.testing"
 
     private static func dialogs(on server: ScenarioServer, s: ScenarioContext) async throws {
         let (project, window) = try await openPlace(on: server, s: s)
@@ -71,7 +78,12 @@ enum ServerPlaceDialogsScenario {
                     + " -m 'Start sundial' && pwd"
             )
         }
-        let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
+        let repo = try await s.prepare("sundial on this Mac, with \(envFile) git ignores") {
+            let repo = try await s.disk.makeRepository("sundial")
+            try await s.disk.commit("Ignore \(envFile)", writing: [".gitignore": envFile + "\n"], in: repo)
+            try s.disk.write("APP_ENV=testing\n", to: envFile, in: repo)
+            return repo
+        }
         let window = try await s.openProject(repo)
         var hostId: HostID?
         try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
@@ -93,11 +105,11 @@ enum ServerPlaceDialogsScenario {
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
         let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
-        try await s.prepare("Each machine sets workspaces up with a command of its own") {
+        try await s.prepare("Each machine sets workspaces up with a command of its own and copies \(envFile)") {
             let there = place.workspaceSettings()
-            place.saveWorkspaceSettings(setup: serverSetup, teardown: nil, copy: there.copy, shown: there)
+            place.saveWorkspaceSettings(setup: serverSetup, teardown: nil, copy: there.copy + [envFile], shown: there)
             let here = project.workspaceSettings()
-            project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy, shown: here)
+            project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy + [envFile], shown: here)
         }
         return (project, window)
     }
@@ -119,9 +131,15 @@ enum ServerPlaceDialogsScenario {
             let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(editor.string, macSetup, "the Setup field: this Mac's")
             _ = try s.ui.accessibleButton("Machine", in: window)
-            try s.check(s.ui.showsText("same on all machines", in: window), "the copy list's note", got: "none")
+            for head in ["MACHINE", "its own on each machine", "ALL MACHINES", "each copies its own files"] {
+                try s.check(s.ui.showsText(head, in: window), "“\(head)” in the sheet", got: "none")
+            }
+            let missing = "not on \(server.name)"
+            try s.check(s.ui.showsText(missing, in: window), "“\(missing)” under \(envFile)", got: "none")
+            _ = try s.ui.accessibleButton("Send \(envFile)", in: window)
         }
         await s.shot("settings-mac", of: window)
+        try await sendEnvFile(to: server, place: place, in: window, s: s)
         try await s.step("Click Machine in the title") {
             try s.user.press(try s.ui.accessibleButton("Machine", in: window))
         } expect: {
@@ -153,6 +171,33 @@ enum ServerPlaceDialogsScenario {
             try ScenarioCheckFailure.requireEqual(editor.string, switchedSetup, "the Setup field")
         }
         try await requireDone(keeping: switchedSetup, on: server, place: place, in: window, s: s)
+    }
+
+    /// Send under `.env.testing` puts it on the server at once: a notice from Workspace settings says so, the line
+    /// goes, and the server has the file.
+    private static func sendEnvFile(
+        to server: ScenarioServer,
+        place: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Click Send under \(envFile)", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Send \(envFile)", in: window))
+        } expect: {
+            let path = place.project.root.appending(path: envFile).path(percentEncoded: false)
+            let there = try await server.run("cat '\(path)' 2>/dev/null || echo gone")
+            try ScenarioCheckFailure.requireEqual(there, "APP_ENV=testing", "\(envFile) on \(server.name)")
+            let notice = try s.notice("Sent \(envFile) to \(server.name)", in: window)
+            let texts = UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                texts.contains { $0.contains("Workspace settings") && $0.hasSuffix("1 file") },
+                "the notice from Workspace settings with 1 file",
+                got: texts.joined(separator: " | ")
+            )
+            let missing = "not on \(server.name)"
+            try s.check(!s.ui.showsText(missing, in: window), "“\(missing)” gone", got: "still there")
+        }
+        await s.shot("settings-sent", of: window)
     }
 
     /// Done closes the card, the place's setup is `setup` there and on its host, and this Mac's is its own.
@@ -294,7 +339,7 @@ enum ServerPlaceDialogsScenario {
             let dialog = try s.ui.requireDialog("Delete workspace", in: window)
             _ = try s.ui.button("Delete workspace", in: window, inside: dialog)
             // The setup's file is uncommitted work there.
-            _ = try s.ui.label("1 uncommitted file in \(name): setup-ran", in: window, inside: dialog)
+            _ = try s.ui.label("2 uncommitted files in \(name): \(envFile), setup-ran", in: window, inside: dialog)
         }
         await s.shot("delete", of: window)
         let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")

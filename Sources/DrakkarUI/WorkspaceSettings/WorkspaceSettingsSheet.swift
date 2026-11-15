@@ -16,7 +16,8 @@ import SwiftUI
 ///
 /// In the window of a folder of several repositories the title lists the folder and its projects; each one
 /// picked shows its own settings, and Done keeps the edits of all (``WorkspaceSettingsSelection``). A project on
-/// two machines or more lists them in the title too, and Done keeps the edits of every machine
+/// two machines or more splits the card: the part of the machine picked in its head, then the copy list of all
+/// machines, each line saying which machines lack it, with Send; Done keeps the edits of every machine
 /// (``WorkspaceSettingsMachines``).
 @MainActor
 final class WorkspaceSettingsSheet {
@@ -26,6 +27,12 @@ final class WorkspaceSettingsSheet {
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     private var reloadLoop: ObservationLoop?
+    /// Reads what the lines find on every machine again as the lines or the project shown change.
+    private var presenceLoop: ObservationLoop?
+    /// Shows the question of Send under a line, Replace N files on <machine>?, over the card.
+    private var sendLoop: ObservationLoop?
+    private var sendDialog: DialogView?
+    private var shownSendRequest: FileSendRequest?
     /// One per entry of the list of each machine shown: what its project waits for and its form follow its
     /// settings.
     private var waitLoops: [ObjectIdentifier: [ObservationLoop]] = [:]
@@ -76,9 +83,9 @@ final class WorkspaceSettingsSheet {
         self.host = host
         openSelf = self
         machines.startCounting()
-        let selection = selection
+        let machines = machines
         Task { [weak self] in
-            await selection.firstRead()
+            await machines.firstRead()
             self?.present()
         }
         Task { [weak self] in
@@ -105,6 +112,28 @@ final class WorkspaceSettingsSheet {
             form.diskChanged()
         }
         followWaits(of: selection)
+        let machines = machines
+        presenceLoop = ObservationLoop { machines.copyListChanged() }
+        sendLoop = ObservationLoop { [weak self] in self?.presentSendDialog() }
+    }
+
+    /// Shows the question of Send, the answer going to that very question; none closes it.
+    private func presentSendDialog() {
+        let request = machines.sender.request
+        guard request != shownSendRequest else { return }
+        sendDialog?.close()
+        sendDialog = nil
+        shownSendRequest = nil
+        guard let request, let window = card.window else { return }
+        shownSendRequest = request
+        let machines = machines
+        let dialog = SendDialog.make(request) { [weak self] confirmed in
+            self?.sendDialog?.close()
+            self?.sendDialog = nil
+            Task { await machines.answerSend(request, confirmed) }
+        }
+        sendDialog = dialog
+        dialog.show(in: window)
     }
 
     /// Follows every project of the folder on the machine of `selection`, once: Allow on the folder's item, an
@@ -143,7 +172,7 @@ final class WorkspaceSettingsSheet {
         _ = (
             form.setup, form.fullSetup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns,
-            selection.waitingProjects
+            selection.waitingProjects, machines.found
         )
         let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
@@ -196,6 +225,10 @@ final class WorkspaceSettingsSheet {
         if saving, !machines.save() { return false }
         loop = nil
         reloadLoop = nil
+        presenceLoop = nil
+        sendLoop = nil
+        sendDialog?.close()
+        sendDialog = nil
         waitLoops = [:]
         host?.dismiss(card)
         host = nil

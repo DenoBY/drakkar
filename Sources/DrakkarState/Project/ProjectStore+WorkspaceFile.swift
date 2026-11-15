@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -460,6 +461,28 @@ extension ProjectStore {
     package func copyMatches(_ patterns: [String]) async -> [String: CopyMatch] {
         // A machine that cannot be asked finds nothing: the list shows no counts.
         (try? await services.workspaceSettings.copyMatches(patterns, in: project.root)) ?? [:]
+    }
+
+    /// What the copy pattern `pattern`, a glob in its last step such as `.env*`, finds in the main checkout, by path
+    /// from its root, as ``copyMatches(_:)`` counts it; none when the folder it looks in is not there.
+    ///
+    /// - Throws: What the machine threw when it could not list the folder: `HostError`, `ProjectFilesError`.
+    package func copyPatternPaths(_ pattern: String) async throws -> [String] {
+        var steps = WorkspaceCopyList.normalizedPath(pattern).split(separator: "/").map(String.init)
+        guard let name = steps.popLast() else { return [] }
+        guard let client = placeClient else { throw HostError.offline }
+        let folder = steps.joined(separator: "/")
+        let url = folder.isEmpty ? project.root : project.root.appending(path: folder, directoryHint: .isDirectory)
+        let entries: [FolderEntry]
+        do {
+            entries = try await HostProjectFiles(client: client).entries(of: url)
+        } catch ProjectFilesError.notFound {
+            return []
+        }
+        return entries.filter { fnmatch(name, $0.name, 0) == 0 }.map {
+            folder.isEmpty ? $0.name : "\(folder)/\($0.name)"
+        }
+        .sorted()
     }
 
     /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.

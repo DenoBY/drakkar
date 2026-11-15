@@ -168,6 +168,19 @@ extension WorkspaceSettingsForm {
     /// How many files the tooltip of Ignore on this Mac names before `and 3 more`.
     static let ignoreHintNames = 5
 
+    /// The link after `not on dev-1` under a line some machines of the project lack.
+    static let sendTitle = "Send"
+
+    /// The tooltip of Send: `Sends it from this Mac to dev-1 and nas now`.
+    static func sendHint(from source: String, to targets: [String]) -> String {
+        let last = targets.last ?? ""
+        let names = targets.count > 1 ? targets.dropLast().joined(separator: ", ") + " and " + last : last
+        return "Sends it from \(source) to \(names) now"
+    }
+
+    /// The end of the note under the copy list of a project on several machines.
+    static let missingNote = "A name missing on a machine is skipped there."
+
     /// The tooltip of a preset's tag: who reads the file.
     static func tagHint(_ preset: SyncPreset) -> String {
         "\(preset.reader) reads it"

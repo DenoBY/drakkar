@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarState
 import Observation
 
@@ -26,9 +27,10 @@ package struct WorkspaceSettingsMachine {
 /// Setup, full setup, teardown and their Allow are each machine's own; the copy list is one for all: the form
 /// edited last holds it, every form of the project shown takes it, and Done saves it on each machine shown, so none
 /// saves an older one; the replica of the shared settings brings it to the others. A project on two machines or
-/// more gets the Machine select in the title, on the machine the card was opened from; each machine picked keeps
-/// its projects and their edits until Done or Cancel, as the project list of a folder does
-/// (``WorkspaceSettingsSelection``).
+/// more splits the card: the Machine select heads the part of the machine shown, on the machine the card was
+/// opened from, and the part of all machines says under each line of the list the machines that lack it, with
+/// Send. Each machine picked keeps its projects and their edits until Done or Cancel, as the project list of a
+/// folder does (``WorkspaceSettingsSelection``).
 @Observable
 final class WorkspaceSettingsMachines {
     /// The machines of the project's places, this Mac first; empty when the card does not know them.
@@ -48,6 +50,15 @@ final class WorkspaceSettingsMachines {
     @ObservationIgnored private var isCounting = false
     /// Counts the machines picked: a machine still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
+    /// What each machine that answered finds for the lines of the copy list shown, by machine, as last read
+    /// (``readCopyPresence()``); a machine that is offline or did not answer has none.
+    var found: [Int: [String: CopyMatch]] = [:]
+    /// Counts the reads of ``found``: only the latest one is kept.
+    @ObservationIgnored var presenceReads = 0
+    /// The entry shown and the lines ``found`` was last read for.
+    @ObservationIgnored var presenceKey: [String] = []
+    /// Send under a line of the copy list, with its question while it waits for the user.
+    let sender = FileSender(origin: "Workspace settings")
 
     /// Shows `project` on its machine among `machines`; alone when none of them is its place.
     init(project: ProjectStore, machines: [WorkspaceSettingsMachine]) {
@@ -125,6 +136,16 @@ final class WorkspaceSettingsMachines {
             try? await Task.sleep(for: WorkspaceSettingsSelection.readLimit)
             show()
         }
+    }
+
+    /// The store of the entry shown, on the machine at `index`: the project of the same name in its folder; `nil`
+    /// when it has none.
+    func store(on index: Int) -> ProjectStore? {
+        guard machines.indices.contains(index) else { return nil }
+        if index == selected { return form.project }
+        let root = machines[index].store
+        guard let name = selection.shownName else { return root }
+        return root.workspaceSettingsChoices.first { $0.name == name }?.store
     }
 
     /// The selection of the machine at `index`, showing the project shown now when it has it; `nil` for the

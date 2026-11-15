@@ -8,7 +8,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Workspace settings: the Machine select of a project on several machines")
+@Suite("Workspace settings: the Machine select of a project on several machines", .hangGuard)
 struct WorkspaceSettingsMachinesTests {
     /// sundial on this Mac, on dev-1 and on home-server, each a store of its own folder with the same app.
     private struct Fixture {
@@ -47,7 +47,10 @@ struct WorkspaceSettingsMachinesTests {
         let kept = ReplicatedPreferences()
         var services = benches[0].store.services
         services.preferences = kept
-        let app = AppStore(services: services, thisMac: .inProcess())
+        let thisMac = LocalHost.inProcess()
+        // Send goes through this Mac's host, whose calls wait for this first handshake.
+        Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
+        let app = AppStore(services: services, thisMac: thisMac)
         for bench in benches { bench.store.app = app }
         return Fixture(benches: benches, app: app, kept: kept)
     }
@@ -195,6 +198,183 @@ struct WorkspaceSettingsMachinesTests {
         #expect(card.save())
         #expect(fixture.app.preferences(for: fixture.mac.project.root).copyPaths == nil)
         #expect(fixture.app.preferences(for: fixture.dev.project.root).copyPaths == nil)
+    }
+
+    @Test("A line lacking on some machines names them, Send taking it from the one shown, else the first that has it")
+    func absence() {
+        let has: [String: CopyMatch] = [".env.testing": .file, ".env*": .files(2), "!secret": .unknown]
+        let lacks: [String: CopyMatch] = [".env.testing": .notFound, ".env*": .notFound, "!secret": .unknown]
+        // This Mac has it, dev-1 and nas lack it.
+        let several = WorkspaceSettingsMachines.absence(
+            of: ".env.testing",
+            found: [0: has, 1: lacks, 2: lacks],
+            shown: 0
+        )
+        #expect(several == CopyLineAbsence(machines: [1, 2], source: 0))
+        #expect(
+            WorkspaceSettingsMachines.absenceText(several ?? CopyLineAbsence(machines: []), names: ["dev-1", "nas"])
+                == "not on dev-1, nas"
+        )
+        // nas offline tells nothing: only dev-1 lacks it.
+        #expect(
+            WorkspaceSettingsMachines.absence(of: ".env*", found: [0: has, 1: lacks], shown: 1)
+                == CopyLineAbsence(machines: [1], source: 0)
+        )
+        // This Mac shown lacks it: Send takes it from the first machine that has it.
+        #expect(
+            WorkspaceSettingsMachines.absence(of: "/.env.testing", found: [0: lacks, 1: lacks, 2: has], shown: 0)
+                == CopyLineAbsence(machines: [0, 1], source: 2)
+        )
+        // No machine that answers has it: no Send.
+        let nowhere = WorkspaceSettingsMachines.absence(of: ".env.testing", found: [0: lacks, 1: lacks], shown: 0)
+        #expect(nowhere == CopyLineAbsence(machines: [0, 1], source: nil))
+        #expect(
+            WorkspaceSettingsMachines.absenceText(
+                nowhere ?? CopyLineAbsence(machines: []),
+                names: ["this Mac", "dev-1"]
+            )
+                == "not on any machine"
+        )
+        // Everywhere, a line no machine can check, and one not read yet: nothing to say.
+        #expect(WorkspaceSettingsMachines.absence(of: ".env.testing", found: [0: has, 1: has], shown: 0) == nil)
+        #expect(WorkspaceSettingsMachines.absence(of: "!secret", found: [0: has, 1: lacks], shown: 0) == nil)
+        #expect(WorkspaceSettingsMachines.absence(of: "vendor/", found: [0: has, 1: lacks], shown: 0) == nil)
+        #expect(
+            WorkspaceSettingsForm.sendHint(from: "this Mac", to: ["dev-1", "nas"])
+                == "Sends it from this Mac to dev-1 and nas now"
+        )
+    }
+
+    @Test("Send under a line puts the file on the machine that lacks it at once, with a notice, and the line goes")
+    func sendToMachineThatLacksIt() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = fixture.card(showing: fixture.mac)
+        try addCopy(".env.testing", of: fixture.mac, in: card)
+        await card.readCopyPresence()
+        let row = try #require(card.form.copyRows.first { $0.title == ".env.testing" })
+        // home-server is offline: it says nothing.
+        #expect(card.absenceText(of: row) == "not on dev-1")
+        #expect(card.absence(of: row)?.source == 0)
+
+        await card.send(row)
+        let sent = fixture.dev.project.root.appending(path: ".env.testing")
+        #expect(try String(contentsOf: sent, encoding: .utf8) == "KEY=1\n")
+        #expect(card.absenceText(of: row) == nil)
+        guard case .filesSent(let notice) = fixture.mac.notice else {
+            Issue.record("no notice of the send: \(String(describing: fixture.mac.notice))")
+            return
+        }
+        #expect(notice.title == "Sent .env.testing to dev-1")
+        #expect(notice.text == "1 file")
+        #expect(notice.origin == "Workspace settings")
+        #expect(notice.show?.machine == "dev-1" && notice.show?.item.path == ".env.testing")
+        // Sent at once: nothing waits for Done.
+        #expect(fixture.app.preferences(for: fixture.dev.project.root).copyPaths == nil)
+    }
+
+    @Test("A line this Mac lacks comes from the machine that has it, and one Send goes to every machine lacking it")
+    func sendFromAnotherMachineToSeveral() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = WorkspaceSettingsMachines(project: fixture.mac, machines: fixture.machines)
+        try Data("PRIVATE\n".utf8).write(to: fixture.dev.project.root.appending(path: "oauth.key"))
+        // Picked on this Mac, which lacks it.
+        card.form.addCopy([fixture.mac.project.root.appending(path: "oauth.key")])
+        await card.readCopyPresence()
+        let row = try #require(card.form.copyRows.first { $0.title == "oauth.key" })
+        #expect(card.absenceText(of: row) == "not on this Mac, home-server")
+        #expect(card.absence(of: row)?.source == 1)
+        // What the line finds where it is, not `not found`.
+        #expect(card.meta(of: row).isEmpty)
+
+        await card.send(row)
+        for project in [fixture.mac, fixture.home] {
+            let file = project.project.root.appending(path: "oauth.key")
+            #expect(try String(contentsOf: file, encoding: .utf8) == "PRIVATE\n")
+        }
+        #expect(card.absenceText(of: row) == nil)
+        guard case .filesSent(let notice) = fixture.mac.notice else {
+            Issue.record("no notice of the send: \(String(describing: fixture.mac.notice))")
+            return
+        }
+        #expect(notice.title == "Sent oauth.key to This Mac, home-server")
+    }
+
+    @Test("Send of a pattern sends the files it finds; a line no machine has says so, without Send")
+    func sendPatternAndNowhere() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = fixture.card(showing: fixture.mac)
+        try Data("A=1\n".utf8).write(to: fixture.mac.project.root.appending(path: ".env.local"))
+        try Data("B=1\n".utf8).write(to: fixture.mac.project.root.appending(path: ".env.testing"))
+        let root = fixture.mac.project.root
+        card.form.addCopy([root.appending(path: "gone.txt")])
+        await card.readCopyPresence()
+        let gone = try #require(card.form.copyRows.first { $0.title == "gone.txt" })
+        #expect(card.absenceText(of: gone) == "not on any machine")
+        #expect(card.absence(of: gone)?.source == nil)
+        #expect(card.meta(of: gone).isEmpty)
+
+        let pattern = WorkspaceCopyRow(pattern: ".env*", title: ".env*", kind: .line)
+        card.found[0]?[".env*"] = .files(2)
+        card.found[1]?[".env*"] = .notFound
+        #expect(card.absenceText(of: pattern) == "not on dev-1")
+        await card.send(pattern)
+        let dev = fixture.dev.project.root
+        #expect(try String(contentsOf: dev.appending(path: ".env.local"), encoding: .utf8) == "A=1\n")
+        #expect(try String(contentsOf: dev.appending(path: ".env.testing"), encoding: .utf8) == "B=1\n")
+        guard case .filesSent(let notice) = fixture.mac.notice else {
+            Issue.record("no notice of the send: \(String(describing: fixture.mac.notice))")
+            return
+        }
+        #expect(notice.title == "Sent .env* to dev-1" && notice.text == "2 files")
+    }
+
+    @Test("Send of a pattern whose folder the machine cannot list says why, and nothing goes")
+    func sendPatternReadFails() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = fixture.card(showing: fixture.mac)
+        // The machine may not read `config`: it cannot list it.
+        let config = fixture.mac.project.root.appending(path: "config", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: config.path(percentEncoded: false))
+        defer {
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: config.path(percentEncoded: false)
+            )
+        }
+        card.form.addCopy([fixture.mac.project.root.appending(path: "gone.txt")])
+        await card.readCopyPresence()
+        let pattern = WorkspaceCopyRow(pattern: "config/*.env", title: "config/*.env", kind: .line)
+        card.found[0]?["config/*.env"] = .files(1)
+        card.found[1]?["config/*.env"] = .notFound
+
+        await card.send(pattern)
+        guard case .filesSent(let notice) = fixture.mac.notice else {
+            Issue.record("no notice of the send: \(String(describing: fixture.mac.notice))")
+            return
+        }
+        #expect(notice.tone == .error)
+        #expect(notice.title == "Couldn’t send config/*.env to dev-1")
+        #expect(!notice.text.isEmpty)
+        #expect(notice.origin == "Workspace settings")
+        #expect(!FileManager.default.fileExists(atPath: fixture.dev.project.root.appending(path: "config").path()))
+    }
+
+    @Test("A project on one machine reads nothing and keeps `not found`")
+    func oneMachineKeepsNotFound() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = WorkspaceSettingsMachines(project: fixture.mac, machines: [fixture.machines[0]])
+        card.form.addCopy([fixture.mac.project.root.appending(path: "gone.txt")])
+        await card.readCopyPresence()
+        #expect(card.found.isEmpty)
+        let row = WorkspaceCopyRow(pattern: "gone.txt", title: "gone.txt", kind: .line, meta: "not found")
+        #expect(card.absenceText(of: row) == nil)
+        #expect(card.meta(of: row) == "not found")
     }
 
     @Test("The line under Stored in names the machine while the card offers several")
