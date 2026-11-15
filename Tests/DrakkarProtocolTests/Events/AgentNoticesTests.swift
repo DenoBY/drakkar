@@ -78,6 +78,101 @@ struct AgentNoticesTests {
         #expect(await ended.next() == nil)
     }
 
+    @Test("What the host told before the following's connection comes as earlier; what it told after, as news")
+    func earlierNotices() async throws {
+        let host = TestHost()
+        await host.setHostTime(Timestamp(rawValue: 1000))
+        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        let client = try await connected(to: host)
+        var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
+        guard case .earlier(.event(let earlier))? = await deliveries.next() else {
+            Issue.record("the notice from before the connection is not earlier")
+            return
+        }
+        #expect(earlier.paneID == "pane-1")
+        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1000))
+        guard case .notice(.event(let news))? = await deliveries.next() else {
+            Issue.record("the notice after the connection is not news")
+            return
+        }
+        #expect(news.paneID == "pane-2")
+    }
+
+    @Test("Each delivery carries the handshake of the connection that answered its subscription")
+    func deliveriesCarryTheirHandshake() async throws {
+        let host = TestHost()
+        await host.setHostTime(Timestamp(rawValue: 1000))
+        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        let client = try await connected(to: host)
+        var deliveries = await client.eventsWithHandshake([.agents]).makeAsyncIterator()
+        #expect(try await deliveries.next()?.handshake == Timestamp(rawValue: 1000))
+        await host.drop()
+        #expect(await eventually { await client.state == .disconnected })
+        await host.setHostTime(Timestamp(rawValue: 2000))
+        try await reconnect(client, to: host)
+        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 2001))
+        #expect(try await deliveries.next()?.handshake == Timestamp(rawValue: 2000))
+    }
+
+    @Test("Earlier stays what came before the following's first connection: what came during a drop after it is news")
+    func earlierStaysWithTheFirstConnection() async throws {
+        let host = TestHost()
+        await host.setHostTime(Timestamp(rawValue: 1000))
+        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        let client = try await connected(to: host)
+        var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
+        guard case .earlier(.event(let earlier))? = await deliveries.next() else {
+            Issue.record("the notice from before the connection is not earlier")
+            return
+        }
+        #expect(earlier.paneID == "pane-1")
+        await host.drop()
+        #expect(await eventually { await client.state == .disconnected })
+        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1500))
+        await host.setHostTime(Timestamp(rawValue: 2000))
+        try await reconnect(client, to: host)
+        guard case .notice(.event(let news))? = await deliveries.next() else {
+            Issue.record("the notice of the drop is not news")
+            return
+        }
+        #expect(news.paneID == "pane-2")
+    }
+
+    @Test("A new client of the host keeps where the first one's earlier notices ended: what came between is news")
+    func earlierEndsWhereTheFirstClientsDid() async throws {
+        let host = TestHost()
+        let since = AgentNoticesSince()
+        await host.setHostTime(Timestamp(rawValue: 1000))
+        await host.publish(.agents, payload: try prompt(1), at: Timestamp(rawValue: 999))
+        let first = try await connected(to: host)
+        var firstDeliveries = first.agentNotices(of: host.hostId, since: since).makeAsyncIterator()
+        guard case .earlier? = await firstDeliveries.next() else {
+            Issue.record("the notice from before the first client is not earlier")
+            return
+        }
+        await host.drop()
+        #expect(await eventually { await first.state == .disconnected })
+        await host.publish(.agents, payload: try prompt(2), at: Timestamp(rawValue: 1500))
+        await host.setHostTime(Timestamp(rawValue: 2000))
+
+        let second = try await connected(to: host)
+        var deliveries = second.agentNotices(of: host.hostId, since: since).makeAsyncIterator()
+        guard case .earlier(.event(let earlier))? = await deliveries.next(),
+            case .notice(.event(let news))? = await deliveries.next()
+        else {
+            Issue.record("the second client does not keep where earlier notices end")
+            return
+        }
+        #expect(earlier.paneID == "pane-1")
+        #expect(news.paneID == "pane-2")
+    }
+
+    private func reconnect(_ client: HostClient, to host: TestHost) async throws {
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        await host.accept(hostEnd)
+        try await client.connect(over: clientEnd)
+    }
+
     @Test("A journal that lost the subscriber's place gives the last of each agent")
     func snapshotAfterAGap() async throws {
         let host = TestHost(journalCapacity: 2)

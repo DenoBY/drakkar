@@ -1,4 +1,5 @@
 import DrakkarModel
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -58,11 +59,31 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var key: String { agentID ?? sessionID }
 }
 
+/// Where the earlier notices of one host's agents end, in the host's clock: kept across followings of the host, such as
+/// those of each new client after Connect again, so only what came before the first is earlier.
+package final class AgentNoticesSince: Sendable {
+    private let moment = Mutex<Timestamp?>(nil)
+
+    package init() {}
+
+    /// The end of earlier notices, which `handshake` sets when it is not set yet.
+    func take(_ handshake: Timestamp) -> Timestamp {
+        moment.withLock { moment in
+            let taken = moment ?? handshake
+            moment = taken
+            return taken
+        }
+    }
+}
+
 /// What following a host's agents gives: their notices, the last of each agent when the journal lost what came
 /// between, and what the following went past, for the subscriber's log.
 package enum AgentNoticeDelivery: Hashable, Sendable {
     /// Something an agent did or reported.
     case notice(AgentNotice)
+    /// A notice the host's journal held from before the following's first connection, such as what an agent did
+    /// while the app was closed: it brings the agent's turn up to date, but it is no news.
+    case earlier(AgentNotice)
     /// The last the host knows of each agent: its journal no longer holds the notices since the subscriber's
     /// place, which are not told again.
     case snapshot([AgentRecord])
@@ -73,18 +94,22 @@ package enum AgentNoticeDelivery: Hashable, Sendable {
 extension HostClient {
     /// Follows what the host tells of its agents, from the start of its journal.
     ///
-    /// A subscriber that fell behind goes on where it stopped; a journal that no longer holds that place gives the
-    /// last of each agent instead. A subscription the host fails is asked again from the same place, after
-    /// `retryDelay` and twice as long each time it fails again, at most ``agentNoticesMaxRetryDelay``; only a host
-    /// without the topic ends the following. Troubles are told when the following starts failing and when it works
-    /// again, not at every attempt.
+    /// What the host told before `since` comes as ``AgentNoticeDelivery/earlier(_:)``; both times are the host's
+    /// clock. A subscriber that fell behind goes on
+    /// where it stopped; a journal that no longer holds that place gives the last of each agent instead. A
+    /// subscription the host fails is asked again from the same place, after `retryDelay` and twice as long each time
+    /// it fails again, at most ``agentNoticesMaxRetryDelay``; only a host without the topic ends the following.
+    /// Troubles are told when the following starts failing and when it works again, not at every attempt.
     ///
     /// - Parameters:
     ///   - host: The host the client connects to, whose journal it starts at.
+    ///   - since: Where earlier notices end; one not set yet takes the handshake of the connection that answers this
+    ///     following's first subscription.
     ///   - retryDelay: How long to wait before asking again for a subscription that failed the first time.
     /// - Returns: The deliveries in the host's order; the stream ends when the host has no such topic.
     package nonisolated func agentNotices(
         of host: HostID,
+        since: AgentNoticesSince = AgentNoticesSince(),
         retryDelay: Duration = .seconds(1)
     ) -> AsyncStream<AgentNoticeDelivery> {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentNoticeDelivery.self)
@@ -95,14 +120,17 @@ extension HostClient {
             while !Task.isCancelled {
                 guard let self else { break }
                 do {
-                    for try await delivery in await events([.agents], after: position) {
+                    for try await subscribed in await eventsWithHandshake([.agents], after: position) {
                         if failing {
                             failing = false
                             delay = retryDelay
                             continuation.yield(.trouble("Following the agents works again."))
                         }
-                        if let told = Self.agentDelivery(delivery) { continuation.yield(told) }
-                        position = delivery.position
+                        let connectedAt = since.take(subscribed.handshake)
+                        if let told = Self.agentDelivery(subscribed.delivery, connectedAt: connectedAt) {
+                            continuation.yield(told)
+                        }
+                        position = subscribed.delivery.position
                     }
                     break
                 } catch let lagged as SubscriptionLagged {
@@ -128,12 +156,15 @@ extension HostClient {
     /// The longest wait before asking again for the agents' notices.
     package static let agentNoticesMaxRetryDelay: Duration = .seconds(30)
 
-    /// What one delivery of the `agents` topic tells, `nil` for a snapshot of another topic.
-    private static func agentDelivery(_ delivery: EventDelivery) -> AgentNoticeDelivery? {
+    /// What one delivery of the `agents` topic tells, `nil` for a snapshot of another topic; an event from before
+    /// `connectedAt` is an earlier notice.
+    private static func agentDelivery(_ delivery: EventDelivery, connectedAt: Timestamp) -> AgentNoticeDelivery? {
         switch delivery {
         case .event(let event):
             do {
-                return .notice(try event.payload.decode(AgentNotice.self))
+                let notice = try event.payload.decode(AgentNotice.self)
+                if event.at < connectedAt { return .earlier(notice) }
+                return .notice(notice)
             } catch {
                 return .trouble("An agent's notice \(event.kind) does not read: \(error)")
             }

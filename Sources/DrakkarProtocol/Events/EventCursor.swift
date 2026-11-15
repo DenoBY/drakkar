@@ -21,6 +21,19 @@ package enum EventDelivery: Hashable, Sendable {
     }
 }
 
+/// One delivery of a subscription, with the handshake of the connection whose answer to `events.subscribe` it came
+/// under.
+package struct SubscribedDelivery: Hashable, Sendable {
+    package var delivery: EventDelivery
+    /// The host's clock in that handshake.
+    package var handshake: Timestamp
+
+    package init(delivery: EventDelivery, handshake: Timestamp) {
+        self.delivery = delivery
+        self.handshake = handshake
+    }
+}
+
 /// A place in one host's journal: the last `seq` a subscriber took, in the host's run that gave it.
 package struct EventPosition: Hashable, Sendable {
     package var hostId: HostID

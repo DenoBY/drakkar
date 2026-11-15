@@ -120,7 +120,7 @@ package actor HostClient {
         if let connection { Task { await connection.close() } }
         expiry?.cancel()
         stateContinuation.finish()
-        for subscription in subscriptions.values { subscription.continuation.finish() }
+        for subscription in subscriptions.values { subscription.sink.finish() }
         for follower in connectionFollowers.values { follower.finish() }
     }
 
@@ -181,7 +181,7 @@ package actor HostClient {
         resend(on: connection, compatibility: compatibility)
         if case .compatible = compatibility {
             for id in subscriptions.keys {
-                resubscribe(id, hostId: result.hostId, run: result.runId, on: connection)
+                resubscribe(id, through: result, on: connection)
             }
         }
         return result
@@ -753,24 +753,53 @@ package actor HostClient {
             of: EventDelivery.self,
             bufferingPolicy: .bufferingOldest(configuration.subscriptionBacklog)
         )
-        subscriptions[id] = Subscription(
-            topics: topics,
-            cursor: EventCursor(after: position),
-            delivered: position,
-            continuation: continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.unsubscribe(id) }
+        }
+        subscribe(id, to: topics, after: position, into: .plain(continuation))
+        return deliveries
+    }
+
+    /// Subscribes to events of topics as ``events(_:after:)`` does, each delivery with the handshake of the connection
+    /// whose answer to `events.subscribe` it came under: what the host journaled before that handshake, the
+    /// subscriber was not connected for.
+    package func eventsWithHandshake(
+        _ topics: Set<EventTopic>,
+        after position: EventPosition? = nil
+    ) -> AsyncThrowingStream<SubscribedDelivery, any Error> {
+        let id = UUID()
+        let (deliveries, continuation) = AsyncThrowingStream.makeStream(
+            of: SubscribedDelivery.self,
+            bufferingPolicy: .bufferingOldest(configuration.subscriptionBacklog)
         )
         continuation.onTermination = { [weak self] _ in
             Task { await self?.unsubscribe(id) }
         }
-        if case .connected(let result, .compatible) = state, let connection {
-            resubscribe(id, hostId: result.hostId, run: result.runId, on: connection)
-        }
+        subscribe(id, to: topics, after: position, into: .withHandshake(continuation))
         return deliveries
     }
 
-    private func resubscribe(_ id: UUID, hostId: HostID, run: UUID, on connection: FrameConnection) {
+    private func subscribe(
+        _ id: UUID,
+        to topics: Set<EventTopic>,
+        after position: EventPosition?,
+        into sink: DeliverySink
+    ) {
+        subscriptions[id] = Subscription(
+            topics: topics,
+            cursor: EventCursor(after: position),
+            delivered: position,
+            sink: sink
+        )
+        if case .connected(let result, .compatible) = state, let connection {
+            resubscribe(id, through: result, on: connection)
+        }
+    }
+
+    /// Asks `connection`, whose handshake answered `handshake`, for the subscription's events.
+    private func resubscribe(_ id: UUID, through handshake: InitializeResult, on connection: FrameConnection) {
         guard var subscription = subscriptions[id] else { return }
-        subscription.cursor.connected(to: hostId, run: run)
+        subscription.cursor.connected(to: handshake.hostId, run: handshake.runId)
         subscription.cursor.replayRequested()
         subscription.generation += 1
         let generation = subscription.generation
@@ -795,6 +824,7 @@ package actor HostClient {
             }
             // Re-check after await: the subscriber may have gone, or a newer connection asked again.
             guard var subscription = subscriptions[id], subscription.generation == generation else { return }
+            subscription.handshake = handshake.hostTime
             let deliveries = subscription.cursor.apply(result)
             subscriptions[id] = subscription
             yield(deliveries, to: id)
@@ -806,9 +836,9 @@ package actor HostClient {
     private func yield(_ deliveries: [EventDelivery], to id: UUID) {
         for delivery in deliveries {
             guard var subscription = subscriptions[id] else { return }
-            if case .dropped = subscription.continuation.yield(delivery) {
+            guard subscription.sink.yield(delivery, handshake: subscription.handshake) else {
                 subscriptions[id] = nil
-                subscription.continuation.finish(throwing: SubscriptionLagged(position: subscription.delivered))
+                subscription.sink.finish(throwing: SubscriptionLagged(position: subscription.delivered))
                 unsubscribe(subscription.topics)
                 return
             }
@@ -819,7 +849,7 @@ package actor HostClient {
 
     /// Ends a subscription the host refused: live events it held back for the replay go with it.
     private func fail(_ id: UUID, with error: HostError) {
-        subscriptions.removeValue(forKey: id)?.continuation.finish(throwing: error)
+        subscriptions.removeValue(forKey: id)?.sink.finish(throwing: error)
     }
 
     private func deliver(_ event: HostEvent) {
@@ -889,7 +919,37 @@ private struct Subscription {
     var cursor: EventCursor
     /// The last delivery the subscriber took.
     var delivered: EventPosition?
-    var continuation: AsyncThrowingStream<EventDelivery, any Error>.Continuation
+    var sink: DeliverySink
     /// Counts `events.subscribe` requests: only the answer to the latest one is applied.
     var generation = 0
+    /// The host's clock in the handshake of the connection whose answer to `events.subscribe` was applied last.
+    var handshake: Timestamp?
+}
+
+/// Where a subscription hands its deliveries.
+private enum DeliverySink {
+    case plain(AsyncThrowingStream<EventDelivery, any Error>.Continuation)
+    case withHandshake(AsyncThrowingStream<SubscribedDelivery, any Error>.Continuation)
+
+    /// Hands `delivery` on.
+    ///
+    /// - Returns: False when the subscriber fell too far behind to take it.
+    func yield(_ delivery: EventDelivery, handshake: Timestamp?) -> Bool {
+        switch self {
+        case .plain(let continuation):
+            if case .dropped = continuation.yield(delivery) { return false }
+        case .withHandshake(let continuation):
+            // Deliveries come only after an answer to `events.subscribe`, which sets the handshake.
+            let stamped = SubscribedDelivery(delivery: delivery, handshake: handshake ?? Timestamp(rawValue: .min))
+            if case .dropped = continuation.yield(stamped) { return false }
+        }
+        return true
+    }
+
+    func finish(throwing error: (any Error)? = nil) {
+        switch self {
+        case .plain(let continuation): continuation.finish(throwing: error)
+        case .withHandshake(let continuation): continuation.finish(throwing: error)
+        }
+    }
 }

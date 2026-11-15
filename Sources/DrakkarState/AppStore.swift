@@ -103,6 +103,11 @@ package final class AppStore {
     @ObservationIgnored var notSetUpNoticed: Set<String> = []
     /// Tab identifier → the pane that raised its latest notification, focused on a click.
     @ObservationIgnored private var notifiedPanes: [String: UUID] = [:]
+    /// True while a host's notice from before the window followed it is taken: it rings no dot.
+    @ObservationIgnored var takesEarlierNotice = false
+    /// Where each host's earlier notices end: the first following of the host in this run sets it, later clients of
+    /// the host keep it.
+    @ObservationIgnored var agentNoticesSince: [HostID: AgentNoticesSince] = [:]
     /// Whether Drakkar is the active app; the UI keeps it current.
     package var isActive = true {
         didSet {
@@ -866,25 +871,73 @@ package final class AppStore {
 
     /// Follows what the host `host` tells of its agents, into the panes that run them.
     func followAgents(of host: HostID, client: HostClient) -> Task<Void, Never> {
-        let notices = client.agentNotices(of: host)
+        let since = agentNoticesSince[host] ?? AgentNoticesSince()
+        agentNoticesSince[host] = since
+        let notices = client.agentNotices(of: host, since: since)
         let own = client.connectionID.uuidString
         return Task { [weak self] in
-            for await delivery in notices {
-                switch delivery {
-                case .notice(.event(let event)): self?.handle(event)
-                case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
-                // What this window told, its pane has already.
-                case .notice(.turn(let agentID, let fact, let origin)) where origin != own:
-                    self?.take(fact, ofAgent: agentID)
-                case .notice(.turn): break
-                case .snapshot(let records): self?.adoptAgentRecords(records)
-                case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
+            var following = AgentFollowing(own: own)
+            for await delivery in notices { self?.take(delivery, following: &following) }
+        }
+    }
+
+    /// Takes one delivery of a host's `agents` topic into the panes that run its agents.
+    func take(_ delivery: AgentNoticeDelivery, following: inout AgentFollowing) {
+        switch delivery {
+        case .notice(let notice):
+            if let agentID = notice.agentID, following.workingAcross.remove(agentID) != nil {
+                workGoesOn(ofAgent: agentID)
+            }
+            take(notice, own: following.own)
+        case .earlier(let notice):
+            let leftAtWork = takeEarlier(notice, own: following.own)
+            if let agentID = notice.agentID {
+                if leftAtWork {
+                    following.workingAcross.insert(agentID)
+                } else {
+                    following.workingAcross.remove(agentID)
                 }
             }
+        case .snapshot(let records): adoptAgentRecords(records)
+        case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
         }
     }
 
     private static let hookLog = Logger(subsystem: "dev.drakkar", category: "hooks")
+
+    /// Takes what a host told of one of its agents; a fact the window's own connection `own` told, its pane has
+    /// already.
+    private func take(_ notice: AgentNotice, own: String) {
+        switch notice {
+        case .event(let event): handle(event)
+        case .usage(let agentID, let usage): noteUsage(usage, ofAgent: agentID)
+        case .turn(let agentID, let fact, let origin) where origin != own: take(fact, ofAgent: agentID)
+        case .turn: break
+        }
+    }
+
+    /// Takes a notice the host told before the window followed it, such as what a server's agent did while the app
+    /// was closed: it brings the agent's turn up to date as old news, ringing no dot, and a restored agent stays quiet
+    /// through it, as one of this Mac stays until it works again.
+    ///
+    /// - Returns: True when the notice left a quiet agent at work: its work goes on across the restore.
+    private func takeEarlier(_ notice: AgentNotice, own: String) -> Bool {
+        let pane = notice.agentID.flatMap { runningAgent($0)?.pane }
+        let wasQuiet = pane?.isQuietAfterRestore == true
+        takesEarlierNotice = true
+        take(notice, own: own)
+        takesEarlierNotice = false
+        guard let pane, wasQuiet else { return false }
+        pane.isQuietAfterRestore = true
+        return UnseenEvents.isWork(pane.displayStatus)
+    }
+
+    /// Ends the quiet of a restored agent whose work went on across the restore, once its host tells of it as it
+    /// happens: the end of that work is news.
+    private func workGoesOn(ofAgent agentID: String) {
+        guard let pane = runningAgent(agentID)?.pane, UnseenEvents.isWork(pane.displayStatus) else { return }
+        pane.isQuietAfterRestore = false
+    }
 
     /// Takes the status and usage the host last knew of each agent in a pane, for the notices its journal no
     /// longer holds: an agent whose status changed meanwhile would otherwise stay as it was.
@@ -961,7 +1014,8 @@ package final class AppStore {
         let project = place.project
         // An agent's child that stopped working may be merged into its parent already.
         if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: place.tab)]) }
-        if event.subagentID == nil, event.endsTurn, !isVisible(place.tab, in: project) {
+        // A turn a host told of before the window followed it is old news, as its ring is.
+        if event.subagentID == nil, event.endsTurn, !takesEarlierNotice, !isVisible(place.tab, in: project) {
             place.pane.answeredSinceSeen = true
         }
     }
@@ -992,7 +1046,7 @@ package final class AppStore {
     /// Rings the rail's dot of the Scratch agent, as for an agent of a tab.
     func scratchStatusChanged(of pane: PaneModel, from before: AgentStatus) {
         reportStatus(of: pane, from: before) {
-            scratch.noteUnseen(of: pane, from: before)
+            if !takesEarlierNotice { scratch.noteUnseen(of: pane, from: before) }
         }
     }
 
@@ -1646,5 +1700,24 @@ extension PaneModel {
         default: break
         }
         if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
+    }
+}
+
+/// What the window keeps while it follows one host's agents.
+struct AgentFollowing {
+    /// The connection of the window's client of the host.
+    let own: String
+    /// The restored agents that earlier notices left at work.
+    var workingAcross: Set<String> = []
+}
+
+extension AgentNotice {
+    /// The pane of the agent the notice is about, `nil` for an agent outside one.
+    fileprivate var agentID: String? {
+        switch self {
+        case .event(let event): event.paneID
+        case .usage(let agentID, _): agentID
+        case .turn(let agentID, _, _): agentID
+        }
     }
 }

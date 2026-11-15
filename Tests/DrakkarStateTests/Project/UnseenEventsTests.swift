@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -299,6 +300,77 @@ struct UnseenRingTests {
 
         project.activate(serverEntry)
         #expect(place.unseenEvent(of: serverTab) == nil)
+        await server.client.disconnect()
+    }
+
+    /// A restored agent of a server's place out of sight: this Mac's tab is in front of its place.
+    private struct RestoredServerAgent {
+        let place: ProjectStore
+        let tab: TabModel
+        let pane: PaneModel
+
+        func event(_ kind: AgentEvent.Kind) -> DrakkarProtocol.AgentNotice {
+            .event(
+                AgentEvent(
+                    agent: .claude,
+                    paneID: pane.agentID,
+                    sessionID: pane.hookSession,
+                    receivedAt: Date(),
+                    kind: kind
+                )
+            )
+        }
+    }
+
+    private func restoredServerAgent(
+        on server: PlaceStoresTests.Server,
+        _ harness: Harness
+    ) async throws -> RestoredServerAgent {
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        let macTab = project.newTab(.shell)
+        let tab = place.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        pane.isStarting = false
+        send(harness, .sessionStart, to: pane)
+        project.activate(try #require(project.strip.tabs.first { $0.tab === macTab }))
+        pane.isQuietAfterRestore = true
+        return RestoredServerAgent(place: place, tab: tab, pane: pane)
+    }
+
+    @Test("A restored server agent's turn told before the window followed its host: no ring, no answer out of sight")
+    func earlierTurnOfRestoredServerAgent() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let agent = try await restoredServerAgent(on: server, harness)
+        var following = AgentFollowing(own: "window")
+        harness.store.take(.earlier(agent.event(.promptSubmitted(by: .user, title: nil))), following: &following)
+        harness.store.take(.earlier(agent.event(.turnEnded(lastMessage: nil, work: nil))), following: &following)
+        #expect(agent.pane.displayStatus == .done)
+        #expect(agent.place.unseenEvent(of: agent.tab) == nil)
+        #expect(agent.pane.isQuietAfterRestore)
+        #expect(!agent.pane.answeredSinceSeen)
+
+        harness.store.take(.notice(agent.event(.promptSubmitted(by: .user, title: nil))), following: &following)
+        harness.store.take(.notice(agent.event(.turnEnded(lastMessage: nil, work: nil))), following: &following)
+        #expect(agent.place.unseenEvent(of: agent.tab) == .done)
+        #expect(agent.pane.answeredSinceSeen)
+        await server.client.disconnect()
+    }
+
+    @Test("A restored server agent at work across the restore rings once its host tells that work ended")
+    func workAcrossTheRestore() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let agent = try await restoredServerAgent(on: server, harness)
+        var following = AgentFollowing(own: "window")
+        harness.store.take(.earlier(agent.event(.promptSubmitted(by: .user, title: nil))), following: &following)
+        #expect(agent.pane.isQuietAfterRestore)
+        harness.store.take(.notice(agent.event(.turnEnded(lastMessage: nil, work: nil))), following: &following)
+        #expect(agent.place.unseenEvent(of: agent.tab) == .done)
         await server.client.disconnect()
     }
 

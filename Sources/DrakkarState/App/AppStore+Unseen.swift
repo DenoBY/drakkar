@@ -8,9 +8,10 @@ extension AppStore {
     /// see the tab: the condition of the agent notices (``isVisible(_:in:)``).
     ///
     /// The ring goes again once that agent works again: what it did before is old news then. A finish
-    /// counts after work, as its notice does; what a restored session reports before its first work is
-    /// old news.
+    /// counts after work, as its notice does; what a restored session reports before its first work, and what a host
+    /// told before the window followed it, is old news.
     func noteUnseen(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
+        guard !takesEarlierNotice else { return }
         let after = pane.displayStatus
         if UnseenEvents.isWork(after) {
             project.forgetUnseen(of: tab, from: pane)

@@ -57,6 +57,8 @@ actor TestHost {
     var losesChangeAnswers = false
     /// The handshake fails with `unauthorized`.
     var refusesClients = false
+    /// The host's clock its handshake tells.
+    var hostTime = Timestamp(rawValue: 0)
     private var results: [UUID: Echo] = [:]
 
     init(hostId: HostID = HostID(rawValue: "host-1"), build: String = "100", journalCapacity: Int = 100) {
@@ -81,6 +83,10 @@ actor TestHost {
 
     func setSnapshotPayload(_ payload: JSONValue) {
         snapshotPayload = payload
+    }
+
+    func setHostTime(_ time: Timestamp) {
+        hostTime = time
     }
 
     /// Starts a new run: the results of earlier changes and the journal are forgotten, and `seq` counts anew.
@@ -119,14 +125,13 @@ actor TestHost {
 
     /// Adds an event to the journal and sends it if the client subscribed to its topic.
     @discardableResult
-    func publish(_ topic: EventTopic, key: String = "k", payload: JSONValue = .null) -> HostEvent {
-        let event = journal.append(
-            topic: topic,
-            key: key,
-            kind: "changed",
-            payload: payload,
-            at: Timestamp(rawValue: 0)
-        )
+    func publish(
+        _ topic: EventTopic,
+        key: String = "k",
+        payload: JSONValue = .null,
+        at: Timestamp = Timestamp(rawValue: 0)
+    ) -> HostEvent {
+        let event = journal.append(topic: topic, key: key, kind: "changed", payload: payload, at: at)
         if subscribed.contains(topic) {
             send(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         }
@@ -199,7 +204,7 @@ actor TestHost {
                     capabilities: [],
                     os: "linux",
                     arch: "aarch64",
-                    hostTime: Timestamp(rawValue: 0),
+                    hostTime: hostTime,
                     runId: runId
                 )
             )
