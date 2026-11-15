@@ -161,12 +161,20 @@ enum ServerOfflineScenario {
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
             placeRow = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
+        // A row of another place without tabs shows its menu over this Mac's place; New shell tab shows the place.
         try await s.step("Click main on \(server.name)") {
             let row = try s.found(placeRow, "the row of main on \(server.name)")
             try s.user.click(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil), in: window)
         } expect: {
+            _ = try s.ui.menuItem("New shell tab", in: window)
+        }
+        try await s.step("Click New shell tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("New shell tab", in: window))
+        } expect: {
             let place = try s.found(project.placeStores.first, "the store of the place")
             try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
+            let pane = try s.found(place.tabs.first?.orderedPanes.first, "a pane in the place's tab")
+            try s.check(pane.serverSession != nil, "a session on \(server.name)", got: "none yet")
         }
         let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
         try await s.prepare("A workspace of sundial on \(server.name) with a shell tab") {

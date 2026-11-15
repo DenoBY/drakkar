@@ -121,12 +121,12 @@ enum ServerBacklogSyncScenario {
             let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
             try s.user.click(at: center, in: window)
         } expect: {
-            try s.check(project.shownStore === placeRow, "the tab shows the place on \(server.name)", got: "this Mac's")
             _ = try s.ui.menuItem("New shell tab", in: window)
         }
         try await s.step("Click New shell tab", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("New shell tab", in: window))
         } expect: {
+            try s.check(project.shownStore === placeRow, "the tab shows the place on \(server.name)", got: "this Mac's")
             _ = try s.found(placeRow.tabs.first?.orderedPanes.first, "a pane in the place's tab")
         }
         try await s.prepare("The Mac's task taken in that tab, as an agent there takes it") {
