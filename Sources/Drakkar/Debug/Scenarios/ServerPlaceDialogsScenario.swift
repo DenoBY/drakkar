@@ -9,10 +9,11 @@ import Foundation
 
 /// Workspace settings and Delete of a workspace on a server's place, which the window holds through its project's tab.
 ///
-/// The place shown, ▾ › Shell makes a workspace there with the server's setup; ▾ › Workspace settings… shows the
-/// server's setup, not this Mac's, and Done keeps an edit on the server; a right click › Delete workspace… asks, and
-/// Delete workspace, with the setup's file ticked away, deletes it there: the host lists it no more and its folder is
-/// gone.
+/// On this Mac's place, ▾ › Workspace settings… opens on This Mac with the Machine select; picking the server there
+/// shows the server's setup, and Done keeps an edit on the server, this Mac's setup as it was. The server's place
+/// shown, ▾ › Shell makes a workspace there with the server's setup; ▾ › Workspace settings… shows the server's
+/// setup, not this Mac's, and Done keeps an edit on the server; a right click › Delete workspace… asks, and Delete
+/// workspace, with the setup's file ticked away, deletes it there: the host lists it no more and its folder is gone.
 enum ServerPlaceDialogsScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -22,9 +23,12 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarState/Project/ProjectStore+WorkspaceSettings.swift",
             "Sources/DrakkarState/Machines/AppStore+PlacePreferences.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
         ),
         summary:
-            "On a project's place on a Docker server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
+            "On this Mac's place, Workspace settings… opens on This Mac and its Machine select picks the Docker "
+            + "server: Done keeps an edit of the server's setup there, this Mac's as it was; on the project's place "
+            + "on the server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
             + "Workspace settings… opens over the window with the server's setup and Done keeps an edit there; "
             + "Delete workspace… asks, and Delete workspace deletes it on the server: its host lists it no more, its "
             + "folder is gone",
@@ -41,16 +45,20 @@ enum ServerPlaceDialogsScenario {
 
     private static let serverSetup = "touch setup-ran"
     private static let macSetup = "touch mac-setup-ran"
+    /// The server's setup once edited from this Mac's place through the Machine select.
+    private static let switchedSetup = serverSetup + " && echo switched"
 
     private static func dialogs(on server: ScenarioServer, s: ScenarioContext) async throws {
         let (project, window) = try await openPlace(on: server, s: s)
         let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        try await switchMachine(to: server, project: project, place: place, in: window, s: s)
+        try await showPlace(place, of: project, on: server, in: window, s: s)
         let name = try await makeWorkspace(on: server, place: place, in: window, s: s)
-        try await editSettings(on: server, project: project, place: place, in: window, s: s)
+        try await editSettings(on: server, place: place, in: window, s: s)
         try await delete(name, on: server, place: place, in: window, s: s)
     }
 
-    /// Opens sundial with a place on the server, each machine with a setup of its own, and shows the place.
+    /// Opens sundial with a place on the server, each machine with a setup of its own; this Mac's place stays shown.
     private static func openPlace(
         on server: ScenarioServer,
         s: ScenarioContext
@@ -91,7 +99,96 @@ enum ServerPlaceDialogsScenario {
             let here = project.workspaceSettings()
             project.saveWorkspaceSettings(setup: macSetup, teardown: nil, copy: here.copy, shown: here)
         }
+        return (project, window)
+    }
 
+    /// ▾ › Workspace settings… on this Mac's place opens on This Mac; Machine › the server shows the server's setup, and
+    /// an edit there with Done is kept on the server, this Mac's setup as it was.
+    private static func switchMachine(
+        to server: ScenarioServer,
+        project: ProjectStore,
+        place: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await clickMore(of: project, in: window, s: s)
+        try await s.step("Click Workspace settings…") {
+            try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet("Only you see these settings, on this Mac.", in: window, s: s)
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, macSetup, "the Setup field: this Mac's")
+            _ = try s.ui.accessibleButton("Machine", in: window)
+            try s.check(s.ui.showsText("same on all machines", in: window), "the copy list's note", got: "none")
+        }
+        await s.shot("settings-mac", of: window)
+        try await s.step("Click Machine in the title") {
+            try s.user.press(try s.ui.accessibleButton("Machine", in: window))
+        } expect: {
+            _ = try s.ui.accessibleButton(server.name, in: window)
+        }
+        await s.shot("settings-machines", of: window)
+        try await s.step("Click \(server.name)") {
+            try s.user.press(try s.ui.accessibleButton(server.name, in: window))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet(
+                "Only you see these settings, on \(server.name).",
+                in: window,
+                s: s
+            )
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, serverSetup, "the Setup field: \(server.name)'s")
+        }
+        await s.shot("settings-server", of: window)
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try WorkspaceSettingsScenario.setupEditor(in: window, s: s))
+        } expect: {
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
+        try await s.step("Type && echo switched") {
+            s.user.type(" && echo switched", in: window)
+        } expect: {
+            let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(editor.string, switchedSetup, "the Setup field")
+        }
+        try await requireDone(keeping: switchedSetup, on: server, place: place, in: window, s: s)
+    }
+
+    /// Done closes the card, the place's setup is `setup` there and on its host, and this Mac's is its own.
+    private static func requireDone(
+        keeping setup: String,
+        on server: ScenarioServer,
+        place: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        try await s.step("Click Done", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Workspace settings", in: window), "the sheet closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(place.workspaceSettings().setup, setup, "the place's setup")
+            try ScenarioCheckFailure.requireEqual(
+                place.tabStore.workspaceSettings().setup,
+                macSetup,
+                "this Mac's setup"
+            )
+            let kept = await HostProjectPreferences(client: client, delay: .zero).load() ?? []
+            let root = PathKey.normalized(place.project.root)
+            let entry = kept.first { PathKey.normalized($0.root) == root }
+            try ScenarioCheckFailure.requireEqual(entry?.setupCommand, setup, "the setup kept on \(server.name)")
+        }
+    }
+
+    /// Shows the server's place: a click on its main, then New shell tab.
+    private static func showPlace(
+        _ place: ProjectStore,
+        of project: ProjectStore,
+        on server: ScenarioServer,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
         try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {
@@ -104,7 +201,6 @@ enum ServerPlaceDialogsScenario {
             let shown = s.ui.views(in: window).compactMap { $0 as? ProjectView }.map(\.project)
             try s.check(shown.contains { $0 === place }, "the place's view on screen", got: "\(shown.count) others")
         }
-        return (project, window)
     }
 
     /// ▾ › Shell on the place shown: a workspace there, set up with the server's setup.
@@ -144,7 +240,6 @@ enum ServerPlaceDialogsScenario {
     /// ▾ › Workspace settings… shows the server's setup; an edit and Done keep it on the server, not on this Mac.
     private static func editSettings(
         on server: ScenarioServer,
-        project: ProjectStore,
         place: ProjectStore,
         in window: NSWindow,
         s: ScenarioContext
@@ -153,9 +248,13 @@ enum ServerPlaceDialogsScenario {
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
-            try WorkspaceSettingsScenario.requireSheet("Only you see these settings.", in: window, s: s)
+            try WorkspaceSettingsScenario.requireSheet(
+                "Only you see these settings, on \(server.name).",
+                in: window,
+                s: s
+            )
             let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
-            try ScenarioCheckFailure.requireEqual(editor.string, serverSetup, "the Setup field: \(server.name)'s")
+            try ScenarioCheckFailure.requireEqual(editor.string, switchedSetup, "the Setup field: \(server.name)'s")
         }
         await s.shot("settings", of: window)
         try await s.step("Click the Setup field") {
@@ -164,25 +263,14 @@ enum ServerPlaceDialogsScenario {
             let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
             try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
         }
-        let edited = serverSetup + " && echo there"
+        let edited = switchedSetup + " && echo there"
         try await s.step("Type && echo there") {
             s.user.type(" && echo there", in: window)
         } expect: {
             let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(editor.string, edited, "the Setup field")
         }
-        let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
-        try await s.step("Click Done", within: .seconds(30)) {
-            try s.user.press(try s.ui.accessibleButton("Done", in: window))
-        } expect: {
-            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(place.workspaceSettings().setup, edited, "the place's setup")
-            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, macSetup, "this Mac's setup")
-            let kept = await HostProjectPreferences(client: client, delay: .zero).load() ?? []
-            let root = PathKey.normalized(place.project.root)
-            let entry = kept.first { PathKey.normalized($0.root) == root }
-            try ScenarioCheckFailure.requireEqual(entry?.setupCommand, edited, "the setup kept on \(server.name)")
-        }
+        try await requireDone(keeping: edited, on: server, place: place, in: window, s: s)
     }
 
     /// Right click › Delete workspace… asks; Delete workspace deletes the workspace on the server.

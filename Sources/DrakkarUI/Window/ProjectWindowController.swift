@@ -259,20 +259,43 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     ///     project was set up; Cancel and Esc do not run it.
     ///   - opensList: Opens the project list of a folder of several repositories, as the window harness
     ///     shows it.
+    ///   - machines: The machines the card offers in place of the project's places, as the window harness shows
+    ///     them.
+    ///   - opensMachineList: Opens the machine list, as the window harness shows it.
     package func showWorkspaceSettings(
         for project: ProjectStore,
         onDone: (() -> Void)? = nil,
-        opensList: Bool = false
+        opensList: Bool = false,
+        machines: [WorkspaceSettingsMachine]? = nil,
+        opensMachineList: Bool = false
     ) {
         guard let window, workspaceSettingsSheet?.isAboutToAppear != true else { return }
+        let marks = hooks.machines
         let sheet = WorkspaceSettingsSheet(
             project: project,
+            machines: machines ?? workspaceSettingsMachines(of: project),
+            isReachable: { [weak marks] name in marks?.machines.machine(named: name)?.health.isReachable ?? true },
             askAgent: { project in SetupAssistant.ask(in: project) },
             onDone: onDone
         )
         workspaceSettingsSheet = sheet
         sheet.show(in: window)
         if opensList { sheet.openProjectList() }
+        if opensMachineList { sheet.openMachineList() }
+    }
+
+    /// The machines `project` lives on, this Mac first, each with the store of its place: of the folder for a
+    /// repository of a folder of several.
+    private func workspaceSettingsMachines(of project: ProjectStore) -> [WorkspaceSettingsMachine] {
+        let thisMac = hooks.machines?.machines.thisMac.name ?? "This Mac"
+        return (project.owner ?? project).placeGroup.compactMap { place in
+            guard place.isServerPlace else {
+                return WorkspaceSettingsMachine(name: thisMac, isThisMac: true, store: place)
+            }
+            return store.machines.serverName(of: place.place.hostId).map { name in
+                WorkspaceSettingsMachine(name: name, isThisMac: false, store: place)
+            }
+        }
     }
 
     /// Opens Commit: a first commit in the main checkout, else in the copy of the current context.

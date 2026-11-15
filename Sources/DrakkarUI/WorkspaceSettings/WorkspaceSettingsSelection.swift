@@ -118,6 +118,17 @@ final class WorkspaceSettingsSelection {
         select(index)
     }
 
+    /// The name of the entry shown; `nil` without a list.
+    var shownName: String? {
+        selected.map { choices[$0].name }
+    }
+
+    /// Shows the entry called `name`, when the list has one: the same project on another machine.
+    func select(named name: String) {
+        guard let index = choices.firstIndex(where: { $0.name == name }) else { return }
+        select(index)
+    }
+
     /// Counts the project shown as open until ``stopCounting()``, following the entry picked.
     func startCounting() {
         isCounting = true

@@ -98,9 +98,20 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// True when the settings come from `.drakkar/workspace/workspace.json` and are read-only here.
     package var isFromRepository: Bool { snapshot.source == .repoFile }
 
+    /// True when the copy list differs from the settings last read.
+    package var isCopyListEdited: Bool {
+        list != snapshot.copyList
+    }
+
+    /// Takes the copy list as `other` holds it: the same list edited for the project on another machine.
+    package mutating func takeCopyList(of other: WorkspaceSettingsDraft) {
+        rows = other.rows
+        removedPresets = other.removedPresets
+    }
+
     /// True when a field differs from the settings last read.
     package var isEdited: Bool {
-        areCommandsEdited || list != snapshot.copyList
+        areCommandsEdited || isCopyListEdited
     }
 
     /// True when setup, full setup or teardown differs from the settings last read: Done makes the edited

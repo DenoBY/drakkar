@@ -310,6 +310,18 @@ final class WorkspaceSettingsForm {
         order?.removeAll { $0 == row.orderKey }
     }
 
+    /// Takes the copy list `other` shows when the user edited it there: the same project on another machine,
+    /// whose list is one with this one's.
+    func takeCopyList(from other: WorkspaceSettingsForm) {
+        guard other !== self, other.place == place, other.projectName == projectName, canEditCopy,
+            other.draft.isCopyListEdited, other.draft.list != draft.list
+        else { return }
+        draft.takeCopyList(of: other.draft)
+        // The lines keep the places they have there.
+        order = other.order
+        Task { await refreshFacts() }
+    }
+
     /// Ignore on this Mac: adds a synced line git sees, or the files of a copied one the row shows, to the
     /// repository's `info/exclude`; the row turns plain once the facts are read again.
     func ignoreOnThisMac(_ row: WorkspaceCopyRow) {
@@ -413,20 +425,25 @@ final class WorkspaceSettingsForm {
     ///   - folder: What `.drakkar/workspace/` holds and whether git tracks it.
     ///   - name: The project's name, which a repository of a folder of several puts before its file.
     ///   - place: Where the card shows the settings.
+    ///   - machine: The machine they are on, as a sentence names it (`this Mac`, `dev-1`), while the card offers
+    ///     the project's machines; `nil` names none.
     /// - Returns: The line.
     static func storedInLine(
         isFromRepository: Bool,
         sharing: WorkspaceFileSharing,
         folder: DrakkarFolderFiles,
         name: String = "",
-        place: WorkspaceSettingsPlace = .project
+        place: WorkspaceSettingsPlace = .project,
+        machine: String? = nil
     ) -> String {
         guard isFromRepository else {
+            let you = machine.map { "Only you see these settings, on \($0)" } ?? "Only you see these settings"
             return folder.isTracked == true && place != .folder
-                ? "Only you see these settings; the scripts in .drakkar/workspace/ are in git."
-                : "Only you see these settings."
+                ? "\(you); the scripts in .drakkar/workspace/ are in git."
+                : "\(you)."
         }
-        let file = place == .project ? WorkspaceConfig.relativePath : "\(name)/\(WorkspaceConfig.relativePath)"
+        let path = place == .project ? WorkspaceConfig.relativePath : "\(name)/\(WorkspaceConfig.relativePath)"
+        let file = machine.map { "\(path) on \($0)" } ?? path
         let commit = place == .project ? "commit it to share." : "commit it in \(name)."
         switch (place, folder.isTracked, sharing) {
         case (.folder, _, _): return "In \(file) — travels with the folder, not in git."

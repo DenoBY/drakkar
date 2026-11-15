@@ -32,7 +32,9 @@ import Foundation
 /// - remote-sessions, -sessions-filter, -sessions-loading, -sessions-loading-all (Sessions of all machines);
 /// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine),
 ///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended
-///   there).
+///   there);
+/// - remote-wssettings, -wssettings-menu, -wssettings-dev: Workspace settings with the Machine select on This Mac,
+///   with its list open, on dev-1.
 ///
 /// Sample machines: this Mac, dev-1, home-server offline since 14:02, dev-2 with its sign-in expired, dev-3.
 @MainActor

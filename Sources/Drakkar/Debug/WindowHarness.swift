@@ -1213,9 +1213,40 @@ final class WindowHarness {
                 views(of: ScratchMachineButton.self, in: scratch.contentView).first?.onPress?()
             }
         }
-        if remote.state == "remote-bell" {
+        showRemoteOverlay(remote.state, drakkar, in: controller)
+    }
+
+    /// What the remote state opens over the window last: the bell's history or Workspace settings.
+    private func showRemoteOverlay(_ state: String, _ drakkar: ProjectStore, in controller: ProjectWindowController) {
+        if state == "remote-bell", let window = controller.window {
             press(in: window) { $0.accessibilityIdentifier() == TitleBarView.bellIdentifier }
         }
+        if state.hasPrefix("remote-wssettings") { showMachineSettings(state, drakkar, in: controller) }
+    }
+
+    /// Workspace settings of drakkar on this Mac, dev-1 and home-server, offline: remote-wssettings on This Mac,
+    /// remote-wssettings-menu the same with the machine list open, remote-wssettings-dev on dev-1. backend and
+    /// familiar stand in for the places on the other machines.
+    private func showMachineSettings(_ state: String, _ drakkar: ProjectStore, in controller: ProjectWindowController) {
+        let others = ["backend", "familiar"].compactMap { name in store.projects.first { $0.project.name == name } }
+        guard others.count == 2 else { return }
+        drakkar.saveWorkspaceSettings(
+            setup: "cp .env.example .env\ncomposer install",
+            teardown: "./vendor/bin/sail down -v",
+            copy: AgentAdapters.registry.defaultCopy + ["node_modules/"],
+            shown: drakkar.workspaceSettings()
+        )
+        let onDev = state == "remote-wssettings-dev"
+        let machines = [
+            WorkspaceSettingsMachine(name: "This Mac", isThisMac: true, store: onDev ? others[0] : drakkar),
+            WorkspaceSettingsMachine(name: "dev-1", isThisMac: false, store: onDev ? drakkar : others[0]),
+            WorkspaceSettingsMachine(name: "home-server", isThisMac: false, store: others[1]),
+        ]
+        controller.showWorkspaceSettings(
+            for: drakkar,
+            machines: machines,
+            opensMachineList: state == "remote-wssettings-menu"
+        )
     }
 
     private func anyController() -> ProjectWindowController? {

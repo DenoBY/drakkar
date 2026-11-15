@@ -65,11 +65,16 @@ enum WorkspaceSettingsMetrics {
     /// The project list in the title: as wide as its choice up to 290, its open list 300 wide.
     static let projectPickerWidth = Scale.length(290)
     static let projectListWidth = Scale.length(300)
+    /// The machine list in the title, left of the project list: as wide as its choice up to 180, its open list
+    /// 220 wide.
+    static let machinePickerWidth = Scale.length(180)
+    static let machineListWidth = Scale.length(220)
 }
 
-/// The Workspace settings card of the entry picked: a new form each time, so nothing of the last one stays.
+/// The Workspace settings card of the machine and entry picked: a new form each time, so nothing of the last one
+/// stays.
 struct WorkspaceSettingsContent: View {
-    var selection: WorkspaceSettingsSelection
+    var machines: WorkspaceSettingsMachines
     var scrolls: Bool
     var done: () -> Void
     var cancel: () -> Void
@@ -81,8 +86,9 @@ struct WorkspaceSettingsContent: View {
 
     var body: some View {
         WorkspaceSettingsView(
-            form: selection.form,
-            selection: selection,
+            form: machines.form,
+            selection: machines.selection,
+            machines: machines,
             scrolls: scrolls,
             done: done,
             cancel: cancel,
@@ -92,7 +98,7 @@ struct WorkspaceSettingsContent: View {
             moveToThisMac: moveToThisMac,
             reload: reload
         )
-        .id(ObjectIdentifier(selection.form))
+        .id(ObjectIdentifier(machines.form))
     }
 }
 
@@ -104,6 +110,8 @@ struct WorkspaceSettingsView: View {
     @Bindable var form: WorkspaceSettingsForm
     /// The project list in the title, in the window of a folder of several repositories.
     @Bindable var selection: WorkspaceSettingsSelection
+    /// The machine list in the title, for a project on two machines or more.
+    @Bindable var machines: WorkspaceSettingsMachines
     /// The body scrolls inside a card shorter than its content.
     var scrolls: Bool
     var done: () -> Void
@@ -147,17 +155,50 @@ struct WorkspaceSettingsView: View {
         HStack(spacing: DesignTokens.Space.s10) {
             Text("Workspace settings").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
             if selection.choices.isEmpty {
-                Text(form.projectName).font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
-                Spacer(minLength: 0)
-            } else {
-                Spacer(minLength: 0)
-                projectPicker
+                Text(form.projectName)
+                    .font(fonts.mono)
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: DesignTokens.Space.s8) {
+                if machines.showsMachines { machinePicker }
+                if !selection.choices.isEmpty { projectPicker }
             }
         }
         .padding(.horizontal, DesignTokens.Space.s16)
         .frame(height: WorkspaceSettingsMetrics.titleHeight)
-        // The project list opens over the body.
+        // The lists open over the body.
         .zIndex(2)
+        // One list open at a time.
+        .onChange(of: machines.isMenuOpen) { _, isOpen in
+            if isOpen { selection.isMenuOpen = false }
+        }
+        .onChange(of: selection.isMenuOpen) { _, isOpen in
+            if isOpen { machines.isMenuOpen = false }
+        }
+    }
+
+    /// The machines the project lives on, at the right of the title, each with its icon.
+    ///
+    /// One that does not answer is grey and `offline`. Picking one shows its settings.
+    private var machinePicker: some View {
+        let machines = machines
+        return SettingsSelect(
+            options: machines.options,
+            selected: machines.selected.map(String.init) ?? "",
+            width: WorkspaceSettingsMetrics.machinePickerWidth,
+            listWidth: WorkspaceSettingsMetrics.machineListWidth,
+            height: WorkspaceSettingsMetrics.sharingHeight,
+            captionNotes: true,
+            hugsLabel: true,
+            listAlignsTrailing: true,
+            isOpen: $machines.isMenuOpen
+        ) { id in
+            if let index = Int(id) { machines.selectOnceRead(index) }
+        }
+        .accessibilityLabel("Machine")
     }
 
     /// The folder and its projects, each marked `folder`, `setup`, `no setup` or `waits`, at the right of the
@@ -314,7 +355,7 @@ struct WorkspaceSettingsView: View {
                     options: [
                         SettingsSegment(
                             id: StoredIn.thisMac.rawValue,
-                            label: "This Mac",
+                            label: machines.machine?.name ?? "This Mac",
                             isEnabled: !form.isOverridden,
                             hint: "Runs without asking"
                         ),
@@ -380,7 +421,8 @@ struct WorkspaceSettingsView: View {
             sharing: form.sharing,
             folder: form.drakkarFolder,
             name: form.projectName,
-            place: form.place
+            place: form.place,
+            machine: machines.showsMachines ? machines.machine?.inSentence : nil
         )
     }
 
@@ -588,9 +630,10 @@ struct WorkspaceSettingsView: View {
     private var copyList: some View {
         let rows = form.copyRows
         return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            Text(form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies")
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
+            header(
+                form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies",
+                note: machines.showsMachines ? "same on all machines" : ""
+            )
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     copyRow(row)

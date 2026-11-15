@@ -48,6 +48,8 @@ enum SettingsMetrics {
     static let selectWidth = Scale.length(260)
     static let selectChevron: CGFloat = 10
     static let selectTick: CGFloat = 12
+    /// The icon before a choice's label, such as a machine's.
+    static let selectIcon: CGFloat = 13
     static let menuMaxHeight = Scale.length(320)
     /// A narrow dropdown, such as Committed in Workspace settings, still opens a list this wide.
     static let menuMinWidth = Scale.length(200)
@@ -502,6 +504,8 @@ struct SettingsOption: Identifiable {
     var isEnabled = true
     /// A divider under the choice in the open list, such as under a folder over its projects.
     var isSeparated = false
+    /// A muted icon before the label, in the field and in the list, such as a machine's.
+    var icon: Icon?
 }
 
 /// A dropdown field; its list opens under it, like the branch menu.
@@ -560,6 +564,7 @@ struct SettingsSelect: View {
             isOpen.toggle()
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
+                if let icon = current?.icon { optionIcon(icon, isEnabled: isEnabled) }
                 Text(current?.label ?? "")
                     .font(labelFont)
                     .foregroundStyle((isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled).color)
@@ -637,6 +642,7 @@ struct SettingsSelect: View {
                         } label: {
                             HStack(spacing: DesignTokens.Space.s8) {
                                 SettingsTick(isOn: isOn).frame(width: SettingsMetrics.selectTick)
+                                if let icon = option.icon { optionIcon(icon, isEnabled: option.isEnabled) }
                                 VStack(alignment: .leading, spacing: SettingsMetrics.menuDetailGap) {
                                     Text(option.label).font(labelFont)
                                         .fontWeight(isOn && boldsCurrent ? .semibold : nil)
@@ -725,6 +731,15 @@ struct SettingsSelect: View {
 
     private var labelFont: Font {
         monoLabels ? fonts.mono : compact ? fonts.field : fonts.body
+    }
+
+    private func optionIcon(_ icon: Icon, isEnabled: Bool) -> some View {
+        SettingsIcon(data: icon.pathData)
+            .icon(
+                size: SettingsMetrics.selectIcon,
+                color: (isEnabled ? Theme.Color.textMuted : Theme.Color.textDisabled).color,
+                lineWidth: icon.strokeWidth
+            )
     }
 
     private var noteFont: Font {

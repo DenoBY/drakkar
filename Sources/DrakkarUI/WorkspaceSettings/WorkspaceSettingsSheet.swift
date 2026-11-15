@@ -15,17 +15,20 @@ import SwiftUI
 /// it: an agent's save shows no notice then, and the card reads it again, with the box with Allow.
 ///
 /// In the window of a folder of several repositories the title lists the folder and its projects; each one
-/// picked shows its own settings, and Done keeps the edits of all (``WorkspaceSettingsSelection``).
+/// picked shows its own settings, and Done keeps the edits of all (``WorkspaceSettingsSelection``). A project on
+/// two machines or more lists them in the title too, and Done keeps the edits of every machine
+/// (``WorkspaceSettingsMachines``).
 @MainActor
 final class WorkspaceSettingsSheet {
-    private let selection: WorkspaceSettingsSelection
+    private let machines: WorkspaceSettingsMachines
     private let card: WorkspaceSettingsCard
     private var hosting: NSHostingView<AnyView>?
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     private var reloadLoop: ObservationLoop?
-    /// One per entry of the list: what its project waits for and its form follow its settings.
-    private var waitLoops: [ObservationLoop] = []
+    /// One per entry of the list of each machine shown: what its project waits for and its form follow its
+    /// settings.
+    private var waitLoops: [ObjectIdentifier: [ObservationLoop]] = [:]
     /// The caller does not hold the sheet, yet its buttons run through it until it closes.
     private var openSelf: WorkspaceSettingsSheet?
     private let askAgent: (ProjectStore) -> Void
@@ -36,20 +39,33 @@ final class WorkspaceSettingsSheet {
     /// - Parameters:
     ///   - project: The project whose settings it edits; a repository of a folder of several is shown in
     ///     the folder's list.
+    ///   - machines: The machines the project lives on, the store of `project`'s among them.
+    ///   - isReachable: Whether the machine named so answers now.
     ///   - askAgent: Types the setup request about the project shown into an agent; the card has closed
     ///     by then.
     ///   - onDone: Runs after Done (Close in Project) saved and closed the card, such as making the
     ///     workspace the user asked for before setting up; Cancel, Esc and Ask the agent do not run it.
-    init(project: ProjectStore, askAgent: @escaping (ProjectStore) -> Void, onDone: (() -> Void)? = nil) {
-        selection = WorkspaceSettingsSelection(project: project)
+    init(
+        project: ProjectStore,
+        machines: [WorkspaceSettingsMachine] = [],
+        isReachable: @escaping (String) -> Bool = { _ in true },
+        askAgent: @escaping (ProjectStore) -> Void,
+        onDone: (() -> Void)? = nil
+    ) {
+        self.machines = WorkspaceSettingsMachines(project: project, machines: machines)
+        self.machines.isReachable = isReachable
         card = WorkspaceSettingsCard()
         self.askAgent = askAgent
         self.onDone = onDone
         card.onCancel = { [weak self] in self?.close(saving: false) }
+        self.machines.onShow = { [weak self] selection in self?.followWaits(of: selection) }
     }
 
+    /// The projects of the machine shown.
+    private var selection: WorkspaceSettingsSelection { machines.selection }
+
     /// The form shown.
-    private var form: WorkspaceSettingsForm { selection.form }
+    private var form: WorkspaceSettingsForm { machines.form }
 
     /// True from ``show(in:)`` until the card appears.
     var isAboutToAppear: Bool { host != nil && loop == nil }
@@ -59,7 +75,7 @@ final class WorkspaceSettingsSheet {
         guard let host = OverlayHost.of(window) else { return }
         self.host = host
         openSelf = self
-        selection.startCounting()
+        machines.startCounting()
         let selection = selection
         Task { [weak self] in
             await selection.firstRead()
@@ -75,7 +91,7 @@ final class WorkspaceSettingsSheet {
         guard loop == nil else { return }
         guard let host else {
             // The window closed while the card waited for its read.
-            selection.stopCounting()
+            machines.stopCounting()
             openSelf = nil
             return
         }
@@ -88,11 +104,16 @@ final class WorkspaceSettingsSheet {
             _ = project.workspaceConfigRevision
             form.diskChanged()
         }
-        // Every project of the folder: Allow on the folder's item, an edit in a project's item and an agent's
-        // save change what the folder's boxes show and the forms shown before; the one on screen is read again
-        // above.
-        let selection = selection
-        waitLoops = selection.choices.indices.map { index in
+        followWaits(of: selection)
+    }
+
+    /// Follows every project of the folder on the machine of `selection`, once: Allow on the folder's item, an
+    /// edit in a project's item and an agent's save change what the folder's boxes show and the forms shown
+    /// before; the one on screen is read again by `reloadLoop`.
+    private func followWaits(of selection: WorkspaceSettingsSelection) {
+        let key = ObjectIdentifier(selection)
+        guard loop != nil, waitLoops[key] == nil else { return }
+        waitLoops[key] = selection.choices.indices.map { index in
             ObservationLoop {
                 _ = selection.choices[index].store.workspaceConfigRevision
                 Task {
@@ -106,6 +127,11 @@ final class WorkspaceSettingsSheet {
     /// Opens the project list in the title, when the card has one.
     func openProjectList() {
         selection.isMenuOpen = !selection.choices.isEmpty
+    }
+
+    /// Opens the machine list in the title, when the card has one.
+    func openMachineList() {
+        machines.isMenuOpen = machines.showsMachines
     }
 
     /// Sizes the card to its content, at most the window less a margin; the body scrolls beyond that.
@@ -140,7 +166,7 @@ final class WorkspaceSettingsSheet {
     private func view(scrolls: Bool) -> AnyView {
         AnyView(
             WorkspaceSettingsContent(
-                selection: selection,
+                machines: machines,
                 scrolls: scrolls,
                 done: { [weak self] in self?.done() },
                 cancel: { [weak self] in self?.close(saving: false) },
@@ -156,7 +182,7 @@ final class WorkspaceSettingsSheet {
     /// Done, or Close in Project: the settings are kept and every project shown counts as set up, edited
     /// or not.
     private func done() {
-        let projects = selection.shownForms.compactMap(\.project)
+        let projects = machines.shownForms.compactMap(\.project)
         guard close(saving: true) else { return }
         for project in projects { project.markWorkspaceSetupAnswered() }
         onDone?()
@@ -167,13 +193,13 @@ final class WorkspaceSettingsSheet {
     /// - Returns: False when the card stays open: the repository's file took over, and the card says so.
     @discardableResult
     private func close(saving: Bool) -> Bool {
-        if saving, !selection.save() { return false }
+        if saving, !machines.save() { return false }
         loop = nil
         reloadLoop = nil
-        waitLoops = []
+        waitLoops = [:]
         host?.dismiss(card)
         host = nil
-        selection.stopCounting()
+        machines.stopCounting()
         openSelf = nil
         return true
     }
@@ -273,7 +299,7 @@ final class WorkspaceSettingsSheet {
 
     private func ask() {
         let project = form.project
-        guard selection.save() else { return }
+        guard machines.save() else { return }
         close(saving: false)
         if let project { askAgent(project) }
     }
