@@ -57,7 +57,7 @@ package final class PaneView: Surface {
     private let shellIcon = IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
     private let name = TextLabel("", font: DesignTokens.Text.small.nsFont, color: Theme.Color.textPrimary)
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let status = StatusWordView(diameter: Metrics.dotSmall)
+    private let status = PaneView.makeStatus()
     private let content = FlippedView()
     private let exitStrip = ExitStrip(.paneExited)
     private let retiredStrip = ExitStrip(.retired)
@@ -561,6 +561,17 @@ extension PaneView {
         hooks.machines?.machines.perform(.installClaude(machine.name))
     }
 
+    /// The header's status: a calm status says its word here too, as the header has the room the rows lack.
+    static func makeStatus() -> StatusWordView {
+        StatusWordView(diameter: Metrics.dotSmall, showsCalmWords: true)
+    }
+
+    /// Shows a link's red `word` in the header's `status` with the error dot: the agent's own dot beside it would
+    /// say a second, contrary status.
+    static func showLink(_ word: String, in status: StatusWordView) {
+        status.show(DotStyle.error, word: word, color: Theme.Color.statusError)
+    }
+
     /// When a server restarted, as the Lost strip says it: `03:12` today, `3 Sep 03:12` before.
     static func lostTime(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         let formatter = DateFormatter()
@@ -594,9 +605,7 @@ extension PaneView {
         guard let shown, let link, let machine, let strip = linkStrips[shown.strip] else { return }
         strip.show(shown.shown)
         // A quiet link's words are the strip's alone: the header keeps the agent's status.
-        if let word = shown.headerWord {
-            status.show(pane.displayStatus, word: word, color: Theme.Color.statusError)
-        }
+        if let word = shown.headerWord { Self.showLink(word, in: status) }
         strip.onPrimary = { [weak self] in
             guard let self else { return }
             if case .signInExpired = link {

@@ -149,24 +149,30 @@ package final class StatusDotView: NSView {
     }
 }
 
-/// A status dot with its word, such as `● needs you`; a calm status shows its dot alone, the word in the tooltip.
+/// A status dot with its word, such as `● needs you`; a calm status shows its dot alone, the word in the tooltip,
+/// unless the view has room for it (`showsCalmWords`).
 package final class StatusWordView: FlippedView {
     private let dot: StatusDotView
     private let label: TextLabel
     /// True when the word stands before the dot, which then ends the view: the sidebar's status column.
     private let wordLeads: Bool
+    /// True when a calm status keeps its word beside the dot too: the pane's header, which has the room.
+    private let showsCalmWords: Bool
 
-    /// Creates the pair; `wordColor` defaults to the muted caption colour, `wordLeads` puts the word before the dot.
+    /// Creates the pair; `wordColor` defaults to the muted caption colour, `wordLeads` puts the word before the dot,
+    /// `showsCalmWords` keeps a calm status's word beside its dot.
     package init(
         _ status: AgentStatus = .idle,
         diameter: CGFloat = Metrics.dotMedium,
         style: TextStyle = DesignTokens.Text.caption,
         wordColor: RGBA = Theme.Color.textMuted,
-        wordLeads: Bool = false
+        wordLeads: Bool = false,
+        showsCalmWords: Bool = false
     ) {
         dot = StatusDotView(status.dotStyle, diameter: diameter)
-        label = TextLabel(status.shownWord(status.word), style: style, color: wordColor)
+        label = TextLabel(showsCalmWords ? status.word : status.shownWord(status.word), style: style, color: wordColor)
         self.wordLeads = wordLeads
+        self.showsCalmWords = showsCalmWords
         super.init(frame: .zero)
         if wordLeads { label.alignment = .right }
         addSubview(dot)
@@ -188,7 +194,8 @@ package final class StatusWordView: FlippedView {
     /// The word beside the dot, empty while a calm status shows its dot alone.
     package var shownWord: String { label.stringValue }
 
-    /// Shows `status` with its word, or `word` instead when given; a calm status's own word goes to the tooltip.
+    /// Shows `status` with its word, or `word` instead when given; a calm status's own word goes to the tooltip
+    /// unless the view shows calm words.
     ///
     /// - Parameters:
     ///   - status: The status of the word and of the dot.
@@ -199,14 +206,15 @@ package final class StatusWordView: FlippedView {
         let whole = word ?? status.word
         dot.style = status.dotStyle
         dot.unseenRing = unseen?.dotStyle
-        show(word: status.shownWord(whole), whole: whole, color: color)
+        show(word: showsCalmWords ? whole : status.shownWord(whole), whole: whole, color: color)
     }
 
-    /// Shows a dot style with free text; `isCalm` shows the dot alone and puts `word` in the tooltip.
+    /// Shows a dot style with free text; `isCalm` shows the dot alone and puts `word` in the tooltip, unless the view
+    /// shows calm words.
     package func show(_ style: DotStyle, word: String, color: RGBA? = nil, isCalm: Bool = false) {
         dot.style = style
         dot.unseenRing = nil
-        show(word: isCalm ? "" : word, whole: word, color: color)
+        show(word: isCalm && !showsCalmWords ? "" : word, whole: word, color: color)
     }
 
     private func show(word: String, whole: String, color: RGBA?) {

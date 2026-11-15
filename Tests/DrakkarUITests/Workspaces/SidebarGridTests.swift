@@ -199,6 +199,13 @@ struct SidebarGridTests {
         row.subviews.compactMap { $0 as? StatusWordView }.first?.toolTip
     }
 
+    @Test("A tab row of a working agent shows the dot alone, the word only in its tooltip")
+    func calmRowDotOnly() {
+        let row = agentRow(.working, rowWidth: width)
+        #expect(label("working", in: row) == nil)
+        #expect(statusHint(row) == "working")
+    }
+
     @Test(
         "The bar stays while the whole name fits, from 175 at 81%; the share while the name keeps three letters, from 124",
         arguments: [(81, 175.0, 124.0), (53, 177.0, 126.0), (100, 182.0, 131.0)]

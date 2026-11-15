@@ -70,4 +70,34 @@ struct StatusWordViewTests {
         #expect(visibleWords(view) == ["failed"])
         #expect(view.toolTip == nil)
     }
+
+    @Test("The pane's header says a calm status's word beside its dot; loud words and free text as anywhere")
+    func headerCalmWords() {
+        let view = PaneView.makeStatus()
+        for status in [AgentStatus.working, .idle, .done, .waiting(agents: 0)] {
+            view.show(status, word: status.word)
+            #expect(visibleWords(view) == [status.word])
+            #expect(view.toolTip == nil)
+            #expect(dot(view)?.style == status.dotStyle)
+        }
+        let waiting = AgentStatus.waiting(agents: 1)
+        view.show(waiting, word: waiting.word)
+        #expect(visibleWords(view) == ["waiting · 1 agent"])
+        view.show(.needsYou)
+        #expect(visibleWords(view) == ["needs you"])
+        view.show(.idle, word: "not started")
+        #expect(visibleWords(view) == ["not started"])
+    }
+
+    @Test("A link's red word in the pane's header stands by the error dot, not the agent's working one")
+    func headerLinkWord() {
+        let view = PaneView.makeStatus()
+        for word in ["sign-in expired", "lost"] {
+            view.show(.working)
+            PaneView.showLink(word, in: view)
+            #expect(visibleWords(view) == [word])
+            #expect(dot(view)?.style == .error)
+            #expect(dot(view)?.showsUnseenRing == false)
+        }
+    }
 }
