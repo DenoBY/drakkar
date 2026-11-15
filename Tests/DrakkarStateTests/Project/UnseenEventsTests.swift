@@ -262,6 +262,46 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: agents.first) == nil)
     }
 
+    @Test("A server's place shown in the project's tab sees its agent finish; this Mac's place shown does not")
+    func serverPlaceInFront() async throws {
+        let server = PlaceStoresTests.Server(workspaces: [])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        harness.store.keyWindowID = harness.store.window(of: project)?.id
+        let macTab = project.newTab(.claude)
+        let macPane = try #require(macTab.agentPane)
+        #expect(await eventually { macPane.command != nil })
+        send(harness, .sessionStart, to: macPane)
+        let serverTab = place.newTab(.claude)
+        let serverPane = try #require(serverTab.agentPane)
+        serverPane.isStarting = false
+        send(harness, .sessionStart, to: serverPane)
+        let macEntry = try #require(project.strip.tabs.first { $0.tab === macTab })
+        let serverEntry = try #require(project.strip.tabs.first { $0.tab === serverTab })
+
+        project.activate(serverEntry)
+        #expect(project.shownStore === place)
+        finish(harness, serverPane)
+        #expect(serverPane.displayStatus == .done)
+        #expect(place.unseenEvent(of: serverTab) == nil)
+        // This Mac's tab is behind the server's place, though it is its store's tab in front.
+        finish(harness, macPane)
+        #expect(project.unseenEvent(of: macTab) == .done)
+
+        project.activate(macEntry)
+        #expect(project.unseenEvent(of: macTab) == nil)
+        finish(harness, serverPane)
+        #expect(place.unseenEvent(of: serverTab) == .done)
+        #expect(project.stripUnseenEvent == .done)
+
+        project.activate(serverEntry)
+        #expect(place.unseenEvent(of: serverTab) == nil)
+        await server.client.disconnect()
+    }
+
     @Test("A copy's row shows the ring of its only tab; with several tabs their rows do")
     func rowOfOneTab() async throws {
         let harness = Harness()

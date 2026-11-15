@@ -224,7 +224,7 @@ extension AppStore {
         // A server's agent with no pane here: its project opens, and its place there shows the tab.
         if hostNotices.goToUnplaced(tabID) { return }
         // Go to tab is looking at it, even while its window is still on its way to the front.
-        for project in projects {
+        for project in projects.flatMap(\.placeGroup) {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }
         }
         showTab(id: tabID.uuidString)

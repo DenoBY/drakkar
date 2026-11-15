@@ -1019,9 +1019,12 @@ package final class AppStore {
     // MARK: - Notifications
 
     /// True when the user can see `tab`: Drakkar in front, its window key, the tab shown.
+    ///
+    /// A project's tab shows one of its places: the store of a server's place is in no window's ``WindowModel/projects``,
+    /// and this Mac's store is not in front while the tab shows a server's place.
     package func isVisible(_ tab: TabModel, in project: ProjectStore) -> Bool {
         guard isActive, let window = window(of: project), window.id == keyWindowID,
-            window.selectedProject === project, project.mode == .workspaces, !project.isInboxOpen
+            window.selectedProject?.shownStore === project, project.mode == .workspaces, !project.isInboxOpen
         else { return false }
         return project.activeTabID == tab.id
     }
@@ -1153,7 +1156,7 @@ package final class AppStore {
     /// Clears the notification, the notices and the unseen rings of what the user now sees.
     func visibilityChanged() {
         markVisibleSeen()
-        for project in projects {
+        for project in shownStores {
             guard let tab = project.activeTab, isVisible(tab, in: project) else { continue }
             noticeCenter.tabSeen(tab.id)
             let id = tab.id.uuidString

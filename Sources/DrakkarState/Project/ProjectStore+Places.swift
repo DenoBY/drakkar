@@ -84,5 +84,7 @@ extension ProjectStore {
         guard tab.shownPlace !== wanted else { return }
         store.mode = tab.shownStore.mode
         tab.shownPlace = wanted
+        // The tab in front of the place now shown is seen.
+        app?.visibilityChanged()
     }
 }
