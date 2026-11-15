@@ -16,7 +16,7 @@ struct ServerAndSetupNoticeTests {
         let harness = Harness()
         _ = await harness.open()
         let center = harness.store.noticeCenter
-        harness.store.post(.linkLost(machine: "dev-1"))
+        harness.store.post(.linkLost(machine: "dev-1", reconnecting: true))
         harness.store.post(.updateFailed(machine: "dev-2", reason: "The server has no home folder."))
         harness.store.post(.signInExpired(machine: "dev-3", agents: []))
         let shown = center.stacks.values.joined()
@@ -32,10 +32,10 @@ struct ServerAndSetupNoticeTests {
         let harness = Harness()
         _ = await harness.open()
         let center = harness.store.noticeCenter
-        harness.store.post(.linkLost(machine: "dev-1"))
+        harness.store.post(.linkLost(machine: "dev-1", reconnecting: true))
         harness.store.post(.backOnline(machine: "dev-1"))
         #expect(center.stacks.values.joined().map(\.content) == [.machine(.backOnline(machine: "dev-1"))])
-        #expect(center.history.map(\.content) == [.machine(.linkLost(machine: "dev-1"))])
+        #expect(center.history.map(\.content) == [.machine(.linkLost(machine: "dev-1", reconnecting: true))])
         #expect(center.missedCount == 0)
     }
 
@@ -44,7 +44,7 @@ struct ServerAndSetupNoticeTests {
         let harness = Harness()
         _ = await harness.open()
         harness.store.settings.notifications.setShown(false, for: .server)
-        harness.store.post(.linkLost(machine: "dev-1"))
+        harness.store.post(.linkLost(machine: "dev-1", reconnecting: true))
         #expect(harness.store.noticeCenter.stacks.values.joined().isEmpty)
         #expect(harness.store.noticeCenter.history.count == 1)
     }

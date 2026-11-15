@@ -242,7 +242,8 @@ package enum NoticeContent: Sendable, Hashable {
         case .teardown(let notice): .anywhere("teardown:\(notice.entry.recordFile.path(percentEncoded: false))")
         case .workspace(let notice): .anywhere("workspace-settings:\(PathKey.normalized(notice.project))")
         case .setupFailed(let notice): .anywhere("setup-failed:\(PathKey.normalized(notice.path))")
-        case .machine(.linkLost(let machine)), .machine(.backOnline(let machine)): .anywhere("server-link:\(machine)")
+        case .machine(.linkLost(let machine, _)), .machine(.backOnline(let machine)):
+            .anywhere("server-link:\(machine)")
         default: nil
         }
     }

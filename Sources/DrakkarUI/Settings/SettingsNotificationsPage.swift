@@ -282,7 +282,7 @@ extension NoticeCategory {
             "A permission prompt, a question or a usage limit. \(Self.outOfSight)"
         case .finished: "Done or failed, and a workspace setup that failed. \(Self.outOfSight)"
         case .projectChanged: "Workspaces, Backlog, Flows, workspace settings."
-        case .terminal: "OSC 9 and 777, the bell, a command that ran over 30 s. \(Self.outOfSight)"
+        case .terminal: "OSC 9 and 777, the bell, a command that ran over 30\u{00A0}s. \(Self.outOfSight)"
         case .gitReview: "Push, pull, merge and update results; Review actions."
         case .server:
             "Lost or back online, update failed, sign-in expired, a workspace lost, a copy left on another machine."

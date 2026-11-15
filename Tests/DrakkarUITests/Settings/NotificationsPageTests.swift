@@ -34,7 +34,7 @@ struct NotificationsPageTests {
                 "A permission prompt, a question or a usage limit." + outOfSight,
                 "Done or failed, and a workspace setup that failed." + outOfSight,
                 "Workspaces, Backlog, Flows, workspace settings.",
-                "OSC 9 and 777, the bell, a command that ran over 30 s." + outOfSight,
+                "OSC 9 and 777, the bell, a command that ran over 30\u{00A0}s." + outOfSight,
                 "Push, pull, merge and update results; Review actions.",
                 "Lost or back online, update failed, sign-in expired, a workspace lost, a copy left on another machine.",
                 "Hook server, updates, teardown.",

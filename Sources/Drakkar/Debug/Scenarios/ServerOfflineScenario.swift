@@ -32,11 +32,13 @@ enum ServerOfflineScenario {
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
             "Sources/DrakkarUI/Files/FilesStatusBar.swift",
             "Sources/DrakkarUI/Files/FilesStatusFit.swift",
+            "Sources/DrakkarState/Notices/MachineNotice.swift",
         ),
         summary:
             "A project's place on a Docker server that stops answering: Review shows the offline strip and keeps a note "
             + "written then on this Mac, the branch menu says the server is offline, Files is read-only and a file not "
-            + "open says Can't open; Reconnect once the server answers again puts the note there and opens the file; "
+            + "open says Can't open, and a notice says Lost connection to it; Reconnect once the server answers again "
+            + "puts the note there, opens the file and tells it is back online; "
             + "a launch while it does not answer shows the place's saved tab waiting for it, and Remove machine with "
             + "Stop drakkar-host keeps it with why after 20 s until Remove without stopping",
         launches: 3,
@@ -245,6 +247,14 @@ enum ServerOfflineScenario {
             )
         }
         await s.shot("review-offline", of: window)
+        try await s.step("Wait for the notice that the connection to \(server.name) is lost", within: .seconds(60)) {
+        } expect: {
+            try s.check(
+                linkNotice(of: server.name, in: store) { if case .linkLost = $0 { true } else { false } } != nil,
+                "Lost connection to \(server.name) told, in the server category",
+                got: "not yet"
+            )
+        }
 
         try await s.step("Click the branch button") {
             try s.user.press(try s.ui.titleBranch(in: window).button)
@@ -356,6 +366,11 @@ enum ServerOfflineScenario {
             try s.check(review.heldNotes == nil, "the note gone to \(server.name)", got: "still held")
             let shown = try s.found(try s.ui.files(of: place).active, "the tab of \(other)")
             try s.check(shown.content == .text, "\(other) opened now", got: "\(shown.content)")
+            try s.check(
+                linkNotice(of: server.name, in: store) { $0 == .backOnline(machine: server.name) } != nil,
+                "\(server.name) is back online told",
+                got: "not told"
+            )
         }
         try await s.step("Read the notes on \(server.name)", within: .seconds(30)) {
         } expect: {
@@ -375,6 +390,20 @@ enum ServerOfflineScenario {
         let button = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
             .first { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }
         return try s.found(button, title)
+    }
+
+    /// The notice of the link of the server named `name` that `matches`, in a stack or the history, of the server
+    /// category; `nil` without one.
+    private static func linkNotice(
+        of name: String,
+        in store: AppStore,
+        matching matches: (MachineNotice) -> Bool
+    ) -> Notice? {
+        let notice = store.noticeCenter.firstNotice { content in
+            guard case .machine(let news) = content else { return false }
+            return matches(news) && news.words.title.contains(name)
+        }
+        return notice?.category == .server ? notice : nil
     }
 
     /// The offline strip on screen, `nil` when there is none.

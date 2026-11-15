@@ -303,7 +303,7 @@ package final class NoticePresenter {
             let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
             face.onClick = show.run
             actions = [show]
-        case .linkLost(let machine), .updateFailed(let machine, _):
+        case .linkLost(let machine, _), .updateFailed(let machine, _):
             face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
             actions = [open("Open Machines", of: notice) { [weak self] in self?.perform(nil, on: machine) }]
         case .backOnline:

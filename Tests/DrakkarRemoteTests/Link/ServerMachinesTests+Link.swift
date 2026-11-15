@@ -44,7 +44,7 @@ extension ServerMachinesTests {
                 .reconnecting(since: lost), Self.online,
             ]
         )
-        #expect(seen.told == [.linkLost(machine: "dev-1"), .backOnline(machine: "dev-1")])
+        #expect(seen.told == [.linkLost(machine: "dev-1", reconnecting: true), .backOnline(machine: "dev-1")])
     }
 
     @Test func aServerNeverReachedOrStoppedOnPurposeTellsNothing() {
@@ -52,7 +52,16 @@ extension ServerMachinesTests {
         let lost = Date()
         go(machines, "dev-1", through: [.connecting, .offline(since: lost), .offline(since: lost)])
         go(machines, "dev-2", through: [Self.online, .offline(since: lost), .stopped, .connecting, Self.online])
-        #expect(seen.told == [.linkLost(machine: "dev-2")])
+        #expect(seen.told == [.linkLost(machine: "dev-2", reconnecting: true)])
+    }
+
+    @Test func aLinkWhoseSshWaitsForTheUserIsLostWithoutReconnecting() {
+        let (machines, _) = machines(MemoryList(MachineList(client: "mac-1")))
+        let refused = RemoteHostClient.Status.needsAttention(.ssh(.authenticationFailed))
+        go(machines, "dev-1", through: [Self.online, .reconnecting(since: Date()), refused, refused, Self.online])
+        #expect(seen.told == [.linkLost(machine: "dev-1", reconnecting: false), .backOnline(machine: "dev-1")])
+        let words = MachineNotice.linkLost(machine: "dev-1", reconnecting: false).words
+        #expect(words.detail == "Reconnect it from Machines. Agents there keep working.")
     }
 
     @Test func aFailedUpdateOfTheHostIsToldOnceWithWhy() {

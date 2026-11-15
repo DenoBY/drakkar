@@ -16,8 +16,9 @@ package enum MachineNotice: Sendable, Hashable {
     case attention(MachineConcern)
     /// What the servers did while this Mac was off or asleep, all in one.
     case away(AwaySummary)
-    /// The link to the server `machine` stayed down past the reconnecting attempts' first round; they go on.
-    case linkLost(machine: String)
+    /// The link to the server `machine` stayed down past the reconnecting attempts' first round; they go on while
+    /// `reconnecting`, else they wait for the user, as when ssh refuses the key.
+    case linkLost(machine: String, reconnecting: Bool)
     /// The server `machine`, whose lost link was told, answers again.
     case backOnline(machine: String)
     /// This build's host could not be put on the server `machine`: `reason` says why.
@@ -39,7 +40,11 @@ package enum MachineNotice: Sendable, Hashable {
             ("Sign in to Claude on \(machine)", Self.waiting(agents))
         case .attention(let concern): (concern.title, concern.text)
         case .away(let summary): (summary.systemNotification.title, summary.systemNotification.body)
-        case .linkLost(let machine): ("Lost connection to \(machine)", "Reconnecting. Agents there keep working.")
+        case .linkLost(let machine, let reconnecting):
+            (
+                "Lost connection to \(machine)",
+                (reconnecting ? "Reconnecting." : "Reconnect it from Machines.") + " Agents there keep working."
+            )
         case .backOnline(let machine): ("\(machine) is back online", nil)
         case .updateFailed(let machine, let reason): ("drakkar-host update failed on \(machine)", reason)
         case .workspaceLost(let workspace, let machine):

@@ -13,7 +13,7 @@ import Foundation
 /// goes as a whole when the subagent stops; Delete lists every project and one Undo brings all of it back.
 ///
 /// Then the setups (`MultiRepoWorkspaceScenario+Setup.swift`): Workspace settings pick the folder or a
-/// project, "Run this setup?" asks once for api and web, and a failed setup holds claude until Run again.
+/// project, "Run this setup?" asks once for api and web, and a failed setup holds claude until Retry of its notice.
 enum MultiRepoWorkspaceScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "web"]
@@ -25,6 +25,8 @@ enum MultiRepoWorkspaceScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Dialogs/BaseBranchMenu.swift",
+            "Sources/DrakkarState/Notices/AppStore+SetupNotices.swift",
+            "Sources/DrakkarUI/Notices/NoticePresenter+Commands.swift",
             "Sources/DrakkarUI/Dialogs/NewGroupWorkspaceDialog.swift",
             "Sources/DrakkarUI/Workspaces/WorkspaceErrorCard.swift",
             "Sources/DrakkarUI/Workspaces/GroupDeleteDialog.swift",
@@ -69,7 +71,7 @@ enum MultiRepoWorkspaceScenario {
             + "notes, its list picks api's; with api and web's committed setups ⌘N's auth asks Run this setup? "
             + "with both, Run runs them (DRAKKAR_PROJECTS, ten ports each) and starts claude in a folder with its "
             + "own .idea/ and notes/; billing's failed web setup shows Setup failed naming web with no claude, "
-            + "Run again passes and starts it"
+            + "and a notice Setup failed in billing with Show setup and Retry; Retry passes and starts it"
     ) { s in
         let root = try await s.prepare("Make \(rootName) without git, holding api and web; web has develop") {
             var made: [URL] = []

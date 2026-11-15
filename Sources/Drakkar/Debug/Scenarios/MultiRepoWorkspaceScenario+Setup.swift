@@ -256,6 +256,11 @@ extension MultiRepoWorkspaceScenario {
                 _ = try s.ui.button(title, in: window)
             }
             _ = try s.ui.label("setup failed · web", in: window)
+            // Its tab opened behind: the failure is told in the stack too, with Show setup and Retry.
+            let notice = try s.notice("Setup failed in \(failedName)", in: window)
+            _ = try s.ui.label("web: no database yet", in: window, inside: notice)
+            _ = try s.ui.button("Show setup", in: window, inside: notice)
+            _ = try s.ui.button("Retry", in: window, inside: notice)
             made = workspace
         }
         await s.shot("setup-failed", of: window)
@@ -265,8 +270,9 @@ extension MultiRepoWorkspaceScenario {
         try await s.prepare("web gets its database back") {
             try FileManager.default.removeItem(at: flag)
         }
-        try await s.step("Click Run again", within: .seconds(40)) {
-            try s.user.press(try s.ui.button("Run again", in: window))
+        try await s.step("Click Retry in the notice “Setup failed in \(failedName)”", within: .seconds(40)) {
+            let notice = try s.notice("Setup failed in \(failedName)", in: window)
+            try s.user.press(try s.ui.button("Retry", in: window, inside: notice))
         } expect: {
             try s.check(project.setupStatus(at: workspace.path) == nil, "the strip gone", got: "still there")
             try s.check(s.ui.labels("Setup failed", in: window).isEmpty, "no Setup failed", got: "still shown")

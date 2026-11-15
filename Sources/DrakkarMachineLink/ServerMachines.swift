@@ -566,16 +566,17 @@ package final class ServerMachines {
 
     /// Tells the news of the link of the server named `name` as its status goes from `before` to `status`.
     ///
-    /// Once per change: lost once its attempts are past reconnecting, back online after that, its host's update
-    /// failed. A link stopped on purpose, as on Remove machine or quit, tells nothing.
+    /// Once per change: lost once its attempts are past reconnecting or wait for the user's sign-in, back online after
+    /// that, its host's update failed. A link stopped on purpose, as on Remove machine or quit, tells nothing.
     func tellLink(of name: String, from before: RemoteHostClient.Status?, to status: RemoteHostClient.Status) {
         switch status {
         case .online:
             answered.insert(name)
             if lostTold.remove(name) != nil { kit.tell(.backOnline(machine: name)) }
-        case .offline:
+        case .offline, .needsAttention(.ssh):
             guard answered.contains(name), lostTold.insert(name).inserted else { return }
-            kit.tell(.linkLost(machine: name))
+            let reconnecting = if case .offline = status { true } else { false }
+            kit.tell(.linkLost(machine: name, reconnecting: reconnecting))
         case .needsAttention(.install(let failure)):
             if case .needsAttention(.install) = before { return }
             kit.tell(.updateFailed(machine: name, reason: failure.words))

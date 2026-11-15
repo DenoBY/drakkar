@@ -15,7 +15,11 @@ extension AppStore {
         let notice = SetupFailedNotice(
             workspace: workspace.name,
             path: path,
-            command: ProjectStore.firstCommand(of: project.workspaceSettings().setup),
+            host: project.place.hostId,
+            // A workspace of several repositories names the projects whose setup failed.
+            command: failure.projects.isEmpty
+                ? ProjectStore.firstCommand(of: project.workspaceSettings().setup)
+                : failure.projects.joined(separator: ", "),
             code: failure.code,
             error: SetupFailedNotice.lastLine(of: failure.output)
         )
@@ -28,10 +32,12 @@ extension AppStore {
         )
     }
 
-    /// The store whose workspace's Setup failed strip `notice` tells, while the strip says it; `nil` once it went.
+    /// The store whose workspace's Setup failed strip `notice` tells, on its machine, while the strip says it; `nil`
+    /// once it went.
     package func store(failedSetupOf notice: SetupFailedNotice) -> ProjectStore? {
         projects.flatMap(\.placeGroup).first { project in
-            if case .failed = project.setupStatus(at: notice.path) { true } else { false }
+            guard project.place.hostId == notice.host else { return false }
+            if case .failed = project.setupStatus(at: notice.path) { return true } else { return false }
         }
     }
 

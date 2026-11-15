@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A command of a plain shell that ran for a long time and ended while its tab was out of sight.
@@ -50,6 +51,8 @@ package struct SetupFailedNotice: Sendable, Hashable {
     package var workspace: String
     /// The workspace's folder, whose strip Show setup and Retry act on.
     package var path: URL
+    /// The machine the workspace is on: a folder of a server's place can have the path of one on this Mac.
+    package var host: HostID
     /// The setup's first command, such as `npm ci`; empty when it has none.
     package var command: String
     /// The exit status; `nil` when the setup did not start.
@@ -57,9 +60,10 @@ package struct SetupFailedNotice: Sendable, Hashable {
     /// The last line the setup printed, or why it did not start; `nil` for none.
     package var error: String?
 
-    package init(workspace: String, path: URL, command: String, code: Int32?, error: String?) {
+    package init(workspace: String, path: URL, host: HostID, command: String, code: Int32?, error: String?) {
         self.workspace = workspace
         self.path = path
+        self.host = host
         self.command = command
         self.code = code
         self.error = error
