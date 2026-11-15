@@ -256,6 +256,35 @@ struct ReplicaRunnerTests {
         runner.stop()
     }
 
+    @Test func aRepositoryOfAFolderSyncsItsSettingsAndNoBacklog() async throws {
+        let mac = try await Self.machine(writing: Self.onMac, on: "Mac")
+        let server = try await ReplicaMachine()
+        defer {
+            mac.remove()
+            server.remove()
+        }
+        let serverRoot = URL(filePath: Self.onServer, directoryHint: .isDirectory)
+        let machines = MachineStore(thisMac: mac.host)
+        let id = try await add(server, to: machines)
+        let runner = runner(machines, server: (id, "dev-1"))
+        let member = ReplicatedProject(root: Self.onMac, places: [id: Self.onServer], data: [.sharedPreferences])
+        runner.projects = { [member] }
+        counts.gate.open()
+        runner.start()
+        answer(id, machines)
+
+        var onServer = ProjectPreferences(root: serverRoot)
+        onServer.copyPaths = [".env.testing"]
+        server.preferences.keep(onServer, previous: ProjectPreferences(root: serverRoot))
+        await server.preferences.flush()
+        #expect(await eventually { await mac.preferences.load()?.first?.copyPaths == [".env.testing"] })
+        #expect(await eventually { runner.isIdle })
+        // Its backlog is its folder's: none goes either way.
+        #expect(!counts.flushes.contains(.backlog))
+        #expect(server.backlogText(of: Self.onServer) == nil)
+        runner.stop()
+    }
+
     @Test func changesCloseTogetherGoAsOneAndASyncsOwnWritesStartOneMoreThatWritesNothing() async throws {
         let mac = try await ReplicaMachine()
         let server = try await ReplicaMachine()

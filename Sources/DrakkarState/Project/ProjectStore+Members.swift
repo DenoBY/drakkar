@@ -83,7 +83,11 @@ extension ProjectStore {
         for member in members where !wanted.contains(where: { $0 === member }) {
             member.close()
         }
-        if !wanted.elementsEqual(members, by: ===) { members = wanted }
+        if !wanted.elementsEqual(members, by: ===) {
+            members = wanted
+            // A member that came on a machine the folder is on catches up with its settings there.
+            app?.replicas.refresh()
+        }
         return added
     }
 

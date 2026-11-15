@@ -100,6 +100,76 @@ struct ServerPlaceReplicaTests {
         await server.client.disconnect()
     }
 
+    @Test func theCopyListOfARepositoryOfAFolderReachesItOnTheServerAndTheFoldersStillDoes() async throws {
+        let disk = FileManager.default.temporaryDirectory.appending(path: "member-replica-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: disk) }
+        let macRoot = disk.appending(path: "mac/shop", directoryHint: .isDirectory)
+        let serverRoot = disk.appending(path: "dev/shop", directoryHint: .isDirectory)
+        // `api` is on both machines, `web` only on this Mac.
+        for repository in ["mac/shop/api", "mac/shop/web", "dev/shop/api"] {
+            try FileManager.default.createDirectory(
+                at: disk.appending(path: "\(repository)/.git"),
+                withIntermediateDirectories: true
+            )
+        }
+        let server = PlaceStoresTests.Server(workspaces: [], root: serverRoot)
+        server.keepsPreferences = true
+        let harness = Harness(root: macRoot, hostPreferences: true, servers: server.parts)
+        let project = await harness.open()
+        #expect(await eventually { project.members.count == 2 })
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { place.members.count == 1 })
+
+        // A repository of the folder is replicated with its settings only, under its root on each machine with it.
+        let macApi = macRoot.appending(path: "api", directoryHint: .isDirectory)
+        let serverApi = serverRoot.appending(path: "api", directoryHint: .isDirectory)
+        let macWeb = macRoot.appending(path: "web", directoryHint: .isDirectory)
+        let serverPath = serverRoot.path(percentEncoded: false)
+        #expect(
+            harness.store.replicatedProjects() == [
+                ReplicatedProject(root: PathKey.normalized(macRoot), places: [result.hostId: serverPath]),
+                ReplicatedProject(
+                    root: PathKey.normalized(macApi),
+                    places: [result.hostId: serverApi.path(percentEncoded: false)],
+                    data: [.sharedPreferences]
+                ),
+                ReplicatedProject(root: PathKey.normalized(macWeb), places: [:], data: [.sharedPreferences]),
+            ]
+        )
+
+        // The member's list edited on this Mac reaches its member on the server; its setup stays here.
+        var api = harness.store.preferences(for: macApi)
+        api.copyPaths = [".env", ".env.testing"]
+        api.setupCommand = "make api"
+        harness.store.remember(api)
+        let onServer = HostProjectPreferences(client: server.client, delay: .zero)
+        let serverApiKey = PathKey.normalized(serverApi)
+        #expect(
+            await eventually {
+                let entry = await onServer.load()?.first { PathKey.normalized($0.root) == serverApiKey }
+                return entry?.copyPaths == [".env", ".env.testing"]
+            }
+        )
+        #expect(harness.store.preferences(for: serverApi).setupCommand == nil)
+
+        // The folder's own list goes as before.
+        var folder = harness.store.preferences(for: macRoot)
+        folder.copyPaths = [".env.local"]
+        harness.store.remember(folder)
+        let serverKey = PathKey.normalized(serverRoot)
+        #expect(
+            await eventually {
+                let entry = await onServer.load()?.first { PathKey.normalized($0.root) == serverKey }
+                return entry?.copyPaths == [".env.local"]
+            }
+        )
+        let entries = await onServer.load() ?? []
+        #expect(entries.first { PathKey.normalized($0.root) == serverApiKey }?.copyPaths == [".env", ".env.testing"])
+        await server.client.disconnect()
+    }
+
     @Test func aChangeOfAServersPlaceJustBeforeQuittingReachesTheServer() async throws {
         let server = PlaceStoresTests.Server(workspaces: [])
         server.keepsPreferences = true

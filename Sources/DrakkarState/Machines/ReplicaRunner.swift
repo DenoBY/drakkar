@@ -11,10 +11,18 @@ package struct ReplicatedProject: Hashable, Sendable {
     /// The project's root on each server it has a place on, as that machine spells it: its replicas there are kept
     /// under it.
     package var places: [HostID: String]
+    /// What its machines keep replicas of: a repository of a folder of several shares only its settings, its
+    /// backlog being the folder's.
+    package var data: Set<ReplicatedData>
 
-    package init(root: String, places: [HostID: String]) {
+    package init(
+        root: String,
+        places: [HostID: String],
+        data: Set<ReplicatedData> = [.backlog, .sharedPreferences]
+    ) {
         self.root = root
         self.places = places
+        self.data = data
     }
 }
 
@@ -135,7 +143,9 @@ package final class ReplicaRunner {
         )
         let anew = now.subtracting(answering)
         answering = now
-        for root in Set(anew.map(\.root)).sorted() { schedule(root, [.backlog, .sharedPreferences]) }
+        for project in projects where anew.contains(where: { $0.root == project.root }) {
+            schedule(project, project.data)
+        }
     }
 
     /// The machine `hostId` told of a change of `data` of the project it keeps under `key`; `nil` when it cannot tell
@@ -149,15 +159,24 @@ package final class ReplicaRunner {
             } else if !isThisMac, project.places[hostId] == nil {
                 continue
             }
-            schedule(project.root, [data])
+            schedule(project, [data])
         }
         heard += 1
     }
 
     // MARK: - Running
 
+    /// Schedules a sync of `data` of the project at `root` while it is open.
     private func schedule(_ root: String, _ data: Set<ReplicatedData>) {
-        guard isStarted, hasSpokes(root) else { return }
+        guard let project = projects().first(where: { $0.root == root }) else { return }
+        schedule(project, data)
+    }
+
+    /// Schedules a sync of what `project` replicates of `data`.
+    private func schedule(_ project: ReplicatedProject, _ data: Set<ReplicatedData>) {
+        let root = project.root
+        let data = data.intersection(project.data)
+        guard isStarted, !data.isEmpty, hasSpokes(project) else { return }
         var lane = lanes[root] ?? Lane()
         lane.data.formUnion(data)
         guard lane.running == nil else {
@@ -239,10 +258,9 @@ package final class ReplicaRunner {
         return (hub, spokes)
     }
 
-    /// True when the project at `root` is open and has a place on a server that answers.
-    private func hasSpokes(_ root: String) -> Bool {
-        guard let project = projects().first(where: { $0.root == root }) else { return false }
-        return project.places.keys.contains { client(of: $0) != nil }
+    /// True when `project` has a place on a server that answers.
+    private func hasSpokes(_ project: ReplicatedProject) -> Bool {
+        project.places.keys.contains { client(of: $0) != nil }
     }
 
     /// The client of the server `hostId` while its host answers as the one it saved.
