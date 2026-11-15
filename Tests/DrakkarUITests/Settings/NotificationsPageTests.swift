@@ -124,9 +124,9 @@ struct NotificationsPageTests {
         #expect(play.press())
         #expect(played.sounds == [.system("Pop")])
 
-        // Glass of An agent needs you plays Glass, not the server's Pop.
+        // Ping of An agent needs you plays Ping, not the server's Pop.
         #expect(try #require(page.element("An agent needs you: Play")).press())
-        #expect(played.sounds == [.system("Pop"), .system("Glass")])
+        #expect(played.sounds == [.system("Pop"), .system("Ping")])
 
         page.model.update { $0.notifications.setShown(false, for: .server) }
         let off = try #require(await page.element("A server: Play") { !$0.isEnabled })

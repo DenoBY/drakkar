@@ -225,7 +225,7 @@ enum NotificationsScenario {
         } expect: {
             try s.ui.requireSettingsPage("Notifications", in: settings)
             try ScenarioCheckFailure.requireEqual(try terminalsSwitch(in: settings, s: s).isOn, true, "the switch")
-            // ▶ plays a row's sound: Glass of An agent needs you, none of A server, which has no sound.
+            // ▶ plays a row's sound: Ping of An agent needs you, none of A server, which has no sound.
             let needsYou = try s.ui.accessibleButton("An agent needs you: Play", in: settings)
             try s.check(needsYou.isEnabled, "▶ of An agent needs you on", got: "off")
             let server = try s.ui.accessibleButton("A server: Play", in: settings)

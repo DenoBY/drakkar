@@ -520,7 +520,7 @@ struct NoticeCenterTests {
             return
         }
         #expect(notice.id == id)
-        #expect(sound == .system("Glass"))
+        #expect(sound == NoticeCategorySettings.defaults(of: .needsYou).sound)
     }
 
     @Test("Problems come from the app's state and go once solved")
