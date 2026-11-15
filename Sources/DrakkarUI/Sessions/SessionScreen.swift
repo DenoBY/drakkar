@@ -247,22 +247,20 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     }
 
     private func showMessage() {
-        let text: (String, String?)? =
+        let view: EmptyStateView? =
             if let failure = viewer.failure {
-                ("Transcript not readable", failure)
+                EmptyStateView(title: "Transcript not readable", message: failure)
             } else if !viewer.isLoaded {
-                ("Reading the transcript…", nil)
+                EmptyStateView(loading: "Reading the transcript…", icon: .sessions)
             } else if viewer.items.isEmpty {
-                ("Nothing to show yet", "The session has no prompts in its transcript.")
+                EmptyStateView(title: "Nothing to show yet", message: "The session has no prompts in its transcript.")
             } else {
                 nil
             }
         message?.removeFromSuperview()
-        message = nil
-        guard let text else { return }
-        let view = EmptyStateView(title: text.0, message: text.1)
-        addSubview(view, positioned: .below, relativeTo: pathBar)
         message = view
+        guard let view else { return }
+        addSubview(view, positioned: .below, relativeTo: pathBar)
     }
 
     private func updatePrompts() {

@@ -20,7 +20,8 @@ import Foundation
 /// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
 /// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap), `loading`
 /// (the list not given: Loading sessions…; with `DRAKKAR_HARNESS_LOADING_FOR=<s>` it comes that many seconds after
-/// the start, and ↓ moves the selection with the keyboard the list had before it came).
+/// the start, and ↓ moves the selection with the keyboard the list had before it came), `reading` (the Session screen
+/// with its transcript never read: Reading the transcript…).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -66,7 +67,13 @@ final class SessionsHarness {
             }
         let sessions: any SessionStore =
             realRoot == nil
-            ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root, listing: listing)
+            ? BoardSessions(
+                root: root,
+                sample: sample,
+                sampleRoot: TranscriptBoardSample.root,
+                listing: listing,
+                readsTranscripts: state != "reading"
+            )
             : HostSessionStore(client: thisMac.client)
         // Even with the real sessions, the trash stays out of the user's folders.
         let homes = SandboxHomes(root: base)
@@ -207,7 +214,7 @@ final class SessionsHarness {
         case "empty":
             type("zzz", in: window)
             click(.checkBox, "Live only", in: window)
-        case "session", "find", "unfold", "notices":
+        case "session", "find", "unfold", "notices", "reading":
             await openSession(in: window)
         default: break
         }
@@ -217,7 +224,7 @@ final class SessionsHarness {
         press("View", in: window)
         try? await Task.sleep(for: .milliseconds(500))
         // It opens at the last prompt; steps back to the second one, or the fourth unfolded.
-        let steps = ["unfold": 2, "notices": 0][state] ?? 4
+        let steps = ["unfold": 2, "notices": 0, "reading": 0][state] ?? 4
         for _ in 0..<steps { press("Previous prompt", in: window) }
         if state == "find" {
             type("attach", in: window)
@@ -306,6 +313,8 @@ final class SessionsHarness {
 private struct BoardSessions: SessionStore {
     let root: URL
     let listing: Listing
+    /// False for a transcript that never comes.
+    let readsTranscripts: Bool
 
     /// When the list is given.
     enum Listing {
@@ -319,9 +328,10 @@ private struct BoardSessions: SessionStore {
     /// The sample conversation, moved into `root`.
     let items: [TranscriptItem]
 
-    init(root: URL, sample: [TranscriptItem], sampleRoot: URL, listing: Listing) {
+    init(root: URL, sample: [TranscriptItem], sampleRoot: URL, listing: Listing, readsTranscripts: Bool) {
         self.root = root
         self.listing = listing
+        self.readsTranscripts = readsTranscripts
         items = Self.relocated(sample, from: sampleRoot, to: root)
     }
 
@@ -540,6 +550,7 @@ private struct BoardSessions: SessionStore {
 
     func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         let items = items
+        guard readsTranscripts else { return AsyncThrowingStream { _ in } }
         return AsyncThrowingStream { $0.yield(items) }
     }
 

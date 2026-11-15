@@ -78,8 +78,9 @@ enum SessionListMetrics {
     static let markGap = Scale.length(6)
     /// Search highlights: 3-point corners.
     static let highlightRadius: CGFloat = 3
-    /// Empty state: 160 from the top, `gap: 10px`, icon 22, Clear filters 28 tall with `padding: 0 12px`.
-    static let emptyTop = Scale.length(160)
+    /// Empty state: in the middle of the area and at least 24 from its top, `gap: 10px`, icon 22, Clear filters 28
+    /// tall with `padding: 0 12px`.
+    static let emptyMinTop = Scale.length(24)
     static let emptyGap = Scale.length(10)
     static let emptyIcon: CGFloat = 22
     static let emptyTitleHeight = Scale.length(20)

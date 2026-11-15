@@ -120,14 +120,12 @@ struct AutomationToolsTab: View {
     @ViewBuilder private var content: some View {
         let groups = groups
         if connections.snapshot.entries.isEmpty, groups.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
-                    builtInGroup
-                    drakkarGroup
-                }
-                .padding(AutomationsMetrics.toolsInsets)
-                noConnections
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
+                builtInGroup
+                drakkarGroup
+                noConnectionsGroup
             }
+            .padding(AutomationsMetrics.toolsInsets)
         } else {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s10) {
                 HStack(alignment: .top, spacing: DesignTokens.Space.s12) {
@@ -395,26 +393,37 @@ struct AutomationToolsTab: View {
         .accessibilityValue(isOn ? "on" : "off")
     }
 
-    private var noConnections: some View {
-        VStack(spacing: DesignTokens.Space.s6) {
-            Text("No connections yet")
-                .font(fonts.title)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-            Text(ConnectionsPage.emptyText(importSource: model.app.connections.importSource))
-                .font(fonts.body)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: AutomationsMetrics.exampleWidth)
+    /// Connections with none yet: a group of the list like the others, its box's place empty as there is nothing to
+    /// turn on, and under it what a connection is with the links to add one.
+    private var noConnectionsGroup: some View {
+        let font = fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize)
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: DesignTokens.Space.s8) {
-                AllowButton(title: "Add connection…") { model.openAddConnection() }
-                if let source = model.app.connections.importSource {
-                    SettingsButton(title: "Import from \(source)") { model.openConnectionsImport() }
-                }
+                Color.clear.frame(width: FlowsSettingsMetrics.checkbox, height: FlowsSettingsMetrics.checkbox)
+                Text("Connections").font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
+                Spacer(minLength: 0)
+                Text("0").font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
             }
-            .padding(.top, DesignTokens.Space.s8)
+            .frame(height: AutomationsMetrics.groupRowHeight)
+            .accessibilityElement(children: .combine)
+            WrappingStack(spacing: DesignTokens.Space.s4, rowSpacing: AutomationsMetrics.hintLineGap) {
+                Text("None yet: a connection is how the agent reaches logs, chats or a server.")
+                    .font(font)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                HStack(spacing: DesignTokens.Space.s4) {
+                    SettingsLink(title: "Add connection…", font: font, hovers: true) { model.openAddConnection() }
+                    if let source = connections.importSource {
+                        Text("·").font(font).foregroundStyle(Theme.Color.textMuted.color)
+                        SettingsLink(title: "Import from \(source)", font: font, hovers: true) {
+                            model.openConnectionsImport()
+                        }
+                    }
+                }
+                .fixedSize()
+            }
+            .padding(.leading, AutomationsMetrics.toolHintIndent)
+            .padding(.top, DesignTokens.Space.s2)
+            .padding(.bottom, DesignTokens.Space.s4)
         }
-        .padding(DesignTokens.Space.s24)
-        .frame(maxWidth: .infinity)
     }
 }

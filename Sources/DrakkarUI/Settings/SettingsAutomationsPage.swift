@@ -31,7 +31,6 @@ enum AutomationsMetrics {
     static let modelWidth = Scale.length(110)
     static let tasksAtOnceWidth = Scale.length(72)
     static let tasksAtOnceListWidth = Scale.length(160)
-    static let exampleWidth = Scale.length(480)
     static let runRowHeight = Scale.length(28)
     static let runHeadHeight = Scale.length(26)
     static let runWhenWidth = Scale.length(108)

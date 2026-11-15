@@ -19,6 +19,9 @@ private enum EmptyStateMetrics {
     static let detailGap = Scale.length(18)
     /// Gap between the actions: `gap: 8px 18px`.
     static let actionGap = Scale.length(18)
+    /// The quiet line of an area still being read: icon 22, `gap: 10px`.
+    static let loadingIcon: CGFloat = 22
+    static let loadingGap = Scale.length(10)
 }
 
 /// A name turned into a field in place: ↵ saves, Esc cancels, its text selected on open.
@@ -119,11 +122,14 @@ extension InlineRenameField: NSTextFieldDelegate {
 
 /// A message in the middle of an empty area: glyph, title with a status dot, text and actions.
 ///
-/// Used for an agent's program not found and for areas with nothing to show yet.
+/// Used for an agent's program not found and for areas with nothing to show yet; ``init(loading:icon:)`` is the
+/// quiet line of an area still being read.
 package final class EmptyStateView: FlippedView {
     private let glyph: TextLabel?
+    private let icon: IconView?
     private let dot: StatusDotView?
     private let title: TextLabel
+    private let titleHeight: CGFloat
     private let message: TextLabel?
     private let detail: TextLabel?
     private let actions: [NSView]
@@ -152,8 +158,10 @@ package final class EmptyStateView: FlippedView {
         actions: [NSView] = []
     ) {
         self.glyph = glyph.map { TextLabel(marked: $0.0, font: Typography.bigGlyph, color: $0.1) }
+        icon = nil
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.title = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
+        titleHeight = EmptyStateMetrics.titleHeight
         self.message = message.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps() }
         self.detail = detail.map {
             TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
@@ -164,6 +172,21 @@ package final class EmptyStateView: FlippedView {
         actions.forEach(addSubview)
         self.message?.alignment = .center
         self.detail?.alignment = .center
+    }
+
+    /// Creates the quiet line of an area still being read, such as `Reading the transcript…`: `icon` over `title`,
+    /// both muted, in body text — loading is no news.
+    package init(loading title: String, icon: Icon) {
+        glyph = nil
+        self.icon = IconView(icon, size: EmptyStateMetrics.loadingIcon, color: Theme.Color.textMuted)
+        dot = nil
+        self.title = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textMuted)
+        titleHeight = CGFloat(DesignTokens.Text.body.lineHeight)
+        message = nil
+        detail = nil
+        actions = []
+        super.init(frame: .zero)
+        [self.icon, self.title].compactMap(\.self).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -178,7 +201,9 @@ package final class EmptyStateView: FlippedView {
         let left = (bounds.width - width) / 2
         var blocks: [Block] = []
         if let glyph { blocks.append(Block(view: glyph, height: glyph.fittingSize.height, gap: Dims.glyphGap)) }
-        blocks.append(Block(view: title, height: Dims.titleHeight, gap: Dims.textGap))
+        if let icon { blocks.append(Block(view: icon, height: Dims.loadingIcon, gap: Dims.loadingGap)) }
+        // The quiet line ends at its title: no gap under it, so the pair sits in the middle.
+        blocks.append(Block(view: title, height: titleHeight, gap: icon == nil ? Dims.textGap : 0))
         if let message {
             blocks.append(Block(view: message, height: message.fittingHeight(width: width), gap: Dims.textGap))
         }
@@ -206,6 +231,8 @@ package final class EmptyStateView: FlippedView {
             } else if view === glyph {
                 view.frame = NSRect(x: left, y: y, width: width, height: height)
                 glyph?.alignment = .center
+            } else if view === icon {
+                view.frame = NSRect(x: ((bounds.width - height) / 2).rounded(), y: y, width: height, height: height)
             } else {
                 view.frame = NSRect(x: left, y: y, width: width, height: height)
             }

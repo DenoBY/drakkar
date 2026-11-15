@@ -962,10 +962,26 @@ enum AutomationsSettingsScenario {
         }
     }
 
-    /// Connections from an earlier launch stay unasked until the first entry into Tools, which asks the MCP servers
-    /// and leaves SSH alone; one in a folder is a group of its own by its full name.
+    /// With no connections, Connections is a group of the list with its note and links; connections from an earlier
+    /// launch stay unasked until the next entry into Tools, which asks the MCP servers and leaves SSH alone; one in a
+    /// folder is a group of its own by its full name.
     private static func connectionTools(_ s: ScenarioContext, settings: NSWindow, support: URL) async throws {
         let connections = s.app.store.connections
+        let noneYet = "None yet: a connection is how the agent reaches logs, chats or a server."
+        try await s.step("Click Tools with no connections yet") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("Tools", in: settings).last, "the section Tools"))
+        } expect: {
+            try s.check(connections.snapshot.entries.isEmpty, "no connections", got: "\(connections.snapshot.entries)")
+            try s.check(s.ui.showsText(noneYet, in: settings), "the note of the group", got: "not there")
+            try s.check(!s.ui.showsText("No connections yet", in: settings), "no block of its own", got: "still there")
+            _ = try s.ui.accessibleButton("Add connection…", in: settings)
+        }
+        await s.shot("tools-no-connections", of: settings)
+        try await s.step("Click General") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("General", in: settings).last, "the section General"))
+        } expect: {
+            try s.check(!s.ui.showsText(noneYet, in: settings), "Tools left", got: "still there")
+        }
         try await s.prepare("An earlier launch left two MCP servers and an SSH host in the files") {
             let script = support.appending(path: "fake-server.sh", directoryHint: .notDirectory)
             try AutomationsHarnessFixture.serverScript.write(to: script, atomically: true, encoding: .utf8)

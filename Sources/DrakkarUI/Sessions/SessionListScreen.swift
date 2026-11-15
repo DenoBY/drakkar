@@ -227,7 +227,9 @@ enum SessionKey {
 
 /// Nothing left after the filters: what was searched, and Clear filters; with Favourites on and
 /// nothing starred, how to star a session and Show all sessions; with no filter on, where sessions
-/// come from; while the first list is read, that it is loading.
+/// come from; while the first list is read, that it is loading, quietly.
+///
+/// The block sits in the middle of the area.
 private final class EmptyResult: NSView {
     var onClear: (() -> Void)?
     var onShowAll: (() -> Void)?
@@ -236,6 +238,7 @@ private final class EmptyResult: NSView {
     private let hint = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let clear = SessionButton("Clear filters", padding: SessionListMetrics.clearButtonPadding)
     private var isNoFavourites = false
+    private var titleHeight = SessionListMetrics.emptyTitleHeight
 
     init() {
         super.init(frame: .zero)
@@ -262,7 +265,7 @@ private final class EmptyResult: NSView {
         isNoFavourites = false
         icon.data = Icon.server.pathData
         icon.lineWidth = Icon.server.strokeWidth
-        title.stringValue = loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet"
+        showTitle(loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet", loading: loading)
         hint.attributedStringValue = Self.wrapped(
             loading ? "The list comes as \(machine) answers." : "Sessions of claude on \(machine) show up here."
         )
@@ -275,7 +278,7 @@ private final class EmptyResult: NSView {
         isNoFavourites = false
         icon.data = Icon.sessions.pathData
         icon.lineWidth = Icon.sessions.strokeWidth
-        title.stringValue = "Loading sessions…"
+        showTitle("Loading sessions…", loading: true)
         hint.attributedStringValue = NSAttributedString()
         clear.isHidden = true
         needsLayout = true
@@ -286,7 +289,7 @@ private final class EmptyResult: NSView {
         if isNoFavourites {
             icon.data = Icon.star.pathData
             icon.lineWidth = Icon.star.strokeWidth
-            title.stringValue = "No favourite sessions yet"
+            showTitle("No favourite sessions yet", loading: false)
             hint.attributedStringValue = Self.wrapped(
                 "Star a session to keep it here: ☆ on the selected row, Add to favourites in its right-click menu."
             )
@@ -307,7 +310,7 @@ private final class EmptyResult: NSView {
         if parts.isEmpty {
             icon.data = Icon.sessions.pathData
             icon.lineWidth = Icon.sessions.strokeWidth
-            title.stringValue = "No sessions yet"
+            showTitle("No sessions yet", loading: false)
             hint.attributedStringValue = Self.wrapped(
                 "Sessions of \(AgentKind.defaultAgent.name) in this project show up here."
             )
@@ -317,7 +320,7 @@ private final class EmptyResult: NSView {
         }
         icon.data = SessionGlyph.search
         icon.lineWidth = SessionGlyph.lineWidth
-        title.stringValue = "No sessions match " + parts.joined(separator: ", ")
+        showTitle("No sessions match " + parts.joined(separator: ", "), loading: false)
         let sessions = searched == 1 ? "1 session" : "\(searched) sessions"
         hint.attributedStringValue = Self.wrapped(
             "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden")
@@ -325,6 +328,15 @@ private final class EmptyResult: NSView {
         clear.title = "Clear filters"
         clear.isHidden = !filter.narrows
         needsLayout = true
+    }
+
+    /// Shows `text` as the heading of the state, or as the quiet body line of a list still being read: loading is no
+    /// news.
+    private func showTitle(_ text: String, loading: Bool) {
+        title.stringValue = text
+        title.use(loading ? DesignTokens.Text.body : DesignTokens.Text.heading)
+        title.color = loading ? Theme.Color.textMuted : Theme.Color.textPrimary
+        titleHeight = loading ? CGFloat(DesignTokens.Text.body.lineHeight) : SessionListMetrics.emptyTitleHeight
     }
 
     private static func wrapped(_ text: String) -> NSAttributedString {
@@ -345,20 +357,27 @@ private final class EmptyResult: NSView {
     override func layout() {
         super.layout()
         typealias Dims = SessionListMetrics
-        var y = Dims.emptyTop
+        let hintWidth = min(Dims.emptyHintWidth, bounds.width)
+        let hintHeight =
+            hint.attributedStringValue.length == 0
+            ? 0
+            : ceil(
+                hint.attributedStringValue.boundingRect(
+                    with: NSSize(width: hintWidth, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin]
+                ).height
+            )
+        // Icon, title, hint and button with a gap between those shown; the block in the middle of the area.
+        let heights = [Dims.emptyIcon, titleHeight, hintHeight, clear.isHidden ? 0 : Dims.clearButtonHeight]
+        let shown = heights.filter { $0 > 0 }
+        let total = shown.reduce(0, +) + Dims.emptyGap * CGFloat(max(0, shown.count - 1))
+        var y = max(Dims.emptyMinTop, ((bounds.height - total) / 2).rounded())
         icon.frame = NSRect(x: (bounds.width - Dims.emptyIcon) / 2, y: y, width: Dims.emptyIcon, height: Dims.emptyIcon)
         y += Dims.emptyIcon + Dims.emptyGap
-        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: Dims.emptyTitleHeight)
-        y += Dims.emptyTitleHeight + Dims.emptyGap
-        let hintWidth = min(Dims.emptyHintWidth, bounds.width)
-        let hintHeight = ceil(
-            hint.attributedStringValue.boundingRect(
-                with: NSSize(width: hintWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin]
-            ).height
-        )
+        title.frame = NSRect(x: 0, y: y, width: bounds.width, height: titleHeight)
+        y += titleHeight + Dims.emptyGap
         hint.frame = NSRect(x: (bounds.width - hintWidth) / 2, y: y, width: hintWidth, height: hintHeight)
-        y += hintHeight + Dims.emptyGap
+        if hintHeight > 0 { y += hintHeight + Dims.emptyGap }
         let width = clear.fittingWidth
         clear.frame = NSRect(x: (bounds.width - width) / 2, y: y, width: width, height: Dims.clearButtonHeight)
     }
