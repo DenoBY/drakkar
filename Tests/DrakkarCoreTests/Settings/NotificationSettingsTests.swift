@@ -16,9 +16,8 @@ struct NotificationSettingsTests {
     func defaults() throws {
         let notifications = try decode(#"{"cursor": "block"}"#).notifications
         #expect(notifications == NotificationSettings())
-        let glass = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Glass"))
-        #expect(notifications[.needsYou] == glass)
-        #expect(notifications[.finished] == glass)
+        #expect(notifications[.needsYou] == NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Glass")))
+        #expect(notifications[.finished] == NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Ping")))
         let windowOnly = NoticeCategorySettings(inWindow: true, macOS: false, sound: .none)
         #expect(notifications[.projectChanged] == windowOnly)
         #expect(notifications[.gitReview] == windowOnly)
@@ -35,7 +34,7 @@ struct NotificationSettingsTests {
         for category in [NoticeCategory.needsYou, .finished] {
             #expect(!settings.notifications[category].inWindow)
             #expect(!settings.notifications[category].macOS)
-            #expect(settings.notifications[category].sound == .system("Glass"))
+            #expect(settings.notifications[category].sound == NoticeCategorySettings.defaults(of: category).sound)
         }
         #expect(settings.notifications[.terminal] == NoticeCategorySettings.defaults(of: .terminal))
         #expect(!settings.notifications.isShown(.needsYou) && !settings.notifications.isShown(.finished))

@@ -87,7 +87,9 @@ package struct NoticeCategorySettings: Sendable, Hashable {
     /// The settings a category starts with.
     package static func defaults(of category: NoticeCategory) -> Self {
         switch category {
-        case .needsYou, .finished: Self(inWindow: true, macOS: true, sound: .system("Glass"))
+        // Two bright sounds, told apart by ear: Glass calls you to an agent, Ping says one is done.
+        case .needsYou: Self(inWindow: true, macOS: true, sound: .system("Glass"))
+        case .finished: Self(inWindow: true, macOS: true, sound: .system("Ping"))
         case .projectChanged, .gitReview: Self(inWindow: true, macOS: false, sound: .none)
         case .terminal, .server, .app: Self(inWindow: true, macOS: true, sound: .none)
         }
