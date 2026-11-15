@@ -33,6 +33,8 @@ final class SessionsHarness {
     private let root: URL
     private let state: String
     private let isReal: Bool
+    /// Tenths of a second to wait for the rows: none for a list that never comes.
+    private let rowWaits: Int
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -55,6 +57,12 @@ final class SessionsHarness {
             case ("loading", nil): .never
             case ("loading", let seconds?): .at(.now + .seconds(seconds))
             default: .atOnce
+            }
+        rowWaits =
+            switch listing {
+            case .atOnce: 50
+            case .at: 300
+            case .never: 0
             }
         let sessions: any SessionStore =
             realRoot == nil
@@ -168,7 +176,7 @@ final class SessionsHarness {
         window.setContentSize(NSSize(width: 1440, height: 860))
         window.center()
         // The sessions load after the window shows; the arrows only move once the selected row has its buttons.
-        for _ in 0..<(state == "loading" ? 300 : 50) {
+        for _ in 0..<rowWaits {
             let controls = views(of: NSControl.self, in: window.contentView)
             if controls.contains(where: { $0.accessibilityLabel() == "View" }) { break }
             try? await Task.sleep(for: .milliseconds(100))

@@ -438,12 +438,12 @@ struct SessionsStoreTests {
         store.pause()
     }
 
-    @Test("A list that comes within the loading delay never shows loading")
+    @Test("A list that comes before the loading delay leaves loading off")
     func quickListShowsNoLoading() async {
         let harness = SessionsHarness()
         harness.sessions.summaries.withLock { $0 = [summary("a", in: harness.folder(""))] }
         let project = await harness.open()
-        // Longer than any run takes to list one session: the loading never comes.
+        // Longer than any run takes to list one session, so the delay never runs out here: only the list acts.
         let store = SessionsStore(project: project, loadingDelay: .seconds(60))
         store.resume()
         #expect(await eventually { store.listed != nil })
