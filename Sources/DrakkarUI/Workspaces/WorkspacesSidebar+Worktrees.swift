@@ -361,7 +361,7 @@ extension WorkspacesSidebar {
         row.show([
             RowAction(title: "Review") { [weak project, weak copy] in
                 guard let project, let copy else { return }
-                hooks.review?(project, copy)
+                hooks.reviewChanges?(project, copy)
             },
             RowAction(
                 title: "Send to \(agent)",
@@ -542,7 +542,7 @@ extension WorkspacesSidebar {
                 MenuItem(
                     "Review",
                     icon: .review,
-                    action: act { project, copy in hooks.review?(project, copy) }
+                    action: act { project, copy in hooks.reviewChanges?(project, copy) }
                 )
             ),
             .item(terminal),

@@ -26,6 +26,8 @@ enum GitLogDetailsScenario {
     /// When it was written, in the Mac's time zone, and how the details print it.
     static let date = (git: "2026-03-14 09:26:00", shown: "on 14.03.26 at 09:26")
     static let newer = "Print the receipt in the shop's font"
+    /// main's own change: a line added to the README the repository starts with.
+    static let readme = (path: "README.md", text: "# shop\nPrint receipts\n")
 
     static let scenario = Scenario(
         block: .git,
@@ -40,11 +42,13 @@ enum GitLogDetailsScenario {
             "Sources/DrakkarState/Review/ReviewStore+Commit.swift",
             "Sources/DrakkarUI/Review/ReviewCommitChip.swift",
             "Sources/DrakkarUI/Review/ReviewParts.swift",
+            "Sources/DrakkarUI/Workspaces/WorkspacesSidebar.swift",
         ).adding(Scenarios.hostGit),
         summary:
             "Git log details: a picked commit shows its body without the subject, paragraphs joined, lists and "
             + "trailers on their own lines, hash, author with email, date and In 2 branches; its row's menu opens it "
-            + "in Review of main with the commit chip, × brings main's changes back, a double-click opens another"
+            + "in Review of main with the commit chip, × brings main's changes back, a double-click opens another; "
+            + "Review of the YOUR BRANCH row's menu then shows main's own changes without the chip"
     ) { s in
         let (repo, hash) = try await s.prepare(
             "Make shop: a commit with a long message on \(feature) and \(release), one above it, main checked out"
@@ -185,6 +189,55 @@ enum GitLogDetailsScenario {
             try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, newer, "the commit Review shows")
             try ScenarioCheckFailure.requireEqual(review.files.map(\.path), ["receipt.txt"], "CHANGED FILES")
         }
+        try await reviewFromRow(project: project, review: review, window: window, s: s)
+    }
+
+    /// With a commit open in Review, Review of the YOUR BRANCH row's menu in Workspaces shows main's own changes: the
+    /// commit gives way to them, as the row's counts already did.
+    private static func reviewFromRow(
+        project: ProjectStore,
+        review: ReviewStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare("Add a line to \(readme.path) in main, uncommitted") {
+            try s.disk.write(readme.text, to: readme.path, in: project.main.path)
+        }
+        try await s.step("Press ⌘1 (Workspaces)") {
+            try s.user.press("1", .command, in: window)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .workspaces, "the mode")
+            try ScenarioCheckFailure.requireEqual(project.main.additions, 1, "main's added lines")
+            try s.check(UIProbe.isOnScreen(try mainRow(in: window, s: s)), "the YOUR BRANCH row on screen", got: "off")
+            try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, newer, "the commit Review shows")
+        }
+        try await s.step("Right-click YOUR BRANCH") {
+            try s.user.rightClick(try mainRow(in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Review", in: window)
+        }
+        try await s.step("Choose Review") {
+            try s.user.press(try s.ui.menuItem("Review", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try s.check(review.shownCommit == nil, "Review on main's own changes", got: "a commit")
+            try s.check(review.target === project.main, "Review of main", got: "another copy")
+            try ScenarioCheckFailure.requireEqual(review.comparison, .uncommitted, "the comparison")
+            try ScenarioCheckFailure.requireEqual(review.files.map(\.path), [readme.path], "CHANGED FILES")
+            try s.check(review.selection?.newFileLines != nil, "\(readme.path) shown", got: "nothing shown")
+            try s.check((try? closeButton(in: window, s: s)) == nil, "no commit chip", got: "the commit chip")
+        }
+        await s.shot("row-review", of: window)
+    }
+
+    /// The YOUR BRANCH row of the Workspaces sidebar.
+    private static func mainRow(in window: NSWindow, s: ScenarioContext) throws -> WorkspaceRowView {
+        try s.found(
+            s.ui.views(in: window).lazy.compactMap { $0 as? WorkspaceRowView }.first {
+                $0.accessibilityIdentifier() == WorkspacesSidebar.mainRowIdentifier
+            },
+            "the YOUR BRANCH row"
+        )
     }
 
     /// The middle of the log's row `name`, in window coordinates.

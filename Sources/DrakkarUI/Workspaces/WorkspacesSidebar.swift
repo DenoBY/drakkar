@@ -810,7 +810,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 icon: .review,
                 action: inPlace(of: project) { [weak project] in
                     guard let project else { return }
-                    hooks.review?(project, project.main)
+                    hooks.reviewChanges?(project, project.main)
                 }
             )
             items.append(.item(review))
@@ -935,7 +935,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         icon: .review,
                         action: inPlace(of: project) { [weak project, weak workspace] in
                             guard let project, let workspace else { return }
-                            hooks.review?(project, workspace)
+                            hooks.reviewChanges?(project, workspace)
                         }
                     )
                 ),
