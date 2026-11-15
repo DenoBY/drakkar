@@ -145,7 +145,7 @@ extension AppStore {
         keepCacheSoon(of: id)
         noticeCenter.post(
             .message(NoticeMessage(.waiting, title: move.title, detail: move.reason)),
-            category: nil,
+            category: .server,
             in: appNoticeWindow
         )
     }

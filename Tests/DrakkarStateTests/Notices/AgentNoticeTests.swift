@@ -104,12 +104,22 @@ struct AgentNoticeTests {
         #expect(harness.store.noticeCenter.history.count == 1)
     }
 
-    @Test("Only what the window marks with a ring counts in the badge, not workspaces an agent created")
+    @Test("Only agents that need the user count in the badge: a question and the usage limit, not a finish")
     func countsInBadge() {
         #expect(AgentStateNotice.Kind.needsYou.countsInBadge)
-        #expect(AgentStateNotice.Kind.finished.countsInBadge)
-        #expect(AgentStateNotice.Kind.failed.countsInBadge)
+        #expect(AgentStateNotice.Kind.limit.countsInBadge)
+        #expect(!AgentStateNotice.Kind.finished.countsInBadge)
+        #expect(!AgentStateNotice.Kind.failed.countsInBadge)
         #expect(!AgentStateNotice.Kind.workspacesCreated.countsInBadge)
+    }
+
+    @Test("The usage limit goes by the switches of an agent that needs the user, a failed turn by a finish's")
+    func categories() {
+        #expect(AgentStateNotice.Kind.needsYou.category == .needsYou)
+        #expect(AgentStateNotice.Kind.limit.category == .needsYou)
+        #expect(AgentStateNotice.Kind.finished.category == .finished)
+        #expect(AgentStateNotice.Kind.failed.category == .finished)
+        #expect(AgentStateNotice.Kind.workspacesCreated.category == .projectChanged)
     }
 
     @Test("Opening the tab removes its notice; Go to tab shows it; × removes only that one")

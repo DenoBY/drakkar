@@ -392,16 +392,21 @@ package final class NoticeView: Surface {
 
     // MARK: - Text
 
-    /// `project · tab · text`: the place in the body colour, the text muted, or a command in the monospaced
-    /// font.
+    /// `project · tab · code text`: the place in the body colour, a command it names in the monospaced font, the
+    /// text muted, or a command in the monospaced font.
     private static func textLabel(of face: NoticeFace) -> TextLabel? {
         let place = [face.project, face.tab].compactMap(\.self).filter { !$0.isEmpty }
+        let code = face.code.flatMap { $0.isEmpty ? nil : $0 }
         let told = face.text.flatMap { $0.isEmpty ? nil : $0 }
-        guard !place.isEmpty || told != nil else { return nil }
+        guard !place.isEmpty || code != nil || told != nil else { return nil }
         var runs: [Run] = []
         if !place.isEmpty {
             runs.append(Run(place.joined(separator: " · "), color: Theme.Color.textBody))
-            if told != nil { runs.append(Run(" · ")) }
+            if code != nil || told != nil { runs.append(Run(" · ")) }
+        }
+        if let code {
+            runs.append(Run(code, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody))
+            if told != nil { runs.append(Run(" ")) }
         }
         if let told {
             runs.append(

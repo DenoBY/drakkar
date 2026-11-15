@@ -223,7 +223,7 @@ struct UsageLimitStatusTests {
         let body = "Usage limit · " + StatusLineRenderer.resetPhrase(reset, now: Date())
         #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == [body] })
         #expect(harness.notifier.posted.withLock { $0.first?.kind } == .limit)
-        #expect(AgentStateNotice.Kind.limit.category == .finished)
+        #expect(AgentStateNotice.Kind.limit.category == .needsYou)
         #expect(AgentStateNotice.Kind.limit.countsInBadge)
     }
 

@@ -34,6 +34,7 @@ struct MoveStayedTests {
                 )
             ]
         )
+        #expect(harness.store.noticeCenter.history.first?.category == .server)
     }
 
     @Test("Each move whose machine kept its copy is told once, also after a relaunch, until the journals end it")

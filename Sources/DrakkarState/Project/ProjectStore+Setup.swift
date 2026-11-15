@@ -290,6 +290,7 @@ extension ProjectStore {
             projects: projects
         )
         setSetupStatus(stopped ? .stopped(failure) : .failed(failure), at: path)
+        if !stopped { app?.tellSetupFailed(failure, at: path, in: self) }
     }
 
     /// The setup a Setup failed or Setup stopped strip shows.

@@ -11,8 +11,10 @@ package enum NoticeCategory: String, Sendable, Hashable, Codable, CaseIterable {
     case projectChanged
     /// Results of git actions and Review.
     case gitReview
-    /// A program in a terminal asked for a notification.
+    /// A program in a terminal asked for a notification, rang the bell, or a long command ended.
     case terminal
+    /// A server: its link lost or back, its host's update, its Claude sign-in, a workspace gone there.
+    case server
     /// Drakkar itself: the hook server, updates, teardown.
     case app
 }
@@ -87,7 +89,7 @@ package struct NoticeCategorySettings: Sendable, Hashable {
         switch category {
         case .needsYou, .finished: Self(inWindow: true, macOS: true, sound: .system("Glass"))
         case .projectChanged, .gitReview: Self(inWindow: true, macOS: false, sound: .none)
-        case .terminal, .app: Self(inWindow: true, macOS: true, sound: .none)
+        case .terminal, .server, .app: Self(inWindow: true, macOS: true, sound: .none)
         }
     }
 }
@@ -123,11 +125,14 @@ package struct NotificationSettings: Sendable, Hashable, Codable {
     }
 
     /// Decodes the categories by name; a missing or broken value keeps its category's default.
+    ///
+    /// A file from before the server category gives it the settings of Drakkar's, where the servers' notices were.
     package init(from decoder: any Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy: AnyKey.self)
         for category in NoticeCategory.allCases {
-            let key = AnyKey(stringValue: category.rawValue)
+            var key = AnyKey(stringValue: category.rawValue)
+            if category == .server, !values.contains(key) { key = AnyKey(stringValue: NoticeCategory.app.rawValue) }
             guard let fields = try? values.nestedContainer(keyedBy: AnyKey.self, forKey: key) else { continue }
             var settings = self[category]
             if let inWindow = try? fields.decodeIfPresent(Bool.self, forKey: .inWindow) {

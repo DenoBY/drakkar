@@ -20,6 +20,7 @@ struct ServerMachinesTests {
         var sessions: [FakeSession] = []
         var cards: [MachineCard] = []
         var notified: [AwaySummary] = []
+        var told: [MachineNotice] = []
     }
 
     /// Holds what the setup reads of this Mac until opened, so the setup's card is seen waiting for it.
@@ -91,6 +92,7 @@ struct ServerMachinesTests {
             show: { seen.cards.append($0) },
             notify: { seen.notified.append($0) }
         )
+        kit.tell = { seen.told.append($0) }
         kit.awayGathering = .milliseconds(20)
         kit.connection.backoff = Backoff(first: .milliseconds(10))
         let machines = ServerMachines(

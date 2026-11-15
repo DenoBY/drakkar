@@ -16,18 +16,18 @@ package struct AgentStateNotice: Sendable, Hashable {
         /// An agent created child workspaces while the user was not looking at its tab.
         case workspacesCreated
 
-        /// Whether its tab counts in the Dock badge: only kinds the window also marks on the tab with an
-        /// unseen ring do, so the badge never counts what the window does not show.
+        /// Whether its tab counts in the Dock badge, whose switch says it counts the agents that need the user:
+        /// those of the needs-you category, a question or the usage limit.
         package var countsInBadge: Bool {
-            self != .workspacesCreated
+            category == .needsYou
         }
 
-        /// The switches in Settings that tell about it; a failed turn and one at the usage limit are finishes
-        /// too.
+        /// The switches in Settings that tell about it: an agent at the usage limit waits for the user, a failed
+        /// turn is a finish too.
         package var category: NoticeCategory {
             switch self {
-            case .needsYou: .needsYou
-            case .finished, .failed, .limit: .finished
+            case .needsYou, .limit: .needsYou
+            case .finished, .failed: .finished
             case .workspacesCreated: .projectChanged
             }
         }
@@ -131,6 +131,10 @@ package enum NoticeContent: Sendable, Hashable {
     case copied(title: String, detail: String)
     /// A program in a terminal asked for a notification (OSC 9 or 777).
     case terminal(title: String, body: String)
+    /// A command of a shell tab out of sight ended after a long run.
+    case command(FinishedCommand)
+    /// A workspace's setup failed.
+    case setupFailed(SetupFailedNotice)
     /// A language server is missing or stopped.
     case languageServer(LanguageServerNotice)
     /// The user deleted something on Settings › Flows; Undo brings it back.
@@ -154,8 +158,8 @@ package enum NoticeContent: Sendable, Hashable {
     /// state or a terminal's notification.
     package var awaitsReaction: Bool {
         switch self {
-        case .agent, .backlog, .flow, .workspace, .terminal, .flowDeleted, .placeRemoved, .tasksDeleted, .burst,
-            .update:
+        case .agent, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted, .placeRemoved,
+            .tasksDeleted, .burst, .update:
             true
         case .teardown(let notice):
             switch notice.kind {
@@ -182,8 +186,8 @@ package enum NoticeContent: Sendable, Hashable {
         // history is opened.
         case .machine(let notice):
             switch notice {
-            case .attention, .away: false
-            case .moved, .restarted, .signInExpired: true
+            case .attention, .away, .backOnline: false
+            case .moved, .restarted, .signInExpired, .linkLost, .updateFailed, .workspaceLost: true
             }
         }
     }
@@ -237,6 +241,8 @@ package enum NoticeContent: Sendable, Hashable {
         case .copied: .anywhere("copied")
         case .teardown(let notice): .anywhere("teardown:\(notice.entry.recordFile.path(percentEncoded: false))")
         case .workspace(let notice): .anywhere("workspace-settings:\(PathKey.normalized(notice.project))")
+        case .setupFailed(let notice): .anywhere("setup-failed:\(PathKey.normalized(notice.path))")
+        case .machine(.linkLost(let machine)), .machine(.backOnline(let machine)): .anywhere("server-link:\(machine)")
         default: nil
         }
     }
@@ -255,7 +261,7 @@ package enum NoticeContent: Sendable, Hashable {
     /// True when opening the source tab takes it off the stack, as an agent's state.
     var goesWhenTabSeen: Bool {
         switch self {
-        case .agent, .terminal: true
+        case .agent, .terminal, .command, .setupFailed: true
         case .backlog(let notice): notice.change != .deleted
         default: false
         }

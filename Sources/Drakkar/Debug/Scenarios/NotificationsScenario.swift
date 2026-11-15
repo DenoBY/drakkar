@@ -7,8 +7,9 @@ import Foundation
 
 /// The history behind the bell: a notice with Undo that goes by unanswered counts as missed on the bell, the
 /// history opened from it zeroes the count and its Undo still works; a program in a tab out of sight tells twice, with
-/// OSC 9 and OSC 777, one notice ×2; with In window off for terminals, the next one goes straight to the
-/// history, missed.
+/// OSC 9 and OSC 777, one notice ×2; a command past half a minute there tells its end; Settings › Notifications has
+/// ▶ after each sound, off for A server without one; with In window off for terminals, the next one goes straight to
+/// the history, missed.
 ///
 /// libghostty passes on at most one notification a second, and the same words once in five seconds: the two
 /// a build tells differ and come a little over a second apart.
@@ -27,7 +28,9 @@ enum NotificationsScenario {
         summary:
             "⌘⌫ in the Backlog: Task deleted with Undo; unanswered it leaves and the bell has 1 missed; the bell "
             + "opens the history, the count goes, Undo there brings the task back and the row says Undone; a shell tab "
-            + "out of sight tells Build done with OSC 9, then with OSC 777 and its text: one notice ×2; with In "
+            + "out of sight tells Build done with OSC 9, then with OSC 777 and its text: one notice ×2; sleep 31 there "
+            + "tells “sleep 31 finished in 31s” with Go to tab, × closes it; Settings › Notifications has ▶ after "
+            + "each sound, off for A server; with In "
             + "window off for terminals in Settings › Notifications, the next Build done goes to the history, "
             + "missed: the bell has 2 missed, nothing in the window"
     ) { s in
@@ -54,6 +57,7 @@ enum NotificationsScenario {
         try await missedUndo(backlog: backlog, project: project, window: window, s: s)
         let shell = try await shellOutOfSight(project: project, window: window, s: s)
         try await joinedTwice(shell, window: window, s: s)
+        try await longCommand(shell, window: window, s: s)
         try await turnTerminalsOff(in: window, s: s)
         try await straightToHistory(shell, window: window, s: s)
     }
@@ -172,6 +176,40 @@ enum NotificationsScenario {
         }
     }
 
+    /// The shell out of sight runs a command past half a minute: its end tells the command line and its time; ×
+    /// closes the notice, so it does not count as missed.
+    private static func longCommand(_ shell: PaneModel, window: NSWindow, s: ScenarioContext) async throws {
+        var shown: NoticeView?
+        try await s.step("The shell out of sight runs “\(longCommand)”", within: .seconds(60)) {
+            try s.ui.terminal(of: shell).sendText(longCommand, submit: true)
+        } expect: {
+            let told = s.app.store.noticeCenter.stacks.values.joined().compactMap { notice -> FinishedCommand? in
+                if case .command(let command) = notice.content { command } else { nil }
+            }
+            let command = try s.found(told.first, "the notice of the command's end")
+            try s.check(command.command == longCommand, "the command line", got: command.command)
+            try s.check(!command.failed && command.duration >= FinishedCommand.longRun, "a pass", got: command.title)
+            let notice = try s.notice(command.title, in: window)
+            _ = try s.ui.button("Go to tab", in: window, inside: notice)
+            shown = notice
+        }
+        await s.shot("long-command", of: window)
+        let notice = try s.found(shown, "the notice of the command's end")
+        try await s.step("Click × of “\(longCommand) finished in …”") {
+            let close = UIProbe.subtree(notice).compactMap { $0 as? ChromeButton }.first { $0.toolTip == "Dismiss" }
+            try s.user.press(try s.found(close, "the notice's ×"))
+        } expect: {
+            let left = s.app.store.noticeCenter.stacks.values.joined().contains { notice in
+                if case .command = notice.content { true } else { false }
+            }
+            try s.check(!left, "the notice closed", got: "still there")
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "1 missed", "the bell's count")
+        }
+    }
+
+    /// A command that runs just past ``FinishedCommand/longRun``.
+    static let longCommand = "sleep 31"
+
     /// Settings › Notifications: In window off for a program in a terminal.
     private static func turnTerminalsOff(in window: NSWindow, s: ScenarioContext) async throws {
         var opened: NSWindow?
@@ -187,6 +225,11 @@ enum NotificationsScenario {
         } expect: {
             try s.ui.requireSettingsPage("Notifications", in: settings)
             try ScenarioCheckFailure.requireEqual(try terminalsSwitch(in: settings, s: s).isOn, true, "the switch")
+            // ▶ plays a row's sound: Glass of An agent needs you, none of A server, which has no sound.
+            let needsYou = try s.ui.accessibleButton("An agent needs you: Play", in: settings)
+            try s.check(needsYou.isEnabled, "▶ of An agent needs you on", got: "off")
+            let server = try s.ui.accessibleButton("A server: Play", in: settings)
+            try s.check(!server.isEnabled, "▶ of A server off with no sound", got: "on")
         }
         await s.shot("settings", of: settings)
         try await s.step("Click In window of A program in a terminal") {

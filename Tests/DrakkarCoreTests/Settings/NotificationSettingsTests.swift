@@ -24,6 +24,7 @@ struct NotificationSettingsTests {
         #expect(notifications[.gitReview] == windowOnly)
         let windowAndMacOS = NoticeCategorySettings(inWindow: true, macOS: true, sound: .none)
         #expect(notifications[.terminal] == windowAndMacOS)
+        #expect(notifications[.server] == windowAndMacOS)
         #expect(notifications[.app] == windowAndMacOS)
         #expect(notifications.soundFiles.isEmpty)
     }
@@ -53,6 +54,21 @@ struct NotificationSettingsTests {
         let new = try decode(#"{"notifyWhenFinished": false, "notifications": {"terminal": {"macOS": false}}}"#)
         #expect(new.notifications[.finished] == NoticeCategorySettings.defaults(of: .finished))
         #expect(!new.notifications[.terminal].macOS && new.notifications[.terminal].inWindow)
+    }
+
+    @Test("A file from before the server category gives it Drakkar's settings, and writes it back on its own")
+    func serverFromApp() throws {
+        let old = try decode(#"{"notifications": {"app": {"inWindow": true, "macOS": false, "sound": "Tink"}}}"#)
+        let app = NoticeCategorySettings(inWindow: true, macOS: false, sound: .system("Tink"))
+        #expect(old.notifications[.app] == app)
+        #expect(old.notifications[.server] == app)
+        let saved = try #require(try object(old)["notifications"] as? [String: Any])
+        #expect(saved["server"] != nil)
+
+        let own = try decode(#"{"notifications": {"app": {"macOS": false}, "server": {"sound": "Pop"}}}"#)
+        let pop = NoticeCategorySettings(inWindow: true, macOS: true, sound: .system("Pop"))
+        #expect(own.notifications[.server] == pop)
+        #expect(!own.notifications[.app].macOS)
     }
 
     @Test("Sounds are a name, a file path or none; the user's files are kept in order")
@@ -89,6 +105,8 @@ struct NotificationSettingsTests {
         var expected = NotificationSettings()
         expected[.needsYou].macOS = false
         expected[.app].inWindow = false
+        // A file without the server category gives it Drakkar's.
+        expected[.server].inWindow = false
         #expect(notifications == expected)
     }
 

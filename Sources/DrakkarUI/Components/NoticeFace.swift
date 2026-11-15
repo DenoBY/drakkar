@@ -63,6 +63,9 @@ package struct NoticeFace {
     package var machine: MachineSummary?
     /// The tab, or the part of the project, it comes from: `fix-reattach`, `Git log`.
     package var tab: String?
+    /// A command it names, in the monospaced font between the place and the text: `npm ci` of `npm ci exited
+    /// with 1`.
+    package var code: String?
     /// What it tells, in muted text after the place; wraps onto up to ``textLines`` lines.
     package var text: String?
     /// True when the text is a command, path or tool, set in the monospaced font.
@@ -97,7 +100,8 @@ package struct NoticeFace {
     /// What the face draws, without what it runs: two faces that look the same keep their view.
     var look: [String] {
         var parts = [
-            "\(mark)", title, "\(count)", project ?? "", tab ?? "", text ?? "", "\(textIsCode)", "\(textLines)",
+            "\(mark)", title, "\(count)", project ?? "", tab ?? "", code ?? "", text ?? "", "\(textIsCode)",
+            "\(textLines)",
             alert ?? "", toolTip ?? "", "\(onClick != nil)",
         ]
         for item in links {

@@ -47,6 +47,9 @@ extension NoticeContent {
         case .branchRenamed(let result): (result.title, result.detail)
         case .copied(let title, let detail): (title, detail)
         case .terminal(let title, let body): (title, body)
+        case .command(let command): (command.title, command.alert)
+        case .setupFailed(let notice):
+            (notice.title, [notice.detail, notice.error].compactMap(\.self).joined(separator: "\n"))
         case .languageServer(.notInstalled(let name, let message)): ("\(name) is not installed", message)
         case .languageServer(.stopped(let name, let reason)): ("\(name) stopped", reason)
         case .flowDeleted(let deletion): (deletion.title, deletion.detail)

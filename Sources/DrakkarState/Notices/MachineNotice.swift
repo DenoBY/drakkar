@@ -2,8 +2,8 @@ import DrakkarCore
 import Foundation
 
 /// News of a machine the window tells: a workspace moved there, its host started anew under open sessions, Claude's
-/// sign-in there expired, something there that waits for the user while its agents work, what the servers did while
-/// this Mac was away.
+/// sign-in there expired, something there that waits for the user while its agents work, its link lost and back, its
+/// host's failed update, a workspace gone there, what the servers did while this Mac was away.
 package enum MachineNotice: Sendable, Hashable {
     /// A workspace went to another machine with its tabs.
     case moved(MovedWorkspace)
@@ -16,6 +16,14 @@ package enum MachineNotice: Sendable, Hashable {
     case attention(MachineConcern)
     /// What the servers did while this Mac was off or asleep, all in one.
     case away(AwaySummary)
+    /// The link to the server `machine` stayed down past the reconnecting attempts' first round; they go on.
+    case linkLost(machine: String)
+    /// The server `machine`, whose lost link was told, answers again.
+    case backOnline(machine: String)
+    /// This build's host could not be put on the server `machine`: `reason` says why.
+    case updateFailed(machine: String, reason: String)
+    /// The folder of the workspace `workspace` on the server `machine` is gone while its tabs are open.
+    case workspaceLost(workspace: String, machine: String)
 
     /// True for a workspace's move: good news, the rest wait for the user.
     package var isMoved: Bool {
@@ -31,6 +39,14 @@ package enum MachineNotice: Sendable, Hashable {
             ("Sign in to Claude on \(machine)", Self.waiting(agents))
         case .attention(let concern): (concern.title, concern.text)
         case .away(let summary): (summary.systemNotification.title, summary.systemNotification.body)
+        case .linkLost(let machine): ("Lost connection to \(machine)", "Reconnecting. Agents there keep working.")
+        case .backOnline(let machine): ("\(machine) is back online", nil)
+        case .updateFailed(let machine, let reason): ("drakkar-host update failed on \(machine)", reason)
+        case .workspaceLost(let workspace, let machine):
+            (
+                "\(workspace) is gone on \(machine)",
+                "Its folder is no longer there. Its tabs keep running until you forget it."
+            )
         }
     }
 

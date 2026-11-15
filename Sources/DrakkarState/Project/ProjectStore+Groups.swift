@@ -94,7 +94,9 @@ extension ProjectStore {
             }
         }
         guard !repository.isGit else { return }
+        let wasPresent = presentWorkspaces
         listGroups(groups, present: present)
+        tellWorkspacesLost(present: wasPresent)
     }
 
     /// Whether the folders ``syncGroupModels(listed:)`` goes by are there, by normalized path: the worktrees whose

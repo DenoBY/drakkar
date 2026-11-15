@@ -80,7 +80,9 @@ package final class NoticePresenter {
         case .languageServer(let server): return serverFace(server, of: notice, inHistory: inHistory)
         case .burst(let burst): return burstFace(burst, of: notice, inHistory: inHistory)
         case .machine(let news): return machineFace(news, of: notice, inHistory: inHistory)
-        default: return outcomeFace(of: notice, inHistory: inHistory) ?? appFace(of: notice, inHistory: inHistory)
+        default:
+            return outcomeFace(of: notice, inHistory: inHistory) ?? commandFace(of: notice, inHistory: inHistory)
+                ?? appFace(of: notice, inHistory: inHistory)
         }
     }
 
@@ -273,7 +275,8 @@ package final class NoticePresenter {
 
     /// A machine's news: a moved workspace and a restart with Show, an expired sign-in with Sign in…, a concern with
     /// the link that fixes it, what the servers did while this Mac was away with Show, which a click does too: the
-    /// history, where the bell's row of it stands.
+    /// history, where the bell's row of it stands; a lost link and a failed update with Open Machines, a workspace
+    /// gone there with Go to tab.
     private func machineFace(_ news: MachineNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let words = news.words
         var face: NoticeFace
@@ -300,6 +303,14 @@ package final class NoticePresenter {
             let show = open("Show", of: notice) { [store] in store.showHistory(of: notice) }
             face.onClick = show.run
             actions = [show]
+        case .linkLost(let machine), .updateFailed(let machine, _):
+            face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            actions = [open("Open Machines", of: notice) { [weak self] in self?.perform(nil, on: machine) }]
+        case .backOnline:
+            face = NoticeFace(mark: .dot(.done), title: words.title, text: words.detail)
+        case .workspaceLost:
+            face = NoticeFace(mark: .dot(.error), title: words.title, text: words.detail)
+            actions = goToTab(of: notice, inHistory: inHistory)
         }
         // A machine's news is Drakkar's own: no project or tab line.
         face.project = ""
@@ -320,7 +331,7 @@ package final class NoticePresenter {
     }
 
     /// Go to tab on a notice of a tab: opens it; in the history only while the tab is still there.
-    private func goToTab(of notice: Notice, inHistory: Bool, title: String = "Go to tab") -> [NoticeAction] {
+    func goToTab(of notice: Notice, inHistory: Bool, title: String = "Go to tab") -> [NoticeAction] {
         guard let tab = notice.source.tab else { return [] }
         if notice.source.isScratch {
             return [NoticeAction("Open Scratch", role: .open) { [store] in store.goToTab(of: notice) }]

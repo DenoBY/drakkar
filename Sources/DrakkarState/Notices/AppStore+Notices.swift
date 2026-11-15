@@ -40,8 +40,8 @@ extension AppStore: NoticeDomain {
             trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(trash.holds) ?? true
-        case .flowDeleted, .placeRemoved:
-            undoesDeletion(content)
+        case .flowDeleted, .placeRemoved, .setupFailed:
+            isStillThere(content)
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
             result.retry != nil
@@ -52,11 +52,13 @@ extension AppStore: NoticeDomain {
         }
     }
 
-    /// Whether the Undo of something the user deleted still works: a part of a flow, a project's place on a server.
-    private func undoesDeletion(_ content: NoticeContent) -> Bool {
+    /// Whether what the action works on is still there: the Undo of a deleted part of a flow or of a project's place
+    /// on a server, Retry of a setup whose Setup failed strip still stands.
+    private func isStillThere(_ content: NoticeContent) -> Bool {
         switch content {
         case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
         case .placeRemoved(let removed): placePurges[removed.id] != nil
+        case .setupFailed(let notice): canRetry(notice)
         default: true
         }
     }

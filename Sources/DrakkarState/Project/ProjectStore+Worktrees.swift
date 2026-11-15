@@ -26,6 +26,8 @@ extension ProjectStore {
     /// folder is gone, turns missing while it has tabs, so its agents keep running until Forget; without
     /// tabs it leaves the list.
     func adopt(_ inventory: Inventory) {
+        let present = presentWorkspaces
+        defer { tellWorkspacesLost(present: present) }
         let before = self.inventory
         self.inventory = inventory
         let projectKey = PathKey.normalized(project.root)

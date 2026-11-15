@@ -87,6 +87,16 @@ struct NotificationsPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             toggle(category, "In window", isOn: settings.inWindow) { $0.inWindow.toggle() }
             toggle(category, "macOS", isOn: settings.macOS) { $0.macOS.toggle() }
+            sound(category, settings: settings, opensAbove: opensAbove)
+        }
+        .id(key.rawValue)
+    }
+
+    /// The row's sound list, then ▶, which plays the sound picked; ▶ is off with None or the row shown nowhere.
+    private func sound(_ category: NoticeCategory, settings: NoticeCategorySettings, opensAbove: Bool) -> some View {
+        // A sound plays only with a notification shown somewhere.
+        let shown = notifications.isShown(category)
+        return HStack(alignment: .top, spacing: NoticeTableMetrics.playGap) {
             SettingsSelect(
                 options: soundOptions(selected: settings.sound),
                 selected: settings.sound.stored,
@@ -95,19 +105,19 @@ struct NotificationsPage: View {
                 compact: true,
                 listAlignsTrailing: true,
                 opensAbove: opensAbove,
-                // A sound plays only with a notification shown somewhere.
-                isEnabled: notifications.isShown(category),
+                isEnabled: shown,
                 isOpen: Binding(
                     get: { model.openMenu == Self.soundMenu(category) },
                     set: { model.openMenu = $0 ? Self.soundMenu(category) : nil }
                 )
             ) { id in pickSound(id, for: category) }
             .accessibilityLabel("\(category.settingsTitle): Sound")
-            .padding(.top, NoticeTableMetrics.soundTop)
-            .padding(.leading, NoticeTableMetrics.soundLeading)
-            .frame(width: NoticeTableMetrics.soundColumn, alignment: .leading)
+            SoundPlayButton(isEnabled: shown && settings.sound != .none) { model.playSound?(settings.sound) }
+                .accessibilityLabel("\(category.settingsTitle): Play")
         }
-        .id(key.rawValue)
+        .padding(.top, NoticeTableMetrics.soundTop)
+        .padding(.leading, NoticeTableMetrics.soundLeading)
+        .frame(width: NoticeTableMetrics.soundColumn, alignment: .leading)
     }
 
     private func toggle(
@@ -203,23 +213,54 @@ struct NotificationsPage: View {
     }
 }
 
-/// The table of Settings › Notifications: up to 700 wide, switch columns 84, the sound column 140 with a
-/// 128×26 field; rows 8 points above and under their text, the switches 9 down, the field 3.
+/// The table of Settings › Notifications: up to 700 wide, switch columns 84, the sound column 170 with a
+/// 128×26 field and a 26×26 ▶ 4 after it; rows 8 points above and under their text, the switches 9 down, the field
+/// 3.
 private enum NoticeTableMetrics {
     static let width = Scale.length(700)
     static let switchColumn = Scale.length(84)
-    static let soundColumn = Scale.length(140)
+    static let soundColumn = Scale.length(170)
     static let soundWidth = Scale.length(128)
     static let soundHeight = Scale.length(26)
+    static let playGap = Scale.length(4)
+    static let play = Scale.length(26)
+    static let playIcon = Scale.length(11)
     static let soundLeading = Scale.length(2)
     static let rowPadding = Scale.length(8)
     static let switchTop = Scale.length(9)
     static let soundTop = Scale.length(3)
 }
 
+/// ▶ after a row's sound: borderless 26×26, the play mark muted, grey with a fill under the pointer, faint when off.
+private struct SoundPlayButton: View {
+    var isEnabled: Bool
+    var play: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: play) {
+            SettingsIcon(data: Icon.play.pathData)
+                .fill((isEnabled ? Theme.Color.textMuted : Theme.Color.textFaint).color)
+                .frame(width: NoticeTableMetrics.playIcon, height: NoticeTableMetrics.playIcon)
+                .frame(width: NoticeTableMetrics.play, height: NoticeTableMetrics.play)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .fill(isEnabled && isHovered ? Theme.Color.surfaceSelected.color : .clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle(enabled: isEnabled)
+        .disabled(!isEnabled)
+        .onHover { isHovered = $0 }
+        .help(isEnabled ? "Play" : "")
+    }
+}
+
 extension NoticeCategory {
     /// The categories in the order of the table in Settings › Notifications.
-    static let settingsOrder: [NoticeCategory] = [.needsYou, .finished, .projectChanged, .terminal, .gitReview, .app]
+    static let settingsOrder: [NoticeCategory] = [
+        .needsYou, .finished, .projectChanged, .terminal, .gitReview, .server, .app,
+    ]
 
     /// The category's name in Settings › Notifications.
     var settingsTitle: String {
@@ -229,6 +270,7 @@ extension NoticeCategory {
         case .projectChanged: "An agent changes the project"
         case .terminal: "A program in a terminal"
         case .gitReview: "Git and Review"
+        case .server: "A server"
         case .app: "Drakkar"
         }
     }
@@ -236,13 +278,17 @@ extension NoticeCategory {
     /// What the category covers, under its name in Settings › Notifications.
     var settingsExplanation: String {
         switch self {
-        case .needsYou: "A permission prompt or a question. In the window, only for a tab you are not looking at."
-        case .finished: "In the window, only for a tab you are not looking at."
+        case .needsYou:
+            "A permission prompt, a question or a usage limit. \(Self.outOfSight)"
+        case .finished: "Done or failed, and a workspace setup that failed. \(Self.outOfSight)"
         case .projectChanged: "Workspaces, Backlog, Flows, workspace settings."
-        case .terminal:
-            "OSC 9 and 777, such as a build telling it is done. In the window, only for a tab you are not looking at."
+        case .terminal: "OSC 9 and 777, the bell, a command that ran over 30 s. \(Self.outOfSight)"
         case .gitReview: "Push, pull, merge and update results; Review actions."
+        case .server:
+            "Lost or back online, update failed, sign-in expired, a workspace lost, a copy left on another machine."
         case .app: "Hook server, updates, teardown."
         }
     }
+
+    private static let outOfSight = "In the window, only for a tab you are not looking at."
 }

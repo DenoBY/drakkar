@@ -248,7 +248,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         git.install(in: hooks)
         self.git = git
         let pool = TerminalPool(app: terminalApp, store: store)
-        if !environment.playsSounds { pool.ringBell = {} }
         let sessions = SessionsMode()
         hooks.sessions = sessions
         hooks.backlog = BacklogMode(hooks: hooks)

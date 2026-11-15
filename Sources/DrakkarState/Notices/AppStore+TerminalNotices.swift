@@ -1,5 +1,6 @@
 import Foundation
 
+/// What programs in terminals tell: OSC 9 and 777 notifications, the bell, the end of a long command.
 extension AppStore {
     /// How many characters of a terminal notification's title or text a notice shows; the rest is cut.
     static let terminalNoticeLimit = 200
@@ -28,6 +29,43 @@ extension AppStore {
             in: noticeWindow(for: project),
             seen: isVisible(tab, in: project)
         )
+    }
+
+    /// Tells the user that a command of a plain shell tab out of sight ended after a run of at least
+    /// ``FinishedCommand/longRun``: `npm run build finished in 2m 14s`, or `failed` with its exit code.
+    ///
+    /// A tab with an agent tells nothing: the agent's own state reaches the user. Nor does a tab the user looks at.
+    ///
+    /// - Parameters:
+    ///   - pane: The shell pane whose command ended.
+    ///   - project: The project of `pane`.
+    ///   - exitCode: The command's exit status; `nil` when the shell did not tell it.
+    ///   - duration: How long the command ran.
+    package func commandFinished(in pane: PaneModel, of project: ProjectStore, exitCode: Int?, duration: Duration) {
+        guard duration >= FinishedCommand.longRun, pane.kind == .shell, let tab = project.tab(of: pane),
+            !tab.orderedPanes.contains(where: { $0.kind.isAgent }), !isVisible(tab, in: project)
+        else { return }
+        // Shell integration titles the tab with the command line as it starts and with the folder only after it
+        // tells the end.
+        let command = Self.terminalNoticeText(pane.terminalTitle)
+        let finished = FinishedCommand(
+            command: command.isEmpty ? "A command" : command,
+            exitCode: exitCode,
+            duration: duration
+        )
+        noticeCenter.post(
+            .command(finished),
+            category: .terminal,
+            from: project.noticeSource(of: tab),
+            in: noticeWindow(for: project)
+        )
+    }
+
+    /// Answers a program ringing the terminal bell with the terminal category's sound; an agent's pane rings
+    /// nothing, its own state has a sound.
+    package func terminalRang(in pane: PaneModel) {
+        guard !pane.kind.isAgent else { return }
+        noticeCenter.ringBell()
     }
 
     /// `text` without the blanks around it, cut to ``terminalNoticeLimit`` characters.

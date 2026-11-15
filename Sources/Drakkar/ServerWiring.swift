@@ -99,6 +99,7 @@ struct ServerWiring {
             notify: { [weak store] summary in store?.tellAway(summary) }
         )
         kit.publicKeyPath = MacSetupFacts.publicKeyPath
+        kit.tell = { [weak store] notice in store?.post(notice) }
         kit.macClaudeVersion = { await facts.claudeVersion() }
         kit.placedOrigins = { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
         let machines = ServerMachines(

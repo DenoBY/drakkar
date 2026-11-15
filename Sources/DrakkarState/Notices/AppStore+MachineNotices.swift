@@ -4,7 +4,8 @@ import Foundation
 /// The news of machines in the window: a workspace moved, a host that started anew under open sessions, Claude's
 /// sign-in, a concern of a machine, what the servers did while this Mac was away.
 extension AppStore {
-    /// Posts news of a machine in the window in front; Show goes to `tab` of `store`, when given.
+    /// Posts news of a machine in the window in front, in the server category; Show goes to `tab` of `store`, when
+    /// given.
     ///
     /// - Parameters:
     ///   - notice: The news.
@@ -22,7 +23,7 @@ extension AppStore {
                 tabTitle: store.tabNoticeTitle(of: tab)
             )
         }
-        return noticeCenter.post(.machine(notice), category: .app, from: source, in: appNoticeWindow)
+        return noticeCenter.post(.machine(notice), category: .server, from: source, in: appNoticeWindow)
     }
 
     /// Tells what the servers did while this Mac was away, as one notice of the summary's category: Settings ›

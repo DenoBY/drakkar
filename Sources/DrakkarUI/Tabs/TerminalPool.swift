@@ -12,8 +12,6 @@ import os
 /// host's log's for as long as they live.
 @MainActor
 package final class TerminalPool {
-    /// Answers a program ringing the terminal bell.
-    package var ringBell: () -> Void = { NSSound.beep() }
     private let app: TerminalApp
     private let store: AppStore
     private var terminals: [UUID: Entry] = [:]
@@ -262,8 +260,8 @@ package final class TerminalPool {
             project.paneStarted(pane)
         case .startFailed:
             project.paneDidNotStart(pane)
-        case .commandFinished:
-            project.commandFinished(in: pane)
+        case .commandFinished(let exitCode, let duration):
+            project.commandFinished(in: pane, exitCode: exitCode, duration: duration)
         case .childExited(let code, _):
             project.paneExited(pane, code: Int32(truncatingIfNeeded: code))
         case .closeRequested:
@@ -318,7 +316,7 @@ package final class TerminalPool {
                 ? TerminalLink.url(for: link, relativeTo: pane.directory) : TerminalLink.webURL(for: link)
             if let url { NSWorkspace.shared.open(url) }
         case .bell:
-            ringBell()
+            store.terminalRang(in: pane)
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

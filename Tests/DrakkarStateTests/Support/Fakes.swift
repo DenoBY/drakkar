@@ -1010,8 +1010,8 @@ extension BannerNotification {
     /// The agent state a banner tells: in these categories only agent states post banners.
     var kind: AgentStateNotice.Kind? {
         switch category {
-        case .needsYou: .needsYou
-        case .finished: body.hasPrefix("Failed") ? .failed : body.hasPrefix("Usage limit") ? .limit : .finished
+        case .needsYou: body.hasPrefix("Usage limit") ? .limit : .needsYou
+        case .finished: body.hasPrefix("Failed") ? .failed : .finished
         default: nil
         }
     }

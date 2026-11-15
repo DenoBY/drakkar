@@ -667,9 +667,19 @@ extension ProjectStore {
     }
 
     /// A command in the pane's shell finished: an agent typed there is gone even if it never said
-    /// goodbye (killed, crashed), so the pane is a shell again.
-    package func commandFinished(in pane: PaneModel) {
-        guard pane.isInShell, pane.retirement == nil else { return }
+    /// goodbye (killed, crashed), so the pane is a shell again; any other command that ran long is told
+    /// (``AppStore/commandFinished(in:of:exitCode:duration:)``).
+    ///
+    /// - Parameters:
+    ///   - pane: The pane whose shell told the end.
+    ///   - exitCode: The command's exit status; `nil` when the shell did not tell it.
+    ///   - duration: How long the command ran; `nil` when it is not known, as for an agent that exited.
+    package func commandFinished(in pane: PaneModel, exitCode: Int? = nil, duration: Duration? = nil) {
+        guard pane.isInShell else {
+            if let duration { app?.commandFinished(in: pane, of: self, exitCode: exitCode, duration: duration) }
+            return
+        }
+        guard pane.retirement == nil else { return }
         app?.endSubagentSessions(of: [pane])
         pane.leaveShell()
         app?.tellTurn(.shellLeft, of: pane)

@@ -41,7 +41,7 @@ enum SettingsKey: String, CaseIterable {
     case shell, scrollback, cursor, option, copy
     case agentPath, statusLine, statusLineShow
     case scratchFolder, scratchMode
-    case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyApp, dock
+    case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyServer, notifyApp, dock
     case flowList, flowProjects, flowLines
     case connectionList
     case machineList
@@ -179,6 +179,7 @@ enum SettingsKey: String, CaseIterable {
         case .notifyProject: notice(.projectChanged)
         case .notifyTerminal: notice(.terminal)
         case .notifyGit: notice(.gitReview)
+        case .notifyServer: notice(.server)
         case .notifyApp: notice(.app)
         case .dock:
             row(.notifications, nil, "", "Count agents that need you on the Dock icon", words: ["badge", "notify"])
@@ -308,6 +309,7 @@ enum SettingsKey: String, CaseIterable {
         case .projectChanged: .notifyProject
         case .terminal: .notifyTerminal
         case .gitReview: .notifyGit
+        case .server: .notifyServer
         case .app: .notifyApp
         }
     }

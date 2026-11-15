@@ -35,6 +35,8 @@ package struct ServerKit {
     package var show: (MachineCard) -> Void
     /// Posts the one notice of what the servers did while this Mac was away.
     package var notify: (AwaySummary) -> Void
+    /// Posts news of a server's link: lost, back online, its host's update failed.
+    package var tell: (MachineNotice) -> Void = { _ in }
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
     /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
@@ -102,6 +104,10 @@ package final class ServerMachines {
     private var updatingFrom: [String: String] = [:]
     /// When each server's notice of its Claude Code signed out was posted, by name.
     private var signedOutAt: [String: Date] = [:]
+    /// The servers that answered this run, by name: a link lost is told only of one that was there.
+    private var answered: Set<String> = []
+    /// The servers whose lost link was told, by name: their return is told once.
+    private var lostTold: Set<String> = []
     /// The origins of projects placed on each server that its git does not reach, by name, in their order.
     var deniedOrigins: [String: [String]] = [:]
     /// The version of Claude Code each server is being brought up to, by name.
@@ -450,6 +456,8 @@ package final class ServerMachines {
         working[name] = nil
         updatingFrom[name] = nil
         signedOutAt[name] = nil
+        answered.remove(name)
+        lostTold.remove(name)
         deniedOrigins[name] = nil
         claudeUpdates[name] = nil
         claudeUpdatesTried[name] = nil
@@ -502,6 +510,8 @@ package final class ServerMachines {
         move(&gits)
         move(&hostingAccess)
         if restarting.remove(name) != nil { restarting.insert(new) }
+        if answered.remove(name) != nil { answered.insert(new) }
+        if lostTold.remove(name) != nil { lostTold.insert(new) }
         for index in away.indices where away[index].machine == name { away[index].machine = new }
         if setup?.name == name { setup?.name = new }
         if opening?.name == name { opening?.name = new }
@@ -525,6 +535,7 @@ package final class ServerMachines {
         guard let name = currentName(of: remote) else { return }
         let before = statuses[name]
         statuses[name] = status
+        tellLink(of: name, from: before, to: status)
         if case .online(let result) = status {
             await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
             // Re-check after await: the server may have been removed, renamed or gone again.
@@ -551,6 +562,28 @@ package final class ServerMachines {
             }
         }
         refresh()
+    }
+
+    /// Tells the news of the link of the server named `name` as its status goes from `before` to `status`.
+    ///
+    /// Once per change: lost once its attempts are past reconnecting, back online after that, its host's update
+    /// failed. A link stopped on purpose, as on Remove machine or quit, tells nothing.
+    func tellLink(of name: String, from before: RemoteHostClient.Status?, to status: RemoteHostClient.Status) {
+        switch status {
+        case .online:
+            answered.insert(name)
+            if lostTold.remove(name) != nil { kit.tell(.backOnline(machine: name)) }
+        case .offline:
+            guard answered.contains(name), lostTold.insert(name).inserted else { return }
+            kit.tell(.linkLost(machine: name))
+        case .needsAttention(.install(let failure)):
+            if case .needsAttention(.install) = before { return }
+            kit.tell(.updateFailed(machine: name, reason: failure.words))
+        case .stopped:
+            lostTold.remove(name)
+        case .connecting, .reconnecting, .updating, .needsAttention:
+            break
+        }
     }
 
     /// `0.1.0` of the build `0.1.0 (1842)`, as the update's banner names it.

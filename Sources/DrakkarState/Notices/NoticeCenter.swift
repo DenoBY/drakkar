@@ -52,6 +52,8 @@ package final class NoticeCenter {
     @ObservationIgnored private var held: Set<NoticeWindow> = []
     @ObservationIgnored private var running: [UUID: Running] = [:]
     @ObservationIgnored private var wake: Task<Void, Never>?
+    /// When the terminal bell last played its sound.
+    @ObservationIgnored private var lastBell: ContinuousClock.Instant?
 
     /// How many notices a window's stack shows.
     package static let maxPerWindow = 3
@@ -62,6 +64,9 @@ package final class NoticeCenter {
     /// How soon after the last one a repeat that goes straight to the history joins its row: as long as the
     /// stack would show it.
     package static let repeatWindow = Duration.seconds(8)
+    /// How soon after the last one the terminal bell may sound again: a program that rings in a burst plays
+    /// one sound.
+    package static let bellPause = Duration.seconds(1)
 
     /// Creates a center whose timers go by `clock`.
     package init(clock: NoticeClock = .continuous) {
@@ -186,6 +191,17 @@ package final class NoticeCenter {
         if !isAppActive, shown.macOS, !seen { onEffect?(.banner(notice, sound: shown.sound)) }
         file(notice, unanswered: !seen, at: now)
         return notice.id
+    }
+
+    /// Plays the terminal category's sound for a program ringing the terminal bell: nothing with None or with the
+    /// category shown nowhere, and once in ``bellPause``.
+    package func ringBell() {
+        let sound = settings[.terminal].sound
+        guard sound != .none, settings.isShown(.terminal) else { return }
+        let now = clock.now()
+        if let lastBell, now - lastBell < Self.bellPause { return }
+        lastBell = now
+        onEffect?(.sound(sound))
     }
 
     /// The settings of `category`; a reply to the user's own action always shows in the window, silent.
