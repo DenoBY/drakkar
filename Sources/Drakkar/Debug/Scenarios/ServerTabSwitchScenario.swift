@@ -42,11 +42,11 @@ enum ServerTabSwitchScenario {
 
     private static func switchProjects(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
-        try await s.prepare("Claude Code on \(server) as on this Mac, signed in, answering what is typed") {
+        try await s.prepare("Claude Code on \(server.name) as on this Mac, signed in, answering what is typed") {
             let version = try s.found(try await store.thisMacMoveClaude?.version(), "this Mac's claude version")
             _ = try await server.run(ServerScratchScenario.plantedClaude(version.description))
         }
-        let folder = try await s.prepare("A checkout of sundial on \(server)") {
+        let folder = try await s.prepare("A checkout of sundial on \(server.name)") {
             try await server.run(
                 "mkdir -p projects/sundial && cd projects/sundial && git init -q -b main"
                     + " && git -c user.name=Scenario -c user.email=scenario@drakkar.dev commit -q --allow-empty"
@@ -59,13 +59,13 @@ enum ServerTabSwitchScenario {
         let sundialWindow = try await s.openProject(repo)
         try s.check(sundialWindow === window, "sundial opened in the window of harbor", got: sundialWindow.title)
         var hostId: HostID?
-        try await s.step("Wait for \(server) to answer", within: .seconds(60)) {
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
         } expect: {
-            hostId = try s.found(store.machines.reached[server.name], "\(server) answering").hostId
+            hostId = try s.found(store.machines.reached[server.name], "\(server.name) answering").hostId
         }
-        try await s.prepare("sundial has a place on \(server), as Add to leaves it") {
-            let id = try s.found(hostId, "the host id of \(server)")
-            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server)")
+        try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
+            let id = try s.found(hostId, "the host id of \(server.name)")
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
             _ = try await HostPlaces(client: client).open(store.projectId(ofProjectAt: repo), at: folder)
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
             store.addPlace(place, toProjectAt: repo)
@@ -77,7 +77,7 @@ enum ServerTabSwitchScenario {
             _ = try ServerPlaceScenario.mainRow(on: server.name, in: window)
         }
         let newAgent = "New \(AgentKind.defaultAgent.name) tab"
-        try await s.step("Click main on \(server)") {
+        try await s.step("Click main on \(server.name)") {
             try ServerPlaceScenario.clickMain(on: server.name, in: window, s: s)
         } expect: {
             _ = try s.ui.menuItem(newAgent, in: window)
@@ -90,10 +90,10 @@ enum ServerTabSwitchScenario {
             try s.check(shown === harbor, "harbor shown in the window", got: window.title)
         }
         let place = try s.found(project.placeStores.first, "the place")
-        let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane on \(server)")
-        try await s.step("Wait, harbor in front, for the agent to start on \(server)", within: .seconds(60)) {
+        let pane = try s.found(place.tabs.first?.orderedPanes.first, "the agent's pane on \(server.name)")
+        try await s.step("Wait, harbor in front, for the agent to start on \(server.name)", within: .seconds(60)) {
         } expect: {
-            try s.check(pane.serverSession != nil, "its session on \(server)", got: "none yet")
+            try s.check(pane.serverSession != nil, "its session on \(server.name)", got: "none yet")
         }
         try await s.step("Choose File › New Shell Tab in harbor", within: .seconds(30)) {
             try s.user.choose("File", "New Shell Tab", in: window)
