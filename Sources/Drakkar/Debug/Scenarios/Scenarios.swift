@@ -102,6 +102,7 @@ enum Scenarios {
         ("server-offline", ServerOfflineScenario.scenario),
         ("server-connections-sync", ServerConnectionsSyncScenario.scenario),
         ("server-backlog-sync", ServerBacklogSyncScenario.scenario),
+        ("server-send-files", ServerSendFilesScenario.scenario),
         ("server-inbox", ServerInboxScenario.scenario),
         ("server-automations", ServerAutomationsScenario.scenario),
     ])

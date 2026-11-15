@@ -15,6 +15,8 @@ struct FilesService: CallService {
     /// `nil` on a machine that cannot follow folders yet: a watch is refused there.
     let watcher: (any FolderWatcher)?
     let watches: Watches
+    /// Hashes the files Send to <machine> compares.
+    let sha256: SHA256Source
 
     var group: String { "files" }
 
@@ -95,6 +97,15 @@ struct FilesService: CallService {
         case .unwatch(let id):
             await watches.stop(id)
             return .value(Empty())
+        case .sendList(let root, let path):
+            return .streamed(try files.sendList(path, in: root, sha256: sha256))
+        case .sendFacts(let root, let paths):
+            return .streamed(try files.sendFacts(paths, in: root, sha256: sha256))
+        case .receive(let root, let path, let executable, let expected, let upload):
+            let data = Data(try await call.upload(upload))
+            return .streamed(
+                try await files.receive(data, at: path, in: root, executable: executable, ifHolding: expected)
+            )
         }
     }
 

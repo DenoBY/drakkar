@@ -64,9 +64,36 @@ extension NoticePresenter {
             face = NoticeFace(mark: Self.mark(of: outcome.tone), title: outcome.title, text: text)
             face.tab = "Files"
             face.alert = outcome.alert
+        case .filesSent(let sent):
+            face = sentFace(sent, in: project, of: notice, inHistory: inHistory)
         }
         if let project { face.onClick = showsProject(project) }
         return face
+    }
+
+    /// `Sent .drakkar/workspace/ to dev-1` with Show on dev-1, `Already the same on dev-1`, or why a send failed.
+    private func sentFace(_ sent: FilesSentNotice, in project: ProjectStore?, of notice: Notice, inHistory: Bool)
+        -> NoticeFace
+    {
+        var face = NoticeFace(mark: Self.mark(of: sent.tone), title: sent.title, text: sent.text)
+        face.tab = "Files"
+        if let show = sent.show, let place = project?.placeStore(on: show.hostId) {
+            let link = open("Show on \(show.machine)", of: notice) { [weak self, weak place] in
+                guard let self, let place else { return }
+                self.showSent(show.item, in: place)
+            }
+            face.links = links([link], of: notice, inHistory)
+        }
+        return face
+    }
+
+    /// Show on <machine> of a send: the place's tab in front with Files open, on what was sent.
+    private func showSent(_ item: FileSendItem, in place: ProjectStore) {
+        let tab = place.tabStore
+        if store.window(of: tab)?.selectedProject !== tab { store.select(tab) }
+        tab.showPlace(place)
+        place.showFilesPanel()
+        hooks?.revealInFiles?(place, item)
     }
 
     /// Shows `project` in its window again, once another project of the window is in front: a click on its

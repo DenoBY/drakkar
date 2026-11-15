@@ -606,6 +606,8 @@ package enum ProjectNotice: Sendable, Hashable {
     case removedCopies(title: String, detail: String?, undo: DeleteUndo)
     /// What a rename in the Files tree did to the references of what it renamed.
     case fileRename(FileRenameOutcome)
+    /// What Send to <machine> of the Files tree did.
+    case filesSent(FilesSentNotice)
 }
 
 /// What a rename in the Files tree did to the references of what it renamed, as a reply to the user's own action.

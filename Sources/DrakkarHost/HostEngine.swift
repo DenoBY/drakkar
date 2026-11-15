@@ -333,7 +333,7 @@ package actor HostEngine {
         )
         var services: [any CallService] = [
             GitService(git: git),
-            FilesService(files: files, watcher: platform.watcher, watches: Watches()),
+            FilesService(files: files, watcher: platform.watcher, watches: Watches(), sha256: platform.sha256),
             SearchService(files: files),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
             AgentService(

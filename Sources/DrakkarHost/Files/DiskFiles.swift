@@ -184,7 +184,7 @@ package struct DiskFiles: ProjectFiles, FileReader {
         return String(validating: buffer.prefix(count).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    private func snapshot(of file: URL, readingAtMost limit: Int) throws -> DiskSnapshot {
+    func snapshot(of file: URL, readingAtMost limit: Int) throws -> DiskSnapshot {
         var info = stat()
         if stat(file.path(percentEncoded: false), &info) != 0 {
             if errno == ENOENT || errno == ENOTDIR { return .missing }

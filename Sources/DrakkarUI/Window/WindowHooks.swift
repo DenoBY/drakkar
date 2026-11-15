@@ -130,6 +130,8 @@ package final class WindowHooks {
     package var beforeClose: (([ProjectStore]) async -> Bool)?
     /// Find in files ⇧⌘F.
     package var findInFiles: ((ProjectStore) -> Void)?
+    /// Shows a file or folder in the Files tree of the place, on its main checkout: Show on <machine> of a send.
+    package var revealInFiles: ((ProjectStore, FileSendItem) -> Void)?
 
     // MARK: - App (U8)
 

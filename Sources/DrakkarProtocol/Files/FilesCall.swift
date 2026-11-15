@@ -34,6 +34,17 @@ package enum FilesCall: Codable, Hashable, Sendable {
     case watch(root: URL, latencyMilliseconds: Int, id: UUID)
     /// Ends the watch `id`: the host sends the `end` of its stream.
     case unwatch(id: UUID)
+    /// The files Send to <machine> takes from `path`, a file or a folder from `root`: ``SentFile``s, by path;
+    /// a link out of `root` and git's own folder stay out, and so does a link to a folder. Refused as
+    /// `refused(.tooLarge)` past ``FileSendPath/fileLimit`` files or ``FileSendPath/byteLimit`` bytes.
+    case sendList(root: URL, path: String)
+    /// What a send would write over: the ``SentFile`` of each of `paths` from `root` that is a file, links
+    /// inside `root` followed.
+    case sendFacts(root: URL, paths: [String])
+    /// Writes the file `path` from `root` as Send to <machine> brings it, its folders made, executable or not, if
+    /// the disk still holds `expected` (``WriteOutcome``); the bytes come up raw on stream `upload`. Nothing is
+    /// written out of `root`.
+    case receive(root: URL, path: String, executable: Bool, expected: DiskExpectation, upload: UInt32)
 
     /// The method's name: `files.` and the case.
     package var method: String {
@@ -55,15 +66,18 @@ package enum FilesCall: Codable, Hashable, Sendable {
         case .trash: "files.trash"
         case .watch: "files.watch"
         case .unwatch: "files.unwatch"
+        case .sendList: "files.sendList"
+        case .sendFacts: "files.sendFacts"
+        case .receive: "files.receive"
         }
     }
 
     /// Whether the call changes the disk: it carries a `requestKey`, and the host runs it once.
     package var changesState: Bool {
         switch self {
-        case .write, .createFile, .move, .trash: true
+        case .write, .createFile, .move, .trash, .receive: true
         case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .size, .modificationDate, .snapshot,
-            .watch, .unwatch, .nestedRepositories, .kind:
+            .watch, .unwatch, .nestedRepositories, .kind, .sendList, .sendFacts:
             false
         }
     }
@@ -72,7 +86,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
     package var streamsAnswer: Bool {
         switch self {
         case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .snapshot, .write, .watch,
-            .nestedRepositories:
+            .nestedRepositories, .sendList, .sendFacts, .receive:
             true
         case .size, .modificationDate, .kind, .createFile, .move, .trash, .unwatch: false
         }

@@ -53,6 +53,10 @@ enum FilesMetrics {
     static let bannerIcon: CGFloat = 14
     /// Delete… confirmation: `width: 440px`.
     static let deleteDialogWidth = Scale.length(440)
+    /// The question of Send to, Replace N files on <machine>: `width: 440px`.
+    static let sendDialogWidth = Scale.length(440)
+    /// Send to › with the project's machines: `width: 200px`.
+    static let sendMenuWidth = Scale.length(200)
     /// The "can't be read" label in the middle of the work area.
     static let emptyTitleHeight = Scale.length(20)
 

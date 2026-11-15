@@ -173,6 +173,8 @@ package enum NoticeContent: Sendable, Hashable {
             case .gitInitialized, .removedMerged, .removedCopies, .failure: true
             case .done: false
             case .fileRename(let outcome): outcome.tone == .error
+            // Show on <machine> only goes where the user just sent the files: a send that went is not missed.
+            case .filesSent(let notice): notice.tone == .error
             }
         case .review(let notice): Self.awaitsReaction(notice)
         case .agentFilesCarry(let carry): !carry.carry.conflicts.isEmpty
@@ -207,6 +209,7 @@ package enum NoticeContent: Sendable, Hashable {
         switch self {
         case .copied, .review(.rolledBack), .placeRemoved: .reply
         case .project(.fileRename(let outcome)): outcome.lifetime
+        case .project(.filesSent(let notice)): notice.lifetime
         default: .standard
         }
     }

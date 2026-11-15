@@ -87,6 +87,7 @@ extension NoticeContent {
         case .removedMerged(let title, _, _): (title, nil)
         case .removedCopies(let title, let detail, _): (title, detail)
         case .fileRename(let outcome): (outcome.title, outcome.text)
+        case .filesSent(let notice): (notice.title, notice.text)
         }
     }
 

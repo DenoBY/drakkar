@@ -26,7 +26,7 @@ struct PlaceStoresTests {
                 requiresExactBuild: true
             )
         )
-        let root = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory)
+        let root: URL
         let git: FakeGit
         let worktrees: FakeWorktrees
         let files = FakeFiles()
@@ -44,7 +44,12 @@ struct PlaceStoresTests {
         /// How long a change of its places' preferences waits before it goes to its host.
         var preferencesDelay = Duration.zero
 
-        init(workspaces: [String]) {
+        /// A server whose place lists `workspaces`, at `root` when the test needs a real folder.
+        init(
+            workspaces: [String],
+            root: URL = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory)
+        ) {
+            self.root = root
             host = LocalHost.inProcess(terminals: terminals)
             git = FakeGit(root: root, repository: FakeRepository(branch: "main", workspaces: workspaces))
             worktrees = FakeWorktrees(git: git)

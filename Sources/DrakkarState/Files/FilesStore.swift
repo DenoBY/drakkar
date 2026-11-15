@@ -73,6 +73,10 @@ package final class FilesStore {
     package internal(set) var fileNameForm: FileNameForm?
     /// The file or folder Delete… asks about.
     package internal(set) var deleteRequest: DeleteRequest?
+    /// The question of Send to, Replace N files on <machine>, while it waits for the user.
+    package internal(set) var sendRequest: FileSendRequest?
+    /// Questions of later sends, asked in turn once ``sendRequest`` is answered.
+    @ObservationIgnored var sendQueue: [FileSendRequest] = []
     /// Find in files: query, scope and results.
     package let search: FileSearch
     /// Folders per copy whose first read is slow enough for the tree to say Loading….

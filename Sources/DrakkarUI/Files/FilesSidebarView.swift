@@ -29,6 +29,10 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private var takenReveal: TreeReveal?
     /// The store's Rename… or New file… as of the last render.
     private var shownNameForm: FileNameForm?
+    /// The question of Send to, Replace N files on <machine>, while it is open.
+    private var sendDialog: DialogView?
+    /// The store's question the dialog shows; one answered stays until the store moves on, so it does not open again.
+    private var shownSendRequest: FileSendRequest?
     private var loop: ObservationLoop?
 
     /// Creates the sidebar of `store`.
@@ -104,6 +108,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         // Another tab shown, from the tree or elsewhere, brings the cursor to its file.
         if activePath != renderState.active { cursor = nil }
         followNameForm()
+        presentSendDialog()
         let state = RenderState(
             active: activePath,
             menu: menuRow,
@@ -430,9 +435,71 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
             .item(item(.copyReference, TreeCommand.copyReference.command.name, .at, hint: atHint)),
             .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
+        ] + sendEntries(row) + [
             .divider,
             .item(item(.rename, "Rename…", .pencil, hint: nil)),
         ] + (rollbackItem(row).map { [.item($0)] } ?? []) + [.item(delete)]
+    }
+
+    /// Send to <machine> in a group of its own, or Send to › with the project's other machines, one that does not
+    /// answer greyed; none while the project lives on one machine.
+    private func sendEntries(_ row: FileTreeRow) -> [MenuEntry] {
+        let targets = store.sendTargets
+        guard let only = targets.first else { return [] }
+        var item: MenuItem
+        if targets.count == 1 {
+            item = sendItem(row, to: only, title: "Send to \(only.name)")
+        } else {
+            item = MenuItem("Send to", icon: .server)
+            item.showsMore = true
+            item.submenu = { [weak self] in
+                let entries: [MenuEntry] = targets.compactMap { target in
+                    guard let self else { return nil }
+                    var line = self.sendItem(row, to: target, title: target.name)
+                    line.iconColor = Theme.Color.textMuted
+                    return .item(line)
+                }
+                return PopupMenu(entries, width: FilesMetrics.sendMenuWidth)
+            }
+        }
+        // Nothing leaves a place whose server does not answer.
+        if let offline = store.project.flatMap({ actions.offline($0) }) {
+            item.isEnabled = false
+            item.submenu = nil
+            item.showsMore = false
+            item.hint = offline.refusal
+        }
+        return [.divider, .item(item)]
+    }
+
+    /// The item that sends `row` to `target`: greyed with `offline` while its machine does not answer.
+    private func sendItem(_ row: FileTreeRow, to target: FileSendTarget, title: String) -> MenuItem {
+        var item = MenuItem(title, icon: target.isThisMac ? .mac : .server) { [store] in
+            Task { await store.send(row.path, isFolder: row.isFolder, to: target) }
+        }
+        if !target.isReachable {
+            item.isEnabled = false
+            item.note = "offline"
+        }
+        return item
+    }
+
+    /// Shows the store's question of Send to, the answer going to that very question; none closes it.
+    private func presentSendDialog() {
+        let request = store.sendRequest
+        guard request != shownSendRequest else { return }
+        sendDialog?.close()
+        sendDialog = nil
+        shownSendRequest = nil
+        guard let request, let window else { return }
+        shownSendRequest = request
+        let dialog = SendDialog.make(request) { [weak self, store] confirmed in
+            self?.sendDialog?.close()
+            self?.sendDialog = nil
+            Task { await store.answerSend(request, confirmed) }
+        }
+        sendDialog = dialog
+        dialog.show(in: window)
     }
 
     /// Rollback… of a row, as on CHANGED FILES in Review: greyed with the reason when there is nothing

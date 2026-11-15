@@ -602,6 +602,12 @@ package final class ProjectStore: Identifiable {
         }
     }
 
+    /// Shows the Files panel (⇧⌘E), from another mode in Workspaces.
+    package func showFilesPanel() {
+        if mode != .workspaces || isInboxOpen { show(.workspaces) }
+        isFilesPanelShown = true
+    }
+
     /// Shows or hides the side panel (⌘B); Sessions and Backlog have none.
     package func toggleSidebar() {
         guard mode.hasPanel else { return }

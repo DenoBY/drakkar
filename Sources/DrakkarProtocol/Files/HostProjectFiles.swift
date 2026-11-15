@@ -113,6 +113,53 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         }
     }
 
+    /// Returns the files Send to <machine> takes from `path` of `root` on the machine, by path.
+    ///
+    /// - Throws: `HostError.refused(.tooLarge)` past the limits of ``FileSendPath``; `ProjectFilesError` as the
+    ///   host threw it, such as for a path out of `root`.
+    package func sendList(_ path: String, in root: URL) async throws -> [SentFile] {
+        try await perform(.sendList(root: root, path: path), as: [SentFile].self)
+    }
+
+    /// Returns what the machine holds at `paths` of `root`: the files among them, by path.
+    package func sendFacts(_ paths: [String], in root: URL) async throws -> [SentFile] {
+        try await perform(.sendFacts(root: root, paths: paths), as: [SentFile].self)
+    }
+
+    /// Writes a file Send to <machine> brings to `path` of `root` on the machine, its folders made, if the disk
+    /// still holds `expected`.
+    ///
+    /// - Returns: `.written`, or what is on disk instead of `expected`.
+    /// - Throws: `ProjectFilesError` as the host threw it, such as for a path out of `root`; the call's `HostError`
+    ///   otherwise.
+    package func receive(
+        _ data: Data,
+        at path: String,
+        in root: URL,
+        executable: Bool,
+        ifHolding expected: DiskExpectation
+    ) async throws -> WriteOutcome {
+        let client = client
+        do {
+            // A change runs to its end on the host: its outcome is read to the end too, whatever the caller does.
+            return try await toItsEnd {
+                let opened = try await client.open(uploading: Array(data)) { stream in
+                    let call = FilesCall.receive(
+                        root: root,
+                        path: path,
+                        executable: executable,
+                        expected: expected,
+                        upload: stream
+                    )
+                    return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: call.changesState), call)
+                }
+                return try await StreamedAnswer.readOutcome(WriteOutcome.self, from: opened.stream)
+            }
+        } catch let error as HostError {
+            throw error.asThrownOnHost
+        }
+    }
+
     package func createFile(_ file: URL) async throws {
         _ = try await perform(.createFile(file: file), as: Empty.self)
     }

@@ -7,7 +7,7 @@ extension ProjectNotice {
         switch self {
         case .removedMerged, .removedCopies: .projectChanged
         case .gitInitialized, .failure, .done: .gitReview
-        case .fileRename: nil
+        case .fileRename, .filesSent: nil
         }
     }
 }
