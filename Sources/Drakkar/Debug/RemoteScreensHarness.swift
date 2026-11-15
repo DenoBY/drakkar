@@ -179,7 +179,7 @@ final class RemoteScreensHarness {
             case "remote-updating": .updating
             default: nil
             }
-        marks.links[path] = link
+        marks.links["dev-1"] = link
     }
 
     /// ring-buffer's agent the server did not start, for the remote-startfail states.

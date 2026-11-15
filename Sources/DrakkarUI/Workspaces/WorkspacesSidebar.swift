@@ -241,7 +241,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let activeTab = frontTab(of: store)
         let row = mainRow(of: store)
         var content = Self.mainContent(of: store, activeTab: activeTab, rootRow: store.multiRepoRootRow)
-        content.machine = placeMachine(of: store)
+        markMachine(of: store.main, in: store, content: &content)
         row.show(content)
         row.showUnseen(store.unseenEvent(ofRow: store.main))
         order.append(Slot(row, row.height, 0))
@@ -489,7 +489,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.diff = nil
         }
         content.runningSetup = project.runningSetup(at: workspace.path)
-        markMachine(of: workspace, in: &content)
+        markMachine(of: workspace, in: project, content: &content)
         // A merge or rebase stopped halfway waits for the user, whatever its agent does: `merging · 2 conflicts`.
         if workspace.stoppedOperation != nil {
             content.status = .waiting

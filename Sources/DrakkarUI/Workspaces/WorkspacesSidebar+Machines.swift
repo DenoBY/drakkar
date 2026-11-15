@@ -28,12 +28,13 @@ extension WorkspacesSidebar {
         }
     }
 
-    /// The machine of `workspace` on its row: the label after the name, the link in place of the note, the grey
-    /// of a machine that does not answer, the move under way.
-    func markMachine(of workspace: WorkspaceModel, in content: inout WorkspaceRowContent) {
+    /// The machine of `workspace` of `store` on its row, YOUR BRANCH's too: the label after the name, the link in
+    /// place of the note, the grey of a machine that does not answer, the move under way.
+    func markMachine(of workspace: WorkspaceModel, in store: ProjectStore, content: inout WorkspaceRowContent) {
         guard let marks = hooks.machines else { return }
         let path = workspace.path.path
-        content.machine = marks.machine(of: .workspace(path))
+        let root = store.project.root.path
+        content.machine = workspace.isMain ? placeMachine(of: store) : marks.machine(of: .workspace(path))
         // A move under way says so, from whichever machine it leaves.
         if let move = marks.moves[path] {
             content.note = move.note
@@ -42,7 +43,7 @@ extension WorkspacesSidebar {
             return
         }
         guard content.machine != nil else { return }
-        if let link = marks.link(ofWorkspace: path) {
+        if let link = marks.link(ofCopy: path, place: root, onServer: store.isServerPlace) {
             content.note = link.rowNote(after: content.note)
             switch link {
             case .lost, .signInExpired:
@@ -54,7 +55,7 @@ extension WorkspacesSidebar {
             case .reconnecting, .updating:
                 break
             }
-        } else if marks.isOffline(.workspace(path)) {
+        } else if marks.isOffline(workspace.isMain ? .branch(root) : .workspace(path)) {
             content.note = "was \(content.note)"
             content.status = .quiet
             content.isFaint = true

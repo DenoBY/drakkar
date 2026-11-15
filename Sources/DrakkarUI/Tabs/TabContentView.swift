@@ -112,8 +112,9 @@ final class TabContentView: FlippedView {
             builtTree = tree
             if let chosen, tab.panes[chosen] != nil { tab.focusedPaneID = chosen }
             // Panes are built after the first layout, so the focus asked for when the tab was
-            // shown found no terminal yet; a visible tab focuses its pane once it exists.
-            focus()
+            // shown found no terminal yet; a visible tab focuses its pane once it exists, unless a
+            // menu or dialog opened meanwhile has the keyboard.
+            if let window, OverlayHost.of(window)?.isPresenting != true { focus() }
         }
         guard let tree else {
             splitView?.removeFromSuperview()

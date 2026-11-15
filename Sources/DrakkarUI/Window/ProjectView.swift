@@ -76,7 +76,7 @@ package final class ProjectView: FlippedView {
             onNewWorkspaceWithOptions: onNewWorkspaceWithOptions
         )
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
-        statusBar = StatusBarView(project: project, machines: hooks.machines)
+        statusBar = StatusBarView(project: project)
         panelRail = PanelRail(project: project)
         super.init(frame: .zero)
         addSubview(workspaces)

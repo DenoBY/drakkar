@@ -1008,14 +1008,15 @@ private final class TabButton: Surface {
         if tab.orderedPanes.contains(where: { $0.endedWithMachine != nil && $0.exit != nil }) { return .error }
         let path = tab.workspacePath
         let isMain = path == project.main.path
-        if !isMain, let link = marks.link(ofWorkspace: path.path) {
+        let root = project.project.root.path
+        if let link = marks.link(ofCopy: path.path, place: root, onServer: project.isServerPlace) {
             switch link {
             case .lost, .signInExpired: return .error
             case .detached: return .quiet
             case .reconnecting, .updating: return status
             }
         }
-        let thing: MarkedThing = isMain ? .branch(project.project.root.path) : .workspace(path.path)
+        let thing: MarkedThing = isMain ? .branch(root) : .workspace(path.path)
         return marks.isOffline(thing) ? .quiet : status
     }
 

@@ -746,14 +746,16 @@ package final class ServerMachines {
         if model.places != places { model.places = places }
         // The bell's rows that began are told, those that went are taken back.
         bell.noteRows()
-        for case (.workspace(let path), let machine) in marks.places {
-            guard let server = saved.first(where: { $0.name == machine }) else { continue }
-            marks.links[path] = MachineState.link(
+        // Every pane on a server reaches it the same way, whichever copy of a place it runs in.
+        var links: [String: PaneLink] = [:]
+        for server in saved {
+            links[server.name] = MachineState.link(
                 of: statuses[server.name] ?? .stopped,
                 concerns: concerns(of: server),
                 lastSeen: server.lastSeen
             )
         }
+        if marks.links != links { marks.links = links }
     }
 
     /// What the server's host told of its machine, and of its own run and update, as the panel and the list tell it.

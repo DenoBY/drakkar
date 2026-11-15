@@ -60,16 +60,18 @@ package enum PaneLink: Hashable, Sendable {
         }
     }
 
-    /// The strip's sentence on `machine`, and the muted one after it.
-    package func strip(on machine: String) -> (title: String, note: String) {
+    /// The strip's sentence on `machine`, and the muted one after it, about the pane's agent or, under a shell pane,
+    /// its shell.
+    package func strip(on machine: String, isAgent: Bool = true) -> (title: String, note: String) {
         switch self {
-        case .reconnecting: ("Reconnecting to \(machine)…", "The agent keeps working there.")
+        case .reconnecting:
+            ("Reconnecting to \(machine)…", isAgent ? "The agent keeps working there." : "The shell keeps running there.")
         case .detached(let since):
             (
                 "Detached: \(machine) is offline since \(since).",
-                "The agent keeps running there; the pane catches up when it's back."
+                "The \(isAgent ? "agent" : "shell") keeps running there; the pane catches up when it's back."
             )
-        case .updating: ("Updating Drakkar on \(machine).", "The agent keeps running.")
+        case .updating: ("Updating Drakkar on \(machine).", "The \(isAgent ? "agent" : "shell") keeps running.")
         case .lost(let at): ("\(machine) restarted at \(at).", "Its last output is above.")
         case .signInExpired: ("Claude's sign-in on \(machine) expired.", "The agent waits; nothing is lost.")
         }
@@ -84,15 +86,6 @@ package enum PaneLink: Hashable, Sendable {
         case .updating: status
         case .lost: "session lost"
         case .signInExpired: "sign-in expired"
-        }
-    }
-
-    /// What the status bar adds after the path: ` · reconnecting`, ` · offline since 14:20`; empty for none.
-    package var statusBarSuffix: String {
-        switch self {
-        case .reconnecting: " · reconnecting"
-        case .detached(let since): " · offline since \(since)"
-        case .updating, .lost, .signInExpired: ""
         }
     }
 }
@@ -152,7 +145,8 @@ package final class MachineMarks {
     package let machines: MachinesModel
     /// The machine of each thing a list shows, by its name; things of this Mac need no entry.
     package var places: [MarkedThing: String] = [:]
-    /// How the pane of each workspace reaches its agent, by the workspace's path; a plain link has no entry.
+    /// How the panes of each server reach what runs there, by the server's name; a server reached plainly has no
+    /// entry.
     package var links: [String: PaneLink] = [:]
     /// The machines whose things are still on their way, by the list that shows them: `Loading dev-1's items…`.
     package var loading: [MachineFilterKey: Set<String>] = [:]
@@ -173,6 +167,7 @@ package final class MachineMarks {
     package func renamed(_ old: String, to new: String) {
         for (thing, name) in places where name == old { places[thing] = new }
         for (key, name) in filters where name == old { filters[key] = new }
+        if let link = links.removeValue(forKey: old) { links[new] = link }
         for (key, names) in loading where names.contains(old) {
             loading[key] = names.subtracting([old]).union([new])
         }
@@ -212,10 +207,18 @@ package final class MachineMarks {
         )
     }
 
-    /// The link of the workspace at `path`, `nil` when it is plain.
-    package func link(ofWorkspace path: String) -> PaneLink? {
-        guard machine(of: .workspace(path)) != nil else { return nil }
-        return links[path]
+    /// The server of the copy at `path` of the place whose checkout is at `root`: the machine its workspace is marked
+    /// on, else the place's server when the place is on one (`onServer`), as a server's place keeps its main checkout,
+    /// agents' copies and external worktrees there too; `nil` for this Mac's.
+    package func machine(ofCopy path: String, place root: String, onServer: Bool) -> MachineSummary? {
+        if let marked = machine(of: .workspace(path)) { return marked }
+        return onServer ? machine(of: .branch(root)) : nil
+    }
+
+    /// How the panes of the copy at `path` of the place at `root` reach their server, one rule for every pane there:
+    /// `nil` when plainly, and on this Mac.
+    package func link(ofCopy path: String, place root: String, onServer: Bool) -> PaneLink? {
+        machine(ofCopy: path, place: root, onServer: onServer).flatMap { links[$0.name] }
     }
 
     /// The problems of the machines of `things`, once each: offline machines first, then expired sign-ins.

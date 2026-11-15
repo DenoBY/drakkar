@@ -130,10 +130,10 @@ final class ExitStrip: Surface {
             Shown(lead: .dot(.error), title: "Terminal didn’t start", detail: time(date), note: "· \(reason)")
         }
 
-        /// How a pane reaches its agent on `machine`, when not plainly: a red dot when the user acts, grey words when
-        /// it goes by itself.
-        static func link(_ link: PaneLink, on machine: String) -> Shown {
-            let words = link.strip(on: machine)
+        /// How a pane reaches its agent, or its shell when not `isAgent`, on `machine`, when not plainly: a red dot
+        /// when the user acts, grey words when it goes by itself.
+        static func link(_ link: PaneLink, on machine: String, isAgent: Bool = true) -> Shown {
+            let words = link.strip(on: machine, isAgent: isAgent)
             let lead: Lead =
                 switch link {
                 case .reconnecting, .updating: .none
@@ -282,5 +282,32 @@ final class ExitStrip: Surface {
         }
         key.isHidden = !fit.showsKey || key.fittingWidth == 0
         place(key, x: right - keyWidth, height: height, width: keyWidth)
+    }
+}
+
+/// What a pane on a server shows of how it reaches it: the strip under its terminal and, only for a link the user
+/// acts on, the word of its header; a quiet link's words are the strip's alone.
+struct PaneLinkLook: Equatable {
+    var strip: ExitStrip.Kind
+    var shown: ExitStrip.Shown
+    /// The header's word in place of the agent's status, red; `nil` keeps the status.
+    var headerWord: String?
+
+    /// - Parameters:
+    ///   - link: How the pane reaches its server; `nil` when plainly.
+    ///   - machine: The server's name.
+    ///   - kind: What the pane runs: a shell's strip names the shell, and Claude's sign-in is not its business.
+    /// - Returns: `nil` when the pane shows nothing of its link.
+    init?(_ link: PaneLink?, on machine: String, kind: AgentKind) {
+        guard let link else { return nil }
+        if case .signInExpired = link, !kind.isAgent { return nil }
+        strip =
+            switch link {
+            case .lost: .linkLost
+            case .signInExpired: .linkSignIn
+            case .reconnecting, .detached, .updating: .linkQuiet
+            }
+        shown = .link(link, on: machine, isAgent: kind.isAgent)
+        headerWord = link.isQuiet || !kind.isAgent ? nil : link.word
     }
 }

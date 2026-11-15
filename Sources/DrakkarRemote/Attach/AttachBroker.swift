@@ -278,7 +278,10 @@ package actor AttachBroker {
                 _ = try? await client.call(.terminalResize, resize)
             }
             mark(pane, attached: true)
-            defer { mark(pane, attached: false) }
+            defer {
+                mark(pane, attached: false)
+                input.stop()
+            }
             do {
                 if try await pass(opened.streams.inbound.confirmedWhenProcessed, of: pane, to: helper, on: stream) {
                     return
@@ -377,6 +380,11 @@ private final class HostInput: Sendable {
         current.withLock { $0 = (stream, 0) }
     }
 
+    /// Drops what the helper sends from now on, until the next attachment: its stream ended with the connection.
+    func stop() {
+        current.withLock { $0 = (nil, 0) }
+    }
+
     func forward(_ input: InboundStream) async {
         do {
             for try await chunk in input where !chunk.bytes.isEmpty {
@@ -384,9 +392,10 @@ private final class HostInput: Sendable {
                     defer { current.offset += UInt64(chunk.bytes.count) }
                     return current
                 }
-                // Typed while the machine is away, the input is lost, as on a terminal whose program is busy
-                // elsewhere; a dropped connection already refuses it.
-                try? stream?.send(chunk.bytes, at: offset, flags: .input)
+                // Typed while the machine is away, the input is dropped, never sent later: the pane's strip says the
+                // server is away, and keys typed blind could reach the agent long after.
+                guard let stream else { continue }
+                try? stream.send(chunk.bytes, at: offset, flags: .input)
             }
         } catch {
             // The helper left.

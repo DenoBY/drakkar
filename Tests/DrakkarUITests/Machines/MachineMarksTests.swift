@@ -47,14 +47,23 @@ struct MachineMarksTests {
         #expect(marks.sessionsLoading(atPlaces: ["/Users/me/sundial", "/srv/sundial"]) == ["dev-1"])
     }
 
-    @Test func aLinkShowsOnlyForAServersWorkspace() {
+    @Test func aLinkShowsForEveryCopyOfAServersPlaceAndNoneOfThisMacs() {
         let marks = marks()
-        marks.links["/w/ring"] = .reconnecting
-        marks.links["/w/fix"] = .lost(at: "03:12")
-        #expect(marks.link(ofWorkspace: "/w/ring") == nil)
-        marks.places[.workspace("/w/ring")] = "dev-1"
-        #expect(marks.link(ofWorkspace: "/w/ring") == .reconnecting)
-        #expect(marks.link(ofWorkspace: "/w/fix") == nil)
+        marks.links["dev-1"] = .reconnecting
+        marks.places[.branch("/srv/primrose")] = "dev-1"
+        marks.places[.workspace("/srv/primrose-ws/ring")] = "dev-1"
+        marks.places[.workspace("/w/fix")] = "This Mac"
+        // The place's main checkout, its workspace, and an agent's copy no list marks: all on dev-1.
+        for copy in ["/srv/primrose", "/srv/primrose-ws/ring", "/srv/primrose/.claude/worktrees/a1"] {
+            #expect(marks.link(ofCopy: copy, place: "/srv/primrose", onServer: true) == .reconnecting)
+            #expect(marks.machine(ofCopy: copy, place: "/srv/primrose", onServer: true) == Self.dev1)
+        }
+        // A workspace moved to a server is marked there, whatever place lists it.
+        #expect(marks.link(ofCopy: "/srv/primrose-ws/ring", place: "/Users/me/primrose", onServer: false) == .reconnecting)
+        #expect(marks.link(ofCopy: "/Users/me/primrose", place: "/Users/me/primrose", onServer: false) == nil)
+        #expect(marks.link(ofCopy: "/w/fix", place: "/w", onServer: false) == nil)
+        marks.links["dev-1"] = nil
+        #expect(marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true) == nil)
     }
 
     @Test func theBannersNameEachMachineOnceOfflineFirst() {
@@ -89,7 +98,7 @@ struct MachineMarksTests {
         #expect(marks.passes(.session("s1"), filter: nil))
     }
 
-    @Test func aLinkSaysItsStateInTheStripTheRowAndTheStatusBar() {
+    @Test func aLinkSaysItsStateInTheStripAndTheRow() {
         #expect(PaneLink.reconnecting.isQuiet)
         #expect(!PaneLink.lost(at: "03:12").isQuiet)
         #expect(PaneLink.lost(at: "03:12").strip(on: "dev-1").title == "dev-1 restarted at 03:12.")
@@ -97,8 +106,12 @@ struct MachineMarksTests {
         #expect(PaneLink.reconnecting.rowNote(after: "working") == "working · reconnecting")
         #expect(PaneLink.detached(since: "14:20").rowNote(after: "working") == "was working")
         #expect(PaneLink.signInExpired.rowNote(after: "working") == "sign-in expired")
-        #expect(PaneLink.detached(since: "14:20").statusBarSuffix == " · offline since 14:20")
-        #expect(PaneLink.lost(at: "03:12").statusBarSuffix.isEmpty)
+        #expect(PaneLink.reconnecting.strip(on: "dev-1", isAgent: false).note == "The shell keeps running there.")
+        #expect(
+            PaneLink.detached(since: "14:20").strip(on: "dev-1", isAgent: false).note
+                == "The shell keeps running there; the pane catches up when it's back."
+        )
+        #expect(PaneLink.updating.strip(on: "dev-1", isAgent: false).note == "The shell keeps running.")
         #expect(MoveMark(target: "dev-1", share: 0.62).note == "moving to dev-1 · 62%")
         #expect(MoveMark(target: "dev-1", isWaiting: true).note == "moving to dev-1 · waiting for dev-1")
     }

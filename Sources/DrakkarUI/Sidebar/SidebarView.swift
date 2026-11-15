@@ -135,15 +135,9 @@ package final class StatusBarView: Surface {
     private var gridHider: Timer?
     private var showsGrid = false
 
-    /// The machines of the copies, for the link of a server's copy after its path; `nil` for none.
-    private weak var machines: MachineMarks?
-    /// ` · reconnecting`, ` · offline since 14:20` after the path of a server's copy.
-    private var linkSuffix = ""
-
     /// Creates the bar for `project`.
-    package init(project: ProjectStore, machines: MachineMarks? = nil) {
+    package init(project: ProjectStore) {
         self.project = project
-        self.machines = machines
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         [location, branch, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
@@ -176,7 +170,6 @@ package final class StatusBarView: Surface {
                 root: project.project.root,
                 name: project.project.name
             ) : ""
-        linkSuffix = shows ? machines?.link(ofWorkspace: workspace.path.path)?.statusBarSuffix ?? "" : ""
         // The title bar shows the main checkout's branch; the bar adds only a different one.
         branch.attributedStringValue =
             project.repository.hasRepositories && workspace.isMain || retired != nil
@@ -294,10 +287,9 @@ package final class StatusBarView: Surface {
         }
         let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + Dims.statusGap - Dims.labelSlack }
-        // Only the path: the branch button names the machine of the copy, and the link of a server's copy follows.
-        let suffix = linkSuffix
-        let locationRoom = right - Dims.statusPadding - afterWidth - (suffix.isEmpty ? 0 : measure(suffix))
-        let shownLocation = StatusBarFit.shown(locationPath, width: locationRoom, measure: measure) + suffix
+        // Only the path: the branch button names the machine of the copy, and the pane's strip its link.
+        let locationRoom = right - Dims.statusPadding - afterWidth
+        let shownLocation = StatusBarFit.shown(locationPath, width: locationRoom, measure: measure)
         if location.stringValue != shownLocation { location.stringValue = shownLocation }
         location.isHidden = shownLocation.isEmpty
         var x = Dims.statusPadding

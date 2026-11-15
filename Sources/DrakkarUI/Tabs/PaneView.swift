@@ -571,38 +571,31 @@ extension PaneView {
         return formatter.string(from: date)
     }
 
-    /// The strip of the pane's link to its agent on a server: a lost session, an expired sign-in, or the grey words
-    /// of a link that comes back by itself; none on this Mac.
+    /// The strip of the pane's link to its server, the same for every copy of a server's place: a lost session, an
+    /// expired sign-in, or the grey words of a link that comes back by itself; none on this Mac.
     fileprivate func showLink(in project: ProjectStore) {
         let marks = hooks.machines
-        let path = tab.map { project.workspace(of: $0).path.path }
-        let machine = path.flatMap { marks?.machine(of: .workspace($0)) }
-        var link = path.flatMap { marks?.link(ofWorkspace: $0) }
+        let path = tab.map { project.workspace(of: $0).path.path } ?? project.main.path.path
+        let root = project.project.root.path
+        let onServer = project.isServerPlace
+        let machine = marks?.machine(ofCopy: path, place: root, onServer: onServer)
+        var link = marks?.link(ofCopy: path, place: root, onServer: onServer)
         // The agent's own session ended with its server: Lost, whatever the server does now.
         if let ended = pane.endedWithMachine, pane.exit != nil, pane.retirement == nil {
             link = .lost(at: Self.lostTime(ended))
         }
-        let kind: ExitStrip.Kind? =
-            switch link {
-            case nil: nil
-            case .lost: .linkLost
-            case .signInExpired: .linkSignIn
-            case .reconnecting, .detached, .updating: .linkQuiet
-            }
+        let look = machine.flatMap { PaneLinkLook(link, on: $0.name, kind: pane.kind) }
         // An exit of its own comes first: the agent ended, whatever its machine does.
         let started = startStrip.isHidden && serverStartStrips.values.allSatisfy(\.isHidden)
-        let shown = exitStrip.isHidden && retiredStrip.isHidden && started ? kind : nil
+        let shown = exitStrip.isHidden && retiredStrip.isHidden && started ? look : nil
         for (strip, view) in linkStrips {
-            view.isHidden = strip != shown
+            view.isHidden = strip != shown?.strip
         }
-        guard let shown, let link, let machine, let strip = linkStrips[shown] else { return }
-        strip.show(.link(link, on: machine.name))
-        if pane.kind.isAgent {
-            status.show(
-                pane.displayStatus,
-                word: link.word,
-                color: link.isQuiet ? Theme.Color.textMuted : Theme.Color.statusError
-            )
+        guard let shown, let link, let machine, let strip = linkStrips[shown.strip] else { return }
+        strip.show(shown.shown)
+        // A quiet link's words are the strip's alone: the header keeps the agent's status.
+        if let word = shown.headerWord {
+            status.show(pane.displayStatus, word: word, color: Theme.Color.statusError)
         }
         strip.onPrimary = { [weak self] in
             guard let self else { return }

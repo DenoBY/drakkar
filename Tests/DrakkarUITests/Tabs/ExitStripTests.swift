@@ -87,6 +87,37 @@ struct ExitStripShownTests {
         )
     }
 
+    @Test("A place's main pane on a reconnecting server: the quiet strip names the server, the header no link word")
+    func placeMainReconnecting() throws {
+        let marks = MachineMarks(
+            machines: MachinesModel(
+                thisMac: MachineSummary(name: "This Mac", address: "Mac", kind: .thisMac),
+                servers: [MachineSummary(name: "HardBox", address: "me@hardbox", health: .connecting)]
+            )
+        )
+        marks.places[.branch("/srv/primrose")] = "HardBox"
+        marks.links["HardBox"] = .reconnecting
+        let link = marks.link(ofCopy: "/srv/primrose", place: "/srv/primrose", onServer: true)
+        let look = try #require(PaneLinkLook(link, on: "HardBox", kind: .claude))
+        #expect(look.strip == .linkQuiet)
+        #expect(look.shown.title == "Reconnecting to HardBox…")
+        #expect(look.shown.isQuiet)
+        #expect(look.headerWord == nil)
+        let shell = try #require(PaneLinkLook(link, on: "HardBox", kind: .shell))
+        #expect(shell.shown.note == "The shell keeps running there.")
+    }
+
+    @Test("Only a link the user acts on puts its word in the header; Claude's sign-in is no shell's business")
+    func headerWord() {
+        #expect(PaneLinkLook(.signInExpired, on: "dev-1", kind: .claude)?.headerWord == "sign-in expired")
+        #expect(PaneLinkLook(.lost(at: "03:12"), on: "dev-1", kind: .claude)?.headerWord == "lost")
+        #expect(PaneLinkLook(.lost(at: "03:12"), on: "dev-1", kind: .claude)?.strip == .linkLost)
+        #expect(PaneLinkLook(.detached(since: "21:40"), on: "dev-1", kind: .claude)?.headerWord == nil)
+        #expect(PaneLinkLook(.updating, on: "dev-1", kind: .claude)?.headerWord == nil)
+        #expect(PaneLinkLook(.signInExpired, on: "dev-1", kind: .shell) == nil)
+        #expect(PaneLinkLook(nil, on: "dev-1", kind: .claude) == nil)
+    }
+
     @Test("A terminal that did not start shows the time of the failure")
     func startFailed() {
         let shown = ExitStrip.Shown.startFailed(at: date)

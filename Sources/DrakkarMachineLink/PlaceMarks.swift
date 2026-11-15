@@ -161,13 +161,8 @@ package final class PlaceMarks {
     private func apply(_ wanted: [MarkedThing: String]) {
         guard let machines else { return }
         let marks = machines.marks
-        for thing in marked where wanted[thing] == nil {
-            marks.places[thing] = nil
-            if case .workspace(let path) = thing { marks.links[path] = nil }
-        }
+        for thing in marked where wanted[thing] == nil { marks.places[thing] = nil }
         for (thing, name) in wanted where marks.places[thing] != name { marks.places[thing] = name }
         marked = Set(wanted.keys)
-        // The links of the workspaces follow their machines' states.
-        machines.refresh()
     }
 }
