@@ -9,13 +9,15 @@ extension WorkspaceSettingsForm {
     /// copied (the default rules that find something, then the rest), each in the list's order.
     ///
     /// A preset shows only while the project has it; a line that names `.drakkar/workspace/` never shows. With
-    /// `order`, the lines keep the places it gives them, and the ones it lacks go last.
+    /// `order`, the lines keep the places it gives them, and the ones it lacks go last. A project on several machines
+    /// shows what any of them has (`elsewhere`), so the list is the same whichever machine is picked.
     ///
     /// - Parameters:
     ///   - lines: The lines of the list, in the order they were read or added.
     ///   - removedPresets: The presets the user removed.
     ///   - disk: What the main checkout says about the lines and the presets.
     ///   - carriesDrakkarFolder: True while Drakkar brings `.drakkar/workspace/` itself.
+    ///   - elsewhere: What every machine of the project that answered has of the list; empty on one machine.
     ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
     /// - Returns: The rows top to bottom.
     static func copyRows(
@@ -23,23 +25,29 @@ extension WorkspaceSettingsForm {
         removedPresets: [String],
         disk: CopyListDisk,
         carriesDrakkarFolder: Bool,
+        elsewhere: CopyListPresence = CopyListPresence(),
         order: [String]?
     ) -> [WorkspaceCopyRow] {
         let list = WorkspaceCopyList(rows: lines, removedPresets: removedPresets, presets: disk.presets)
         let facts = disk.facts
         let shown = lines.filter { line in
             if WorkspaceConfig.namesDrakkarFolder(line.path) { return false }
-            if let preset = disk.preset(named: line.path) { return facts.preset(preset.path)?.exists == true }
-            return !disk.defaultCopy.contains(line.path) || finds(disk.match(line.path))
+            if let preset = disk.preset(named: line.path) {
+                return facts.preset(preset.path)?.exists == true || elsewhere.finds(preset.path)
+            }
+            return !disk.defaultCopy.contains(line.path) || finds(disk.match(line.path)) || elsewhere.finds(line.path)
         }
-        func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk) }
-        let implicit = facts.shownPresets(of: list).map { CopyRow(path: $0.path, mode: .sync) }
+        func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk, elsewhere: elsewhere) }
+        let here = Set(facts.shownPresets(of: list).map(\.path))
+        let implicit = list.implicitPresets
+            .filter { here.contains($0.path) || elsewhere.shownPresets.contains($0.path) }
+            .map { CopyRow(path: $0.path, mode: .sync) }
         let synced = implicit + shown.filter { $0.mode == .sync }
         let copied = shown.filter { $0.mode == .copy }
         let defaults = copied.filter { disk.defaultCopy.contains($0.path) }
         let added = copied.filter { !disk.defaultCopy.contains($0.path) }
         let scripts =
-            carriesDrakkarFolder
+            carriesDrakkarFolder || elsewhere.carriesDrakkarFolder
             ? [WorkspaceCopyRow(pattern: drakkarFolderTitle, title: drakkarFolderTitle, kind: .scripts)] : []
         let rows = synced.map(row) + scripts + (defaults + added).map(row)
         guard let order else { return rows }
@@ -91,7 +99,7 @@ extension WorkspaceSettingsForm {
         }
     }
 
-    private static func finds(_ match: CopyMatch?) -> Bool {
+    static func finds(_ match: CopyMatch?) -> Bool {
         switch match {
         case .files, .file, .folder, .unknown: true
         case .notFound, nil: false
@@ -272,13 +280,57 @@ struct CopyListDisk: Hashable {
     }
 }
 
+/// What the machines of a project on several machines have of its copy list: the list shows a line any of them has,
+/// so it is the same whichever machine is picked.
+struct CopyListPresence: Hashable {
+    /// What some machine finds for each line and preset, by normalized path.
+    var matches: [String: CopyMatch] = [:]
+    /// The presets some machine has out of git or untracked: the list shows them synced without a line.
+    var shownPresets: Set<String> = []
+    /// True when some machine brings `.drakkar/workspace/` into its copies.
+    var carriesDrakkarFolder = false
+
+    /// True when some machine finds the line `pattern`.
+    func finds(_ pattern: String) -> Bool {
+        WorkspaceSettingsForm.finds(matches[WorkspaceCopyList.normalizedPath(pattern)])
+    }
+
+    /// The union of what each machine answered: a line found anywhere, the first machine's match for it.
+    ///
+    /// - Parameters:
+    ///   - found: What each machine finds, by the line as asked.
+    ///   - facts: Each machine's facts of the presets.
+    ///   - carries: Whether each machine brings `.drakkar/workspace/` into its copies.
+    /// - Returns: What the list shows of them all.
+    static func union(found: [[String: CopyMatch]], facts: [CopyListFacts], carries: [Bool]) -> CopyListPresence {
+        var presence = CopyListPresence(carriesDrakkarFolder: carries.contains(true))
+        for matches in found {
+            for (pattern, match) in matches where WorkspaceSettingsForm.finds(match) {
+                let path = WorkspaceCopyList.normalizedPath(pattern)
+                if !WorkspaceSettingsForm.finds(presence.matches[path]) { presence.matches[path] = match }
+            }
+        }
+        for machine in facts {
+            for preset in machine.presets {
+                let path = preset.preset.path
+                if preset.exists, presence.matches[path] == nil {
+                    presence.matches[path] = preset.preset.isFolder ? .folder : .file
+                }
+                if preset.isAvailable || machine.visibleToGit.contains(path) { presence.shownPresets.insert(path) }
+            }
+        }
+        return presence
+    }
+}
+
 extension CopyRow {
-    /// The row that shows the line.
-    fileprivate func row(_ disk: CopyListDisk) -> WorkspaceCopyRow {
+    /// The row that shows the line: its title as the machine that has it names it, a folder with its `/`.
+    fileprivate func row(_ disk: CopyListDisk, elsewhere: CopyListPresence = CopyListPresence()) -> WorkspaceCopyRow {
         let preset = disk.preset(named: path)
         let match = disk.match(path)
         let normalized = WorkspaceCopyList.normalizedPath(path)
-        let title = mode == .sync || preset != nil ? (match == .folder ? normalized + "/" : normalized) : path
+        let isFolder = WorkspaceSettingsForm.finds(match) ? match == .folder : elsewhere.matches[normalized] == .folder
+        let title = mode == .sync || preset != nil ? (isFolder ? normalized + "/" : normalized) : path
         let visiblePaths = mode == .copy ? disk.facts.visiblePaths(copyLine: path) : []
         return WorkspaceCopyRow(
             pattern: path,

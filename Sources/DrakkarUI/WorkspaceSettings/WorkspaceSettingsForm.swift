@@ -96,6 +96,17 @@ final class WorkspaceSettingsForm {
     private static var copyListEdits = 0
     /// The read the form starts with.
     @ObservationIgnored private var initialRead: Task<Void, Never>?
+    /// What every machine that answered has of the copy list, on a project on several machines.
+    ///
+    /// The list shows a line any of them has. Before the list is first edited, its lines take their places again
+    /// with it.
+    var elsewhere = CopyListPresence() {
+        didSet {
+            guard elsewhere != oldValue, order != nil, copyListEdit == 0 else { return }
+            order = nil
+            order = copyRows.map(\.orderKey)
+        }
+    }
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
     private(set) var drakkarFolder = DrakkarFolderFiles()
     private(set) var sharing: WorkspaceFileSharing = .committed
@@ -155,16 +166,21 @@ final class WorkspaceSettingsForm {
     /// it as theirs (``WorkspaceSettingsDraft/editedWaitingCommands``).
     var editedWaitingCommands: [PendingWorkspaceCommands.Command: String] { draft.editedWaitingCommands }
 
-    /// The lines of the copy list as shown (``copyRows(lines:removedPresets:disk:carriesDrakkarFolder:order:)``).
+    /// The lines of the copy list as shown
+    /// (``copyRows(lines:removedPresets:disk:carriesDrakkarFolder:elsewhere:order:)``).
     var copyRows: [WorkspaceCopyRow] {
         Self.copyRows(
             lines: draft.rows,
             removedPresets: draft.removedPresets,
             disk: disk,
             carriesDrakkarFolder: carriesDrakkarFolder,
+            elsewhere: elsewhere,
             order: order
         )
     }
+
+    /// The lines of the copy list as the list keeps them, shown or not.
+    var copyLines: [String] { draft.rows.map(\.path) }
 
     /// The presets Add file or folder suggests, as synced lines.
     var suggestions: [WorkspaceCopyRow] {

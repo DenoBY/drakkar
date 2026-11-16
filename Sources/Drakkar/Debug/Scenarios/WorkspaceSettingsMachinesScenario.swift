@@ -15,8 +15,9 @@ import Foundation
 /// the fields' notes stand under their names and ⓘ beside Setup shows the ports and variables while the pointer rests
 /// on it or on them, and keeps them on a click. Send ▾ opens Send to dev-1, Send to home-server and Send to all of
 /// them, and Send to dev-1 puts the file there only; a right click on `.env.shared`, on every machine, offers Send
-/// greyed out with `on every machine`. In the window at its smallest the
-/// card is one column, the files over the machine, and `not on home-server · Send` stands under `.env.testing`.
+/// greyed out with `on every machine`. Picking dev-1 leaves ALL MACHINES as it was, `.claude/settings.local.json`
+/// that only this Mac has too. In the window at its smallest the card is one column, the files over the machine, and
+/// `not on home-server · Send` stands under `.env.testing`.
 enum WorkspaceSettingsMachinesScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -36,7 +37,8 @@ enum WorkspaceSettingsMachinesScenario {
             + "wide window shows ALL MACHINES beside MACHINE; .env.testing says not on 2 machines · Send ▾ on its own "
             + "row, oauth.key not on home-server · Send; notes stand under the fields' names, ⓘ beside Setup shows "
             + "the ports and variables while the pointer rests on it or on them and keeps them on a click; Send ▾ › Send to dev-1 puts .env.testing on dev-1 only; a right click on "
-            + ".env.shared offers Send greyed out, on every machine; the window at its smallest shows one column, "
+            + ".env.shared offers Send greyed out, on every machine; MACHINE › dev-1 leaves the list as it was; "
+            + "the window at its smallest shows one column, "
             + "files over the machine, not on home-server · Send under .env.testing"
     ) { s in
         s.ui.exposeSwiftUIAccessibility()
@@ -49,12 +51,15 @@ enum WorkspaceSettingsMachinesScenario {
         try await showHelp(in: window, s: s)
         try await sendToOne(dev: repos.dev, home: repos.home, in: window, s: s)
         try await rightClickEverywhere(in: window, s: s)
+        try await pickAnotherMachine(in: window, s: s)
         try await narrow(window, s: s)
     }
 
     private static let several = ".env.testing"
     private static let one = "oauth.key"
     private static let everywhere = ".env.shared"
+    /// A line the list has by default and shows only where a machine has it.
+    private static let macOnly = ".claude/settings.local.json"
 
     /// sundial's checkouts: this Mac's, and those standing in for dev-1 and home-server.
     private struct Checkouts {
@@ -63,11 +68,11 @@ enum WorkspaceSettingsMachinesScenario {
         let home: URL
     }
 
-    /// sundial on this Mac with the three files, on dev-1 with `oauth.key` and `.env.shared`, on home-server with
-    /// `.env.shared` only; git ignores them all.
+    /// sundial on this Mac with the three files and `.claude/settings.local.json`, on dev-1 with `oauth.key` and
+    /// `.env.shared`, on home-server with `.env.shared` only; git ignores them all.
     private static func makeCheckouts(s: ScenarioContext) async throws -> Checkouts {
         try await s.prepare("Make sundial and two checkouts standing in for it on dev-1 and home-server") {
-            let ignore = [".gitignore": "\(several)\n\(one)\n\(everywhere)\n"]
+            let ignore = [".gitignore": "\(several)\n\(one)\n\(everywhere)\n.claude/\n"]
             let mac = try await s.disk.makeGitRepository("sundial")
             let dev = try await s.disk.makeGitRepository("sundial-dev-1")
             let home = try await s.disk.makeGitRepository("sundial-home-server")
@@ -75,6 +80,7 @@ enum WorkspaceSettingsMachinesScenario {
             for (file, repos) in [(several, [mac]), (one, [mac, dev]), (everywhere, [mac, dev, home])] {
                 for repo in repos { try s.disk.write("KEY=1\n", to: file, in: repo) }
             }
+            try s.disk.write("{}\n", to: macOnly, in: mac)
             return Checkouts(mac: mac, dev: dev, home: home)
         }
     }
@@ -84,13 +90,17 @@ enum WorkspaceSettingsMachinesScenario {
         try await s.prepare("Copy the three files, and open Workspace settings on three machines: servers need Docker")
         {
             let project = try s.ui.project(at: repos.mac)
-            let shown = project.workspaceSettings()
-            project.saveWorkspaceSettings(
-                setup: "bash setup.sh",
-                teardown: nil,
-                copy: shown.copy + [several, one, everywhere],
-                shown: shown
-            )
+            // The list is one for all machines: the replica of the shared settings brings it to the servers.
+            for repo in [repos.mac, repos.dev, repos.home] {
+                let place = try s.ui.project(at: repo)
+                let shown = place.workspaceSettings()
+                place.saveWorkspaceSettings(
+                    setup: repo == repos.mac ? "bash setup.sh" : nil,
+                    teardown: nil,
+                    copy: shown.copy + [several, one, everywhere],
+                    shown: shown
+                )
+            }
             let controller = try s.found(
                 window.windowController as? ProjectWindowController,
                 "the window's controller"
@@ -232,6 +242,35 @@ enum WorkspaceSettingsMachinesScenario {
         } expect: {
             try s.check(!s.ui.views(in: window).contains { $0 is PopupMenu }, "the menu closed", got: "open")
         }
+    }
+
+    /// MACHINE › dev-1 changes the right column only: ALL MACHINES lists the same lines, `.claude/` and
+    /// `.claude/settings.local.json` too, which only this Mac has.
+    private static func pickAnotherMachine(in window: NSWindow, s: ScenarioContext) async throws {
+        func lines() -> [String] { s.ui.views(in: window).compactMap { $0 as? MenuClickView }.map(\.label) }
+        let before = lines()
+        try s.check(
+            before.contains(macOnly) && before.contains(".claude/"),
+            "\(macOnly) and .claude/ in the list",
+            got: before.joined(separator: " | ")
+        )
+        try await s.step("Click Machine") {
+            try s.user.press(try s.ui.accessibleButton("Machine", in: window))
+        } expect: {
+            _ = try s.ui.accessibleButton("dev-1", in: window)
+        }
+        try await s.step("Click dev-1", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("dev-1", in: window))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet(
+                "Its own on each machine. Only you see these settings, on dev-1.",
+                in: window,
+                s: s
+            )
+            try ScenarioCheckFailure.requireEqual(lines(), before, "the lines of ALL MACHINES")
+            try requireOneRow(macOnly, saying: "not on 2 machines", in: window, s: s)
+        }
+        await s.shot("another-machine", of: window)
     }
 
     /// The window at its smallest: one column, the files over the machine, what a line lacks under it.

@@ -49,6 +49,7 @@ struct WorkspaceSettingsCopyListTests {
         removed: [String] = [],
         facts: CopyListFacts = presets,
         carries: Bool = false,
+        elsewhere: CopyListPresence = CopyListPresence(),
         order: [String]? = nil
     ) -> [WorkspaceCopyRow] {
         WorkspaceSettingsForm.copyRows(
@@ -61,6 +62,7 @@ struct WorkspaceSettingsCopyListTests {
                 defaultCopy: agents.defaultCopy
             ),
             carriesDrakkarFolder: carries,
+            elsewhere: elsewhere,
             order: order
         )
     }
@@ -107,6 +109,38 @@ struct WorkspaceSettingsCopyListTests {
         #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", ".drakkar/workspace/", ".env*", "Vendor/"])
         #expect(rows.map(\.kind) == [.line, .line, .line, .scripts, .line, .line])
         #expect(rows[4].meta == "2 files")
+    }
+
+    @Test("On several machines the list shows what any machine has, in the same places whichever is picked")
+    func anyMachine() {
+        let lines = [Self.copied(".claude/settings.local.json"), Self.copied("gone/")]
+        #expect(Self.rows(lines).map(\.title) == ["CLAUDE.md", ".claude/", "gone/"])
+        let local = PresetFacts(
+            preset: SyncPreset(path: "CLAUDE.local.md", agent: "claude", reader: "Claude Code", isFolder: false),
+            exists: true,
+            isIgnored: true
+        )
+        let elsewhere = CopyListPresence.union(
+            found: [[".claude/settings.local.json": .file, "gone/": .notFound], ["gone": .folder]],
+            facts: [CopyListFacts(presets: [local]), CopyListFacts()],
+            carries: [false, true]
+        )
+        #expect(elsewhere.shownPresets == ["CLAUDE.local.md"])
+        #expect(elsewhere.carriesDrakkarFolder)
+        #expect(elsewhere.finds("gone/") && elsewhere.finds("CLAUDE.local.md") && !elsewhere.finds("notes/"))
+        let rows = Self.rows(lines, elsewhere: elsewhere)
+        #expect(
+            rows.map(\.title) == [
+                "CLAUDE.md", ".claude/", "CLAUDE.local.md", ".drakkar/workspace/", ".claude/settings.local.json",
+                "gone/",
+            ]
+        )
+        // What the machine picked lacks says so as before: `not on …` beside it tells where it is.
+        #expect(rows.last?.meta == "not found")
+        // A preset named by a line shows while another machine has it.
+        let named = Self.rows([Self.synced("CLAUDE.local.md")], elsewhere: elsewhere)
+        #expect(named.map(\.title).contains("CLAUDE.local.md"))
+        #expect(!Self.rows([Self.synced("CLAUDE.local.md")]).map(\.title).contains("CLAUDE.local.md"))
     }
 
     @Test("A line keeps its place when its mode changes; lines added go last")

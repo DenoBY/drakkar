@@ -160,33 +160,45 @@ extension WorkspaceSettingsMachines {
         Task { await readCopyPresence() }
     }
 
-    /// The entry shown and its lines, as ``found`` is read for them.
+    /// The entry shown and its lines, shown or not, as ``found`` is read for them.
     private var currentPresenceKey: [String] {
-        [selection.shownName ?? ""] + form.copyRows.filter { $0.kind == .line }.map(\.pattern)
+        [selection.shownName ?? ""] + form.copyLines
     }
 
-    /// Reads what the lines of the copy list shown find on every machine that answers; a project on one machine
+    /// Reads what the lines of the copy list and the presets find on every machine that answers, and gives the
+    /// forms of the entry shown what any machine has (``WorkspaceSettingsForm/elsewhere``); a project on one machine
     /// reads nothing.
     func readCopyPresence() async {
         guard showsMachines else { return }
         presenceReads += 1
         let read = presenceReads
         presenceKey = currentPresenceKey
-        let patterns = Array(presenceKey.dropFirst())
+        let patterns = Array(presenceKey.dropFirst()) + form.disk.presets.map(\.path)
+        let isFromRepository = form.isFromRepository
         // Each machine is asked at once; a slow one does not hold the others back.
-        let reads = machines.indices.compactMap { index -> (Int, Task<[String: CopyMatch], Never>)? in
+        let reads = machines.indices.compactMap { index -> (Int, Task<MachineCopyPresence, Never>)? in
             guard isReachable(machines[index].name), let store = store(on: index) else { return nil }
-            return (index, Task { await store.copyMatches(patterns) })
+            return (index, Task { await MachineCopyPresence.read(patterns, on: store, isFromRepository) })
         }
         var found: [Int: [String: CopyMatch]] = [:]
+        var answered: [MachineCopyPresence] = []
         for (index, task) in reads {
-            let matches = await task.value
+            let machine = await task.value
             // A machine that could not be asked finds nothing: it tells nothing either.
-            if !matches.isEmpty { found[index] = matches }
+            guard !machine.matches.isEmpty else { continue }
+            found[index] = machine.matches
+            answered.append(machine)
         }
-        // Re-check after await: a later read, for lines added meanwhile or another project, has the last word.
-        guard read == presenceReads else { return }
+        // Re-check after await: a later read, for lines added meanwhile or another project, has the last word; one
+        // not started yet still makes this one stale.
+        guard read == presenceReads, presenceKey == currentPresenceKey else { return }
         self.found = found
+        presence = CopyListPresence.union(
+            found: answered.map(\.matches),
+            facts: answered.map(\.facts),
+            carries: answered.map(\.carriesDrakkarFolder)
+        )
+        form.elsewhere = presence
     }
 
     /// Send of `row`: the files go at once from the machine that has them to the machines of `picked` that answer and
@@ -256,5 +268,42 @@ extension WorkspaceSettingsMachines {
         guard inner.hasPrefix(outer) else { return "" }
         let path = WorkspaceCopyList.normalizedPath(String(inner.dropFirst(outer.count)))
         return path.isEmpty ? "" : path + "/"
+    }
+}
+
+/// What one machine has of the copy list of the entry shown.
+private struct MachineCopyPresence {
+    /// What the lines and the presets find there, by the line as asked.
+    var matches: [String: CopyMatch]
+    var facts: CopyListFacts
+    /// True when the machine brings `.drakkar/workspace/` into its copies.
+    var carriesDrakkarFolder: Bool
+
+    /// Reads `patterns`, the presets and `.drakkar/workspace/` on the machine of `store`.
+    ///
+    /// - Parameters:
+    ///   - patterns: The lines and the presets, as asked.
+    ///   - store: The entry shown, on the machine.
+    ///   - isFromRepository: True when the settings shown come from the project's file; the machine's own file says
+    ///     so for it when it has one.
+    /// - Returns: What the machine has.
+    static func read(_ patterns: [String], on store: ProjectStore, _ isFromRepository: Bool) async
+        -> MachineCopyPresence
+    {
+        // At once: each is a call to the machine.
+        async let asked = store.copyMatches(patterns)
+        async let presets = store.copyListFacts(for: [])
+        async let drakkarFolder = store.drakkarFolder()
+        let (matches, facts, folder) = await (asked, presets, drakkarFolder)
+        let sharing = folder.hasConfig ? await store.workspaceFileSharing() : .committed
+        return MachineCopyPresence(
+            matches: matches,
+            facts: facts,
+            carriesDrakkarFolder: WorkspaceSettingsForm.carries(
+                folder,
+                isFromRepository: isFromRepository || folder.hasConfig,
+                sharing: sharing
+            )
+        )
     }
 }

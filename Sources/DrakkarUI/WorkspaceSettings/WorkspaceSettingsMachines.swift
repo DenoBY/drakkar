@@ -53,6 +53,9 @@ final class WorkspaceSettingsMachines {
     /// What each machine that answered finds for the lines of the copy list shown, by machine, as last read
     /// (``readCopyPresence()``); a machine that is offline or did not answer has none.
     var found: [Int: [String: CopyMatch]] = [:]
+    /// What any machine that answered has of the copy list of the entry shown, as last read: every form of it shows
+    /// the same lines (``WorkspaceSettingsForm/elsewhere``).
+    @ObservationIgnored var presence = CopyListPresence()
     /// Counts the reads of ``found``: only the latest one is kept.
     @ObservationIgnored var presenceReads = 0
     /// The entry shown and the lines ``found`` was last read for.
@@ -158,12 +161,16 @@ final class WorkspaceSettingsMachines {
         if selections[index] == nil { follow(next) }
         selections[index] = next
         if let name = selection.shownName { next.select(named: name) }
+        // Before its first read ends, so its lines take the places they have on the machine shown.
+        next.form.elsewhere = presence
         return next
     }
 
     private func show(_ next: WorkspaceSettingsSelection, at index: Int) {
         guard index != selected else { return }
-        // The copy list is one for every machine: an edit made on another shows on this one.
+        // The copy list is one for every machine: an edit made on another shows on this one, and so do the lines
+        // another machine has.
+        next.form.elsewhere = presence
         takeLatestCopyList(into: next.form)
         if isCounting {
             selection.stopCounting()

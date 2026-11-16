@@ -80,6 +80,31 @@ struct WorkspaceSettingsMachinesTests {
         #expect(fixture.machines[0].inSentence == "this Mac")
     }
 
+    @Test("The copy list is the same whichever machine is picked: a line shows while any machine has it")
+    func listAcrossMachines() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let dev = fixture.dev.project.root
+        try FileManager.default.createDirectory(at: dev.appending(path: ".claude"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: dev.appending(path: ".claude/settings.local.json"))
+        let card = fixture.card(showing: fixture.mac)
+        await card.firstRead()
+        let titles = card.form.copyRows.map(\.title)
+        // A default line shows only where it finds something; this Mac lacks it, dev-1 has it.
+        let settings = try #require(card.form.copyRows.first { $0.title == ".claude/settings.local.json" })
+        #expect(card.absenceText(of: settings) == "not on this Mac")
+        card.select(1)
+        await card.form.firstRead()
+        #expect(card.form.project === fixture.dev)
+        #expect(card.form.copyRows.map(\.title) == titles)
+        card.select(0)
+        #expect(card.form.copyRows.map(\.title) == titles)
+        // On one machine the list shows only what that machine has.
+        let one = WorkspaceSettingsMachines(project: fixture.mac, machines: [fixture.machines[0]])
+        await one.firstRead()
+        #expect(!one.form.copyRows.map(\.title).contains(".claude/settings.local.json"))
+    }
+
     @Test("A project on one machine has no select, nor one the card does not know the machine of")
     func noSelect() throws {
         let fixture = try fixture()
