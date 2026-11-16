@@ -340,5 +340,34 @@ struct WorkspaceSettingsCopyListTests {
                     "a few seconds. The list comes from the repository: .drakkar/workspace/workspace.json or .worktreeinclude."
                 )
         )
+        #expect(WorkspaceSettingsForm.copyNote(fromRepository: false, copyListFiles: []).hasSuffix("few seconds. "))
+    }
+
+    @Test("On several machines the caption says what a machine lacking a name does, then where the list comes from")
+    func machinesCaption() {
+        let files = AgentAdapters.registry.copyListFiles
+        #expect(
+            WorkspaceSettingsForm.machinesCopyCaption(fromRepository: false, copyListFiles: files)
+                == "Each machine copies its own files; a name missing on a machine is skipped there. "
+                + "Also reads .worktreeinclude if there is one."
+        )
+        #expect(
+            WorkspaceSettingsForm.machinesCopyCaption(fromRepository: false, copyListFiles: [])
+                == WorkspaceSettingsForm.machinesCopyLead
+        )
+        #expect(
+            WorkspaceSettingsForm.machinesCopyCaption(fromRepository: true, copyListFiles: files)
+                .hasSuffix(
+                    "skipped there. The list comes from the repository: "
+                        + ".drakkar/workspace/workspace.json or .worktreeinclude."
+                )
+        )
+        // What copy and sync do moves behind ⓘ.
+        #expect(
+            WorkspaceSettingsForm.copyHelp == [
+                "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original.",
+                "Folders are cloned on APFS: no extra space, a big one takes a few seconds.",
+            ]
+        )
     }
 }

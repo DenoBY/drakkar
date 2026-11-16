@@ -9,8 +9,8 @@ import Foundation
 
 /// Workspace settings and Delete of a workspace on a server's place, which the window holds through its project's tab.
 ///
-/// On this Mac's place, ▾ › Workspace settings… opens on This Mac split in two: MACHINE with its select, then ALL
-/// MACHINES with the copy list, where `.env.testing`, only on this Mac, says `not on <server> · Send`; Send puts it
+/// On this Mac's place, ▾ › Workspace settings… opens on This Mac split in two: ALL MACHINES with the copy list, where
+/// `.env.testing`, only on this Mac, says `not on <server> · Send`, and MACHINE with its select; Send puts it
 /// on the server at once with a notice, and the line goes. Picking the server in the select shows the server's
 /// setup, and Done keeps an edit on the server, this Mac's setup as it was. The server's place
 /// shown, ▾ › Shell makes a workspace there with the server's setup; ▾ › Workspace settings… shows the server's
@@ -127,15 +127,19 @@ enum ServerPlaceDialogsScenario {
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
-            try WorkspaceSettingsScenario.requireSheet("Only you see these settings, on this Mac.", in: window, s: s)
+            try WorkspaceSettingsScenario.requireSheet(
+                "Its own on each machine. Only you see these settings, on this Mac.",
+                in: window,
+                s: s
+            )
             let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(editor.string, macSetup, "the Setup field: this Mac's")
             _ = try s.ui.accessibleButton("Machine", in: window)
-            for head in ["MACHINE", "its own on each machine", "ALL MACHINES", "each copies its own files"] {
+            for head in ["MACHINE", "ALL MACHINES"] {
                 try s.check(s.ui.showsText(head, in: window), "“\(head)” in the sheet", got: "none")
             }
             let missing = "not on \(server.name)"
-            try s.check(s.ui.showsText(missing, in: window), "“\(missing)” under \(envFile)", got: "none")
+            try s.check(s.ui.showsText(missing, in: window), "“\(missing)” beside \(envFile)", got: "none")
             _ = try s.ui.accessibleButton("Send \(envFile)", in: window)
         }
         await s.shot("settings-mac", of: window)
@@ -150,7 +154,7 @@ enum ServerPlaceDialogsScenario {
             try s.user.press(try s.ui.accessibleButton(server.name, in: window))
         } expect: {
             try WorkspaceSettingsScenario.requireSheet(
-                "Only you see these settings, on \(server.name).",
+                "Its own on each machine. Only you see these settings, on \(server.name).",
                 in: window,
                 s: s
             )
@@ -294,7 +298,7 @@ enum ServerPlaceDialogsScenario {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
         } expect: {
             try WorkspaceSettingsScenario.requireSheet(
-                "Only you see these settings, on \(server.name).",
+                "Its own on each machine. Only you see these settings, on \(server.name).",
                 in: window,
                 s: s
             )

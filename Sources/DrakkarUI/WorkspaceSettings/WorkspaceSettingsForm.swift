@@ -440,6 +440,43 @@ final class WorkspaceSettingsForm {
 
     // MARK: - Texts
 
+    /// What the line under Stored in of a project on several machines begins with.
+    static let machineLead = "Its own on each machine."
+
+    /// The help under ⓘ beside Setup of a project on several machines, a paragraph each, names of variables in
+    /// backticks: the ports each workspace gets, then the variables setup, full setup and teardown get.
+    ///
+    /// - Parameters:
+    ///   - place: Where the card shows the settings: a repository of a folder of several has its ports and its folder
+    ///     in each workspace.
+    ///   - name: The project's name.
+    /// - Returns: The paragraphs.
+    static func commandsHelp(place: WorkspaceSettingsPlace, name: String) -> [String] {
+        // In a workspace of a folder each project has its own ten, by its place in the folder.
+        let owner = if case .member = place { "Each project of a workspace" } else { "Each workspace" }
+        let ports = "\(owner) gets 10 ports: `$PORT`, `$DRAKKAR_PORT_BASE`…`$DRAKKAR_PORT_BASE+9`."
+        var variables =
+            "Setup, full setup and teardown get `$DRAKKAR_WORKSPACE` (ws-4), `$DRAKKAR_WORKSPACE_INDEX` (4) and "
+            + "`$DRAKKAR_WORKSPACE_KEY` (ws_4) for database names; ports come from `$DRAKKAR_PORT_BASE`."
+        if case .member(let folder) = place {
+            variables +=
+                " In a workspace of \(folder) they run in its `\(name)/` folder; `$DRAKKAR_PROJECTS` lists the "
+                + "projects in it."
+        }
+        return [ports, variables]
+    }
+
+    /// The name of ⓘ beside Setup: its tooltip, and the title of its help.
+    static let commandsHelpTitle = "Ports and variables"
+    /// The name of ⓘ beside the copy list.
+    static let copyHelpTitle = "Copy and sync"
+
+    /// A field's note as a line of its own under its name, such as `Runs when a deleted workspace is erased.`.
+    static func noteSentence(_ note: String) -> String {
+        guard let first = note.first else { return note }
+        return first.uppercased() + note.dropFirst() + "."
+    }
+
     /// The line under Stored in.
     ///
     /// - Parameters:

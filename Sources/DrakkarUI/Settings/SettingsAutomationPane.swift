@@ -144,22 +144,27 @@ struct SettingsIconButton: View {
     /// The tooltip and what VoiceOver reads.
     var name: String
     var isEnabled = true
+    /// The square it fills, hover and clicks.
+    var side: CGFloat = DesignTokens.Size.controlSm
+    var iconSize: CGFloat = SettingsIconButtonMetrics.icon
+    /// Lit as under the pointer, such as while the help it opened is shown.
+    var isLit = false
     var action: () -> Void
     @State private var isHovered = false
 
     private var color: RGBA {
         guard isEnabled else { return Theme.Color.textDisabled }
-        return isHovered ? Theme.Color.textBody : Theme.Color.textMuted
+        return isHovered || isLit ? Theme.Color.textBody : Theme.Color.textMuted
     }
 
     var body: some View {
         Button(action: action) {
             SettingsIcon(data: icon.pathData)
-                .icon(size: SettingsIconButtonMetrics.icon, color: color.color, lineWidth: icon.strokeWidth)
-                .frame(width: DesignTokens.Size.controlSm, height: DesignTokens.Size.controlSm)
+                .icon(size: iconSize, color: color.color, lineWidth: icon.strokeWidth)
+                .frame(width: side, height: side)
                 .background(
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .fill(isHovered && isEnabled ? Theme.Color.surfaceSelected.color : Color.clear)
+                        .fill((isHovered || isLit) && isEnabled ? Theme.Color.surfaceSelected.color : Color.clear)
                 )
                 .contentShape(Rectangle())
         }
@@ -171,7 +176,7 @@ struct SettingsIconButton: View {
     }
 }
 
-private enum SettingsIconButtonMetrics {
+enum SettingsIconButtonMetrics {
     static let icon: CGFloat = 16
 }
 

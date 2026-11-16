@@ -16,14 +16,18 @@ import SwiftUI
 ///
 /// In the window of a folder of several repositories the title lists the folder and its projects; each one
 /// picked shows its own settings, and Done keeps the edits of all (``WorkspaceSettingsSelection``). A project on
-/// two machines or more splits the card: the part of the machine picked in its head, then the copy list of all
-/// machines, each line saying which machines lack it, with Send; Done keeps the edits of every machine
-/// (``WorkspaceSettingsMachines``).
+/// two machines or more splits the card: the copy list of all machines, each line saying which machines lack it, with
+/// Send, beside the part of the machine picked in its head, or over it while the window is too narrow for the wide
+/// card; Done keeps the edits of every machine (``WorkspaceSettingsMachines``).
 @MainActor
 final class WorkspaceSettingsSheet {
     private let machines: WorkspaceSettingsMachines
     private let card: WorkspaceSettingsCard
     private var hosting: NSHostingView<AnyView>?
+    /// Whether the card shows a project on several machines in two columns, as the hosting view was last given.
+    private var isWide = false
+    /// The height the content wanted when last measured, in the layout of ``isWide``.
+    private var idealHeight: CGFloat?
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     private var reloadLoop: ObservationLoop?
@@ -65,6 +69,8 @@ final class WorkspaceSettingsSheet {
         self.askAgent = askAgent
         self.onDone = onDone
         card.onCancel = { [weak self] in self?.close(saving: false) }
+        // A window narrowed or widened past the wide card's room changes its layout.
+        card.onResize = { [weak self] in self?.render(measuring: false) }
         self.machines.onShow = { [weak self] selection in self?.followWaits(of: selection) }
     }
 
@@ -164,7 +170,12 @@ final class WorkspaceSettingsSheet {
     }
 
     /// Sizes the card to its content, at most the window less a margin; the body scrolls beyond that.
-    private func render() {
+    ///
+    /// A project on several machines takes the wide card in two columns while the window holds it with its margin.
+    ///
+    /// - Parameter measuring: Measures the content again; without it, as when the window resizes, the last height
+    ///   serves unless the layout changes.
+    private func render(measuring: Bool = true) {
         guard let host else { return }
         // A copy of the content that does not scroll tells the height it wants; reading the form here
         // makes the loop run again when a line or a pattern is added.
@@ -174,15 +185,24 @@ final class WorkspaceSettingsSheet {
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns,
             selection.waitingProjects, machines.found
         )
-        let ideal = NSHostingView(rootView: view(scrolls: false)).fittingSize.height.rounded(.up)
+        let room = host.bounds.width - WorkspaceSettingsMetrics.windowMargin
+        let wide = machines.showsMachines && room >= WorkspaceSettingsMetrics.wideWidth
+        let ideal =
+            !measuring && wide == isWide && idealHeight != nil
+            ? idealHeight ?? 0
+            : NSHostingView(rootView: view(scrolls: false, wide: wide)).fittingSize.height.rounded(.up)
+        idealHeight = ideal
         let height = min(ideal, host.bounds.height - WorkspaceSettingsMetrics.windowMargin)
-        let width = min(WorkspaceSettingsMetrics.width, host.bounds.width - WorkspaceSettingsMetrics.windowMargin)
-        if hosting == nil {
-            let hosting = NSHostingView(rootView: view(scrolls: true))
+        let width = min(wide ? WorkspaceSettingsMetrics.wideWidth : WorkspaceSettingsMetrics.width, room)
+        if let hosting {
+            if wide != isWide { hosting.rootView = view(scrolls: true, wide: wide) }
+        } else {
+            let hosting = NSHostingView(rootView: view(scrolls: true, wide: wide))
             hosting.sizingOptions = []
             card.addSubview(hosting)
             self.hosting = hosting
         }
+        isWide = wide
         card.frame = NSRect(
             x: ((host.bounds.width - width) / 2).rounded(),
             y: ((host.bounds.height - height) / 2).rounded(),
@@ -192,11 +212,12 @@ final class WorkspaceSettingsSheet {
         hosting?.frame = card.bounds
     }
 
-    private func view(scrolls: Bool) -> AnyView {
+    private func view(scrolls: Bool, wide: Bool) -> AnyView {
         AnyView(
             WorkspaceSettingsContent(
                 machines: machines,
                 scrolls: scrolls,
+                isWide: wide,
                 done: { [weak self] in self?.done() },
                 cancel: { [weak self] in self?.close(saving: false) },
                 askAgent: { [weak self] in self?.ask() },
@@ -358,6 +379,8 @@ final class WorkspaceSettingsSheet {
 /// The card's frame: chrome surface, control border, large corners; Esc closes it.
 private final class WorkspaceSettingsCard: Surface {
     var onCancel: (() -> Void)?
+    /// Told when the window under the card changes size.
+    var onResize: (() -> Void)?
 
     init() {
         super.init(
@@ -366,6 +389,8 @@ private final class WorkspaceSettingsCard: Surface {
             cornerRadius: DesignTokens.Radius.lg
         )
         clipsToBounds = true
+        // Without a flexible margin AppKit does not tell the card when the window resizes.
+        autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
     }
 
     @available(*, unavailable)
@@ -374,6 +399,11 @@ private final class WorkspaceSettingsCard: Surface {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func resize(withOldSuperviewSize oldSize: NSSize) {
+        super.resize(withOldSuperviewSize: oldSize)
+        onResize?()
+    }
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()

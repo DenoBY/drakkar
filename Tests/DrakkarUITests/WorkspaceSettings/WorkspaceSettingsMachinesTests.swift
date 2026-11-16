@@ -213,8 +213,13 @@ struct WorkspaceSettingsMachinesTests {
         #expect(several == CopyLineAbsence(machines: [1, 2], source: 0))
         #expect(
             WorkspaceSettingsMachines.absenceText(several ?? CopyLineAbsence(machines: []), names: ["dev-1", "nas"])
-                == "not on dev-1, nas"
+                == "not on 2 machines"
         )
+        #expect(
+            WorkspaceSettingsMachines.absenceText(CopyLineAbsence(machines: [1], source: 0), names: ["dev-1"])
+                == "not on dev-1"
+        )
+        #expect(WorkspaceSettingsForm.notOnHint(["dev-1", "nas"]) == "Not on dev-1, nas")
         // nas offline tells nothing: only dev-1 lacks it.
         #expect(
             WorkspaceSettingsMachines.absence(of: ".env*", found: [0: has, 1: lacks], shown: 1)
@@ -283,8 +288,28 @@ struct WorkspaceSettingsMachinesTests {
         card.form.addCopy([fixture.mac.project.root.appending(path: "oauth.key")])
         await card.readCopyPresence()
         let row = try #require(card.form.copyRows.first { $0.title == "oauth.key" })
-        #expect(card.absenceText(of: row) == "not on this Mac, home-server")
+        #expect(card.absenceText(of: row) == "not on 2 machines")
+        #expect(card.absenceHint(of: row) == "Not on this Mac, home-server")
         #expect(card.absence(of: row)?.source == 1)
+        #expect(
+            card.sendChoices(of: row) == [
+                CopySendChoice(
+                    title: "Send to This Mac",
+                    targets: [0],
+                    hint: "Sends it from dev-1 to this Mac now"
+                ),
+                CopySendChoice(
+                    title: "Send to home-server",
+                    targets: [2],
+                    hint: "Sends it from dev-1 to home-server now"
+                ),
+                CopySendChoice(
+                    title: "Send to all of them",
+                    targets: [0, 2],
+                    hint: "Sends it from dev-1 to this Mac and home-server now"
+                ),
+            ]
+        )
         // What the line finds where it is, not `not found`.
         #expect(card.meta(of: row).isEmpty)
 
@@ -299,6 +324,58 @@ struct WorkspaceSettingsMachinesTests {
             return
         }
         #expect(notice.title == "Sent oauth.key to This Mac, home-server")
+    }
+
+    @Test("Send to one machine of a line several lack puts it there only; the line then names the one still lacking it")
+    func sendToOnePicked() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = WorkspaceSettingsMachines(project: fixture.mac, machines: fixture.machines)
+        try addCopy(".env.testing", of: fixture.mac, in: card)
+        await card.readCopyPresence()
+        let row = try #require(card.form.copyRows.first { $0.title == ".env.testing" })
+        #expect(card.absenceText(of: row) == "not on 2 machines")
+
+        await card.send(row, to: [1])
+        let sent = { (project: ProjectStore) in
+            FileManager.default.fileExists(atPath: project.project.root.appending(path: ".env.testing").path())
+        }
+        #expect(sent(fixture.dev) && !sent(fixture.home))
+        #expect(card.absenceText(of: row) == "not on home-server")
+        #expect(card.absenceHint(of: row) == nil)
+        #expect(card.sendChoices(of: row)?.map(\.title) == ["Send to home-server"])
+
+        await card.send(row, to: [2])
+        #expect(card.absenceText(of: row) == nil)
+        // Everywhere: the menu of a right click says why it has nothing to send.
+        #expect(
+            card.sendChoices(of: row) == [CopySendChoice(title: "Send", targets: [], note: "on every machine")]
+        )
+        // `.drakkar/workspace/` has no menu.
+        let scripts = WorkspaceCopyRow(pattern: ".drakkar/workspace/", title: ".drakkar/workspace/", kind: .scripts)
+        #expect(card.sendChoices(of: scripts) == nil)
+    }
+
+    @Test("On two machines the grey item of a right click names the other machine and why")
+    func greySendOnTwoMachines() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        let card = WorkspaceSettingsMachines(project: fixture.mac, machines: Array(fixture.machines.prefix(2)))
+        try addCopy(".env.testing", of: fixture.mac, in: card)
+        try Data("KEY=1\n".utf8).write(to: fixture.dev.project.root.appending(path: ".env.testing"))
+        card.form.addCopy([fixture.mac.project.root.appending(path: "gone.txt")])
+        await card.readCopyPresence()
+        let everywhere = try #require(card.form.copyRows.first { $0.title == ".env.testing" })
+        #expect(
+            card.sendChoices(of: everywhere)
+                == [CopySendChoice(title: "Send to dev-1", targets: [], note: "on every machine")]
+        )
+        let nowhere = try #require(card.form.copyRows.first { $0.title == "gone.txt" })
+        #expect(
+            card.sendChoices(of: nowhere)
+                == [CopySendChoice(title: "Send to dev-1", targets: [], note: "not on any machine")]
+        )
+        #expect(card.sendChoices(of: nowhere)?.first?.isEnabled == false)
     }
 
     @Test("Send of a pattern sends the files it finds; a line no machine has says so, without Send")
@@ -375,6 +452,33 @@ struct WorkspaceSettingsMachinesTests {
         let row = WorkspaceCopyRow(pattern: "gone.txt", title: "gone.txt", kind: .line, meta: "not found")
         #expect(card.absenceText(of: row) == nil)
         #expect(card.meta(of: row) == "not found")
+    }
+
+    @Test("On several machines each note is a sentence under its name, and the ports and variables wait behind ⓘ")
+    func help() {
+        #expect(
+            WorkspaceSettingsForm.noteSentence("runs when a deleted workspace is erased")
+                == "Runs when a deleted workspace is erased."
+        )
+        #expect(
+            WorkspaceSettingsForm.commandsHelp(place: .project, name: "sundial") == [
+                "Each workspace gets 10 ports: `$PORT`, `$DRAKKAR_PORT_BASE`…`$DRAKKAR_PORT_BASE+9`.",
+                "Setup, full setup and teardown get `$DRAKKAR_WORKSPACE` (ws-4), `$DRAKKAR_WORKSPACE_INDEX` (4) and "
+                    + "`$DRAKKAR_WORKSPACE_KEY` (ws_4) for database names; ports come from `$DRAKKAR_PORT_BASE`.",
+            ]
+        )
+        let member = WorkspaceSettingsForm.commandsHelp(place: .member(folder: "ivroshe"), name: "api")
+        #expect(member.first?.hasPrefix("Each project of a workspace gets 10 ports") == true)
+        #expect(
+            member.last?.hasSuffix(
+                "In a workspace of ivroshe they run in its `api/` folder; `$DRAKKAR_PROJECTS` lists the projects in it."
+            ) == true
+        )
+        let shown = InfoPopover(title: "Ports and variables", paragraphs: member, width: 320)
+        #expect(
+            shown.texts.first
+                == "Each project of a workspace gets 10 ports: $PORT, $DRAKKAR_PORT_BASE…$DRAKKAR_PORT_BASE+9."
+        )
     }
 
     @Test("The line under Stored in names the machine while the card offers several")

@@ -844,15 +844,22 @@ struct SettingsLink: View {
     var font: Font?
     /// True to light up in `accent-text-hover` under the pointer, as a link in a line of text.
     var hovers = false
+    /// A chevron after the title, of this size, for a link that opens a menu.
+    var chevron: CGFloat?
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
     @State private var hovering = false
 
     var body: some View {
+        let color = (hovers && hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).color
         Button(action: action) {
-            Text(title)
-                .font(font ?? fonts.small)
-                .foregroundStyle((hovers && hovering ? Theme.Color.accentTextHover : Theme.Color.accentText).color)
+            HStack(spacing: DesignTokens.Space.s2) {
+                Text(title).font(font ?? fonts.small).foregroundStyle(color)
+                if let chevron {
+                    SettingsIcon(data: Icon.chevronDown.pathData)
+                        .icon(size: chevron, color: color, lineWidth: Icon.chevronDown.strokeWidth)
+                }
+            }
         }
         .settingsButtonStyle()
         .onHover { hovering = $0 }

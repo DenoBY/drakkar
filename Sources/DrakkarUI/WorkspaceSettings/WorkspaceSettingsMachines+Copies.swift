@@ -11,7 +11,21 @@ struct CopyLineAbsence: Hashable {
     var source: Int?
 }
 
-/// The copy list across the project's machines: what each line finds on each machine, and Send under a line to the
+/// An item of the menu of Send of a line of the copy list.
+struct CopySendChoice: Hashable {
+    /// `Send to dev-1`, `Send to all of them`.
+    var title: String
+    /// The machines it sends to, by their place in the Machine select; empty for a grey item.
+    var targets: [Int]
+    /// The tooltip: `Sends it from this Mac to dev-1 now`.
+    var hint: String?
+    /// Why a grey item is grey, at its right: `on every machine`.
+    var note: String?
+
+    var isEnabled: Bool { !targets.isEmpty }
+}
+
+/// The copy list across the project's machines: what each line finds on each machine, and Send of a line to the
 /// machines that lack it.
 extension WorkspaceSettingsMachines {
     /// The machines that lack the line `pattern`, by what each machine that answered finds; `nil` when none lacks
@@ -47,10 +61,11 @@ extension WorkspaceSettingsMachines {
         return matches[pattern] ?? matches[path] ?? matches[path + "/"]
     }
 
-    /// `not on dev-1, nas` under a line, by the machines as a sentence names them; `not on any machine` when none
-    /// that answers has it.
+    /// `not on dev-1` beside a line one machine lacks, `not on 2 machines` beside one several lack, by the machines as
+    /// a sentence names them; `not on any machine` when none that answers has it.
     static func absenceText(_ absence: CopyLineAbsence, names: [String]) -> String {
-        absence.source == nil ? "not on any machine" : "not on " + names.joined(separator: ", ")
+        guard absence.source != nil else { return WorkspaceSettingsForm.onNoMachineNote }
+        return names.count == 1 ? "not on " + names[0] : WorkspaceSettingsForm.notOnMachines(names.count)
     }
 
     /// The machines that lack `row`; `nil` for a project on one machine, `.drakkar/workspace/`, and a line every
@@ -60,15 +75,69 @@ extension WorkspaceSettingsMachines {
         return Self.absence(of: row.pattern, found: found, shown: selected)
     }
 
-    /// The line under `row`, `not on dev-1`; `nil` for none.
+    /// What `row` says of the machines that lack it, `not on dev-1`; `nil` for none.
     func absenceText(of row: WorkspaceCopyRow) -> String? {
         absence(of: row).map { absence in
             Self.absenceText(absence, names: absence.machines.map { machines[$0].inSentence })
         }
     }
 
-    /// What `row` finds, after its name: on a project on several machines never `not found`, which the line under
-    /// it says better; what the machine Send takes it from finds when the one shown lacks it.
+    /// The tooltip of `not on 2 machines` beside `row`, `Not on dev-1, nas`; `nil` unless several machines lack it.
+    func absenceHint(of row: WorkspaceCopyRow) -> String? {
+        guard let absence = absence(of: row), absence.source != nil, absence.machines.count > 1 else { return nil }
+        return WorkspaceSettingsForm.notOnHint(absence.machines.map { machines[$0].inSentence })
+    }
+
+    /// The items of the menu of Send of `row`, from Send beside it or a right click on it: one per machine that lacks
+    /// it, then, for several, one to all of them; a single grey item saying why when it has nothing to send, `on
+    /// every machine` or `not on any machine`. `nil` without a menu: a project on one machine, `.drakkar/workspace/`,
+    /// and a line nothing tells about on some machine, offline, not read yet or one it cannot check.
+    func sendChoices(of row: WorkspaceCopyRow) -> [CopySendChoice]? {
+        guard showsMachines, row.kind == .line else { return nil }
+        let lacking = absence(of: row)
+        if lacking == nil, !hasEverywhere(row) { return nil }
+        guard let absence = lacking, let source = absence.source else {
+            let others = machines.indices.filter { $0 != selected }
+            let title =
+                others.count == 1
+                ? WorkspaceSettingsForm.sendToTitle(machines[others[0]].name) : WorkspaceSettingsForm.sendTitle
+            let why =
+                lacking == nil ? WorkspaceSettingsForm.onEveryMachineNote : WorkspaceSettingsForm.onNoMachineNote
+            return [CopySendChoice(title: title, targets: [], hint: nil, note: why)]
+        }
+        let from = machines[source].inSentence
+        var choices = absence.machines.map { index in
+            CopySendChoice(
+                title: WorkspaceSettingsForm.sendToTitle(machines[index].name),
+                targets: [index],
+                hint: WorkspaceSettingsForm.sendHint(from: from, to: [machines[index].inSentence])
+            )
+        }
+        if absence.machines.count > 1 {
+            let names = absence.machines.map { machines[$0].inSentence }
+            choices.append(
+                CopySendChoice(
+                    title: WorkspaceSettingsForm.sendToAllTitle,
+                    targets: absence.machines,
+                    hint: WorkspaceSettingsForm.sendHint(from: from, to: names)
+                )
+            )
+        }
+        return choices
+    }
+
+    /// Whether every machine of the project answered that it has `row`.
+    private func hasEverywhere(_ row: WorkspaceCopyRow) -> Bool {
+        machines.indices.allSatisfy { index in
+            switch Self.match(row.pattern, in: found[index]) {
+            case .files, .file, .folder: true
+            case .notFound, .unknown, nil: false
+            }
+        }
+    }
+
+    /// What `row` finds, its label: on a project on several machines never `not found`, which `not on dev-1` says
+    /// better; what the machine Send takes it from finds when the one shown lacks it.
     func meta(of row: WorkspaceCopyRow) -> String {
         let notFound = WorkspaceSettingsForm.matchText(.notFound)
         guard showsMachines, row.meta == notFound || row.meta.isEmpty, row.kind == .line, row.preset == nil else {
@@ -120,11 +189,13 @@ extension WorkspaceSettingsMachines {
         self.found = found
     }
 
-    /// Send under `row`: the files go at once from the machine that has them to every machine that answers and
-    /// lacks them, where files differ once the user says Replace; the line goes once they are there.
-    func send(_ row: WorkspaceCopyRow) async {
+    /// Send of `row`: the files go at once from the machine that has them to the machines of `picked` that answer and
+    /// lack them, every such machine when `nil`, where files differ once the user says Replace; the line goes
+    /// once they are there.
+    func send(_ row: WorkspaceCopyRow, to picked: [Int]? = nil) async {
         guard let absence = absence(of: row), let from = absence.source, let source = end(on: from) else { return }
-        let targets = absence.machines.compactMap(end(on:))
+        let lacking = absence.machines.filter { picked?.contains($0) ?? true }
+        let targets = lacking.compactMap(end(on:))
         guard !targets.isEmpty else { return }
         // The notice is the project's tab's: Show on <machine> opens the place there.
         let store = machines[selected ?? from].store.tabStore

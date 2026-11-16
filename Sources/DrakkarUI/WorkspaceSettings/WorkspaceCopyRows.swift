@@ -168,7 +168,7 @@ extension WorkspaceSettingsForm {
     /// How many files the tooltip of Ignore on this Mac names before `and 3 more`.
     static let ignoreHintNames = 5
 
-    /// The link after `not on dev-1` under a line some machines of the project lack.
+    /// The link after `not on dev-1` beside a line some machines of the project lack.
     static let sendTitle = "Send"
 
     /// The tooltip of Send: `Sends it from this Mac to dev-1 and nas now`.
@@ -178,8 +178,30 @@ extension WorkspaceSettingsForm {
         return "Sends it from \(source) to \(names) now"
     }
 
-    /// The end of the note under the copy list of a project on several machines.
-    static let missingNote = "A name missing on a machine is skipped there."
+    /// An item of the menu of Send: `Send to dev-1`.
+    static func sendToTitle(_ machine: String) -> String {
+        "Send to \(machine)"
+    }
+
+    /// The last item of the menu of Send to several machines.
+    static let sendToAllTitle = "Send to all of them"
+    /// Why Send is grey in the menu of a line every machine has.
+    static let onEveryMachineNote = "on every machine"
+    /// Why Send is grey in the menu of a line no machine has.
+    static let onNoMachineNote = "not on any machine"
+
+    /// `not on 2 machines` beside a line several machines lack.
+    static func notOnMachines(_ count: Int) -> String {
+        "not on \(count) machines"
+    }
+
+    /// The tooltip of `not on 2 machines` and of its Send: `Not on dev-1, nas`.
+    static func notOnHint(_ machines: [String]) -> String {
+        "Not on " + machines.joined(separator: ", ")
+    }
+
+    /// What the caption of the copy list of a project on several machines begins with.
+    static let machinesCopyLead = "Each machine copies its own files; a name missing on a machine is skipped there."
 
     /// The tooltip of a preset's tag: who reads the file.
     static func tagHint(_ preset: SyncPreset) -> String {
@@ -200,14 +222,31 @@ extension WorkspaceSettingsForm {
     ///   - copyListFiles: The agents' copy-list files read without a project file, such as `.worktreeinclude`.
     /// - Returns: What the list keeps and where it comes from.
     static func copyNote(fromRepository: Bool, copyListFiles: [String]) -> String {
+        copyHelp.map { $0 + " " }.joined()
+            + copySource(fromRepository: fromRepository, copyListFiles: copyListFiles)
+    }
+
+    /// What copy and sync do: the note under the copy list, and the help under ⓘ of a project on several machines.
+    static let copyHelp = [
+        "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original.",
+        "Folders are cloned on APFS: no extra space, a big one takes a few seconds.",
+    ]
+
+    /// Where the list comes from: the repository's files, or the agents' copy-list files it also reads; empty when
+    /// neither.
+    static func copySource(fromRepository: Bool, copyListFiles: [String]) -> String {
         let files = copyListFiles.joined(separator: " or ")
-        let source =
-            fromRepository
+        return fromRepository
             ? "The list comes from the repository: "
                 + ([WorkspaceConfig.relativePath] + copyListFiles).joined(separator: " or ") + "."
             : files.isEmpty ? "" : "Also reads \(files) if there is one."
-        return "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
-            + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. " + source
+    }
+
+    /// The caption under the head of the copy list of a project on several machines: what a machine lacking a name
+    /// does, then where the list comes from.
+    static func machinesCopyCaption(fromRepository: Bool, copyListFiles: [String]) -> String {
+        let source = copySource(fromRepository: fromRepository, copyListFiles: copyListFiles)
+        return source.isEmpty ? machinesCopyLead : machinesCopyLead + " " + source
     }
 }
 
