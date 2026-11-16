@@ -407,7 +407,8 @@ final class FakeWorktrees: WorktreeManager, Sendable {
     /// Makes listing the worktrees fail, as when git cannot run.
     let failList = Mutex(false)
     let createdOptions = Mutex<[WorkspaceOptions]>([])
-    /// Runs once after the list is read and before it is returned, to make it stale.
+    /// Runs once after the window's next read of the list and before the list is returned, to make it stale; this
+    /// Mac's host's own reads, such as its count of the agents' workspaces, pass it by.
     let beforeList = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
     /// The preferences each creation got.
     let createdPreferences = Mutex<[ProjectPreferences]>([])
@@ -582,16 +583,27 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
     }
 
+    /// Who reads the list: the window runs ``beforeList``, this Mac's host does not.
+    enum Reader {
+        case window, host
+    }
+
     func workspaces(in project: URL) async throws -> [Workspace] {
+        try await workspaces(in: project, for: .window)
+    }
+
+    func workspaces(in project: URL, for reader: Reader) async throws -> [Workspace] {
         if failList.withLock({ $0 }) {
             throw WorktreeError.git(.commandFailed(command: "worktree list", status: 128, message: "fatal"))
         }
         let names = git.repository.withLock { $0.workspaces }
-        let hook = beforeList.withLock { hook in
-            defer { hook = nil }
-            return hook
+        if reader == .window {
+            let hook = beforeList.withLock { hook in
+                defer { hook = nil }
+                return hook
+            }
+            if let hook { await hook() }
         }
-        if let hook { await hook() }
         // A worktree outside the workspaces folder is not a workspace of the project.
         let elsewhere = Workspace(name: "other", path: URL(filePath: "/elsewhere/other/"), branch: "x", isMain: false)
         let branch = git.repository.withLock { $0.branch }
@@ -665,8 +677,17 @@ final class FakeInventory: WorktreeInventory, Sendable {
     }
 
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        try await inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot, for: .window)
+    }
+
+    func inventory(
+        of repository: URL,
+        legacyFolder: String,
+        drakkarRoot: URL?,
+        for reader: FakeWorktrees.Reader
+    ) async throws -> Inventory {
         let gone = goneWorkspaces.withLock { $0 }
-        let listed = try await worktrees.workspaces(in: repository).map { workspace in
+        let listed = try await worktrees.workspaces(in: repository, for: reader).map { workspace in
             Worktree(
                 path: workspace.path,
                 head: "abc",
@@ -703,7 +724,12 @@ final class MarkedInventory: WorktreeInventory, Sendable {
     }
 
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
-        var listed = try await base.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+        var listed = try await base.inventory(
+            of: repository,
+            legacyFolder: legacyFolder,
+            drakkarRoot: drakkarRoot,
+            for: .host
+        )
         let removed = base.worktrees.removed.withLock { $0 }
         listed.entries.removeAll { removed.contains($0.worktree.path.standardizedFileURL) }
         let made = base.worktrees.createdOptions.withLock { $0 }
