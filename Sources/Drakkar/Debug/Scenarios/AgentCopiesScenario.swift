@@ -20,8 +20,8 @@ import Foundation
 /// main move; one still on the branch the hook made goes by itself then, after its subagent stopped
 /// unmerged, without Clean up, and so does one whose subagent renamed that branch (`git branch -m`), its
 /// row naming the new branch; a clean one on a branch of its own stays until Clean up, which asks first. A
-/// copy the hook added in the agents folder is an agent worktree before its marker is written, never a row of
-/// WORKSPACES.
+/// copy the hook added in the agents folder is in no list before its marker is written, never a row of
+/// WORKSPACES, and shows under its tab once the marker names it.
 ///
 /// A copy made from a workspace gets the project's copy list from that workspace, without setup, with
 /// the workspace's `.drakkar/workspace/` that git does not see, and its `.claude/settings.local.json`, with no
@@ -76,8 +76,8 @@ enum AgentCopiesScenario {
             + "⌘↵ delete · Esc cancel and ⌘↵ takes the merged copy; a copy made by the real "
             + "worktree-create hook from a workspace's claude gets vendor/ and .claude/settings.local.json of "
             + ".worktreeinclude and the .drakkar/workspace/ scripts git does not see from that workspace, without setup, and "
-            + "no .claude link under a folder-only .claude/ pattern; a copy in the agents folder is an agent "
-            + "worktree before its marker, never in WORKSPACES, and goes under its tab once the marker lands"
+            + "no .claude link under a folder-only .claude/ pattern; a copy in the agents folder is in no list "
+            + "before its marker, never in WORKSPACES, and shows under its tab once the marker lands"
     ) { s in
         let (repo, copy) = try await s.prepare(
             "Make shop with a .drakkar/workspace/ script and a subagent's copy with a commit of its own"
@@ -250,9 +250,9 @@ enum AgentCopiesScenario {
 
     static let earlyName = "agent-a5e5e5e"
 
-    /// `worktree-create` adds the copy before it writes the marker: in between, and for good when the hook
-    /// fails there, the copy in the agents folder is main's agent worktree without an owner, never a
-    /// workspace; the marker then puts it under the tab whose claude asked for it.
+    /// `worktree-create` adds the copy before it writes the marker: in between the copy in the agents folder is
+    /// in no list, not a workspace and no agent worktree yet; the marker then puts it under the tab whose claude
+    /// asked for it.
     private static func beforeItsMarker(
         repo: URL,
         project: ProjectStore,
@@ -283,8 +283,11 @@ enum AgentCopiesScenario {
         } expect: {
             try requireNotWorkspace(copy, project: project, s: s)
             let copies = project.agentWorktrees(of: project.main)
-            let model = try s.found(copies.first { same($0.path, copy) }, "\(name) among main's agent worktrees")
-            try s.check(project.ownerTab(of: model) == nil, "no owner tab yet", got: "a tab")
+            try s.check(
+                !copies.contains { same($0.path, copy) },
+                "\(name) not among main's agent worktrees until its marker names its tab",
+                got: "\(copies.map(\.path.lastPathComponent))"
+            )
         }
 
         try await s.prepare("worktree-create writes the marker of \(name) for the claude pane") {

@@ -24,7 +24,8 @@ extension ProjectStore {
     ///
     /// Known models are kept, with their tabs, names and counts. A copy git no longer lists, or whose
     /// folder is gone, turns missing while it has tabs, so its agents keep running until Forget; without
-    /// tabs it leaves the list.
+    /// tabs it leaves the list. A new subagent's copy stays out until its marker names the tab it goes under
+    /// (``markerWaitStart(of:isKnown:firstListing:)``).
     func adopt(_ inventory: Inventory) {
         let present = presentWorkspaces
         defer { tellWorkspacesLost(present: present) }
@@ -48,13 +49,20 @@ extension ProjectStore {
                 lists.add(model, parent: main.path)
             }
         }
+        var awaitingMarker: [String: ContinuousClock.Instant] = [:]
         for entry in entries where entry.kind != .workspace && entry.kind != .legacyWorkspace {
+            let key = PathKey.normalized(entry.worktree.path)
+            if let since = markerWaitStart(of: entry, isKnown: known[key] != nil, firstListing: before == nil) {
+                awaitingMarker[key] = since
+                if .now < since + markerWait { continue }
+            }
             let parent = displayParent(of: entry, in: inventory, workspaces: lists.workspaces)
             let shownParent: URL? = if case .agent = entry.kind { parent } else { nil }
             if let model = listedModel(for: entry, parent: shownParent, known: known, savedNames: savedNames) {
                 lists.add(model, parent: parent)
             }
         }
+        copiesAwaitingMarker = awaitingMarker
         // Copies git stopped listing stay where they were while they have tabs.
         let listed = Set(entries.map { PathKey.normalized($0.worktree.path) })
         for model in copies where !listed.contains(PathKey.normalized(model.path)) && !tabs(for: model).isEmpty {

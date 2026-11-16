@@ -138,28 +138,37 @@ struct CopyOwnerTests {
         #expect(names(under: fixture.second, fixture).isEmpty)
     }
 
-    @Test("Before the hook writes its marker, or when it fails to, the copy is the workspace's own, not a workspace")
+    /// Adds the copy `name` to main's agents folder as the hook does up to `git worktree add`, with a commit of
+    /// its own so nothing removes it, and lists the worktrees again.
+    private func addBeforeMarker(_ name: String, _ fixture: Fixture) async throws -> URL {
+        let main = fixture.project.main.path
+        let folder = try #require(fixture.project.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName))
+        let path = folder.appending(path: name, directoryHint: .isDirectory)
+        let add = ["worktree", "add", "--quiet", "-b", "drakkar/\(name)", path.path(percentEncoded: false), "HEAD"]
+        try await fixture.disk.git(add, in: main)
+        try fixture.disk.write("work.txt", "\(name)\n", in: path)
+        _ = try await fixture.disk.commitAll("work of \(name)", in: path)
+        await fixture.project.refreshGit()
+        return path
+    }
+
+    /// The agents' copies, workspaces and other worktrees `project` lists at `path`.
+    private func listed(_ path: URL, in project: ProjectStore) -> [WorkspaceModel] {
+        let key = PathKey.normalized(path)
+        let all = Array(project.agentWorktrees.values.joined()) + project.workspaces + project.externalWorktrees
+        return all.filter { PathKey.normalized($0.path) == key }
+    }
+
+    @Test("Before the hook writes its marker the copy is listed nowhere; the marker puts it under its tab at once")
     func copyBeforeMarker() async throws {
         let fixture = try await fixture()
-        let main = fixture.project.main.path
-        // As the hook does it, up to `git worktree add`.
-        let folder = try #require(fixture.project.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName))
-        let path = folder.appending(path: "feat-early", directoryHint: .isDirectory)
-        let add = ["worktree", "add", "--quiet", "-b", "drakkar/feat-early", path.path(percentEncoded: false), "HEAD"]
-        try await fixture.disk.git(add, in: main)
-        try fixture.disk.write("work.txt", "early\n", in: path)
-        _ = try await fixture.disk.commitAll("work of feat-early", in: path)
+        fixture.project.markerWait = .seconds(600)
+        let path = try await addBeforeMarker("feat-early", fixture)
+        #expect(listed(path, in: fixture.project).isEmpty)
         await fixture.project.refreshGit()
+        #expect(listed(path, in: fixture.project).isEmpty)
 
-        let key = PathKey.normalized(path)
-        #expect(!fixture.project.workspaces.contains { PathKey.normalized($0.path) == key })
-        #expect(!fixture.project.externalWorktrees.contains { PathKey.normalized($0.path) == key })
-        let copies = fixture.project.agentWorktrees.values.joined()
-        let copy = try #require(copies.first { PathKey.normalized($0.path) == key })
-        #expect(copy.ownerName == "Claude")
-        #expect(fixture.project.ownerTab(of: copy) == nil)
-        #expect(names(under: nil, fixture) == ["feat-early"])
-
+        let main = fixture.project.main.path
         let marker = DrakkarWorktreeMarker(
             id: UUID(),
             projectRoot: main.path(percentEncoded: false),
@@ -175,9 +184,37 @@ struct CopyOwnerTests {
         let gitdir = URL(filePath: try await fixture.disk.git("rev-parse", "--absolute-git-dir", in: path))
         try marker.encoded().write(to: gitdir.appending(path: DrakkarWorktreeMarker.fileName))
         await fixture.project.refreshGit()
+        let copy = try #require(listed(path, in: fixture.project).first)
+        #expect(copy.ownerName == "Claude")
         #expect(fixture.project.ownerTab(of: copy) === fixture.second)
         #expect(names(under: fixture.second, fixture) == ["feat-early"])
         #expect(names(under: nil, fixture).isEmpty)
+    }
+
+    @Test("When the hook fails to write the marker, the copy shows in the workspace's own row once the wait is over")
+    func copyWithoutMarker() async throws {
+        let fixture = try await fixture()
+        fixture.project.markerWait = .milliseconds(200)
+        let path = try await addBeforeMarker("feat-orphan", fixture)
+        // Nothing changes on disk after the wait: the listing it starts itself shows the copy.
+        #expect(await eventually { names(under: nil, fixture) == ["feat-orphan"] })
+        let copy = try #require(listed(path, in: fixture.project).first)
+        #expect(copy.ownerName == "Claude")
+        #expect(fixture.project.ownerTab(of: copy) == nil)
+    }
+
+    @Test("A copy without a marker that the project finds on opening shows at once in the workspace's own row")
+    func copyWithoutMarkerOnOpening() async throws {
+        let fixture = try await fixture()
+        fixture.project.markerWait = .seconds(600)
+        let path = try await addBeforeMarker("feat-earlier", fixture)
+        #expect(listed(path, in: fixture.project).isEmpty)
+
+        await fixture.disk.relaunch()
+        let project = await fixture.disk.open(fixture.disk.repo())
+        let copy = try #require(listed(path, in: project).first)
+        #expect(project.ownerTab(of: copy) == nil)
+        #expect(project.agentWorktrees(under: project.main.path, tab: nil).map(\.folderName) == ["feat-earlier"])
     }
 
     @Test("Once its tab closes, the copy goes back to the workspace's row; with one tab there is no tab row")

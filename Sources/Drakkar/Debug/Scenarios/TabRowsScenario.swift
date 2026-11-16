@@ -6,6 +6,7 @@ import DrakkarServices
 import DrakkarState
 import DrakkarUI
 import Foundation
+import Observation
 
 /// With one claude tab the context meter reads `▬ 53%` on YOUR BRANCH; with a second tab it moves to the
 /// row of its own tab, and an agent's copy that tab's claude asked for stands under that tab's row, one
@@ -15,9 +16,12 @@ import Foundation
 /// Once its subagent moves the copy onto a branch of its own, the row goes by that branch; the rows keep
 /// the sidebar's grid.
 ///
-/// Once the second tab closes, both copies share one row with no hint.
+/// A copy the real `worktree-create` hook makes for the second claude's subagent, which git lists a while before
+/// its marker, stands only ever under the second tab, never under YOUR BRANCH first.
 ///
-/// The copies are made as the `worktree-create` hook makes them, the marker naming the pane
+/// Once the second tab closes, every copy shares one row with no hint.
+///
+/// The other copies are made as the `worktree-create` hook makes them, the marker naming the pane
 /// (`DRAKKAR_AGENT_ID`) and the session of the claude that asked.
 enum TabRowsScenario {
     static let owned = "agent-b2c3d4e"
@@ -35,11 +39,14 @@ enum TabRowsScenario {
             "Sources/DrakkarState/Agents/ProjectStore+SubagentCopies.swift",
             "Sources/DrakkarState/Agents/ProjectStore+CleanCopies.swift",
             "Sources/DrakkarState/Project/AgentCopyState.swift",
+            "Sources/DrakkarState/Project/ProjectStore+Worktrees.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",
         ).adding(Scenarios.tabs),
         summary:
             "The context meter and an agent's copies stand under the tab they belong to once there are two tabs; "
-            + "with one tab, under YOUR BRANCH"
+            + "a copy worktree-create makes stands under its tab from its first appearance, never under YOUR BRANCH "
+            + "before its marker; with one tab, under YOUR BRANCH"
     ) { s in
         let repo = try await s.prepare("Make shop") {
             try await s.disk.makeGitRepository("shop")
@@ -207,6 +214,8 @@ enum TabRowsScenario {
         }
         await s.shot("sidebar-grid", of: window)
 
+        try await hookCopyUnderItsTab(repo: repo, window: window, project: project, second: second, s: s)
+
         try await s.step("Right-click the second tab") {
             try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[1])
         } expect: {
@@ -224,18 +233,174 @@ enum TabRowsScenario {
             let rows = tabRows(in: window, s: s)
             try s.check(rows.isEmpty, "no tab rows with one tab", got: "\(rows.count)")
             let group = try s.found(
-                groupRows("2 agent worktrees", in: window, s: s).first,
-                "the ⑂ 2 agent worktrees row"
+                groupRows("3 agent worktrees", in: window, s: s).first,
+                "the ⑂ 3 agent worktrees row"
             )
             let main = frame(of: try mainRow(in: window, s: s))
             try s.check(
                 abs(frame(of: group).maxY - main.minY) < 1,
-                "both copies in one ⑂ row right under YOUR BRANCH",
+                "every copy in one ⑂ row right under YOUR BRANCH",
                 got: "\(frame(of: group)) under \(main)"
             )
             try s.check(group.toolTip == nil, "no hint on it", got: group.toolTip ?? "")
         }
         await s.shot("one-tab-copies", of: window)
+    }
+
+    // MARK: - A copy the hook makes
+
+    static let hooked = "agent-d4e5f6a"
+
+    /// The real `worktree-create` hook makes a copy for the second claude's subagent while shop's slow
+    /// `post-checkout` keeps it without its marker for a while: its row is never under YOUR BRANCH, only under the
+    /// second tab once the marker names it.
+    private static func hookCopyUnderItsTab(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        second: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        try await s.prepare("shop's post-checkout hook takes 2 s: git lists a new worktree well before its marker") {
+            let hooks = URL(
+                filePath: try await s.disk.git(
+                    ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
+                    in: repo
+                )
+            )
+            try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
+            let hook = hooks.appending(path: "post-checkout")
+            try Data("#!/bin/sh\nsleep 2\n".utf8).write(to: hook)
+            try FileManager.default.setAttributes(
+                [.posixPermissions: 0o755],
+                ofItemAtPath: hook.path(percentEncoded: false)
+            )
+        }
+        let tabs = project.tabs(for: project.main)
+        let secondTab = try s.found(
+            tabs.first { $0.orderedPanes.contains { $0 === second } },
+            "the second claude's tab"
+        )
+        let session = try s.found(second.sessionID, "the session Drakkar started the second claude with")
+        let run = HookRun()
+        var places: CopyPlaces?
+        // Each poll of the sidebar until the hook is done: a ⑂ row above the first tab that counts the new copy.
+        var glimpses: [String] = []
+        try await s.step(
+            "The second claude starts a subagent with isolation: worktree: Claude Code runs worktree-create",
+            within: .seconds(30)
+        ) {
+            places = CopyPlaces(of: hooked, in: project)
+            Task {
+                do {
+                    run.result = try await AgentCopiesScenario.runWorktreeCreate(
+                        for: second,
+                        in: repo,
+                        session: session,
+                        name: hooked,
+                        s: s
+                    )
+                } catch {
+                    run.error = error
+                }
+            }
+        } expect: {
+            let rows = tabRows(in: window, s: s)
+            if let firstTab = rows.first.map(frame(of:)) {
+                let above = groupRows("2 agent worktrees", in: window, s: s).filter {
+                    frame(of: $0).minY >= firstTab.maxY
+                }
+                if !above.isEmpty { glimpses.append(above.compactMap { $0.accessibilityLabel() }.joined()) }
+            }
+            if let error = run.error { throw error }
+            let result = try s.found(run.result, "worktree-create done", got: "still running")
+            try s.check(result.succeeded, "worktree-create to succeed", got: result.stderrText)
+            let seen = try s.found(places, "the copy's places").places
+            try s.check(
+                seen.allSatisfy { $0 == secondTab.id } && !seen.isEmpty,
+                "\(hooked) only ever under the second tab",
+                got: seen.map { place in
+                    place.map { id in id == secondTab.id ? "second tab" : "another tab" } ?? "YOUR BRANCH"
+                }
+                .joined(separator: ", ")
+            )
+            try s.check(glimpses.isEmpty, "no ⑂ row above the first tab counting \(hooked)", got: "\(glimpses)")
+            let secondRow = frame(of: try s.found(rows.dropFirst().first, "the second tab's row"))
+            let group = try s.found(
+                groupRows("2 agent worktrees", in: window, s: s).first { abs(frame(of: $0).maxY - secondRow.minY) < 1 },
+                "the ⑂ 2 agent worktrees row right under the second tab"
+            )
+            let copy = frame(of: try s.ui.sidebarButton(hooked, in: window))
+            try s.check(
+                copy.maxY <= frame(of: group).minY + 1,
+                "\(hooked) in the open row under the second tab",
+                got: "\(copy) under \(frame(of: group))"
+            )
+        }
+        places?.stop()
+        await s.shot("hook-copy-under-tab", of: window)
+
+        try await s.prepare("The subagent commits its work; shop's post-checkout hook goes") {
+            let hooks = URL(
+                filePath: try await s.disk.git(
+                    ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
+                    in: repo
+                )
+            )
+            try FileManager.default.removeItem(at: hooks.appending(path: "post-checkout"))
+            let copy = try s.found(
+                project.agentWorktrees(of: project.main).first { $0.folderName == hooked },
+                "\(hooked) among main's agent worktrees"
+            )
+            try await s.disk.commit("Work of \(hooked)", writing: ["\(hooked).txt": "\(hooked)\n"], in: copy.path)
+        }
+    }
+
+    /// The outcome of a `worktree-create` run in the background.
+    @MainActor
+    private final class HookRun {
+        var result: ProcessResult?
+        var error: (any Error)?
+    }
+
+    /// Each place in turn where the lists the sidebar draws put the copy `name`, from when it is made: the tab of
+    /// YOUR BRANCH whose row it stands under, `nil` for YOUR BRANCH's own ⑂ row.
+    @MainActor
+    private final class CopyPlaces {
+        private(set) var places: [UUID?] = []
+        private let name: String
+        private let project: ProjectStore
+        private var isStopped = false
+
+        init(of name: String, in project: ProjectStore) {
+            self.name = name
+            self.project = project
+            follow()
+        }
+
+        func stop() {
+            isStopped = true
+        }
+
+        /// Notes the copy's place, then again at each change of what it depends on.
+        private func follow() {
+            guard !isStopped else { return }
+            let place = withObservationTracking {
+                current()
+            } onChange: { [weak self] in
+                Task { @MainActor in self?.follow() }
+            }
+            if let place, places.last != place { places.append(place) }
+        }
+
+        /// The copy's place now; `nil` while no row lists it.
+        private func current() -> UUID?? {
+            let main = project.main.path
+            let tabs: [UUID?] = [nil] + project.tabs(for: project.main).map(\.id)
+            return tabs.first { tab in
+                project.agentWorktrees(under: main, tab: tab).contains { $0.folderName == name }
+            }
+        }
     }
 
     /// The hint of the ⑂ row under YOUR BRANCH while its tabs are listed.
