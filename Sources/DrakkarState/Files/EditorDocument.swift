@@ -87,6 +87,10 @@ package final class EditorDocument: Identifiable {
     package internal(set) var isBinary = false
     /// What the viewer found in the picture it shows, for the status bar; `nil` when it shows none.
     package internal(set) var viewerFacts: ViewerFacts?
+    /// What the table of a CSV or TSV file shows, for the status bar; `nil` until the table is read.
+    package internal(set) var tableFacts: TableFacts?
+    /// The malformed row of the table the next click on the status bar's warning goes to, counting from the first.
+    package internal(set) var nextMalformed = 0
 
     /// The text the editor shows, as it last reported it.
     @ObservationIgnored package internal(set) var buffer = ""
@@ -243,6 +247,41 @@ package struct PictureBytes: Sendable {
     package init(data: Data, version: Int) {
         self.data = data
         self.version = version
+    }
+}
+
+/// What the table of a CSV or TSV file shows, for the status bar.
+package struct TableFacts: Sendable, Hashable {
+    /// Rows under the header.
+    package var rows: Int
+    package var columns: Int
+    /// Rows the filter leaves; `nil` while nothing is typed in it.
+    package var shownRows: Int?
+    /// The malformed rows, one-based as the table numbers them, in file order.
+    package var malformedRows: [Int]
+    /// The file line each malformed row starts on.
+    package var malformedLines: [Int]
+    /// The delimiter the table was read with.
+    package var delimiter: CSVDelimiter
+    /// True when the delimiter was found in the text, false when it was picked in the status bar.
+    package var isDetected: Bool
+
+    package init(
+        rows: Int,
+        columns: Int,
+        shownRows: Int? = nil,
+        malformedRows: [Int] = [],
+        malformedLines: [Int] = [],
+        delimiter: CSVDelimiter,
+        isDetected: Bool
+    ) {
+        self.rows = rows
+        self.columns = columns
+        self.shownRows = shownRows
+        self.malformedRows = malformedRows
+        self.malformedLines = malformedLines
+        self.delimiter = delimiter
+        self.isDetected = isDetected
     }
 }
 

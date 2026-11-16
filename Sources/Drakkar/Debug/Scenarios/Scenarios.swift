@@ -47,6 +47,7 @@ enum Scenarios {
         ("scrollers", ScrollersScenario.scenario),
         ("markdown-scroller", MarkdownScrollerScenario.scenario),
         ("files-image-viewer", FilesImageViewerScenario.scenario),
+        ("files-csv-table", FilesCSVTableScenario.scenario),
         ("files-compare", FilesCompareScenario.scenario),
         ("find-toggle-keys", FindToggleKeysScenario.scenario),
         ("sessions", SessionsScenario.scenario),

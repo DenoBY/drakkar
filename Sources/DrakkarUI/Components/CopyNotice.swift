@@ -17,6 +17,10 @@ package enum CopyNotice {
         case tasks(numbers: [Int])
         /// What a run printed, as it was.
         case rawOutput
+        /// One cell of a table.
+        case cell
+        /// A row of a table, by its number, as a line of its file.
+        case row(number: Int, line: String)
 
         var title: String {
             switch self {
@@ -27,13 +31,17 @@ package enum CopyNotice {
             case .task(let number, _): "Copied #\(number)"
             case .tasks(let numbers): "Copied \(numbers.count) tasks"
             case .rawOutput: "Copied the raw output"
+            case .cell: "Copied the cell"
+            case .row(let number, _): "Copied row \(number)"
             }
         }
 
         /// What the second line shows in place of the copied text.
         var lead: String? {
             switch self {
-            case .path, .folderPath, .reference, .hash, .rawOutput: nil
+            case .path, .folderPath, .reference, .hash, .rawOutput, .cell: nil
+            // A tab shows as the key that types it.
+            case .row(_, let line): line.replacing("\t", with: "⇥")
             case .task(_, let title): title
             case .tasks(let numbers): numbers.map { "#\($0)" }.joined(separator: ", ")
             }

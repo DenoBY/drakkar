@@ -252,6 +252,8 @@ package final class PopupMenu: Surface, OverlayMenu {
         case belowLeading
         /// Under the anchor, right edges aligned.
         case belowTrailing
+        /// Over the anchor, left edges aligned: for a control at the window's bottom, as in the status bar.
+        case aboveLeading
         /// At a point, such as the mouse for a context menu.
         case at(NSPoint)
     }
@@ -466,6 +468,9 @@ package final class PopupMenu: Surface, OverlayMenu {
         case .belowTrailing:
             let rect = host.convert(anchor ?? .zero, from: nil)
             origin = NSPoint(x: rect.maxX - menuWidth, y: rect.maxY + MenuMetrics.anchorGap)
+        case .aboveLeading:
+            let rect = host.convert(anchor ?? .zero, from: nil)
+            origin = NSPoint(x: rect.minX, y: rect.minY - MenuMetrics.anchorGap - height)
         case .at(let point):
             origin = host.convert(point, from: nil)
         }

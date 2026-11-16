@@ -39,11 +39,17 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
     /// Language features: completion, definition, signature help; set by the work area.
     var language: EditorLanguageController?
 
-    // The preview of Markdown and SVG files only.
+    // The preview of Markdown, SVG, CSV and TSV files only.
     var modeSwitch: MarkdownModeSwitch?
     var preview: MarkdownPreviewView?
     /// An SVG's picture in Split and Preview.
     var svgViewer: PictureViewer?
+    /// A CSV or TSV file's table in Split and Preview.
+    var tableView: CSVTableView?
+    /// The delimiter picked in the status bar that the table was last read with; `nil` for the one found.
+    var tableDelimiter: CSVDelimiter?
+    /// True from another delimiter until the table read with it is shown: a render for typing keeps the reset.
+    var tableNeedsReset = false
     let previewDivider = Surface(background: Theme.Color.borderDivider)
     let previewHandle = DividerHandle(.horizontal)
     /// The mode laid out now.
@@ -128,9 +134,6 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         if let replacement = document.replacement {
             load(replacement)
         }
-        if let reveal = document.reveal, loaded {
-            show(reveal)
-        }
         let changes = document.changes?.lines ?? []
         if gutter.changes != changes { gutter.changes = changes }
         if changeMap.changes != changes { changeMap.changes = changes }
@@ -142,6 +145,10 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         }
         updateMarks()
         updateMarkdown()
+        // After the mode: a reveal from a table's Preview brings the code back first.
+        if let reveal = document.reveal, loaded {
+            show(reveal)
+        }
     }
 
     private func load(_ replacement: TextReplacement) {
@@ -222,6 +229,7 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
             range = NSRange(location: min(value.location, lines.length), length: 0)
         }
         document.revealDone(reveal)
+        if !codeLaidOut { layoutSubtreeIfNeeded() }
         window?.makeFirstResponder(codeView)
         codeView.setSelectedRange(range)
         scrollToCenter(range)

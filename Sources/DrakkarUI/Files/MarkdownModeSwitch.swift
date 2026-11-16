@@ -2,8 +2,8 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Editor | Split | Preview: three icon segments floating at the top right of a Markdown file's
-/// editor; Markdown preview's shortcut cycles them.
+/// Editor | Split | Preview: three icon segments floating at the top right of the editor of a file with a preview;
+/// Markdown preview's shortcut cycles them.
 final class MarkdownModeSwitch: Surface {
     var mode: MarkdownViewMode = .editor {
         didSet { for (each, segment) in zip(MarkdownViewMode.allCases, segments) { segment.isLit = each == mode } }
@@ -12,6 +12,13 @@ final class MarkdownModeSwitch: Surface {
     var cycleKeys: String? {
         didSet {
             guard cycleKeys != oldValue else { return }
+            updateHints()
+        }
+    }
+    /// What Preview shows, as the tooltips name it: `preview`, or `table` for a CSV file.
+    var previewName = "preview" {
+        didSet {
+            guard previewName != oldValue else { return }
             updateHints()
         }
     }
@@ -68,7 +75,7 @@ final class MarkdownModeSwitch: Surface {
 
     private func updateHints() {
         for (mode, segment) in zip(MarkdownViewMode.allCases, segments) {
-            let hint = Self.hint(of: mode)
+            let hint = Self.hint(of: mode, preview: previewName)
             segment.toolTip = cycleKeys.map { "\(hint) · cycle (\($0))" } ?? hint
         }
     }
@@ -83,11 +90,11 @@ final class MarkdownModeSwitch: Surface {
     }
 
     /// What the segment's tooltip says it shows.
-    private static func hint(of mode: MarkdownViewMode) -> String {
+    private static func hint(of mode: MarkdownViewMode, preview: String) -> String {
         switch mode {
         case .editor: "Editor only"
-        case .split: "Editor and preview"
-        case .preview: "Preview only"
+        case .split: "Editor and \(preview)"
+        case .preview: "\(preview.prefix(1).uppercased())\(preview.dropFirst()) only"
         }
     }
 }

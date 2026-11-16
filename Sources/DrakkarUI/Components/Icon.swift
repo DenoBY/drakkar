@@ -11,6 +11,8 @@ package enum Icon: Sendable, CaseIterable {
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
     case archive, play, stop, question, list, ring
+    /// The sort arrows of a table's header.
+    case arrowUp, arrowDown
     /// Machines: a server rack and this Mac.
     case server, mac
     /// A key: the key a server signs in to its hostings with.
@@ -117,6 +119,8 @@ package enum Icon: Sendable, CaseIterable {
             "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01"
         case .list: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"
         case .ring: "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z"
+        case .arrowUp: "M12 19V5M6 11l6-6 6 6"
+        case .arrowDown: "M12 5v14M6 13l6 6 6-6"
         case .server:
             "M5 4h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 14h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5"
                 + "a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 7h2M7 17h2"
@@ -140,6 +144,7 @@ package enum Icon: Sendable, CaseIterable {
         switch self {
         case .magicWand: 0
         case .plus, .search, .terminal, .close, .check, .expandAll, .collapseAll, .swap, .eye, .eyeOff: 2
+        case .arrowUp, .arrowDown: 2
         case .chevronDown, .chevronRight, .chevronLeft: 2.4
         case .more, .symlink: 3
         default: Metrics.iconStroke

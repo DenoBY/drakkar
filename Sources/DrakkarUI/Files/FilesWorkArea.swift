@@ -186,7 +186,7 @@ final class FilesWorkArea: FlippedView {
         permissionBar.isHidden = active == nil || !store.asksToStartServers
         if !permissionBar.isHidden, let project = store.project { permissionBar.show(project: project.project.name) }
         findBar.isHidden =
-            !findBar.isOpen || active == nil || active?.content != .text || showsSVGPreview(active)
+            !findBar.isOpen || active == nil || active?.content != .text || showsPreviewOnly(active)
         let view = contentView(for: active)
         // After the editor of the tab is made: it opens read-only too.
         showOffline(store.project.flatMap { actions?.offline($0) }, active: active)
@@ -228,9 +228,10 @@ final class FilesWorkArea: FlippedView {
         )
     }
 
-    /// True for an SVG shown as its picture alone: the find bar has no text there, and ⌘F moves to Split.
-    private func showsSVGPreview(_ document: EditorDocument?) -> Bool {
-        guard let document, document.isSVG else { return false }
+    /// True for an SVG shown as its picture alone, where ⌘F moves to Split, and a table alone, where ⌘F filters its
+    /// rows: the find bar has no text there.
+    private func showsPreviewOnly(_ document: EditorDocument?) -> Bool {
+        guard let document, document.isSVG || document.isTable else { return false }
         return store.markdownMode(of: document) == .preview
     }
 
@@ -557,6 +558,7 @@ final class FilesWorkArea: FlippedView {
 extension FilesWorkArea: EditorPaneOwner {
     func paneWantsFind(replace: Bool) {
         guard let pane = activePane else { return }
+        if !replace, pane.takeFindIntoTable() { return }
         pane.revealCodeForFind()
         findBar.allowsReplace = !pane.searchesPreview
         let selection = pane.codeView.selectedRange()

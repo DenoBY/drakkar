@@ -106,6 +106,48 @@ struct StatusBarWidths {
     var serverDot: CGFloat
     /// What the bar says of a file shown other than as text, as `1024 × 1024 · PNG · 38 kB`; 0 for text.
     var info: CGFloat = 0
+    /// A table's size, malformed rows and delimiter, each with the gap after it; 0 without a table.
+    var table: CGFloat = 0
+}
+
+/// What the Files status bar says of a CSV file's table.
+enum TableSize {
+    /// `30 rows × 6 cols`, `11 of 30 rows × 6 cols` while the filter has text, `0 rows` for an empty file.
+    static func text(_ facts: TableFacts) -> String {
+        guard facts.columns > 0 else { return count(facts.rows, "row") }
+        let rows = facts.shownRows.map { "\(number($0)) of \(count(facts.rows, "row"))" } ?? count(facts.rows, "row")
+        return "\(rows) × \(count(facts.columns, "col"))"
+    }
+
+    /// `1 row`, `200,000 rows`.
+    static func count(_ value: Int, _ noun: String) -> String {
+        "\(number(value)) \(noun)\(value == 1 ? "" : "s")"
+    }
+
+    /// Malformed rows the tooltip names one by one.
+    static let malformedNamed = 10
+
+    /// The tooltip of the malformed rows: which they are and where the next click goes.
+    static func malformedHint(_ rows: [Int], nextLine: Int) -> String {
+        // A file with thousands of bad rows names the first few and counts the rest.
+        let names = rows.prefix(malformedNamed).map(String.init)
+        let rest = rows.count - names.count
+        let list =
+            if rest > 0 {
+                names.joined(separator: ", ") + " and \(number(rest)) more"
+            } else if names.count > 1 {
+                names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
+            } else {
+                names.joined()
+            }
+        let subject = rows.count > 1 ? "Rows \(list) have" : "Row \(list) has"
+        return "\(subject) a different number of fields than the header; short ones are filled with empty cells. "
+            + "Click: line \(nextLine) in the editor"
+    }
+
+    private static func number(_ value: Int) -> String {
+        value.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US")))
+    }
 }
 
 /// What the Files status bar says of a file shown other than as text: an image, a PDF, an SVG's
@@ -205,6 +247,6 @@ struct StatusBarFit: Equatable {
             showsLanguage ? widths.language : 0, showsFormat ? widths.format : 0, server, widths.info,
         ]
         .filter { $0 > 0 }
-        return items.reduce(0, +) + widths.gap * CGFloat(max(0, items.count - 1))
+        return items.reduce(0, +) + widths.gap * CGFloat(max(0, items.count - 1)) + widths.table
     }
 }

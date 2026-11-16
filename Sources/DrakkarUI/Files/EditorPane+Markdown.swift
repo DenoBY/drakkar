@@ -14,26 +14,27 @@ import DrakkarState
 extension EditorPane {
     /// True when ⌘F searches the rendered text: in Preview, and in Split after ⌘F in the preview.
     ///
-    /// An SVG's picture has no text: ⌘F always searches its code.
+    /// An SVG's picture has no text, and a table has its own filter: ⌘F searches their code.
     var searchesPreview: Bool {
-        guard !document.isSVG else { return false }
+        guard !document.isSVG, !document.isTable else { return false }
         return markdownMode == .preview || (markdownMode == .split && findsInPreview)
     }
 
     /// The view that takes the keyboard when the tab is shown.
     var keyView: NSView {
         guard markdownMode == .preview else { return codeView }
-        return preview?.focusView ?? svgViewer?.keyView ?? codeView
+        return preview?.focusView ?? svgViewer?.keyView ?? tableView?.keyView ?? codeView
     }
 
-    /// The preview beside or over the code: Markdown's rendered page or an SVG's picture.
+    /// The preview beside or over the code: Markdown's rendered page, an SVG's picture or a CSV file's table.
     private var previewView: NSView? {
-        preview ?? svgViewer
+        preview ?? svgViewer ?? tableView
     }
 
-    /// Shows the code beside an SVG's picture for ⌘F in Preview: the picture has no text to find.
+    /// Shows the code beside an SVG's picture for ⌘F in Preview, and beside a table for ⌘R: neither has text to
+    /// find or replace.
     func revealCodeForFind() {
-        guard document.isSVG, markdownMode == .preview else { return }
+        guard document.isSVG || document.isTable, markdownMode == .preview else { return }
         store.setMarkdownMode(.split, for: document)
         updateMarkdown()
         layoutSubtreeIfNeeded()
@@ -41,8 +42,11 @@ extension EditorPane {
 
     /// Follows the file's mode in the store: the switch, then the preview beside or over the code.
     func updateMarkdown() {
-        // A file renamed from Markdown to SVG or back gets the other preview.
-        if preview != nil && document.isSVG || svgViewer != nil && !document.isSVG { removeMarkdown() }
+        // A file renamed to another kind with a preview gets the other preview.
+        let isOtherKind =
+            preview != nil && !document.isMarkdown || svgViewer != nil && !document.isSVG
+            || tableView != nil && !document.isTable
+        if isOtherKind { removeMarkdown() }
         guard document.hasPreview else {
             if modeSwitch != nil { removeMarkdown() }
             return
@@ -60,12 +64,14 @@ extension EditorPane {
             needsLayout = true
         }
         modeSwitch?.mode = mode
+        modeSwitch?.previewName = document.isTable ? "table" : "preview"
         let keymap = store.project?.app?.settings.keymap ?? [:]
         modeSwitch?.cycleKeys = Keymap.keys(ofCommand: "markdownPreview", in: keymap)
         if mode != markdownMode { switchMode(to: mode) }
+        if document.isTable { followDelimiter() }
     }
 
-    /// A file renamed away from Markdown or SVG loses the switch and the preview.
+    /// A file renamed away from Markdown, SVG, CSV or TSV loses the switch and the preview.
     private func removeMarkdown() {
         modeSwitch?.removeFromSuperview()
         modeSwitch = nil
@@ -75,6 +81,9 @@ extension EditorPane {
         preview = nil
         svgViewer?.removeFromSuperview()
         svgViewer = nil
+        if tableView != nil { store.tableShowed(nil, in: document) }
+        tableView?.removeFromSuperview()
+        tableView = nil
         markdownMode = .editor
         scroll.isHidden = false
         changeMap.isHidden = false
@@ -122,6 +131,10 @@ extension EditorPane {
             makeSVGViewer()
             return
         }
+        if document.isTable {
+            makeTable()
+            return
+        }
         let copy = document.copy
         let read: @MainActor (String) async -> Data? = { [weak store] path in
             await store?.previewResource(path, in: copy)
@@ -147,7 +160,7 @@ extension EditorPane {
     }
 
     /// The divider of Split and its handle, which drags it.
-    private func addDivider() {
+    func addDivider() {
         addSubview(previewDivider, positioned: .below, relativeTo: modeSwitch)
         addSubview(previewHandle, positioned: .below, relativeTo: modeSwitch)
         previewHandle.onBegin = { [weak self] in
@@ -184,6 +197,10 @@ extension EditorPane {
     func renderPreview(after delay: Duration?, line: Double? = nil) {
         if document.isSVG {
             renderSVG(after: delay)
+            return
+        }
+        if document.isTable {
+            renderTable(after: delay)
             return
         }
         guard markdownMode != .editor, let preview, loaded else { return }
@@ -321,10 +338,11 @@ extension EditorPane {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
-    /// The code scrolled: in Split the preview follows, unless the code is following it.
+    /// The code scrolled: in Split the preview or the table follows, unless the code is following it.
     func codeScrolled() {
-        guard markdownMode == .split, !followingPreview, let preview else { return }
-        preview.scroll(toLine: codeTopLine)
+        guard markdownMode == .split, !followingPreview else { return }
+        preview?.scroll(toLine: codeTopLine)
+        tableView?.follow(line: codeTopLine)
     }
 }
 

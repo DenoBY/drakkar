@@ -186,6 +186,35 @@ enum FilesMetrics {
     /// The pause in typing after which Split renders the text again.
     static let markdownRenderDelay = Duration.milliseconds(150)
 
+    // MARK: - CSV table
+
+    /// A column is as wide as its content, from 48 to 280; dragged, no narrower than 32.
+    static let csvColumnMinWidth: CGFloat = 48
+    static let csvColumnMaxWidth: CGFloat = 280
+    static let csvColumnDraggedMinWidth: CGFloat = 32
+    /// Room in a cell beside its text: `padding: 0 8px`.
+    static let csvCellPadding: CGFloat = 8
+    /// The header: 28 high (`size-control`), in the code font as the cells are.
+    static let csvHeaderHeight: CGFloat = 28
+    /// The sort arrow: 12 points, 4 from the label.
+    static let csvSortArrow: CGFloat = 12
+    static let csvSortArrowGap: CGFloat = 4
+    /// The zone either side of a column's right edge in the header that drags its width.
+    static let csvResizeZone: CGFloat = 6
+    /// The filter strip over the table: the field 28 high, 8 from the top as Editor | Split | Preview is, and 8
+    /// from the strip's bottom; 12 from the left, and room on the right for the switch.
+    static let csvFilterBarHeight: CGFloat = 44
+    static let csvFilterFieldWidth = Scale.length(280)
+    static let csvFilterFieldHeight: CGFloat = 28
+    static let csvFilterLeft: CGFloat = 12
+    static let csvFilterRightRoom: CGFloat = 116
+    /// Corners of a filter match's pill in a cell: `border-radius: 2px`.
+    static let csvMatchRadius: CGFloat = 2
+    /// The empty table's words stand this much above the middle: `padding-bottom: 72px`.
+    static let csvEmptyLift: CGFloat = 72
+    /// Room past the widest of a column's characters: the cell's padding and 4 more.
+    static let csvColumnSlack: CGFloat = 20
+
     // MARK: - Picture viewer
 
     /// Space around a picture and a PDF's pages: `padding: 24px`; pages 12 apart.
@@ -226,6 +255,18 @@ enum FilesFonts {
     static var codeCaption: NSFont { DesignTokens.Text.code.resized(to: 12) }
     /// Mono 12 for paths in the chrome: Find in files' folder field and preview header.
     static var pathCaption: NSFont { DesignTokens.Text.code.resized(to: Scale.font(12)) }
+    /// A table's header: the code font at 13 pt, medium.
+    static var csvHeader: NSFont {
+        let code = DesignTokens.Text.code
+        return TextStyle(
+            family: code.family,
+            size: FilesMetrics.codeFontSize,
+            lineHeight: code.lineHeight,
+            weight: 500,
+            tracking: 0
+        )
+        .nsFont
+    }
     /// Matched letters in Open file: semibold 13.
     static var matchedLetters: NSFont { DesignTokens.Text.title.resized(to: Scale.font(13)) }
 }

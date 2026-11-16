@@ -2,11 +2,11 @@ import Foundation
 
 /// The kind of a file as its icon shows it in every list of files.
 ///
-/// There are 32 types; any other file has no type and keeps the plain file outline.
+/// There are 33 types; any other file has no type and keeps the plain file outline.
 package enum FileType: String, Sendable, CaseIterable {
     case php, blade, phpunit, javascript, typescript, react, vue, html, css, sass, json, npm
     case markdown, readme, yaml, xml, toml, env, shell, database, lock, image, svg, docker, git
-    case python, go, rust, swift, text, log, test
+    case python, go, rust, swift, text, log, test, table
 
     /// Finds the type of a file by its name: the whole name first, then the longest extension.
     ///
@@ -71,6 +71,7 @@ package enum FileType: String, Sendable, CaseIterable {
             .swift: ["swift"],
             .text: ["txt"],
             .log: ["log"],
+            .table: ["csv", "tsv"],
             .test: ["js", "ts", "jsx", "tsx", "mjs"].flatMap { ["test." + $0, "spec." + $0] },
         ]
         return Dictionary(uniqueKeysWithValues: groups.flatMap { type, suffixes in suffixes.map { ($0, type) } })

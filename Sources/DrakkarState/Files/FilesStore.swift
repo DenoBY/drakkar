@@ -79,8 +79,12 @@ package final class FilesStore {
     package let search: FileSearch
     /// Folders per copy whose first read is slow enough for the tree to say Loading….
     package internal(set) var loadingFolders: [URL: Set<String>] = [:]
-    /// Editor, Split or Preview of each Markdown or SVG file switched from where it starts, while Drakkar runs.
+    /// Editor, Split or Preview of each file with a preview switched from where it starts, while Drakkar runs.
     package internal(set) var markdownModes: [MarkdownModeKey: MarkdownViewMode] = [:]
+    /// The delimiter picked in the status bar for each CSV or TSV file, in place of the one found, while Drakkar runs.
+    package internal(set) var tableDelimiters: [MarkdownModeKey: CSVDelimiter] = [:]
+    /// Column widths dragged in each CSV or TSV file's table, by column, while Drakkar runs.
+    @ObservationIgnored package internal(set) var tableWidths: [MarkdownModeKey: [Int: Double]] = [:]
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let filesServices: FilesServices

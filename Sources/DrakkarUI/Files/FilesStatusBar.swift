@@ -20,6 +20,12 @@ package final class FilesStatusBar: Surface {
     private let server = ServerStatus()
     /// What the bar says of a file shown other than as text: its size or page, type and bytes.
     private let info = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    /// A CSV file's table in Split and Preview: its rows and columns, the rows the filter leaves.
+    private let tableSize = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    /// The table's malformed rows; a click goes to the next one in the code.
+    private let malformed = StatusPress(icon: .warning, color: Theme.Color.statusWaiting)
+    /// The table's delimiter; a click picks another.
+    private let delimiter = StatusPress(icon: nil, color: Theme.Color.textMuted)
     /// The whole path of the active file; the label may show it cut.
     private var fullPath = ""
     /// False for a file shown other than as text: no caret, language or format.
@@ -37,7 +43,13 @@ package final class FilesStatusBar: Surface {
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
-        [copy, path, stat, save, caret, language, format, server, info].forEach(addSubview)
+        malformed.onPress = { [weak self] in
+            guard let self, let document = self.store.active else { return }
+            self.store.goToNextMalformedRow(in: document)
+        }
+        delimiter.onPress = { [weak self] in self?.showDelimiterMenu() }
+        [copy, path, stat, save, caret, language, format, server, info, tableSize, malformed, delimiter]
+            .forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -104,13 +116,16 @@ package final class FilesStatusBar: Surface {
             // A preview has no caret.
             caret.isHidden = store.markdownMode(of: document) == .preview
             language.stringValue =
-                document.language?.displayName ?? (document.isMarkdown ? "Markdown" : "Plain text")
+                document.language?.displayName ?? TableFile.languageName(of: document.path)
+                ?? (document.isMarkdown ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
             server.show(document.languageStatus, project: project.project.name, offline: offline() != nil)
             showInfo(of: document)
+            showTable(of: document)
         } else {
             fullPath = ""
             stat.isHidden = true
+            [tableSize, malformed, delimiter].forEach { $0.isHidden = true }
             server.show(.none, project: project.project.name, offline: false)
         }
         needsLayout = true
@@ -143,6 +158,49 @@ package final class FilesStatusBar: Surface {
         showsTextFields = false
         info.stringValue = text
         info.isHidden = false
+    }
+
+    /// For a CSV file in Split or Preview: the size of its table, its malformed rows and its delimiter.
+    private func showTable(of document: EditorDocument) {
+        let facts = store.markdownMode(of: document) == .editor ? nil : document.tableFacts
+        [tableSize, malformed, delimiter].forEach { $0.isHidden = facts == nil }
+        guard let facts else { return }
+        tableSize.stringValue = TableSize.text(facts)
+        malformed.isHidden = facts.malformedRows.isEmpty
+        if !facts.malformedRows.isEmpty {
+            malformed.text = "\(TableSize.count(facts.malformedRows.count, "row")) malformed"
+            let next = facts.malformedLines[document.nextMalformed % facts.malformedLines.count]
+            malformed.toolTip = TableSize.malformedHint(facts.malformedRows, nextLine: next)
+        }
+        delimiter.text = facts.delimiter.name
+        delimiter.toolTip =
+            facts.isDetected ? "Delimiter, found from the first lines · click to change" : "Delimiter · click to change"
+    }
+
+    /// DELIMITER over the delimiter in the bar: the four with a tick at the one shown, and Detect again.
+    private func showDelimiterMenu() {
+        guard let document = store.active, let facts = document.tableFacts, let window else { return }
+        var entries: [MenuEntry] = [.header("DELIMITER")]
+        for choice in CSVDelimiter.allCases {
+            var item = MenuItem(choice.name, key: choice.glyph) { [store] in
+                store.setTableDelimiter(choice, for: document)
+            }
+            item.tick = choice == facts.delimiter
+            entries.append(.item(item))
+        }
+        var again = MenuItem("Detect again") { [store] in store.setTableDelimiter(nil, for: document) }
+        again.tick = false
+        again.isEnabled = !facts.isDetected
+        entries += [.divider, .item(again)]
+        let menu = PopupMenu(entries, width: FilesMetrics.sendMenuWidth)
+        delimiter.isOpen = true
+        let anchor = delimiter.convert(delimiter.bounds, to: nil)
+        menu.show(
+            in: window,
+            anchor: anchor,
+            placement: .aboveLeading,
+            onClose: { [weak self] in self?.delimiter.isOpen = false }
+        )
     }
 
     /// `+8 −1` in green and red, `+42 new` for a file git does not know, nothing without changes.
@@ -215,7 +273,9 @@ package final class FilesStatusBar: Surface {
             format: text ? format.fittingWidth : 0,
             server: server.isHidden ? 0 : server.fullWidth,
             serverDot: server.dotWidth,
-            info: info.isHidden ? 0 : info.fittingWidth
+            info: info.isHidden ? 0 : info.fittingWidth,
+            table: (tableSize.isHidden ? 0 : tableSize.fittingWidth + gap)
+                + [malformed, delimiter].filter { !$0.isHidden }.map { $0.fittingWidth + gap }.reduce(0, +)
         )
         let fit = StatusBarFit.fit(widths, path: shows ? fullPath : "", measure: measure)
         if path.stringValue != fit.path { path.stringValue = fit.path }
@@ -231,9 +291,14 @@ package final class FilesStatusBar: Surface {
             server.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + gap
         }
-        for label in [info, format, language, caret] where !label.isHidden {
-            let width = label.fittingWidth
-            place(label, x: right - width, height: height, width: width)
+        let rightItems: [NSView] = [info, format, language, delimiter, caret, tableSize, malformed]
+        for item in rightItems where !item.isHidden {
+            let width = (item as? TextLabel)?.fittingWidth ?? (item as? StatusPress)?.fittingWidth ?? 0
+            if let label = item as? TextLabel {
+                place(label, x: right - width, height: height, width: width)
+            } else {
+                item.frame = NSRect(x: right - width, y: 0, width: width, height: height)
+            }
             right -= width + gap
         }
         var x = start
@@ -416,5 +481,83 @@ private final class ServerStatus: FlippedView {
 
     override package func mouseDown(with event: NSEvent) {
         onPress?()
+    }
+}
+
+/// An item of the status bar that acts on a click: an optional icon and a word, brighter under the pointer.
+private final class StatusPress: PressControl {
+    var text = "" {
+        didSet {
+            label.stringValue = text
+            setAccessibilityLabel(text)
+            needsLayout = true
+        }
+    }
+    /// True while the item's menu is open: the word stays bright.
+    var isOpen = false {
+        didSet { paint() }
+    }
+    private let label = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let icon: IconView?
+    private let color: RGBA
+
+    init(icon: Icon?, color: RGBA) {
+        self.icon = icon.map { IconView($0, size: FilesMetrics.smallIcon, color: color) }
+        self.color = color
+        super.init(frame: .zero)
+        if let icon = self.icon { addSubview(icon) }
+        addSubview(label)
+        paint()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Clicks on the word and the icon are the item's.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        !isHidden && frame.contains(point) ? self : nil
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        paint()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        paint()
+    }
+
+    /// The word bright while hovered or open; a warning keeps its own colour.
+    private func paint() {
+        let isLit = hovering || isOpen
+        label.color =
+            color != Theme.Color.textMuted
+            ? color : isOpen ? Theme.Color.textPrimary : isLit ? Theme.Color.textBody : color
+    }
+
+    var fittingWidth: CGFloat {
+        (icon == nil
+            ? 0 : DesignTokens.Space.s2 + FilesMetrics.smallIcon + DesignTokens.Space.s4 - DesignTokens.Space.s2)
+            + label.fittingWidth
+    }
+
+    override func layout() {
+        super.layout()
+        var x: CGFloat = 0
+        if let icon {
+            let size = FilesMetrics.smallIcon
+            icon.frame = NSRect(
+                x: DesignTokens.Space.s2,
+                y: ((bounds.height - size) / 2).rounded(),
+                width: size,
+                height: size
+            )
+            // The label's own inset is part of the gap after the icon.
+            x = DesignTokens.Space.s2 + size + DesignTokens.Space.s4 - DesignTokens.Space.s2
+        }
+        place(label, x: x, height: bounds.height, width: label.fittingWidth)
     }
 }
