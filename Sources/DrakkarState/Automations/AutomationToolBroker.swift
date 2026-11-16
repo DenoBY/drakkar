@@ -25,6 +25,8 @@ final class AutomationToolBroker {
         let author: AgentKind
         /// How the yellow block names where it runs.
         let place: String
+        /// Whose connections it calls and has in its environment: its project's or Scratch's.
+        let agent: ConnectionTarget
 
         /// The connections it looks after: what automations of its project may turn on, bound to no one or to its
         /// project; all of them for Scratch.
@@ -70,6 +72,7 @@ final class AutomationToolBroker {
         case AutomationMCPTools.connectionSave: try await saveConnection(arguments, for: caller)
         case AutomationMCPTools.connectionList: await listConnections(for: caller)
         case AutomationMCPTools.connectionDelete: try await deleteConnection(arguments, for: caller)
+        case AutomationMCPTools.connectionCall: await callConnection(arguments, for: caller)
         default: .error("Drakkar has no tool \(tool).")
         }
     }
@@ -80,9 +83,10 @@ final class AutomationToolBroker {
             // A retired agent's workspace is gone: it may not act.
             guard place.pane.retirement == nil else { return nil }
             let project = (place.project.owner ?? place.project).project
-            return Caller(root: project.root, author: place.pane.kind, place: project.name)
+            let root = ConnectionReach.key(project.root.path(percentEncoded: false)) ?? ""
+            return Caller(root: project.root, author: place.pane.kind, place: project.name, agent: .project(root))
         case .scratch(let pane):
-            return Caller(root: nil, author: pane.kind, place: ScratchStore.name)
+            return Caller(root: nil, author: pane.kind, place: ScratchStore.name, agent: .scratch)
         case nil:
             return nil
         }
@@ -547,21 +551,58 @@ final class AutomationToolBroker {
         return missing
     }
 
+    /// Lists what the caller looks after: what is bound to it, which it calls or has in its environment, and what
+    /// automations of its project may turn on; each MCP server's tools with their arguments, its server started if
+    /// need be.
     private func listConnections(for caller: Caller) async -> MCPToolResult {
         guard let store = app?.connections else { return .error(Self.gone) }
-        var items: [JSONValue] = []
         // In the order of the user's list, so the agent names them as the user sees them.
-        for entry in store.snapshot.listed where store.reaches(entry.name, as: caller.reach) {
-            items.append(await json(of: entry, in: store))
+        let listed = store.snapshot.listed.filter { store.reaches($0.name, as: caller.reach) }
+        let tools = await toolsOfServers(listed, store: store)
+        var items: [JSONValue] = []
+        for entry in listed {
+            items.append(await json(of: entry, in: store, for: caller, tools: tools[entry.name]))
         }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["connections": .array(items)]))
     }
 
+    /// The tools of the allowed MCP servers and SSH hosts among `entries`, read at once, or why they can't be.
+    private func toolsOfServers(
+        _ entries: [ConnectionEntry],
+        store: ConnectionsStore
+    ) async -> [String: Result<[MCPTool], ConnectionCallRefusal>] {
+        guard let gateway = store.gateway else { return [:] }
+        let names = entries.compactMap { entry -> String? in
+            guard let kind = entry.allowed?.kind, kind != .secret else { return nil }
+            return entry.name
+        }
+        return await withTaskGroup(of: (String, Result<[MCPTool], ConnectionCallRefusal>).self) { group in
+            for name in names {
+                group.addTask {
+                    do throws(ConnectionCallRefusal) {
+                        return (name, .success(try await gateway.listedTools(of: name)))
+                    } catch {
+                        return (name, .failure(error))
+                    }
+                }
+            }
+            var tools: [String: Result<[MCPTool], ConnectionCallRefusal>] = [:]
+            for await (name, result) in group { tools[name] = result }
+            return tools
+        }
+    }
+
     /// A connection as the tools show it: settings can hold what was pasted, so only what names no value.
-    private func json(of entry: ConnectionEntry, in store: ConnectionsStore) async -> JSONValue {
+    private func json(
+        of entry: ConnectionEntry,
+        in store: ConnectionsStore,
+        for caller: Caller,
+        tools: Result<[MCPTool], ConnectionCallRefusal>?
+    ) async -> JSONValue {
         var object: [String: JSONValue] = [
             "connection": .string(entry.name),
             "waits_for_allow": .bool(entry.change != nil),
+            "for_you": .bool(store.reaches(entry.name, as: .agent(caller.agent))),
         ]
         if let folder = store.snapshot.folder(of: entry.name) { object["folder"] = .string(folder) }
         guard let connection = entry.current ?? entry.allowed else { return .object(object) }
@@ -579,15 +620,34 @@ final class AutomationToolBroker {
             object["port"] = .number(Double(server.port))
         case .secret:
             object["kind"] = "secret"
+            object["env"] = .string(ConnectionEnv.variable(of: entry.name))
         }
         let missing = await missingSecrets(of: connection)
         object["secrets"] = .array(
             connection.secretNames.map { ["name": .string($0), "set": .bool(!missing.contains($0))] }
         )
-        if let tools = store.tools[entry.name] {
-            object["tools"] = .array(tools.map { .string($0.name) })
+        switch tools {
+        case .success(let tools)?: object["tools"] = ConnectionCallTool.json(of: tools)
+        case .failure(let refusal)?: object["tools_problem"] = .string(refusal.description)
+        case nil: break
         }
         return .object(object)
+    }
+
+    /// Calls a tool of a connection bound to the caller's project or to Scratch, through this Mac's gateway.
+    private func callConnection(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
+        guard let gateway = app?.connections.gateway else { return .error(Self.gone) }
+        switch ConnectionCallTool.request(from: arguments) {
+        case .failure(let refusal):
+            return .error(refusal.description)
+        case .success(let request):
+            return await gateway.call(
+                request.connection,
+                tool: request.tool,
+                arguments: request.arguments,
+                for: .agent(caller.agent)
+            )
+        }
     }
 
     private static let gone = "Drakkar is closing."

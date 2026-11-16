@@ -24,6 +24,8 @@ package struct AutomationServices: Sendable {
     package var usesStandardFolder: Bool
     /// Tests connections' servers.
     package var client: MCPClient
+    /// Calls connections for the agents in panes.
+    package var gateway: MacConnectionGateway
     /// Runs `ssh-keyscan` and `ssh-keygen`.
     package var processes: any ProcessRunner
     /// The user's home folder, where the agent's own settings are.
@@ -44,6 +46,7 @@ package struct AutomationServices: Sendable {
         client: MCPClient,
         processes: any ProcessRunner,
         home: URL,
+        gateway: MacConnectionGateway? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.folder = folder
@@ -56,6 +59,13 @@ package struct AutomationServices: Sendable {
         self.isFromApp = isFromApp
         self.usesStandardFolder = usesStandardFolder
         self.client = client
+        self.gateway =
+            gateway
+            ?? MacConnectionGateway(
+                config: connections,
+                client: client,
+                ssh: SSHConnectionRunner(folder: folder, connections: connections, processes: processes)
+            )
         self.processes = processes
         self.home = home
         self.now = now

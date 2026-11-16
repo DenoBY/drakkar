@@ -1,0 +1,353 @@
+import DrakkarCore
+import DrakkarModel
+import Foundation
+import os
+
+/// This Mac's gateway of connections (``ConnectionGateway``): the app's serves the agents in panes, a run's own serves
+/// the agent of that automation.
+///
+/// It reads only the last allowed config, fills the secrets in from Keychain, and keeps a stdio server's process while
+/// calls come: the server starts at the first call, stops after ``idleLimit`` without one, and starts again when its
+/// settings or a secret's value changed. An SSH host is reached by ``SSHConnectionRunner``, its key never leaving
+/// Drakkar.
+package actor MacConnectionGateway: ConnectionGateway {
+    /// How long a server is kept with no call.
+    package static let idleLimit = Duration.seconds(600)
+    /// How long one call to a server may take for an agent in a pane: its request to Drakkar ends at 120 seconds.
+    package static let paneCallLimit = Duration.seconds(100)
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+
+    /// A server Drakkar talks to, and the calls that wait for it: one conversation takes one call at a time.
+    private struct Session {
+        /// What it was started with, values in: a change starts it again.
+        var resolved: ResolvedConnection
+        var channel: any MCPChannel
+        var tools: [MCPTool]?
+        var nextID = 100
+        var lastCall: ContinuousClock.Instant
+    }
+
+    private let config: ConnectionsConfig
+    private let client: MCPClient
+    private let ssh: SSHConnectionRunner
+    private let idleLimit: Duration
+    private let callLimit: Duration
+    private let clock = ContinuousClock()
+    private var sessions: [String: Session] = [:]
+    /// The connections a call holds now, and the calls that wait for each, in turn.
+    private var busy: Set<String> = []
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var reapers: [String: Task<Void, Never>] = [:]
+
+    /// Creates the gateway; nothing starts until a call.
+    ///
+    /// - Parameters:
+    ///   - config: The connections, whose Keychain refuses dialogs in a process that runs in the background.
+    ///   - client: Talks to the servers: where a stdio server runs and with what environment.
+    ///   - ssh: Runs a command on an SSH host.
+    ///   - callLimit: How long one call may take.
+    ///   - idleLimit: How long a server is kept without a call.
+    package init(
+        config: ConnectionsConfig,
+        client: MCPClient,
+        ssh: SSHConnectionRunner,
+        callLimit: Duration = paneCallLimit,
+        idleLimit: Duration = idleLimit
+    ) {
+        self.config = config
+        self.client = client.with(timeout: callLimit)
+        self.ssh = ssh
+        self.callLimit = callLimit
+        self.idleLimit = idleLimit
+    }
+
+    // MARK: - ConnectionGateway
+
+    package func tools(
+        of connection: String,
+        for caller: ConnectionCaller
+    ) async throws(ConnectionCallRefusal) -> [MCPTool] {
+        let allowed = try await reach(connection, tool: nil, for: caller)
+        let all: [MCPTool]
+        switch allowed.kind {
+        case .ssh:
+            all = [SSHExecTool.tool(of: connection, most: callLimit)]
+        case .mcpStdio, .mcpHTTP:
+            all = try await serverTools(of: connection)
+        case .secret:
+            all = []
+        }
+        guard case .automation(let tools) = caller else { return all }
+        return all.filter { ConnectionCallTool.isOn(connection, $0.name, in: tools) }
+    }
+
+    package func call(
+        _ connection: String,
+        tool: String,
+        arguments: [String: JSONValue],
+        for caller: ConnectionCaller
+    ) async -> MCPToolResult {
+        let allowed: Connection
+        do throws(ConnectionCallRefusal) {
+            allowed = try await reach(connection, tool: tool, for: caller)
+        } catch {
+            return .error(error.description)
+        }
+        switch allowed.kind {
+        case .ssh:
+            return await exec(connection, tool: tool, arguments: arguments)
+        case .mcpStdio, .mcpHTTP:
+            return await callServer(connection, tool: tool, arguments: arguments)
+        case .secret:
+            let variable = ConnectionEnv.variable(of: connection)
+            return .error("\(connection) is a plain secret, not a server: it is in your environment as $\(variable).")
+        }
+    }
+
+    /// The tools of an allowed MCP server or SSH host whoever may call it, for listing what automations can turn on.
+    ///
+    /// - Throws: ``ConnectionCallRefusal`` when it was never allowed or its server does not answer.
+    package func listedTools(of connection: String) async throws(ConnectionCallRefusal) -> [MCPTool] {
+        let allowed: Connection
+        do throws(ConnectionRefusal) {
+            allowed = try await config.allowedConnection(named: connection)
+        } catch {
+            throw ConnectionCallRefusal(error.description)
+        }
+        switch allowed.kind {
+        case .ssh: return [SSHExecTool.tool(of: connection, most: callLimit)]
+        case .mcpStdio, .mcpHTTP: return try await serverTools(of: connection)
+        case .secret: return []
+        }
+    }
+
+    /// Stops every server it keeps, as the app quits.
+    package func stopAll() async {
+        for name in Array(sessions.keys) { await stop(name) }
+    }
+
+    /// The servers it keeps running, by name; for tests.
+    package var running: [String] {
+        sessions.keys.sorted()
+    }
+
+    // MARK: - Who reaches what
+
+    /// The last allowed config of `connection`, when `caller` may reach it.
+    private func reach(
+        _ connection: String,
+        tool: String?,
+        for caller: ConnectionCaller
+    ) async throws(ConnectionCallRefusal) -> Connection {
+        let snapshot = await config.snapshot()
+        switch caller {
+        case .agent(let target):
+            guard snapshot.entry(named: connection) != nil, snapshot.reaches(connection, as: .agent(target)) else {
+                throw ConnectionCallTool.notYours(connection)
+            }
+        case .automation(let tools):
+            let prefix = "\(connection)."
+            guard snapshot.entry(named: connection) != nil, tools.contains(where: { $0.hasPrefix(prefix) }) else {
+                throw ConnectionCallTool.notYours(connection, isAutomation: true)
+            }
+            if let tool, !ConnectionCallTool.isOn(connection, tool, in: tools) {
+                throw ConnectionCallTool.toolOff(connection, tool)
+            }
+        }
+        do throws(ConnectionRefusal) {
+            return try await config.allowedConnection(named: connection)
+        } catch {
+            throw ConnectionCallRefusal(error.description)
+        }
+    }
+
+    // MARK: - SSH
+
+    private func exec(_ connection: String, tool: String, arguments: [String: JSONValue]) async -> MCPToolResult {
+        guard tool == SSHExecTool.toolName else {
+            return .error("\(connection) has one tool, \(SSHExecTool.toolName).")
+        }
+        switch SSHExecTool.command(in: arguments, most: callLimit) {
+        case .failure(let refusal):
+            return .error(refusal.description)
+        case .success(let asked):
+            do throws(SSHExecError) {
+                let result = try await ssh.exec(connection: connection, command: asked.command, timeout: asked.timeout)
+                return SSHExecTool.answer(to: result)
+            } catch {
+                return .error(error.description)
+            }
+        }
+    }
+
+    // MARK: - MCP servers
+
+    private func serverTools(of connection: String) async throws(ConnectionCallRefusal) -> [MCPTool] {
+        await take(connection)
+        defer { give(connection) }
+        var session = try await session(of: connection)
+        if let tools = session.tools { return tools }
+        do throws(MCPClientError) {
+            let id = session.nextID
+            session.nextID += Self.pageIDs
+            let channel = session.channel
+            let tools = try await withLimit { [client] () throws(MCPClientError) in
+                try await client.listTools(over: channel, firstID: id)
+            }
+            session.tools = tools
+            sessions[connection] = session
+            return tools
+        } catch {
+            await stop(connection)
+            throw ConnectionCallRefusal(Self.words(of: error, hiding: session.resolved.secrets))
+        }
+    }
+
+    /// The ids one read of `tools/list` may take, a page each.
+    private static let pageIDs = 50
+
+    private func callServer(_ connection: String, tool: String, arguments: [String: JSONValue]) async -> MCPToolResult {
+        await take(connection)
+        defer { give(connection) }
+        var session: Session
+        do throws(ConnectionCallRefusal) {
+            session = try await self.session(of: connection)
+        } catch {
+            return .error(error.description)
+        }
+        let id = session.nextID
+        session.nextID += 1
+        sessions[connection] = session
+        let channel = session.channel
+        do throws(MCPClientError) {
+            let result = try await withLimit { () throws(MCPClientError) in
+                try await channel.request(
+                    id: id,
+                    method: "tools/call",
+                    params: ["name": .string(tool), "arguments": .object(arguments)]
+                )
+            }
+            note(connection)
+            var answer = ConnectionCallTool.result(of: result)
+            // A server's words may quote what it was started with.
+            answer.text = session.resolved.secrets.hiding(in: answer.text)
+            return answer
+        } catch {
+            // A server that broke or took too long is started anew by the next call.
+            await stop(connection)
+            return .error(Self.words(of: error, hiding: session.resolved.secrets))
+        }
+    }
+
+    /// The running server of `connection`, started when there is none or it was started with other settings.
+    private func session(of connection: String) async throws(ConnectionCallRefusal) -> Session {
+        let resolved: ResolvedConnection
+        do throws(ConnectionRefusal) {
+            resolved = try await config.resolved(named: connection)
+        } catch {
+            throw ConnectionCallRefusal(error.description)
+        }
+        if let running = sessions[connection] {
+            if running.resolved == resolved { return running }
+            Self.log.info("A connection's server starts again with its new settings")
+            await stop(connection)
+        }
+        let channel: any MCPChannel
+        do throws(MCPClientError) {
+            channel = try client.makeChannel(for: resolved.connection)
+        } catch {
+            throw ConnectionCallRefusal(Self.words(of: error, hiding: resolved.secrets))
+        }
+        do throws(MCPClientError) {
+            try await withLimit { [client] () throws(MCPClientError) in try await client.initialize(over: channel) }
+        } catch {
+            await channel.close()
+            throw ConnectionCallRefusal(Self.words(of: error, hiding: resolved.secrets))
+        }
+        let session = Session(resolved: resolved, channel: channel, lastCall: clock.now)
+        sessions[connection] = session
+        note(connection)
+        return session
+    }
+
+    /// Notes a call to `connection`, which keeps its server another ``idleLimit``.
+    private func note(_ connection: String) {
+        guard sessions[connection] != nil else { return }
+        sessions[connection]?.lastCall = clock.now
+        reapers[connection]?.cancel()
+        let limit = idleLimit
+        reapers[connection] = Task { [weak self] in
+            try? await Task.sleep(for: limit)
+            guard !Task.isCancelled else { return }
+            await self?.stopIfIdle(connection)
+        }
+    }
+
+    private func stopIfIdle(_ connection: String) async {
+        guard let session = sessions[connection], !busy.contains(connection),
+            clock.now - session.lastCall >= idleLimit
+        else { return }
+        await stop(connection)
+    }
+
+    private func stop(_ connection: String) async {
+        reapers.removeValue(forKey: connection)?.cancel()
+        guard let session = sessions.removeValue(forKey: connection) else { return }
+        await session.channel.close()
+    }
+
+    /// Runs `work`, failing it after ``callLimit``.
+    private func withLimit<Value: Sendable>(
+        _ work: @escaping @Sendable () async throws(MCPClientError) -> Value
+    ) async throws(MCPClientError) -> Value {
+        let limit = callLimit
+        let result = await withTaskGroup(of: Result<Value, MCPClientError>?.self) { group in
+            group.addTask {
+                do throws(MCPClientError) {
+                    return .success(try await work())
+                } catch {
+                    return .failure(error)
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+        guard let result else {
+            throw .failed("The server did not answer within \(MCPClient.seconds(limit)) seconds.")
+        }
+        return try result.get()
+    }
+
+    private static func words(of error: MCPClientError, hiding secrets: ConnectionSecretSet) -> String {
+        switch error {
+        case .needsSignIn: "The server asks for a sign-in: ask the user to set its key in Settings › Connections."
+        case .failed(let reason): secrets.hiding(in: reason)
+        }
+    }
+
+    // MARK: - One call at a time
+
+    private func take(_ connection: String) async {
+        guard busy.contains(connection) else {
+            busy.insert(connection)
+            return
+        }
+        await withCheckedContinuation { waiting[connection, default: []].append($0) }
+    }
+
+    private func give(_ connection: String) {
+        if var queue = waiting[connection], !queue.isEmpty {
+            let next = queue.removeFirst()
+            waiting[connection] = queue.isEmpty ? nil : queue
+            next.resume()
+        } else {
+            busy.remove(connection)
+        }
+    }
+}

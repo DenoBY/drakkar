@@ -80,6 +80,8 @@ enum FakeStdioServer {
         case silent
         /// Answers `initialize` with a JSON-RPC error.
         case refusesInitialize(message: String)
+        /// Lists `echo` and answers each `tools/call` with its `API_KEY` and its pid; notes each start in `starts`.
+        case calls
     }
 
     /// Writes the script; it notes the start and its `API_KEY` next to itself.
@@ -152,6 +154,20 @@ enum FakeStdioServer {
                 while IFS= read -r line; do
                 \(readID)
                   printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"\(message)"}}\\n' "$id"
+                done
+
+                """
+        case .calls:
+            return start + reply + """
+                echo x >> "$here/starts"
+                while IFS= read -r line; do
+                \(readID)
+                  case "$line" in
+                    *initialized*) ;;
+                    *initialize*) \(handshake) ;;
+                    *tools*list*) reply '{"tools":[{"name":"echo","description":"Echoes","inputSchema":{"type":"object","properties":{"text":{"type":"string"}}}}]}' ;;
+                    *tools*call*) reply "{\\"content\\":[{\\"type\\":\\"text\\",\\"text\\":\\"key $API_KEY from $$\\"}]}" ;;
+                  esac
                 done
 
                 """

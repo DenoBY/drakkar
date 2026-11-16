@@ -31,7 +31,7 @@ package struct MCPClient: Sendable {
     /// How many pages of `tools/list` are read: a server that always has more must not keep a check going.
     private static let pageLimit = 50
 
-    private let timeout: Duration
+    private var timeout: Duration
     private let clientVersion: String
     private let environment: @Sendable () -> [String: String]
     private let directory: URL
@@ -53,6 +53,13 @@ package struct MCPClient: Sendable {
         self.clientVersion = clientVersion
         self.environment = environment
         self.directory = directory
+    }
+
+    /// The same client with another limit on a conversation.
+    package func with(timeout: Duration) -> MCPClient {
+        var client = self
+        client.timeout = timeout
+        return client
     }
 
     /// Talks to one server, stopping it again before returning.
@@ -99,7 +106,8 @@ package struct MCPClient: Sendable {
         }
     }
 
-    private func makeChannel(for connection: Connection) throws(MCPClientError) -> any MCPChannel {
+    /// Starts a conversation with the server of `connection`, a stdio server as its own process; nothing is sent yet.
+    func makeChannel(for connection: Connection) throws(MCPClientError) -> any MCPChannel {
         switch connection.kind {
         case .mcpStdio(let server):
             return try MCPStdioChannel(
@@ -115,6 +123,12 @@ package struct MCPClient: Sendable {
     }
 
     private func converse(over channel: any MCPChannel) async throws(MCPClientError) -> [MCPTool] {
+        try await initialize(over: channel)
+        return try await listTools(over: channel, firstID: 2)
+    }
+
+    /// Opens the conversation: `initialize` and its notification.
+    func initialize(over channel: any MCPChannel) async throws(MCPClientError) {
         _ = try await channel.request(
             id: 1,
             method: "initialize",
@@ -125,11 +139,15 @@ package struct MCPClient: Sendable {
             ]
         )
         try await channel.notify(method: "notifications/initialized")
+    }
+
+    /// Reads every page of `tools/list`, the requests numbered from `firstID`.
+    func listTools(over channel: any MCPChannel, firstID: Int) async throws(MCPClientError) -> [MCPTool] {
         var tools: [MCPTool] = []
         var cursor: String?
         for page in 0..<Self.pageLimit {
             let result = try await channel.request(
-                id: 2 + page,
+                id: firstID + page,
                 method: "tools/list",
                 params: cursor.map { ["cursor": .string($0)] }
             )
@@ -152,7 +170,7 @@ package struct MCPClient: Sendable {
         )
     }
 
-    private static func seconds(_ duration: Duration) -> Int {
+    static func seconds(_ duration: Duration) -> Int {
         Int(duration.components.seconds)
     }
 }

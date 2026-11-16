@@ -78,6 +78,34 @@ package final class ConnectionsStore {
         snapshot.entry(named: name)
     }
 
+    /// This Mac's gateway, which calls connections for the agents in panes; `nil` without automations.
+    package var gateway: MacConnectionGateway? {
+        services?.gateway
+    }
+
+    /// The plain secrets the agents of `target` start with, by variable: those bound to it, none of two that clash.
+    ///
+    /// A value Keychain can't give is left out, with a line in the log; the agent starts without it.
+    ///
+    /// - Parameter target: The project, by root, or Scratch.
+    /// - Returns: The values by variable.
+    package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
+        guard let config = services?.connections else { return [:] }
+        let pick = ConnectionEnv.pick(snapshot.envSecrets, for: target, by: ConnectionReach.key)
+        var environment: [String: String] = [:]
+        for (variable, name) in pick.connections {
+            guard let connection = snapshot.entry(named: name)?.allowed else { continue }
+            do throws(ConnectionRefusal) {
+                if let value = try await config.secrets.select(for: connection).values[connection.shortName] {
+                    environment[variable] = value
+                }
+            } catch {
+                Self.log.error("A secret stays out of an agent: \(error.description, privacy: .private)")
+            }
+        }
+        return environment
+    }
+
     /// The agent whose save makes `entry` wait for Allow; `nil` when anything else changed it.
     package func author(of entry: ConnectionEntry) -> AgentChangeAuthor? {
         entry.change == nil ? nil : authors[entry.name]

@@ -49,10 +49,35 @@ package enum SSHExecTool {
         exec:
             @escaping @Sendable (_ command: String, _ timeout: Duration) async -> Result<ProcessResult, SSHExecFailure>
     ) -> MCPStdioResponder {
-        let standard = commandLimit.components.seconds
-        let most = Int(maxCommandLimit(agentIdleLimit: agentIdleLimit).components.seconds)
-        let tool = MCPTool(
-            name: "exec",
+        let most = maxCommandLimit(agentIdleLimit: agentIdleLimit)
+        let tool = tool(of: connection, most: most)
+        return MCPStdioResponder(
+            knownTools: [tool.name],
+            serverVersion: serverVersion,
+            tools: { [tool] },
+            instructions: { nil },
+            call: { _, arguments in
+                switch command(in: arguments, most: most) {
+                case .failure(let refusal): return .error(refusal.description)
+                case .success(let asked):
+                    switch await exec(asked.command, asked.timeout) {
+                    case .success(let result): return answer(to: result)
+                    case .failure(let failure): return .error(failure.description)
+                    }
+                }
+            }
+        )
+    }
+
+    /// The name of the one tool.
+    package static let toolName = "exec"
+
+    /// Returns the tool `exec` of `connection`, a command taking at most `most`.
+    package static func tool(of connection: String, most: Duration) -> MCPTool {
+        let standard = min(commandLimit, most).components.seconds
+        let most = Int(most.components.seconds)
+        return MCPTool(
+            name: toolName,
             description: "Run a command on \(connection) over SSH and get what it prints.",
             inputSchema: [
                 "type": "object",
@@ -71,28 +96,29 @@ package enum SSHExecTool {
                 "required": ["command"],
             ]
         )
-        return MCPStdioResponder(
-            knownTools: [tool.name],
-            serverVersion: serverVersion,
-            tools: { [tool] },
-            instructions: { nil },
-            call: { _, arguments in
-                guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
-                    return .error("command is required.")
-                }
-                var timeout = commandLimit
-                if let value = arguments["timeout_seconds"], !value.isNull {
-                    guard let seconds = value.intValue, (1...most).contains(seconds) else {
-                        return .error("timeout_seconds must be a whole number of seconds, from 1 to \(most).")
-                    }
-                    timeout = .seconds(seconds)
-                }
-                switch await exec(command, timeout) {
-                case .success(let result): return answer(to: result)
-                case .failure(let failure): return .error(failure.description)
-                }
+    }
+
+    /// Reads the arguments of `exec`: the command and its time, at most `most`.
+    ///
+    /// - Returns: What to run, or what the agent is told.
+    package static func command(
+        in arguments: [String: JSONValue],
+        most: Duration
+    ) -> Result<(command: String, timeout: Duration), SSHExecFailure> {
+        guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
+            return .failure(SSHExecFailure("command is required."))
+        }
+        let seconds = Int(most.components.seconds)
+        var timeout = min(commandLimit, most)
+        if let value = arguments["timeout_seconds"], !value.isNull {
+            guard let asked = value.intValue, (1...seconds).contains(asked) else {
+                return .failure(
+                    SSHExecFailure("timeout_seconds must be a whole number of seconds, from 1 to \(seconds).")
+                )
             }
-        )
+            timeout = .seconds(asked)
+        }
+        return .success((command, timeout))
     }
 }
 

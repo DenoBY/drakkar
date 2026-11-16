@@ -29,6 +29,8 @@ private struct AgentStartPlace {
     var place: AgentLaunchPlace
     /// What the pane's environment adds to the launcher's.
     var environment: [String: String] = [:]
+    /// The plain secrets bound to the agent's project or to Scratch, by variable: under everything Drakkar sets.
+    var secrets: [String: String] = [:]
 }
 
 extension AppStore {
@@ -92,15 +94,18 @@ extension AppStore {
     /// Starts the pane's agent, or marks the pane when the agent's program cannot be found.
     func startAgent(in pane: PaneModel, start: AgentStart) async {
         if pane === scratch.pane {
+            var secrets: [String: String] = [:]
             await startAgent(in: pane, start: start) {
-                true
+                secrets = await self.connections.agentEnvironment(for: .scratch)
+                return true
             } place: {
                 guard pane === self.scratch.pane else { return nil }
                 return AgentStartPlace(
                     place: AgentLaunchPlace(
                         directory: pane.directory,
                         profile: .clean(permissionMode: self.settings.scratch.permissionMode)
-                    )
+                    ),
+                    secrets: secrets
                 )
             }
             return
@@ -114,9 +119,14 @@ extension AppStore {
             return
         }
         var pluginFolder: URL?
+        var secrets: [String: String] = [:]
         await startAgent(in: pane, start: start) {
-            guard let root = self.owner(of: pane)?.0.project.root else { return false }
+            guard let owner = self.owner(of: pane)?.0 else { return false }
+            let root = owner.project.root
             pluginFolder = await self.flows.preparePluginFolder(forProject: root)
+            // A workspace's agent is its project's: bindings name the project it belongs to.
+            let project = (owner.owner ?? owner).project.root.path(percentEncoded: false)
+            secrets = await self.connections.agentEnvironment(for: .project(project))
             return true
         } place: {
             guard let (project, tab) = self.owner(of: pane) else { return nil }
@@ -126,7 +136,8 @@ extension AppStore {
                     additionalDirectories: project.additionalDirectories(of: tab),
                     pluginFolder: pluginFolder
                 ),
-                environment: project.workspaceEnvironment(of: tab)
+                environment: project.workspaceEnvironment(of: tab),
+                secrets: secrets
             )
         }
     }
@@ -182,7 +193,10 @@ extension AppStore {
             // Known before the await below, as the start's own session.
             pane.sessionID = launch.sessionID
             pane.agentMissing = nil
-            await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
+            let environment = startPlace.secrets
+                .filter { launch.environment[$0.key] == nil && !$0.key.hasPrefix("DRAKKAR_") }
+                .merging(startPlace.environment) { _, own in own }
+            await openTerminal(of: launch, in: pane, start: start, environment: environment)
         }
         scheduleSave()
     }
