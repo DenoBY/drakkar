@@ -530,7 +530,8 @@ struct AutomationsPageTests {
             statuses: ["logs": .connected(tools: [search])],
             turnedOn: ["logs.old", "bash", "bash(git log)", "web-search", "web-fetch", "subagents", "gone.tool"]
         )
-        #expect(groups.map(\.name) == ["logs", "prod", "gone"])
+        #expect(groups.map(\.name) == ["logs", "prod", "TOKEN", "gone"])
+        #expect(groups[2].variable == "TOKEN" && groups[2].tools.map(\.name) == ["secret(TOKEN)"])
         #expect(groups[0].tools.map(\.name) == ["logs.search", "logs.old"])
         #expect(groups[0].tools[0].about == "Finds")
         #expect(groups[1].tools.map(\.name) == ["prod.exec"])

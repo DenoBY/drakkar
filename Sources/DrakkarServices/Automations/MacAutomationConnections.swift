@@ -3,6 +3,9 @@ import DrakkarModel
 import Foundation
 
 /// This Mac's connections and their secrets in Keychain, as a host's scheduler of automations reaches them.
+///
+/// A run's agent gets none of them in its config: Drakkar's own server of the run calls what it turned on through a
+/// gateway of its own (``gateway(forRun:)``), and the plain secrets turned on are in its environment and its scripts'.
 package struct MacAutomationConnections: AutomationConnectionSource {
     private let folder: AppSupportFolder
     private let connections: ConnectionsConfig
@@ -13,7 +16,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
     /// - Parameters:
     ///   - folder: Drakkar's Application Support folder, which the subcommands of a run work on.
     ///   - connections: The connections.
-    ///   - program: The path of Drakkar's own binary, which a run's servers and `ssh` start from.
+    ///   - program: The path of Drakkar's own binary, which a run's server and `ssh` start from.
     package init(folder: AppSupportFolder, connections: ConnectionsConfig, program: String) {
         self.folder = folder
         self.connections = connections
@@ -22,14 +25,10 @@ package struct MacAutomationConnections: AutomationConnectionSource {
 
     package func stands(_ automation: Automation) async -> Bool {
         let snapshot = await connections.snapshot()
-        if snapshot.missingConnection(ofTools: automation.tools) != nil { return true }
-        let unreachable = snapshot.unreachable(
-            tools: automation.tools,
-            secretFrom: automation.secretFrom,
-            projectPath: automation.projectPath
-        )
-        if unreachable != nil { return true }
-        return automation.secretFrom.map { snapshot.entry(named: $0) == nil } ?? false
+        let reach = ConnectionReach.project(automation.projectPath)
+        return automation.connectionNames(folders: snapshot.folderNames).contains { name in
+            snapshot.entry(named: name) == nil || snapshot.boundElsewhere(name, against: reach) != nil
+        }
     }
 
     package func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {
@@ -48,29 +47,69 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         -> [AgentMCPServer]
     {
         do throws(ConnectionRefusal) {
-            let servers = try await AutomationAgentServers.servers(
+            return try await AutomationAgentServers.servers(
                 of: automation,
                 run: run,
                 folder: folder,
                 connections: connections,
                 program: program
             )
-            return AutomationAgentServers.labeling(servers, run: run.uuidString.lowercased(), program: program)
         } catch {
             throw AutomationConnectionRefusal(error.description)
         }
     }
 
+    package func secrets(of automation: Automation) async throws(AutomationConnectionRefusal)
+        -> AutomationScriptSecrets
+    {
+        let names = automation.turnedOnSecrets
+        let pick = ConnectionEnv.pick(names: names)
+        if let (variable, clashing) = pick.clashes.min(by: { $0.key < $1.key }) {
+            throw AutomationConnectionRefusal(
+                "\(clashing.joined(separator: " and ")) both go in $\(variable): turn one of them off in Tools."
+            )
+        }
+        var secrets = AutomationScriptSecrets()
+        for (variable, name) in pick.connections {
+            do throws(ConnectionRefusal) {
+                let connection = try await connections.allowedConnection(named: name)
+                // An old `secret_from` of an SSH connection turned on its `ssh` for scripts, nothing in the env.
+                guard connection.kind == .secret else { continue }
+                let values = try await connections.secrets.select(for: connection)
+                guard let value = values.values[connection.shortName] else {
+                    throw ConnectionRefusal.secretMissing(connection: name, secret: connection.shortName)
+                }
+                secrets.variables[variable] = value
+                secrets.hidden.append(value)
+            } catch {
+                throw AutomationConnectionRefusal(error.description)
+            }
+        }
+        return secrets
+    }
+
+    package func connectionServers(of automation: Automation) async -> [String] {
+        automation.connectionServers(folders: await connections.snapshot().folderNames)
+    }
+
+    package func gateway(forRun run: UUID) -> any ConnectionGateway {
+        let processes = SystemProcessRunner()
+        return MacConnectionGateway(
+            config: connections,
+            client: MCPClient(directory: folder.url),
+            ssh: SSHConnectionRunner(
+                folder: folder,
+                connections: connections,
+                processes: processes,
+                runLabel: run.uuidString.lowercased()
+            ),
+            callLimit: AutomationConnectionLimits.callLimit
+        )
+    }
+
     package func turnedOff(for automation: Automation) async -> [String] {
         let snapshot = await connections.snapshot()
-        let turnedOn = Set(
-            automation.tools.compactMap { name -> String? in
-                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
-                    return nil
-                }
-                return server
-            }
-        )
+        let turnedOn = Set(automation.connectionServers(folders: snapshot.folderNames))
         return snapshot.entries.compactMap { entry -> String? in
             guard let connection = entry.allowed, connection.kind != .secret, !turnedOn.contains(entry.name) else {
                 return nil
@@ -79,34 +118,12 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         }
     }
 
-    package func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal)
-        -> AutomationScriptSecrets?
-    {
-        guard let name = automation.secretFrom else { return nil }
-        do throws(ConnectionRefusal) {
-            let connection = try await connections.allowedConnection(named: name)
-            let secrets = try await connections.secrets.select(for: connection)
-            let sshName: String? = if case .ssh = connection.kind { name } else { nil }
-            // The key of an SSH connection stays with Drakkar: the `ssh` in PATH uses it for the script.
-            return AutomationScriptSecrets(
-                variables: secrets.values.filter { $0.key != ConnectionSecrets.sshKeyName },
-                hidden: Array(secrets.values.values),
-                sshName: sshName
-            )
-        } catch {
-            throw AutomationConnectionRefusal(error.description)
-        }
-    }
-
     package func sshNames(of automation: Automation) async -> [String] {
-        var names: [String] = []
         let folders = await connections.snapshot().folderNames
-        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
-            guard case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName,
-                !names.contains(server)
-            else { continue }
-            if let connection = try? await connections.allowedConnection(named: server), case .ssh = connection.kind {
-                names.append(server)
+        var names: [String] = []
+        for name in automation.connectionNames(folders: folders) where !names.contains(name) {
+            if let connection = try? await connections.allowedConnection(named: name), case .ssh = connection.kind {
+                names.append(name)
             }
         }
         return names

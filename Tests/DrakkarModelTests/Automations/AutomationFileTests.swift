@@ -24,6 +24,42 @@ struct AutomationFileTests {
         }
     }
 
+    @Test("An old secret_from reads as secret(<connection>) among the tools, once, and is written so")
+    func secretFromMovesIntoTools() throws {
+        let old = try Self.parse(
+            #"{"id": "\#(Self.id)", "name": "Logs", "when": {"kind": "manual"}, "secret_from": "primrose.API_KEY", "#
+                + #""tools": ["primrose.landing.exec"]}"#
+        )
+        #expect(old.tools == ["primrose.landing.exec", "secret(primrose.API_KEY)"])
+        #expect(old.turnedOnSecrets == ["primrose.API_KEY"])
+        #expect(old.connectionNames(folders: ["primrose"]) == ["primrose.landing", "primrose.API_KEY"])
+        let written = String(decoding: try old.encoded(), as: UTF8.self)
+        #expect(!written.contains("secret_from"))
+        let twice = try Self.parse(
+            #"{"id": "\#(Self.id)", "name": "Logs", "when": {"kind": "manual"}, "secret_from": "TOKEN", "#
+                + #""tools": ["secret(TOKEN)"]}"#
+        )
+        #expect(twice.tools == ["secret(TOKEN)"])
+        #expect(AutomationToolName("secret(primrose.API_KEY)") == .secret("primrose.API_KEY"))
+        #expect(AutomationToolName("secret()") == nil)
+        #expect(AutomationToolName.problem(in: ["secret(TOKEN)"]) == nil)
+    }
+
+    @Test("A run's agent gets the two tools that reach connections only when it turned one on")
+    func agentTools() {
+        let off = Automation(id: UUID(), name: "Logs", tools: ["web-search", "secret(TOKEN)", "drakkar.start_task"])
+        #expect(
+            AutomationConnectionTools.agentTools(of: off, folders: [])
+                == AutomationInboxTools.always + [.webSearch, .mcp(server: "drakkar", tool: "start_task")]
+        )
+        let on = Automation(id: UUID(), name: "Logs", tools: ["primrose.landing.exec"])
+        #expect(
+            AutomationConnectionTools.agentTools(of: on, folders: ["primrose"])
+                == AutomationInboxTools.always + AutomationConnectionTools.calls
+        )
+        #expect(on.connectionServers(folders: ["primrose"]) == ["primrose.landing"])
+    }
+
     @Test("A minimal file gets the defaults")
     func defaults() throws {
         let automation = try Self.parse(#"{"id": "\#(Self.id)", "name": " Logs ", "when": {"kind": "manual"}}"#)
@@ -75,11 +111,10 @@ struct AutomationFileTests {
                 missedWithinHours: 3,
                 runFirst: "scripts/new.sh",
                 runAfter: "skills/send/send.sh",
-                secretFrom: "TELEGRAM_TOKEN",
                 showInInbox: .always,
                 agent: .claude,
                 model: "sonnet",
-                tools: ["logs.search", "drakkar.start_task"],
+                tools: ["logs.search", "drakkar.start_task", "secret(TELEGRAM_TOKEN)"],
                 tasksAtOnce: 7
             )
             let again = try Automation.parse(try automation.encoded())

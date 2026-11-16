@@ -24,6 +24,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     private let store: ConnectionStore
     private let program: String
     private let log: any HostLog
+    /// Runs what a run's gateway starts; `nil` where nothing calls connections, which refuses every call.
+    private let processes: (any ProcessRunner)?
 
     /// Creates the source.
     ///
@@ -31,7 +33,9 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     ///   - store: The connections the server keeps.
     ///   - program: The path of `drakkar-host`, which a run's servers start from.
     ///   - log: Where a store that does not read is told.
-    package init(store: ConnectionStore, program: String, log: any HostLog) {
+    ///   - processes: Runs what the gateway of a run starts.
+    package init(store: ConnectionStore, program: String, log: any HostLog, processes: (any ProcessRunner)? = nil) {
+        self.processes = processes
         self.store = store
         self.program = program
         self.log = log
@@ -135,27 +139,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         }
     }
 
-    /// The connections the automation has tools of, each once, Drakkar's own left out.
-    private static func serverNames(of automation: Automation, folders: Set<String>) -> [String] {
-        var names: [String] = []
-        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
-            if case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName, !names.contains(server) {
-                names.append(server)
-            }
-        }
-        return names
-    }
-
     private static func folders(of kept: [String: Kept]) -> Set<String> {
         Set(kept.values.compactMap(\.folder))
     }
 
-    /// The first connection the automation names that it cannot have: gone, of a folder bound to another project, or
-    /// SSH without a key on this server.
+    /// The first connection the automation names that it cannot have: gone, bound only to others, or SSH without a
+    /// key on this server.
     private func refusal(of automation: Automation, in kept: [String: Kept]) -> AutomationConnectionRefusal? {
-        var names = Self.serverNames(of: automation, folders: Self.folders(of: kept))
-        if let secret = automation.secretFrom { names.append(secret) }
-        for name in names {
+        for name in automation.connectionNames(folders: Self.folders(of: kept)) {
             guard let connection = kept[name] else {
                 return AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
             }
@@ -170,7 +161,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     package func stands(_ automation: Automation) async -> Bool {
         guard let kept = try? await kept() else {
             // Unread connections stand only what names one: the rest runs.
-            return automation.secretFrom != nil || !Self.serverNames(of: automation, folders: []).isEmpty
+            return !automation.connectionNames(folders: []).isEmpty
         }
         return refusal(of: automation, in: kept) != nil
     }
@@ -181,8 +172,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     package func tools(of automation: Automation) async -> [AgentHeadlessTool] {
         let folders = Self.folders(of: (try? await kept()) ?? [:])
-        return AutomationInboxTools.always
-            + automation.tools.compactMap { AgentHeadlessTool(name: $0, folders: folders) }
+        return AutomationConnectionTools.agentTools(of: automation, folders: folders)
     }
 
     package func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal)
@@ -190,35 +180,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     {
         let kept = try await kept()
         if let refusal = refusal(of: automation, in: kept) { throw refusal }
+        // The run's own server calls the connections it turned on: nothing of theirs goes into the agent's config.
         let own = MCPStdioServer(command: program, args: [Self.runCommand, "--run", run.uuidString.lowercased()])
-        var servers = [AgentMCPServer(name: AutomationInboxTools.serverName, transport: .stdio(own))]
-        for name in Self.serverNames(of: automation, folders: Self.folders(of: kept)) {
-            guard let connection = kept[name] else { continue }
-            switch connection.kind {
-            case .stdio:
-                let launch = MCPStdioServer(command: program, args: [Self.launchCommand, name])
-                servers.append(AgentMCPServer(name: name, transport: .stdio(launch)))
-            case .http(let server):
-                let values = try await values(of: connection)
-                let filled = MCPHTTPServer(
-                    url: SecretReference.substituting(in: server.url, values: values),
-                    headers: server.headers.mapValues { SecretReference.substituting(in: $0, values: values) }
-                )
-                servers.append(AgentMCPServer(name: name, transport: .http(filled)))
-            case .ssh(let target):
-                guard target.keyPath != nil else { throw Self.noKey(name, target) }
-                let ssh = MCPStdioServer(command: program, args: [Self.sshCommand, name])
-                servers.append(AgentMCPServer(name: name, transport: .stdio(ssh)))
-            case .secret:
-                throw AutomationConnectionRefusal("\(name) is a plain secret, not a server.")
-            }
-        }
-        return servers
+        return [AgentMCPServer(name: AutomationInboxTools.serverName, transport: .stdio(own))]
     }
 
     package func turnedOff(for automation: Automation) async -> [String] {
         let kept = (try? await kept()) ?? [:]
-        let turnedOn = Set(Self.serverNames(of: automation, folders: Self.folders(of: kept)))
+        let turnedOn = Set(automation.connectionServers(folders: Self.folders(of: kept)))
         return kept.values.filter { connection in
             if case .secret = connection.kind { return false }
             return !turnedOn.contains(connection.name)
@@ -226,21 +195,43 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         .map(\.name).sorted()
     }
 
-    package func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal)
-        -> AutomationScriptSecrets?
+    package func secrets(of automation: Automation) async throws(AutomationConnectionRefusal)
+        -> AutomationScriptSecrets
     {
-        guard let name = automation.secretFrom else { return nil }
+        let pick = ConnectionEnv.pick(names: automation.turnedOnSecrets)
+        if let (variable, clashing) = pick.clashes.min(by: { $0.key < $1.key }) {
+            throw AutomationConnectionRefusal(
+                "\(clashing.joined(separator: " and ")) both go in $\(variable): turn one of them off in Tools."
+            )
+        }
         let kept = try await kept()
-        guard let connection = kept[name] else {
-            throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
+        var secrets = AutomationScriptSecrets()
+        for (variable, name) in pick.connections {
+            guard let connection = kept[name] else {
+                throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
+            }
+            // An old `secret_from` of an SSH connection turned on its `ssh` for scripts, nothing in the env.
+            guard case .secret = connection.kind else { continue }
+            guard let value = try await values(of: connection)[connection.shortName] else { continue }
+            secrets.variables[variable] = value
+            secrets.hidden.append(value)
         }
-        if case .ssh(let target) = connection.kind {
-            guard target.keyPath != nil else { throw Self.noKey(name, target) }
-            // The key stays with `drakkar-host`: the `ssh` in the script's PATH reaches the host through it.
-            return AutomationScriptSecrets(variables: [:], hidden: [], sshName: name)
-        }
-        let values = try await values(of: connection)
-        return AutomationScriptSecrets(variables: values, hidden: Array(values.values), sshName: nil)
+        return secrets
+    }
+
+    package func connectionServers(of automation: Automation) async -> [String] {
+        automation.connectionServers(folders: Self.folders(of: (try? await kept()) ?? [:]))
+    }
+
+    package func gateway(forRun run: UUID) -> any ConnectionGateway {
+        ServerConnectionGateway(
+            connections: self,
+            processes: processes ?? RefusingProcesses(),
+            environment: ProcessInfo.processInfo.environment,
+            folder: FileManager.default.temporaryDirectory,
+            home: SSHKeyPath.home,
+            callLimit: AutomationConnectionLimits.callLimit
+        )
     }
 
     /// The values of the secrets a connection refers to, each one it has.
@@ -274,7 +265,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     package func sshNames(of automation: Automation) async -> [String] {
         let kept = (try? await kept()) ?? [:]
-        return Self.serverNames(of: automation, folders: Self.folders(of: kept)).filter { name in
+        return automation.connectionNames(folders: Self.folders(of: kept)).filter { name in
             guard case .ssh(let target) = kept[name]?.kind else { return false }
             return target.keyPath != nil
         }
@@ -428,5 +419,16 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         var variables = environment.filter { !SecretVariableName.matches($0.key) && !$0.key.hasPrefix("DRAKKAR_") }
         for (key, value) in server.env { variables[key] = filled(value) }
         return MCPStdioServer(command: filled(server.command), args: server.args.map(filled), env: variables)
+    }
+}
+
+/// Runs nothing: the gateway of a source made without processes refuses every server and command.
+private struct RefusingProcesses: ProcessRunner {
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        AsyncThrowingStream { continuation in
+            continuation.finish(
+                throwing: ProcessError.launchFailed(executable: request.executable, reason: "nothing runs here")
+            )
+        }
     }
 }

@@ -163,21 +163,19 @@ extension ConnectionsSnapshot {
         return reach.reaches(binding) ? nil : binding
     }
 
-    /// The first connection an automation of `projectPath` takes, by its tools or `secret_from`, that is bound only
-    /// to others, and who it is bound to.
+    /// The first connection an automation of `projectPath` takes, a tool of it or itself as a secret, that is bound
+    /// only to others, and who it is bound to.
     ///
     /// - Parameters:
-    ///   - tools: The automation's tools, such as `primrose.landing.exec` or `ZABBIX_TOKEN`.
-    ///   - secretFrom: The connection whose secrets its scripts get.
+    ///   - tools: The automation's tools, such as `primrose.landing.exec` or `secret(ZABBIX_TOKEN)`.
     ///   - projectPath: The automation's project, `nil` for none.
     /// - Returns: The connection and its binding, `nil` when it may take all of them.
     package func unreachable(
         tools: [String],
-        secretFrom: String?,
         projectPath: String?
     ) -> (connection: String, binding: ConnectionBinding)? {
         let reach = ConnectionReach.project(projectPath)
-        for name in connectionNames(ofTools: tools) + [secretFrom].compactMap(\.self) {
+        for name in connectionNames(ofTools: tools) {
             if let binding = boundElsewhere(name, against: reach) { return (name, binding) }
         }
         return nil
@@ -209,14 +207,18 @@ extension ConnectionsSnapshot {
         }
     }
 
-    /// The connections `tools` turn on, each once, in their order.
+    /// The connections `tools` turn on, a tool of each or a secret, each once in their order; Drakkar's own left out.
     package func connectionNames(ofTools tools: [String]) -> [String] {
         let folders = folderNames.union(bindings.folders.keys)
         var names: [String] = []
         for tool in tools {
-            guard case .server(let name, _)? = AutomationToolName(tool, folders: folders), !names.contains(name) else {
-                continue
+            let name: String
+            switch AutomationToolName(tool, folders: folders) {
+            case .server(let server, _)?: name = server
+            case .secret(let secret)?: name = secret
+            default: continue
             }
+            guard name != AutomationInboxTools.serverName, !names.contains(name) else { continue }
             names.append(name)
         }
         return names

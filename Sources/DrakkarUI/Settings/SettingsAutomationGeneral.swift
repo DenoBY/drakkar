@@ -492,7 +492,6 @@ struct AutomationGeneralFields: View {
             ) { id in
                 ui.change(slug) {
                     $0.runFirst = id == Self.noScript ? nil : id
-                    if $0.runFirst == nil, $0.runAfter == nil { $0.secretFrom = nil }
                 }
             }
             AutomationHint(
@@ -501,22 +500,6 @@ struct AutomationGeneralFields: View {
                     + "$LAST_RUN."
             )
         }
-    }
-
-    private var secretOptions: [SettingsOption] {
-        let store = model.app.connections
-        let reach = ConnectionReach.project(automation.projectPath)
-        // A folder bound to another project is not this automation's to take; one taken before stays shown.
-        let connections = store.snapshot.entries.compactMap { $0.current ?? $0.allowed }
-            .filter { store.reaches($0.name, as: reach) }
-        var options = connections.filter { !$0.secretNames.isEmpty }.map { connection -> SettingsOption in
-            if case .secret = connection.kind { return SettingsOption(id: connection.name, label: connection.name) }
-            return SettingsOption(id: connection.name, label: connection.name, note: connection.secretNames.first)
-        }
-        if let chosen = automation.secretFrom, !options.contains(where: { $0.id == chosen }) {
-            options.append(SettingsOption(id: chosen, label: chosen))
-        }
-        return [SettingsOption(id: Self.noScript, label: "None", isSeparated: !options.isEmpty)] + options
     }
 
     private var runAfterRow: some View {
@@ -530,30 +513,15 @@ struct AutomationGeneralFields: View {
             ) { id in
                 ui.change(slug) {
                     $0.runAfter = id == Self.noScript ? nil : id
-                    if $0.runFirst == nil, $0.runAfter == nil { $0.secretFrom = nil }
                 }
             }
-            AutomationHint(
-                text: "A script that runs after the agent and spends no tokens. It gets the result as a file. For "
-                    + "example, send-telegram.sh sends it to you."
-            )
-            if automation.runFirst != nil || automation.runAfter != nil {
-                HStack(spacing: FlowsSettingsMetrics.controlGap) {
-                    Text("Secret from").font(fonts.field).foregroundStyle(Theme.Color.textBody.color).fixedSize()
-                    select(
-                        "Secret from",
-                        options: secretOptions,
-                        selected: automation.secretFrom ?? Self.noScript,
-                        width: AutomationsMetrics.secretWidth,
-                        listWidth: AutomationsMetrics.secretListWidth
-                    ) { id in
-                        ui.change(slug) { $0.secretFrom = id == Self.noScript ? nil : id }
-                    }
-                    AutomationHint(text: "passed to Run first and Run after as env")
-                }
-                .frame(minHeight: DesignTokens.Size.control)
-            }
+            AutomationHint(text: runAfterHint)
         }
+    }
+
+    /// What Run after gets: the result, and the plain secrets turned on in Tools.
+    private var runAfterHint: String {
+        AutomationsPage.runAfterHint(secrets: automation.turnedOnSecrets)
     }
 
     // MARK: - Inbox and agent

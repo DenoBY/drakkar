@@ -239,7 +239,7 @@ struct AutomationsPageActionsTests {
         try await store.save(try Connection.secret(name: "API_KEY"), replacing: nil)
         try await store.addFolder("primrose", moving: "API_KEY")
         _ = try await rig.automations.create(
-            Automation(id: UUID(), name: "Morning logs", projectPath: drakkar, secretFrom: "primrose.API_KEY"),
+            Automation(id: UUID(), name: "Morning logs", projectPath: drakkar, tools: ["secret(primrose.API_KEY)"]),
             prompt: "Read."
         )
 
@@ -283,7 +283,7 @@ struct AutomationsPageActionsTests {
         try await store.addFolder("primrose")
         try await store.bind(folder: "primrose", to: ConnectionBinding(projects: [primrose]), notifying: false)
         _ = try await rig.automations.create(
-            Automation(id: UUID(), name: "Morning logs", secretFrom: "API_KEY"),
+            Automation(id: UUID(), name: "Morning logs", tools: ["secret(API_KEY)"]),
             prompt: "Read."
         )
 

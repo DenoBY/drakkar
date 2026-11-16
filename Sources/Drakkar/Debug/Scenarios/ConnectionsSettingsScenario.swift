@@ -1037,7 +1037,7 @@ enum ConnectionsSettingsScenario {
         connections: ConnectionsStore
     ) async throws {
         try await s.prepare("Make an automation that takes DEPLOY_TOKEN") {
-            let automation = Automation(id: UUID(), name: "Deploy", secretFrom: "DEPLOY_TOKEN")
+            let automation = Automation(id: UUID(), name: "Deploy", tools: ["secret(DEPLOY_TOKEN)"])
             try await s.app.store.automations.create(automation)
         }
         try await s.step("Right-click DEPLOY_TOKEN") {
@@ -1052,9 +1052,8 @@ enum ConnectionsSettingsScenario {
             try s.check(connections.entry(named: "prod.DEPLOY_TOKEN") != nil, "the secret in prod", got: "not there")
             let hasValue = try await connections.hasValue("DEPLOY_TOKEN", in: "prod.DEPLOY_TOKEN")
             try s.check(hasValue, "its value moved along", got: "not moved")
-            let taken = s.app.store.automations.entries.first { $0.automation?.name == "Deploy" }?.automation?
-                .secretFrom
-            try s.check(taken == "prod.DEPLOY_TOKEN", "the automation takes it from prod", got: "\(taken ?? "nothing")")
+            let taken = s.app.store.automations.entries.first { $0.automation?.name == "Deploy" }?.automation?.tools
+            try s.check(taken == ["secret(prod.DEPLOY_TOKEN)"], "the automation takes it from prod", got: "\(taken ?? [])")
             try s.check(!s.ui.showsText("PROD_DEPLOY_TOKEN", in: settings), "no folder in the env name", got: "shown")
             let words = ConnectionBindingWords.secret(env: "DEPLOY_TOKEN", names: []).line
             try s.check(s.ui.showsText(words, in: settings), "who gets it", got: "not said")

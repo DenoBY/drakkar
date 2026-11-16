@@ -19,7 +19,8 @@ package enum AutomationToolAnswers {
     /// The most of a run's result, and of its tasks, an answer holds.
     package static let resultLimit = 50_000
 
-    /// The fields of `automation_save` that go to `automation.json` as they are.
+    /// The fields of `automation_save` that go to `automation.json` as they are; `secret_from` of an agent that knows
+    /// it from before reads as `secret(<connection>)` among the tools (``Automation/parse(_:)``).
     private static let settingsKeys: Set<String> = [
         "name", "when", "missed_within_hours", "run_first", "run_after", "secret_from", "show_in_inbox", "model",
         "tools", "tasks_at_once",
@@ -51,7 +52,7 @@ package enum AutomationToolAnswers {
         guard let automation = entry.automation,
             let settings = try? JSONDecoder().decode(JSONValue.self, from: automation.encoded()).objectValue
         else { return .object(object) }
-        for key in ["when", "run_first", "run_after", "secret_from", "show_in_inbox", "model", "tools"] {
+        for key in ["when", "run_first", "run_after", "show_in_inbox", "model", "tools"] {
             if let value = settings[key] { object[key] = value }
         }
         // The file leaves out the default; the list names it.

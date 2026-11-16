@@ -53,7 +53,8 @@ package enum AgentHeadlessTool: Sendable, Hashable {
         case .webFetch: self = .webFetch
         case .subagents: self = .subagents
         case .server(let server, let tool): self = .mcp(server: server, tool: tool)
-        case nil: return nil
+        // A secret is in the environment, no tool of the agent.
+        case .secret, nil: return nil
         }
     }
 
@@ -151,6 +152,9 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
     /// The agent gets this and ``marks``, nothing else of this process, without what the adapter leaves out:
     /// variables of Drakkar and of a surrounding session, and what reads as a secret.
     package var environment: [String: String]
+    /// The plain secrets the automation turned on, by variable, set as they are over ``environment``: the agent may
+    /// read them, and so may every program it starts.
+    package var secrets: [String: String]
     /// Variables set as they are on top of ``environment``, to tell this run's processes from others'.
     ///
     /// They reach every server the agent starts, so they must hold no secret.
@@ -170,6 +174,7 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
         model: String? = nil,
         configuredProgram: String? = nil,
         environment: [String: String],
+        secrets: [String: String] = [:],
         marks: [String: String] = [:],
         timeout: Duration? = nil
     ) {
@@ -184,6 +189,7 @@ package struct AgentHeadlessRequest: Sendable, Hashable {
         self.model = model
         self.configuredProgram = configuredProgram
         self.environment = environment
+        self.secrets = secrets
         self.marks = marks
         self.timeout = timeout
     }

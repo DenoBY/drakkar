@@ -187,7 +187,7 @@ struct AutomationToolBrokerTests {
         try await config.propose(try Connection.secret(name: "USED"))
         await store.refresh()
         _ = try await setup.fixture.automations.create(
-            Automation(id: UUID(), name: "Morning", secretFrom: "USED"),
+            Automation(id: UUID(), name: "Morning", tools: ["secret(USED)"]),
             prompt: "Go."
         )
 
@@ -888,7 +888,7 @@ struct AutomationToolBrokerTests {
         try await store.allow("tracker", shown: proposed.current)
         try await setup.fixture.keychain.store("kept", for: "tracker/TRACKER_KEY")
         let slug = try await setup.fixture.automations.create(
-            Automation(id: UUID(), name: "Morning", secretFrom: "tracker", tools: ["tracker.search", "other.read"]),
+            Automation(id: UUID(), name: "Morning", tools: ["tracker.search", "other.read", "secret(tracker)"]),
             prompt: "Go."
         ).slug
         func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
@@ -905,7 +905,7 @@ struct AutomationToolBrokerTests {
         #expect(allowed.kind == proposed.current?.kind)
         #expect(try await store.hasValue("TRACKER_KEY", in: "issues"))
         let automation = try #require(setup.fixture.automations.entries.first { $0.slug == slug }?.automation)
-        #expect(automation.tools == ["issues.search", "other.read"] && automation.secretFrom == "issues")
+        #expect(automation.tools == ["issues.search", "other.read", "secret(issues)"])
 
         // With more, the rename is made and the change waits while what was allowed goes on working.
         let changed = await save([

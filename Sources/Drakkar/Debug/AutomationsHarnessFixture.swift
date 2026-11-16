@@ -103,7 +103,6 @@ enum AutomationsHarnessFixture {
         var bare = automation
         bare.runFirst = nil
         bare.runAfter = nil
-        bare.secretFrom = nil
         let entry = try await store.create(bare, prompt: files.first?.text ?? "")
         let rest = files.dropFirst()
         let edits = rest.filter { !$0.path.hasPrefix(AutomationsPage.dataPrefix) }.map { file in
@@ -160,14 +159,13 @@ enum AutomationsHarnessFixture {
     }
 
     private static func news(_ state: String) -> Automation {
-        var tools = ["browser.open"]
+        var tools = ["browser.open", "secret(TELEGRAM_TOKEN)"]
         if state == "settings-automations-tools-start-no-project" { tools.append(AutomationsStore.startTaskTool) }
         return Automation(
             id: weeklyNews,
             name: "Weekly news",
             schedule: AutomationTime(hour: 8, minute: 30).map(AutomationSchedule.mondays) ?? .manual,
             runAfter: "scripts/send-telegram.sh",
-            secretFrom: "TELEGRAM_TOKEN",
             showInInbox: .always,
             model: "haiku",
             tools: tools

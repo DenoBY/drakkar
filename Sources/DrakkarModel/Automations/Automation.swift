@@ -31,13 +31,12 @@ package struct Automation: Sendable, Hashable, Codable {
     package var runFirst: String?
     /// Script run after the agent, by its path in the folder.
     package var runAfter: String?
-    /// Name of the connection whose secrets `runAfter` gets.
-    package var secretFrom: String?
     package var showInInbox: AutomationInboxRule
     package var agent: AgentKind
     /// The model's name for the agent, `nil` for the agent's default.
     package var model: String?
-    /// The tools turned on, as ``AutomationToolName`` reads them, such as `bash(git log)` or `logs.search`.
+    /// The tools turned on, as ``AutomationToolName`` reads them, such as `bash(git log)`, `logs.search` or
+    /// `secret(DEPLOY_TOKEN)`.
     package var tools: [String]
     /// How many tasks it started run at once; the others wait in the Inbox.
     package var tasksAtOnce: Int
@@ -50,7 +49,6 @@ package struct Automation: Sendable, Hashable, Codable {
         missedWithinHours: Int = Automation.defaultMissedWithinHours,
         runFirst: String? = nil,
         runAfter: String? = nil,
-        secretFrom: String? = nil,
         showInInbox: AutomationInboxRule = .whenSomethingToDo,
         agent: AgentKind = .defaultAgent,
         model: String? = nil,
@@ -64,7 +62,6 @@ package struct Automation: Sendable, Hashable, Codable {
         self.missedWithinHours = missedWithinHours
         self.runFirst = runFirst
         self.runAfter = runAfter
-        self.secretFrom = secretFrom
         self.showInInbox = showInInbox
         self.agent = agent
         self.model = model

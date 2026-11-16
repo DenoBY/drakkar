@@ -1,0 +1,158 @@
+#if DEBUG
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarServices
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// An agent of a project calls a fake MCP server bound to its project through Drakkar with `connection_call`, its key
+/// filled in by Drakkar and kept from the answer; it starts with the plain secret bound to its project in its
+/// environment; unbound, the server is refused at the next call.
+enum ConnectionCallScenario {
+    static let scenario = Scenario(
+        block: .mcp,
+        covers: ScenarioPaths(
+            "Sources/DrakkarServices/Connections/MacConnectionGateway.swift",
+            "Sources/DrakkarModel/MCP/ConnectionCall.swift",
+            "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
+            "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
+        ),
+        summary:
+            "A claude of a project gets ZABBIX_TOKEN bound to its project in its env, lists tracker with its tools and "
+            + "calls it with connection_call, the key hidden in the answer; unbound, tracker is refused"
+    ) { s in
+        let repo = try await s.prepare("Make the repository backend on main") {
+            try await s.disk.makeGitRepository("backend")
+        }
+        let window = try await s.openProject(repo)
+        let project = try s.ui.project(at: repo)
+        let root = project.project.root.path(percentEncoded: false)
+        let connections = s.app.store.connections
+        try await s.prepare("tracker, a stdio server that answers with its KEY, and ZABBIX_TOKEN, both bound to backend") {
+            let script = try writeServer(in: repo.deletingLastPathComponent())
+            let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["KEY": "${KEY}"])
+            try await connections.save(Connection(name: "tracker", kind: .mcpStdio(server)), replacing: nil)
+            try await connections.setValue("tracker-key-42", for: "KEY", in: "tracker")
+            try await connections.save(try Connection.secret(name: "ZABBIX_TOKEN"), replacing: nil)
+            try await connections.setValue("zbx-7", for: "ZABBIX_TOKEN", in: "ZABBIX_TOKEN")
+            let binding = ConnectionBinding(projects: [root])
+            try await connections.bind(connection: "tracker", to: binding, notifying: false)
+            try await connections.bind(connection: "ZABBIX_TOKEN", to: binding, notifying: false)
+        }
+
+        var claude: PaneModel?
+        try await s.step("Choose File › New Claude Tab", within: .seconds(30)) {
+            try s.user.choose("File", "New Claude Tab", in: window)
+        } expect: {
+            claude = try s.runningClaude(in: project)
+        }
+        let pane = try s.found(claude, "the claude pane")
+        try await s.step("Look at the agent's environment") {
+        } expect: {
+            let environment = try s.found(pane.command?.environment, "the claude pane's environment")
+            try ScenarioCheckFailure.requireEqual(environment["ZABBIX_TOKEN"], "zbx-7", "ZABBIX_TOKEN of the agent")
+            try s.check(environment["KEY"] == nil, "no MCP key in the env", got: "KEY there")
+        }
+
+        var listed = ""
+        try await s.prepare("The agent lists its connections") {
+            listed = try await call(AutomationMCPTools.connectionList, [:], as: pane, s: s).text
+        }
+        try await s.step("Look at the list") {
+        } expect: {
+            try s.check(listed.contains("\"for_you\":true"), "tracker for the agent", got: listed)
+            try s.check(listed.contains("\"name\":\"echo\""), "tracker's tool echo", got: listed)
+            try s.check(listed.contains("\"env\":\"ZABBIX_TOKEN\""), "the secret's variable", got: listed)
+            try s.check(!listed.contains("tracker-key-42"), "no key in the list", got: listed)
+        }
+
+        var answer = MCPToolResult(text: "")
+        try await s.prepare("The agent calls tracker's echo with connection_call") {
+            answer = try await call(
+                AutomationMCPTools.connectionCall,
+                ["connection": "tracker", "tool": "echo", "arguments": ["text": "hi"]],
+                as: pane,
+                s: s
+            )
+        }
+        try await s.step("Look at the answer") {
+        } expect: {
+            try s.check(!answer.isError, "an answer", got: answer.text)
+            try ScenarioCheckFailure.requireEqual(answer.text, "key ••••", "the answer, the key hidden")
+        }
+
+        try await s.prepare("The user binds tracker to nobody") {
+            _ = try await connections.bind(connection: "tracker", to: .none, notifying: false)
+        }
+        try await s.prepare("The agent calls tracker again") {
+            answer = try await call(
+                AutomationMCPTools.connectionCall,
+                ["connection": "tracker", "tool": "echo"],
+                as: pane,
+                s: s
+            )
+        }
+        try await s.step("Look at the refusal") {
+        } expect: {
+            try s.check(answer.isError, "a refusal", got: answer.text)
+            try s.check(answer.text.hasPrefix("tracker is not one of this project's connections"), "why", got: answer.text)
+        }
+    }
+
+    /// A stdio MCP server in a script that answers each call with the `KEY` it was started with.
+    private static func writeServer(in folder: URL) throws -> URL {
+        let script = folder.appending(path: "tracker-server.sh")
+        let text = #"""
+            #!/bin/sh
+            reply() { printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$1"; }
+            while IFS= read -r line; do
+              id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+              case "$line" in
+                *initialized*) ;;
+                *initialize*) reply '{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"t","version":"1"}}' ;;
+                *tools*list*) reply '{"tools":[{"name":"echo","description":"Echoes","inputSchema":{"type":"object"}}]}' ;;
+                *tools*call*) reply "{\"content\":[{\"type\":\"text\",\"text\":\"key $KEY\"}]}" ;;
+              esac
+            done
+
+            """#
+        try Data(text.utf8).write(to: script)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path(percentEncoded: false))
+        return script
+    }
+
+    /// Calls one of Drakkar's tools over its MCP server as the agent of `pane`.
+    private static func call(
+        _ tool: String,
+        _ arguments: JSONValue,
+        as pane: PaneModel,
+        s: ScenarioContext
+    ) async throws -> MCPToolResult {
+        let environment = try s.found(pane.command?.environment, "the claude pane's environment")
+        let url = try s.found(environment[DrakkarEnvironment.hookURL].flatMap { URL(string: $0) }, "the hook URL")
+        let token = try s.found(environment[DrakkarEnvironment.token], "the token")
+        var request = URLRequest(url: HookEndpoint(url: url, token: token).mcpURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 120
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue(token, forHTTPHeaderField: HookHeader.token)
+        request.setValue(pane.agentID, forHTTPHeaderField: HookHeader.agent)
+        let body: JSONValue = [
+            "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": ["name": .string(tool), "arguments": arguments],
+        ]
+        request.httpBody = try JSONEncoder().encode(body)
+        let configuration = URLSessionConfiguration.ephemeral
+        // Straight to 127.0.0.1, whatever proxy the Mac has.
+        configuration.connectionProxyDictionary = [:]
+        let (data, _) = try await URLSession(configuration: configuration).data(for: request)
+        let reply = try JSONDecoder().decode(JSONValue.self, from: data)
+        let result = try s.found(reply["result"], "the tool's result")
+        let text = result["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+        return MCPToolResult(text: text, isError: result["isError"]?.boolValue ?? false)
+    }
+}
+#endif

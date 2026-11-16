@@ -290,6 +290,24 @@ struct AutomationToolsTab: View {
         let names = group.tools.map(\.name)
         let onCount = names.count { automation.tools.contains($0) }
         let mark: AutomationToolBox.Mark = onCount == 0 ? .off : onCount == names.count ? .on : .mixed
+        if let variable = group.variable {
+            groupRow(name: group.name, mark: mark, count: "env", failed: false, only: group.onlyFor) {
+                toggle(names)
+            }
+            if onCount > 0, group.onlyFor == nil {
+                hint("In the environment as $\(variable): the agent, Run first and Run after can read it.")
+            }
+        } else {
+            serverGroup(group, names: names, onCount: onCount, mark: mark)
+        }
+    }
+
+    @ViewBuilder private func serverGroup(
+        _ group: AutomationToolGroup,
+        names: [String],
+        onCount: Int,
+        mark: AutomationToolBox.Mark
+    ) -> some View {
         groupRow(
             name: group.name,
             mark: mark,

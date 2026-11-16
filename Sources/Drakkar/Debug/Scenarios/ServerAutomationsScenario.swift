@@ -84,7 +84,7 @@ enum ServerAutomationsScenario {
         let entry = try await s.prepare("\(moved) on this Mac, taking its secret from a connection") {
             try await store.connections.save(try Connection.secret(name: token), replacing: nil)
             return try await store.automations.create(
-                Automation(id: UUID(), name: moved, secretFrom: token),
+                Automation(id: UUID(), name: moved, tools: [AutomationToolName.secret(token).name]),
                 prompt: "Look at the disk."
             )
         }

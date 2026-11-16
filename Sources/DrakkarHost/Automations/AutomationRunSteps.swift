@@ -225,15 +225,15 @@ struct AutomationRunSteps: Sendable {
         _ automation: Automation,
         into outcome: inout AutomationRunOutcome
     ) async throws -> String {
-        let secrets = try await scriptSecrets(of: automation, step: "Run first")
-        let extra = try await scriptVariables(place, sshNames: await sshNames(of: automation, secrets: secrets))
+        let secrets = try await secrets(of: automation, step: "Run first")
+        let extra = try await scriptVariables(place, sshNames: await parts.connections.sshNames(of: automation))
         let result = try await runScript(
             script,
             place.context,
             environment: AutomationScriptEnvironment.variables(from: place.environment, sessions: parts.sessions)
                 .merging(extra) { _, new in new }
-                .merging(secrets?.variables ?? [:]) { _, secret in secret },
-            hiding: secrets,
+                .merging(secrets.variables) { _, secret in secret },
+            hiding: secrets.hidden.isEmpty ? nil : secrets,
             into: &outcome
         )
         guard result.status == 0 else {
@@ -241,7 +241,7 @@ struct AutomationRunSteps: Sendable {
         }
         // What it prints goes into the agent's prompt, so a value it printed by mistake stays out.
         let printed = result.stdout.lossyUTF8
-        let text = secrets?.hiding(in: printed) ?? printed
+        let text = secrets.hiding(in: printed)
         guard !text.trimming(ScalarSet.whitespacesAndNewlines).isEmpty else { throw StepEnd.nothingToDo }
         return text
     }
@@ -252,16 +252,16 @@ struct AutomationRunSteps: Sendable {
         _ automation: Automation,
         into outcome: inout AutomationRunOutcome
     ) async throws {
-        let secrets = try await scriptSecrets(of: automation, step: "Run after")
-        var extra = try await scriptVariables(place, sshNames: await sshNames(of: automation, secrets: secrets))
+        let secrets = try await secrets(of: automation, step: "Run after")
+        var extra = try await scriptVariables(place, sshNames: await parts.connections.sshNames(of: automation))
         extra[AutomationScriptEnvironment.result] = runs.resultFile(of: place.context.run).path(percentEncoded: false)
         let variables = AutomationScriptEnvironment.variables(from: place.environment, sessions: parts.sessions)
             .merging(extra) { _, new in new }
         let result = try await runScript(
             script,
             place.context,
-            environment: variables.merging(secrets?.variables ?? [:]) { _, secret in secret },
-            hiding: secrets,
+            environment: variables.merging(secrets.variables) { _, secret in secret },
+            hiding: secrets.hidden.isEmpty ? nil : secrets,
             into: &outcome
         )
         guard result.status == 0 else {
@@ -269,20 +269,13 @@ struct AutomationRunSteps: Sendable {
         }
     }
 
-    /// Reads the secrets of `secret_from` for a script.
-    private func scriptSecrets(of automation: Automation, step: String) async throws -> AutomationScriptSecrets? {
+    /// Reads the plain secrets turned on, for a script or the agent.
+    private func secrets(of automation: Automation, step: String) async throws -> AutomationScriptSecrets {
         do throws(AutomationConnectionRefusal) {
-            return try await parts.connections.scriptSecrets(of: automation)
+            return try await parts.connections.secrets(of: automation)
         } catch {
             throw StepEnd.failed("\(step): \(error)")
         }
-    }
-
-    /// The SSH connections a script reaches through `ssh`: those turned on as tools, and the one of `secret_from`.
-    private func sshNames(of automation: Automation, secrets: AutomationScriptSecrets?) async -> [String] {
-        var names = await parts.connections.sshNames(of: automation)
-        if let name = secrets?.sshName, !names.contains(name) { names.append(name) }
-        return names
     }
 
     private func scriptVariables(_ place: Place, sshNames: [String]) async throws -> [String: String] {
@@ -412,6 +405,7 @@ struct AutomationRunSteps: Sendable {
             model: automation.model,
             configuredProgram: await parts.agentPrograms()[automation.agent],
             environment: place.environment,
+            secrets: try await secrets(of: automation, step: "The agent").variables,
             marks: [DrakkarEnvironment.automationRun: run.id.uuidString.lowercased()],
             timeout: remainingTime(of: run)
         )

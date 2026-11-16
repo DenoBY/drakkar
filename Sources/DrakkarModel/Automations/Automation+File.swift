@@ -10,6 +10,9 @@ extension Automation {
     /// A file written by hand or by an agent can hold anything, so every field is checked here and a
     /// bad one gives a reason instead of a default: an unknown key is more likely a typo than a choice.
     ///
+    /// `secret_from` of a file from before secrets were turned on in tools reads as `secret(<connection>)` among its
+    /// tools: the file and its Allow stay as they are until the next save writes it so.
+    ///
     /// - Throws: `AutomationFileError` with the reason.
     package static func parse(_ data: Data) throws(AutomationFileError) -> Automation {
         var fields = try AutomationFields(data: data)
@@ -24,7 +27,10 @@ extension Automation {
         let showInInbox = try fields.inboxRule("show_in_inbox")
         let agent = try fields.agent("agent")
         let model = try fields.model("model")
-        let tools = try fields.tools("tools")
+        var tools = try fields.tools("tools")
+        if let secretFrom, !tools.contains(AutomationToolName.secret(secretFrom).name) {
+            tools.append(AutomationToolName.secret(secretFrom).name)
+        }
         let tasksAtOnce = try fields.tasksAtOnce("tasks_at_once")
         try fields.rejectUnknownKeys()
         return Automation(
@@ -35,7 +41,6 @@ extension Automation {
             missedWithinHours: missedWithinHours ?? defaultMissedWithinHours,
             runFirst: runFirst,
             runAfter: runAfter,
-            secretFrom: secretFrom,
             showInInbox: showInInbox,
             agent: agent,
             model: model,
@@ -62,7 +67,6 @@ extension Automation {
         object["project"] = projectPath.map(JSONValue.string)
         object["run_first"] = runFirst.map(JSONValue.string)
         object["run_after"] = runAfter.map(JSONValue.string)
-        object["secret_from"] = secretFrom.map(JSONValue.string)
         object["model"] = model.map(JSONValue.string)
         if tasksAtOnce != Self.defaultTasksAtOnce { object["tasks_at_once"] = .number(Double(tasksAtOnce)) }
         return try AutomationJSON.encode(JSONValue.object(object))

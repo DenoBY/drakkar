@@ -236,7 +236,12 @@ enum DrakkarHostCommand {
                 }
             ],
             sessions: [ClaudeAgent.sessionVariables],
-            connections: ServerAutomationConnections(store: connections, program: program, log: platform.log),
+            connections: ServerAutomationConnections(
+                store: connections,
+                program: program,
+                log: platform.log,
+                processes: processes
+            ),
             processes: processes,
             loading: ClaudeLoadCommands(),
             hashing: platform.sha256,

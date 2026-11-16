@@ -136,10 +136,11 @@ package final class ConnectionsStore {
         }
     }
 
-    /// Whether `automation` has a tool of the connection `name` on or takes its secret.
+    /// Whether `automation` has a tool of the connection `name` on or takes it as a secret.
     private static func uses(_ automation: Automation, _ name: String) -> Bool {
         let prefix = "\(name)."
-        return automation.secretFrom == name || automation.tools.contains { $0.hasPrefix(prefix) }
+        let secret = AutomationToolName.secret(name).name
+        return automation.tools.contains { $0.hasPrefix(prefix) || $0 == secret }
     }
 
     /// Why the automation stands, `nil` while every connection it uses is there.
@@ -152,11 +153,7 @@ package final class ConnectionsStore {
     package func stopReason(of automation: Automation) -> String? {
         guard isRead else { return nil }
         if let missing = missingConnection(of: automation) { return "connection \(missing) deleted" }
-        let bound = snapshot.unreachable(
-            tools: automation.tools,
-            secretFrom: automation.secretFrom,
-            projectPath: automation.projectPath
-        )
+        let bound = snapshot.unreachable(tools: automation.tools, projectPath: automation.projectPath)
         return bound.map { "\($0.connection) is bound to \(Self.sentence(bindingNames(of: $0.binding)))" }
     }
 
@@ -229,9 +226,7 @@ package final class ConnectionsStore {
     }
 
     private func missingConnection(of automation: Automation) -> String? {
-        if let name = snapshot.missingConnection(ofTools: automation.tools) { return name }
-        if let name = automation.secretFrom, entry(named: name) == nil { return name }
-        return nil
+        snapshot.missingConnection(ofTools: automation.tools)
     }
 
     /// True when a value of `secret` is in Keychain.
@@ -715,11 +710,13 @@ package final class ConnectionsStore {
             guard var automation = entry.automation else { continue }
             let was = automation
             automation.tools = automation.tools.map { tool in
+                if case .secret(let secret)? = AutomationToolName(tool),
+                    let rename = renames.first(where: { $0.from == secret })
+                {
+                    return AutomationToolName.secret(rename.to).name
+                }
                 guard let rename = renames.first(where: { tool.hasPrefix("\($0.from).") }) else { return tool }
                 return "\(rename.to)\(tool.dropFirst(rename.from.count))"
-            }
-            if let secret = automation.secretFrom, let rename = renames.first(where: { $0.from == secret }) {
-                automation.secretFrom = rename.to
             }
             guard automation != was else { continue }
             do throws(AutomationActionError) {

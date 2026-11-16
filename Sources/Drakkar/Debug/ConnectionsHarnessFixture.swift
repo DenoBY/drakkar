@@ -276,13 +276,13 @@ final class ConnectionsHarnessFixture {
             Automation(id: UUID(), name: "Morning logs", tools: ["logs.search", "metrics.query"]),
             Automation(id: UUID(), name: "Weekly prices", tools: ["browser.open"]),
             Automation(id: UUID(), name: "Chat requests", tools: ["chats.read"]),
-            Automation(id: UUID(), name: "Weekly news", secretFrom: "TELEGRAM_TOKEN", tools: ["browser.open"]),
+            Automation(id: UUID(), name: "Weekly news", tools: ["browser.open", "secret(TELEGRAM_TOKEN)"]),
         ]
         let folderAutomations =
             isFolderState
             ? [
-                Automation(id: UUID(), name: "Landing deploy", secretFrom: "primrose.API_KEY"),
-                Automation(id: UUID(), name: "Weekly report", secretFrom: "primrose.API_KEY", tools: ["prod.exec"]),
+                Automation(id: UUID(), name: "Landing deploy", tools: ["secret(primrose.API_KEY)"]),
+                Automation(id: UUID(), name: "Weekly report", tools: ["secret(primrose.API_KEY)", "prod.exec"]),
             ] : []
         await store.automations.refresh()
         for automation in automations + folderAutomations {

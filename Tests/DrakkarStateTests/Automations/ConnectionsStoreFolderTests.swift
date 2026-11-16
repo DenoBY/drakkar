@@ -86,20 +86,18 @@ struct ConnectionsStoreFolderTests {
         try await store.save(ssh, replacing: nil)
         try await store.save(Connection(name: "API_KEY", kind: .secret), replacing: nil)
         let slug = try await fixture.automations.create(
-            Automation(id: UUID(), name: "Deploy", secretFrom: "API_KEY", tools: ["landing.exec", "bash"]),
+            Automation(id: UUID(), name: "Deploy", tools: ["landing.exec", "bash", "secret(API_KEY)"]),
             prompt: "Deploy."
         ).slug
 
         try await store.addFolder("primrose", moving: "landing")
         try await store.move("API_KEY", to: "primrose")
         var automation = try #require(fixture.automations.entries.first { $0.slug == slug }?.automation)
-        #expect(automation.tools == ["primrose.landing.exec", "bash"])
-        #expect(automation.secretFrom == "primrose.API_KEY")
+        #expect(automation.tools == ["primrose.landing.exec", "bash", "secret(primrose.API_KEY)"])
 
         try await store.renameFolder("primrose", to: "acme")
         automation = try #require(fixture.automations.entries.first { $0.slug == slug }?.automation)
-        #expect(automation.tools == ["acme.landing.exec", "bash"])
-        #expect(automation.secretFrom == "acme.API_KEY")
+        #expect(automation.tools == ["acme.landing.exec", "bash", "secret(acme.API_KEY)"])
         #expect(store.automations(using: "acme.landing") == [automation.name])
         // A tool's connection and the one it takes its secret from both count; a tool of no connection does not.
         #expect(Set(store.connections(usedBy: automation)) == ["acme.landing", "acme.API_KEY"])
@@ -107,8 +105,7 @@ struct ConnectionsStoreFolderTests {
 
         try await store.deleteFolder("acme")
         automation = try #require(fixture.automations.entries.first { $0.slug == slug }?.automation)
-        #expect(automation.tools == ["landing.exec", "bash"])
-        #expect(automation.secretFrom == "API_KEY")
+        #expect(automation.tools == ["landing.exec", "bash", "secret(API_KEY)"])
         store.stop()
     }
 
@@ -118,7 +115,7 @@ struct ConnectionsStoreFolderTests {
         await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         let slug = try await fixture.automations.create(
-            Automation(id: UUID(), name: "Deploy", secretFrom: "API_KEY", tools: ["landing.exec"]),
+            Automation(id: UUID(), name: "Deploy", tools: ["landing.exec", "secret(API_KEY)"]),
             prompt: "Deploy."
         ).slug
         store.stop()
@@ -139,8 +136,7 @@ struct ConnectionsStoreFolderTests {
             ]
         )
         let automation = try #require(fixture.automations.entries.first { $0.slug == slug }?.automation)
-        #expect(automation.tools == ["my-servers.landing.exec"])
-        #expect(automation.secretFrom == "my-servers.API_KEY")
+        #expect(automation.tools == ["my-servers.landing.exec", "secret(my-servers.API_KEY)"])
         let renamed = [ConnectionRename(from: "My servers", to: "my-servers")]
         #expect(
             fixture.told.contains(

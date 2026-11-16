@@ -159,13 +159,7 @@ package final class SettingsAutomationMachines {
         var held: [String: String] = [:]
         for (row, host) in app.automations.rowMachines {
             guard let automation = app.automations.entry(slug: row)?.automation else { continue }
-            var names = automation.tools.compactMap { name -> String? in
-                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
-                    return nil
-                }
-                return server
-            }
-            if let secret = automation.secretFrom { names.append(secret) }
+            let names = automation.connectionNames(folders: snapshot.folderNames)
             let missing = names.first { name in
                 guard case .ssh(let server)? = snapshot.entry(named: name)?.allowed?.kind else { return false }
                 return server.machineKeys[host.rawValue] == nil

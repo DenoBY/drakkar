@@ -611,7 +611,8 @@ struct AutomationRunnerTests {
         #expect(request.marks == [DrakkarEnvironment.automationRun: record.id.uuidString.lowercased()])
         #expect(request.environment["PYTHONDONTWRITEBYTECODE"] == "1")
         #expect(request.tools.contains(.shell))
-        #expect(request.tools.contains(.mcp(server: "logs", tool: "search")))
+        #expect(!request.tools.contains(.mcp(server: "logs", tool: "search")))
+        #expect(request.tools.contains(.mcp(server: AutomationInboxTools.serverName, tool: "connection_call")))
         #expect(
             request.tools.contains(.mcp(server: AutomationInboxTools.serverName, tool: AutomationInboxTools.report))
         )
@@ -620,7 +621,7 @@ struct AutomationRunnerTests {
         )
         #expect(!request.filesFolder.path(percentEncoded: false).hasPrefix(request.folder.path(percentEncoded: false)))
 
-        #expect(request.mcpServers.map(\.name) == [AutomationInboxTools.serverName, "logs"])
+        #expect(request.mcpServers.map(\.name) == [AutomationInboxTools.serverName])
         for server in request.mcpServers {
             guard case .stdio(let stdio) = server.transport else {
                 Issue.record("\(server) isn't stdio")
@@ -969,7 +970,7 @@ struct AutomationRunnerTests {
         )
         try await fixture.editSettings(entry) {
             $0.runAfter = "after.sh"
-            $0.secretFrom = "DEPLOY_KEY"
+            $0.tools.append("secret(DEPLOY_KEY)")
         }
         let runner = fixture.runner()
         await fixture.tickUntilFiring(runner)
@@ -1007,7 +1008,7 @@ struct AutomationRunnerTests {
         )
         try await fixture.editSettings(entry) {
             $0.runFirst = "first.sh"
-            $0.secretFrom = "DEPLOY_KEY"
+            $0.tools.append("secret(DEPLOY_KEY)")
         }
         let runner = fixture.runner()
         await fixture.tickUntilFiring(runner)
@@ -1035,7 +1036,7 @@ struct AutomationRunnerTests {
         try await fixture.addScript("#!/bin/sh\nenv > \"$DRAKKAR_DATA/env\"\necho data\n", as: "first.sh", to: entry)
         try await fixture.editSettings(entry) {
             $0.runFirst = "first.sh"
-            $0.secretFrom = "drakkar-site.API_KEY"
+            $0.tools.append("secret(drakkar-site.API_KEY)")
         }
         let runner = fixture.runner()
         await fixture.tickUntilFiring(runner)
@@ -1059,7 +1060,7 @@ struct AutomationRunnerTests {
         try await fixture.addScript("#!/bin/sh\ntouch \"$DRAKKAR_DATA/ran\"\necho data\n", as: "first.sh", to: entry)
         try await fixture.editSettings(entry) {
             $0.runFirst = "first.sh"
-            $0.secretFrom = "primrose.API_KEY"
+            $0.tools.append("secret(primrose.API_KEY)")
         }
         let runner = fixture.runner()
 
@@ -1098,7 +1099,7 @@ struct AutomationRunnerTests {
         #expect(!(try String(contentsOf: data.appending(path: "env"), encoding: .utf8)).contains("the-deploy-value"))
 
         let requests = fixture.agent.requests.count
-        try await fixture.editSettings(entry) { $0.secretFrom = "NOT_THERE" }
+        try await fixture.editSettings(entry) { $0.tools.append("secret(NOT_THERE)") }
         try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
         await runner.tick()
         await runner.waitForRuns()

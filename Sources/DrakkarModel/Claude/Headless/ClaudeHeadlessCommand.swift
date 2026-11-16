@@ -285,7 +285,9 @@ package enum ClaudeHeadlessEnvironment {
         )
         variables["NO_PROXY"] = noProxy
         variables["no_proxy"] = noProxy
-        return variables.merging(request.marks) { _, mark in mark }
+        // The secrets the user turned on for it go in as they are, a name that reads as a secret too.
+        let secrets = request.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+        return variables.merging(secrets) { _, secret in secret }.merging(request.marks) { _, mark in mark }
     }
 
     private static func isLeftOut(_ name: String) -> Bool {

@@ -63,10 +63,11 @@ struct NoConnections: AutomationConnectionSource {
         []
     }
 
-    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
-    {
-        nil
+    func secrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets {
+        AutomationScriptSecrets()
     }
+    func gateway(forRun run: UUID) -> any ConnectionGateway { NoConnectionGateway() }
+    func connectionServers(of automation: Automation) async -> [String] { [] }
     func sshNames(of automation: Automation) async -> [String] { [] }
     func writeSSHCommand(for names: [String], in folder: URL) throws {}
     func removeLeftovers(olderThan moment: Date) {}

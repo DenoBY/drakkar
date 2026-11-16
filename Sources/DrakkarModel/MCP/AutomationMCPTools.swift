@@ -189,7 +189,8 @@ package enum AutomationMCPTools {
         let scriptPath = "A script's path inside the automation's folder, not in data/."
         let scriptGets =
             "It gets LAST_RUN, the previous run's time, and DRAKKAR_DATA, the data folder, as env; `ssh <connection>` "
-            + "works for an SSH connection turned on or named in secret_from."
+            + "works for an SSH connection turned on; each plain secret turned on as secret(<connection>) is in its "
+            + "env under its own name, as $DB_PASSWORD for primrose.DB_PASSWORD."
         var properties: [String: JSONValue] = [
             "automation": [
                 "type": "string",
@@ -227,15 +228,6 @@ package enum AutomationMCPTools {
                         + scriptGets
                 ),
             ],
-            "secret_from": [
-                "type": ["string", "null"],
-                "description": .string(
-                    "The connection whose secrets run_first and run_after get as env, by name. A plain secret in a "
-                        + "folder comes with the folder in front, PRIMROSE_API_KEY for primrose.API_KEY. Print only "
-                        + "the data you need: Drakkar hides a value printed exactly, not an encoded one or one written "
-                        + "to data/."
-                ),
-            ],
             "show_in_inbox": [
                 "type": "string",
                 "enum": .array(AutomationInboxRule.allCases.map { .string($0.rawValue) }),
@@ -249,7 +241,9 @@ package enum AutomationMCPTools {
                         + "any command on \(machine.name), bash(<command>) for one command with any arguments, such as "
                         + "bash(git log), each one a name of its own and never with bash; web-search; web-fetch; "
                         + "subagents, which get the same tools; <connection>.<tool>, such as logs.search, or "
-                        + "primrose.logs.search for a connection in the folder primrose. "
+                        + "primrose.logs.search for a connection in the folder primrose, which the agent calls through "
+                        + "Drakkar with connection_call; secret(<connection>) for a plain secret in the env of the agent "
+                        + "and of run_first and run_after, such as secret(primrose.DB_PASSWORD). "
                         + "Commands write only in data/ and temporary folders, and plain ssh, scp, rsync or git over "
                         + "ssh fail in them: reach a host through an SSH connection's tool, <connection>.exec. "
                         + "connection_list shows what connections offer, once they were checked."
@@ -298,7 +292,7 @@ package enum AutomationMCPTools {
                 "type": "string",
                 "description": .string(
                     "Its name: letters, digits, - and _, the prefix of its tools; <folder>.<name> for one in a "
-                        + "folder, unique within it. A plain secret's name is its env name, outside folders. An "
+                        + "folder, unique within it. A plain secret's name within its folder is its env name. An "
                         + "existing name proposes a change to that connection."
                 ),
             ],

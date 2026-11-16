@@ -13,21 +13,18 @@ package struct AutomationConnectionRefusal: Error, Sendable, Hashable, CustomStr
     }
 }
 
-/// The secrets of `secret_from` a script of a run gets, and the SSH connections it reaches through `ssh`.
+/// The plain secrets an automation turned on, which its agent and its scripts get in their environment.
 ///
 /// It prints and reflects nothing but the names.
 package struct AutomationScriptSecrets: Sendable, Hashable {
-    /// The variables the script gets, by name: what goes to `ssh` stays with Drakkar.
+    /// The values by variable, each secret in its own name.
     package var variables: [String: String]
-    /// Every value of the connection, which the script's output must not show.
+    /// Every value, which what a script prints into the agent's prompt must not show.
     package var hidden: [String]
-    /// The SSH connection `secret_from` names, `nil` for another kind.
-    package var sshName: String?
 
-    package init(variables: [String: String], hidden: [String], sshName: String? = nil) {
+    package init(variables: [String: String] = [:], hidden: [String] = []) {
         self.variables = variables
         self.hidden = hidden
-        self.sshName = sshName
     }
 
     /// Returns `text` with each value hidden, for what the script printed.
@@ -58,7 +55,7 @@ package protocol AutomationConnectionSource: Sendable {
     /// The tools the run's agent has: Drakkar's own Inbox tools and those the automation turned on.
     func tools(of automation: Automation) async -> [AgentHeadlessTool]
 
-    /// The servers the run's agent gets: Drakkar's own for this run and the connections it has tools of.
+    /// The servers the run's agent gets: Drakkar's own for this run, through which it calls its connections too.
     ///
     /// - Parameters:
     ///   - automation: The automation.
@@ -67,16 +64,25 @@ package protocol AutomationConnectionSource: Sendable {
     /// - Throws: ``AutomationConnectionRefusal`` for the first connection that can't be used.
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer]
 
+    /// The plain secrets turned on, for the agent and the scripts of a run.
+    ///
+    /// - Throws: ``AutomationConnectionRefusal`` when one is gone, has no value, or two go in one variable.
+    func secrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets
+
+    /// The connections the automation turned on a tool of, each once: their names hold folders only the source knows.
+    func connectionServers(of automation: Automation) async -> [String]
+
+    /// The gateway the agent of a run calls the connections it turned on through.
+    ///
+    /// - Parameter run: The run, which what the gateway starts for it carries.
+    func gateway(forRun run: UUID) -> any ConnectionGateway
+
     /// The connections allowed for every automation that this one did not turn on as tools, plain secrets left out:
     /// the run's agent is told their names, so it can say what it missed.
     func turnedOff(for automation: Automation) async -> [String]
 
-    /// The secrets of `secret_from` for a script, `nil` when the automation names none.
-    ///
-    /// - Throws: ``AutomationConnectionRefusal`` when the connection or its secrets can't be had.
-    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
-
-    /// The SSH connections turned on for the automation as tools, which its scripts reach through `ssh`.
+    /// The SSH connections turned on for the automation, as a tool or as `secret(<connection>)` from an old
+    /// `secret_from`, which its scripts reach through `ssh`.
     func sshNames(of automation: Automation) async -> [String]
 
     /// Writes the `ssh` a script of the run calls the connections `names` by, into `folder`.

@@ -82,11 +82,11 @@ struct ConnectionReachTests {
         #expect(shown.reaches("tracker", as: .everything))
 
         let tools = ["web-search", "tracker.search", "primrose.landing.exec"]
-        let refused = shown.unreachable(tools: tools, secretFrom: nil, projectPath: Self.shop)
+        let refused = shown.unreachable(tools: tools, projectPath: Self.shop)
         #expect(refused?.connection == "tracker")
         #expect(refused?.binding == ConnectionBinding(scratch: true))
-        #expect(shown.unreachable(tools: ["primrose.landing.exec"], secretFrom: nil, projectPath: Self.shop) == nil)
-        #expect(shown.unreachable(tools: [], secretFrom: "ZABBIX_TOKEN", projectPath: Self.shop)?.connection
+        #expect(shown.unreachable(tools: ["primrose.landing.exec"], projectPath: Self.shop) == nil)
+        #expect(shown.unreachable(tools: ["secret(ZABBIX_TOKEN)"], projectPath: Self.shop)?.connection
             == "ZABBIX_TOKEN")
     }
 

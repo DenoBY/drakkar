@@ -174,21 +174,19 @@ final class AutomationToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
     }
 
-    /// Refuses tools and a `secret_from` the call names of a folder bound to another project than the automation's.
+    /// Refuses the tools and secrets the call turns on that are bound only to others than the automation's project.
     ///
     /// Only these, as with the tools `AutomationToolAnswers.settings` checks, unless the call moves it to another
     /// project: then all it takes. One saved earlier stands with its reason in Settings.
     private func checkReach(of automation: Automation, given arguments: [String: JSONValue]) throws(Refusal) {
         guard let snapshot = app?.connections.snapshot else { throw Refusal(Self.gone) }
         let isMoved = arguments[AutomationMCPTools.projectKey] != nil
-        let tools = arguments["tools"] == nil && !isMoved ? [] : automation.tools
-        let secret = arguments["secret_from"] == nil && !isMoved ? nil : automation.secretFrom
-        guard let refused = snapshot.unreachable(tools: tools, secretFrom: secret, projectPath: automation.projectPath),
-            let folder = ConnectionName.folder(of: refused.connection)
-        else { return }
+        // An old `secret_from` comes in among the tools.
+        let keepsTools = arguments["tools"] == nil && arguments["secret_from"] == nil
+        let tools = keepsTools && !isMoved ? [] : automation.tools
+        guard let refused = snapshot.unreachable(tools: tools, projectPath: automation.projectPath) else { return }
         throw Refusal(
-            "\(refused.connection) can't be used by this automation: its folder \(folder) is bound to another "
-                + "project. Leave it out."
+            "\(refused.connection) can't be used by this automation: it is bound to another project. Leave it out."
         )
     }
 

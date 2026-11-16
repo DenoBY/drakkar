@@ -227,7 +227,6 @@ struct AutomationFolderReader: Sendable {
         items += automation.tools.map { .init(kind: .tool, value: $0) }
         if let script = automation.runFirst { items.append(.init(kind: .runFirst, value: script)) }
         if let script = automation.runAfter { items.append(.init(kind: .runAfter, value: script)) }
-        if let secret = automation.secretFrom { items.append(.init(kind: .secretFrom, value: secret)) }
         let named = [automation.runFirst, automation.runAfter]
         for file in parts.files where Self.isScript(file) && !named.contains(file.path) {
             items.append(.init(kind: .script, value: file.path))

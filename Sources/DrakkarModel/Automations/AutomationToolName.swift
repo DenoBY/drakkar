@@ -19,6 +19,12 @@ package enum AutomationToolName: Sendable, Hashable {
     /// One tool of one server, `<connection>.<tool>` with the connection's full name, such as `primrose.landing.exec`;
     /// Drakkar's own server is named like a connection.
     case server(name: String, tool: String)
+    /// A plain secret in the environment of the agent and of the scripts, `secret(<connection>)`, such as
+    /// `secret(primrose.DB_PASSWORD)`.
+    case secret(String)
+
+    /// The start of the name of ``secret(_:)``, before the connection's.
+    package static let secretName = "secret"
 
     /// The name of ``anyCommand``.
     package static let anyCommandName = "bash"
@@ -57,6 +63,10 @@ package enum AutomationToolName: Sendable, Hashable {
                 self = .command(command)
                 return
             }
+            if let secret = Self.secret(in: name) {
+                self = .secret(secret)
+                return
+            }
             guard var dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
             if folders.contains(String(name[..<dot])),
                 let next = name[name.index(after: dot)...].firstIndex(of: "."),
@@ -79,6 +89,7 @@ package enum AutomationToolName: Sendable, Hashable {
         case .webFetch: Self.webFetchName
         case .subagents: Self.subagentsName
         case .server(let name, let tool): "\(name).\(tool)"
+        case .secret(let connection): "\(Self.secretName)(\(connection))"
         }
     }
 
@@ -106,7 +117,7 @@ package enum AutomationToolName: Sendable, Hashable {
                 return "\(name): the command \(problem)."
             }
             return "\(name) is not a tool: use \(anyCommandName), \(anyCommandName)(<command>), \(webSearchName), "
-                + "\(webFetchName), \(subagentsName) or <connection>.<tool>."
+                + "\(webFetchName), \(subagentsName), <connection>.<tool> or \(secretName)(<connection>)."
         }
         let commands = names.filter { if case .command? = Self($0) { true } else { false } }
         if names.contains(anyCommandName), let command = commands.first {
@@ -114,6 +125,14 @@ package enum AutomationToolName: Sendable, Hashable {
                 + "runs any command, \(command) too."
         }
         return nil
+    }
+
+    /// The connection of a name such as `secret(primrose.DB_PASSWORD)`, `nil` for a name of another form.
+    private static func secret(in name: String) -> String? {
+        let start = "\(secretName)("
+        guard name.hasPrefix(start), name.hasSuffix(")"), name.count > start.count + 1 else { return nil }
+        let connection = String(name.dropFirst(start.count).dropLast())
+        return SyncedConnection.isValidName(connection) ? connection : nil
     }
 
     /// The command of a name such as `bash(git log)`, `nil` for a name of another form.

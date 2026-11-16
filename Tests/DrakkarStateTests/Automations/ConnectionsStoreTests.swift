@@ -78,7 +78,7 @@ struct ConnectionsStoreTests {
         try await store.save(Self.tracker, replacing: nil)
         let byTool = try #require(try await fixture.create("By tool", tools: ["tracker.create"]).automation)
         let bySecret = try await fixture.automations.create(
-            Automation(id: UUID(), name: "By secret", secretFrom: "tracker"),
+            Automation(id: UUID(), name: "By secret", tools: ["secret(tracker)"]),
             prompt: "Send it."
         )
         let other = try #require(try await fixture.create("Other", tools: ["drakkar.start_task", "bash"]).automation)
@@ -167,7 +167,7 @@ struct ConnectionsStoreTests {
         let store = fixture.connections
         try await store.save(Self.tracker, replacing: nil)
         var automation = try #require(try await fixture.create(tools: ["tracker.create", "other.read"]).automation)
-        automation.secretFrom = "tracker"
+        automation.tools.append("secret(tracker)")
         let slug = try #require(fixture.automations.entries.first?.slug)
         try await fixture.automations.edit(
             slug,
@@ -178,8 +178,7 @@ struct ConnectionsStoreTests {
         try await store.rename("tracker", to: "issues")
 
         let renamed = try #require(fixture.automations.entries.first?.automation)
-        #expect(renamed.tools == ["issues.create", "other.read"])
-        #expect(renamed.secretFrom == "issues")
+        #expect(renamed.tools == ["issues.create", "other.read", "secret(issues)"])
         #expect(fixture.automations.entries.first?.allowRequest == nil)
         store.stop()
     }

@@ -232,7 +232,7 @@ struct ConnectionFolderProjectTests {
             prompt: "Go."
         )
         _ = try await automations.create(
-            Automation(id: UUID(), name: "Chat requests", secretFrom: "shared.edge"),
+            Automation(id: UUID(), name: "Chat requests", tools: ["secret(shared.edge)"]),
             prompt: "Go."
         )
         _ = try await automations.create(

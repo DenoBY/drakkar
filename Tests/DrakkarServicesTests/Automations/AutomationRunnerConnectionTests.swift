@@ -344,7 +344,7 @@ struct AutomationRunnerConnectionTests {
         #expect(seen.environment[SSHAskpass.requireVariable] == nil)
     }
 
-    @Test("The passphrase is not among the values a script of Secret from can get")
+    @Test("The passphrase is not among the values a script can get")
     func sshPassphraseStaysFromScripts() async throws {
         let fixture = try Fixture()
         try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
@@ -505,9 +505,9 @@ struct AutomationRunnerConnectionTests {
         #expect(seen.environment[DrakkarEnvironment.automationRun] == "run-1")
     }
 
-    private func agentServers(runLabel: String?) async throws -> [String: [String: String]] {
+    @Test("A run's agent gets Drakkar's own server alone, which carries no connection, no key and no label")
+    func serversOfARun() async throws {
         let fixture = try Fixture()
-        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
         try await fixture.keychain.store("value", for: "logs/LOGS_TOKEN")
         _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
         _ = try await fixture.config.saveFromForm(stdio("logs", secret: "LOGS_TOKEN"), replacing: nil)
@@ -519,25 +519,12 @@ struct AutomationRunnerConnectionTests {
             connections: fixture.config,
             program: "/App/Drakkar"
         )
-        let labeled = runLabel.map { AutomationAgentServers.labeling(servers, run: $0, program: "/App/Drakkar") }
-        var environments: [String: [String: String]] = [:]
-        for server in labeled ?? servers {
-            if case .stdio(let started) = server.transport { environments[server.name] = started.env }
-        }
-        return environments
-    }
-
-    @Test("A run's SSH servers carry its label; another connection's server and a session after the run do not")
-    func serversRunLabel() async throws {
-        let run = try await agentServers(runLabel: "run-1")
-        #expect(run["prod"]?[DrakkarEnvironment.automationRun] == "run-1")
-        #expect(run["logs"]?[DrakkarEnvironment.automationRun] == nil)
-        #expect(run[AutomationInboxTools.serverName]?[DrakkarEnvironment.automationRun] == nil)
-        #expect(run["logs"]?[DrakkarEnvironment.supportFolder] != nil)
-
-        let continued = try await agentServers(runLabel: nil)
-        #expect(continued["prod"] != nil)
-        #expect(continued.values.allSatisfy { $0[DrakkarEnvironment.automationRun] == nil })
+        #expect(servers.map(\.name) == [AutomationInboxTools.serverName])
+        guard case .stdio(let own)? = servers.first?.transport else { return }
+        #expect(own.env[DrakkarEnvironment.supportFolder] != nil)
+        #expect(own.env[DrakkarEnvironment.automationRun] == nil)
+        let tools = AutomationAgentServers.tools(of: automation, folders: [])
+        #expect(tools == AutomationInboxTools.always + AutomationConnectionTools.calls)
     }
 
     @Test("A failed command gives the agent its output and status")

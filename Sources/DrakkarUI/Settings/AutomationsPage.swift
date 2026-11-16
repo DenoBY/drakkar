@@ -52,6 +52,8 @@ struct AutomationToolGroup: Equatable {
     /// The name of the project whose folder holds the connection, when that is another one than the automation's:
     /// only its tools still on show, to be turned off.
     var onlyFor: String?
+    /// The variable of a plain secret, which is one switch: `env` on its row and no tools under it; `nil` for a server.
+    var variable: String?
 }
 
 /// What the Commands row of the Tools tab turns on.
@@ -440,6 +442,14 @@ package enum AutomationsPage {
 
     // MARK: - Tools
 
+    /// The hint under Run after: the result as a file, and `$NAME` of each plain secret turned on in Tools.
+    static func runAfterHint(secrets: [String]) -> String {
+        let start = "A script that runs after the agent and spends no tokens. It gets the result as a file"
+        guard !secrets.isEmpty else { return start + "." }
+        let variables = secrets.map { "$" + ConnectionEnv.variable(of: $0) }.joined(separator: ", ")
+        return start + ", and the secrets turned on in Tools: \(variables)."
+    }
+
     /// The rows of the Built-in group after Commands, by their names in `tools`.
     static let builtInTools = [
         AutomationToolName.webSearchName, AutomationToolName.webFetchName, AutomationToolName.subagentsName,
@@ -450,7 +460,7 @@ package enum AutomationsPage {
     /// Whether `name` is one of the agent's own tools, which the Built-in group shows.
     static func isBuiltIn(_ name: String) -> Bool {
         switch AutomationToolName(name) {
-        case .server?, nil: false
+        case .server?, .secret?, nil: false
         case .anyCommand?, .command?, .webSearch?, .webFetch?, .subagents?: true
         }
     }
@@ -529,6 +539,23 @@ package enum AutomationsPage {
         var groups: [AutomationToolGroup] = []
         for connection in connections {
             let prefix = "\(connection.name)."
+            if connection.kind == .secret {
+                // A plain secret is one switch: in the environment or not.
+                let name = AutomationToolName.secret(connection.name).name
+                let isOn = left.contains(name)
+                left.removeAll { $0 == name }
+                let only = boundElsewhere[connection.name]
+                guard only == nil || isOn else { continue }
+                groups.append(
+                    AutomationToolGroup(
+                        name: connection.name,
+                        tools: [AutomationToolGroup.Tool(name: name, about: "")],
+                        onlyFor: only,
+                        variable: ConnectionEnv.variable(of: connection.name)
+                    )
+                )
+                continue
+            }
             if let project = boundElsewhere[connection.name] {
                 let about = Dictionary(
                     offered(by: connection, status: statuses[connection.name]).map { ($0.name, $0.about) }
@@ -702,7 +729,7 @@ package enum AutomationsPage {
         case .webSearch?: "Web search"
         case .webFetch?: "Web fetch"
         case .subagents?: "Subagents"
-        case .anyCommand?, .command?, .server?, nil: nil
+        case .anyCommand?, .command?, .server?, .secret?, nil: nil
         }
     }
 

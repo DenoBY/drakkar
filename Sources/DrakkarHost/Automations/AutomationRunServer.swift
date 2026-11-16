@@ -39,6 +39,8 @@ package struct AutomationRunServer: Sendable {
     private let runID: UUID
     private let catalog: any AutomationCatalog
     private let connections: any AutomationConnectionSource
+    /// Calls the connections the automation turned on, for its agent.
+    private let gateway: any ConnectionGateway
     private let runs: AutomationRunStore
     private let inbox: InboxFolder
     private let requests: AutomationRequestFolder
@@ -58,6 +60,7 @@ package struct AutomationRunServer: Sendable {
         let places = parts.places
         catalog = parts.store()
         connections = parts.connections
+        gateway = parts.connections.gateway(forRun: runID)
         runs = AutomationRunStore(places: places, log: parts.log)
         inbox = InboxFolder(places: places)
         requests = AutomationRequestFolder(places: places, log: parts.log)
@@ -70,7 +73,10 @@ package struct AutomationRunServer: Sendable {
     /// The responder that answers this server's messages.
     package var responder: MCPStdioResponder {
         MCPStdioResponder(
-            knownTools: [AutomationInboxTools.report, AutomationInboxTools.ask, AutomationInboxTools.startTask],
+            knownTools: [
+                AutomationInboxTools.report, AutomationInboxTools.ask, AutomationInboxTools.startTask,
+                AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall,
+            ],
             serverVersion: machine.serverVersion,
             tools: tools,
             instructions: instructions,
@@ -114,17 +120,83 @@ package struct AutomationRunServer: Sendable {
         if context?.isAllowed == true, automation?.tools.contains(AutomationInboxTools.startTaskName) == true {
             tools.append(Self.startTaskTool(names: names))
         }
+        if context?.isAllowed == true, let automation,
+            !(await connections.connectionServers(of: automation)).isEmpty
+        {
+            tools.append(Self.connectionListTool)
+            tools.append(ConnectionCallTool.definition(isAutomation: true))
+        }
         return tools
     }
 
-    /// Names the connections this automation has turned off, only the names, so the agent can say what it missed.
+    /// How the agent reaches what it turned on, and the names of the connections turned off, so it can say what it
+    /// missed.
     private func instructions() async -> String? {
-        guard let automation = await allowedAutomation()?.entry.automation else { return nil }
+        guard let context = await allowedAutomation(), let automation = context.entry.automation else { return nil }
+        var parts: [String] = []
+        if context.isAllowed {
+            let servers = await connections.connectionServers(of: automation)
+            if let words = AutomationConnectionWords.instructions(servers: servers, secrets: automation.turnedOnSecrets) {
+                parts.append(words)
+            }
+        }
         let turnedOff = await connections.turnedOff(for: automation)
-        guard !turnedOff.isEmpty else { return nil }
-        return "These connections are turned off for this automation, so you can't use them: "
-            + turnedOff.joined(separator: ", ")
-            + ". If the work can't be done without one of them, say so in your result."
+        if !turnedOff.isEmpty {
+            parts.append(
+                "These connections are turned off for this automation, so you can't use them: "
+                    + turnedOff.joined(separator: ", ")
+                    + ". If the work can't be done without one of them, say so in your result."
+            )
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// `connection_list` of a run: the connections it turned on a tool of, with those tools and their arguments.
+    private static let connectionListTool = MCPTool(
+        name: AutomationMCPTools.connectionList,
+        description: "List the connections this automation turned on, each with the tools you may call through "
+            + "\(AutomationMCPTools.connectionCall) and the arguments each takes (`input_schema`).",
+        inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
+    )
+
+    /// Answers `connection_list` and `connection_call` of the allowed version: only what it turned on, through the
+    /// run's gateway. A session that goes on after its run calls them too.
+    private func connectionTool(
+        _ name: String,
+        _ arguments: [String: JSONValue],
+        automation: Automation
+    ) async -> MCPToolResult {
+        let caller = ConnectionCaller.automation(tools: automation.toolSet)
+        guard name == AutomationMCPTools.connectionList else {
+            switch ConnectionCallTool.request(from: arguments) {
+            case .failure(let refusal):
+                return .error(refusal.description)
+            case .success(let request):
+                return await gateway.call(
+                    request.connection,
+                    tool: request.tool,
+                    arguments: request.arguments,
+                    for: caller
+                )
+            }
+        }
+        var items: [JSONValue] = []
+        for server in await connections.connectionServers(of: automation) {
+            var object: [String: JSONValue] = ["connection": .string(server)]
+            do throws(ConnectionCallRefusal) {
+                object["tools"] = ConnectionCallTool.json(of: try await gateway.tools(of: server, for: caller))
+            } catch {
+                object["tools_problem"] = .string(error.description)
+            }
+            items.append(.object(object))
+        }
+        for secret in automation.turnedOnSecrets {
+            items.append(["connection": .string(secret), "env": .string(ConnectionEnv.variable(of: secret))])
+        }
+        guard let data = try? JSONEncoder().encode(JSONValue.object(["connections": .array(items)])),
+            let text = String(bytes: data, encoding: .utf8)
+        else { return .error("The list could not be written.") }
+        return MCPToolResult(text: text)
     }
 
     /// The tool that reports a result.
@@ -263,6 +335,12 @@ package struct AutomationRunServer: Sendable {
     private func call(_ name: String, _ arguments: [String: JSONValue]) async -> MCPToolResult {
         guard let context = await allowedAutomation(), let automation = context.entry.automation else {
             return .error("This automation's run is no longer known to Drakkar.")
+        }
+        if name == AutomationMCPTools.connectionList || name == AutomationMCPTools.connectionCall {
+            guard context.isAllowed else {
+                return .error("This automation changed and waits for Allow: its connections wait too.")
+            }
+            return await connectionTool(name, arguments, automation: automation)
         }
         guard context.run.status == .running else {
             return .error("This run has ended, so its results no longer go to the user.")

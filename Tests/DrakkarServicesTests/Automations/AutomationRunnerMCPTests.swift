@@ -91,7 +91,8 @@ struct AutomationRunnerMCPTests {
         let server = try await Server(fixture: fixture) { $0.tools = ["logs.search"] }
         let text = try #require(try await server.send("initialize")["result"]?["instructions"]?.stringValue)
         #expect(text.contains("jira"))
-        #expect(!text.contains("logs"))
+        #expect(text.contains("Call the tools of logs with connection_call"))
+        #expect(!text.contains("use them: logs"))
         #expect(!text.contains("PLAIN_SECRET"))
         #expect(!text.contains("secret-part"))
     }

@@ -17,12 +17,34 @@ package struct NoAutomationConnections: AutomationConnectionSource {
         []
     }
 
-    package func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal)
-        -> AutomationScriptSecrets?
+    package func secrets(of automation: Automation) async throws(AutomationConnectionRefusal)
+        -> AutomationScriptSecrets
     {
-        nil
+        AutomationScriptSecrets()
     }
+    package func gateway(forRun run: UUID) -> any ConnectionGateway { NoConnectionGateway() }
+    package func connectionServers(of automation: Automation) async -> [String] { [] }
     package func sshNames(of automation: Automation) async -> [String] { [] }
     package func writeSSHCommand(for names: [String], in folder: URL) throws {}
     package func removeLeftovers(olderThan moment: Date) {}
+}
+
+/// A gateway that reaches nothing.
+package struct NoConnectionGateway: ConnectionGateway {
+    package init() {}
+
+    package func tools(of connection: String, for caller: ConnectionCaller) async throws(ConnectionCallRefusal)
+        -> [MCPTool]
+    {
+        throw ConnectionCallRefusal("No connections here.")
+    }
+
+    package func call(
+        _ connection: String,
+        tool: String,
+        arguments: [String: JSONValue],
+        for caller: ConnectionCaller
+    ) async -> MCPToolResult {
+        .error("No connections here.")
+    }
 }
