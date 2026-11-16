@@ -65,7 +65,10 @@ package enum PaneLink: Hashable, Sendable {
     package func strip(on machine: String, isAgent: Bool = true) -> (title: String, note: String) {
         switch self {
         case .reconnecting:
-            ("Reconnecting to \(machine)…", isAgent ? "The agent keeps working there." : "The shell keeps running there.")
+            (
+                "Reconnecting to \(machine)…",
+                isAgent ? "The agent keeps working there." : "The shell keeps running there."
+            )
         case .detached(let since):
             (
                 "Detached: \(machine) is offline since \(since).",

@@ -25,8 +25,9 @@ enum FileFailure {
         code(of: error).map { text(errno: $0) } ?? String(describing: error)
     }
 
-    /// The `errno` a file operation's error stands for: a `POSIXError`'s own, a `CocoaError`'s by its code; `nil`
-    /// for anything else.
+    /// The `errno` a file operation's error stands for, `nil` for anything but a `POSIXError` or a `CocoaError`.
+    ///
+    /// A `POSIXError` gives its own, a `CocoaError` the one of its code.
     static func code(of error: any Error) -> Int32? {
         if let posix = error as? POSIXError { return posix.code.rawValue }
         if let cocoa = error as? CocoaError { return errnoCodes[cocoa.code.rawValue] }

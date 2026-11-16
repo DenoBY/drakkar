@@ -606,7 +606,9 @@ package final class Chip: Surface {
     }
 }
 
-/// The `+56 −8` chip of a sidebar row; it opens the review of that copy. Its border lightens under the pointer.
+/// The `+56 −8` chip of a sidebar row; it opens the review of that copy.
+///
+/// Its border lightens under the pointer.
 package final class DiffStatChip: Surface {
     package var onPress: (() -> Void)?
     private let label = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)

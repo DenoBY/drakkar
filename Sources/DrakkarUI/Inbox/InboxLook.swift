@@ -218,7 +218,8 @@ struct InboxItemLook: Equatable {
     static func started(_ status: InboxStartedTask.Status) -> Self {
         switch status {
         case .queued: Self(word: "in queue", color: Theme.Color.textMuted, dot: .idle)
-        case .working: Self(word: "working", color: Theme.Color.statusWorking, dot: .working, isLive: true, isCalm: true)
+        case .working:
+            Self(word: "working", color: Theme.Color.statusWorking, dot: .working, isLive: true, isCalm: true)
         case .done: Self(word: "done", color: Theme.Color.statusDone, dot: .done, isCalm: true)
         case .needsYou: Self(word: "needs you", color: Theme.Color.statusWaiting, dot: .waiting)
         }

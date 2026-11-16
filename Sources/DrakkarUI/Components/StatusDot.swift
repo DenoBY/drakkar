@@ -242,7 +242,12 @@ package final class StatusWordView: FlippedView {
         super.layout()
         let dotSize = dot.intrinsicContentSize
         let dotX = wordLeads ? bounds.width - dotSize.width : 0
-        dot.frame = NSRect(x: dotX, y: (bounds.height - dotSize.height) / 2, width: dotSize.width, height: dotSize.height)
+        dot.frame = NSRect(
+            x: dotX,
+            y: (bounds.height - dotSize.height) / 2,
+            width: dotSize.width,
+            height: dotSize.height
+        )
         let labelHeight = label.fittingSize.height
         let x = wordLeads ? 0 : dotSize.width + DesignTokens.Space.s6
         let width = max(0, bounds.width - dotSize.width - DesignTokens.Space.s6)

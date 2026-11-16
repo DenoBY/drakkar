@@ -60,7 +60,9 @@ struct MachineMarksTests {
             #expect(marks.machine(ofCopy: copy, place: "/srv/primrose", onServer: true) == Self.dev1)
         }
         // A workspace moved to a server is marked there, whatever place lists it.
-        #expect(marks.link(ofCopy: "/srv/primrose-ws/ring", place: "/Users/me/primrose", onServer: false) == .reconnecting)
+        #expect(
+            marks.link(ofCopy: "/srv/primrose-ws/ring", place: "/Users/me/primrose", onServer: false) == .reconnecting
+        )
         #expect(marks.link(ofCopy: "/Users/me/primrose", place: "/Users/me/primrose", onServer: false) == nil)
         #expect(marks.link(ofCopy: "/w/fix", place: "/w", onServer: false) == nil)
         marks.links["dev-1"] = nil

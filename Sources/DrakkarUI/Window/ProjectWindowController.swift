@@ -115,6 +115,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// - Parameters:
     ///   - project: Any store: a tab's, a server's place's, or a hidden repository of a folder of several.
     ///   - controllers: The windows to look in; `nil` looks in all of the app's.
+    /// - Returns: The controller, or `nil` when none of the windows holds the tab.
     package static func holding(
         _ project: ProjectStore,
         among controllers: [ProjectWindowController]? = nil

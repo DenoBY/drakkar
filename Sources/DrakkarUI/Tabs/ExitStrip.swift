@@ -293,11 +293,12 @@ struct PaneLinkLook: Equatable {
     /// The header's word in place of the agent's status, red; `nil` keeps the status.
     var headerWord: String?
 
+    /// Creates the look of the pane's link, or `nil` when the pane shows nothing of it.
+    ///
     /// - Parameters:
     ///   - link: How the pane reaches its server; `nil` when plainly.
     ///   - machine: The server's name.
     ///   - kind: What the pane runs: a shell's strip names the shell, and Claude's sign-in is not its business.
-    /// - Returns: `nil` when the pane shows nothing of its link.
     init?(_ link: PaneLink?, on machine: String, kind: AgentKind) {
         guard let link else { return nil }
         if case .signInExpired = link, !kind.isAgent { return nil }

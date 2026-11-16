@@ -122,7 +122,9 @@ struct SidebarGridTests {
             let shown = state.subviews.compactMap { $0 as? TextLabel }.filter { !$0.isHidden }
             let hasWord = !display.shownWord.isEmpty
             if hasWord { #expect(shown.last?.font == caption, "\(display)") }
-            let counts = (hasWord ? Array(shown.dropLast()) : shown).map { $0.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil) }
+            let counts = (hasWord ? Array(shown.dropLast()) : shown).map {
+                $0.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil)
+            }
             #expect(counts.allSatisfy { $0 as? NSFont == mono }, "\(display)")
         }
     }
@@ -257,7 +259,11 @@ struct SidebarGridTests {
 
     @Test("The background work goes as soon as the name would be cut; its tooltip stays")
     func backgroundWorkGivesWay() {
-        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name that runs on and on", rowWidth: width)
+        let row = agentRow(
+            .waiting(agents: 1),
+            title: "a tab with a rather long name that runs on and on",
+            rowWidth: width
+        )
         #expect(label("1 agent", in: row) == nil)
         #expect(frames(of: StatusDotView.self, in: row).count == 1)
         #expect(statusHint(row) == "waiting · 1 agent")
@@ -388,7 +394,12 @@ struct SidebarGridTests {
 
     @Test("A long name sends the work to the tooltip; the bar stays, as going would not show the name whole")
     func longNameKeepsTheBar() {
-        let row = agentRow(.waiting(agents: 1), title: "a tab with a rather long name that runs on and on", context: 81, rowWidth: width)
+        let row = agentRow(
+            .waiting(agents: 1),
+            title: "a tab with a rather long name that runs on and on",
+            context: 81,
+            rowWidth: width
+        )
         #expect(label("1 agent", in: row) == nil)
         #expect(showsBar(row))
         #expect(statusHint(row) == "waiting · 1 agent")

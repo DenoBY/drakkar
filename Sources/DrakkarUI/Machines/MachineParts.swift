@@ -59,8 +59,10 @@ extension MachineTone {
         }
     }
 
-    /// The colour of the frame: the control border, dashed faint offline. A yellow or red frame would look heavier
-    /// than the grey one beside it, so only the name takes the warning's colour.
+    /// The colour of the frame: the control border, dashed faint offline.
+    ///
+    /// A yellow or red frame would look heavier than the grey one beside it, so only the name takes the warning's
+    /// colour.
     var frameColor: RGBA {
         switch self {
         case .normal, .attention, .error: Theme.Color.borderControl

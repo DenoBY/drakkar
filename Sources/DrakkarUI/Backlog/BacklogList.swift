@@ -734,7 +734,8 @@ final class BacklogRowView: NSView {
         let span = inner - (x - Dims.rowPadding)
         let rightCell = Dims.statusColumn + Dims.columnGap * 2
         let timeCell = Dims.timeColumn + Dims.columnGap
-        let showsRight = !(placeLabel.isHidden && word.isHidden && dot.isHidden) && span - rightCell >= Dims.titleMinWidth
+        let showsRight =
+            !(placeLabel.isHidden && word.isHidden && dot.isHidden) && span - rightCell >= Dims.titleMinWidth
         let titleSpan = span - (showsRight ? rightCell : 0)
         let showsTime = titleSpan - timeCell >= Dims.titleMinWidth
         let rest = max(0, titleSpan - (showsTime ? timeCell : 0))

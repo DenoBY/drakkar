@@ -662,8 +662,9 @@ final class RowActionsView: FlippedView, DepthIndented {
     }
 }
 
-/// `EXTERNAL 3 ›`: the group of worktrees Drakkar did not make, at the bottom of the list, closed at first. The count
-/// follows the label; the chevron stands in the column of the `⌄` of New workspace above.
+/// `EXTERNAL 3 ›`: the group of worktrees Drakkar did not make, at the bottom of the list, closed at first.
+///
+/// The count follows the label; the chevron stands in the column of the `⌄` of New workspace above.
 final class ExternalHeader: Surface {
     var onToggle: (() -> Void)?
     private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
