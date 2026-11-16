@@ -116,6 +116,10 @@ package actor HostEngine {
     let automationParts: AutomationRunnerParts?
     /// The copy of the Mac's connections a server keeps, which its agents' `connection_list` reads.
     let connectionStore: ConnectionStore?
+    /// The gateway its agents call connections through, made at the first call.
+    var heldConnectionGateway: ServerConnectionGateway?
+    /// The panes of the agents of Scratch this host launched: no project, the connections bound to Scratch.
+    var scratchAgents: Set<String> = []
     /// What the agents' session registry tells of their processes, each time it changes.
     let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
 

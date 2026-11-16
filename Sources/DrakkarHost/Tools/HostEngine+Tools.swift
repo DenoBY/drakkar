@@ -34,6 +34,9 @@ extension HostEngine {
         -> AgentToolAnswer
     {
         guard let place = toolPlace(of: params.agentID) else {
+            if scratchAgents.contains(params.agentID), Self.scratchToolNames.contains(params.tool) {
+                return await answerScratchTool(params)
+            }
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
         guard Self.engineToolNames.contains(params.tool),
@@ -63,7 +66,9 @@ extension HostEngine {
     /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside
     /// every project.
     func tools(forAgent agentID: String) -> [MCPTool] {
-        guard places.workspace(of: agentID) != nil else { return [] }
+        guard places.workspace(of: agentID) != nil else {
+            return scratchAgents.contains(agentID) ? scratchToolDefinitions() : []
+        }
         let branchTypes = flows.macSettings?.branchTypes ?? BranchName.defaultTypes
         return Self.workspaceToolDefinitions(agents: deleter.agents, branchTypes: branchTypes)
             + FlowMCPTools.definitions()

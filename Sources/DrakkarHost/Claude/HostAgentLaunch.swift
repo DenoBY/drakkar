@@ -187,10 +187,13 @@ extension HostEngine {
             )
         }
         var pluginFolder: String?
+        var bound: ConnectionTarget?
         if case .clean = params.profile {
             guard files.cleanSettings != nil else { throw .internal }
             let scratch = claudeSetup.folders.scratch
             if params.placement.workspace == nil, Self.samePath(params.cwd, scratch.path(percentEncoded: false)) {
+                scratchAgents.insert(params.placement.agentID)
+                bound = .scratch
                 do {
                     try FileManager.default.createDirectory(
                         at: scratch,
@@ -203,14 +206,19 @@ extension HostEngine {
             }
         } else if let project = params.placement.workspace?.project {
             pluginFolder = await flowPluginFolders(of: [project]).first?.folder
+            bound = .project(project)
         }
+        // The plain secrets bound to its project or to Scratch, under everything the launch sets itself.
+        var secrets: [String: String] = [:]
+        if let bound { secrets = await connectionEnvironment(for: bound) }
         return HostAgentLaunch.terminal(
             for: params,
             parts: HostAgentLaunch.Parts(
                 program: program,
                 files: files,
                 pluginFolder: pluginFolder,
-                environment: claudeSetup.agentEnvironment(),
+                environment: secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+                    .merging(claudeSetup.agentEnvironment()) { _, setup in setup },
                 sessionByWorkspaceID: Self.liesByWorkspaceID(params, in: claudeSetup.folders.claudeFolders)
             )
         )

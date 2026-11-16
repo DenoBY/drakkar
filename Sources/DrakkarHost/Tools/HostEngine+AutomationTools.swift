@@ -10,7 +10,7 @@ import DrakkarProtocol
 // The automation and connection tools for the agents of a server, through `/mcp`: the Mac's window answers its own
 // agents' (`AutomationToolBroker`). An agent reaches only the automations of the project it works in, and what it saves
 // waits for the user's Allow. Connections change only on the user's Mac, which sends them to its servers: a server's
-// agent lists the ones its project reaches.
+// agent lists and calls them through the server's gateway (`HostEngine+ConnectionTools`).
 extension HostEngine {
     /// The automation and connection tools the engine answers.
     static let automationToolNames = AutomationMCPTools.names
@@ -22,6 +22,9 @@ extension HostEngine {
 
     /// Runs one of the automation tools for the agent working at `place`.
     func answerAutomationTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
+        if [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall].contains(params.tool) {
+            return await answerConnectionTool(params, as: .project(place.project), project: place.project)
+        }
         guard let parts = automationParts else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
@@ -61,8 +64,6 @@ extension HostEngine {
             return try runAutomation(arguments, visible: visible, parts: parts)
         case AutomationMCPTools.automationResult, AutomationMCPTools.automationRuns:
             return try await automationRuns(params.tool, arguments, visible: visible, parts: parts)
-        case AutomationMCPTools.connectionList:
-            return try await listConnections(at: place)
         case AutomationMCPTools.connectionSave, AutomationMCPTools.connectionDelete:
             throw AutomationToolRefusal(
                 "Not changed: you run on a server, and Drakkar changes connections only on the user's Mac, which sends "
@@ -211,28 +212,4 @@ extension HostEngine {
         return AutomationToolAnswers.result(of: entry, count: runs.count, details: details)
     }
 
-    /// The connections of the Mac's this server keeps that the automations of the agent's project may turn on: those
-    /// bound to no one and those bound to it; settings can hold what was pasted, so only what names no value.
-    private func listConnections(at place: AgentWorkspace) async throws(AutomationToolRefusal) -> JSONValue {
-        let kept: [SyncedConnection]
-        do throws(HostError) {
-            kept = try await connectionStore?.list() ?? []
-        } catch {
-            throw AutomationToolRefusal("Drakkar could not read this server's connections.")
-        }
-        let items = kept.filter {
-            $0.binding.isEmpty || $0.binding.includes(.project(place.project), by: SyncedConnection.rootKey)
-        }
-        .map { connection in
-            var object: [String: JSONValue] = ["connection": .string(connection.name)]
-            let definition = connection.definition
-            if let kind = definition["kind"]?.stringValue { object["kind"] = .string(kind) }
-            for key in ["host", "user", "port"] {
-                if let value = definition[key] { object[key] = value }
-            }
-            if let command = definition["server"]?["command"] { object["command"] = command }
-            return JSONValue.object(object)
-        }
-        return ["connections": .array(items)]
-    }
 }

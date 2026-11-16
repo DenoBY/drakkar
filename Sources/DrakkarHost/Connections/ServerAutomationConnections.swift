@@ -346,7 +346,68 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     package func removeLeftovers(olderThan moment: Date) {}
 
+    /// A connection as the gateway reaches it, its values filled in.
+    enum Reached: Sendable, Hashable {
+        case stdio(MCPStdioServer)
+        case http(MCPHTTPServer)
+        case ssh
+        case secret
+    }
 
+    /// Who the kept connection `name` goes to; `nil` when there is none.
+    func binding(of name: String) async throws(AutomationConnectionRefusal) -> ConnectionBinding? {
+        try await kept()[name]?.binding
+    }
+
+    /// The kept connection `name` with its values filled in, and the values, which its words must not show.
+    ///
+    /// - Parameter environment: What a stdio server's environment starts from.
+    /// - Throws: ``AutomationConnectionRefusal`` when there is none or a value is missing.
+    func reached(
+        _ name: String,
+        environment: [String: String]
+    ) async throws(AutomationConnectionRefusal) -> (kind: Reached, values: [String]) {
+        guard let connection = try await kept()[name] else {
+            throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
+        }
+        switch connection.kind {
+        case .stdio:
+            let values = try await values(of: connection)
+            return (.stdio(try await launch(name, environment: environment)), Array(values.values))
+        case .http(let server):
+            let values = try await values(of: connection)
+            let filled = MCPHTTPServer(
+                url: SecretReference.substituting(in: server.url, values: values),
+                headers: server.headers.mapValues { SecretReference.substituting(in: $0, values: values) }
+            )
+            return (.http(filled), Array(values.values))
+        case .ssh:
+            return (.ssh, [])
+        case .secret:
+            return (.secret, [])
+        }
+    }
+
+    /// The plain secrets the agents of `target` start with, by variable: those bound to it, none of two that clash.
+    ///
+    /// - Parameter target: The project, by its root here, or Scratch.
+    /// - Returns: The values by variable; a value that does not read is left out.
+    package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
+        guard let kept = try? await kept() else { return [:] }
+        let secrets = kept.values.compactMap { connection -> ConnectionEnv.Secret? in
+            guard case .secret = connection.kind else { return nil }
+            return ConnectionEnv.Secret(connection: connection.name, binding: connection.binding)
+        }
+        let pick = ConnectionEnv.pick(secrets, for: target, by: SyncedConnection.rootKey)
+        var environment: [String: String] = [:]
+        for (variable, name) in pick.connections {
+            guard let connection = kept[name], let values = try? await values(of: connection),
+                let value = values[connection.shortName]
+            else { continue }
+            environment[variable] = value
+        }
+        return environment
+    }
 
     /// What `drakkar-host mcp-launch <connection>` becomes: the stdio server of a connection with its values filled
     /// in and its environment cleared of what reads as a secret, as on the Mac.
