@@ -377,10 +377,9 @@ final class FlowCodeMarkdown {
     private func placeSwitch(in bounds: NSRect) {
         typealias Dims = FilesMetrics
         let size = modeSwitch.fittingSize
-        // Over the code the switch keeps clear of the scroller: off it straight onto the switch, the cursor
-        // stayed the scroller's or the text's.
-        let right =
-            mode == .editor ? ScrollerMetrics.strip + Dims.markdownSwitchScrollerGap : Dims.markdownSwitchRight
+        // Clear of the code's scroller, where the cursor stayed the scroller's or the text's; the same in every
+        // mode, so a click doesn't move the switch from under the mouse.
+        let right = ScrollerMetrics.strip + Dims.markdownSwitchScrollerGap
         let frame = NSRect(
             x: bounds.width - right - size.width,
             y: bounds.height - Dims.markdownSwitchTop - size.height,

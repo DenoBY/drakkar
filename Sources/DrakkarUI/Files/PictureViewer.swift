@@ -18,7 +18,7 @@ final class PictureViewer: FlippedView {
     /// The user's keymap, for the zoom keys and the tooltips.
     var keymap: () -> [String: String] = { [:] }
     /// Space right of the zoom group: an SVG's Editor | Split | Preview stands there.
-    var controlTrailing = FilesMetrics.markdownSwitchRight {
+    var controlTrailing = FilesMetrics.pictureControlRight {
         didSet { if controlTrailing != oldValue { needsLayout = true } }
     }
     /// True while a picture or pages are shown, not words.

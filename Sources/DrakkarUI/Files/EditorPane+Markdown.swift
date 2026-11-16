@@ -297,12 +297,9 @@ extension EditorPane {
         }
         if let modeSwitch {
             let size = modeSwitch.fittingSize
-            // Over the code the switch keeps clear of the scroller: off it straight onto the switch, the
-            // cursor stayed the scroller's or the text's.
-            let right =
-                markdownMode == .editor
-                ? Dims.changeMapWidth + ScrollerMetrics.strip + Dims.markdownSwitchScrollerGap
-                : Dims.markdownSwitchRight
+            // Clear of the code's scroller, where the cursor stayed the scroller's or the text's; the same in
+            // every mode, so a click doesn't move the switch from under the mouse.
+            let right = Dims.changeMapWidth + ScrollerMetrics.strip + Dims.markdownSwitchScrollerGap
             let frame = NSRect(
                 x: width - right - size.width,
                 y: Dims.markdownSwitchTop,

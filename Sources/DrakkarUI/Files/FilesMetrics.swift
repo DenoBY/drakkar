@@ -171,11 +171,12 @@ enum FilesMetrics {
 
     // MARK: - Markdown preview
 
-    /// Editor | Split | Preview: `top: 8px`, 14 from the right over the preview; over the code it stands
-    /// this gap left of the scroller, so the mouse coming off the scroller crosses the text first.
+    /// Editor | Split | Preview: `top: 8px`, and this gap left of the code's scroller in every mode, so it stays
+    /// under the mouse when clicked and the mouse coming off the scroller crosses the text first.
     static let markdownSwitchTop: CGFloat = 8
     static let markdownSwitchScrollerGap: CGFloat = 6
-    static let markdownSwitchRight: CGFloat = 14
+    /// The zoom group of a picture without the switch: 14 from the right.
+    static let pictureControlRight: CGFloat = 14
     /// Segments 26×22 with a 14-point icon, 2 apart in a 2-point inset track.
     static let markdownSegmentWidth: CGFloat = 26
     static let markdownSegmentHeight: CGFloat = 22
@@ -207,7 +208,7 @@ enum FilesMetrics {
     static let csvFilterFieldWidth = Scale.length(280)
     static let csvFilterFieldHeight: CGFloat = 28
     static let csvFilterLeft: CGFloat = 12
-    static let csvFilterRightRoom: CGFloat = 116
+    static let csvFilterRightRoom: CGFloat = 126
     /// Corners of a filter match's pill in a cell: `border-radius: 2px`.
     static let csvMatchRadius: CGFloat = 2
     /// The empty table's words stand this much above the middle: `padding-bottom: 72px`.
