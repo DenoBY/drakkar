@@ -13,9 +13,9 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
     case notAServer(String)
     /// Two connections an agent would know by one name.
     case sameForAgents(String, String)
-    /// Its folder is bound to the project at `project`, and an automation of another one asked for it; the words don't
-    /// name the project.
-    case boundElsewhere(String, project: String)
+    /// It or its folder is bound only to other projects or to Scratch, and an automation of another project asked for
+    /// it; the words name none of them.
+    case boundElsewhere(String)
 
     package var description: String {
         switch self {
@@ -32,7 +32,7 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
         case .sameForAgents(let one, let other):
             "\(one) and \(other) can't run together: agents see both as \(ConnectionName.flat(one)). Rename one of "
                 + "them in Settings > Connections."
-        case .boundElsewhere(let name, _):
+        case .boundElsewhere(let name):
             // Agents read it in the run's record: the project is named only on the user's pages.
             "\(name) is bound to another project"
         }

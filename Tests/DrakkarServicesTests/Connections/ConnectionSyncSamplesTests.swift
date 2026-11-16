@@ -78,7 +78,7 @@ struct ConnectionSyncSamplesTests {
         #expect(entries.count == 5)
         for entry in entries {
             let connection = try #require(entry.allowed)
-            let synced = try connection.synced(project: nil)
+            let synced = try connection.synced(binding: .none)
             #expect(synced.name == entry.name)
             #expect(synced.definition == byName[entry.name])
             #expect(try Connection(synced: synced) == connection)
@@ -89,8 +89,8 @@ struct ConnectionSyncSamplesTests {
 
     @Test func aMachineKeepsTheBindingItIsGivenAndADefinitionReadsBack() throws {
         let connection = Connection(name: "primrose.landing", kind: .mcpHTTP(MCPHTTPServer(url: "https://x.example")))
-        let synced = try connection.synced(project: "/srv/primrose")
-        #expect(synced.project == "/srv/primrose")
+        let synced = try connection.synced(binding: ConnectionBinding(projects: ["/srv/primrose"], scratch: true))
+        #expect(synced.binding == ConnectionBinding(projects: ["/srv/primrose"], scratch: true))
         let sent = try JSONDecoder().decode(SyncedConnection.self, from: JSONEncoder().encode(synced))
         #expect(try Connection(synced: sent) == connection)
     }

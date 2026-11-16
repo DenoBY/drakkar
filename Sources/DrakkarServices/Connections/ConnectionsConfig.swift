@@ -153,7 +153,7 @@ package actor ConnectionsConfig {
             fileChanged: fileChanged(),
             folders: layout.folders,
             order: layout.order,
-            allowedProjects: allowedProjects()
+            bindings: allowedBindings()
         )
     }
 
@@ -181,8 +181,7 @@ package actor ConnectionsConfig {
         let support = supportFolder
         let source = try await Self.source(
             allowed: allowed,
-            allowedProjects: allowedProjects(),
-            liveFolders: storedLayout().folders,
+            bindings: allowedBindings(),
             knownHosts: { SSHKnownHosts.confirmedLines(of: $0, in: support) },
             values: { connection, names throws(KeychainError) in
                 try await secrets.values(of: names, in: connection.name, asking: asking)
@@ -293,18 +292,22 @@ package actor ConnectionsConfig {
         live.removeAll { $0.name == name }
         allowed.removeAll { $0.name == name }
         try write(live, to: liveFile, layout: layout)
-        try write(allowed, to: allowedFile)
+        try write(allowed, to: allowedFile, bindings: allowedBindings().removing(connection: name))
     }
 
     /// Puts back a deleted connection as it stood: what was allowed runs again, what waited for Allow goes on waiting.
     ///
     /// - Parameters:
     ///   - entry: The connection as it was before ``remove(_:)``.
+    ///   - binding: Its own binding then.
     ///   - place: Where it stood in the list, which takes it back as far as that place is still there; `nil` for
     ///     the end of the list.
     /// - Throws: `ConnectionsConfigError`; a name taken in the meantime changes nothing.
-    package func restore(_ entry: ConnectionEntry, at place: ConnectionListPlace? = nil) throws(ConnectionsConfigError)
-    {
+    package func restore(
+        _ entry: ConnectionEntry,
+        binding: ConnectionBinding = .none,
+        at place: ConnectionListPlace? = nil
+    ) throws(ConnectionsConfigError) {
         var allowed = try allowedForWriting()
         var live = try liveReplacingBroken(with: allowed)
         guard live.named(entry.name) == nil, allowed.named(entry.name) == nil else { throw .nameTaken(entry.name) }
@@ -313,7 +316,7 @@ package actor ConnectionsConfig {
         if let version = entry.allowed { allowed.put(version) }
         layout.move(.connection(entry.name), to: place ?? ConnectionListPlace())
         try write(live, to: liveFile, layout: layout)
-        try write(allowed, to: allowedFile)
+        try write(allowed, to: allowedFile, bindings: allowedBindings().binding(connection: entry.name, to: binding))
     }
 
     /// Renames a connection with its values, keeping whether it was allowed.
@@ -350,12 +353,12 @@ package actor ConnectionsConfig {
     /// - Parameters:
     ///   - renames: The connections and their new full names, which the caller checked.
     ///   - change: What else changes in the list, after it holds the new names.
-    ///   - rebinding: What changes in the projects the copy binds folders to.
+    ///   - rebinding: What changes in the bindings of folders, after those of the connections took their new names.
     /// - Throws: `ConnectionsConfigError`.
     private func relocate(
         _ renames: [ConnectionRename],
         layout change: (inout ConnectionLayout) -> Void,
-        projects rebinding: (inout [String: String]) -> Void = { _ in }
+        bindings rebinding: (inout ConnectionBindings) -> Void = { _ in }
     ) async throws(ConnectionsConfigError) {
         // One at a time: a second rename of the same name, let in by a move's await, would put the values back.
         await startMoving()
@@ -398,12 +401,12 @@ package actor ConnectionsConfig {
             if await moveBack(moved, plainSecrets: plainSecrets) { forgetMoving() }
             throw error
         }
-        var projects = allowedProjects()
-        rebinding(&projects)
+        var bindings = allowedBindings().renamed(connections: renames)
+        rebinding(&bindings)
         try write(
             allowed.renamed(by: Dictionary(renames.map { ($0.from, $0.to) }) { first, _ in first }),
             to: allowedFile,
-            projects: projects
+            bindings: bindings
         )
         forgetMoving()
     }
@@ -632,16 +635,16 @@ package actor ConnectionsConfig {
         let renames = all.filter { $0.folder == name }.map {
             ConnectionRename(from: $0.name, to: ConnectionName.full($0.shortName, in: newName))
         }
-        let rebinding = { (projects: inout [String: String]) in
-            if let project = projects.removeValue(forKey: name) { projects[newName] = project }
+        let rebinding = { (bindings: inout ConnectionBindings) in
+            bindings = bindings.renamed(connections: [], folder: ConnectionRename(from: name, to: newName))
         }
         guard !renames.isEmpty else {
             layout.rename(.folder(name), to: newName)
             try write(live, to: liveFile, layout: layout)
-            try changeAllowedProjects(rebinding)
+            try changeAllowedBindings(rebinding)
             return []
         }
-        try await relocate(renames, layout: { $0.rename(.folder(name), to: newName) }, projects: rebinding)
+        try await relocate(renames, layout: { $0.rename(.folder(name), to: newName) }, bindings: rebinding)
         return renames
     }
 
@@ -662,58 +665,93 @@ package actor ConnectionsConfig {
             throw .folderRemoval(connection: refused.name, refused.problem)
         }
         let renames = all.filter { $0.folder == name }.map { ConnectionRename(from: $0.name, to: $0.shortName) }
-        // What it held comes out to the top level, which every project shares.
-        let unbinding = { (projects: inout [String: String]) in projects[name] = nil }
+        // What it held comes out to the top level with its own bindings alone.
+        let unbinding = { (bindings: inout ConnectionBindings) in bindings = bindings.removing(folder: name) }
         guard !renames.isEmpty else {
             layout.remove(.folder(name))
             try write(live, to: liveFile, layout: layout)
-            try changeAllowedProjects(unbinding)
+            try changeAllowedBindings(unbinding)
             return []
         }
-        try await relocate(renames, layout: { $0.remove(.folder(name)) }, projects: unbinding)
+        try await relocate(renames, layout: { $0.remove(.folder(name)) }, bindings: unbinding)
         return renames
     }
 
-    /// Binds a folder to the project at `project`, or with `nil` shares it with every project, in both files at once.
+    /// Binds a folder to the agents of projects and of Scratch: whatever it holds, and whatever is filed there later.
     ///
-    /// Only the user binds, in Settings, so it needs no Allow. What runs counts the bindings of both files: an edit of
-    /// `connections.json` can bind a folder at once, as that only takes access away, but can't unbind one the user
-    /// bound.
+    /// Only the user binds, in Settings, so it needs no Allow, and only the copy of what the user allowed keeps it: a
+    /// binding gives access, and `connections.json`, which agents change, gives none.
     ///
     /// - Parameters:
     ///   - name: The folder.
-    ///   - project: The folder of the project.
+    ///   - binding: Its projects, by root, and Scratch; ``ConnectionBinding/none`` for nobody.
     /// - Throws: `ConnectionsConfigError`.
-    package func bind(folder name: String, to project: String?) throws(ConnectionsConfigError) {
+    package func bind(folder name: String, to binding: ConnectionBinding) throws(ConnectionsConfigError) {
         try checkFoldersInNames()
-        let live = try readableLive()
-        var layout = currentLayout()
-        guard layout.folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
-        let key = project.flatMap(ConnectionReach.key)
-        layout.bind(folder: name, to: key)
-        try write(live, to: liveFile, layout: layout)
-        try changeAllowedProjects { $0[name] = key }
+        guard currentLayout().folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
+        try changeAllowedBindings { $0 = $0.binding(folder: name, to: Self.keyed(binding)) }
     }
 
-    /// Changes the projects the copy binds folders to, keeping what it allows.
-    private func changeAllowedProjects(_ change: (inout [String: String]) -> Void) throws(ConnectionsConfigError) {
-        var projects = allowedProjects()
-        let was = projects
-        change(&projects)
-        guard projects != was else { return }
-        try write(try allowedForWriting(), to: allowedFile, projects: projects)
+    /// Binds a connection to the agents of projects and of Scratch, beside its folder's.
+    ///
+    /// - Parameters:
+    ///   - name: The connection, from either file.
+    ///   - binding: Its own projects, by root, and Scratch; ``ConnectionBinding/none`` for none beside its folder's.
+    /// - Throws: `ConnectionsConfigError`.
+    package func bind(connection name: String, to binding: ConnectionBinding) throws(ConnectionsConfigError) {
+        try checkFiled(name, live: try readableLive())
+        try changeAllowedBindings { $0 = $0.binding(connection: name, to: Self.keyed(binding)) }
     }
 
-    /// The projects the user bound folders to, by folder, as the copy keeps them; none while it can't be read.
-    private func allowedProjects() -> [String: String] {
+    private static func keyed(_ binding: ConnectionBinding) -> ConnectionBinding {
+        ConnectionBinding(projects: binding.projects.compactMap(ConnectionReach.key), scratch: binding.scratch)
+    }
+
+    /// Changes the bindings the copy keeps, keeping what it allows.
+    private func changeAllowedBindings(_ change: (inout ConnectionBindings) -> Void) throws(ConnectionsConfigError) {
+        var bindings = allowedBindings()
+        let was = bindings
+        change(&bindings)
+        guard bindings != was else { return }
+        try write(try allowedForWriting(), to: allowedFile, bindings: bindings)
+    }
+
+    /// What the user bound, as the copy keeps it; nothing while it can't be read.
+    ///
+    /// A copy from before connections had bindings of their own binds folders to one project each, and so may
+    /// `connections.json` of then: either one's project stays the folder's, the copy's first.
+    private func allowedBindings() -> ConnectionBindings {
         guard let data = try? JSONFile.read(allowedFile),
             let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
-        else { return [:] }
-        return stored.projects.compactMapValues(ConnectionReach.key)
+        else { return ConnectionBindings() }
+        if let bindings = stored.bindings { return bindings.keyed }
+        var folders = (storedLegacy(of: liveFile)?.folderProjects ?? [:]).compactMapValues(ConnectionReach.key)
+        for (folder, project) in stored.projects {
+            if let key = ConnectionReach.key(project) { folders[folder] = key }
+        }
+        return ConnectionBindings(folders: folders.mapValues { ConnectionBinding(projects: [$0]) })
     }
 
-    /// Fails when an automation of the project at `project`, `nil` for none, may not reach one of `names`: a folder
-    /// either file binds to another project is that project's alone.
+    /// Writes the bindings of a copy from before connections had bindings of their own in the new form, once: a folder
+    /// bound to a project is bound to that project alone, one shared by every project is bound to nobody, and so is
+    /// every connection outside folders. Automations keep what they had; agents get only what the user binds next.
+    private func keepLegacyBindings() throws(ConnectionsConfigError) {
+        guard let data = try? JSONFile.read(allowedFile),
+            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data), stored.bindings == nil
+        else { return }
+        let legacy = allowedBindings()
+        guard !legacy.isEmpty else { return }
+        try write(try allowedForWriting(), to: allowedFile, bindings: legacy)
+    }
+
+    /// The projects a file from before connections had bindings of their own binds folders to, by folder.
+    private func storedLegacy(of file: URL) -> LegacyFolders? {
+        guard let data = try? JSONFile.read(file) else { return nil }
+        return try? JSONDecoder().decode(LegacyFolders.self, from: data)
+    }
+
+    /// Fails when an automation of the project at `project`, `nil` for none, may not take one of `names`: one bound
+    /// only to other projects or to Scratch.
     ///
     /// What runs is checked here, whatever the page showed: the files can change outside Drakkar.
     ///
@@ -723,10 +761,8 @@ package actor ConnectionsConfig {
     /// - Throws: `ConnectionRefusal.boundElsewhere`.
     package func checkReach(of names: [String], from project: String?) throws(ConnectionRefusal) {
         let shown = snapshot()
-        for name in names {
-            if let bound = shown.boundProject(of: name, against: .project(project)) {
-                throw .boundElsewhere(name, project: bound)
-            }
+        for name in names where shown.boundElsewhere(name, against: .project(project)) != nil {
+            throw .boundElsewhere(name)
         }
     }
 
@@ -1076,9 +1112,11 @@ package actor ConnectionsConfig {
         _ connections: [Connection],
         to file: URL,
         layout: ConnectionLayout? = nil,
-        projects: [String: String]? = nil,
+        bindings: ConnectionBindings? = nil,
         endingFoldersMove: Bool = false
     ) throws(ConnectionsConfigError) {
+        // An old `connections.json` may hold a folder's project the copy lacks: the copy takes it before it goes.
+        if file == liveFile { try keepLegacyBindings() }
         // The order only sorts the page, so a change to a connection, an agent's too, leaves it as it was. A file
         // from before the order was kept gets the order its list had, so what this change adds comes last.
         let kept = file == liveFile ? layout ?? currentLayout() : nil
@@ -1086,14 +1124,14 @@ package actor ConnectionsConfig {
         // its folders as they were, and the new format would end its tries.
         let pending = file == liveFile && !endingFoldersMove ? pendingFolders() : nil
         // The copy keeps the bindings the user set unless this change sets them.
-        let bindings = file == allowedFile ? projects ?? allowedProjects() : [:]
+        let bound = file == allowedFile ? bindings ?? allowedBindings() : nil
         do throws(PersistenceError) {
             let stored = StoredConnections(
                 version: pending?.version ?? Self.formatVersion,
                 connections: connections,
                 folders: pending?.folders ?? kept?.folders ?? [],
                 order: pending.map(\.order) ?? kept?.order,
-                projects: bindings
+                bindings: bound
             )
             // Owner only: a value pasted as it is instead of `${NAME}` would otherwise be readable by anyone.
             try JSONFile.write(JSONFile.encode(stored, for: file), to: file, permissions: 0o600)
@@ -1128,18 +1166,22 @@ package actor ConnectionsConfig {
     }
 }
 
-/// Both files' format; only `connections.json` has `order` and `folders`, and only the copy has `projects`.
+/// Both files' format; only `connections.json` has `order` and `folders`, and only the copy has `bound_to`.
 private struct StoredConnections: Codable {
     var version: Int
     var connections: [Connection]
     var folders: [ConnectionFolder]
     /// The top level of the list, `nil` in the copy and in a file from before the order was kept.
     var order: [ConnectionListItem]?
-    /// The projects the user bound folders to, by folder; only the copy keeps them so.
+    /// Who the user bound folders and connections to; only the copy keeps them, and `nil` in a copy from before
+    /// connections had bindings of their own.
+    var bindings: ConnectionBindings?
+    /// The project the user bound each folder to, in a copy from before connections had bindings of their own.
     var projects: [String: String]
 
     private enum CodingKeys: String, CodingKey {
         case version, connections, folders, order, projects
+        case bindings = "bound_to"
     }
 
     init(
@@ -1147,13 +1189,14 @@ private struct StoredConnections: Codable {
         connections: [Connection],
         folders: [ConnectionFolder] = [],
         order: [ConnectionListItem]? = nil,
-        projects: [String: String] = [:]
+        bindings: ConnectionBindings? = nil
     ) {
         self.version = version
         self.connections = connections
         self.folders = folders
         self.order = order
-        self.projects = projects
+        self.bindings = bindings
+        projects = [:]
     }
 
     init(from decoder: any Decoder) throws {
@@ -1163,7 +1206,10 @@ private struct StoredConnections: Codable {
         // Folders and order only sort the page: a broken block is dropped rather than stop the connections working.
         folders = (try? container.decodeIfPresent([ConnectionFolder].self, forKey: .folders)) ?? []
         order = try? container.decodeIfPresent([ConnectionListItem].self, forKey: .order)
-        // A binding the other file keeps still holds, as both files' bindings count.
+        // A broken block binds nothing: the user binds again rather than an agent's edit giving access.
+        if container.contains(.bindings) {
+            bindings = (try? container.decode(ConnectionBindings.self, forKey: .bindings)) ?? ConnectionBindings()
+        }
         projects = (try? container.decodeIfPresent([String: String].self, forKey: .projects)) ?? [:]
     }
 
@@ -1173,7 +1219,30 @@ private struct StoredConnections: Codable {
         try container.encode(connections, forKey: .connections)
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         try container.encodeIfPresent(order, forKey: .order)
-        if !projects.isEmpty { try container.encode(projects, forKey: .projects) }
+        try container.encodeIfPresent(bindings, forKey: .bindings)
+    }
+}
+
+/// The folders of a file from before connections had bindings of their own, with the project each was bound to.
+private struct LegacyFolders: Decodable {
+    private struct Folder: Decodable {
+        var name: String
+        var project: String?
+    }
+
+    /// The project of each bound folder, by folder.
+    var folderProjects: [String: String]
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let folders = (try? container.decodeIfPresent([Folder].self, forKey: .folders)) ?? []
+        folderProjects = Dictionary(folders.compactMap { folder in folder.project.map { (folder.name, $0) } }) {
+            first, _ in first
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case folders
     }
 }
 

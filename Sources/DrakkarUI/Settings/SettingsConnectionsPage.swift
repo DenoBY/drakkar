@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 import os
@@ -93,8 +94,6 @@ enum ConnectionsMetrics {
     static let emptyButtonsTop = Scale.length(10)
     static let nameTop = Scale.length(4)
     static let actionButtonPadding = Scale.length(10)
-    /// The sides of a folder's project chip, `padding: 0 5px`.
-    static let chipInset = Scale.length(5)
 }
 
 enum ConnectionMenu {
@@ -133,7 +132,10 @@ struct SettingsConnectionsPage: View {
             HStack(spacing: 0) {
                 list
                 Group {
-                    if let entry = shownEntry {
+                    if let folder = shownFolder {
+                        ConnectionFolderPane(model: model, folder: folder)
+                            .id("folder:\(folder)")
+                    } else if let entry = shownEntry {
                         ConnectionPane(model: model, entry: entry)
                             .id(entry.name)
                     } else {
@@ -153,6 +155,11 @@ struct SettingsConnectionsPage: View {
         }
         // A drag the page leaves mid-way, as ⌘W with the button down, gets no release: it ends here.
         .onDisappear { state.endDrag() }
+    }
+
+    /// The folder picked by its header, while it is there.
+    private var shownFolder: String? {
+        state.selectedFolder.flatMap { name in folders.contains { $0.name == name } ? name : nil }
     }
 
     /// The entry selected, or the first one of the list while none is.
@@ -245,7 +252,7 @@ struct SettingsConnectionsPage: View {
                 model: model,
                 entry: entry,
                 folder: folder,
-                isSelected: entry.name == shownEntry?.name,
+                isSelected: shownFolder == nil && entry.name == shownEntry?.name,
                 drag: dragHandlers
             )
         case .folder(let name, let count, let isExpanded):
@@ -256,7 +263,8 @@ struct SettingsConnectionsPage: View {
                     model: model,
                     name: name,
                     count: count,
-                    project: store.snapshot.project(ofFolder: name).map(store.projectName(at:)),
+                    bound: ConnectionsStore.chip(store.bindingNames(of: store.snapshot.bindings.folder(name))),
+                    isSelected: shownFolder == name,
                     isExpanded: isExpanded,
                     drag: dragHandlers
                 )
@@ -438,7 +446,7 @@ struct SettingsConnectionsPage: View {
     @ViewBuilder private var contextMenu: some View {
         if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
             GeometryReader { page in
-                SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
+                SettingsMenu(items: items, width: menuWidth(of: menu.target), leadingSlot: !isBound(menu.target)) { id in
                     pick(id, on: menu.target)
                 }
                 .fixedSize()
@@ -451,7 +459,7 @@ struct SettingsConnectionsPage: View {
                 .offset(
                     SettingsFlowsPage.contextOrigin(
                         at: menu.point,
-                        size: CGSize(width: ConnectionsMetrics.rowMenuWidth, height: menuHeight),
+                        size: CGSize(width: menuWidth(of: menu.target), height: menuHeight),
                         in: page.size
                     )
                 )
@@ -471,11 +479,29 @@ struct SettingsConnectionsPage: View {
             )
         case .folder(let name):
             guard folders.contains(where: { $0.name == name }) else { return nil }
-            return Self.folderMenuItems(
-                projects: model.folderProjects(of: name),
-                bound: store.snapshot.project(ofFolder: name)
+            let binding = store.snapshot.bindings.folder(name)
+            return Self.folderMenuItems(projects: model.bindingProjects(holding: binding), binding: binding)
+        case .bound(let bound):
+            let binding = store.binding(of: bound)
+            var folder: ConnectionBinding?
+            if case .connection(let name) = bound, let named = ConnectionName.folder(of: name) {
+                folder = store.snapshot.bindings.folder(named)
+            }
+            return Self.boundItems(
+                projects: model.bindingProjects(holding: binding.union(folder ?? .none)),
+                binding: binding,
+                folder: folder
             )
         }
+    }
+
+    private func isBound(_ target: ConnectionContextMenu.Target) -> Bool {
+        if case .bound = target { return true }
+        return false
+    }
+
+    private func menuWidth(of target: ConnectionContextMenu.Target) -> CGFloat {
+        isBound(target) ? ConnectionsMetrics.boundMenuWidth : ConnectionsMetrics.rowMenuWidth
     }
 
     /// The items of a row's menu: a plain secret has nothing to test, the folders it can move to, and a connection in
@@ -526,26 +552,16 @@ struct SettingsConnectionsPage: View {
     private static let moveItemPrefix = "move:"
     private static let unfileItem = "unfile"
 
-    /// The items of a folder's menu: the projects it can be bound to, the current one ticked; what it holds stays when
-    /// it goes, so it goes without asking.
+    /// The items of a folder's menu: BOUND TO, the projects and Scratch it is bound to ticked; what it holds stays
+    /// when it goes, so it goes without asking.
     ///
     /// - Parameters:
     ///   - projects: The projects the menu offers, in its order.
-    ///   - bound: The folder of the project it is bound to, `nil` for every project.
+    ///   - binding: Who it is bound to.
     /// - Returns: The items.
-    static func folderMenuItems(projects: [ConnectionFolderProject], bound: String?) -> [SettingsMenuItem] {
-        var items = [
-            SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
-            SettingsMenuItem(id: "projectHead", label: "Project", startsSection: true, isHeader: true),
-            SettingsMenuItem(id: Self.projectItemPrefix, label: "All projects", isCurrent: bound == nil),
-        ]
-        items += projects.map { project in
-            SettingsMenuItem(
-                id: Self.projectItemPrefix + project.path,
-                label: project.name,
-                isCurrent: project.path == bound
-            )
-        }
+    static func folderMenuItems(projects: [ConnectionFolderProject], binding: ConnectionBinding) -> [SettingsMenuItem] {
+        var items = [SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData)]
+        items += boundItems(projects: projects, binding: binding, folder: nil, asCurrent: true)
         items.append(
             SettingsMenuItem(
                 id: "deleteFolder",
@@ -558,21 +574,25 @@ struct SettingsConnectionsPage: View {
         return items
     }
 
-    private static let projectItemPrefix = "project:"
-
     private func pick(_ id: String, on target: ConnectionContextMenu.Target) {
+        // BOUND TO stays open: each click turns one more in or out, Esc or a click elsewhere closes it.
+        if let agent = Self.boundAgent(of: id) {
+            switch target {
+            case .bound(let bound): model.toggleBinding(agent, of: bound)
+            case .folder(let name): model.toggleBinding(agent, of: .folder(name))
+            case .connection: break
+            }
+            return
+        }
         model.openMenu = nil
         state.contextMenu = nil
         switch target {
+        case .bound:
+            break
         case .connection(let name):
             guard let entry = store.entry(named: name) else { return }
             pick(id, on: entry)
         case .folder(let name):
-            if id.hasPrefix(Self.projectItemPrefix) {
-                let path = String(id.dropFirst(Self.projectItemPrefix.count))
-                model.bindConnectionFolder(name, to: path.isEmpty ? nil : path)
-                return
-            }
             switch id {
             case "renameFolder": state.folderNaming = ConnectionFolderNaming(folder: name, name: name)
             case "deleteFolder": model.deleteConnectionFolder(name)
@@ -631,7 +651,7 @@ private struct ConnectionRow: View {
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(line(standing))
+                Text(line(standing) + (bindingLabel.map { " · \($0)" } ?? ""))
                     .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.rowSubSize))
                     .foregroundStyle(lineColor(standing).color)
                     .lineLimit(1)
@@ -674,6 +694,14 @@ private struct ConnectionRow: View {
         default:
             ConnectionStatusWords.word(of: standing)
         }
+    }
+
+    /// Who it goes to beside its folder's: outside folders its own, in a folder those beyond the folder's.
+    private var bindingLabel: String? {
+        let store = model.app.connections
+        let given = Set(store.bindingNames(of: folder.map(store.snapshot.bindings.folder) ?? .none))
+        let names = store.bindingNames(of: store.snapshot.binding(of: entry.name)).filter { !given.contains($0) }
+        return ConnectionBindingWords.rowLabel(own: names, inFolder: folder != nil)
     }
 
     /// Muted, as the dot says the rest; the selected row's is brighter, and what waits for the user stays yellow.

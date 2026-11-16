@@ -29,20 +29,15 @@ enum ConnectionFix: Equatable {
 package enum ConnectionsPage {
     static let noticeOfTools = "Turn on the tools you want in an automation’s Tools tab."
     static let description =
-        "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Drakkar turns "
-        + "the config into each agent's format when it starts. Each automation turns on the tools it needs."
+        "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Each one goes to "
+        + "the agents of the projects and Scratch it or its folder is bound to; an automation gets what is on in its "
+        + "Tools. MCP and SSH are called through Drakkar, so their keys never reach an agent."
     static let emptyTitle = "No connections yet"
     /// The empty list's text; it offers Import only where there is something to import from.
     static func emptyText(importSource: String?) -> String {
         let intro = "A connection is how the agent reaches logs, chats or a server."
         return importSource.map { "\(intro) Add one, or take what \($0) already has." } ?? "\(intro) Add one."
     }
-    static let secretHint =
-        "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
-        + "this name."
-    package static let secretInFolderHint =
-        "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
-        + "the name above."
     /// Under the servers' key rows of an SSH connection.
     static func serverKeysHint(_ connection: String) -> String {
         "Each server reaches \(connection) with a key that lives on it. This Mac's key never leaves this Mac, and a "

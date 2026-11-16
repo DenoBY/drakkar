@@ -26,7 +26,8 @@ final class AutomationToolBroker {
         /// How the yellow block names where it runs.
         let place: String
 
-        /// The connections it reaches: those of its project's folders and the shared ones; all of them for Scratch.
+        /// The connections it looks after: what automations of its project may turn on, bound to no one or to its
+        /// project; all of them for Scratch.
         var reach: ConnectionReach {
             root.map(ConnectionReach.project(at:)) ?? .everything
         }
@@ -396,8 +397,8 @@ final class AutomationToolBroker {
         target: String??,
         store: ConnectionsStore
     ) throws(Refusal) {
-        func bindings(_ folder: String?) -> Set<String> {
-            Set(folder.map { store.snapshot.bindings(ofFolder: $0).compactMap(ConnectionReach.key) } ?? [])
+        func bindings(_ folder: String?) -> ConnectionBinding {
+            folder.map(store.snapshot.bindings.folder) ?? .none
         }
         let existing = renamed.from ?? name.flatMap { store.entry(named: $0) == nil ? nil : $0 }
         guard let existing else { return }
@@ -408,7 +409,7 @@ final class AutomationToolBroker {
         let isSame = bindings(source) == bindings(destination) && bindings(source) == bindings(renamedInto)
         guard !isSame else { return }
         throw Refusal(
-            "Only the user moves a connection between a folder bound to a project and another folder: ask them to "
+            "Only the user moves a connection between folders bound differently: ask them to "
                 + "move it in Settings › Connections."
         )
     }

@@ -67,12 +67,12 @@ extension HostSuites.HostConformanceTests {
     private static let logs = SyncedConnection(
         name: "logs",
         definition: .object(["name": "logs", "kind": "mcp", "server": .object(["command": "logs-server"])]),
-        project: nil
+        binding: .none
     )
     private static let landing = SyncedConnection(
         name: "primrose.landing",
         definition: .object(["name": "primrose.landing", "kind": "secret"]),
-        project: "/srv/primrose"
+        binding: ConnectionBinding(projects: ["/srv/primrose"])
     )
 
     @Test(arguments: HostKind.allCases)
@@ -121,7 +121,7 @@ extension HostSuites.HostConformanceTests {
             let away = try await connectionsClient(of: host)
             await away.disconnect()
             var edited = Self.landing
-            edited.project = nil
+            edited.binding = .none
             source.connections = [edited, Self.logs]
             await #expect(throws: HostError.offline) {
                 try await ConnectionsSync.bring(HostConnections(client: away), to: source)

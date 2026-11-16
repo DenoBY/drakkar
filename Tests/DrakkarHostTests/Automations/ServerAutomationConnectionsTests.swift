@@ -50,7 +50,7 @@ struct ServerAutomationConnectionsTests {
             SyncedConnection(
                 name: "other.db",
                 definition: ["name": "other.db", "kind": "mcp", "server": ["command": "db-mcp"]],
-                project: "/srv/other"
+                binding: ConnectionBinding(projects: ["/srv/other"])
             ),
         ]
         for connection in kept { try await store.put(connection) }
@@ -158,11 +158,11 @@ struct ServerAutomationConnectionsTests {
         #expect(ConnectionService.checkKey(at: home, home: home) == .notAFile)
     }
 
-    @Test("A script gets a plain secret under its folder's env name; a stdio server is launched with its values")
+    @Test("A script gets a plain secret under its own name; a stdio server is launched with its values")
     func secrets() async throws {
         let (source, store) = try await Self.connections()
         let secrets = try await source.scriptSecrets(of: Self.automation(secretFrom: "billing.API_KEY"))
-        #expect(secrets?.variables == ["BILLING_API_KEY": "k3y"] && secrets?.hidden == ["k3y"])
+        #expect(secrets?.variables == ["API_KEY": "k3y"] && secrets?.hidden == ["k3y"])
         let launched = try await source.launch(
             "logs",
             environment: ["PATH": "/usr/bin", "GITHUB_TOKEN": "x", "DRAKKAR_AGENT_ID": "pane"]

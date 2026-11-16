@@ -85,12 +85,8 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         guard let name = automation.secretFrom else { return nil }
         do throws(ConnectionRefusal) {
             let connection = try await connections.allowedConnection(named: name)
-            var secrets = try await connections.secrets.select(for: connection)
+            let secrets = try await connections.secrets.select(for: connection)
             let sshName: String? = if case .ssh = connection.kind { name } else { nil }
-            // A plain secret in a folder reaches scripts under its folder's env name, not its own.
-            if connection.kind == .secret, let value = secrets.values[connection.shortName] {
-                secrets = ConnectionSecretSet(values: [ConnectionName.envName(of: connection.name): value])
-            }
             // The key of an SSH connection stays with Drakkar: the `ssh` in PATH uses it for the script.
             return AutomationScriptSecrets(
                 variables: secrets.values.filter { $0.key != ConnectionSecrets.sshKeyName },

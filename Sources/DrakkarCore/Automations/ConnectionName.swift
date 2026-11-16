@@ -36,14 +36,6 @@ package enum ConnectionName {
         name.replacing(String(separator), with: "_")
     }
 
-    /// The env name a plain secret reaches scripts under: in a folder, the folder in capitals with `-` as `_` first.
-    ///
-    /// `primrose.API_KEY` is `PRIMROSE_API_KEY`, `drakkar-site.API_KEY` is `DRAKKAR_SITE_API_KEY`.
-    package static func envName(of name: String) -> String {
-        guard let folder = folder(of: name) else { return name }
-        return "\(folder.uppercased().replacing("-", with: "_"))_\(short(of: name))"
-    }
-
     /// Returns the folder's name as it is kept: what was typed made kebab-case, `nil` for one that is blank.
     package static func folderName(from typed: String) -> String? {
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -61,13 +53,13 @@ package enum ConnectionName {
         }
     }
 
-    /// Whether `name` can be the full name of a connection of `kind`; a plain secret's name and env name must be env
-    /// names.
+    /// Whether `name` can be the full name of a connection of `kind`; a plain secret's name in its folder is the
+    /// variable it goes in, so it must be an env name.
     package static func isValid(_ name: String, kind: ConnectionKind) -> Bool {
         if let folder = folder(of: name), !isValidPart(folder) { return false }
         let short = short(of: name)
         if case .secret = kind {
-            return SecretReference.isValidName(short) && SecretReference.isValidName(envName(of: name))
+            return SecretReference.isValidName(short)
         }
         return isValidPart(short)
     }
@@ -75,8 +67,8 @@ package enum ConnectionName {
     /// Returns why `name` can't be the full name of a connection of `kind`, `nil` when it can.
     ///
     /// Names are unique within their folder or the top level; one at the top level is neither a folder's nor
-    /// Drakkar's own; agents tell no two apart only by the dot (``flat(_:)``); scripts get no two plain secrets under
-    /// one env name.
+    /// Drakkar's own; agents tell no two apart only by the dot (``flat(_:)``). Two plain secrets of one name in two folders
+    /// may be: one agent getting both gets neither (``ConnectionEnv``).
     ///
     /// - Parameters:
     ///   - name: The full name.
@@ -106,12 +98,7 @@ package enum ConnectionName {
                 return .folderExists(name)
             }
         }
-        if case .secret = kind {
-            let env = envName(of: name)
-            if let other = others.first(where: { $0.kind == .secret && envName(of: $0.name) == env }) {
-                return .sameEnv(other: shown(other.name), env: env)
-            }
-        } else {
+        if kind != .secret {
             let spelled = flat(name)
             if let other = others.first(where: { $0.kind != .secret && flat($0.name) == spelled }) {
                 return .sameForAgents(other: other.name, as: spelled)
@@ -276,8 +263,6 @@ package enum ConnectionNameProblem: Sendable, Hashable, CustomStringConvertible 
     case folderHas(folder: String, name: String)
     /// Agents would see it as another connection's name.
     case sameForAgents(other: String, as: String)
-    /// Scripts would get it under another plain secret's env name.
-    case sameEnv(other: String, env: String)
 
     /// The reason, starting in lowercase, to follow `Couldn’t save: ` and the like.
     package var description: String {
@@ -287,7 +272,6 @@ package enum ConnectionNameProblem: Sendable, Hashable, CustomStringConvertible 
         case .reserved(let name): "\(name) is Drakkar’s own name"
         case .folderHas(let folder, let name): "\(folder) already has \(name)"
         case .sameForAgents(let other, let spelled): "\(other) already reaches agents as \(spelled)"
-        case .sameEnv(let other, let env): "\(other) already reaches scripts as \(env)"
         }
     }
 }

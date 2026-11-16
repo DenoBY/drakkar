@@ -243,24 +243,31 @@ struct AutomationsPageActionsTests {
             prompt: "Read."
         )
 
-        model.bindConnectionFolder("primrose", to: drakkar)
-        #expect(await eventually { store.snapshot.project(ofFolder: "primrose") == drakkar })
+        let own = ConnectionBinding(projects: [drakkar])
+        model.toggleBinding(.project(drakkar), of: .folder("primrose"))
+        #expect(await eventually { store.snapshot.bindings.folder("primrose") == own })
         #expect(model.connectionsPage.dialog == nil)
 
-        model.bindConnectionFolder("primrose", to: primrose)
-        let question = ConnectionFolderBindQuestion(
-            folder: "primrose",
-            project: primrose,
-            projectName: "primrose",
+        // Scratch beside it takes nothing from the automation.
+        model.toggleBinding(.scratch, of: .folder("primrose"))
+        let withScratch = ConnectionBinding(projects: [drakkar], scratch: true)
+        #expect(await eventually { store.snapshot.bindings.folder("primrose") == withScratch })
+        #expect(model.connectionsPage.dialog == nil)
+
+        model.bind(.folder("primrose"), to: ConnectionBinding(projects: [primrose]))
+        let question = ConnectionBindQuestion(
+            target: .folder("primrose"),
+            binding: ConnectionBinding(projects: [primrose]),
+            names: ["primrose"],
             count: 1,
-            users: [ConnectionFolderBindQuestion.User(name: "Morning logs", project: "drakkar")]
+            users: [ConnectionBindQuestion.User(name: "Morning logs", project: "drakkar")]
         )
-        #expect(model.connectionsPage.dialog == .bindFolder(question))
-        #expect(store.snapshot.project(ofFolder: "primrose") == drakkar)
+        #expect(model.connectionsPage.dialog == .bind(question))
+        #expect(store.snapshot.bindings.folder("primrose") == withScratch)
 
         model.connectionsPage.dialog = nil
-        model.bindConnectionFolder("primrose", to: nil)
-        #expect(await eventually { store.snapshot.project(ofFolder: "primrose") == nil })
+        model.bind(.folder("primrose"), to: .none)
+        #expect(await eventually { store.snapshot.bindings.folder("primrose").isEmpty })
         #expect(model.connectionsPage.dialog == nil)
     }
 
@@ -274,7 +281,7 @@ struct AutomationsPageActionsTests {
         try await store.save(try Connection.secret(name: "API_KEY"), replacing: nil)
         try await store.save(try Connection.secret(name: "FREE"), replacing: nil)
         try await store.addFolder("primrose")
-        try await store.bind(folder: "primrose", to: primrose, notifying: false)
+        try await store.bind(folder: "primrose", to: ConnectionBinding(projects: [primrose]), notifying: false)
         _ = try await rig.automations.create(
             Automation(id: UUID(), name: "Morning logs", secretFrom: "API_KEY"),
             prompt: "Read."
@@ -289,17 +296,13 @@ struct AutomationsPageActionsTests {
             Issue.record("No question: \(String(describing: model.connectionsPage.dialog))")
             return
         }
-        #expect(question.users == [ConnectionFolderBindQuestion.User(name: "Morning logs", project: "No project")])
+        #expect(question.users == [ConnectionBindQuestion.User(name: "Morning logs", project: "No project")])
         #expect(store.entry(named: "API_KEY") != nil)
 
-        // Move: the secret's env name changes too, which asks next; its yes moves it.
+        // Move: the secret goes in the same variable in the folder, so nothing else asks.
         model.connectionsPage.dialog = nil
         model.askOrMove(question.move, stopping: question.users.map(\.name))
-        guard case .moveSecret(let secret) = model.connectionsPage.dialog else {
-            Issue.record("No question about the env name")
-            return
-        }
-        model.performMove(secret)
+        #expect(model.connectionsPage.dialog == nil)
         let isMove = { (content: NoticeContent) in
             if case .automation(.movedIntoBound) = content { true } else { false }
         }

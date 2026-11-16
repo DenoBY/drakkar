@@ -21,10 +21,10 @@ package enum ConnectionsSyncOutcome: Hashable, Sendable {
     case failed(ConnectionsSyncFailure, at: Date)
 }
 
-/// A connection of a folder bound to a project that a server does not get: the project has no place there.
+/// A connection bound only to projects that have no place on a server, which it does not get there.
 package struct LeftOutConnection: Hashable, Sendable {
     package var connection: String
-    /// The project's root on this Mac.
+    /// The root on this Mac of the first of its projects.
     package var project: String
 
     package init(connection: String, project: String) {
@@ -283,17 +283,16 @@ package final class ConnectionsSyncRunner {
         return (saved, client)
     }
 
-    /// What the machine `hostId` gets of `allowed`: a connection of a bound folder bound to the project's place
-    /// there, and none of a project without a place there, which no agent there could take alone; an SSH connection
+    /// What the machine `hostId` gets of `allowed`: a connection bound to the places there of its projects that have
+    /// one, and to Scratch; none bound only to projects without a place there, which no agent there could take; an
+    /// SSH connection
     /// with the path of the machine's own key there and nothing of the Mac's key or of another machine's.
     private func source(for allowed: AllowedConnections, on hostId: HostID, named name: String) -> ConnectionsSource {
         var connections: [SyncedConnection] = []
         for allowedConnection in allowed.connections {
             var connection = allowedConnection.forMachine(hostId.rawValue, named: name)
-            if let root = connection.project {
-                guard let place = placeRoot(root, hostId) else { continue }
-                connection.project = place
-            }
+            guard let binding = binding(of: connection, on: hostId) else { continue }
+            connection.binding = binding
             // A name the machine can't keep as a file would refuse the whole sync.
             guard SyncedConnection.isValidName(connection.name) else { continue }
             connections.append(connection)
@@ -303,12 +302,25 @@ package final class ConnectionsSyncRunner {
         return ConnectionsSource(connections: connections, secrets: secrets)
     }
 
-    /// The connections of `allowed` the machine `hostId` does not get as their project has no place there.
+    /// The connections of `allowed` the machine `hostId` does not get as none of their projects has a place there.
     private func leftOut(of allowed: AllowedConnections, on hostId: HostID) -> [LeftOutConnection] {
         allowed.connections.compactMap { connection in
-            guard let root = connection.project, placeRoot(root, hostId) == nil else { return nil }
+            guard binding(of: connection, on: hostId) == nil, let root = connection.binding.projects.sorted().first
+            else { return nil }
             return LeftOutConnection(connection: connection.name, project: root)
         }
+    }
+
+    /// Who `connection` goes to on the machine `hostId`: the places there of its projects, and Scratch; `nil` when it
+    /// is bound and none of that is there.
+    private func binding(of connection: SyncedConnection, on hostId: HostID) -> ConnectionBinding? {
+        let bound = connection.binding
+        guard !bound.isEmpty else { return bound }
+        let places = ConnectionBinding(
+            projects: bound.projects.sorted().compactMap { placeRoot($0, hostId) },
+            scratch: bound.scratch
+        )
+        return places.isEmpty ? nil : places
     }
 
     private func note(_ outcome: ConnectionsSyncOutcome, of name: String) {

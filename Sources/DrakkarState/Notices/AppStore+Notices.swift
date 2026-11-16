@@ -195,7 +195,7 @@ extension AppStore {
             inbox.show(item)
         case .foldersRenamed:
             connections.showPage()
-        case .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .folderBound, .movedIntoBound:
+        case .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .bound, .movedIntoBound:
             break
         }
     }

@@ -197,8 +197,8 @@ struct ConnectionsPageTests {
                 == .sameForAgents(other: "primrose.landing", as: "primrose_landing")
         )
         #expect(
-            ConnectionForm.secretNameProblem("PRIMROSE_API_KEY", naming: naming)?.message
-                == "Couldn’t add: primrose/API_KEY already reaches scripts as PRIMROSE_API_KEY"
+            // A secret of one name in a folder and outside it may be: an agent that gets both gets neither.
+            ConnectionForm.secretNameProblem("API_KEY", naming: naming) == nil
         )
         #expect(ConnectionForm.secretNameProblem("API_KEY", naming: naming) == nil)
     }
@@ -309,21 +309,46 @@ struct ConnectionFoldersListTests {
         #expect(outside.filter(\.isCurrent).isEmpty)
     }
 
-    @Test("A folder's menu offers All projects and each project, its own ticked, between Rename and Delete")
+    @Test("A folder's menu offers BOUND TO, each project then Scratch, its own ticked, between Rename and Delete")
     func folderProjectItems() {
         let projects = [
             ConnectionFolderProject(path: "/p/drakkar", name: "Drakkar"),
             ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
         ]
-        let shared = SettingsConnectionsPage.folderMenuItems(projects: projects, bound: nil)
-        #expect(shared.map(\.label) == ["Rename", "Project", "All projects", "Drakkar", "Primrose", "Delete"])
-        #expect(shared.first { $0.label == "Project" }?.isHeader == true)
-        #expect(shared.filter(\.isCurrent).map(\.label) == ["All projects"])
-        #expect(shared.filter(\.startsSection).map(\.label) == ["Project", "Delete"])
+        let none = SettingsConnectionsPage.folderMenuItems(projects: projects, binding: .none)
+        #expect(none.map(\.label) == ["Rename", "Bound to", "Drakkar", "Primrose", "Scratch", "Delete"])
+        #expect(none.first { $0.label == "Bound to" }?.isHeader == true)
+        #expect(none.filter(\.isCurrent).isEmpty)
+        #expect(none.filter(\.startsSection).map(\.label) == ["Bound to", "Scratch", "Delete"])
 
-        let bound = SettingsConnectionsPage.folderMenuItems(projects: projects, bound: "/p/primrose")
-        #expect(bound.filter(\.isCurrent).map(\.label) == ["Primrose"])
+        let bound = SettingsConnectionsPage.folderMenuItems(
+            projects: projects,
+            binding: ConnectionBinding(projects: ["/p/primrose"], scratch: true)
+        )
+        #expect(bound.filter(\.isCurrent).map(\.label) == ["Primrose", "Scratch"])
         #expect(bound.allSatisfy { !$0.isCurrent || $0.icon == nil })
+    }
+
+    @Test("BOUND TO of a connection in a folder: the folder's projects ticked, grey and from folder; its own ticked")
+    func boundItems() {
+        let projects = [
+            ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
+            ConnectionFolderProject(path: "/p/shop", name: "Shop"),
+            ConnectionFolderProject(path: "/p/drakkar", name: "Drakkar"),
+        ]
+        let items = SettingsConnectionsPage.boundItems(
+            projects: projects,
+            binding: ConnectionBinding(projects: ["/p/shop"]),
+            folder: ConnectionBinding(projects: ["/p/primrose/"])
+        )
+        #expect(items.map(\.label) == ["Bound to", "Primrose", "Shop", "Drakkar", "Scratch"])
+        let primrose = items.first { $0.label == "Primrose" }
+        #expect(primrose?.isTicked == true && primrose?.isEnabled == false && primrose?.note == "from folder")
+        #expect(items.filter { $0.isTicked == true }.map(\.label) == ["Primrose", "Shop"])
+        #expect(items.last?.startsSection == true)
+        #expect(SettingsConnectionsPage.boundAgent(of: items[2].id) == .project("/p/shop"))
+        #expect(SettingsConnectionsPage.boundAgent(of: items[4].id) == .scratch)
+        #expect(SettingsConnectionsPage.boundAgent(of: "rename") == nil)
     }
 }
 

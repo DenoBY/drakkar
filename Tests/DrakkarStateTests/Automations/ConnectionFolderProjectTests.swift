@@ -66,8 +66,8 @@ struct ConnectionFolderProjectTests {
             workspaceAgent: own.agentID,
             scratchAgent: scratch
         )
-        try await config.bind(folder: "mine", to: setup.root)
-        try await config.bind(folder: "other", to: Self.other)
+        try await config.bind(folder: "mine", to: ConnectionBinding(projects: [setup.root]))
+        try await config.bind(folder: "other", to: ConnectionBinding(projects: [Self.other]))
         await fixture.connections.refresh()
         return setup
     }
@@ -81,7 +81,7 @@ struct ConnectionFolderProjectTests {
         #expect(Set(try await setup.listed(by: setup.scratchAgent)) == Set(own + ["other.box", "other.KEY"]))
 
         // At the next call: the folder shared again is there at once.
-        try await setup.store.bind(folder: "other", to: nil)
+        try await setup.store.bind(folder: "other", to: .none)
         #expect(try await setup.listed(by: setup.mainAgent).contains("other.box"))
     }
 
@@ -148,7 +148,7 @@ struct ConnectionFolderProjectTests {
             #expect(result.isError && result.text.contains("Settings › Connections"), "\(arguments): \(result.text)")
         }
         #expect(setup.store.snapshot.entries == before)
-        #expect(setup.store.snapshot.allowedProjects["mine"] != nil)
+        #expect(!setup.store.snapshot.bindings.folder("mine").isEmpty)
     }
 
     @Test("A name that clashes with another project's connection is refused without naming it")
@@ -159,7 +159,6 @@ struct ConnectionFolderProjectTests {
         }
         for arguments: [String: JSONValue] in [
             ["name": "other_box", "kind": "ssh", "host": "h", "user": "u"],
-            ["name": "OTHER_KEY", "kind": "secret"],
             ["name": "tracker", "new_name": "other_box"],
         ] {
             let result = await save(arguments)
@@ -240,14 +239,15 @@ struct ConnectionFolderProjectTests {
             Automation(id: UUID(), name: "Landing deploy", projectPath: setup.root, tools: ["shared.edge.exec"]),
             prompt: "Go."
         )
-        #expect(store.automations(losing: "shared", boundTo: nil).isEmpty)
+        #expect(store.automations(stoppedBy: .none, of: .folder("shared")).isEmpty)
         let movingIn = store.automations(losing: "shared.edge", movingTo: "mine").map(\.name)
         #expect(Set(movingIn) == ["Morning logs", "Chat requests"])
         #expect(store.automations(losing: "shared.edge", movingTo: nil).isEmpty)
-        let losing = store.automations(losing: "shared", boundTo: setup.root + "/").map(\.name)
+        let binding = ConnectionBinding(projects: [setup.root + "/"])
+        let losing = store.automations(stoppedBy: binding, of: .folder("shared")).map(\.name)
         #expect(Set(losing) == ["Morning logs", "Chat requests"])
 
-        let stopped = try await store.bind(folder: "shared", to: setup.root)
+        let stopped = try await store.bind(folder: "shared", to: binding)
         #expect(Set(stopped) == ["Morning logs", "Chat requests"])
         let name = setup.project.project.name
         let morning = try #require(automations.entries.first { $0.displayName == "Morning logs" }?.automation)
@@ -256,14 +256,14 @@ struct ConnectionFolderProjectTests {
         #expect(store.stopReason(of: own) == nil)
 
         let notice = try #require(setup.fixture.app.noticeCenter.stack(in: .settings).last)
-        guard case .automation(.folderBound(let binding)) = notice.content else {
+        guard case .automation(.bound(let change)) = notice.content else {
             Issue.record("No notice of the binding: \(notice.content)")
             return
         }
         #expect(notice.content.bannerWords.title == "Bound shared to \(name)")
-        #expect(binding.was == nil)
-        try await store.bind(folder: binding.folder, to: binding.was, notifying: false)
+        #expect(change.was.isEmpty)
+        try await store.bind(folder: "shared", to: change.was, notifying: false)
         #expect(store.stopReason(of: morning) == nil)
-        #expect(store.snapshot.project(ofFolder: "shared") == nil)
+        #expect(store.snapshot.bindings.folder("shared").isEmpty)
     }
 }

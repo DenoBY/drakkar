@@ -150,21 +150,15 @@ struct ConnectionFoldersConfigTests {
         )
     }
 
-    @Test("A plain secret in a folder reaches scripts with the folder in front; two env names alike are refused")
+    @Test("A plain secret in a folder goes in its own name, and another folder may have one of that name")
     func secretEnvNames() async throws {
         try await config.addFolder("drakkar-site")
         _ = try await config.saveFromForm(Connection(name: "drakkar-site.API_KEY", kind: .secret), replacing: nil)
         let secret = try #require(await config.snapshot().entry(named: "drakkar-site.API_KEY")?.current)
         #expect(secret.secretNames == ["API_KEY"])
-        #expect(ConnectionName.envName(of: secret.name) == "DRAKKAR_SITE_API_KEY")
-
-        await #expect(
-            throws: ConnectionsConfigError.nameProblem(
-                .sameEnv(other: "drakkar-site/API_KEY", env: "DRAKKAR_SITE_API_KEY")
-            )
-        ) {
-            _ = try await config.saveFromForm(Connection(name: "DRAKKAR_SITE_API_KEY", kind: .secret), replacing: nil)
-        }
+        #expect(ConnectionEnv.variable(of: secret.name) == "API_KEY")
+        _ = try await config.saveFromForm(Connection(name: "API_KEY", kind: .secret), replacing: nil)
+        try await config.remove("API_KEY")
 
         try await keychain.store("v", for: "drakkar-site.API_KEY/API_KEY")
         try await config.renameFolder("drakkar-site", to: "acme")

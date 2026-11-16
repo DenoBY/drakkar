@@ -204,7 +204,6 @@ struct ConnectionsConfigTests {
         #"{"version":1,"connections":[{"name":"a","kind":"mcp","server":{"type":"sse","url":"http://x"}}]}"#,
         #"{"version":3,"connections":[]}"#,
         #"{"version":2,"connections":[{"name":"a.b.c","kind":"mcp","server":{"command":"c"}}]}"#,
-        #"{"version":2,"connections":[{"name":"1x.API_KEY","kind":"secret"}]}"#,
         #"{"connections":[]}"#,
     ])
     func aFileThatCannotBeUsedIsAProblem(text: String) async throws {

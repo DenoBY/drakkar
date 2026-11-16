@@ -81,9 +81,7 @@ final class ConnectionsDialogs {
         case .trust(let connection): showTrust(connection, dialog)
         case .delete(let connection, let used): showDelete(connection, used: used, dialog)
         case .importing(let offer, let problem): showImport(offer, problem: problem, dialog)
-        case .moveSecret(let move): showMoveSecret(move, dialog)
-        case .renameFolder(let folder, let name, let used): showRenameFolder(folder, to: name, used: used, dialog)
-        case .bindFolder(let question): showBindFolder(question, dialog)
+        case .bind(let question): showBind(question, dialog)
         case .moveIntoBound(let question): showMoveIntoBound(question, dialog)
         }
     }
@@ -489,104 +487,33 @@ final class ConnectionsDialogs {
         )
     }
 
-    // MARK: - Env names that change
-
-    private func showMoveSecret(_ move: ConnectionSecretMove, _ dialog: ConnectionsDialog) {
-        let short = ConnectionName.short(of: move.connection)
-        let was = ConnectionName.envName(of: move.connection)
-        let will = ConnectionName.envName(of: ConnectionName.full(short, in: move.folder))
-        let title =
-            if let folder = move.folder {
-                "Move \(short) to \(folder)?"
-            } else {
-                "Move \(short) out of \(ConnectionName.folder(of: move.connection) ?? "")?"
-            }
-        let words = Self.rich()
-            .add("Scripts will get it as ", Typography.row, Theme.Color.textMuted)
-            .add(will, Self.monoRow, Theme.Color.textPrimary)
-            .add(", not ", Typography.row, Theme.Color.textMuted)
-            .add(was, Self.monoRow, Theme.Color.textPrimary)
-            .add(". Scripts that read ", Typography.row, Theme.Color.textMuted)
-            .add("$\(was)", Self.monoRow, Theme.Color.textPrimary)
-            .add(" stay as they are. These automations take it:", Typography.row, Theme.Color.textMuted)
-        present(
-            Question(
-                title: title,
-                parts: [Self.note(words), ConnectionNamesList(names: move.used)],
-                actionWord: "move",
-                action: ChromeButton("Move", style: .primary),
-                run: { [model] in model.performMove(move) },
-                requiresCommand: false
-            ),
-            as: dialog
-        )
-    }
-
-    private func showRenameFolder(_ folder: String, to name: String, used: [String], _ dialog: ConnectionsDialog) {
-        let secrets = store.snapshot.shownConnections.filter { $0.kind == .secret && $0.folder == folder }
-        let words = Self.rich().add(
-            "Its secrets reach scripts under new names: ",
-            Typography.row,
-            Theme.Color.textMuted
-        )
-        for (index, secret) in secrets.enumerated() {
-            if index > 0 { words.add(", ", Typography.row, Theme.Color.textMuted) }
-            words.add(ConnectionName.envName(of: secret.name), Self.monoRow, Theme.Color.textPrimary)
-                .add(" → ", Typography.row, Theme.Color.textMuted)
-                .add(
-                    ConnectionName.envName(of: ConnectionName.full(secret.shortName, in: name)),
-                    Self.monoRow,
-                    Theme.Color.textPrimary
-                )
-        }
-        words.add(
-            ". Scripts that read the old names stay as they are. These automations take them:",
-            Typography.row,
-            Theme.Color.textMuted
-        )
-        present(
-            Question(
-                title: "Rename \(folder) to \(name)?",
-                parts: [Self.note(words), ConnectionNamesList(names: used)],
-                actionWord: "rename",
-                action: ChromeButton("Rename", style: .primary),
-                run: { [model, state] in
-                    Task {
-                        do throws(AutomationActionError) {
-                            try await model.renameFolder(folder, to: name)
-                        } catch {
-                            state.folderNaming = ConnectionFolderNaming(
-                                folder: folder,
-                                name: name,
-                                problem: error.description
-                            )
-                        }
-                    }
-                },
-                requiresCommand: false
-            ),
-            as: dialog
-        )
-    }
-
     // MARK: - Binding
 
-    private func showBindFolder(_ question: ConnectionFolderBindQuestion, _ dialog: ConnectionsDialog) {
-        let what = question.count == 1 ? "its connection" : "its \(question.count) connections"
-        let them = question.count == 1 ? "it" : "them"
+    private func showBind(_ question: ConnectionBindQuestion, _ dialog: ConnectionsDialog) {
+        var shown = ""
+        var what = "it"
+        var them = "it"
+        switch question.target {
+        case .folder(let folder):
+            shown = folder
+            what = question.count == 1 ? "its connection" : "its \(question.count) connections"
+            them = question.count == 1 ? "it" : "them"
+        case .connection(let name):
+            shown = ConnectionName.shown(name)
+        }
         let who = question.users.count == 1 ? "This automation uses" : "These automations use"
-        let words =
-            "Only \(question.projectName)’s agents and automations will see \(what). \(who) \(them) and will stop:"
+        let only = ConnectionsStore.sentence(question.names)
+        let words = "Only automations of \(only) can turn \(what) on then. \(who) \(them) and will stop:"
         present(
             Question(
-                title: "Bind \(question.folder) to \(question.projectName)?",
+                title: "Bind \(shown) to \(only)?",
                 parts: [
                     Self.note(words),
                     ConnectionNamesList(names: question.users.map(\.name), details: question.users.map(\.project)),
                 ],
                 actionWord: "bind",
                 action: ChromeButton("Bind", style: .primary),
-                run: { [model] in model.performBind(question.folder, to: question.project) },
+                run: { [model] in model.performBind(question.target, to: question.binding) },
                 requiresCommand: false
             ),
             as: dialog

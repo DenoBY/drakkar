@@ -1,5 +1,6 @@
 import CoreGraphics
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import Foundation
 import Observation
@@ -72,30 +73,26 @@ package enum ConnectionsDialog: Sendable, Hashable {
     case delete(connection: String, used: [String])
     /// Import, with what the agent's settings offer or why they can't be read.
     case importing(ConnectionImport, problem: ConnectionConfigError?)
-    /// The question before a move gives a plain secret that automations take another env name.
-    case moveSecret(ConnectionSecretMove)
-    /// The question before a rename of a folder gives its plain secrets that automations take other env names.
-    case renameFolder(folder: String, to: String, used: [String])
-    /// The question before a folder is bound to a project while automations of others use it.
-    case bindFolder(ConnectionFolderBindQuestion)
+    /// The question before a folder or a connection is bound anew while automations of other projects use it.
+    case bind(ConnectionBindQuestion)
     /// The question before a connection moves into a folder bound to a project while automations of others use it.
     case moveIntoBound(ConnectionBoundMoveQuestion)
 }
 
 /// A move into a folder bound to a project that stops automations of others, waiting for the user's yes.
 package struct ConnectionBoundMoveQuestion: Sendable, Hashable {
-    package var move: ConnectionSecretMove
+    package var move: ConnectionMove
     /// The automations that stop, with the names of their projects.
-    package var users: [ConnectionFolderBindQuestion.User]
+    package var users: [ConnectionBindQuestion.User]
 
-    package init(move: ConnectionSecretMove, users: [ConnectionFolderBindQuestion.User]) {
+    package init(move: ConnectionMove, users: [ConnectionBindQuestion.User]) {
         self.move = move
         self.users = users
     }
 }
 
-/// A binding of a folder to a project that stops automations of others, waiting for the user's yes.
-package struct ConnectionFolderBindQuestion: Sendable, Hashable {
+/// A binding of a folder or a connection that stops automations of other projects, waiting for the user's yes.
+package struct ConnectionBindQuestion: Sendable, Hashable {
     /// An automation that stops, with the name of its project, `No project` for none.
     package struct User: Sendable, Hashable {
         package var name: String
@@ -107,27 +104,32 @@ package struct ConnectionFolderBindQuestion: Sendable, Hashable {
         }
     }
 
-    package var folder: String
-    /// The project's folder.
-    package var project: String
-    /// The project's name, as its tab shows it.
-    package var projectName: String
-    /// How many connections the folder holds.
+    package var target: ConnectionBindingChange.Target
+    package var binding: ConnectionBinding
+    /// The names of its projects and of Scratch, as the page lists them.
+    package var names: [String]
+    /// How many connections it takes: a folder's, or one.
     package var count: Int
     package var users: [User]
 
-    package init(folder: String, project: String, projectName: String, count: Int, users: [User]) {
-        self.folder = folder
-        self.project = project
-        self.projectName = projectName
+    package init(
+        target: ConnectionBindingChange.Target,
+        binding: ConnectionBinding,
+        names: [String],
+        count: Int,
+        users: [User]
+    ) {
+        self.target = target
+        self.binding = binding
+        self.names = names
         self.count = count
         self.users = users
     }
 }
 
-/// A move of a plain secret that automations take, waiting for the user's yes.
-package struct ConnectionSecretMove: Sendable, Hashable {
-    /// The secret's full name.
+/// A move of a connection to another folder, waiting for the user's yes when it stops automations.
+package struct ConnectionMove: Sendable, Hashable {
+    /// The connection's full name.
     package var connection: String
     /// The folder it goes to, `nil` for the top level.
     package var folder: String?
@@ -135,8 +137,6 @@ package struct ConnectionSecretMove: Sendable, Hashable {
     package var place: ConnectionListPlace?
     /// True when New Folder… makes the folder it goes to.
     package var makesFolder = false
-    /// The automations that take it, by name.
-    package var used: [String]
     /// The automations of other projects the user already let it stop, going into a folder bound to a project.
     package var stopping: [String] = []
 
@@ -144,14 +144,12 @@ package struct ConnectionSecretMove: Sendable, Hashable {
         connection: String,
         folder: String?,
         place: ConnectionListPlace? = nil,
-        makesFolder: Bool = false,
-        used: [String]
+        makesFolder: Bool = false
     ) {
         self.connection = connection
         self.folder = folder
         self.place = place
         self.makesFolder = makesFolder
-        self.used = used
     }
 }
 
@@ -161,6 +159,8 @@ struct ConnectionContextMenu: Equatable {
     enum Target: Equatable {
         case connection(String)
         case folder(String)
+        /// The BOUND TO menu of `Change` at a binding.
+        case bound(ConnectionBindingChange.Target)
     }
 
     var target: Target
@@ -192,6 +192,8 @@ package struct ConnectionFolderNaming: Equatable, Identifiable {
 package final class ConnectionsPageState {
     /// The connection whose panel shows.
     package private(set) var selected: String?
+    /// The folder whose panel shows instead, picked by its header.
+    package private(set) var selectedFolder: String?
     /// Asks the name field of this connection for the keyboard.
     package var renameRequest: String?
     /// The name typed that can't be taken and why, shown under the name field.
@@ -228,8 +230,16 @@ package final class ConnectionsPageState {
 
     /// Shows the panel of `name`.
     package func select(_ name: String?) {
-        guard name != selected else { return }
+        guard name != selected || selectedFolder != nil else { return }
         selected = name
+        selectedFolder = nil
+        renameProblem = nil
+    }
+
+    /// Shows the panel of the folder `name`.
+    package func selectFolder(_ name: String?) {
+        guard name != selectedFolder else { return }
+        selectedFolder = name
         renameProblem = nil
     }
 

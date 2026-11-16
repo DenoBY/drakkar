@@ -13,8 +13,9 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
     package var name: String
     /// The connection as the Mac's file writes it.
     package var definition: JSONValue
-    /// The root, on the machine, of the project the connection's folder is bound to; `nil` for every project.
-    package var project: String?
+    /// The agents on the machine the connection goes to: the roots there of the projects it or its folder is bound to,
+    /// and Scratch. Bound to no one, it goes only to the automations that turn it on.
+    package var binding: ConnectionBinding
     /// The path, on the machine, of the key of an SSH connection that reaches its host from there; `nil` when the
     /// machine has none, and then nothing there reaches it.
     package var keyPath: String?
@@ -27,17 +28,54 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
     package init(
         name: String,
         definition: JSONValue,
-        project: String? = nil,
+        binding: ConnectionBinding = .none,
         keyPath: String? = nil,
         machine: String? = nil,
         knownHosts: [String]? = nil
     ) {
         self.name = name
         self.definition = definition
-        self.project = project
+        self.binding = binding
         self.keyPath = keyPath
         self.machine = machine
         self.knownHosts = knownHosts
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name, definition, keyPath, machine, knownHosts
+        case binding = "boundTo"
+        /// The one project of a copy from before connections were bound to several projects and to Scratch.
+        case project
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        definition = try container.decode(JSONValue.self, forKey: .definition)
+        if let binding = try container.decodeIfPresent(ConnectionBinding.self, forKey: .binding) {
+            self.binding = binding
+        } else {
+            let project = try container.decodeIfPresent(String.self, forKey: .project)
+            binding = ConnectionBinding(projects: [project].compactMap(\.self))
+        }
+        keyPath = try container.decodeIfPresent(String.self, forKey: .keyPath)
+        machine = try container.decodeIfPresent(String.self, forKey: .machine)
+        knownHosts = try container.decodeIfPresent([String].self, forKey: .knownHosts)
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(definition, forKey: .definition)
+        try container.encode(binding, forKey: .binding)
+        try container.encodeIfPresent(keyPath, forKey: .keyPath)
+        try container.encodeIfPresent(machine, forKey: .machine)
+        try container.encodeIfPresent(knownHosts, forKey: .knownHosts)
+    }
+
+    /// Returns a root as a machine compares the roots of bindings: two spellings of one folder alike.
+    package static func rootKey(_ root: String) -> String? {
+        root.isEmpty ? nil : PathKey.normalized(URL(filePath: root, directoryHint: .isDirectory))
     }
 
     /// The fields of a definition that only the Mac reads: the Mac's key file and each machine's key path.

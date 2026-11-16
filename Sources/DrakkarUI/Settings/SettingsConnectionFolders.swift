@@ -1,17 +1,20 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import SwiftUI
 import os
 
 /// A folder's header in the list of Settings › Connections, as a group of the sidebar: chevron under the rows' dots,
-/// the name in capitals where their names start, how many connections it holds at the right; a click shows or hides
-/// them, a right click opens its menu, a drag moves it with them.
+/// the name in capitals where their names start, who it is bound to after it, how many connections it holds at the
+/// right; a click shows its panel and a click on the picked one shows or hides its connections, a right click opens
+/// its menu, a drag moves it with them.
 struct ConnectionFolderRow: View {
     var model: SettingsModel
     var name: String
     var count: Int
-    /// The name of the project it is bound to, `nil` for a folder every project shares.
-    var project: String?
+    /// Who it is bound to, as `Primrose, Shop`; empty for nobody.
+    var bound: String
+    var isSelected = false
     var isExpanded: Bool
     var drag: ConnectionDragHandlers
     @Environment(\.settingsFonts) private var fonts
@@ -37,10 +40,14 @@ struct ConnectionFolderRow: View {
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .layoutPriority(1)
+            Text("· \(bound.isEmpty ? "not bound" : bound)")
+                .font(fonts.font(DesignTokens.Text.caption))
+                .foregroundStyle((bound.isEmpty ? Theme.Color.textMuted : Theme.Color.textBody).color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .padding(.leading, DesignTokens.Space.s8)
             Spacer(minLength: DesignTokens.Space.s8)
-            if let project {
-                ConnectionProjectChip(name: project).padding(.trailing, DesignTokens.Space.s8)
-            }
             Text("\(count)")
                 .font(fonts.font(DesignTokens.Text.caption))
                 .foregroundStyle(Theme.Color.textMuted.color)
@@ -55,7 +62,11 @@ struct ConnectionFolderRow: View {
         )
         .background {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                .fill(isDropTarget ? Theme.Color.surfaceSelectedInactive.color : .clear)
+                .fill(
+                    isDropTarget
+                        ? Theme.Color.surfaceSelectedInactive.color
+                        : isSelected ? Theme.Color.surfaceSelected.color : .clear
+                )
         }
         .overlay {
             if isDropTarget {
@@ -65,7 +76,7 @@ struct ConnectionFolderRow: View {
         .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
         .pointerStyle(.link)
-        .connectionDragSource(.folder(name), handlers: drag, click: toggle)
+        .connectionDragSource(.folder(name), handlers: drag, click: pick)
         .overlay {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(name)") { point in
@@ -81,7 +92,7 @@ struct ConnectionFolderRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(
-            (isExpanded ? "expanded, \(count)" : "collapsed, \(count)") + (project.map { ", \($0) only" } ?? "")
+            (isExpanded ? "expanded, \(count)" : "collapsed, \(count)") + ", " + (bound.isEmpty ? "not bound" : bound)
         )
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { toggle() }
@@ -91,25 +102,15 @@ struct ConnectionFolderRow: View {
         model.openMenu = nil
         state.toggle(folder: name)
     }
-}
 
-/// The project a folder is bound to, in its header: a quiet caption in a border, no fill, so it doesn't vie with the
-/// rows' statuses.
-struct ConnectionProjectChip: View {
-    var name: String
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Text(name)
-            .font(fonts.font(DesignTokens.Text.caption))
-            .foregroundStyle(Theme.Color.textMuted.color)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, ConnectionsMetrics.chipInset)
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.xs)
-                    .strokeBorder(Theme.Color.borderControl.color)
-            )
+    /// Shows its panel; on the folder already shown, shows or hides its connections.
+    private func pick() {
+        guard isSelected else {
+            model.openMenu = nil
+            state.selectFolder(name)
+            return
+        }
+        toggle()
     }
 }
 
@@ -152,8 +153,7 @@ extension SettingsModel {
 
     /// Gives the folder the name typed, made kebab-case.
     ///
-    /// A blank or unchanged name closes the field, one that is taken stays with the reason. A rename or a move that
-    /// gives plain secrets automations take new env names asks first.
+    /// A blank or unchanged name closes the field, one that is taken stays with the reason.
     func applyConnectionFolderName(_ id: UUID) {
         let state = connectionsPage
         let store = app.connections
@@ -165,21 +165,6 @@ extension SettingsModel {
         if let problem = ConnectionsPage.folderNameProblem(name, renaming: naming.folder, snapshot: store.snapshot) {
             state.folderNaming?.problem = problem
             return
-        }
-        if let moving = naming.moving,
-            let move = secretMove(of: moving, to: name, makesFolder: true)
-        {
-            state.folderNaming = nil
-            state.dialog = .moveSecret(move)
-            return
-        }
-        if let old = naming.folder {
-            let used = automationsTakingSecrets(in: old)
-            if !used.isEmpty {
-                state.folderNaming = nil
-                state.dialog = .renameFolder(folder: old, to: name, used: used)
-                return
-            }
         }
         state.folderNaming = nil
         Task {
@@ -208,37 +193,6 @@ extension SettingsModel {
         if state.collapsedFolders.remove(old) != nil { state.collapsedFolders.insert(name) }
     }
 
-    /// The automations that take a plain secret of `folder`, by name, each once.
-    func automationsTakingSecrets(in folder: String) -> [String] {
-        let store = app.connections
-        var seen = Set<String>()
-        return store.snapshot.shownConnections
-            .filter { $0.kind == .secret && $0.folder == folder }
-            .flatMap { store.automations(using: $0.name) }
-            .filter { seen.insert($0).inserted }
-    }
-
-    /// The question a move of `connection` to `folder` needs: a plain secret automations take gets another env name.
-    func secretMove(
-        of connection: String,
-        to folder: String?,
-        place: ConnectionListPlace? = nil,
-        makesFolder: Bool = false
-    ) -> ConnectionSecretMove? {
-        let store = app.connections
-        guard store.entry(named: connection)?.shown?.kind == .secret, ConnectionName.folder(of: connection) != folder
-        else { return nil }
-        let used = store.automations(using: connection)
-        guard !used.isEmpty else { return nil }
-        return ConnectionSecretMove(
-            connection: connection,
-            folder: folder,
-            place: place,
-            makesFolder: makesFolder,
-            used: used
-        )
-    }
-
     /// Why `connection` can't move to `folder`, as the panel says it; `nil` when it can.
     func moveRefusal(of connection: String, to folder: String?) -> String? {
         let snapshot = app.connections.snapshot
@@ -253,23 +207,22 @@ extension SettingsModel {
         return "\(problem)"
     }
 
-    /// Moves a connection into a folder, or out of folders with `nil`; one into a folder bound to a project that
-    /// automations of others use, and a plain secret automations take, ask first.
+    /// Moves a connection into a folder, or out of folders with `nil`; one that stops automations asks first.
     func moveConnection(_ name: String, to folder: String?) {
         let state = connectionsPage
         if let refusal = moveRefusal(of: name, to: folder) {
             state.changeProblems[name] = "Couldn’t move: \(refusal). Rename one of them first."
             return
         }
-        askOrMove(ConnectionSecretMove(connection: name, folder: folder, used: []))
+        askOrMove(ConnectionMove(connection: name, folder: folder))
     }
 
     /// Asks what `move` needs asked, in turn, then makes it.
     ///
     /// - Parameters:
-    ///   - move: The move, its `used` still empty.
+    ///   - move: The move.
     ///   - stopping: The automations of other projects the user already let it stop, by name; `nil` before asking.
-    func askOrMove(_ move: ConnectionSecretMove, stopping: [String]? = nil) {
+    func askOrMove(_ move: ConnectionMove, stopping: [String]? = nil) {
         let state = connectionsPage
         let store = app.connections
         let name = move.connection
@@ -280,7 +233,7 @@ extension SettingsModel {
                     ConnectionBoundMoveQuestion(
                         move: move,
                         users: losing.map { automation in
-                            ConnectionFolderBindQuestion.User(
+                            ConnectionBindQuestion.User(
                                 name: automation.name,
                                 project: automation.projectPath.map(store.projectName(at:)) ?? "No project"
                             )
@@ -290,18 +243,13 @@ extension SettingsModel {
                 return
             }
         }
-        if var secret = secretMove(of: name, to: move.folder, place: move.place, makesFolder: move.makesFolder) {
-            secret.stopping = stopping ?? []
-            state.dialog = .moveSecret(secret)
-            return
-        }
         var move = move
         move.stopping = stopping ?? []
         performMove(move)
     }
 
     /// Makes a move the user asked for, and said yes to when it asked; one that stops automations tells so, with Undo.
-    func performMove(_ move: ConnectionSecretMove) {
+    func performMove(_ move: ConnectionMove) {
         let state = connectionsPage
         let store = app.connections
         let name = move.connection
@@ -357,9 +305,9 @@ extension SettingsModel {
         }
     }
 
-    /// The projects the menu of `folder` can bind it to: the open ones in the order of their tabs, then the one it is
-    /// bound to when that one is closed.
-    func folderProjects(of folder: String) -> [ConnectionFolderProject] {
+    /// The projects a BOUND TO menu offers: the open ones in the order of their tabs, then those `binding` holds that
+    /// are closed.
+    func bindingProjects(holding binding: ConnectionBinding) -> [ConnectionFolderProject] {
         var projects: [ConnectionFolderProject] = []
         for store in app.projects {
             let project = store.project
@@ -369,32 +317,43 @@ extension SettingsModel {
             projects.append(ConnectionFolderProject(path: path, name: project.name))
         }
         let store = app.connections
-        if let bound = store.snapshot.project(ofFolder: folder), !projects.contains(where: { $0.path == bound }) {
-            projects.append(ConnectionFolderProject(path: bound, name: store.projectName(at: bound)))
+        for path in binding.projects.compactMap(ConnectionReach.key).sorted()
+        where !projects.contains(where: { $0.path == path }) {
+            projects.append(ConnectionFolderProject(path: path, name: store.projectName(at: path)))
         }
         return projects
     }
 
-    /// Binds a folder to a project, or with `nil` shares it with every project; when that stops automations of other
-    /// projects it asks first.
-    func bindConnectionFolder(_ folder: String, to project: String?) {
+    /// Turns the agents of `agent` in or out of the binding of `target`; when that stops automations, it asks first.
+    func toggleBinding(_ agent: ConnectionTarget, of target: ConnectionBindingChange.Target) {
+        let was = app.connections.binding(of: target)
+        bind(target, to: was.setting(agent, to: !was.includes(agent, by: ConnectionReach.key)))
+    }
+
+    /// Binds a folder or a connection as `binding` says; when that stops automations, it asks first.
+    func bind(_ target: ConnectionBindingChange.Target, to binding: ConnectionBinding) {
         let store = app.connections
-        // Both files must say it: a choice the page already shows writes them again when they differ.
-        let bound = Set(store.snapshot.bindings(ofFolder: folder).compactMap(ConnectionReach.key))
-        guard bound != Set([project].compactMap { $0.flatMap(ConnectionReach.key) }) else { return }
-        let users = store.automations(losing: folder, boundTo: project)
-        guard let project, !users.isEmpty else {
-            performBind(folder, to: project)
+        guard binding != store.binding(of: target) else { return }
+        let users = store.automations(stoppedBy: binding, of: target)
+        guard !users.isEmpty else {
+            performBind(target, to: binding)
             return
         }
-        connectionsPage.dialog = .bindFolder(
-            ConnectionFolderBindQuestion(
-                folder: folder,
-                project: project,
-                projectName: store.projectName(at: project),
-                count: store.snapshot.folders.first { $0.name == folder }?.connections.count ?? 0,
+        // The menu stays under a dialog otherwise.
+        connectionsPage.contextMenu = nil
+        openMenu = nil
+        var count = 1
+        if case .folder(let folder) = target {
+            count = store.snapshot.folders.first { $0.name == folder }?.connections.count ?? 0
+        }
+        connectionsPage.dialog = .bind(
+            ConnectionBindQuestion(
+                target: target,
+                binding: binding,
+                names: store.bindingNames(of: binding),
+                count: count,
                 users: users.map { automation in
-                    ConnectionFolderBindQuestion.User(
+                    ConnectionBindQuestion.User(
                         name: automation.name,
                         project: automation.projectPath.map(store.projectName(at:)) ?? "No project"
                     )
@@ -403,16 +362,24 @@ extension SettingsModel {
         )
     }
 
-    /// Binds a folder as the user chose, and said yes to when it asked.
-    func performBind(_ folder: String, to project: String?) {
+    /// Binds a folder or a connection as the user chose, and said yes to when it asked.
+    func performBind(_ target: ConnectionBindingChange.Target, to binding: ConnectionBinding) {
         let store = app.connections
         Task {
             do throws(AutomationActionError) {
-                try await store.bind(folder: folder, to: project)
+                switch target {
+                case .folder(let name): try await store.bind(folder: name, to: binding)
+                case .connection(let name): try await store.bind(connection: name, to: binding)
+                }
             } catch {
-                Self.foldersLog.error("Folder binding failed: \(error.description, privacy: .private)")
+                Self.foldersLog.error("Binding failed: \(error.description, privacy: .private)")
+                let name: String
+                switch target {
+                case .folder(let folder): name = folder
+                case .connection(let connection): name = ConnectionName.shown(connection)
+                }
                 app.noticeCenter.post(
-                    .message(NoticeMessage(.error, title: "Couldn’t bind \(folder)", detail: error.description)),
+                    .message(NoticeMessage(.error, title: "Couldn’t bind \(name)", detail: error.description)),
                     category: nil,
                     in: .settings
                 )
@@ -434,7 +401,7 @@ extension SettingsModel {
         let state = connectionsPage
         let store = app.connections
         if case .connection(let name) = item, ConnectionName.folder(of: name) != place.folder {
-            askOrMove(ConnectionSecretMove(connection: name, folder: place.folder, place: place, used: []))
+            askOrMove(ConnectionMove(connection: name, folder: place.folder, place: place))
             return
         }
         Task {

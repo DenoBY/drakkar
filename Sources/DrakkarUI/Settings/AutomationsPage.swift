@@ -515,8 +515,8 @@ package enum AutomationsPage {
     ///   - turnedOn: The tools turned on, except Drakkar's own; the agent's own, which Built-in shows, are left
     ///     out.
     ///   - folders: The folders of the connections, which the name of a tool turned on may start with.
-    ///   - boundElsewhere: The names of the projects of the connections in folders bound to another project than the
-    ///     automation's, by connection.
+    ///   - boundElsewhere: Who the connections bound only to others than the automation's project are bound to, by
+    ///     connection, as `Shop` or `Shop, Scratch`.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],

@@ -119,7 +119,7 @@ struct ConnectionsSyncRunnerTests {
     private static let landing = SyncedConnection(
         name: "primrose.landing",
         definition: .object(["name": "primrose.landing", "kind": "secret"]),
-        project: "/Users/me/Projects/primrose"
+        binding: ConnectionBinding(projects: ["/Users/me/Projects/primrose"])
     )
     private static let token = SecretKey(connection: "logs", name: "LOGS_TOKEN")
     private static let stripe = SecretKey(connection: "primrose.landing", name: "landing")
@@ -149,7 +149,7 @@ struct ConnectionsSyncRunnerTests {
         server.answer(machines)
         #expect(await eventually { runner.outcomes[server.name] == .synced(2) })
         var landing = Self.landing
-        landing.project = "/home/dev/primrose"
+        landing.binding = ConnectionBinding(projects: ["/home/dev/primrose"])
         #expect(try await server.kept().sorted { $0.name < $1.name } == [Self.logs, landing])
         #expect(try await server.holds([Self.token: "token-1", Self.stripe: "sk_live_1"]))
         #expect(source.reads == [false])
@@ -208,7 +208,9 @@ struct ConnectionsSyncRunnerTests {
         runner.placesChanged(on: server.hostId)
         #expect(await eventually { runner.outcomes[server.name] == .synced(2) })
         #expect(runner.leftOut[server.name] == nil)
-        #expect(try await server.kept().contains { $0.name == Self.landing.name && $0.project == "/srv/primrose" })
+        let bound = ConnectionBinding(projects: ["/srv/primrose"])
+        let kept = try await server.kept()
+        #expect(kept.contains { $0.name == Self.landing.name && $0.binding == bound })
         #expect(try await server.holds([Self.token: "token-1", Self.stripe: "sk_live_1"]))
     }
 
@@ -384,10 +386,10 @@ final class DebounceGate: Sendable {
 }
 
 extension SyncedConnection {
-    /// The connection bound to no project.
+    /// The connection bound to nobody.
     var unbound: SyncedConnection {
         var connection = self
-        connection.project = nil
+        connection.binding = .none
         return connection
     }
 }

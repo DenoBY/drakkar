@@ -70,15 +70,16 @@ struct ConnectionsSyncTests {
 
         // Bound to a project with no place on the server, it leaves it; a place there brings it back, bound to it.
         try await store.addFolder("pay", moving: "STRIPE_KEY")
-        try await store.bind(folder: "pay", to: project.project.root.path(percentEncoded: false), notifying: false)
+        let root = project.project.root.path(percentEncoded: false)
+        try await store.bind(folder: "pay", to: ConnectionBinding(projects: [root]), notifying: false)
         #expect(await eventually { try await server.kept().map(\.name) == ["box"] })
         #expect(try await server.secrets().isEmpty)
         let place = URL(filePath: "/home/dev/projects/pay", directoryHint: .isDirectory)
         app.addPlace(ProjectPlace(hostId: server.hostId, path: place), toProjectAt: project.project.root)
         #expect(
             await eventually {
-                try await server.kept().first { $0.name == "pay.STRIPE_KEY" }?.project
-                    .flatMap(ConnectionReach.key) == "/home/dev/projects/pay"
+                try await server.kept().first { $0.name == "pay.STRIPE_KEY" }?.binding.keyed
+                    == ConnectionBinding(projects: ["/home/dev/projects/pay"])
             }
         )
         #expect(try await server.holds([SecretKey(connection: "pay.STRIPE_KEY", name: "STRIPE_KEY"): Self.changed]))

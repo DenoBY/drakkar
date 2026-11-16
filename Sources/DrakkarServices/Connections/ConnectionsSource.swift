@@ -4,7 +4,8 @@ import Foundation
 
 /// The connections this Mac allowed, as the machines that sync connections get them.
 package struct AllowedConnections: Sendable, Hashable {
-    /// Each allowed connection; its `project` is the root on this Mac of the project its folder is bound to.
+    /// Each allowed connection; its `binding` holds the roots on this Mac of the projects it and its folder are bound
+    /// to.
     ///
     /// An SSH connection carries the path of the key on each machine, which the sync gives each machine its own of
     /// alone.
@@ -67,33 +68,22 @@ extension ConnectionsConfig {
 
     /// Builds what the machines get from the allowed copy alone: a connection waiting for Allow goes as last allowed.
     ///
-    /// A folder the two files bind to different projects is nobody's on this Mac, so its connections stay here.
-    ///
     /// - Parameters:
     ///   - allowed: The allowed copy's connections.
-    ///   - allowedProjects: The projects the copy binds folders to, by folder.
-    ///   - liveFolders: The folders of `connections.json`, with the projects it binds them to.
+    ///   - bindings: Who the copy binds folders and connections to.
     ///   - knownHosts: The lines of `known_hosts` the user confirmed for an SSH connection's host.
     ///   - values: Reads the values Keychain holds of the secrets named of a connection.
     /// - Returns: The connections and their values.
     /// - Throws: `ConnectionsSourceError.keychain`.
     nonisolated static func source(
         allowed: [Connection],
-        allowedProjects: [String: String],
-        liveFolders: [ConnectionFolder],
+        bindings: ConnectionBindings,
         knownHosts: (SSHServer) -> [String] = { _ in [] },
         values: (Connection, [String]) async throws(KeychainError) -> [String: String]
     ) async throws(ConnectionsSourceError) -> AllowedConnections {
         var source = AllowedConnections()
         for connection in allowed {
-            var project: String?
-            if let folder = ConnectionName.folder(of: connection.name) {
-                let bindings = [allowedProjects[folder], liveFolders.first { $0.name == folder }?.project]
-                let bound = Set(bindings.compactMap { $0.flatMap(ConnectionReach.key) })
-                guard bound.count <= 1 else { continue }
-                project = bound.first
-            }
-            guard var synced = try? connection.synced(project: project) else { continue }
+            guard var synced = try? connection.synced(binding: bindings.binding(of: connection.name)) else { continue }
             if case .ssh(let server) = connection.kind { synced.knownHosts = knownHosts(server) }
             let names = connection.secretNames.filter { !Self.unsyncedSecrets.contains($0) }
             let found: [String: String]

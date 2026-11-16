@@ -211,8 +211,8 @@ extension HostEngine {
         return AutomationToolAnswers.result(of: entry, count: runs.count, details: details)
     }
 
-    /// The connections of the Mac's this server keeps that the agent's project reaches: those bound to no project and
-    /// those bound to it; settings can hold what was pasted, so only what names no value.
+    /// The connections of the Mac's this server keeps that the automations of the agent's project may turn on: those
+    /// bound to no one and those bound to it; settings can hold what was pasted, so only what names no value.
     private func listConnections(at place: AgentWorkspace) async throws(AutomationToolRefusal) -> JSONValue {
         let kept: [SyncedConnection]
         do throws(HostError) {
@@ -220,8 +220,10 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal("Drakkar could not read this server's connections.")
         }
-        let project = Self.pathKey(place.project)
-        let items = kept.filter { $0.project.map(Self.pathKey) ?? project == project }.map { connection in
+        let items = kept.filter {
+            $0.binding.isEmpty || $0.binding.includes(.project(place.project), by: SyncedConnection.rootKey)
+        }
+        .map { connection in
             var object: [String: JSONValue] = ["connection": .string(connection.name)]
             let definition = connection.definition
             if let kind = definition["kind"]?.stringValue { object["kind"] = .string(kind) }

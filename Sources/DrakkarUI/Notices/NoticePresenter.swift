@@ -151,9 +151,16 @@ package final class NoticePresenter {
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 Task { try? await store.connections.undoDelete(name) }
             }
-        case .folderBound(let binding):
+        case .bound(let change):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.connections.bind(folder: binding.folder, to: binding.was, notifying: false) }
+                Task {
+                    switch change.target {
+                    case .folder(let name):
+                        try? await store.connections.bind(folder: name, to: change.was, notifying: false)
+                    case .connection(let name):
+                        try? await store.connections.bind(connection: name, to: change.was, notifying: false)
+                    }
+                }
             }
         case .movedIntoBound(let move):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
@@ -183,7 +190,7 @@ package final class NoticePresenter {
         switch told {
         case .changed: .waiting
         case .inboxItem(_, _, _, let tone): tone
-        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound,
+        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .bound,
             .movedIntoBound:
             .done
         }

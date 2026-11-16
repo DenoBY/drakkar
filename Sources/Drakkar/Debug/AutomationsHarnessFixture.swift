@@ -375,7 +375,10 @@ enum AutomationsHarnessFixture {
             )
         }
         if state == "settings-automations-tools-bound" {
-            try await services.connections.bind(folder: "primrose", to: Self.path(of: "Primrose", in: services.folder))
+            try await services.connections.bind(
+                folder: "primrose",
+                to: ConnectionBinding(projects: [Self.path(of: "Primrose", in: services.folder)])
+            )
         }
     }
 

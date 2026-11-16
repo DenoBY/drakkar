@@ -51,6 +51,8 @@ package final class ConnectionsStore {
         var entry: ConnectionEntry
         /// Where it stood in the list, which Undo puts it back in.
         var place: ConnectionListPlace?
+        /// Its own binding, which Undo binds it to again.
+        var binding: ConnectionBinding
         var forget: Task<Void, Never>
     }
 
@@ -118,7 +120,7 @@ package final class ConnectionsStore {
     /// the automation no longer uses it.
     ///
     /// - Parameter automation: The automation.
-    /// - Returns: `connection tracker deleted`, or `primrose.landing is bound to Primrose`.
+    /// - Returns: `connection tracker deleted`, or `primrose.landing is bound to Primrose and Scratch`.
     package func stopReason(of automation: Automation) -> String? {
         guard isRead else { return nil }
         if let missing = missingConnection(of: automation) { return "connection \(missing) deleted" }
@@ -127,7 +129,7 @@ package final class ConnectionsStore {
             secretFrom: automation.secretFrom,
             projectPath: automation.projectPath
         )
-        return bound.map { "\($0.connection) is bound to \(projectName(at: $0.project))" }
+        return bound.map { "\($0.connection) is bound to \(Self.sentence(bindingNames(of: $0.binding)))" }
     }
 
     /// The name of the project at `path`, as its tab shows it.
@@ -141,20 +143,61 @@ package final class ConnectionsStore {
         snapshot.reaches(name, as: reach)
     }
 
-    /// The automations that lose the folder `folder` once it is bound to the project at `project`: those of other
-    /// projects or of none with a tool of one of its connections on, or taking its secret.
+    /// The automations that lose a connection they use once the bindings are `bindings`: those it no longer reaches.
     ///
     /// - Parameters:
-    ///   - folder: The folder.
-    ///   - project: The project it would be bound to, `nil` for every project, which no automation loses.
-    /// - Returns: The automations.
-    package func automations(losing folder: String, boundTo project: String?) -> [Automation] {
-        guard let project = project.flatMap(ConnectionReach.key) else { return [] }
-        let members = snapshot.shownConnections.filter { $0.folder == folder }.map(\.name)
+    ///   - bindings: The bindings after the change.
+    ///   - renames: The connections that take new names in the change, such as one moved into a folder.
+    /// - Returns: The automations, each once.
+    package func automations(
+        losingWith bindings: ConnectionBindings,
+        renames: [ConnectionRename] = []
+    ) -> [Automation] {
+        let newNames = Dictionary(renames.map { ($0.from, $0.to) }) { first, _ in first }
         var seen = Set<UUID>()
-        return members.flatMap(users(of:)).filter { automation in
-            automation.projectPath.flatMap(ConnectionReach.key) != project && seen.insert(automation.id).inserted
+        var losing: [Automation] = []
+        for name in snapshot.entries.map(\.name) {
+            let after = bindings.binding(of: newNames[name] ?? name)
+            for automation in users(of: name) where !seen.contains(automation.id) {
+                let reach = ConnectionReach.project(automation.projectPath)
+                guard snapshot.reaches(name, as: reach), !reach.reaches(after) else { continue }
+                seen.insert(automation.id)
+                losing.append(automation)
+            }
         }
+        return losing
+    }
+
+    /// The names of the projects and of Scratch `binding` holds, as the page lists them: the projects in the order of
+    /// the tabs, a project not open by its folder's name, Scratch last.
+    package func bindingNames(of binding: ConnectionBinding) -> [String] {
+        let open = (app?.projects ?? []).compactMap { ConnectionReach.key(Self.projectPath(of: $0.project.root)) }
+        let rank = Dictionary(open.enumerated().map { ($1, $0) }) { first, _ in first }
+        let projects = binding.projects.compactMap(ConnectionReach.key).sorted { one, other in
+            (rank[one] ?? Int.max, projectName(at: one)) < (rank[other] ?? Int.max, projectName(at: other))
+        }
+        return projects.map(projectName(at:)) + (binding.scratch ? [Self.scratchName] : [])
+    }
+
+    /// What the page calls Scratch among the projects of a binding.
+    package static let scratchName = "Scratch"
+
+    /// The folder of the project at `root` as automations and bindings keep it.
+    package static func projectPath(of root: URL) -> String {
+        root.path(percentEncoded: false)
+    }
+
+    /// `names` short enough for a row: `Primrose, Shop`, or the first two and how many more, `Primrose, Shop +2`.
+    package static func chip(_ names: [String]) -> String {
+        guard names.count > 2 else { return names.joined(separator: ", ") }
+        return names.prefix(2).joined(separator: ", ") + " +\(names.count - 2)"
+    }
+
+    /// `names` as a sentence: `Primrose`, `Primrose and Shop`, `Primrose, Shop and Scratch`.
+    package static func sentence(_ names: [String]) -> String {
+        guard let last = names.last else { return "" }
+        guard names.count > 1 else { return last }
+        return names.dropLast().joined(separator: ", ") + " and " + last
     }
 
     private func missingConnection(of automation: Automation) -> String? {
@@ -299,20 +342,14 @@ package final class ConnectionsStore {
         }
     }
 
-    /// What of the files the servers that sync connections get: the allowed versions, and the bindings of folders,
-    /// as either file keeps them.
+    /// What of the files the servers that sync connections get: the allowed versions and the bindings.
     private struct SyncedPart: Equatable {
         var allowed: [Connection]
-        var allowedProjects: [String: String]
-        var folderProjects: [String: String]
+        var bindings: ConnectionBindings
 
         init(_ snapshot: ConnectionsSnapshot) {
             allowed = snapshot.entries.compactMap(\.allowed)
-            allowedProjects = snapshot.allowedProjects
-            folderProjects = Dictionary(
-                snapshot.folders.compactMap { folder in folder.project.map { (folder.name, $0) } },
-                uniquingKeysWith: { first, _ in first }
-            )
+            bindings = snapshot.bindings
         }
     }
 
@@ -508,6 +545,7 @@ package final class ConnectionsStore {
         deleted[name] = PendingDeletion(
             entry: entry,
             place: place,
+            binding: snapshot.bindings.own(name),
             forget: forgetValues(of: name, config: config)
         )
         // A check under way would write the status of a name that is gone.
@@ -556,7 +594,7 @@ package final class ConnectionsStore {
         pending.forget.cancel()
         deleted[name] = nil
         do throws(ConnectionsConfigError) {
-            try await config.restore(pending.entry, at: pending.place)
+            try await config.restore(pending.entry, binding: pending.binding, at: pending.place)
         } catch {
             throw .refused(reason: error.description)
         }
@@ -783,54 +821,96 @@ package final class ConnectionsStore {
         return renames
     }
 
-    /// The automations that lose the connection `name` once it moves to `folder`: those it reaches now and the folder,
-    /// bound to another project, keeps out.
+    /// The automations that lose the connection `name` once it moves to `folder`: those it reaches now and its binding
+    /// there, the folder's with its own, keeps out.
     ///
     /// - Parameters:
     ///   - name: The connection.
-    ///   - folder: The folder it goes to, `nil` for the top level, which every project shares.
+    ///   - folder: The folder it goes to, `nil` for the top level.
     /// - Returns: The automations.
     package func automations(losing name: String, movingTo folder: String?) -> [Automation] {
-        let bound = folder.map(snapshot.bindings(ofFolder:)) ?? []
+        let after = (folder.map(snapshot.bindings.folder) ?? .none).union(snapshot.bindings.own(name))
         return users(of: name).filter { automation in
             let reach = ConnectionReach.project(automation.projectPath)
-            return snapshot.reaches(name, as: reach) && !reach.reaches(boundTo: bound)
+            return snapshot.reaches(name, as: reach) && !reach.reaches(after)
         }
     }
 
-    /// Binds a folder to the project at `project`, or with `nil` shares it with every project, from the next call of
-    /// an agent and the next run on; a run under way ends with what it started with.
+    /// Binds a folder to the agents of projects and of Scratch, from the next call of an agent and the next run on; a
+    /// run under way ends with what it started with, and an agent gets a secret when it starts.
     ///
     /// - Parameters:
     ///   - folder: The folder.
-    ///   - project: The project's folder.
-    ///   - notifying: Whether a notice with Undo tells of it; Undo itself tells nothing.
+    ///   - binding: Its projects, by folder, and Scratch.
+    ///   - notifying: Whether a notice with Undo tells of the automations it stopped; Undo itself tells nothing.
     /// - Returns: The automations it stopped, by name.
     /// - Throws: `AutomationActionError.refused`.
     @discardableResult
     package func bind(
         folder: String,
-        to project: String?,
+        to binding: ConnectionBinding,
         notifying: Bool = true
     ) async throws(AutomationActionError) -> [String] {
+        try await bind(.folder(folder), to: binding, notifying: notifying)
+    }
+
+    /// Binds a connection to the agents of projects and of Scratch beside its folder's, as ``bind(folder:to:notifying:)``.
+    @discardableResult
+    package func bind(
+        connection: String,
+        to binding: ConnectionBinding,
+        notifying: Bool = true
+    ) async throws(AutomationActionError) -> [String] {
+        try await bind(.connection(connection), to: binding, notifying: notifying)
+    }
+
+    /// The automations a new binding of `target` stops, by name.
+    package func automations(stoppedBy binding: ConnectionBinding, of target: ConnectionBindingChange.Target) -> [Automation] {
+        automations(losingWith: bindings(with: binding, of: target))
+    }
+
+    /// The binding `target` has now.
+    package func binding(of target: ConnectionBindingChange.Target) -> ConnectionBinding {
+        switch target {
+        case .folder(let name): snapshot.bindings.folder(name)
+        case .connection(let name): snapshot.bindings.own(name)
+        }
+    }
+
+    private func bindings(with binding: ConnectionBinding, of target: ConnectionBindingChange.Target) -> ConnectionBindings {
+        switch target {
+        case .folder(let name): snapshot.bindings.binding(folder: name, to: binding)
+        case .connection(let name): snapshot.bindings.binding(connection: name, to: binding)
+        }
+    }
+
+    private func bind(
+        _ target: ConnectionBindingChange.Target,
+        to binding: ConnectionBinding,
+        notifying: Bool
+    ) async throws(AutomationActionError) -> [String] {
         guard let config = services?.connections else { throw .noSuchAutomation }
-        let was = snapshot.project(ofFolder: folder)
-        let stopped = automations(losing: folder, boundTo: project).map(\.name)
+        let was = self.binding(of: target)
+        let stopped = automations(stoppedBy: binding, of: target).map(\.name)
         do throws(ConnectionsConfigError) {
-            try await config.bind(folder: folder, to: project)
+            switch target {
+            case .folder(let name): try await config.bind(folder: name, to: binding)
+            case .connection(let name): try await config.bind(connection: name, to: binding)
+            }
         } catch {
             throw .refused(reason: error.description)
         }
         await refresh()
-        guard notifying else { return stopped }
-        let binding = ConnectionFolderBinding(
-            folder: folder,
-            project: project.flatMap(ConnectionReach.key),
-            projectName: project.map(projectName(at:)),
+        // A binding changes nothing anybody has to undo, unless it stopped automations.
+        guard notifying, !stopped.isEmpty else { return stopped }
+        let change = ConnectionBindingChange(
+            target: target,
+            binding: binding,
+            names: bindingNames(of: binding),
             was: was,
             stopped: stopped
         )
-        app?.noticeCenter.post(.automation(.folderBound(binding)), category: nil, in: .settings)
+        app?.noticeCenter.post(.automation(.bound(change)), category: nil, in: .settings)
         return stopped
     }
 

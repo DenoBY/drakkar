@@ -23,8 +23,8 @@ package enum AutomationNotice: Sendable, Hashable {
     /// tool's new name, and `automationsFollowed` whether every automation took the new names. `Open Connections`
     /// shows them.
     case foldersRenamed([ConnectionRename], example: String?, automationsFollowed: Bool)
-    /// A folder of connections was bound to a project, or shared with every project again; `Undo` binds it back.
-    case folderBound(ConnectionFolderBinding)
+    /// A folder or a connection was bound anew, which stopped automations; `Undo` binds it back.
+    case bound(ConnectionBindingChange)
     /// A connection moved into a folder bound to a project, which stopped automations of others; `Undo` moves it back.
     case movedIntoBound(ConnectionBoundMove)
 
@@ -46,11 +46,12 @@ package enum AutomationNotice: Sendable, Hashable {
                     + "Their tools now start with the folder\(example.map { ", like \($0)" } ?? "")"
                     + (automationsFollowed ? "; automations were updated." : ".")
             )
-        case .folderBound(let binding):
+        case .bound(let change):
             (
-                binding.projectName.map { "Bound \(binding.folder) to \($0)" }
-                    ?? "\(binding.folder) is for all projects again",
-                binding.stopped.isEmpty ? nil : "\(binding.stopped.joined(separator: ", ")) stopped."
+                change.names.isEmpty
+                    ? "\(change.shownName) is bound to no one"
+                    : "Bound \(change.shownName) to \(ConnectionsStore.sentence(change.names))",
+                change.stopped.isEmpty ? nil : "\(change.stopped.joined(separator: ", ")) stopped."
             )
         case .movedIntoBound(let move):
             (
@@ -64,31 +65,45 @@ package enum AutomationNotice: Sendable, Hashable {
     var awaitsReaction: Bool {
         switch self {
         case .changed, .inboxItem: true
-        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound,
+        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .bound,
             .movedIntoBound:
             false
         }
     }
 }
 
-/// A folder of connections bound to a project, or shared again, with what binds it back.
-package struct ConnectionFolderBinding: Sendable, Hashable {
-    package var folder: String
-    /// The project's folder, `nil` for every project.
-    package var project: String?
-    /// The project's name as its tab shows it.
-    package var projectName: String?
-    /// The project it was bound to before, `nil` for every project.
-    package var was: String?
+/// A folder or a connection bound anew, with what binds it back.
+package struct ConnectionBindingChange: Sendable, Hashable {
+    /// What a binding is set on.
+    package enum Target: Sendable, Hashable {
+        case folder(String)
+        /// A connection's own binding, beside its folder's.
+        case connection(String)
+    }
+
+    package var target: Target
+    package var binding: ConnectionBinding
+    /// The names of its projects and of Scratch, as the page lists them.
+    package var names: [String]
+    /// The binding before, which Undo sets again.
+    package var was: ConnectionBinding
     /// The automations it stopped, by name.
     package var stopped: [String]
 
-    package init(folder: String, project: String?, projectName: String?, was: String?, stopped: [String]) {
-        self.folder = folder
-        self.project = project
-        self.projectName = projectName
+    package init(target: Target, binding: ConnectionBinding, names: [String], was: ConnectionBinding, stopped: [String]) {
+        self.target = target
+        self.binding = binding
+        self.names = names
         self.was = was
         self.stopped = stopped
+    }
+
+    /// The folder or the connection as the page writes it.
+    package var shownName: String {
+        switch target {
+        case .folder(let name): name
+        case .connection(let name): ConnectionName.shown(name)
+        }
     }
 }
 

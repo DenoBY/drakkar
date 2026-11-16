@@ -67,11 +67,15 @@ struct ConnectionsSourceTests {
         let (config, temp) = try config(keychain: keychain)
         let source = try await KeychainConnectionsSource(config: config).read(asking: false)
 
-        #expect(source.connections.map(\.name) == ["logs", "tracker", "box", "pay.STRIPE"])
+        // A folder the two old files bound to different projects keeps the copy's.
+        #expect(source.connections.map(\.name) == ["logs", "tracker", "box", "pay.STRIPE", "odd.X"])
         let tracker = try #require(source.connections.first { $0.name == "tracker" })
         #expect(tracker.definition["server"]?["url"]?.stringValue == "https://one.example/mcp")
-        #expect(source.connections.first { $0.name == "pay.STRIPE" }?.project == "/Users/me/Projects/pay")
-        #expect(source.connections.first { $0.name == "logs" }?.project == nil)
+        #expect(
+            source.connections.first { $0.name == "pay.STRIPE" }?.binding
+                == ConnectionBinding(projects: ["/Users/me/Projects/pay"])
+        )
+        #expect(source.connections.first { $0.name == "logs" }?.binding.isEmpty == true)
         #expect(
             source.secrets == [
                 SecretKey(connection: "logs", name: "LOGS_TOKEN"): "token-1",
@@ -87,7 +91,7 @@ struct ConnectionsSourceTests {
         let keychain = FakeKeychain(items: ["pay.STRIPE/STRIPE": "sk_live_1"])
         let (config, temp) = try config(keychain: keychain)
         let source = try await KeychainConnectionsSource(config: config).read(asking: false)
-        #expect(source.connections.count == 4)
+        #expect(source.connections.count == 5)
         #expect(source.secrets == [SecretKey(connection: "pay.STRIPE", name: "STRIPE"): "sk_live_1"])
 
         keychain.failReads(with: .refusedByUser)

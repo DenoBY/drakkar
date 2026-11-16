@@ -99,8 +99,8 @@ struct AutomationToolsTab: View {
         let reach = ConnectionReach.project(automation.projectPath)
         var boundElsewhere: [String: String] = [:]
         for connection in listed {
-            if let project = connections.snapshot.boundProject(of: connection.name, against: reach) {
-                boundElsewhere[connection.name] = connections.projectName(at: project)
+            if let binding = connections.snapshot.boundElsewhere(connection.name, against: reach) {
+                boundElsewhere[connection.name] = ConnectionsStore.chip(connections.bindingNames(of: binding))
             }
         }
         return AutomationsPage.toolGroups(

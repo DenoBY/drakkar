@@ -750,7 +750,7 @@ enum ConnectionsSettingsScenario {
             let folder = connections.snapshot.folder(of: "prod.edge-logs")
             try s.check(folder == "prod", "prod.edge-logs in prod", got: "\(folder ?? "no folder")")
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value == "expanded, 1", "prod open with one connection", got: "\(row.value ?? "")")
+            try s.check(row.value == "expanded, 1, not bound", "prod open with one connection", got: "\(row.value ?? "")")
             _ = try rowMenu("prod.edge-logs", s, in: settings)
             let tools = s.app.store.automations.entries.first { $0.automation?.name == "Server logs" }?.automation?
                 .tools
@@ -771,8 +771,17 @@ enum ConnectionsSettingsScenario {
         try await s.step("Click prod") {
             try s.user.press(try folderRow("prod", s, in: settings))
         } expect: {
+            try s.check(s.ui.showsText("Folder ", in: settings), "the folder's panel", got: "not shown")
+            try s.check(s.ui.showsText("Holds", in: settings), "what it holds", got: "not shown")
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value == "collapsed, 4", "prod collapsed", got: "\(row.value ?? "")")
+            try s.check(row.value == "expanded, 4, not bound", "prod still open", got: "\(row.value ?? "")")
+        }
+        await s.shot("folder-pane", of: settings)
+        try await s.step("Click prod again") {
+            try s.user.press(try folderRow("prod", s, in: settings))
+        } expect: {
+            let row = try folderRow("prod", s, in: settings)
+            try s.check(row.value == "collapsed, 4, not bound", "prod collapsed", got: "\(row.value ?? "")")
             try s.check(
                 (try? rowMenu("prod.edge-logs", s, in: settings)) == nil,
                 "prod.edge-logs hidden",
@@ -810,9 +819,9 @@ enum ConnectionsSettingsScenario {
         try await s.step("Right-click the folder prod") {
             try s.user.showMenu(of: try rowMenu("prod", s, in: settings))
         } expect: {
-            try s.check(s.ui.showsText("PROJECT", in: settings), "the Project heading", got: "not shown")
-            let all = try s.ui.accessibleButton("All projects", in: settings)
-            try s.check(all.isSelected, "All projects ticked", got: "not ticked")
+            try s.check(s.ui.showsText("BOUND TO", in: settings), "the Bound to heading", got: "not shown")
+            let scratch = try s.ui.accessibleButton("Scratch", in: settings)
+            try s.check(!scratch.isSelected, "Scratch not ticked", got: "ticked")
             let item = try s.ui.accessibleButton(name, in: settings)
             try s.check(!item.isSelected, "\(name) not ticked", got: "ticked")
         }
@@ -825,7 +834,7 @@ enum ConnectionsSettingsScenario {
                 try s.check(!s.ui.labels(user, in: settings).isEmpty, "\(user) named", got: "not named")
             }
             try s.check(!s.ui.labels("No project", in: settings).isEmpty, "their project named", got: "not named")
-            try s.check(connections.snapshot.project(ofFolder: "prod") == nil, "not bound yet", got: "bound")
+            try s.check(connections.snapshot.bindings.folder("prod").isEmpty, "not bound yet", got: "bound")
         }
         await s.shot("bind-used", of: settings)
         var undo: NoticeView?
@@ -837,10 +846,11 @@ enum ConnectionsSettingsScenario {
             let texts = UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }
             let stopped = texts.first { $0.hasSuffix(" stopped.") } ?? ""
             try s.check(users.allSatisfy(stopped.contains), "the automations it stopped", got: stopped)
-            let bound = connections.snapshot.project(ofFolder: "prod")
-            try s.check(bound == path, "prod bound to \(path)", got: "\(bound ?? "every project")")
-            let file = try String(contentsOf: live, encoding: .utf8)
-            try s.check(file.contains("\"project\""), "the project in connections.json", got: file)
+            let bound = connections.snapshot.bindings.folder("prod").projects
+            try s.check(bound == [path], "prod bound to \(path)", got: "\(bound)")
+            let allowed = live.deletingLastPathComponent().appending(path: "connections-allowed.json")
+            let file = try String(contentsOf: allowed, encoding: .utf8)
+            try s.check(file.contains("\"bound_to\""), "the binding in the allowed copy", got: file)
         }
         try await s.prepare("The pointer rests on the notice, which keeps it") {
             s.app.store.noticeCenter.hold(.settings)
@@ -848,10 +858,17 @@ enum ConnectionsSettingsScenario {
         try await s.step("Look at the folder prod") {
         } expect: {
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value?.hasSuffix(", \(name) only") == true, "the chip \(name)", got: "\(row.value ?? "")")
+            try s.check(row.value?.hasSuffix(", \(name)") == true, "· \(name) after it", got: "\(row.value ?? "")")
         }
         await s.shot("folder-bound", of: settings)
         try await s.step("Click prod") {
+            try s.user.press(try folderRow("prod", s, in: settings))
+        } expect: {
+            let words = "Everything in it, including connections added later, goes to agents of \(name)"
+            try s.check(s.ui.showsText(words, in: settings), "the folder's plain words", got: "not said")
+        }
+        await s.shot("folder-pane-bound", of: settings)
+        try await s.step("Click prod again") {
             try s.user.press(try folderRow("prod", s, in: settings))
         } expect: {
             let row = try folderRow("prod", s, in: settings)
@@ -861,18 +878,21 @@ enum ConnectionsSettingsScenario {
         try await s.step("Click prod.edge-logs") {
             try s.user.press(try s.ui.accessibleButton("prod.edge-logs", in: settings))
         } expect: {
-            try s.check(s.ui.showsText("· \(name) only", in: settings), "“· \(name) only”", got: "not said")
+            try s.check(s.ui.showsText("· \(name)", in: settings), "“· \(name)”", got: "not said")
+            let words = "Agents of \(name) call it through Drakkar with connection_call"
+            try s.check(s.ui.showsText(words, in: settings), "who calls it", got: "not said")
+            try s.check(s.ui.showsText("(folder)", in: settings), "Bound to from the folder", got: "not said")
         }
         await s.shot("pane-bound", of: settings)
         try await s.step("Click Undo") {
             let notice = try s.found(undo, "the notice")
             try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
         } expect: {
-            let bound = connections.snapshot.project(ofFolder: "prod")
-            try s.check(bound == nil, "prod shared again", got: "\(bound ?? "")")
+            let bound = connections.snapshot.bindings.folder("prod")
+            try s.check(bound.isEmpty, "prod bound to nobody again", got: "\(bound)")
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value?.contains(" only") == false, "no chip", got: "\(row.value ?? "")")
-            try s.check(!s.ui.showsText("· \(name) only", in: settings), "no line in the panel", got: "still said")
+            try s.check(row.value?.hasSuffix("not bound") == true, "not bound", got: "\(row.value ?? "")")
+            try s.check(s.ui.showsText("Not bound: only automations", in: settings), "the plain words", got: "not said")
         }
         try await s.prepare("The pointer leaves the notices") {
             s.app.store.noticeCenter.release(.settings)
@@ -890,7 +910,7 @@ enum ConnectionsSettingsScenario {
         name: String
     ) async throws {
         try await s.prepare("The folder empty is bound to \(name)") {
-            _ = try await connections.bind(folder: "empty", to: path, notifying: false)
+            _ = try await connections.bind(folder: "empty", to: ConnectionBinding(projects: [path]), notifying: false)
         }
         try await s.step("Right-click prod.edge-logs") {
             try s.user.showMenu(of: try rowMenu("prod.edge-logs", s, in: settings))
@@ -1009,7 +1029,8 @@ enum ConnectionsSettingsScenario {
         await s.shot("folder-delete-refused", of: settings)
     }
 
-    /// A plain secret an automation takes asks before a move into a folder, and its panel then shows its env name.
+    /// A plain secret an automation takes moves into a folder without a question: it goes in the same variable there,
+    /// and the automation follows its new name.
     private static func secretInFolder(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -1027,31 +1048,16 @@ enum ConnectionsSettingsScenario {
         try await s.step("Choose prod") {
             try s.user.press(try s.found(s.ui.accessibleButtons("prod", in: settings).last, "prod in the menu"))
         } expect: {
-            _ = try s.ui.requireDialog("Move DEPLOY_TOKEN to prod?", in: settings)
-            try s.check(!s.ui.labels("Deploy", in: settings).isEmpty, "the automation named", got: "not named")
-            try s.check(connections.entry(named: "DEPLOY_TOKEN") != nil, "nothing moved yet", got: "moved")
-        }
-        await s.shot("move-secret", of: settings)
-        try await s.step("Click Move") {
-            try s.user.press(try s.ui.button("Move", in: settings))
-        } expect: {
-            try s.check(
-                s.ui.dialog("Move DEPLOY_TOKEN to prod?", in: settings) == nil,
-                "the dialog closed",
-                got: "still up"
-            )
+            try s.check(s.ui.dialog("Move DEPLOY_TOKEN to prod?", in: settings) == nil, "no question", got: "asked")
             try s.check(connections.entry(named: "prod.DEPLOY_TOKEN") != nil, "the secret in prod", got: "not there")
             let hasValue = try await connections.hasValue("DEPLOY_TOKEN", in: "prod.DEPLOY_TOKEN")
             try s.check(hasValue, "its value moved along", got: "not moved")
             let taken = s.app.store.automations.entries.first { $0.automation?.name == "Deploy" }?.automation?
                 .secretFrom
             try s.check(taken == "prod.DEPLOY_TOKEN", "the automation takes it from prod", got: "\(taken ?? "nothing")")
-            try s.check(
-                s.ui.showsText("PROD_DEPLOY_TOKEN", in: settings),
-                "the env name in the panel",
-                got: "not shown"
-            )
-            try s.check(s.ui.showsText(ConnectionsPage.secretInFolderHint, in: settings), "the hint", got: "not shown")
+            try s.check(!s.ui.showsText("PROD_DEPLOY_TOKEN", in: settings), "no folder in the env name", got: "shown")
+            let words = ConnectionBindingWords.secret(env: "DEPLOY_TOKEN", names: []).line
+            try s.check(s.ui.showsText(words, in: settings), "who gets it", got: "not said")
         }
         await s.shot("secret-env", of: settings)
     }

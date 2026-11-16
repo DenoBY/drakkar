@@ -1038,7 +1038,11 @@ enum AutomationsSettingsScenario {
             var automation = try s.found(entry.automation, "the automation")
             automation.tools.append("primrose.landing.exec")
             _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
-            _ = try await connections.bind(folder: "primrose", to: project, notifying: false)
+            _ = try await connections.bind(
+                folder: "primrose",
+                to: ConnectionBinding(projects: [project]),
+                notifying: false
+            )
         }
         try await s.step("Look at the automation's status") {
         } expect: {
@@ -1075,8 +1079,8 @@ enum AutomationsSettingsScenario {
             try s.check(group == nil, "the group gone", got: "still there")
             try s.check(!s.ui.showsText(reason, in: settings), "the reason gone", got: "still said")
         }
-        try await s.prepare("primrose is for every project again") {
-            _ = try await connections.bind(folder: "primrose", to: nil, notifying: false)
+        try await s.prepare("primrose is bound to nobody again") {
+            _ = try await connections.bind(folder: "primrose", to: .none, notifying: false)
         }
     }
 

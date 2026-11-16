@@ -51,8 +51,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
         var name: String
         var kind: Kind
-        /// The root of the project its folder is bound to, `nil` for every project.
-        var project: String?
+        /// The agents it goes to: the roots here of its projects, and Scratch.
+        var binding: ConnectionBinding
 
         /// The folder it is in, `nil` for the top level: `primrose` of `primrose.landing`.
         var folder: String? { name.firstIndex(of: ".").map { String(name[..<$0]) } }
@@ -74,20 +74,16 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             }
         }
 
-        /// Whether an automation of the project at `projectPath` may take it.
+        /// Whether an automation of the project at `projectPath` may take it: one bound to no one, or to its project.
         func reaches(_ projectPath: String?) -> Bool {
-            guard let project else { return true }
+            guard !binding.isEmpty else { return true }
             guard let projectPath else { return false }
-            return Self.key(project) == Self.key(projectPath)
-        }
-
-        private static func key(_ path: String) -> String {
-            PathKey.normalized(URL(filePath: path, directoryHint: .isDirectory))
+            return binding.includes(.project(projectPath), by: SyncedConnection.rootKey)
         }
 
         init?(_ synced: SyncedConnection) {
             name = synced.name
-            project = synced.project
+            binding = synced.binding
             let definition = synced.definition
             if definition["kind"]?.stringValue == "ssh" {
                 guard let host = definition["host"]?.stringValue, let user = definition["user"]?.stringValue else {
@@ -243,11 +239,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             // The key stays with `drakkar-host`: the `ssh` in the script's PATH reaches the host through it.
             return AutomationScriptSecrets(variables: [:], hidden: [], sshName: name)
         }
-        var values = try await values(of: connection)
-        // A plain secret in a folder reaches scripts under its folder's env name, not its own.
-        if case .secret = connection.kind, let folder = connection.folder, let value = values[connection.shortName] {
-            values = ["\(folder.uppercased().replacing("-", with: "_"))_\(connection.shortName)": value]
-        }
+        let values = try await values(of: connection)
         return AutomationScriptSecrets(variables: values, hidden: Array(values.values), sshName: nil)
     }
 
@@ -353,6 +345,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     package func removeLeftovers(olderThan moment: Date) {}
+
+
 
     /// What `drakkar-host mcp-launch <connection>` becomes: the stdio server of a connection with its values filled
     /// in and its environment cleared of what reads as a secret, as on the Mac.

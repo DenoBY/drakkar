@@ -20,6 +20,7 @@ package enum AutomationMCPTools {
     package static let connectionSave = "connection_save"
     package static let connectionList = "connection_list"
     package static let connectionDelete = "connection_delete"
+    package static let connectionCall = "connection_call"
 
     /// Every automation and connection tool name.
     package static let names: Set<String> = [

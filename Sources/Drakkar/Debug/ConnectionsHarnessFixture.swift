@@ -12,7 +12,7 @@ import Foundation
 /// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshchanged`, `-rowmenu`,
 /// `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits
 /// for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own
-/// name typed for a folder), `-movesecret`, `-renamefolder`, `-foldersrenamed` (the notice of folders renamed once),
+/// name typed for a folder), `-foldersrenamed` (the notice of folders renamed once),
 /// `-folderbound` (primrose bound to the project Primrose, with its notice), `-folderbind` (the question before it) and
 /// `-foldermenu` (the bound folder's menu).
 ///
@@ -106,14 +106,14 @@ final class ConnectionsHarnessFixture {
         showStatuses(of: store.connections)
         applyState(to: store.connections, page: page)
         if variant == "folderbound" {
-            let binding = ConnectionFolderBinding(
-                folder: "primrose",
-                project: Self.primroseProject,
-                projectName: "Primrose",
-                was: nil,
+            let change = ConnectionBindingChange(
+                target: .folder("primrose"),
+                binding: ConnectionBinding(projects: [Self.primroseProject]),
+                names: ["Primrose"],
+                was: .none,
                 stopped: ["Landing deploy", "Weekly report"]
             )
-            store.noticeCenter.post(.automation(.folderBound(binding)), category: nil, in: .settings)
+            store.noticeCenter.post(.automation(.bound(change)), category: nil, in: .settings)
             store.noticeCenter.hold(.settings)
         }
         guard variant == "foldersrenamed" else { return }
@@ -219,7 +219,7 @@ final class ConnectionsHarnessFixture {
     }
 
     private var isFolderState: Bool {
-        variant.hasPrefix("folder") || ["movesecret", "renamefolder"].contains(variant)
+        variant.hasPrefix("folder")
     }
 
     /// The folder primrose, its own prod beside the one outside folders, its secret, and its landing an agent added.
@@ -235,7 +235,7 @@ final class ConnectionsHarnessFixture {
         let landing = SSHServer(host: "landing.primrose.example", user: "deploy", key: key)
         try? await config.propose(Connection(name: "primrose.landing", kind: .ssh(landing)))
         if ["folderbound", "foldermenu"].contains(variant) {
-            try? await config.bind(folder: "primrose", to: Self.primroseProject)
+            try? await config.bind(folder: "primrose", to: ConnectionBinding(projects: [Self.primroseProject]))
         }
     }
 
@@ -309,7 +309,7 @@ final class ConnectionsHarnessFixture {
         "failed": "tracker", "changesecret": "tracker", "editfail": "metrics", "jsonbad": "metrics",
         "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshchanged": "prod-logs", "allow": "logs", "import": "logs",
         "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
-        "movesecret": "primrose.API_KEY", "renamefolder": "primrose.API_KEY", "foldername": "prod",
+        "foldername": "prod",
         "foldersrenamed": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
         "foldermenu": "primrose.prod",
     ]
@@ -391,23 +391,15 @@ final class ConnectionsHarnessFixture {
         ),
         "changesecret": .secret(connection: "tracker", name: "TRACKER_KEY", isSet: false),
         "delused": .delete(connection: "browser", used: ["Weekly prices", "Weekly news"]),
-        "movesecret": .moveSecret(
-            ConnectionSecretMove(
-                connection: "primrose.API_KEY",
-                folder: nil,
-                used: ["Landing deploy", "Weekly report"]
-            )
-        ),
-        "renamefolder": .renameFolder(folder: "primrose", to: "acme", used: ["Landing deploy", "Weekly report"]),
-        "folderbind": .bindFolder(
-            ConnectionFolderBindQuestion(
-                folder: "primrose",
-                project: primroseProject,
-                projectName: "Primrose",
+        "folderbind": .bind(
+            ConnectionBindQuestion(
+                target: .folder("primrose"),
+                binding: ConnectionBinding(projects: [primroseProject]),
+                names: ["Primrose"],
                 count: 3,
                 users: [
-                    ConnectionFolderBindQuestion.User(name: "Landing deploy", project: "Drakkar"),
-                    ConnectionFolderBindQuestion.User(name: "Weekly report", project: "No project"),
+                    ConnectionBindQuestion.User(name: "Landing deploy", project: "Drakkar"),
+                    ConnectionBindQuestion.User(name: "Weekly report", project: "No project"),
                 ]
             )
         ),

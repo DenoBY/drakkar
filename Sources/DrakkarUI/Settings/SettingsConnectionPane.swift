@@ -72,6 +72,14 @@ struct ConnectionPane: View {
             }
             .padding(.top, ConnectionsMetrics.nameTop)
             if connection?.kind != .secret || isWaiting { statusLine }
+            if let connection, connection.kind != .secret {
+                Text(
+                    ConnectionBindingWords.call(key: ConnectionBindingWords.key(of: connection), names: boundNames)
+                )
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             if isWaiting { allowBox }
             if let problem = state.changeProblems[entry.name] {
                 Text(problem)
@@ -111,20 +119,21 @@ struct ConnectionPane: View {
             if case .mcpStdio = connection?.kind { toolCount }
             if case .mcpHTTP = connection?.kind { toolCount }
             ConnectionUsers(model: model, connection: entry.name, empty: "· Not used yet", lead: "· Used by ")
-            // Seen here when its folder is closed or far up the list.
-            if let project = boundProject {
-                Text("· \(project) only").foregroundStyle(Theme.Color.textBody.color).lineLimit(1).fixedSize()
+            // Who calls it, seen here when the row is far up the list.
+            if !boundNames.isEmpty {
+                Text("· \(ConnectionsStore.chip(boundNames))")
+                    .foregroundStyle(Theme.Color.textBody.color)
+                    .lineLimit(1)
+                    .fixedSize()
             }
         }
         .font(fonts.small)
         .foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    /// The name of the project the connection's folder is bound to, `nil` for a shared one.
-    private var boundProject: String? {
-        ConnectionName.folder(of: entry.name)
-            .flatMap(store.snapshot.project(ofFolder:))
-            .map(store.projectName(at:))
+    /// The names of the projects and of Scratch whose agents get it, its folder's with its own.
+    private var boundNames: [String] {
+        store.bindingNames(of: store.snapshot.binding(of: entry.name))
     }
 
     private var toolCount: some View {
@@ -219,6 +228,7 @@ private struct ConnectionServerBody: View {
     var body: some View {
         ConnectionReasonBox(model: model, entry: entry, standing: standing)
         if standing == .needsSignIn { ConnectionSignInBox() }
+        ConnectionBoundRow(model: model, target: .connection(entry.name))
         ConnectionSectionLabel(title: "Config") {
             Text(isWaiting ? "Read-only here until you allow it." : "A change reconnects when you leave the editor.")
                 .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
@@ -309,6 +319,8 @@ private struct ConnectionSSHBody: View {
 
     var body: some View {
         ConnectionReasonBox(model: model, entry: entry, standing: standing)
+        ConnectionBoundRow(model: model, target: .connection(entry.name))
+            .padding(.bottom, ConnectionsMetrics.propsRowGap)
         Grid(
             alignment: .leading,
             horizontalSpacing: ConnectionsMetrics.propsColumnGap,
@@ -497,8 +509,8 @@ private struct ConnectionSecretBody: View {
         model.connectionsPage.values[entry.name].map { $0.contains(ConnectionName.short(of: entry.name)) } ?? true
     }
 
-    /// The env name differs from the name in the list only in a folder.
-    private var isInFolder: Bool { ConnectionName.folder(of: entry.name) != nil }
+    private var store: ConnectionsStore { model.app.connections }
+    private var env: String { ConnectionEnv.variable(of: entry.name) }
 
     var body: some View {
         ConnectionRowBox {
@@ -518,22 +530,36 @@ private struct ConnectionSecretBody: View {
                 )
             }
         }
-        if isInFolder {
-            ConnectionRowBox {
-                valueLabel("Env")
-                Text(ConnectionName.envName(of: entry.name))
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .textSelection(.enabled)
-            }
+        ConnectionRowBox {
+            valueLabel("Env")
+            Text(env)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .textSelection(.enabled)
         }
+        ForEach(store.snapshot.envClashes(of: entry.name), id: \.other) { clash in
+            Text(
+                "\(ConnectionBindingWords.agents(store.bindingNames(of: clash.agents))) get neither this nor "
+                    + "\(ConnectionName.shown(clash.other)): both go in \(env). Rename one, or bind them apart."
+            )
+            .font(fonts.small)
+            .foregroundStyle(Theme.Color.statusError.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, ConnectionsMetrics.sideInset)
+            .padding(.bottom, DesignTokens.Space.s8)
+        }
+        ConnectionBoundRow(model: model, target: .connection(entry.name))
         ConnectionRowBox {
             valueLabel("Used by")
             ConnectionUsers(model: model, connection: entry.name, empty: "Nothing yet")
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textBody.color)
         }
-        ConnectionHintLine(text: isInFolder ? ConnectionsPage.secretInFolderHint : ConnectionsPage.secretHint)
+        let words = ConnectionBindingWords.secret(
+            env: env,
+            names: store.bindingNames(of: store.snapshot.binding(of: entry.name))
+        )
+        ConnectionHonestLine(line: words.line, quiet: words.quiet)
     }
 
     private func valueLabel(_ text: String) -> some View {
@@ -546,7 +572,7 @@ private struct ConnectionSecretBody: View {
 
 /// The automations that use a connection, each with the label of the server it runs on: `Morning logs dev-1, Disk
 /// watch dev-2`; the font and colour are the line's.
-private struct ConnectionUsers: View {
+struct ConnectionUsers: View {
     var model: SettingsModel
     var connection: String
     /// The words when none uses it.
@@ -579,7 +605,7 @@ private struct ConnectionUsers: View {
 }
 
 /// A row of a panel at least 34 tall under a divider: a secret, or Used by.
-private struct ConnectionRowBox<Content: View>: View {
+struct ConnectionRowBox<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -593,7 +619,7 @@ private struct ConnectionRowBox<Content: View>: View {
 }
 
 /// `in Keychain` after a hidden value.
-private struct ConnectionKeychainNote: View {
+struct ConnectionKeychainNote: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
@@ -681,7 +707,7 @@ private struct ConnectionToolRow: View {
 }
 
 /// The muted words at the end of a panel, under a divider.
-private struct ConnectionHintLine: View {
+struct ConnectionHintLine: View {
     var text: String
     @Environment(\.settingsFonts) private var fonts
 

@@ -13,7 +13,7 @@ struct ConnectionNameTests {
         Connection(name: name, kind: .secret)
     }
 
-    @Test("A full name splits at its dot into a folder and a name; a plain secret's env name takes the folder in front")
+    @Test("A full name splits at its dot into a folder and a name; a plain secret goes in its own name")
     func parts() {
         #expect(ConnectionName.full("landing", in: "primrose") == "primrose.landing")
         #expect(ConnectionName.full("landing", in: nil) == "landing")
@@ -22,9 +22,9 @@ struct ConnectionNameTests {
         #expect(ConnectionName.short(of: "primrose.landing") == "landing")
         #expect(ConnectionName.shown("primrose.API_KEY") == "primrose/API_KEY")
         #expect(ConnectionName.flat("primrose.landing") == "primrose_landing")
-        #expect(ConnectionName.envName(of: "primrose.API_KEY") == "PRIMROSE_API_KEY")
-        #expect(ConnectionName.envName(of: "drakkar-site.API_KEY") == "DRAKKAR_SITE_API_KEY")
-        #expect(ConnectionName.envName(of: "API_KEY") == "API_KEY")
+        #expect(ConnectionEnv.variable(of: "primrose.API_KEY") == "API_KEY")
+        #expect(ConnectionEnv.variable(of: "drakkar-site.API_KEY") == "API_KEY")
+        #expect(ConnectionEnv.variable(of: "API_KEY") == "API_KEY")
         #expect(secret("primrose.API_KEY").secretNames == ["API_KEY"])
         #expect(secret("primrose.API_KEY").shortName == "API_KEY" && secret("primrose.API_KEY").folder == "primrose")
     }
@@ -44,7 +44,7 @@ struct ConnectionNameTests {
         #expect(!ConnectionName.isValid("a.b.c", kind: ssh("x").kind))
         #expect(!ConnectionName.isValid("-a.b", kind: ssh("x").kind))
         #expect(ConnectionName.isValid("primrose.API_KEY", kind: .secret))
-        #expect(!ConnectionName.isValid("1password.API_KEY", kind: .secret))
+        #expect(ConnectionName.isValid("1password.API_KEY", kind: .secret))
         #expect(!ConnectionName.isValid("primrose.my-key", kind: .secret))
     }
 
@@ -67,7 +67,8 @@ struct ConnectionNameTests {
         #expect(
             problem("primrose_landing", server) == .sameForAgents(other: "primrose.landing", as: "primrose_landing")
         )
-        #expect(problem("PRIMROSE_API_KEY", .secret) == .sameEnv(other: "primrose/API_KEY", env: "PRIMROSE_API_KEY"))
+        // Two secrets of one name in two folders may be: an agent that gets both gets neither.
+        #expect(problem("API_KEY", .secret) == nil)
         #expect(problem("primrose_landing", .secret) == nil)
         #expect(
             ConnectionNameProblem.folderHas(folder: "primrose", name: "prod").description

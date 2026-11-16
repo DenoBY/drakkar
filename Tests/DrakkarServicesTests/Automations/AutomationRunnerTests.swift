@@ -1023,7 +1023,7 @@ struct AutomationRunnerTests {
         #expect(!output.contains("the-deploy-value"))
     }
 
-    @Test("A plain secret in a folder reaches a script under its env name, the folder in capitals in front")
+    @Test("A plain secret in a folder reaches a script under its own name")
     func folderSecretEnv() async throws {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make()
@@ -1043,8 +1043,8 @@ struct AutomationRunnerTests {
 
         let data = fixture.folder(of: entry).appending(path: "data", directoryHint: .isDirectory)
         let env = try String(contentsOf: data.appending(path: "env"), encoding: .utf8)
-        #expect(env.contains("DRAKKAR_SITE_API_KEY=the-folder-value"))
-        #expect(!env.contains("\nAPI_KEY="))
+        #expect(env.contains("\nAPI_KEY=the-folder-value"))
+        #expect(!env.contains("DRAKKAR_SITE_API_KEY="))
     }
 
     @Test("A run of another project takes nothing of a folder bound to one: no script, no agent, the reason why")
@@ -1055,7 +1055,7 @@ struct AutomationRunnerTests {
         let entry = try await fixture.make { $0.projectPath = drakkar }
         _ = try await fixture.connections.saveFromForm(try Connection.secret(name: "API_KEY"), replacing: nil)
         try await fixture.connections.addFolder("primrose", moving: "API_KEY")
-        try await fixture.connections.bind(folder: "primrose", to: primrose)
+        try await fixture.connections.bind(folder: "primrose", to: ConnectionBinding(projects: [primrose]))
         try await fixture.addScript("#!/bin/sh\ntouch \"$DRAKKAR_DATA/ran\"\necho data\n", as: "first.sh", to: entry)
         try await fixture.editSettings(entry) {
             $0.runFirst = "first.sh"
