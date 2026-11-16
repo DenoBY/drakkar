@@ -412,11 +412,12 @@ extension WorkspaceSettingsScenario {
         return link
     }
 
-    /// The accessibility tree of `window` and the index right after the × of the copy line `path`.
+    /// The accessibility tree of the copy list's column of `window` and the index right after the × of the copy line
+    /// `path`.
     private static func afterRow(_ path: String, in window: NSWindow, s: ScenarioContext) throws
         -> ([AccessibleElement], Int)
     {
-        let elements = s.ui.accessibleElements(in: window)
+        let elements = listColumn(in: window, s: s)
         let remove = try copyRow(path, in: window, s: s).remove
         let index = try s.found(
             elements.firstIndex { $0.object === remove.object },
@@ -450,9 +451,24 @@ extension WorkspaceSettingsScenario {
         var remove: AccessibleElement
     }
 
+    /// The accessibility tree of `window` without the machine's fields when they stand beside the copy list.
+    ///
+    /// VoiceOver reads the wide card by rows across both columns: a field level with a line would come between it and
+    /// its controls or its warning.
+    static func listColumn(in window: NSWindow, s: ScenarioContext) -> [AccessibleElement] {
+        let elements = s.ui.accessibleElements(in: window)
+        func left(of name: String) -> CGFloat? {
+            elements.first { $0.role == .staticText && $0.name == name }?.object.accessibilityFrame?().minX
+        }
+        guard let fields = left(of: "Stored in"), let list = left(of: "Files for workspaces and agent copies"),
+            fields > list + 1
+        else { return elements }
+        return elements.filter { ($0.object.accessibilityFrame?().minX ?? 0) < fields }
+    }
+
     /// The line of the copy list whose path reads `title`: the buttons after it are `copy`, `sync`, ×.
     static func copyRow(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> CopyRowControls {
-        let elements = s.ui.accessibleElements(in: window)
+        let elements = listColumn(in: window, s: s)
         guard let index = elements.firstIndex(where: { $0.role == .staticText && $0.name == title }) else {
             throw ScenarioCheckFailure(expected: "a \(title) row", actual: s.ui.buttonSummary(in: window))
         }

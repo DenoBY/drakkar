@@ -4,25 +4,19 @@ import DrakkarModel
 import DrakkarState
 import SwiftUI
 
-/// Sizes of Workspace settings: a 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with
-/// `gap: 14px`, Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28
-/// tall; its mode segments 18 tall in a 1-point inset track.
+/// Sizes of Workspace settings: a 470-wide card, title row 44 tall, fields of a part 14 apart, Committed select
+/// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall; its mode segments 18 tall in a 1-point
+/// inset track.
 ///
-/// A project on several machines gets an 880-wide card in two columns, the machine's 360 wide, while the window holds
-/// it.
+/// The card is 880 wide in two columns, the machine's 360 wide, while the window holds it.
 enum WorkspaceSettingsMetrics {
     static let width = Scale.length(470)
-    /// The card of a project on several machines: the copy list of all machines at the left, a divider, the column of
-    /// the machine shown at the right.
+    /// The wide card: the copy list at the left, a divider, the column of the machine's settings at the right.
     static let wideWidth = Scale.length(880)
     static let machineColumnWidth = Scale.length(360)
     static let titleHeight = Scale.length(44)
-    static let bodyInsets = EdgeInsets(
-        top: Scale.length(14),
-        leading: Scale.length(16),
-        bottom: Scale.length(0),
-        trailing: Scale.length(16)
-    )
+    /// Between the fields of a part.
+    static let fieldGap = Scale.length(14)
     static let footerPadding = Scale.length(14)
     static let sharingWidth = Scale.length(120)
     static let sharingHeight = Scale.length(26)
@@ -70,23 +64,17 @@ enum WorkspaceSettingsMetrics {
     /// The machine list in the head of the machine's part: as wide as its choice up to 180, its open list 220 wide.
     static let machinePickerWidth = Scale.length(180)
     static let machineListWidth = Scale.length(220)
-    /// The parts of a project on several machines: `MACHINE` with the select, `padding: 12px 16px 16px`, then over
-    /// a divider `ALL MACHINES`, `padding: 12px 16px 0`, its list 10 under its head; each head 28 tall.
+    /// The parts of the card: the machine's settings, `padding: 12px 16px 16px`, under `MACHINE` with the select on
+    /// several machines; the copy list 10 under `ALL MACHINES` there; each head 28 tall.
     static let machinePartInsets = EdgeInsets(
         top: Scale.length(12),
         leading: Scale.length(16),
         bottom: Scale.length(16),
         trailing: Scale.length(16)
     )
-    static let sharedPartInsets = EdgeInsets(
-        top: Scale.length(12),
-        leading: Scale.length(16),
-        bottom: Scale.length(0),
-        trailing: Scale.length(16)
-    )
     static let sharedPartSpacing = Scale.length(10)
     static let partHeadHeight = Scale.length(28)
-    /// `ALL MACHINES` of a project on several machines in its column or over `MACHINE`: `padding: 12px 16px 16px`.
+    /// The copy list in its column or over the machine's settings: `padding: 12px 16px 16px`.
     static let filesPartInsets = EdgeInsets(
         top: Scale.length(12),
         leading: Scale.length(16),
@@ -138,9 +126,9 @@ struct WorkspaceSettingsContent: View {
 ///
 /// The folder of several repositories without git has only where they are stored and its files for
 /// workspaces; its projects' setups are theirs. Each field's note stands under its name, and the ports and variables
-/// and what copy and sync do wait behind ⓘ. A project on several machines shows the copy list of all machines beside
-/// the part of the machine shown, or over it in a window too narrow for both, and a line lacking on some machines says
-/// so on its own row, with Send.
+/// and what copy and sync do wait behind ⓘ. The copy list stands beside the machine's settings, or over them in a
+/// window too narrow for both. A project on several machines heads them `ALL MACHINES` and `MACHINE` with the
+/// machine's select, and a line lacking on some machines says so on its own row, with Send.
 struct WorkspaceSettingsView: View {
     @Bindable var form: WorkspaceSettingsForm
     /// The project list in the title, in the window of a folder of several repositories.
@@ -149,7 +137,7 @@ struct WorkspaceSettingsView: View {
     @Bindable var machines: WorkspaceSettingsMachines
     /// The body scrolls inside a card shorter than its content.
     var scrolls: Bool
-    /// A project on several machines shows its two parts side by side: the window holds the wide card.
+    /// The two parts side by side: the window holds the wide card.
     var isWide: Bool
     var done: () -> Void
     var cancel: () -> Void
@@ -169,11 +157,12 @@ struct WorkspaceSettingsView: View {
     /// The line of the copy list whose menu a right click opened, lit while it is open.
     @State private var menuRow: WorkspaceCopyRow.ID?
 
-    /// The project lives on several machines: the card splits into the machine's part and all machines'.
+    /// The project lives on several machines: its parts are headed `ALL MACHINES` and `MACHINE` with the select, and
+    /// a line lacking on some machines has Send.
     private var isSplit: Bool { machines.showsMachines }
 
     /// The two parts side by side.
-    private var isSideBySide: Bool { isSplit && isWide }
+    private var isSideBySide: Bool { isWide }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -275,22 +264,10 @@ struct WorkspaceSettingsView: View {
     }
 
     private func content() -> some View {
-        Group {
-            if isSplit {
-                stackedParts
-            } else {
-                VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
-                    machineFields
-                    copyList
-                }
-                .padding(WorkspaceSettingsMetrics.bodyInsets)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        stackedParts.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A project on several machines in a window too narrow for the wide card: what all machines share under `ALL
-    /// MACHINES`, then over a divider what is the machine's own under `MACHINE` and its select.
+    /// A window too narrow for the wide card: the copy list, then over a divider what is the machine's own.
     private var stackedParts: some View {
         VStack(alignment: .leading, spacing: 0) {
             allMachinesPart
@@ -299,8 +276,8 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// A project on several machines in the wide card: `ALL MACHINES` at the left, a divider, `MACHINE` at the right;
-    /// a column taller than the card scrolls on its own.
+    /// The wide card: the copy list at the left, a divider, the machine's own at the right; a column taller than the
+    /// card scrolls on its own.
     private var columns: some View {
         HStack(alignment: .top, spacing: 0) {
             scrolling { allMachinesPart }
@@ -311,22 +288,24 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// What all machines share: the copy list.
+    /// The copy list, which all machines share, under `ALL MACHINES` on several machines.
     private var allMachinesPart: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
-            partHead("ALL MACHINES") { EmptyView() }
+            if isSplit { partHead("ALL MACHINES") { EmptyView() } }
             copyList
         }
         .padding(WorkspaceSettingsMetrics.filesPartInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// What is the machine's own, under `MACHINE` and its select.
+    /// What is the machine's own, under `MACHINE` and its select on several machines.
     private var machinePart: some View {
-        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.bodyInsets.top) {
-            partHead("MACHINE") { machinePicker }
-                // The list opens over the fields under it.
-                .zIndex(2)
+        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.fieldGap) {
+            if isSplit {
+                partHead("MACHINE") { machinePicker }
+                    // The list opens over the fields under it.
+                    .zIndex(2)
+            }
             machineFields
         }
         .padding(WorkspaceSettingsMetrics.machinePartInsets)
@@ -467,11 +446,8 @@ struct WorkspaceSettingsView: View {
     /// `Stored in [Only me | Project]`, Committed / Kept local for the file, and what that means; the line under it
     /// names the machine.
     private var storedIn: some View {
-        // On several machines the line is a part's own, as in the rest of the part.
-        VStack(
-            alignment: .leading,
-            spacing: isSplit ? WorkspaceSettingsMetrics.bodyInsets.top : DesignTokens.Space.s6
-        ) {
+        // The line is a part's own, as in the rest of the part.
+        VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.fieldGap) {
             HStack(spacing: DesignTokens.Space.s10) {
                 Text("Stored in").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                 SettingsSegmented(
@@ -518,7 +494,7 @@ struct WorkspaceSettingsView: View {
             // The Committed list opens over the line under it.
             .zIndex(1)
             Text(isSplit ? WorkspaceSettingsForm.machineLead + " " + storedInLine : storedInLine)
-                .font(isSplit ? fonts.font(DesignTokens.Text.caption) : fonts.small)
+                .font(fonts.font(DesignTokens.Text.caption))
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .fixedSize(horizontal: false, vertical: true)
         }

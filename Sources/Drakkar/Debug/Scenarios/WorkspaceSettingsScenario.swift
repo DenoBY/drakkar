@@ -9,7 +9,9 @@ import Foundation
 
 /// Workspace settings from the first New workspace on, then the synced lines.
 ///
-/// The question names the ignored `vendor/`, Set up… makes the workspace after Done with `vendor/` in it, Esc with the
+/// The question names the ignored `vendor/`; the sheet is the wide card, the files beside the machine's settings,
+/// one column, the files on top, in the window at its smallest. Set up… makes the workspace after Done with `vendor/`
+/// in it, Esc with the
 /// caret in Setup closes the sheet without saving, Stored in Project writes `.drakkar/workspace/workspace.json` and
 /// Only me moves it back, a setup claude saves through Drakkar's tool waits for Allow (then claude reads it with
 /// `workspace_settings` and runs it again with `run_workspace_setup`), and a script in `.drakkar/workspace/` stays out
@@ -65,7 +67,8 @@ enum WorkspaceSettingsScenario {
             "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
-            "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; Set up… and Done make the workspace "
+            "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; the sheet shows the files beside the "
+            + "fields, over them in the smallest window; Set up… and Done make the workspace "
             + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace/workspace.json, "
             + "Only me › Move deletes it; claude's "
             + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
@@ -146,9 +149,21 @@ enum WorkspaceSettingsScenario {
             let notes = names.filter { $0.contains("$DRAKKAR_") || $0.contains("edits stay") }
             try s.check(notes.isEmpty, "no line on the variables or copy and sync", got: notes.joined(separator: " | "))
             _ = try s.ui.accessibleButton("Copy and sync", in: window)
+            // The wide card: the files at the left, the machine's settings beside them, no machine's heads.
+            let files = try frameOf(filesTitle, in: window, s: s)
+            let fields = try frameOf("Stored in", in: window, s: s)
+            try s.check(
+                files.maxX < fields.minX && abs(files.minY - fields.minY) < files.height,
+                "the files beside Stored in, at its left",
+                got: "files at \(files), Stored in at \(fields)"
+            )
+            for head in ["ALL MACHINES", "MACHINE"] {
+                try s.check(!s.ui.showsText(head, in: window), "no “\(head)”", got: "shown")
+            }
         }
         await s.shot("settings", of: window)
         try await WorkspaceSettingsMachinesScenario.showHelp(in: window, s: s)
+        try await lookNarrow(window, s: s)
 
         var made: WorkspaceModel?
         try await s.step("Click Done", within: .seconds(30)) {
@@ -538,6 +553,42 @@ enum WorkspaceSettingsScenario {
             )
             try s.check(s.disk.exists(ran), "the setup ran in the workspace", got: "no \(ran.lastPathComponent)")
         }
+    }
+
+    private static let filesTitle = "Files for workspaces and agent copies"
+
+    /// The window at its smallest shows the card in one column, the files over the machine's settings; the window
+    /// then takes its size back.
+    private static func lookNarrow(_ window: NSWindow, s: ScenarioContext) async throws {
+        let frame = window.frame
+        try await s.useSmallestWindow(window)
+        try await s.step("Look at Workspace settings in the narrow window") {
+        } expect: {
+            let files = try frameOf(filesTitle, in: window, s: s)
+            let fields = try frameOf("Stored in", in: window, s: s)
+            try s.check(
+                files.minY > fields.maxY && abs(files.minX - fields.minX) < 2,
+                "the files over Stored in",
+                got: "files at \(files), Stored in at \(fields)"
+            )
+        }
+        await s.shot("narrow", of: window)
+        try await s.prepare("The user gives the window its size back") {
+            window.setFrame(frame, display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+        try await s.step("Look at Workspace settings in the wide window again") {
+        } expect: {
+            let files = try frameOf(filesTitle, in: window, s: s)
+            let fields = try frameOf("Stored in", in: window, s: s)
+            try s.check(files.maxX < fields.minX, "the files beside Stored in", got: "files at \(files)")
+        }
+    }
+
+    /// The frame on screen of the first text of `window` that reads `text`.
+    private static func frameOf(_ text: String, in window: NSWindow, s: ScenarioContext) throws -> NSRect {
+        let element = s.ui.accessibleElements(in: window).first { $0.role == .staticText && $0.name == text }
+        return try s.found(element?.object.accessibilityFrame?(), "“\(text)” on the card")
     }
 
     /// A helper script in `.drakkar/workspace/` that git does not track, and a `.drakkar/workspace/` row someone added

@@ -171,7 +171,7 @@ final class WorkspaceSettingsSheet {
 
     /// Sizes the card to its content, at most the window less a margin; the body scrolls beyond that.
     ///
-    /// A project on several machines takes the wide card in two columns while the window holds it with its margin.
+    /// The card is wide, in two columns, while the window holds it with its margin.
     ///
     /// - Parameter measuring: Measures the content again; without it, as when the window resizes, the last height
     ///   serves unless the layout changes.
@@ -186,7 +186,7 @@ final class WorkspaceSettingsSheet {
             selection.waitingProjects, machines.found
         )
         let room = host.bounds.width - WorkspaceSettingsMetrics.windowMargin
-        let wide = machines.showsMachines && room >= WorkspaceSettingsMetrics.wideWidth
+        let wide = room >= WorkspaceSettingsMetrics.wideWidth
         let ideal =
             !measuring && wide == isWide && idealHeight != nil
             ? idealHeight ?? 0

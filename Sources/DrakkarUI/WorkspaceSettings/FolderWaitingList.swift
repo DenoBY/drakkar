@@ -20,7 +20,7 @@ struct FolderWaitingList: View {
             AllowBoxHead(text: WorkspaceSettingsForm.waitingHead(projects.count))
             ForEach(Array(projects.enumerated()), id: \.element.index) { offset, project in
                 box(project, isPrimary: !many)
-                    .padding(.top, offset == 0 ? DesignTokens.Space.s6 : WorkspaceSettingsMetrics.bodyInsets.top)
+                    .padding(.top, offset == 0 ? DesignTokens.Space.s6 : WorkspaceSettingsMetrics.fieldGap)
             }
             HStack(spacing: DesignTokens.Space.s12) {
                 AllowBoxCaption(text: WorkspaceSettingsForm.waitingNote)
