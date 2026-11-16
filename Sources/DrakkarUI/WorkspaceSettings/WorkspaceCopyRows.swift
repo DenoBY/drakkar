@@ -215,18 +215,7 @@ extension WorkspaceSettingsForm {
     /// The tooltip of Add file or folder.
     static let addHint = "Pick an untracked file or folder of the project"
 
-    /// The note under the copy list.
-    ///
-    /// - Parameters:
-    ///   - fromRepository: Whether the list comes from the repository.
-    ///   - copyListFiles: The agents' copy-list files read without a project file, such as `.worktreeinclude`.
-    /// - Returns: What the list keeps and where it comes from.
-    static func copyNote(fromRepository: Bool, copyListFiles: [String]) -> String {
-        copyHelp.map { $0 + " " }.joined()
-            + copySource(fromRepository: fromRepository, copyListFiles: copyListFiles)
-    }
-
-    /// What copy and sync do: the note under the copy list, and the help under ⓘ of a project on several machines.
+    /// What copy and sync do: the help under ⓘ beside the copy list.
     static let copyHelp = [
         "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original.",
         "Folders are cloned on APFS: no extra space, a big one takes a few seconds.",

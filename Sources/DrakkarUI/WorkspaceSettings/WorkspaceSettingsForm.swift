@@ -443,8 +443,8 @@ final class WorkspaceSettingsForm {
     /// What the line under Stored in of a project on several machines begins with.
     static let machineLead = "Its own on each machine."
 
-    /// The help under ⓘ beside Setup of a project on several machines, a paragraph each, names of variables in
-    /// backticks: the ports each workspace gets, then the variables setup, full setup and teardown get.
+    /// The help under ⓘ beside Setup, a paragraph each, names of variables in backticks: the ports each workspace
+    /// gets, then the variables setup, full setup and teardown get.
     ///
     /// - Parameters:
     ///   - place: Where the card shows the settings: a repository of a folder of several has its ports and its folder
@@ -515,7 +515,7 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    /// Under the copy list of the folder: what becomes of the files it does not name.
+    /// The help under ⓘ beside the copy list of the folder: what becomes of the files it does not name.
     static func folderCopyNote(_ folder: String) -> String {
         "Other files of \(folder) are linked into each workspace as they are. Copy: made once, edits stay. "
             + "Sync: edits come back on Merge."

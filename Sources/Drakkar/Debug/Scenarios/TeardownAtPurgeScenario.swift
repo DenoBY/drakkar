@@ -149,7 +149,7 @@ enum TeardownAtPurgeScenario {
         } expect: {
             try s.check(s.ui.showsText("Teardown failed", in: window), "the Teardown failed section", got: "none")
             try s.check(
-                s.ui.showsText("runs when a deleted workspace is erased", in: window),
+                s.ui.showsText("Runs when a deleted workspace is erased.", in: window),
                 "the Teardown hint",
                 got: ""
             )

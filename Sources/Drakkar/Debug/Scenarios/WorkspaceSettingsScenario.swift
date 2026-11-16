@@ -134,8 +134,21 @@ enum WorkspaceSettingsScenario {
         try await s.step("Look at the copy list") {
         } expect: {
             try s.check(s.ui.showsText("vendor/", in: window), "a vendor/ row", got: s.ui.buttonSummary(in: window))
+            // Each note stands under its field's name, as on several machines.
+            for text in [
+                "Runs in each new workspace, not in agent copies.", "Runs when a deleted workspace is erased.",
+                "Also reads .worktreeinclude if there is one.",
+            ] {
+                try s.check(s.ui.showsText(text, in: window), "“\(text)”", got: "none")
+            }
+            // The ports, the variables and what copy and sync do wait behind ⓘ.
+            let names = s.ui.accessibleElements(in: window).map(\.name)
+            let notes = names.filter { $0.contains("$DRAKKAR_") || $0.contains("edits stay") }
+            try s.check(notes.isEmpty, "no line on the variables or copy and sync", got: notes.joined(separator: " | "))
+            _ = try s.ui.accessibleButton("Copy and sync", in: window)
         }
         await s.shot("settings", of: window)
+        try await WorkspaceSettingsMachinesScenario.showHelp(in: window, s: s)
 
         var made: WorkspaceModel?
         try await s.step("Click Done", within: .seconds(30)) {

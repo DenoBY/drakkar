@@ -454,7 +454,7 @@ struct WorkspaceSettingsMachinesTests {
         #expect(card.meta(of: row) == "not found")
     }
 
-    @Test("On several machines each note is a sentence under its name, and the ports and variables wait behind ⓘ")
+    @Test("Each note is a sentence under its name, and the ports and variables wait behind ⓘ")
     func help() {
         #expect(
             WorkspaceSettingsForm.noteSentence("runs when a deleted workspace is erased")

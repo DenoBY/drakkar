@@ -326,21 +326,17 @@ struct WorkspaceSettingsCopyListTests {
         #expect(WorkspaceSettingsForm.chooseFilesTitle == "Choose file or folder…")
     }
 
-    @Test("The note under the list, on this Mac and from the repository")
-    func note() {
+    @Test("The caption under the list's name says where the list comes from")
+    func caption() {
         #expect(
-            WorkspaceSettingsForm.copyNote(fromRepository: false, copyListFiles: AgentAdapters.registry.copyListFiles)
-                == "Copy: made once, edits stay. Sync: edits come back on Merge; agent copies use the original. "
-                + "Folders are cloned on APFS: no extra space, a big one takes a few seconds. "
-                + "Also reads .worktreeinclude if there is one."
+            WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: AgentAdapters.registry.copyListFiles)
+                == "Also reads .worktreeinclude if there is one."
         )
         #expect(
-            WorkspaceSettingsForm.copyNote(fromRepository: true, copyListFiles: AgentAdapters.registry.copyListFiles)
-                .hasSuffix(
-                    "a few seconds. The list comes from the repository: .drakkar/workspace/workspace.json or .worktreeinclude."
-                )
+            WorkspaceSettingsForm.copySource(fromRepository: true, copyListFiles: AgentAdapters.registry.copyListFiles)
+                == "The list comes from the repository: .drakkar/workspace/workspace.json or .worktreeinclude."
         )
-        #expect(WorkspaceSettingsForm.copyNote(fromRepository: false, copyListFiles: []).hasSuffix("few seconds. "))
+        #expect(WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: []).isEmpty)
     }
 
     @Test("On several machines the caption says what a machine lacking a name does, then where the list comes from")

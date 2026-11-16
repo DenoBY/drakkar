@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Sizes of Workspace settings: a 470-wide card, title row 44 tall, body `padding: 14px 16px 0` with
 /// `gap: 14px`, Committed select 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28
-/// tall; the tag of a line 18 tall, its mode segments 18 tall in a 1-point inset track.
+/// tall; its mode segments 18 tall in a 1-point inset track.
 ///
 /// A project on several machines gets an 880-wide card in two columns, the machine's 360 wide, while the window holds
 /// it.
@@ -24,9 +24,6 @@ enum WorkspaceSettingsMetrics {
         trailing: Scale.length(16)
     )
     static let footerPadding = Scale.length(14)
-    static let agentLabelHeight = Scale.length(18)
-    static let agentLabelPadding = Scale.length(6)
-    static let agentLabelRadius: CGFloat = 4
     static let sharingWidth = Scale.length(120)
     static let sharingHeight = Scale.length(26)
     static let fieldInsets = EdgeInsets(
@@ -96,9 +93,7 @@ enum WorkspaceSettingsMetrics {
         bottom: Scale.length(16),
         trailing: Scale.length(16)
     )
-    /// The line about `$DRAKKAR_WORKSPACE` sits this much closer to Teardown than the fields to each other.
-    static let envNoteLift = Scale.length(4)
-    /// ⓘ beside a field's name on several machines: a 16 square, its help 320 wide.
+    /// ⓘ beside a field's name: a 16 square, its help 320 wide.
     static let infoSide = Scale.length(16)
     static let infoWidth = Scale.length(320)
     /// The menu of Send of a line, and the chevron of Send ▾ that opens it.
@@ -142,10 +137,10 @@ struct WorkspaceSettingsContent: View {
 /// The Workspace settings card: where the settings are stored, setup, full setup, teardown, files to copy.
 ///
 /// The folder of several repositories without git has only where they are stored and its files for
-/// workspaces; its projects' setups are theirs. A project on several machines shows the copy list of all machines
-/// beside the part of the machine shown, or over it in a window too narrow for both; each field's note stands under its
-/// name, the ports and variables and what copy and sync do wait behind ⓘ, and a line lacking on some machines says so
-/// on its own row, with Send.
+/// workspaces; its projects' setups are theirs. Each field's note stands under its name, and the ports and variables
+/// and what copy and sync do wait behind ⓘ. A project on several machines shows the copy list of all machines beside
+/// the part of the machine shown, or over it in a window too narrow for both, and a line lacking on some machines says
+/// so on its own row, with Send.
 struct WorkspaceSettingsView: View {
     @Bindable var form: WorkspaceSettingsForm
     /// The project list in the title, in the window of a folder of several repositories.
@@ -409,26 +404,14 @@ struct WorkspaceSettingsView: View {
         storedIn.zIndex(1)
         changedScriptsBox
         allowBox(over: .setup)
-        if isSplit {
-            // The ports and the variables wait behind ⓘ.
-            field(
-                "Setup",
-                note: "runs in each new workspace, not in agent copies",
-                text: $form.setup,
-                waits: waits(.setup),
-                help: .commands
-            )
-        } else {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-                field(
-                    "Setup",
-                    note: "runs in each new workspace, not in agent copies",
-                    text: $form.setup,
-                    waits: waits(.setup)
-                )
-                portsNote
-            }
-        }
+        // The ports and the variables wait behind ⓘ.
+        field(
+            "Setup",
+            note: "runs in each new workspace, not in agent copies",
+            text: $form.setup,
+            waits: waits(.setup),
+            help: .commands
+        )
         allowBox(over: .fullSetup)
         field(
             "Full setup",
@@ -443,8 +426,6 @@ struct WorkspaceSettingsView: View {
             text: $form.teardown,
             waits: waits(.teardown)
         )
-        // It is about the commands above.
-        if !isSplit { envNote.padding(.top, -WorkspaceSettingsMetrics.envNoteLift) }
         if !form.failedTeardowns.isEmpty { failedTeardowns }
         if form.languageServersAllowed { languageServersLine }
     }
@@ -631,33 +612,24 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Fields
 
-    /// A field's name and its note: at its right, or on several machines under it as a line of its own.
-    @ViewBuilder
+    /// A field's name, its ⓘ after it, and its note under it as a line of its own.
     private func header(_ label: String, note: String, help: WorkspaceSettingsHelp? = nil) -> some View {
-        if isSplit {
-            splitHeader(label, caption: WorkspaceSettingsForm.noteSentence(note), help: help)
-        } else {
-            HStack(alignment: .firstTextBaseline) {
-                Text(label)
-                Spacer(minLength: DesignTokens.Space.s8)
-                Text(note)
-            }
-            .font(fonts.small)
-            .foregroundStyle(Theme.Color.textMuted.color)
-        }
+        header(label, caption: WorkspaceSettingsForm.noteSentence(note), help: help)
     }
 
-    /// The name of a field on several machines, its ⓘ after it, and its caption under it.
-    private func splitHeader(_ label: String, caption: String, help: WorkspaceSettingsHelp?) -> some View {
+    /// A field's name, its ⓘ after it, and its caption under it; no line for an empty caption.
+    private func header(_ label: String, caption: String, help: WorkspaceSettingsHelp?) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
             HStack(spacing: DesignTokens.Space.s6) {
                 Text(label).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
                 if let help { WorkspaceSettingsHelpButton(help: help, form: form) }
             }
-            Text(caption)
-                .font(fonts.font(DesignTokens.Text.caption))
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
+            if !caption.isEmpty {
+                Text(caption)
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -798,16 +770,9 @@ struct WorkspaceSettingsView: View {
     private var copyList: some View {
         let rows = form.copyRows
         let name = form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies"
-        return VStack(
-            alignment: .leading,
-            spacing: isSplit ? WorkspaceSettingsMetrics.sharedPartSpacing : DesignTokens.Space.s6
-        ) {
-            if isSplit {
-                // What copy and sync do waits behind ⓘ.
-                splitHeader(name, caption: machinesCopyCaption, help: .copy)
-            } else {
-                header(name, note: "")
-            }
+        return VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
+            // What copy and sync do waits behind ⓘ.
+            header(name, caption: copyCaption, help: .copy)
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     copyRow(row)
@@ -836,33 +801,18 @@ struct WorkspaceSettingsView: View {
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
             )
             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
-            if !isSplit {
-                Text(copyNote)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 
-    /// The note under the copy list of a project on one machine.
-    private var copyNote: String {
-        form.place == .folder
-            ? WorkspaceSettingsForm.folderCopyNote(form.projectName)
-            : WorkspaceSettingsForm.copyNote(
-                fromRepository: form.snapshot.copyFromRepository,
-                copyListFiles: form.snapshot.copyListFiles
-            )
-    }
-
-    /// The caption under the name of the copy list of a project on several machines.
-    private var machinesCopyCaption: String {
-        form.place == .folder
-            ? WorkspaceSettingsForm.machinesCopyLead
-            : WorkspaceSettingsForm.machinesCopyCaption(
-                fromRepository: form.snapshot.copyFromRepository,
-                copyListFiles: form.snapshot.copyListFiles
-            )
+    /// The caption under the name of the copy list: where the list comes from, after what a machine lacking a name
+    /// does on several machines.
+    private var copyCaption: String {
+        if form.place == .folder { return isSplit ? WorkspaceSettingsForm.machinesCopyLead : "" }
+        let fromRepository = form.snapshot.copyFromRepository
+        let files = form.snapshot.copyListFiles
+        return isSplit
+            ? WorkspaceSettingsForm.machinesCopyCaption(fromRepository: fromRepository, copyListFiles: files)
+            : WorkspaceSettingsForm.copySource(fromRepository: fromRepository, copyListFiles: files)
     }
 
     /// Add file or folder: the presets to suggest in a menu under it, else the system's open panel.
@@ -1032,8 +982,8 @@ struct WorkspaceSettingsView: View {
                     help:
                         "Drakkar keeps .drakkar/workspace/ out of git and gives every workspace and agent copy its scripts"
                 )
-                // The labels stand in one column on several machines: this row keeps the room of `copy | sync`.
-                if isSplit { modeSlot(row) { EmptyView() } }
+                // The labels stand in one column: this row keeps the room of `copy | sync`.
+                modeSlot(row) { EmptyView() }
             case .line:
                 if let preset = row.preset {
                     rowLabel(preset.agent, help: WorkspaceSettingsForm.tagHint(preset))
@@ -1119,86 +1069,24 @@ struct WorkspaceSettingsView: View {
         .fixedSize()
     }
 
-    /// The place of `copy | sync` in a row: on several machines as wide as the control in every row, so the labels
-    /// before it stand in one column.
-    @ViewBuilder
+    /// The place of `copy | sync` in a row: as wide as the control in every row, so the labels before it stand in
+    /// one column.
     private func modeSlot(_ row: WorkspaceCopyRow, @ViewBuilder content: () -> some View) -> some View {
-        if isSplit {
-            ZStack(alignment: .trailing) {
-                modeSegments(row).hidden().accessibilityHidden(true)
-                content()
-            }
-        } else {
+        ZStack(alignment: .trailing) {
+            modeSegments(row).hidden().accessibilityHidden(true)
             content()
         }
     }
 
-    /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/workspace/`; a tag on one
-    /// machine, plain as `folder` is on several.
-    @ViewBuilder
+    /// The grey label of a line: the agent that reads a preset, `scripts` of `.drakkar/workspace/`, plain as `folder`
+    /// is.
     private func rowLabel(_ text: String, help: String) -> some View {
-        let label = Text(text)
+        Text(text)
             .font(fonts.font(DesignTokens.Text.caption))
             .foregroundStyle(Theme.Color.textMuted.color)
             .lineLimit(1)
             .fixedSize()
-        if isSplit {
-            label.help(help)
-        } else {
-            label
-                .padding(.horizontal, WorkspaceSettingsMetrics.agentLabelPadding)
-                .frame(height: WorkspaceSettingsMetrics.agentLabelHeight)
-                .background(
-                    RoundedRectangle(cornerRadius: WorkspaceSettingsMetrics.agentLabelRadius)
-                        .fill(Theme.Color.borderDivider.color)
-                )
-                .help(help)
-        }
-    }
-
-    /// The block of ports each workspace gets, read-only under Setup.
-    private var portsNote: some View {
-        let mono = fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size)
-        let port = Text("$PORT").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let last = Text("$DRAKKAR_PORT_BASE+9").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        // In a workspace of a folder each project has its own ten, by its place in the folder.
-        let owner = if case .member = form.place { "Each project of a workspace" } else { "Each workspace" }
-        return HStack(spacing: DesignTokens.Space.s6) {
-            SettingsIcon(data: Icon.info.pathData)
-                .icon(size: WorkspaceSettingsMetrics.portsIcon, color: Theme.Color.textMuted.color)
-            Text("\(owner) gets 10 ports: \(port), \(base)…\(last)")
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private var envNote: some View {
-        let mono = fonts.font(DesignTokens.Text.monoSmall, size: DesignTokens.Text.caption.size)
-        let name = Text("$DRAKKAR_WORKSPACE").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let index = Text("$DRAKKAR_WORKSPACE_INDEX").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let key = Text("$DRAKKAR_WORKSPACE_KEY").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let base = Text("$DRAKKAR_PORT_BASE").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let names = Text(
-            "Setup, full setup and teardown get \(name) (ws-4), \(index) (4) and \(key) (ws_4) for database names; ports come from \(base)."
-        )
-        guard case .member(let folder) = form.place else {
-            // Ports come from the workspace's block (the line under Setup), not from its number.
-            return
-                names
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        let subfolder = Text("\(form.projectName)/").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        let projects = Text("$DRAKKAR_PROJECTS").font(mono).foregroundStyle(Theme.Color.textBody.color)
-        return Text(
-            "\(names) In a workspace of \(folder) they run in its \(subfolder) folder; \(projects) lists the projects in it."
-        )
-        .font(fonts.small)
-        .foregroundStyle(Theme.Color.textMuted.color)
-        .fixedSize(horizontal: false, vertical: true)
+            .help(help)
     }
 
     // MARK: - Language servers
@@ -1301,7 +1189,7 @@ struct WorkspaceSettingsView: View {
     }
 }
 
-/// The help behind an ⓘ of the card of a project on several machines.
+/// The help behind an ⓘ beside a field's name.
 enum WorkspaceSettingsHelp {
     /// Beside Setup: the ports each workspace gets and the variables the commands get.
     case commands

@@ -139,7 +139,7 @@ enum WorkspaceSettingsMachinesScenario {
     }
 
     /// ⓘ beside Setup shows the ports and the variables; Esc closes it.
-    private static func showHelp(in window: NSWindow, s: ScenarioContext) async throws {
+    static func showHelp(in window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Click ⓘ beside Setup") {
             try s.user.press(try s.ui.accessibleButton("Ports and variables", in: window))
         } expect: {
