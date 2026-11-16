@@ -50,8 +50,8 @@ final class WorkspaceSettingsMachines {
     @ObservationIgnored private var isCounting = false
     /// Counts the machines picked: a machine still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
-    /// The question of Share with all machines on screen, while it waits for the user.
-    var pendingShare: ShareQuestion?
+    /// The question of Share with all machines or of Choose on screen, while it waits for the user.
+    var pendingQuestion: ShareQuestion?
     /// The machine whose version each line shared on this card keeps, by the line's normalized path: the answers to
     /// the question of Share with all machines, handed to the runner on Done.
     @ObservationIgnored var chosenVersions: [String: String] = [:]

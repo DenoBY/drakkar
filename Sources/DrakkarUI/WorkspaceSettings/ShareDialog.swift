@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the question of Share with all machines: 440 wide, a choice 28 tall with its 14-point ring.
+/// Sizes of the question of which version stays: 440 wide, a choice 28 tall with its 14-point ring.
 private enum ShareMetrics {
     static let width = Scale.length(440)
     static let choiceHeight = Scale.length(28)
@@ -10,23 +10,22 @@ private enum ShareMetrics {
     static let ringDot: CGFloat = 6
 }
 
-/// The question of Share with all machines of a line whose versions differ on the machines: `docs/ differs on This Mac
-/// and HardBox`, a choice per machine that has it with when it changed, and Share, grey until one is picked.
+/// The question of which version of a line every machine keeps, a choice per machine with when it changed, and the
+/// button that keeps the one picked, grey until one is: ↵.
 ///
-/// Share keeps the version picked on every machine and puts the others in the Trash, which brings them back: ↵.
+/// Share with all machines of a line whose versions differ asks `docs/ differs on This Mac and HardBox`, Share moving
+/// the line; Choose of a shared line changed on several machines asks `docs/ changed on this Mac and HardBox`, Keep
+/// sending the version picked to the others at once. The others go to the Trash, which brings them back.
 @MainActor
 enum ShareDialog {
     /// - Parameters:
     ///   - question: The line and its versions.
-    ///   - answer: Told the version picked on Share; `nil` on Cancel and Esc.
+    ///   - answer: Told the version picked on Share or Keep; `nil` on Cancel and Esc.
     /// - Returns: The dialog, to show over the card.
     static func make(_ question: ShareQuestion, answer: @escaping (ShareVersion?) -> Void) -> DialogView {
         let count = question.versions.count
-        let text = TextLabel(
-            WorkspaceSettingsForm.shareQuestionText(machines: count),
-            style: DesignTokens.Text.body,
-            color: Theme.Color.textBody
-        ).wraps()
+        let words = ShareWords(question)
+        let text = TextLabel(words.text, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
         let choices = question.versions.map(ShareChoiceRow.init(version:))
         let list = ShareChoiceList(choices)
         let note = TextLabel(
@@ -35,24 +34,21 @@ enum ShareDialog {
             color: Theme.Color.textMuted
         ).wraps()
         let cancel = ChromeButton("Cancel", style: .plain)
-        let share = ChromeButton("Share", style: .primary)
-        share.isEnabled = false
+        let confirmButton = ChromeButton(words.button, style: .primary)
+        confirmButton.isEnabled = false
         let dialog = DialogView(
-            title: WorkspaceSettingsForm.shareQuestionTitle(
-                question.row.title,
-                machines: question.versions.map(\.name)
-            ),
+            title: words.title,
             width: ShareMetrics.width,
             body: TextDialogBody([text, list, note], spacing: DesignTokens.Space.s8),
-            hint: [.confirm("share"), .cancel],
-            buttons: [cancel, share]
+            hint: [.confirm(words.button.lowercased()), .cancel],
+            buttons: [cancel, confirmButton]
         )
         var picked: ShareVersion?
         for choice in choices {
             choice.onClick = {
                 picked = choice.version
                 for other in choices { other.isOn = other === choice }
-                share.isEnabled = true
+                confirmButton.isEnabled = true
             }
         }
         let confirm = {
@@ -60,10 +56,32 @@ enum ShareDialog {
             answer(picked)
         }
         cancel.onPress = { answer(nil) }
-        share.onPress = confirm
+        confirmButton.onPress = confirm
         dialog.onCancel = { answer(nil) }
         dialog.onDefault = confirm
         return dialog
+    }
+}
+
+/// What the question says: its title, its first line and its button.
+@MainActor
+private struct ShareWords {
+    let title: String
+    let text: String
+    let button: String
+
+    init(_ question: ShareQuestion) {
+        let names = question.versions.map(\.name)
+        switch question.kind {
+        case .share:
+            title = WorkspaceSettingsForm.shareQuestionTitle(question.row.title, machines: names)
+            text = WorkspaceSettingsForm.shareQuestionText(machines: names.count)
+            button = WorkspaceSettingsForm.shareButtonTitle
+        case .choose:
+            title = WorkspaceSettingsForm.chooseQuestionTitle(question.row.title, machines: names)
+            text = WorkspaceSettingsForm.chooseQuestionText
+            button = WorkspaceSettingsForm.keepButtonTitle
+        }
     }
 }
 

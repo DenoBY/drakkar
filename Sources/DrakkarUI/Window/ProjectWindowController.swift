@@ -97,6 +97,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 self.showWorkspaceSettings(for: project)
             }
         }
+        presenter.chooseSharedVersion = { [weak self] project, line in
+            guard let self else { return }
+            if let choose = self.hooks.chooseSharedVersion {
+                choose(project, line)
+            } else {
+                self.showWorkspaceSettings(for: project, choosing: line)
+            }
+        }
         notices = NoticeStack(store: store, window: window, place: .project(model.id), presenter: presenter)
         notices?.source = { [weak model] in model?.selectedProject?.noticeSource ?? .app }
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -263,13 +271,20 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     ///   - machines: The machines the card offers in place of the project's places, as the window harness shows
     ///     them.
     ///   - opensMachineList: Opens the machine list, as the window harness shows it.
+    ///   - line: The shared line (`docs/`) whose question of which version every machine keeps shows over the card;
+    ///     a card of the project already open asks it.
     package func showWorkspaceSettings(
         for project: ProjectStore,
         onDone: (() -> Void)? = nil,
         opensList: Bool = false,
         machines: [WorkspaceSettingsMachine]? = nil,
-        opensMachineList: Bool = false
+        opensMachineList: Bool = false,
+        choosing line: String? = nil
     ) {
+        if let line, let open = workspaceSettingsSheet, open.shows(project) {
+            open.choose(line)
+            return
+        }
         guard let window, workspaceSettingsSheet?.isAboutToAppear != true else { return }
         let marks = hooks.machines
         let sheet = WorkspaceSettingsSheet(
@@ -280,6 +295,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             onDone: onDone
         )
         workspaceSettingsSheet = sheet
+        if let line { sheet.choose(line) }
         sheet.show(in: window)
         if opensList { sheet.openProjectList() }
         if opensMachineList { sheet.openMachineList() }

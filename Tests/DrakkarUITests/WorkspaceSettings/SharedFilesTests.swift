@@ -1,3 +1,4 @@
+import AppKit
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -164,7 +165,26 @@ struct SharedFilesTests {
         let again = fixture.app.noticeCenter.stacks.values.flatMap(\.self) + fixture.app.noticeCenter.history
         #expect(again.filter { $0.content == .sharedFiles(conflict) }.count == 1)
 
-        fixture.runner.choose("notes.md", of: fixture.mac, on: "box")
+        // Choose, beside the line or on the notice, asks which version every machine keeps; Cancel keeps both.
+        let card = WorkspaceSettingsMachines(project: fixture.mac, machines: fixture.machines)
+        await card.firstRead()
+        card.askToChoose(line: "notes.md")
+        let cancelled = try #require(card.pendingQuestion)
+        card.answer(cancelled, with: nil)
+        #expect(card.pendingQuestion == nil)
+        #expect(await fixture.settled())
+        #expect(fixture.read("notes.md", on: fixture.box) == "box\n")
+        #expect(!fixture.runner.conflicts.isEmpty)
+
+        card.askToChoose(line: "notes.md")
+        let question = try #require(card.pendingQuestion)
+        #expect(question.kind == .choose)
+        #expect(question.row.pattern == "notes.md")
+        #expect(question.versions.map(\.name) == ["this Mac", "HardBox"])
+        #expect(question.versions.map(\.machine) == ["mac", "box"])
+        #expect(question.versions.allSatisfy { $0.modified != nil })
+        card.answer(question, with: question.versions[1])
+        #expect(card.pendingQuestion == nil)
         #expect(await fixture.settled())
         #expect(fixture.read("notes.md", on: fixture.mac) == "box\n")
         #expect(fixture.trashed.count == 1)
@@ -312,7 +332,7 @@ struct SharedFilesTests {
         #expect(await card.readShareQuestion(of: same) == nil)
         card.askToShare(same)
         #expect(await eventually { card.form.sharedRows.contains { $0.title == "todo.md" } })
-        #expect(card.pendingShare == nil)
+        #expect(card.pendingQuestion == nil)
     }
 
     @Test(
@@ -370,6 +390,36 @@ struct SharedFilesTests {
             WorkspaceSettingsForm.statusHint(of: SharedLineStatus(state: .conflict(sides)))
                 == "Changed on this Mac, HardBox and dev-1 since they were last the same"
         )
-        #expect(WorkspaceSettingsForm.versionTitle("this Mac") == "This Mac's version")
+    }
+
+    @Test("Choose asks with a choice per machine that changed the line, with when, and Keep grey until one is picked")
+    func chooseDialog() throws {
+        let changed = Date(timeIntervalSinceNow: -60)
+        let versions = ["this Mac", "HardBox", "dev-1"].map { ShareVersion(machine: $0, name: $0, modified: changed) }
+        let row = WorkspaceCopyRow(pattern: "docs", title: "docs/", kind: .line)
+        var answers: [ShareVersion?] = []
+        let dialog = ShareDialog.make(ShareQuestion(kind: .choose, row: row, versions: versions)) { answers.append($0) }
+        func subtree(_ view: NSView) -> [NSView] { view.subviews.flatMap { [$0] + subtree($0) } }
+        let texts = subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+        for text in [
+            "docs/ changed on this Mac, HardBox and dev-1", "Every machine keeps one version.",
+            "The others go to the Trash on their machines.",
+        ] {
+            #expect(texts.contains(text), "\(texts)")
+        }
+        let when = WorkspaceSettingsForm.changedWhen(changed)
+        #expect(texts.contains("This Mac's — \(when)"), "\(texts)")
+        let choices = subtree(dialog).compactMap { $0 as? ClickableSurface }.filter {
+            $0.accessibilityRole() == .radioButton
+        }
+        #expect(choices.compactMap { $0.accessibilityLabel() } == versions.map(WorkspaceSettingsForm.shareChoice))
+        let keep = try #require(subtree(dialog).compactMap { $0 as? ChromeButton }.first { $0.title == "Keep" })
+        #expect(!keep.isEnabled)
+        dialog.onDefault?()
+        #expect(answers.isEmpty)
+        choices[1].onClick?()
+        #expect(keep.isEnabled)
+        dialog.onDefault?()
+        #expect(answers == [versions[1]])
     }
 }

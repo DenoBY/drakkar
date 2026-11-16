@@ -13,7 +13,8 @@ import Foundation
 /// `notes.md` differs on the two. In a window that fills the screen the card shows FILES beside COMMANDS, `Machine` in
 /// its title, On every machine over Only on This Mac; `docs/guide.md`, only on this Mac, is on HardBox by itself. An
 /// edit of it on HardBox reaches this Mac with no question; edits on both while apart say `changed on this Mac and
-/// HardBox · Choose` with a notice, and Choose › HardBox's version keeps that one on both. A right click on `notes.md`
+/// HardBox · Choose` with a notice; Choose… on the notice and Choose beside the line ask which version every machine
+/// keeps, Cancel keeping both, and HardBox's and Keep keep that one on both. A right click on `notes.md`
 /// › Share with all machines asks which version stays; HardBox's and Share move it to the files on every machine, and
 /// Done keeps HardBox's on both. In the window at its smallest the card is one column, FILES over COMMANDS.
 enum WorkspaceSettingsMachinesScenario {
@@ -40,7 +41,8 @@ enum WorkspaceSettingsMachinesScenario {
             "sundial on this Mac and HardBox (a checkout on this Mac standing in): Workspace settings in a wide window "
             + "shows FILES beside COMMANDS, Machine in the title, On every machine over Only on This Mac; docs/ "
             + "reaches HardBox by itself; an edit on HardBox reaches this Mac with no question; edits on both say "
-            + "changed on this Mac and HardBox · Choose with a notice, Choose › HardBox's version keeps it on both; "
+            + "changed on this Mac and HardBox · Choose with a notice; Choose… on the notice and Choose beside the "
+            + "line ask which version stays, Cancel keeps both, HardBox's and Keep keep it on both; "
             + "ⓘ beside Setup shows the ports and variables; a right click on notes.md › Share with all machines asks "
             + "which version stays, HardBox's and Share move it, Done keeps HardBox's on both; the window at its "
             + "smallest shows one column, FILES over COMMANDS"
@@ -179,10 +181,13 @@ enum WorkspaceSettingsMachinesScenario {
         }
     }
 
-    /// Edits on both machines while apart wait for the user: `changed on … · Choose` and a notice; Choose ›
-    /// HardBox's version keeps it on both.
+    /// Edits on both machines while apart wait for the user: `changed on … · Choose` and a notice.
+    ///
+    /// Choose… on the notice asks which version every machine keeps, Cancel keeping both; Choose beside the line asks
+    /// the same, and HardBox's and Keep keep it on both.
     private static func editOnBoth(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
         let changed = "changed on this Mac and HardBox"
+        let title = "docs/ \(changed)"
         try await s.step("Edit \(guide) on this Mac and on HardBox at once", within: .seconds(30)) {
             try s.disk.write("guide from this Mac\n", to: guide, in: repos.mac)
             try s.disk.write("guide from HardBox\n", to: guide, in: repos.box)
@@ -194,7 +199,7 @@ enum WorkspaceSettingsMachinesScenario {
                 got: "\(frames(of: changed, in: window))"
             )
             _ = try s.ui.accessibleButton("Choose docs/", in: window)
-            _ = try s.notice("docs/ \(changed)", in: window)
+            _ = try s.notice(title, in: window)
             try s.check(
                 s.app.store.noticeProblems.contains { if case .sharedFilesConflict = $0 { true } else { false } },
                 "the bell red: a problem waits",
@@ -207,15 +212,43 @@ enum WorkspaceSettingsMachinesScenario {
             )
         }
         await s.shot("conflict", of: window)
+        try await s.step("Click Choose… on the notice") {
+            let notice = try s.notice(title, in: window)
+            try s.user.press(try s.ui.button("Choose…", in: window, inside: notice))
+        } expect: {
+            try requireChooseDialog(title, in: window, s: s)
+        }
+        await s.shot("choose-dialog", of: window)
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the question closed", got: "open")
+            try s.check(s.ui.showsText("Workspace settings", in: window), "the card still open", got: "closed")
+            _ = try s.ui.accessibleButton("Choose docs/", in: window)
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(guide, in: repos.mac),
+                "guide from this Mac\n",
+                "this Mac's \(guide), left as it was"
+            )
+        }
         try await s.step("Click Choose beside docs/") {
             try s.user.press(try s.ui.accessibleButton("Choose docs/", in: window))
         } expect: {
-            for title in ["This Mac's version", "HardBox's version"] { _ = try s.ui.menuItem(title, in: window) }
+            try requireChooseDialog(title, in: window, s: s)
         }
-        await s.shot("choose", of: window)
-        try await s.step("Click HardBox's version", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("HardBox's version", in: window))
+        try await s.step("Click HardBox's, then Keep", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let choice = try s.found(
+                UIProbe.subtree(dialog).first {
+                    $0.accessibilityRole() == .radioButton && $0.accessibilityLabel()?.hasPrefix("HardBox's") == true
+                },
+                "HardBox's version in the question"
+            )
+            try s.user.press(choice)
+            try s.user.press(try s.ui.button("Keep", in: window, inside: dialog))
         } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the question closed", got: "open")
             try ScenarioCheckFailure.requireEqual(
                 try? s.disk.read(guide, in: repos.mac),
                 "guide from HardBox\n",
@@ -228,6 +261,35 @@ enum WorkspaceSettingsMachinesScenario {
                 got: "\(s.app.store.noticeProblems)"
             )
         }
+    }
+
+    /// The question of Choose titled `title`: what it does, a choice per machine with when it changed, shown whole, the
+    /// note, and Keep grey until a version is picked.
+    private static func requireChooseDialog(_ title: String, in window: NSWindow, s: ScenarioContext) throws {
+        let dialog = try s.ui.requireDialog(title, in: window)
+        let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+        for text in ["Every machine keeps one version.", "The other one goes to the Trash on its machine."] {
+            try s.check(texts.contains(text), "“\(text)”", got: texts.joined(separator: " | "))
+        }
+        let choices = UIProbe.subtree(dialog).filter { $0.accessibilityRole() == .radioButton }
+        let names = choices.compactMap { $0.accessibilityLabel() }
+        try s.check(
+            names.count == 2 && names[0].hasPrefix("This Mac's — changed ")
+                && names[1].hasPrefix("HardBox's — changed "),
+            "This Mac's and HardBox's, each with when it changed",
+            got: names.joined(separator: " | ")
+        )
+        for choice in choices {
+            for label in UIProbe.subtree(choice).compactMap({ $0 as? NSTextField }) {
+                try s.check(
+                    label.fittingSize.width <= label.frame.width + 0.5,
+                    "“\(label.stringValue)” shown whole",
+                    got: "\(label.fittingSize.width) wide in \(label.frame.width)"
+                )
+            }
+        }
+        let keep = try s.ui.button("Keep", in: window, inside: dialog)
+        try s.check(!keep.isEnabled, "Keep grey until a version is picked", got: "enabled")
     }
 
     /// ⓘ beside Setup shows the ports and the variables: the pointer resting on it opens them, the way onto them keeps

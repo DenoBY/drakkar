@@ -920,10 +920,10 @@ struct WorkspaceSettingsView: View {
     }
 
     /// What a shared line says of the machines: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this
-    /// Mac and HardBox · Choose`, Choose opening the machines' versions.
+    /// Mac and HardBox · Choose`, Choose asking which version every machine keeps.
     private func statusView(_ row: WorkspaceCopyRow, text: String) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
-        let sides = machines.conflictSides(of: row)
+        let isConflict = !machines.conflictSides(of: row).isEmpty
         let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
             Text(text)
@@ -931,10 +931,15 @@ struct WorkspaceSettingsView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(WorkspaceSettingsForm.statusHint(of: machines.syncStatus(of: row)) ?? "")
-            if !sides.isEmpty {
+            if isConflict {
                 Text("·").foregroundStyle(Theme.Color.textMuted.color)
-                ChooseMenuLink(font: font, sides: sides) { side in machines.choose(side, for: row) }
-                    .accessibilityLabel("\(WorkspaceSettingsForm.chooseTitle) \(row.title)")
+                SettingsLink(title: WorkspaceSettingsForm.chooseTitle, font: font, hovers: true) {
+                    machines.askToChoose(row)
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .help(WorkspaceSettingsForm.chooseHint)
+                .accessibilityLabel("\(WorkspaceSettingsForm.chooseTitle) \(row.title)")
             }
             if !isSideBySide { Spacer(minLength: 0) }
         }
@@ -965,15 +970,19 @@ struct WorkspaceSettingsView: View {
         .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
     }
 
-    /// The menu of `row` at `point` of `window`, the row lit while it is open: Choose's versions and Keep on this
-    /// machine only for a shared line; Send to each other machine and Share with all machines for one of the machine's
+    /// The menu of `row` at `point` of `window`, the row lit while it is open: Choose… and Keep on this machine only for
+    /// a shared line; Send to each other machine and Share with all machines for one of the machine's
     /// own.
     private func showRowMenu(of row: WorkspaceCopyRow, in window: NSWindow, at point: NSPoint) {
         let machines = machines
         let form = form
         var entries: [MenuEntry] = []
         if row.isShared {
-            entries += ChooseMenuLink.entries(machines.conflictSides(of: row)) { side in machines.choose(side, for: row)
+            if !machines.conflictSides(of: row).isEmpty {
+                let choose = MenuItem(WorkspaceSettingsForm.chooseItemTitle, hint: WorkspaceSettingsForm.chooseHint) {
+                    machines.askToChoose(row)
+                }
+                entries.append(.item(choose))
             }
             var keep = MenuItem(
                 WorkspaceSettingsForm.keepOwnTitle,
@@ -1410,39 +1419,6 @@ enum SendMenuLink {
         choices.flatMap { choice -> [MenuEntry] in
             let item = MenuItem(choice.title, hint: choice.hint) { send(choice.targets) }
             return choice.targets.count > 1 ? [.divider, .item(item)] : [.item(item)]
-        }
-    }
-}
-
-/// `Choose` after a shared line changed on several machines: its menu keeps one machine's version everywhere.
-struct ChooseMenuLink: View {
-    var font: Font
-    var sides: [SharedFilesSide]
-    var choose: (SharedFilesSide) -> Void
-    @State private var anchor = MenuAnchorBox()
-
-    var body: some View {
-        SettingsLink(title: WorkspaceSettingsForm.chooseTitle, font: font, hovers: true, action: open)
-            .lineLimit(1)
-            .fixedSize()
-            .help(WorkspaceSettingsForm.chooseHint)
-            .background(MenuAnchor(box: anchor))
-    }
-
-    private func open() {
-        guard let view = anchor.view, let window = view.window else { return }
-        PopupMenu(Self.entries(sides, choose: choose), width: WorkspaceSettingsMetrics.sendMenuWidth)
-            .show(in: window, anchor: view.convert(view.bounds, to: nil), placement: .belowLeading)
-    }
-
-    /// An item per machine, `This Mac's version` with when it changed at its right.
-    static func entries(_ sides: [SharedFilesSide], choose: @escaping (SharedFilesSide) -> Void) -> [MenuEntry] {
-        sides.map { side in
-            var item = MenuItem(WorkspaceSettingsForm.versionTitle(side.name), hint: WorkspaceSettingsForm.chooseHint) {
-                choose(side)
-            }
-            item.note = side.modified.map(WorkspaceSettingsForm.changedWhen)
-            return .item(item)
         }
     }
 }

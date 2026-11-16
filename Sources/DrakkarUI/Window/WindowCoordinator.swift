@@ -48,6 +48,9 @@ package final class WindowCoordinator {
             pool?.terminal(for: pane, in: project)?.sendText(text)
         }
         hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
+        hooks.chooseSharedVersion = { [weak self] project, line in
+            self?.openWorkspaceSettings(for: project, choosing: line)
+        }
         hooks.openHostLog = { [weak self] server in self?.openHostLog(on: server) ?? false }
         hooks.openHostShell = { [weak self] server in self?.openHostShell(on: server) ?? false }
     }
@@ -223,14 +226,16 @@ package final class WindowCoordinator {
         }.first ?? controllers.values.first
     }
 
-    /// Shows a project's Workspace settings over its window and brings the window forward; a repository of
-    /// a folder of several shows in the folder's window, picked in its list.
-    package func openWorkspaceSettings(for project: ProjectStore) {
+    /// Shows a project's Workspace settings over its window and brings the window forward.
+    ///
+    /// A repository of a folder of several shows in the folder's window, picked in its list. With `line`, the question
+    /// of which version of that shared line every machine keeps shows over it.
+    package func openWorkspaceSettings(for project: ProjectStore, choosing line: String? = nil) {
         guard let controller = ProjectWindowController.holding(project, among: Array(controllers.values)) else {
             return Self.log.error("No window holds the project whose Workspace settings were asked for")
         }
         bringForward(project, in: controller)
-        controller.showWorkspaceSettings(for: project)
+        controller.showWorkspaceSettings(for: project, choosing: line)
     }
 
     /// Brings the pane of the last Install in terminal to the front, as See the pane does.

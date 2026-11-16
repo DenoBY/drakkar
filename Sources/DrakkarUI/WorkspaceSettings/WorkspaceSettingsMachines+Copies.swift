@@ -12,20 +12,30 @@ struct CopySendChoice: Hashable {
     var hint: String?
 }
 
-/// A machine's version of a line about to be shared, as the question of Share with all machines offers it.
+/// A machine's version of a line, as the question of which one every machine keeps offers it.
 struct ShareVersion: Hashable {
     /// The machine, as ``SharedFilesMachine/id`` names it.
     var machine: String
-    /// `This Mac`, `HardBox`.
+    /// `This Mac`, `HardBox`; `this Mac` for Choose, as its title names the machines in a sentence.
     var name: String
     var modified: Date?
 }
 
-/// The question of Share with all machines of a line whose versions differ: which one every machine keeps.
+/// The question of which version of a line every machine keeps: on Share with all machines of a line whose versions
+/// differ, and on Choose of a shared line changed on several machines.
 struct ShareQuestion: Identifiable {
+    enum Kind {
+        /// Share with all machines: the line moves to the files on every machine once answered.
+        case share
+        /// Choose: the line is shared already; the version picked goes to the other machines at once.
+        case choose
+    }
+
     let id = UUID()
+    var kind: Kind
     var row: WorkspaceCopyRow
-    /// One per machine that has the line, in the order of the Machine select.
+    /// For Share, one per machine that has the line, in the order of the Machine select; for Choose, one per machine
+    /// that changed it.
     var versions: [ShareVersion]
 }
 
@@ -75,10 +85,42 @@ extension WorkspaceSettingsMachines {
         return sides
     }
 
-    /// Choose: the version of `side` goes to the other machines; theirs goes to the Trash there.
-    func choose(_ side: SharedFilesSide, for row: WorkspaceCopyRow) {
+    /// Choose beside `row`, changed on several machines: the question of which version every machine keeps
+    /// (``pendingQuestion``); nothing for a line in step again.
+    func askToChoose(_ row: WorkspaceCopyRow) {
+        let sides = conflictSides(of: row)
+        guard !sides.isEmpty else { return }
+        pendingQuestion = ShareQuestion(
+            kind: .choose,
+            row: row,
+            versions: sides.map { ShareVersion(machine: $0.machine, name: $0.name, modified: $0.modified) }
+        )
+    }
+
+    /// Choose of the shared line `line` (`docs/`), as Choose… of the notice of its conflict asks.
+    func askToChoose(line: String) {
+        let path = WorkspaceCopyList.normalizedPath(line)
+        guard let row = form.sharedRows.first(where: { WorkspaceCopyList.normalizedPath($0.pattern) == path }) else {
+            return
+        }
+        askToChoose(row)
+    }
+
+    /// Takes the answer to `question`: `version` is the one every machine keeps; `nil` on Cancel, which leaves the line
+    /// as it was.
+    func answer(_ question: ShareQuestion, with version: ShareVersion?) {
+        if pendingQuestion?.id == question.id { pendingQuestion = nil }
+        guard let version else { return }
+        switch question.kind {
+        case .share: share(question.row, keeping: version)
+        case .choose: choose(version, for: question.row)
+        }
+    }
+
+    /// Sends the version picked on Choose to the other machines; theirs goes to the Trash there.
+    private func choose(_ version: ShareVersion, for row: WorkspaceCopyRow) {
         guard let tab = syncTab else { return }
-        runner?.choose(row.pattern, of: tab, on: side.machine)
+        runner?.choose(row.pattern, of: tab, on: version.machine)
     }
 
     /// The question of Share with all machines of `row`, when the machines that answer hold different versions of
@@ -92,13 +134,14 @@ extension WorkspaceSettingsMachines {
         }
         guard Set(held.map(\.1.version)).count > 1 else { return nil }
         return ShareQuestion(
+            kind: .share,
             row: row,
             versions: held.map { end, read in ShareVersion(machine: end.id, name: end.name, modified: read.modified) }
         )
     }
 
     /// Share with all machines of `row`, or a drop on the files on every machine: a line whose versions differ on the
-    /// machines asks which one stays (``pendingShare``); one the same everywhere, or on one machine only, goes at once.
+    /// machines asks which one stays (``pendingQuestion``); one the same everywhere, or on one machine only, goes at once.
     func askToShare(_ row: WorkspaceCopyRow) {
         guard form.canMove(row), !row.isShared else { return }
         let form = form
@@ -106,7 +149,7 @@ extension WorkspaceSettingsMachines {
             let question = await readShareQuestion(of: row)
             // Re-check after await: the card may show another machine or project now.
             guard self.form === form else { return }
-            if let question { pendingShare = question } else { form.move(row, shared: true) }
+            if let question { pendingQuestion = question } else { form.move(row, shared: true) }
         }
     }
 

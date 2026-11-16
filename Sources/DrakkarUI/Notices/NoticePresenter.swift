@@ -17,6 +17,8 @@ package final class NoticePresenter {
     weak var window: NSWindow?
     /// Opens Workspace settings of a project: over its window, which comes forward.
     package var openWorkspaceSettings: ((ProjectStore) -> Void)?
+    /// Opens Workspace settings of a project with the question of which version of a shared line every machine keeps.
+    package var chooseSharedVersion: ((ProjectStore, String) -> Void)?
 
     /// Creates the presenter of a window.
     ///
@@ -72,8 +74,8 @@ package final class NoticePresenter {
         }
     }
 
-    /// `docs/ changed on this Mac and HardBox` with Choose…, which opens the project's Workspace settings: the line
-    /// heads its files there, with Choose beside it.
+    /// `docs/ changed on this Mac and HardBox` with Choose…, which asks which version every machine keeps over the
+    /// project's Workspace settings, as Choose beside the line there does.
     func sharedFilesFace(_ conflict: SharedFilesConflict, of notice: Notice, inHistory: Bool) -> NoticeFace {
         var face = NoticeFace(mark: .dot(.waiting), title: conflict.title, text: conflict.detail)
         face.links = links([chooseLink(conflict, of: notice)], of: notice, inHistory)
@@ -81,12 +83,13 @@ package final class NoticePresenter {
         return face
     }
 
-    /// Choose…: Workspace settings of the conflict's project; the notice stays until the user chose.
+    /// Choose…: the question of which version every machine keeps, over Workspace settings of the conflict's project;
+    /// the notice stays until the user chose.
     private func chooseLink(_ conflict: SharedFilesConflict, of notice: Notice?) -> NoticeAction {
         NoticeAction("Choose…", role: .open) { [weak self, center] in
             if let notice { center.acted(on: notice.id, closes: false) }
             guard let self, let project = store.project(at: conflict.project) else { return }
-            openWorkspaceSettings?(project)
+            chooseSharedVersion?(project, conflict.line)
         }
     }
 

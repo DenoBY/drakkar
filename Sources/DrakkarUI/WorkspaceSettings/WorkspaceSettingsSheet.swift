@@ -35,10 +35,12 @@ final class WorkspaceSettingsSheet {
     private var sendLoop: ObservationLoop?
     private var sendDialog: DialogView?
     private var shownSendRequest: FileSendRequest?
-    /// Shows the question of Share with all machines of a line whose versions differ, over the card.
-    private var shareLoop: ObservationLoop?
-    private var shareDialog: DialogView?
-    private var shownShare: ShareQuestion?
+    /// Shows the question of which version stays, of Share with all machines and of Choose, over the card.
+    private var questionLoop: ObservationLoop?
+    private var questionDialog: DialogView?
+    private var shownQuestion: ShareQuestion?
+    /// The shared line whose Choose opens once the card is on screen, as Choose… of its notice asks.
+    private var choosing: String?
     /// One per entry of the list of each machine shown: what its project waits for and its form follow its
     /// settings.
     private var waitLoops: [ObjectIdentifier: [ObservationLoop]] = [:]
@@ -121,27 +123,41 @@ final class WorkspaceSettingsSheet {
         }
         followWaits(of: selection)
         sendLoop = ObservationLoop { [weak self] in self?.presentSendDialog() }
-        shareLoop = ObservationLoop { [weak self] in self?.presentShareDialog() }
+        questionLoop = ObservationLoop { [weak self] in self?.presentQuestion() }
+        if let line = choosing {
+            choosing = nil
+            machines.askToChoose(line: line)
+        }
     }
 
-    /// Shows the question of Share with all machines of a line whose versions differ; Share keeps the version picked
-    /// on every machine, Cancel leaves the line where it was.
-    private func presentShareDialog() {
-        let question = machines.pendingShare
-        guard question?.id != shownShare?.id else { return }
-        shareDialog?.close()
-        shareDialog = nil
-        shownShare = nil
+    /// True when the card shows the shared lines of the tab of `project`.
+    func shows(_ project: ProjectStore) -> Bool {
+        machines.syncTab === project.tabStore
+    }
+
+    /// Asks which version of the shared line `line` (`docs/`) every machine keeps, now or once the card is on screen.
+    func choose(_ line: String) {
+        if loop == nil { choosing = line } else { machines.askToChoose(line: line) }
+    }
+
+    /// Shows the question of which version stays: of Share with all machines of a line whose versions differ, Share
+    /// moving the line, and of Choose of a shared line changed on several machines, Keep sending the version picked to
+    /// the others; Cancel leaves the line as it was.
+    private func presentQuestion() {
+        let question = machines.pendingQuestion
+        guard question?.id != shownQuestion?.id else { return }
+        questionDialog?.close()
+        questionDialog = nil
+        shownQuestion = nil
         guard let question, let window = card.window else { return }
-        shownShare = question
+        shownQuestion = question
         let machines = machines
         let dialog = ShareDialog.make(question) { [weak self] version in
-            self?.shareDialog?.close()
-            self?.shareDialog = nil
-            if let version { machines.share(question.row, keeping: version) }
-            machines.pendingShare = nil
+            self?.questionDialog?.close()
+            self?.questionDialog = nil
+            machines.answer(question, with: version)
         }
-        shareDialog = dialog
+        questionDialog = dialog
         dialog.show(in: window)
     }
 
@@ -269,9 +285,9 @@ final class WorkspaceSettingsSheet {
         loop = nil
         reloadLoop = nil
         sendLoop = nil
-        shareLoop = nil
-        shareDialog?.close()
-        shareDialog = nil
+        questionLoop = nil
+        questionDialog?.close()
+        questionDialog = nil
         sendDialog?.close()
         sendDialog = nil
         waitLoops = [:]

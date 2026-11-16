@@ -293,13 +293,20 @@ extension WorkspaceSettingsForm {
 
     /// The link after a shared line changed on several machines.
     static let chooseTitle = "Choose"
-    /// The tooltip of Choose and of its items.
+    /// The item of a shared line's menu that does the same.
+    static let chooseItemTitle = "Choose…"
+    /// The tooltip of Choose.
     static let chooseHint = "Keeps one version on every machine; the others go to the Trash on their machines"
 
-    /// An item of Choose: `This Mac's version`.
-    static func versionTitle(_ machine: String) -> String {
-        machine.prefix(1).uppercased() + machine.dropFirst() + "'s version"
+    /// The title of the question of Choose: `docs/ changed on this Mac and HardBox`.
+    static func chooseQuestionTitle(_ line: String, machines: [String]) -> String {
+        "\(line) changed on \(SharedFilesRunner.sentence(machines))"
     }
+
+    /// Its first line.
+    static let chooseQuestionText = "Every machine keeps one version."
+    /// Its button.
+    static let keepButtonTitle = "Keep"
 
     /// When a version changed: `changed today 14:20`.
     static func changedWhen(_ date: Date) -> String {
@@ -349,18 +356,21 @@ extension WorkspaceSettingsForm {
         "\(line) differs on \(SharedFilesRunner.sentence(machines))"
     }
 
+    /// Its button.
+    static let shareButtonTitle = "Share"
+
     /// Its first line.
     static func shareQuestionText(machines: Int) -> String {
         machines == 2 ? "Sharing keeps one version on both machines." : "Sharing keeps one version on every machine."
     }
 
-    /// A choice of it: `This Mac's — changed today 14:20`.
+    /// A choice of the question of Share and of Choose: `This Mac's — changed today 14:20`.
     static func shareChoice(_ version: ShareVersion) -> String {
         let name = version.name.prefix(1).uppercased() + version.name.dropFirst() + "'s"
         return version.modified.map { "\(name) — \(changedWhen($0))" } ?? name
     }
 
-    /// Its note under the choices.
+    /// The note under the choices of the question of Share and of Choose.
     static func shareQuestionNote(machines: Int) -> String {
         machines == 2
             ? "The other one goes to the Trash on its machine." : "The others go to the Trash on their machines."
