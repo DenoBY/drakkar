@@ -632,6 +632,8 @@ enum FilesEditorScenario {
             try ScenarioCheckFailure.requireEqual(try s.disk.read("\(folder)/\(created)", in: repo), "", "the new file")
             try ScenarioCheckFailure.requireEqual(mode.active?.path, "\(folder)/\(created)", "the open file")
             let rows = s.ui.treeRows(in: window)
+            // The tree reloads after the file appears on disk: until its rows are back there is nothing to measure.
+            try s.check(!rows.isEmpty, "the tree's rows", got: "none yet")
             try ScenarioCheckFailure.requireEqual(
                 rows.map(\.frame.height),
                 rows.map { _ in heights },
