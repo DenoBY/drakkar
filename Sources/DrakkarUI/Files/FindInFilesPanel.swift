@@ -69,7 +69,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
             scope.selectedIndex = 1
             folderField.stringValue = folder + "/"
         }
-        scope.onChange = { [weak self] _ in self?.queryChanged() }
+        folderBox.isHidden = scope.selectedIndex == 0
+        scope.onChange = { [weak self] index in self?.scopePicked(index) }
         folderIcon.iconSize = FilesMetrics.smallIcon
         folderIcon.toolTip = "Choose folder…"
         folderIcon.onPress = { [weak self] in self?.chooseFolder() }
@@ -148,6 +149,9 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         )
         let folder = folderField.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         search.scope = scope.selectedIndex == 1 && !folder.isEmpty ? .folder(folder) : .project
+        // Directory with no folder typed yet searches the project, as In project does: nothing observed
+        // changes, so the box follows the segment here and not in `render()`.
+        folderBox.isHidden = scope.selectedIndex == 0
         selected = 0
         search.schedule()
         needsLayout = true
@@ -187,9 +191,19 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         folderField.stringValue = folder.isEmpty ? "" : folder + "/"
         if folder.isEmpty { scope.selectedIndex = 0 }
         queryChanged()
-        let target = folder.isEmpty ? field : folderField
+        focusAtEnd(folder.isEmpty ? field : folderField)
+    }
+
+    /// Searches where the segment says and puts the keyboard where the next thing is typed: the folder for
+    /// Directory, the query for In project.
+    private func scopePicked(_ index: Int) {
+        queryChanged()
+        focusAtEnd(index == 0 ? field : folderField)
+    }
+
+    private func focusAtEnd(_ target: NSTextField) {
         window?.makeFirstResponder(target)
-        // Focus selects the whole field; the caret goes after the path instead.
+        // Focus selects the whole field; the caret goes after the text instead.
         let end = (target.stringValue as NSString).length
         target.currentEditor()?.selectedRange = NSRange(location: end, length: 0)
     }
@@ -221,7 +235,6 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         let maskText = search.mask ?? "all"
         mask.title = "Files"
         mask.detail = maskText + " ▾"
-        folderBox.isHidden = scope.selectedIndex == 0
         // A Directory scope inside an excluded folder searches it with the box ticked.
         let searchesExcluded = search.searchesExcluded
         if includeExcluded.isOn != searchesExcluded { includeExcluded.isOn = searchesExcluded }

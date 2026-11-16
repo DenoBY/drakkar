@@ -8,7 +8,8 @@ import Foundation
 /// The Files mode: the tree is the folder on disk, what git ignores in olive, excluded folders (`build`,
 /// `node_modules`) hidden until the eye shows them, olive too, and no empty folders; a file opened from the tree,
 /// edited and saved with ⌘S; ⇧⌘O opens a file by part of its name, or by a pasted absolute `path:line:column` on that
-/// line; ⇧⌘F finds a line, a click picks the match and
+/// line; ⇧⌘F finds a line, Directory shows the folder's field with the keyboard in it and In project hides it, a
+/// click picks the match and
 /// Return opens the file on that line; both find what git ignores and skip excluded folders until Include excluded is
 /// ticked; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
@@ -258,6 +259,7 @@ enum FilesEditorScenario {
             try requireFieldFocused(in: window, s: s)
         }
         await s.shot("find-in-files", of: window)
+        try await findInFilesScope(window: window, s: s)
 
         try await s.step("Click the match in \(checkout)") {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
@@ -762,6 +764,69 @@ enum FilesEditorScenario {
                 "the editor's text"
             )
         }
+    }
+
+    /// Directory in Find in files shows the folder's field with the keyboard in it, and the project is still searched
+    /// while it is empty; In project hides the field and gives the keyboard back to the query.
+    private static func findInFilesScope(window: NSWindow, s: ScenarioContext) async throws {
+        let matches = "3 matches in 2 files"
+        try await s.step("Click Directory in the Find in files panel") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.press(try scopeSegment("Directory", in: panel, s: s))
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let folder = try folderField(in: panel, s: s)
+            try s.check(!folder.isHiddenOrHasHiddenAncestor, "the folder's field shown", got: "hidden")
+            try s.check(folder.frame.width > 0, "the folder's field laid out", got: "\(folder.frame)")
+            try requireFocused(folder, "the folder's field", in: window, s: s)
+            _ = try s.ui.label(matches, in: window, inside: panel)
+        }
+        await s.shot("find-in-files-directory", of: window)
+
+        try await s.step("Click In project in the Find in files panel") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.press(try scopeSegment("In project", in: panel, s: s))
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let folder = try folderField(in: panel, s: s)
+            try s.check(folder.isHiddenOrHasHiddenAncestor, "the folder's field hidden", got: "shown")
+            let query = try s.found(
+                UIProbe.subtree(panel).compactMap { $0 as? NSTextField }.first { $0.stringValue == "SHIPPING_FEE" },
+                "the query field"
+            )
+            try requireFocused(query, "the query field", in: window, s: s)
+            _ = try s.ui.label(matches, in: window, inside: panel)
+        }
+    }
+
+    private static func scopeSegment(_ title: String, in panel: NSView, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            UIProbe.subtree(panel).first { $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == title },
+            "the segment \(title)"
+        )
+    }
+
+    private static func folderField(in panel: NSView, s: ScenarioContext) throws -> NSTextField {
+        try s.found(
+            UIProbe.subtree(panel).compactMap { $0 as? NSTextField }
+                .first { $0.placeholderAttributedString?.string == "folder/" },
+            "the folder's field"
+        )
+    }
+
+    /// The keyboard is in `field`: its field editor is the window's first responder.
+    private static func requireFocused(
+        _ field: NSTextField,
+        _ name: String,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws {
+        let editor = window.firstResponder as? NSTextView
+        try s.check(
+            editor != nil && editor === field.currentEditor(),
+            "\(name) focused",
+            got: "\(s.ui.focus(in: window)) focused"
+        )
     }
 
     /// Find in files reads what git ignores (`logs/app.log`) and skips excluded folders (`node_modules`) until
