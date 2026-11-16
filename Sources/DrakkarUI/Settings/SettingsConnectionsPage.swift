@@ -446,7 +446,8 @@ struct SettingsConnectionsPage: View {
     @ViewBuilder private var contextMenu: some View {
         if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
             GeometryReader { page in
-                SettingsMenu(items: items, width: menuWidth(of: menu.target), leadingSlot: !isBound(menu.target)) { id in
+                let width = menuWidth(of: menu.target)
+                SettingsMenu(items: items, width: width, leadingSlot: !isBound(menu.target)) { id in
                     pick(id, on: menu.target)
                 }
                 .fixedSize()
@@ -577,11 +578,7 @@ struct SettingsConnectionsPage: View {
     private func pick(_ id: String, on target: ConnectionContextMenu.Target) {
         // BOUND TO stays open: each click turns one more in or out, Esc or a click elsewhere closes it.
         if let agent = Self.boundAgent(of: id) {
-            switch target {
-            case .bound(let bound): model.toggleBinding(agent, of: bound)
-            case .folder(let name): model.toggleBinding(agent, of: .folder(name))
-            case .connection: break
-            }
+            toggle(agent, on: target)
             return
         }
         model.openMenu = nil
@@ -598,6 +595,14 @@ struct SettingsConnectionsPage: View {
             case "deleteFolder": model.deleteConnectionFolder(name)
             default: break
             }
+        }
+    }
+
+    private func toggle(_ agent: ConnectionTarget, on target: ConnectionContextMenu.Target) {
+        switch target {
+        case .bound(let bound): model.toggleBinding(agent, of: bound)
+        case .folder(let name): model.toggleBinding(agent, of: .folder(name))
+        case .connection: break
         }
     }
 

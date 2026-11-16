@@ -889,8 +889,15 @@ package final class ConnectionsStore {
         try await bind(.connection(connection), to: binding, notifying: notifying)
     }
 
+    /// Undo of a binding a notice told of: the folder or the connection is bound as it was, quietly.
+    package func undoBinding(_ change: ConnectionBindingChange) async throws(AutomationActionError) {
+        _ = try await bind(change.target, to: change.was, notifying: false)
+    }
+
     /// The automations a new binding of `target` stops, by name.
-    package func automations(stoppedBy binding: ConnectionBinding, of target: ConnectionBindingChange.Target) -> [Automation] {
+    package func automations(stoppedBy binding: ConnectionBinding, of target: ConnectionBindingChange.Target)
+        -> [Automation]
+    {
         automations(losingWith: bindings(with: binding, of: target))
     }
 
@@ -902,7 +909,9 @@ package final class ConnectionsStore {
         }
     }
 
-    private func bindings(with binding: ConnectionBinding, of target: ConnectionBindingChange.Target) -> ConnectionBindings {
+    private func bindings(with binding: ConnectionBinding, of target: ConnectionBindingChange.Target)
+        -> ConnectionBindings
+    {
         switch target {
         case .folder(let name): snapshot.bindings.binding(folder: name, to: binding)
         case .connection(let name): snapshot.bindings.binding(connection: name, to: binding)

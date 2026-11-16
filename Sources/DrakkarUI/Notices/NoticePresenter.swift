@@ -153,14 +153,7 @@ package final class NoticePresenter {
             }
         case .bound(let change):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task {
-                    switch change.target {
-                    case .folder(let name):
-                        try? await store.connections.bind(folder: name, to: change.was, notifying: false)
-                    case .connection(let name):
-                        try? await store.connections.bind(connection: name, to: change.was, notifying: false)
-                    }
-                }
+                Task { try? await store.connections.undoBinding(change) }
             }
         case .movedIntoBound(let move):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in

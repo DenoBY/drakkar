@@ -750,7 +750,11 @@ enum ConnectionsSettingsScenario {
             let folder = connections.snapshot.folder(of: "prod.edge-logs")
             try s.check(folder == "prod", "prod.edge-logs in prod", got: "\(folder ?? "no folder")")
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value == "expanded, 1, not bound", "prod open with one connection", got: "\(row.value ?? "")")
+            try s.check(
+                row.value == "expanded, 1, not bound",
+                "prod open with one connection",
+                got: "\(row.value ?? "")"
+            )
             _ = try rowMenu("prod.edge-logs", s, in: settings)
             let tools = s.app.store.automations.entries.first { $0.automation?.name == "Server logs" }?.automation?
                 .tools
@@ -890,7 +894,11 @@ enum ConnectionsSettingsScenario {
             try s.check(bound.isEmpty, "prod bound to nobody again", got: "\(bound)")
             let row = try folderRow("prod", s, in: settings)
             try s.check(row.value?.hasSuffix("not bound") == true, "not bound", got: "\(row.value ?? "")")
-            try s.check(s.ui.showsText(startingWith: "Not bound: only automations", in: settings), "the plain words", got: "not said")
+            try s.check(
+                s.ui.showsText(startingWith: "Not bound: only automations", in: settings),
+                "the plain words",
+                got: "not said"
+            )
         }
         try await s.prepare("The pointer leaves the notices") {
             s.app.store.noticeCenter.release(.settings)
@@ -1051,7 +1059,11 @@ enum ConnectionsSettingsScenario {
             let hasValue = try await connections.hasValue("DEPLOY_TOKEN", in: "prod.DEPLOY_TOKEN")
             try s.check(hasValue, "its value moved along", got: "not moved")
             let taken = s.app.store.automations.entries.first { $0.automation?.name == "Deploy" }?.automation?.tools
-            try s.check(taken == ["secret(prod.DEPLOY_TOKEN)"], "the automation takes it from prod", got: "\(taken ?? [])")
+            try s.check(
+                taken == ["secret(prod.DEPLOY_TOKEN)"],
+                "the automation takes it from prod",
+                got: "\(taken ?? [])"
+            )
             try s.check(!s.ui.showsText("PROD_DEPLOY_TOKEN", in: settings), "no folder in the env name", got: "shown")
             let words = ConnectionBindingWords.secret(env: "DEPLOY_TOKEN", names: []).line
             try s.check(s.ui.showsText(startingWith: words, in: settings), "who gets it", got: "not said")

@@ -71,7 +71,6 @@ final class ConnectionsDialogs {
     }
 
     // One case a dialog: the switch only picks its function.
-    // swiftlint:disable:next cyclomatic_complexity
     private func show(_ dialog: ConnectionsDialog) {
         switch dialog {
         case .add(let draft): showAdd(draft, dialog)

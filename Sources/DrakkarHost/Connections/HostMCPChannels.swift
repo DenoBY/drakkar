@@ -207,7 +207,11 @@ actor HostHTTPChannel: HostMCPChannel {
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try StoredFile.write(Data((lines + ["url = \(Self.quoted(server.url))"]).joined(separator: "\n").utf8), to: config, mode: 0o600)
+            try StoredFile.write(
+                Data((lines + ["url = \(Self.quoted(server.url))"]).joined(separator: "\n").utf8),
+                to: config,
+                mode: 0o600
+            )
         } catch {
             throw ConnectionCallRefusal("The call could not be written.")
         }

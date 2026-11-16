@@ -86,8 +86,10 @@ struct ConnectionReachTests {
         #expect(refused?.connection == "tracker")
         #expect(refused?.binding == ConnectionBinding(scratch: true))
         #expect(shown.unreachable(tools: ["primrose.landing.exec"], projectPath: Self.shop) == nil)
-        #expect(shown.unreachable(tools: ["secret(ZABBIX_TOKEN)"], projectPath: Self.shop)?.connection
-            == "ZABBIX_TOKEN")
+        #expect(
+            shown.unreachable(tools: ["secret(ZABBIX_TOKEN)"], projectPath: Self.shop)?.connection
+                == "ZABBIX_TOKEN"
+        )
     }
 
     @Test("Bindings follow renames of connections and of their folder")

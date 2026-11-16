@@ -67,16 +67,8 @@ package enum AutomationToolName: Sendable, Hashable {
                 self = .secret(secret)
                 return
             }
-            guard var dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
-            if folders.contains(String(name[..<dot])),
-                let next = name[name.index(after: dot)...].firstIndex(of: "."),
-                next != name.index(after: dot)
-            {
-                dot = next
-            }
-            let tool = name[name.index(after: dot)...]
-            guard !tool.isEmpty else { return nil }
-            self = .server(name: String(name[..<dot]), tool: String(tool))
+            guard let server = Self.server(in: name, folders: folders) else { return nil }
+            self = server
         }
     }
 
@@ -125,6 +117,20 @@ package enum AutomationToolName: Sendable, Hashable {
                 + "runs any command, \(command) too."
         }
         return nil
+    }
+
+    /// The server's tool a name such as `primrose.landing.exec` names, `nil` for none.
+    private static func server(in name: String, folders: Set<String>) -> AutomationToolName? {
+        guard var dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
+        if folders.contains(String(name[..<dot])),
+            let next = name[name.index(after: dot)...].firstIndex(of: "."),
+            next != name.index(after: dot)
+        {
+            dot = next
+        }
+        let tool = name[name.index(after: dot)...]
+        guard !tool.isEmpty else { return nil }
+        return .server(name: String(name[..<dot]), tool: String(tool))
     }
 
     /// The connection of a name such as `secret(primrose.DB_PASSWORD)`, `nil` for a name of another form.

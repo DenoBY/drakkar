@@ -33,7 +33,7 @@ struct AutomationFileTests {
         #expect(old.tools == ["primrose.landing.exec", "secret(primrose.API_KEY)"])
         #expect(old.turnedOnSecrets == ["primrose.API_KEY"])
         #expect(old.connectionNames(folders: ["primrose"]) == ["primrose.landing", "primrose.API_KEY"])
-        let written = String(decoding: try old.encoded(), as: UTF8.self)
+        let written = String(bytes: try old.encoded(), encoding: .utf8) ?? ""
         #expect(!written.contains("secret_from"))
         let twice = try Self.parse(
             #"{"id": "\#(Self.id)", "name": "Logs", "when": {"kind": "manual"}, "secret_from": "TOKEN", "#

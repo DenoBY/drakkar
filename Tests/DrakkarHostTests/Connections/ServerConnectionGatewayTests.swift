@@ -34,7 +34,10 @@ struct ServerConnectionGatewayTests {
 
             """#
         try Data(text.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: script.path(percentEncoded: false)
+        )
         let store = ConnectionStore(folder: nil, log: SilentLog())
         try await store.put(
             SyncedConnection(

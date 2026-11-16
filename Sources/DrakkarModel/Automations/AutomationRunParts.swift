@@ -75,6 +75,7 @@ package protocol AutomationConnectionSource: Sendable {
     /// The gateway the agent of a run calls the connections it turned on through.
     ///
     /// - Parameter run: The run, which what the gateway starts for it carries.
+    /// - Returns: The gateway.
     func gateway(forRun run: UUID) -> any ConnectionGateway
 
     /// The connections allowed for every automation that this one did not turn on as tools, plain secrets left out:

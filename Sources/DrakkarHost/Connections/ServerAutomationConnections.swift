@@ -352,7 +352,10 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     /// The kept connection `name` with its values filled in, and the values, which its words must not show.
     ///
-    /// - Parameter environment: What a stdio server's environment starts from.
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - environment: What a stdio server's environment starts from.
+    /// - Returns: How it is reached, and its values.
     /// - Throws: ``AutomationConnectionRefusal`` when there is none or a value is missing.
     func reached(
         _ name: String,

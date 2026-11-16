@@ -125,7 +125,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
 
     // MARK: - Who reaches what
 
-    private func check(_ connection: String, tool: String?, for caller: ConnectionCaller) async
+    private func check(_ connection: String, tool: String?, for caller: ConnectionCaller)
+        async
         throws(ConnectionCallRefusal)
     {
         switch caller {

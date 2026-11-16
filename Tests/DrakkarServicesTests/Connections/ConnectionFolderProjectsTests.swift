@@ -89,7 +89,9 @@ struct ConnectionFolderProjectsTests {
         let entry = try #require(await config.snapshot().entry(named: "tracker"))
         try await config.remove("tracker")
         try await config.restore(entry, binding: ConnectionBinding(projects: [Self.shop], scratch: true))
-        #expect(await config.snapshot().binding(of: "tracker") == ConnectionBinding(projects: [Self.shop], scratch: true))
+        #expect(
+            await config.snapshot().binding(of: "tracker") == ConnectionBinding(projects: [Self.shop], scratch: true)
+        )
     }
 
     @Test("A copy from before own bindings: its folders' projects stay, once; connections.json's bind nothing")
@@ -161,7 +163,10 @@ struct ConnectionFolderProjectsTests {
         #expect(!(await check(Self.drakkar, ["primrose.landing"])))
         #expect(!(await check(nil, ["primrose.landing"])))
         #expect(!(await check(Self.primrose, ["tracker"])))
-        #expect(ConnectionRefusal.boundElsewhere("primrose.landing").description == "primrose.landing is bound to another project")
+        #expect(
+            ConnectionRefusal.boundElsewhere("primrose.landing").description
+                == "primrose.landing is bound to another project"
+        )
 
         try await config.bind(connection: "tracker", to: .none)
         #expect(await check(Self.drakkar, ["tracker"]))

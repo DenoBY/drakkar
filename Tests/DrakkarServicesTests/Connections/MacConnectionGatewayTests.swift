@@ -69,7 +69,12 @@ struct MacConnectionGatewayTests {
         #expect(tools.map(\.name) == ["echo"])
         #expect(tools.first?.inputSchema["properties"]?["text"] != nil)
 
-        let shop = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.project(GatewayFixture.shop)))
+        let shop = await fixture.gateway.call(
+            "srv",
+            tool: "echo",
+            arguments: [:],
+            for: .agent(.project(GatewayFixture.shop))
+        )
         #expect(shop.isError)
         let scratch = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.scratch))
         #expect(scratch.isError)
@@ -80,9 +85,19 @@ struct MacConnectionGatewayTests {
     func automationTools() async throws {
         let fixture = try GatewayFixture()
         try await fixture.saveServer()
-        let off = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .automation(tools: ["web-search"]))
+        let off = await fixture.gateway.call(
+            "srv",
+            tool: "echo",
+            arguments: [:],
+            for: .automation(tools: ["web-search"])
+        )
         #expect(off.text == "srv is not turned on for this automation: connection_list shows them.")
-        let other = await fixture.gateway.call("srv", tool: "run", arguments: [:], for: .automation(tools: ["srv.echo"]))
+        let other = await fixture.gateway.call(
+            "srv",
+            tool: "run",
+            arguments: [:],
+            for: .automation(tools: ["srv.echo"])
+        )
         #expect(other.text.hasPrefix("srv.run is not turned on for this automation"))
         let on = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .automation(tools: ["srv.echo"]))
         #expect(!on.isError)

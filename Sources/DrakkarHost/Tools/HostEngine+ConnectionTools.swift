@@ -61,6 +61,7 @@ extension HostEngine {
     ///   - target: Its project, by root here, or Scratch.
     ///   - project: The root of its project, whose automations may turn on what is bound to nobody; `nil` for Scratch,
     ///     which looks after every automation.
+    /// - Returns: The answer.
     func answerConnectionTool(
         _ params: AgentToolParams,
         as target: ConnectionTarget,

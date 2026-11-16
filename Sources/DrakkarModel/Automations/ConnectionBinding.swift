@@ -42,6 +42,7 @@ package struct ConnectionBinding: Sendable, Hashable {
     /// - Parameters:
     ///   - target: The project or Scratch.
     ///   - key: Writes a root the way two spellings of one folder compare equal; `nil` for one that names nothing.
+    /// - Returns: Whether they get it.
     package func includes(_ target: ConnectionTarget, by key: (String) -> String?) -> Bool {
         switch target {
         case .scratch:

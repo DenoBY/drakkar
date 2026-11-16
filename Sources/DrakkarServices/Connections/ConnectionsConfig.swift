@@ -732,9 +732,10 @@ package actor ConnectionsConfig {
         return ConnectionBindings(folders: folders.mapValues { ConnectionBinding(projects: [$0]) })
     }
 
-    /// Writes the bindings of a copy from before connections had bindings of their own in the new form, once: a folder
-    /// bound to a project is bound to that project alone, one shared by every project is bound to nobody, and so is
-    /// every connection outside folders. Automations keep what they had; agents get only what the user binds next.
+    /// Writes the bindings of a copy from before connections had bindings of their own in the new form, once.
+    ///
+    /// A folder bound to a project is bound to that project alone, one shared by every project is bound to nobody,
+    /// and so is every connection outside folders. Automations keep what they had; agents get only what the user binds next.
     private func keepLegacyBindings() throws(ConnectionsConfigError) {
         guard let data = try? JSONFile.read(allowedFile),
             let stored = try? JSONDecoder().decode(StoredConnections.self, from: data), stored.bindings == nil
@@ -1216,7 +1217,6 @@ private struct StoredConnections: Codable {
         try container.encodeIfPresent(bindings, forKey: .bindings)
     }
 }
-
 
 extension [Connection] {
     fileprivate func named(_ name: String) -> Connection? {

@@ -87,16 +87,18 @@ package struct ConnectionBindings: Sendable, Hashable {
     }
 
     /// The bindings after connections and folders took new names; a folder's goes with its new name.
-    package func renamed(connections renames: [ConnectionRename], folder: ConnectionRename? = nil) -> ConnectionBindings {
+    package func renamed(connections renames: [ConnectionRename], folder: ConnectionRename? = nil) -> ConnectionBindings
+    {
         var connections = self.connections
-        let moved = renames.compactMap { rename in connections.removeValue(forKey: rename.from).map { (rename.to, $0) } }
+        let moved = renames.compactMap { rename in connections.removeValue(forKey: rename.from).map { (rename.to, $0) }
+        }
         for (name, binding) in moved { connections[name] = binding }
         var folders = self.folders
         if let folder, let binding = folders.removeValue(forKey: folder.from) { folders[folder.to] = binding }
         return ConnectionBindings(folders: folders, connections: connections)
     }
 
-    /// The bindings without the folder `name`'s and the connection `name`'s.
+    /// The bindings without those of the folder and of the connection given.
     package func removing(folder: String? = nil, connection: String? = nil) -> ConnectionBindings {
         var folders = self.folders
         var connections = self.connections

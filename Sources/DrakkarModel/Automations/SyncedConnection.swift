@@ -13,8 +13,10 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
     package var name: String
     /// The connection as the Mac's file writes it.
     package var definition: JSONValue
-    /// The agents on the machine the connection goes to: the roots there of the projects it or its folder is bound to,
-    /// and Scratch. Bound to no one, it goes only to the automations that turn it on.
+    /// The agents on the machine the connection goes to.
+    ///
+    /// The roots there of the projects it or its folder is bound to, and Scratch; bound to no one, it goes only to
+    /// the automations that turn it on.
     package var binding: ConnectionBinding
     /// The path, on the machine, of the key of an SSH connection that reaches its host from there; `nil` when the
     /// machine has none, and then nothing there reaches it.

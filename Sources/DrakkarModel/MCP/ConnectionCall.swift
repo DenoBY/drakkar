@@ -63,6 +63,7 @@ package enum ConnectionCallTool {
     ///
     /// - Parameter isAutomation: Whether the caller is an automation's agent, which calls only the tools turned on for
     ///   it.
+    /// - Returns: The tool.
     package static func definition(isAutomation: Bool = false) -> MCPTool {
         let whose =
             isAutomation
@@ -107,10 +108,14 @@ package enum ConnectionCallTool {
             return .failure(ConnectionCallRefusal("`\(unknown)` is not an argument of \(name)."))
         }
         guard let connection = arguments["connection"]?.stringValue, !connection.isEmpty else {
-            return .failure(ConnectionCallRefusal("`connection` is required: \(AutomationMCPTools.connectionList) shows them."))
+            return .failure(
+                ConnectionCallRefusal("`connection` is required: \(AutomationMCPTools.connectionList) shows them.")
+            )
         }
         guard let tool = arguments["tool"]?.stringValue, !tool.isEmpty else {
-            return .failure(ConnectionCallRefusal("`tool` is required: \(AutomationMCPTools.connectionList) shows them."))
+            return .failure(
+                ConnectionCallRefusal("`tool` is required: \(AutomationMCPTools.connectionList) shows them.")
+            )
         }
         var toolArguments: [String: JSONValue] = [:]
         switch arguments["arguments"] {

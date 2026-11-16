@@ -265,7 +265,9 @@ struct ConnectionFolderPane: View {
                             .frame(width: ConnectionsMetrics.secretValueWidth, alignment: .leading)
                         Text(holds)
                             .font(fonts.mono)
-                            .foregroundStyle(holds == "Nothing yet" ? Theme.Color.textMuted.color : Theme.Color.textBody.color)
+                            .foregroundStyle(
+                                holds == "Nothing yet" ? Theme.Color.textMuted.color : Theme.Color.textBody.color
+                            )
                             .lineLimit(3)
                     }
                     let words = ConnectionBindingWords.folder(

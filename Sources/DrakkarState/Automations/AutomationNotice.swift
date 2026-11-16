@@ -90,7 +90,8 @@ package struct ConnectionBindingChange: Sendable, Hashable {
     /// The automations it stopped, by name.
     package var stopped: [String]
 
-    package init(target: Target, binding: ConnectionBinding, names: [String], was: ConnectionBinding, stopped: [String]) {
+    package init(target: Target, binding: ConnectionBinding, names: [String], was: ConnectionBinding, stopped: [String])
+    {
         self.target = target
         self.binding = binding
         self.names = names

@@ -30,7 +30,9 @@ enum ConnectionCallScenario {
         let project = try s.ui.project(at: repo)
         let root = project.project.root.path(percentEncoded: false)
         let connections = s.app.store.connections
-        try await s.prepare("tracker, a stdio server that answers with its KEY, and ZABBIX_TOKEN, both bound to backend") {
+        try await s.prepare(
+            "tracker, a stdio server that answers with its KEY, and ZABBIX_TOKEN, both bound to backend"
+        ) {
             let script = try writeServer(in: repo.deletingLastPathComponent())
             let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["KEY": "${KEY}"])
             try await connections.save(Connection(name: "tracker", kind: .mcpStdio(server)), replacing: nil)
@@ -97,7 +99,11 @@ enum ConnectionCallScenario {
         try await s.step("Look at the refusal") {
         } expect: {
             try s.check(answer.isError, "a refusal", got: answer.text)
-            try s.check(answer.text.hasPrefix("tracker is not one of this project's connections"), "why", got: answer.text)
+            try s.check(
+                answer.text.hasPrefix("tracker is not one of this project's connections"),
+                "why",
+                got: answer.text
+            )
         }
     }
 
@@ -119,7 +125,10 @@ enum ConnectionCallScenario {
 
             """#
         try Data(text.utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: script.path(percentEncoded: false)
+        )
         return script
     }
 

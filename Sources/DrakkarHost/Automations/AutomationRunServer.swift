@@ -141,7 +141,8 @@ package struct AutomationRunServer: Sendable {
         var parts: [String] = []
         if context.isAllowed {
             let servers = await connections.connectionServers(of: automation)
-            if let words = AutomationConnectionWords.instructions(servers: servers, secrets: automation.turnedOnSecrets) {
+            if let words = AutomationConnectionWords.instructions(servers: servers, secrets: automation.turnedOnSecrets)
+            {
                 parts.append(words)
             }
         }
@@ -164,8 +165,9 @@ package struct AutomationRunServer: Sendable {
         inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
     )
 
-    /// Answers `connection_list` and `connection_call` of the allowed version: only what it turned on, through the
-    /// run's gateway. A session that goes on after its run calls them too.
+    /// Answers `connection_list` and `connection_call` of the allowed version.
+    ///
+    /// Only what it turned on, through the run's gateway; a session that goes on after its run calls them too.
     private func connectionTool(
         _ name: String,
         _ arguments: [String: JSONValue],
