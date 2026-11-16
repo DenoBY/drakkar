@@ -95,7 +95,7 @@ enum MainMenu {
                     item("Scratch", #selector(AppDelegate.toggleScratch(_:)), "j"),
                     item("Notifications", #selector(ProjectWindowController.showNotifications(_:))),
                     item(
-                        "Markdown / SVG Preview",
+                        "Preview",
                         #selector(MarkdownMenuCommands.cycleMarkdownView(_:)),
                         "p",
                         [.command, .option]

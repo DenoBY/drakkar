@@ -483,7 +483,7 @@ struct FlowCodeEditorLinkTests {
         #expect(controller.window?.delegate === controller)
         let action = #selector(MarkdownMenuCommands.cycleMarkdownView(_:))
         #expect(controller.responds(to: action))
-        let item = NSMenuItem(title: "Markdown / SVG Preview", action: action, keyEquivalent: "p")
+        let item = NSMenuItem(title: "Preview", action: action, keyEquivalent: "p")
         #expect(!controller.validateMenuItem(item))
 
         let plain = try host(nil, in: controller.window)

@@ -2,10 +2,10 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// The menu command of the Markdown and SVG preview, for the app menu's View › Markdown / SVG Preview item.
+/// The menu command of the preview of a Markdown, SVG, CSV or TSV file, for the app menu's View › Preview item.
 @MainActor
 @objc package protocol MarkdownMenuCommands {
-    /// View › Markdown / SVG Preview (⌥⌘P): Editor → Split → Preview.
+    /// View › Preview (⌥⌘P): Editor → Split → Preview.
     func cycleMarkdownView(_ sender: Any?)
 }
 
