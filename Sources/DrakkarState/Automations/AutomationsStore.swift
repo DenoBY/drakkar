@@ -93,7 +93,9 @@ package final class AutomationsStore {
     @ObservationIgnored private let createFolder: @Sendable (URL) throws -> Void
     @ObservationIgnored private var watching: [Task<Void, Never>] = []
     @ObservationIgnored private var refreshes = 0
+    @ObservationIgnored private var appliedRefresh = 0
     @ObservationIgnored private var runReads = 0
+    @ObservationIgnored private var appliedRunRead = 0
     /// Whether the job was last put in order for automations with ticks; `nil` before the first time.
     @ObservationIgnored private var jobHadTicks: Bool?
     /// True when the job's last outcome asks to try again at the next tick.
@@ -318,8 +320,10 @@ package final class AutomationsStore {
         // would take the launchd job away.
         guard let read = await services.store.listIfRead() else { return }
         let found = await authors(of: read, services: services)
-        // Re-check after await: a later read is newer.
-        guard current == refreshes else { return }
+        // Re-check after await. Only an older read gives way: whoever awaits this one, such as an agent's tool, acts
+        // on the entries right after, so they must hold what it read even while a newer read is still under way.
+        guard current > appliedRefresh else { return }
+        appliedRefresh = current
         ownEntries = read
         mergeMachines()
         if found != authors { authors = found }
@@ -356,7 +360,8 @@ package final class AutomationsStore {
         // A host that did not answer leaves the runs as they were.
         guard let underWay = await services.host.running() else { return }
         let read = underWay.sorted { $0.startedAt > $1.startedAt }
-        guard current == runReads else { return }
+        guard current > appliedRunRead else { return }
+        appliedRunRead = current
         ownRunning = read
         mergeRuns()
         runsRevision += 1

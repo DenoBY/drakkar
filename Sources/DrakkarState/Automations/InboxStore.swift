@@ -213,6 +213,8 @@ package final class InboxStore {
     @ObservationIgnored private var watching: [Task<Void, Never>] = []
     @ObservationIgnored private var known: Set<UUID> = []
     @ObservationIgnored private var reads = 0
+    /// The last read that shows: an older one landing later gives way to it.
+    @ObservationIgnored private var appliedRead = 0
     /// Counts the changes made here: a read that started before one is older than what shows.
     @ObservationIgnored private var localChanges = 0
     /// Changes on their way to their files, which a read would miss.
@@ -326,12 +328,15 @@ package final class InboxStore {
         // A host that did not answer changes nothing here.
         guard let all = await hostInbox.all() else { return }
         let read = all.sorted(by: InboxStore.isNewer)
-        // Re-check after await: a later read is newer, and a change made meanwhile may not be in this one.
-        guard current == reads else { return }
+        // Re-check after await. Only an older read gives way: whoever awaits this one acts on the items right after,
+        // so it must show what it read even while a newer read, such as the watcher's, is still under way.
+        guard current > appliedRead else { return }
+        // A change made meanwhile may not be in this read.
         guard changes == localChanges else {
             await reload()
             return
         }
+        appliedRead = current
         let isFirst = !isLoaded
         let newItems = read.filter { !known.contains($0.id) }
         known = Set(read.map(\.id))

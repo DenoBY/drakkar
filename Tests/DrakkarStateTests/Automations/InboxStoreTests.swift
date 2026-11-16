@@ -965,6 +965,19 @@ struct InboxStoreTests {
         #expect(fixture.inbox.itemToShow == new.id)
     }
 
+    @Test("A reload ends with what it read, while a later one, as the watcher's, is still under way")
+    func reloadOverlappedByLaterOne() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let item = try fixture.item(.digest)
+
+        let later = Task { await fixture.inbox.reload() }
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.item(item.id) != nil)
+        await later.value
+        #expect(fixture.inbox.item(item.id) != nil)
+    }
+
     @Test("Without automation services every store stays empty and refuses")
     func noServices() async throws {
         let harness = Harness()
