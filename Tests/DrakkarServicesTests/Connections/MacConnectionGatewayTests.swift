@@ -47,7 +47,7 @@ private struct GatewayFixture {
     }
 }
 
-@Suite("This Mac's gateway: who may call, the server kept and started again, the key never shown")
+@Suite("This Mac's gateway: who may call, the server kept and started again with its key")
 struct MacConnectionGatewayTests {
     @Test("An agent calls only what is bound to its project or to Scratch; nothing by default")
     func agentReach() async throws {
@@ -62,9 +62,8 @@ struct MacConnectionGatewayTests {
         try await fixture.config.bind(connection: "srv", to: ConnectionBinding(projects: [GatewayFixture.primrose]))
         let answer = await fixture.gateway.call("srv", tool: "echo", arguments: ["text": "hi"], for: primrose)
         #expect(!answer.isError)
-        // The server's words come back without the key it was started with.
-        #expect(answer.text.hasPrefix("key •••• from "))
-        #expect(!answer.text.contains("first-key"))
+        // The answer comes as the server gave it, nothing hidden.
+        #expect(answer.text.hasPrefix("key first-key from "))
         let tools = try await fixture.gateway.tools(of: "srv", for: primrose)
         #expect(tools.map(\.name) == ["echo"])
         #expect(tools.first?.inputSchema["properties"]?["text"] != nil)

@@ -775,14 +775,7 @@ enum ConnectionsSettingsScenario {
         try await s.step("Click prod") {
             try s.user.press(try folderRow("prod", s, in: settings))
         } expect: {
-            try s.check(s.ui.showsText("Holds", in: settings), "what it holds", got: "not shown")
-            let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value == "expanded, 4, not bound", "prod still open", got: "\(row.value ?? "")")
-        }
-        await s.shot("folder-pane", of: settings)
-        try await s.step("Click prod again") {
-            try s.user.press(try folderRow("prod", s, in: settings))
-        } expect: {
+            try s.check(s.ui.showsText("Holds", in: settings), "the folder's panel", got: "not shown")
             let row = try folderRow("prod", s, in: settings)
             try s.check(row.value == "collapsed, 4, not bound", "prod collapsed", got: "\(row.value ?? "")")
             try s.check(

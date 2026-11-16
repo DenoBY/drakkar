@@ -15,12 +15,12 @@ import DrakkarModel
 package actor ServerConnectionGateway: ConnectionGateway {
     /// How long a server is kept with no call.
     package static let idleLimit = Duration.seconds(600)
-    /// How long one call may take for an agent of a pane: its request to the daemon ends at 120 seconds.
-    package static let paneCallLimit = Duration.seconds(100)
+    /// How long one call may take for an agent of a pane: as long as for an automation's agent, a minute under the
+    /// limit Claude Code puts on a silent call; the daemon's listener sets tool calls no deadline of its own.
+    package static let paneCallLimit = AutomationConnectionLimits.callLimit
 
     private struct Session {
         var reached: ServerAutomationConnections.Reached
-        var values: [String]
         var channel: any HostMCPChannel
         var tools: [MCPTool]?
         var nextID = 100
@@ -212,7 +212,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             }
         } catch {
             await stop(connection)
-            throw ConnectionCallRefusal(Self.hiding(session.values, in: error.description))
+            throw ConnectionCallRefusal(error.description)
         }
         session.tools = tools
         sessions[connection] = session
@@ -253,12 +253,10 @@ package actor ServerConnectionGateway: ConnectionGateway {
                 )
             }
             note(connection)
-            var answer = ConnectionCallTool.result(of: result)
-            answer.text = Self.hiding(session.values, in: answer.text)
-            return answer
+            return ConnectionCallTool.result(of: result)
         } catch {
             await stop(connection)
-            return .error(Self.hiding(session.values, in: error.description))
+            return .error(error.description)
         }
     }
 
@@ -293,9 +291,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
             try await channel.notify(method: "notifications/initialized")
         } catch {
             await channel.close()
-            throw ConnectionCallRefusal(Self.hiding(reached.values, in: error.description))
+            throw ConnectionCallRefusal(error.description)
         }
-        let session = Session(reached: reached.kind, values: reached.values, channel: channel, lastCall: clock.now)
+        let session = Session(reached: reached.kind, channel: channel, lastCall: clock.now)
         sessions[connection] = session
         note(connection)
         return session
@@ -350,11 +348,6 @@ package actor ServerConnectionGateway: ConnectionGateway {
             throw ConnectionCallRefusal("The server did not answer within \(limit.components.seconds) seconds.")
         }
         return try result.get()
-    }
-
-    /// `text` with each value hidden: a server's words may quote what it was started with.
-    private static func hiding(_ values: [String], in text: String) -> String {
-        values.filter { !$0.isEmpty }.sorted { $0.count > $1.count }.reduce(text) { $0.replacing($1, with: "••••") }
     }
 
     // MARK: - One call at a time

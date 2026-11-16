@@ -6,8 +6,8 @@ import os
 
 /// A folder's header in the list of Settings › Connections, as a group of the sidebar: chevron under the rows' dots,
 /// the name in capitals where their names start, who it is bound to after it, how many connections it holds at the
-/// right; a click shows its panel and a click on the picked one shows or hides its connections, a right click opens
-/// its menu, a drag moves it with them.
+/// right; a click shows or hides its connections and shows its panel, a right click opens its menu, a drag moves it
+/// with them.
 struct ConnectionFolderRow: View {
     var model: SettingsModel
     var name: String
@@ -103,14 +103,10 @@ struct ConnectionFolderRow: View {
         state.toggle(folder: name)
     }
 
-    /// Shows its panel; on the folder already shown, shows or hides its connections.
+    /// Shows or hides its connections, as before, and shows its panel.
     private func pick() {
-        guard isSelected else {
-            model.openMenu = nil
-            state.selectFolder(name)
-            return
-        }
         toggle()
+        state.selectFolder(name)
     }
 }
 

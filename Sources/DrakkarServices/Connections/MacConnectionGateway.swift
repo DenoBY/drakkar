@@ -13,8 +13,9 @@ import os
 package actor MacConnectionGateway: ConnectionGateway {
     /// How long a server is kept with no call.
     package static let idleLimit = Duration.seconds(600)
-    /// How long one call to a server may take for an agent in a pane: its request to Drakkar ends at 120 seconds.
-    package static let paneCallLimit = Duration.seconds(100)
+    /// How long one call may take for an agent in a pane: as long as for an automation's agent, a minute under the
+    /// limit Claude Code puts on a silent call; the hook server keeps such a request open that long.
+    package static let paneCallLimit = AutomationConnectionLimits.callLimit
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
 
@@ -200,7 +201,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             return tools
         } catch {
             await stop(connection)
-            throw ConnectionCallRefusal(Self.words(of: error, hiding: session.resolved.secrets))
+            throw ConnectionCallRefusal(Self.words(of: error))
         }
     }
 
@@ -229,14 +230,11 @@ package actor MacConnectionGateway: ConnectionGateway {
                 )
             }
             note(connection)
-            var answer = ConnectionCallTool.result(of: result)
-            // A server's words may quote what it was started with.
-            answer.text = session.resolved.secrets.hiding(in: answer.text)
-            return answer
+            return ConnectionCallTool.result(of: result)
         } catch {
             // A server that broke or took too long is started anew by the next call.
             await stop(connection)
-            return .error(Self.words(of: error, hiding: session.resolved.secrets))
+            return .error(Self.words(of: error))
         }
     }
 
@@ -257,13 +255,13 @@ package actor MacConnectionGateway: ConnectionGateway {
         do throws(MCPClientError) {
             channel = try client.makeChannel(for: resolved.connection)
         } catch {
-            throw ConnectionCallRefusal(Self.words(of: error, hiding: resolved.secrets))
+            throw ConnectionCallRefusal(Self.words(of: error))
         }
         do throws(MCPClientError) {
             try await withLimit { [client] () throws(MCPClientError) in try await client.initialize(over: channel) }
         } catch {
             await channel.close()
-            throw ConnectionCallRefusal(Self.words(of: error, hiding: resolved.secrets))
+            throw ConnectionCallRefusal(Self.words(of: error))
         }
         let session = Session(resolved: resolved, channel: channel, lastCall: clock.now)
         sessions[connection] = session
@@ -324,10 +322,10 @@ package actor MacConnectionGateway: ConnectionGateway {
         return try result.get()
     }
 
-    private static func words(of error: MCPClientError, hiding secrets: ConnectionSecretSet) -> String {
+    private static func words(of error: MCPClientError) -> String {
         switch error {
         case .needsSignIn: "The server asks for a sign-in: ask the user to set its key in Settings › Connections."
-        case .failed(let reason): secrets.hiding(in: reason)
+        case .failed(let reason): reason
         }
     }
 

@@ -86,7 +86,7 @@ struct ServerConnectionGatewayTests {
         return (gateway, store)
     }
 
-    @Test("Only the agents of its project call it; the key is filled in and kept from the answer")
+    @Test("Only the agents of its project call it; the key is filled in, the answer comes as the server gave it")
     func agentReach() async throws {
         let temp = try TempFolder()
         let (gateway, store) = try await Self.gateway(in: temp.url)
@@ -94,7 +94,7 @@ struct ServerConnectionGatewayTests {
         #expect(refused.isError && refused.text.hasPrefix("srv is not one of this project's connections"))
         let answer = await gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.project(Self.site + "/")))
         #expect(!answer.isError)
-        #expect(answer.text == "key ••••")
+        #expect(answer.text == "key k-one")
         #expect(try await gateway.tools(of: "srv", for: .agent(.project(Self.site))).map(\.name) == ["echo"])
 
         // A new value starts the server again.
