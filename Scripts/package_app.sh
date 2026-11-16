@@ -50,26 +50,32 @@ BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 APP=${APP_PATH:-build/Drakkar.app}
 # The name macOS shows in its permission prompts and the Dock.
 APP_NAME=${APP_NAME:-Drakkar}
+# The bundle is assembled and signed beside $APP, on the same volume, and only then put in its place: a launch of $APP
+# meanwhile (a notification, LaunchServices) would find a half-written bundle whose signature does not match, and macOS
+# kills such a process (Code Signature Invalid). The .new suffix keeps LaunchServices from taking it for an app.
+STAGE=$(dirname "$APP")/.$(basename "$APP").new
+OLD=$(dirname "$APP")/.$(basename "$APP").old
+trap 'rm -rf "$STAGE"' EXIT
 
 Scripts/build_ghosttykit.sh
 swift build -c "$CONFIG" --product Drakkar
 swift build -c "$CONFIG" --product drakkar-remote
 BIN=$(swift build -c "$CONFIG" --show-bin-path)
 
-rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/Drakkar" "$APP/Contents/MacOS/Drakkar"
+rm -rf "$STAGE" "$OLD"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+cp "$BIN/Drakkar" "$STAGE/Contents/MacOS/Drakkar"
 # The command a surface of a server's terminal runs to attach to its session through the app.
-cp "$BIN/drakkar-remote" "$APP/Contents/MacOS/drakkar-remote"
+cp "$BIN/drakkar-remote" "$STAGE/Contents/MacOS/drakkar-remote"
 # libghostty finds terminfo next to its resources folder.
-cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$APP/Contents/Resources/"
+cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$STAGE/Contents/Resources/"
 # Fonts from Resources/Fonts (OFL texts included); third-party licences next to them,
 # Licenses/GhosttyKit for what libghostty links in statically.
-if [ -d Resources/Fonts ]; then cp -R Resources/Fonts "$APP/Contents/Resources/"; fi
-cp -R Licenses "$APP/Contents/Resources/Licenses"
+if [ -d Resources/Fonts ]; then cp -R Resources/Fonts "$STAGE/Contents/Resources/"; fi
+cp -R Licenses "$STAGE/Contents/Resources/Licenses"
 
 # Rendered from assets/logo.svg by Scripts/render_icon.sh and committed.
-cp assets/Drakkar.icns "$APP/Contents/Resources/Drakkar.icns"
+cp assets/Drakkar.icns "$STAGE/Contents/Resources/Drakkar.icns"
 
 # drakkar-host for each CPU a server may have, xz-compressed: the app unpacks the one a server needs and sends
 # it over ssh (HostBinaries), so the server downloads nothing. compression_tool writes the xz the app's NSData reads.
@@ -109,11 +115,11 @@ if [ "$HOST_BINARIES" != none ]; then
             echo "Packing $binary failed; trying once more." >&2
         done
         rm -f "$unpacked"
-        mv "$packed" "$APP/Contents/Resources/drakkar-host-$arch.xz"
+        mv "$packed" "$STAGE/Contents/Resources/drakkar-host-$arch.xz"
     done
 fi
 
-cat > "$APP/Contents/Info.plist" <<PLIST
+cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -170,6 +176,15 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
     SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
 # A helper in Contents/MacOS is signed on its own before the bundle, whose signature seals it.
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP/Contents/MacOS/drakkar-remote"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$STAGE/Contents/MacOS/drakkar-remote"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$STAGE"
+codesign --verify --strict "$STAGE"
+
+# Into place by two renames on one volume, the old bundle set aside first, then deleted: rename(2) does not replace a
+# folder that holds files, and mv onto one moves the new bundle into it. Between the renames $APP is missing for a
+# moment, which a launch then reports as such; it never finds a bundle that fails its signature. A running Drakkar
+# keeps the files it opened, and finds the new bundle at its path.
+if [ -e "$APP" ]; then mv "$APP" "$OLD"; fi
+mv "$STAGE" "$APP"
+rm -rf "$OLD"
 echo "Built $APP ($BUILD, $CONFIG)"
