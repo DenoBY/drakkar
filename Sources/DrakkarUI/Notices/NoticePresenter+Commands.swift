@@ -8,6 +8,7 @@ extension NoticePresenter {
         switch notice.content {
         case .setupFailed(let failed): setupFailedFace(failed, of: notice, inHistory: inHistory)
         case .command(let command): commandFace(command, of: notice, inHistory: inHistory)
+        case .sharedFiles(let conflict): sharedFilesFace(conflict, of: notice, inHistory: inHistory)
         default: nil
         }
     }

@@ -100,7 +100,7 @@ struct ServerPlaceReplicaTests {
         await server.client.disconnect()
     }
 
-    @Test func theCopyListOfARepositoryOfAFolderReachesItOnTheServerAndTheFoldersStillDoes() async throws {
+    @Test func theSharedFilesOfARepositoryOfAFolderReachItOnTheServerAndTheFoldersStillDo() async throws {
         let disk = FileManager.default.temporaryDirectory.appending(path: "member-replica-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: disk) }
         let macRoot = disk.appending(path: "mac/shop", directoryHint: .isDirectory)
@@ -139,9 +139,12 @@ struct ServerPlaceReplicaTests {
             ]
         )
 
-        // The member's list edited on this Mac reaches its member on the server; its setup stays here.
+        // The member's files on every machine edited on this Mac reach its member on the server; its setup and its own
+        // list stay here.
+        let shared = SharedCopyList(copy: [".env", ".env.testing"])
         var api = harness.store.preferences(for: macApi)
-        api.copyPaths = [".env", ".env.testing"]
+        api.sharedCopyList = shared
+        api.copyPaths = [".env.mac"]
         api.setupCommand = "make api"
         harness.store.remember(api)
         let onServer = HostProjectPreferences(client: server.client, delay: .zero)
@@ -149,24 +152,26 @@ struct ServerPlaceReplicaTests {
         #expect(
             await eventually {
                 let entry = await onServer.load()?.first { PathKey.normalized($0.root) == serverApiKey }
-                return entry?.copyPaths == [".env", ".env.testing"]
+                return entry?.sharedCopyList == shared
             }
         )
         #expect(harness.store.preferences(for: serverApi).setupCommand == nil)
 
-        // The folder's own list goes as before.
+        // The folder's goes as before.
         var folder = harness.store.preferences(for: macRoot)
-        folder.copyPaths = [".env.local"]
+        folder.sharedCopyList = SharedCopyList(copy: [".env.local"])
         harness.store.remember(folder)
         let serverKey = PathKey.normalized(serverRoot)
         #expect(
             await eventually {
                 let entry = await onServer.load()?.first { PathKey.normalized($0.root) == serverKey }
-                return entry?.copyPaths == [".env.local"]
+                return entry?.sharedCopyList?.copy == [".env.local"]
             }
         )
         let entries = await onServer.load() ?? []
-        #expect(entries.first { PathKey.normalized($0.root) == serverApiKey }?.copyPaths == [".env", ".env.testing"])
+        let serverEntry = entries.first { PathKey.normalized($0.root) == serverApiKey }
+        #expect(serverEntry?.sharedCopyList == shared)
+        #expect(serverEntry?.copyPaths == nil)
         await server.client.disconnect()
     }
 

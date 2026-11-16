@@ -32,6 +32,8 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var isVisibleToGit = false
     /// True for a line ``isVisibleToGit`` an agent saved: it waits for the user's Allow.
     var awaitsAllow = false
+    /// True for a line every machine of the project keeps the same; false for one of the machine's own.
+    var isShared = false
     /// The files of a copied line git sees, which Ignore on this Mac hides; empty for a synced line.
     var visiblePaths: [String] = []
 
@@ -96,17 +98,6 @@ final class WorkspaceSettingsForm {
     private static var copyListEdits = 0
     /// The read the form starts with.
     @ObservationIgnored private var initialRead: Task<Void, Never>?
-    /// What every machine that answered has of the copy list, on a project on several machines.
-    ///
-    /// The list shows a line any of them has. Before the list is first edited, its lines take their places again
-    /// with it.
-    var elsewhere = CopyListPresence() {
-        didSet {
-            guard elsewhere != oldValue, order != nil, copyListEdit == 0 else { return }
-            order = nil
-            order = copyRows.map(\.orderKey)
-        }
-    }
     /// What `.drakkar/workspace/` holds and whether git tracks it, as last read.
     private(set) var drakkarFolder = DrakkarFolderFiles()
     private(set) var sharing: WorkspaceFileSharing = .committed
@@ -121,7 +112,11 @@ final class WorkspaceSettingsForm {
         self.project = project
         self.place = place
         draft = WorkspaceSettingsDraft(project.workspaceSettings())
-        disk = CopyListDisk(presets: project.agents.presets, defaultCopy: project.agents.defaultCopy)
+        disk = CopyListDisk(
+            presets: project.agents.presets,
+            defaultCopy: project.agents.defaultCopy,
+            sharedSuggestions: project.agents.sharedSuggestions
+        )
         projectName = project.project.name
         initialRead = Task { [weak self] in await self?.load() }
     }
@@ -159,32 +154,66 @@ final class WorkspaceSettingsForm {
     /// True when the fields are shown, not edited.
     var isReadOnly: Bool { isFromRepository || isOverridden }
 
-    /// True when the copy list can be changed here.
+    /// True when the machine's own list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
+
+    /// True when the lines every machine shares can be changed here: they live in Drakkar wherever the machine keeps
+    /// the rest.
+    var canEditShared: Bool { !isOverridden }
+
+    /// True when `row` can be changed here: a shared line while the shared lines can, an own one while the own list
+    /// can.
+    func canEdit(_ row: WorkspaceCopyRow) -> Bool {
+        row.isShared ? canEditShared : canEditCopy
+    }
 
     /// The text of each command waiting for Allow that the user changed: the box shows it, and Allow saves
     /// it as theirs (``WorkspaceSettingsDraft/editedWaitingCommands``).
     var editedWaitingCommands: [PendingWorkspaceCommands.Command: String] { draft.editedWaitingCommands }
 
-    /// The lines of the copy list as shown
-    /// (``copyRows(lines:removedPresets:disk:carriesDrakkarFolder:elsewhere:order:)``).
+    /// The lines of the copy list as shown, the shared first
+    /// (``copyRows(lines:removedPresets:shared:disk:carriesDrakkarFolder:order:)``).
     var copyRows: [WorkspaceCopyRow] {
         Self.copyRows(
             lines: draft.rows,
             removedPresets: draft.removedPresets,
+            shared: draft.sharedList,
             disk: disk,
             carriesDrakkarFolder: carriesDrakkarFolder,
-            elsewhere: elsewhere,
             order: order
         )
     }
 
-    /// The lines of the copy list as the list keeps them, shown or not.
-    var copyLines: [String] { draft.rows.map(\.path) }
+    /// The lines every machine keeps the same, as shown.
+    var sharedRows: [WorkspaceCopyRow] { copyRows.filter(\.isShared) }
+
+    /// The lines of the machine's own list, as shown.
+    var ownRows: [WorkspaceCopyRow] { copyRows.filter { !$0.isShared } }
+
+    /// The lines of the copy list as the lists keep them, shown or not: the shared, then the own.
+    var copyLines: [String] { draft.sharedRows.map(\.path) + draft.rows.map(\.path) }
+
+    /// The shared lines as the list keeps them, `.drakkar/workspace/` among them while it is shared.
+    var sharedLines: [String] {
+        draft.sharedRows.map(\.path) + (draft.sharesDrakkarFolder ? [Self.drakkarFolderTitle] : [])
+    }
 
     /// The presets Add file or folder suggests, as synced lines.
     var suggestions: [WorkspaceCopyRow] {
-        Self.suggestions(disk: disk, list: draft.list)
+        Self.suggestions(disk: disk, list: draft.joinedList)
+    }
+
+    /// What Add file or folder of the shared lines suggests, such as `.claude/skills/`.
+    var sharedSuggestions: [WorkspaceCopyRow] {
+        Self.sharedSuggestions(disk: disk, list: draft.joinedList)
+    }
+
+    /// True when `row` is a preset folder of the machine's own list that holds a suggestion of the shared lines, such
+    /// as `.claude/` holding `.claude/skills/`, which is not shared yet: the row offers to share that instead.
+    func sharedSuggestion(inside row: WorkspaceCopyRow) -> WorkspaceCopyRow? {
+        guard !row.isShared, row.kind == .line, let preset = row.preset, preset.isFolder, canEditCopy, canEditShared
+        else { return nil }
+        return sharedSuggestions.first { WorkspaceCopyList.path($0.pattern, isIn: preset.path) }
     }
 
     /// True while Drakkar keeps `.drakkar/workspace/` out of git and brings it into every copy: its files are
@@ -297,13 +326,20 @@ final class WorkspaceSettingsForm {
         guard let project else { return nil }
         factsReads += 1
         let read = factsReads
-        let paths = draft.rows.map(\.path)
-        let facts = await project.copyListFacts(for: paths, copied: draft.list.copied)
         let agents = project.agents
+        let suggested = agents.sharedSuggestions.map(\.path)
+        let paths = copyLines + suggested.filter { !copyLines.contains($0) }
+        let facts = await project.copyListFacts(for: paths, copied: draft.joinedList.copied)
         let found = await project.copyMatches(paths + agents.presets.map(\.path))
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
         guard read == factsReads else { return nil }
-        return CopyListDisk(facts: facts, matches: found, presets: agents.presets, defaultCopy: agents.defaultCopy)
+        return CopyListDisk(
+            facts: facts,
+            matches: found,
+            presets: agents.presets,
+            defaultCopy: agents.defaultCopy,
+            sharedSuggestions: agents.sharedSuggestions
+        )
     }
 
     /// Committed or Kept local, for `.drakkar/workspace/workspace.json`; Kept local is not offered while git
@@ -322,18 +358,65 @@ final class WorkspaceSettingsForm {
 
     /// Gives a line of the copy list the mode `mode`; synced only for a line that may be synced.
     func setMode(_ mode: CopyMode, of row: WorkspaceCopyRow) {
-        guard canEditCopy else { return }
+        guard canEdit(row) else { return }
         Self.setMode(mode, of: row, in: &draft)
         copyListEdited()
     }
 
-    /// × of a line: a preset is remembered as removed, so it is not synced on its own.
+    /// × of a line: a preset is remembered as removed, so it is not synced on its own; a shared one on every
+    /// machine.
     func removeCopy(_ row: WorkspaceCopyRow) {
-        guard canEditCopy, row.kind == .line else { return }
+        guard canEdit(row), row.kind == .line else { return }
         draft.removeRow(row.pattern)
         copyListEdited()
         // Added back, it goes last.
         order?.removeAll { $0 == row.orderKey }
+    }
+
+    /// True when `row` can go to the other part: Share with all machines from the machine's own list, Keep on this
+    /// machine only from the shared lines.
+    func canMove(_ row: WorkspaceCopyRow) -> Bool {
+        canEditShared && canEditCopy
+    }
+
+    /// Share with all machines: `row` of the machine's own list goes to the end of the shared lines; Keep on this
+    /// machine only: a shared `row` goes to the end of this machine's own list, and the other machines stop copying
+    /// it.
+    ///
+    /// Nothing is sent or overwritten: a line another machine keeps of the same name becomes this one there, and the
+    /// shared line then says where it differs.
+    ///
+    /// - Parameters:
+    ///   - row: The line, or `.drakkar/workspace/`.
+    ///   - shared: True to share it, false to keep it on this machine only.
+    func move(_ row: WorkspaceCopyRow, shared: Bool) {
+        guard canMove(row), row.isShared != shared else { return }
+        if shared { draft.share(row.pattern) } else { draft.keepOwn(row.pattern) }
+        copyListEdited()
+        // It goes last in its new part.
+        order?.removeAll { $0 == row.orderKey }
+        Task { await refreshFacts() }
+    }
+
+    /// The names of the files inside the folder of `row` each machine keeps its own, such as `settings.local.json`.
+    func ownFiles(inside row: WorkspaceCopyRow) -> [String] {
+        guard let preset = row.preset else { return [] }
+        return disk.defaultCopy
+            .filter {
+                WorkspaceCopyList.normalizedPath($0) != preset.path && WorkspaceCopyList.path($0, isIn: preset.path)
+            }
+            .compactMap { $0.split(separator: "/").last.map(String.init) }
+    }
+
+    /// Sync .claude/skills/ instead under `.claude/` of the machine's own list: `suggestion` goes to the shared lines,
+    /// synced, and the folder holding it stops being synced here.
+    func shareInstead(_ suggestion: WorkspaceCopyRow, of row: WorkspaceCopyRow) {
+        guard canEditCopy, canEditShared, let preset = suggestion.preset else { return }
+        draft.removeRow(row.pattern)
+        draft.addRow(preset.path, mode: .sync, shared: true)
+        copyListEdited()
+        order?.removeAll { $0 == row.orderKey }
+        Task { await refreshFacts() }
     }
 
     private func copyListEdited() {
@@ -347,17 +430,21 @@ final class WorkspaceSettingsForm {
         other !== self && other.place == place && other.projectName == projectName
     }
 
-    /// Takes the copy list `other` shows when it was edited there after here: the same project on another
-    /// machine, whose list is one with this one's.
+    /// Takes the lines every machine shares as `other` shows them when they were edited there after here: the same
+    /// project on another machine, whose own list stays its own.
     func takeCopyList(from other: WorkspaceSettingsForm) {
-        guard sharesCopyList(with: other), canEditCopy, other.copyListEdit > copyListEdit else { return }
+        guard sharesCopyList(with: other), canEditShared, other.copyListEdit > copyListEdit else { return }
         copyListEdit = other.copyListEdit
-        guard other.draft.list != draft.list else { return }
+        guard other.draft.sharedList != draft.sharedList else { return }
         draft.takeCopyList(of: other.draft)
-        // The lines keep the places they have there.
-        order = other.order
         Task { await refreshFacts() }
     }
+
+    /// The lines every machine shares, as edited here.
+    var sharedList: SharedCopyList { draft.sharedList }
+
+    /// True when the lines every machine shares were edited here.
+    var isSharedListEdited: Bool { draft.isSharedListEdited }
 
     /// Ignore on this Mac: adds a synced line git sees, or the files of a copied one the row shows, to the
     /// repository's `info/exclude`; the row turns plain once the facts are read again.
@@ -373,17 +460,20 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    /// Adds a preset Add file or folder suggested as a synced line, at the end.
-    func addSuggestion(_ row: WorkspaceCopyRow) {
-        guard canEditCopy else { return }
-        Self.addSuggestion(row, to: &draft)
+    /// Adds a preset Add file or folder suggested as a synced line, at the end of the machine's own list or of the
+    /// shared lines.
+    func addSuggestion(_ row: WorkspaceCopyRow, shared: Bool = false) {
+        guard shared ? canEditShared : canEditCopy else { return }
+        Self.addSuggestion(row, to: &draft, shared: shared)
         copyListEdited()
+        if shared { Task { await refreshFacts() } }
     }
 
-    /// Adds files or folders the user picked in the project as copied lines (``addPicked(_:root:to:)``).
-    func addCopy(_ urls: [URL]) {
-        guard canEditCopy, let root = project?.project.root else { return }
-        Self.addPicked(urls, root: root, to: &draft)
+    /// Adds files or folders the user picked in the project as copied lines, of the machine's own list or of the
+    /// shared ones (``addPicked(_:root:to:shared:)``).
+    func addCopy(_ urls: [URL], shared: Bool = false) {
+        guard shared ? canEditShared : canEditCopy, let root = project?.project.root else { return }
+        Self.addPicked(urls, root: root, to: &draft, shared: shared)
         copyListEdited()
         Task { await refreshFacts() }
     }
@@ -410,7 +500,15 @@ final class WorkspaceSettingsForm {
     @discardableResult
     func save(staysOnThisMac: Bool = true) -> Bool {
         guard !isOverridden else { return false }
-        guard !isFromRepository, let project else { return true }
+        guard let project else { return true }
+        guard !isFromRepository else {
+            // The shared lines live in Drakkar whatever keeps the machine's own settings.
+            if draft.isSharedListEdited {
+                project.saveSharedCopyList(draft.sharedList)
+                draft = WorkspaceSettingsDraft(project.workspaceSettings())
+            }
+            return true
+        }
         guard draft.isEdited else { return true }
         guard
             project.saveWorkspaceSettings(
@@ -418,6 +516,7 @@ final class WorkspaceSettingsForm {
                 fullSetup: fullSetup,
                 teardown: teardown,
                 list: draft.list,
+                shared: draft.sharedList,
                 shown: draft.snapshot
             )
         else {

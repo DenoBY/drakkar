@@ -25,9 +25,14 @@ extension WorkspaceSettingsWords {
     ///   - row: The line.
     ///   - lines: What the main checkout says of the list's lines.
     ///   - machine: The project's machine as the agent knows it, such as `this Mac`.
+    ///   - shared: True for a line every machine of the project keeps the same.
     /// - Returns: The line's object for the agent.
-    package static func copyEntry(of row: CopyRow, lines: CopyListFacts, machine: String) -> JSONValue {
+    package static func copyEntry(of row: CopyRow, lines: CopyListFacts, machine: String, shared: Bool = false)
+        -> JSONValue
+    {
         var object: [String: JSONValue] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
+        // Kept the same on every machine of the project by the user: a save of the agent's lines leaves it as it is.
+        if shared { object["shared"] = .bool(true) }
         if row.mode == .copy, lines.awaitsAllow(copyLine: row.path) {
             object["note"] = .string(waitingReason(copyFiles: lines.visiblePaths(copyLine: row.path), on: machine))
         } else if row.mode == .sync, lines.awaitsAllow(row.path) {

@@ -23,6 +23,7 @@ extension AppStore {
             self?.syncInboxMachines()
             self?.syncAutomationMachines()
             self?.moveCleanup.reachChanged()
+            self?.sharedFiles.reachChanged()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         machines.onRename = { [weak self] old, new in

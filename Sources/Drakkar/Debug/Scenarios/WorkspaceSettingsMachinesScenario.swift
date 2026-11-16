@@ -6,18 +6,16 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Workspace settings of a project on three machines, laid out as the wide card in two columns.
+/// Workspace settings of a project on two machines: the files on every machine kept the same by themselves.
 ///
-/// sundial lives on this Mac, dev-1 and home-server; two more checkouts on this Mac stand in for the servers, as the
-/// window harness has them, since real servers need Docker. In a window that fills the screen the card shows ALL
-/// MACHINES at the left beside MACHINE: each line of the copy list is one row, `.env.testing`, only on this Mac, says
-/// `not on 2 machines · Send ▾` after its name and `oauth.key`, missing on home-server, `not on home-server · Send`;
-/// the fields' notes stand under their names and ⓘ beside Setup shows the ports and variables while the pointer rests
-/// on it or on them, and keeps them on a click. Send ▾ opens Send to dev-1, Send to home-server and Send to all of
-/// them, and Send to dev-1 puts the file there only; a right click on `.env.shared`, on every machine, offers Send
-/// greyed out with `on every machine`. Picking dev-1 leaves ALL MACHINES as it was, `.claude/settings.local.json`
-/// that only this Mac has too. In the window at its smallest the card is one column, the files over the machine, and
-/// `not on home-server · Send` stands under `.env.testing`.
+/// sundial lives on this Mac and HardBox; a second checkout on this Mac stands in for the server, as the window harness
+/// has it, since a real server needs Docker. `docs/` is shared, `.env` and `notes.md` are each machine's own, and
+/// `notes.md` differs on the two. In a window that fills the screen the card shows FILES beside COMMANDS, `Machine` in
+/// its title, On every machine over Only on This Mac; `docs/guide.md`, only on this Mac, is on HardBox by itself. An
+/// edit of it on HardBox reaches this Mac with no question; edits on both while apart say `changed on this Mac and
+/// HardBox · Choose` with a notice, and Choose › HardBox's version keeps that one on both. A right click on `notes.md`
+/// › Share with all machines asks which version stays; HardBox's and Share move it to the files on every machine, and
+/// Done keeps HardBox's on both. In the window at its smallest the card is one column, FILES over COMMANDS.
 enum WorkspaceSettingsMachinesScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -27,101 +25,108 @@ enum WorkspaceSettingsMachinesScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceCopyRows.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/ShareDialog.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SettingsRowParts.swift",
             "Sources/DrakkarUI/Components/InfoPopover.swift",
             "Sources/DrakkarUI/Components/InfoHover.swift",
+            "Sources/DrakkarUI/Components/RadioRing.swift",
+            "Sources/DrakkarUI/Notices/NoticePresenter.swift",
+            "Sources/DrakkarState/Machines/SharedFilesRunner.swift",
             "Sources/DrakkarState/Files/FileSender.swift",
+            "Sources/DrakkarModel/Worktrees/SharedFilesSync.swift",
+            "Sources/DrakkarModel/Worktrees/SharedCopyList.swift",
         ),
         summary:
-            "sundial on this Mac, dev-1 and home-server (checkouts on this Mac standing in): Workspace settings in a "
-            + "wide window shows ALL MACHINES beside MACHINE; .env.testing says not on 2 machines · Send ▾ on its own "
-            + "row, oauth.key not on home-server · Send; notes stand under the fields' names, ⓘ beside Setup shows "
-            + "the ports and variables while the pointer rests on it or on them and keeps them on a click; Send ▾ › Send to dev-1 puts .env.testing on dev-1 only; a right click on "
-            + ".env.shared offers Send greyed out, on every machine; MACHINE › dev-1 leaves the list as it was; "
-            + "the window at its smallest shows one column, "
-            + "files over the machine, not on home-server · Send under .env.testing"
+            "sundial on this Mac and HardBox (a checkout on this Mac standing in): Workspace settings in a wide window "
+            + "shows FILES beside COMMANDS, Machine in the title, On every machine over Only on This Mac; docs/ "
+            + "reaches HardBox by itself; an edit on HardBox reaches this Mac with no question; edits on both say "
+            + "changed on this Mac and HardBox · Choose with a notice, Choose › HardBox's version keeps it on both; "
+            + "ⓘ beside Setup shows the ports and variables; a right click on notes.md › Share with all machines asks "
+            + "which version stays, HardBox's and Share move it, Done keeps HardBox's on both; the window at its "
+            + "smallest shows one column, FILES over COMMANDS"
     ) { s in
         s.ui.exposeSwiftUIAccessibility()
         let repos = try await makeCheckouts(s: s)
-        for repo in [repos.dev, repos.home, repos.mac] { _ = try await s.openProject(repo) }
+        for repo in [repos.box, repos.mac] { _ = try await s.openProject(repo) }
         let window = try s.ui.projectWindow(of: repos.mac)
         try await s.useWholeScreen(window)
         try await open(repos, in: window, s: s)
-        try await lookAtColumns(in: window, s: s)
+        try await lookAtColumns(repos, in: window, s: s)
+        try await editOnOne(repos, s: s)
+        try await editOnBoth(repos, in: window, s: s)
         try await showHelp(in: window, s: s)
-        try await sendToOne(dev: repos.dev, home: repos.home, in: window, s: s)
-        try await rightClickEverywhere(in: window, s: s)
-        try await pickAnotherMachine(in: window, s: s)
+        try await share(repos, in: window, s: s)
         try await narrow(window, s: s)
+        try await done(repos, in: window, s: s)
     }
 
-    private static let several = ".env.testing"
-    private static let one = "oauth.key"
-    private static let everywhere = ".env.shared"
-    /// A line the list has by default and shows only where a machine has it.
-    private static let macOnly = ".claude/settings.local.json"
+    private static let guide = "docs/guide.md"
+    private static let notes = "notes.md"
 
-    /// sundial's checkouts: this Mac's, and those standing in for dev-1 and home-server.
+    /// sundial's checkouts: this Mac's, and the one standing in for HardBox.
     private struct Checkouts {
         let mac: URL
-        let dev: URL
-        let home: URL
+        let box: URL
     }
 
-    /// sundial on this Mac with the three files and `.claude/settings.local.json`, on dev-1 with `oauth.key` and
-    /// `.env.shared`, on home-server with `.env.shared` only; git ignores them all.
+    /// sundial on this Mac with `docs/guide.md`, `.env` and its `notes.md`, on HardBox with its own `.env` and
+    /// `notes.md`; git ignores them all.
     private static func makeCheckouts(s: ScenarioContext) async throws -> Checkouts {
-        try await s.prepare("Make sundial and two checkouts standing in for it on dev-1 and home-server") {
-            let ignore = [".gitignore": "\(several)\n\(one)\n\(everywhere)\n.claude/\n"]
+        try await s.prepare("Make sundial and a checkout standing in for it on HardBox") {
+            let ignore = [".gitignore": ".env\n\(notes)\ndocs/\n"]
             let mac = try await s.disk.makeGitRepository("sundial")
-            let dev = try await s.disk.makeGitRepository("sundial-dev-1")
-            let home = try await s.disk.makeGitRepository("sundial-home-server")
-            for repo in [mac, dev, home] { try await s.disk.commit("Ignore the env", writing: ignore, in: repo) }
-            for (file, repos) in [(several, [mac]), (one, [mac, dev]), (everywhere, [mac, dev, home])] {
-                for repo in repos { try s.disk.write("KEY=1\n", to: file, in: repo) }
-            }
-            try s.disk.write("{}\n", to: macOnly, in: mac)
-            return Checkouts(mac: mac, dev: dev, home: home)
+            let box = try await s.disk.makeGitRepository("sundial-hardbox")
+            for repo in [mac, box] { try await s.disk.commit("Ignore the files", writing: ignore, in: repo) }
+            try s.disk.write("guide v1\n", to: guide, in: mac)
+            try s.disk.write("MAC=1\n", to: ".env", in: mac)
+            try s.disk.write("BOX=1\n", to: ".env", in: box)
+            try s.disk.write("this Mac's notes\n", to: notes, in: mac)
+            try s.disk.write("HardBox's notes\n", to: notes, in: box)
+            return Checkouts(mac: mac, box: box)
         }
     }
 
-    /// Opens Workspace settings of sundial on its three machines, the checkouts standing in for the servers.
+    /// Shares `docs/` and keeps `.env` and `notes.md` each machine's own, then opens Workspace settings on both
+    /// machines, the checkout standing in for HardBox.
     private static func open(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.prepare("Copy the three files, and open Workspace settings on three machines: servers need Docker")
-        {
-            let project = try s.ui.project(at: repos.mac)
-            // The list is one for all machines: the replica of the shared settings brings it to the servers.
-            for repo in [repos.mac, repos.dev, repos.home] {
-                let place = try s.ui.project(at: repo)
+        try await s.prepare(
+            "Share docs/, keep .env and notes.md on each machine, open Workspace settings: a server "
+                + "needs Docker"
+        ) {
+            let mac = try s.ui.project(at: repos.mac)
+            let box = try s.ui.project(at: repos.box)
+            for place in [mac, box] {
                 let shown = place.workspaceSettings()
                 place.saveWorkspaceSettings(
-                    setup: repo == repos.mac ? "bash setup.sh" : nil,
+                    setup: place === mac ? "bash setup.sh" : nil,
                     teardown: nil,
-                    copy: shown.copy + [several, one, everywhere],
+                    copy: shown.copy + [".env", notes],
                     shown: shown
                 )
             }
+            let runner = s.app.store.sharedFiles
+            runner.standIns[SharedFilesRunner.key(of: mac)] = [
+                SharedFilesMachine(id: "mac", name: "This Mac", isThisMac: true, store: mac),
+                SharedFilesMachine(id: "box", name: "HardBox", isThisMac: false, store: box),
+            ]
+            // The replica of the shared settings brings the shared lines to every machine.
+            for place in [mac, box] { place.saveSharedCopyList(SharedCopyList(sync: ["docs"])) }
             let controller = try s.found(
                 window.windowController as? ProjectWindowController,
                 "the window's controller"
             )
             controller.showWorkspaceSettings(
-                for: project,
+                for: mac,
                 machines: [
-                    WorkspaceSettingsMachine(name: "This Mac", isThisMac: true, store: project),
-                    WorkspaceSettingsMachine(name: "dev-1", isThisMac: false, store: try s.ui.project(at: repos.dev)),
-                    WorkspaceSettingsMachine(
-                        name: "home-server",
-                        isThisMac: false,
-                        store: try s.ui.project(at: repos.home)
-                    ),
+                    WorkspaceSettingsMachine(name: "This Mac", isThisMac: true, store: mac),
+                    WorkspaceSettingsMachine(name: "HardBox", isThisMac: false, store: box),
                 ]
             )
         }
     }
 
-    /// The wide card: ALL MACHINES at the left beside MACHINE, each line one row with what it lacks after its name.
-    private static func lookAtColumns(in window: NSWindow, s: ScenarioContext) async throws {
+    /// The wide card: FILES at the left beside COMMANDS, On every machine over Only on This Mac; `docs/` on HardBox.
+    private static func lookAtColumns(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Look at Workspace settings", within: .seconds(30)) {
         } expect: {
             try WorkspaceSettingsScenario.requireSheet(
@@ -129,25 +134,100 @@ enum WorkspaceSettingsMachinesScenario {
                 in: window,
                 s: s
             )
-            let files = try frame(of: "ALL MACHINES", in: window, s: s)
-            let machine = try frame(of: "MACHINE", in: window, s: s)
+            let files = try frame(of: "FILES", in: window, s: s)
+            let commands = try frame(of: "COMMANDS", in: window, s: s)
             try s.check(
-                abs(files.midY - machine.midY) < 2 && files.maxX < machine.minX,
-                "ALL MACHINES beside MACHINE, at its left",
-                got: "ALL MACHINES at \(files), MACHINE at \(machine)"
+                abs(files.midY - commands.midY) < 2 && files.maxX < commands.minX,
+                "FILES beside COMMANDS, at its left",
+                got: "FILES at \(files), COMMANDS at \(commands)"
             )
-            try requireOneRow(several, saying: "not on 2 machines", in: window, s: s)
-            try requireOneRow(one, saying: "not on home-server", in: window, s: s)
-            _ = try s.ui.accessibleButton("Send \(several) to…", in: window)
-            _ = try s.ui.accessibleButton("Send \(one)", in: window)
-            for text in ["Runs in each new workspace, not in agent copies.", "Files for workspaces and agent copies"] {
-                try s.check(s.ui.showsText(text, in: window), "“\(text)”", got: "none")
-            }
-            // The ports and the variables wait behind ⓘ.
-            let variables = s.ui.accessibleElements(in: window).map(\.name).filter { $0.contains("$DRAKKAR_") }
-            try s.check(variables.isEmpty, "no line about the variables", got: variables.joined(separator: " | "))
+            let shared = try frame(of: "On every machine", in: window, s: s)
+            let own = try frame(of: "Only on This Mac", in: window, s: s)
+            let docs = try frame(of: "docs/", in: window, s: s)
+            let env = try frame(of: ".env", in: window, s: s)
+            try s.check(
+                shared.minY > docs.maxY && docs.minY > own.maxY && own.minY > env.maxY,
+                "docs/ under On every machine, .env under Only on This Mac",
+                got: "\(shared), docs/ \(docs), \(own), .env \(env)"
+            )
+            _ = try frame(of: "Machine", in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(guide, in: repos.box),
+                "guide v1\n",
+                "\(guide) on HardBox, sent by itself"
+            )
+            // In step everywhere: nothing after its name.
+            try s.check(
+                frames(of: "syncing to HardBox", in: window).isEmpty,
+                "docs/ in step",
+                got: "still syncing"
+            )
         }
-        await s.shot("two-columns", of: window)
+        await s.shot("two-machines", of: window)
+    }
+
+    /// An edit on HardBox reaches this Mac by itself: no question, no Update.
+    private static func editOnOne(_ repos: Checkouts, s: ScenarioContext) async throws {
+        try await s.step("Edit \(guide) on HardBox", within: .seconds(30)) {
+            try s.disk.write("guide v2\n", to: guide, in: repos.box)
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(guide, in: repos.mac),
+                "guide v2\n",
+                "\(guide) on this Mac"
+            )
+        }
+    }
+
+    /// Edits on both machines while apart wait for the user: `changed on … · Choose` and a notice; Choose ›
+    /// HardBox's version keeps it on both.
+    private static func editOnBoth(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
+        let changed = "changed on this Mac and HardBox"
+        try await s.step("Edit \(guide) on this Mac and on HardBox at once", within: .seconds(30)) {
+            try s.disk.write("guide from this Mac\n", to: guide, in: repos.mac)
+            try s.disk.write("guide from HardBox\n", to: guide, in: repos.box)
+        } expect: {
+            let docs = try frame(of: "docs/", in: window, s: s)
+            try s.check(
+                frames(of: changed, in: window).contains { abs($0.midY - docs.midY) < 2 && $0.minX > docs.minX },
+                "“\(changed)” after docs/",
+                got: "\(frames(of: changed, in: window))"
+            )
+            _ = try s.ui.accessibleButton("Choose docs/", in: window)
+            _ = try s.notice("docs/ \(changed)", in: window)
+            try s.check(
+                s.app.store.noticeProblems.contains { if case .sharedFilesConflict = $0 { true } else { false } },
+                "the bell red: a problem waits",
+                got: "\(s.app.store.noticeProblems)"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(guide, in: repos.mac),
+                "guide from this Mac\n",
+                "this Mac's \(guide), left as it was"
+            )
+        }
+        await s.shot("conflict", of: window)
+        try await s.step("Click Choose beside docs/") {
+            try s.user.press(try s.ui.accessibleButton("Choose docs/", in: window))
+        } expect: {
+            for title in ["This Mac's version", "HardBox's version"] { _ = try s.ui.menuItem(title, in: window) }
+        }
+        await s.shot("choose", of: window)
+        try await s.step("Click HardBox's version", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("HardBox's version", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(guide, in: repos.mac),
+                "guide from HardBox\n",
+                "\(guide) on this Mac"
+            )
+            try s.check(frames(of: changed, in: window).isEmpty, "the line in step", got: "still changed on both")
+            try s.check(
+                !s.app.store.noticeProblems.contains { if case .sharedFilesConflict = $0 { true } else { false } },
+                "no problem left",
+                got: "\(s.app.store.noticeProblems)"
+            )
+        }
     }
 
     /// ⓘ beside Setup shows the ports and the variables: the pointer resting on it opens them, the way onto them keeps
@@ -204,120 +284,91 @@ enum WorkspaceSettingsMachinesScenario {
         }
     }
 
-    /// Send ▾ beside `.env.testing` names each machine that lacks it and all of them; Send to dev-1 puts it there only.
-    private static func sendToOne(dev: URL, home: URL, in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.step("Click Send ▾ beside \(several)") {
-            try s.user.press(try s.ui.accessibleButton("Send \(several) to…", in: window))
+    /// Share with all machines of `notes.md`, which differs on the two: the question names both versions, Share stays
+    /// grey until one is picked, and HardBox's moves the line to the files on every machine.
+    private static func share(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
+        func dialog() -> DialogView? { s.ui.views(in: window).compactMap { $0 as? DialogView }.first }
+        try await s.step("Right-click \(notes)") {
+            let area = s.ui.views(in: window).compactMap { $0 as? MenuClickView }.first { $0.label == notes }
+            try s.user.showMenu(of: try s.found(area, "the row of \(notes)"))
         } expect: {
-            for title in ["Send to dev-1", "Send to home-server", "Send to all of them"] {
-                _ = try s.ui.menuItem(title, in: window)
+            for title in ["Send to HardBox", "Share with all machines"] { _ = try s.ui.menuItem(title, in: window) }
+        }
+        await s.shot("own-menu", of: window)
+        try await s.step("Click Share with all machines", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Share with all machines", in: window))
+        } expect: {
+            let shown = try s.found(dialog(), "the question of Share")
+            let texts = UIProbe.subtree(shown).compactMap { ($0 as? NSTextField)?.stringValue }
+            for text in [
+                "\(notes) differs on This Mac and HardBox", "Sharing keeps one version on both machines.",
+                "The other one goes to the Trash on its machine.",
+            ] {
+                try s.check(texts.contains(text), "“\(text)”", got: texts.joined(separator: " | "))
             }
-        }
-        await s.shot("send-menu", of: window)
-        try await s.step("Click Send to dev-1", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("Send to dev-1", in: window))
-        } expect: {
-            try s.check(s.disk.exists(dev.appending(path: several)), "\(several) on dev-1", got: "not there")
-            try s.check(!s.disk.exists(home.appending(path: several)), "none on home-server", got: "one")
-            _ = try s.notice("Sent \(several) to dev-1", in: window)
-            try requireOneRow(several, saying: "not on home-server", in: window, s: s)
-            _ = try s.ui.accessibleButton("Send \(several)", in: window)
-        }
-    }
-
-    /// A right click on `.env.shared`, which every machine has, offers Send greyed out with why.
-    private static func rightClickEverywhere(in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.step("Right-click \(everywhere)") {
-            let area = s.ui.views(in: window).compactMap { $0 as? MenuClickView }.first { $0.label == everywhere }
-            try s.user.showMenu(of: try s.found(area, "the row of \(everywhere)"))
-        } expect: {
-            let item = try s.ui.menuItem("Send", in: window)
-            try s.check(!item.isAccessibilityEnabled(), "Send greyed out", got: "enabled")
-            let texts = UIProbe.subtree(item).compactMap { ($0 as? NSTextField)?.stringValue }
-            try s.check(texts.contains("on every machine"), "“on every machine”", got: texts.joined(separator: " | "))
-        }
-        await s.shot("right-click", of: window)
-        try await s.step("Press Esc") {
-            s.user.pressInFocus("\u{1b}", [], in: window)
-        } expect: {
-            try s.check(!s.ui.views(in: window).contains { $0 is PopupMenu }, "the menu closed", got: "open")
-        }
-    }
-
-    /// MACHINE › dev-1 changes the right column only: ALL MACHINES lists the same lines, `.claude/` and
-    /// `.claude/settings.local.json` too, which only this Mac has.
-    private static func pickAnotherMachine(in window: NSWindow, s: ScenarioContext) async throws {
-        func lines() -> [String] { s.ui.views(in: window).compactMap { $0 as? MenuClickView }.map(\.label) }
-        let before = lines()
-        try s.check(
-            before.contains(macOnly) && before.contains(".claude/"),
-            "\(macOnly) and .claude/ in the list",
-            got: before.joined(separator: " | ")
-        )
-        try await s.step("Click Machine") {
-            try s.user.press(try s.ui.accessibleButton("Machine", in: window))
-        } expect: {
-            _ = try s.ui.accessibleButton("dev-1", in: window)
-        }
-        try await s.step("Click dev-1", within: .seconds(30)) {
-            try s.user.press(try s.ui.accessibleButton("dev-1", in: window))
-        } expect: {
-            try WorkspaceSettingsScenario.requireSheet(
-                "Its own on each machine. Only you see these settings, on dev-1.",
-                in: window,
-                s: s
+            let share = try s.found(
+                UIProbe.subtree(shown).compactMap { $0 as? ChromeButton }.first { $0.title == "Share" },
+                "Share"
             )
-            try ScenarioCheckFailure.requireEqual(lines(), before, "the lines of ALL MACHINES")
-            try requireOneRow(macOnly, saying: "not on 2 machines", in: window, s: s)
+            try s.check(!share.isEnabled, "Share grey until a version is picked", got: "enabled")
         }
-        await s.shot("another-machine", of: window)
+        await s.shot("share-dialog", of: window)
+        try await s.step("Click HardBox's, then Share") {
+            let shown = try s.found(dialog(), "the question of Share")
+            let choice = try s.found(
+                UIProbe.subtree(shown).first {
+                    $0.accessibilityRole() == .radioButton && $0.accessibilityLabel()?.hasPrefix("HardBox's") == true
+                },
+                "HardBox's version in the question"
+            )
+            try s.user.press(choice)
+            let share = try s.found(
+                UIProbe.subtree(shown).compactMap { $0 as? ChromeButton }.first { $0.title == "Share" },
+                "Share"
+            )
+            try s.user.press(share)
+        } expect: {
+            try s.check(dialog() == nil, "the question closed", got: "open")
+            let line = try frame(of: notes, in: window, s: s)
+            let own = try frame(of: "Only on This Mac", in: window, s: s)
+            try s.check(line.minY > own.maxY, "\(notes) among the files on every machine", got: "\(line), \(own)")
+        }
     }
 
-    /// The window at its smallest: one column, the files over the machine, what a line lacks under it.
+    /// The window at its smallest: one column, FILES over COMMANDS.
     private static func narrow(_ window: NSWindow, s: ScenarioContext) async throws {
         try await s.useSmallestWindow(window)
         try await s.step("Look at Workspace settings in the narrow window") {
         } expect: {
-            let files = try frame(of: "ALL MACHINES", in: window, s: s)
-            let machine = try frame(of: "MACHINE", in: window, s: s)
+            let files = try frame(of: "FILES", in: window, s: s)
+            let commands = try frame(of: "COMMANDS", in: window, s: s)
             try s.check(
-                files.minY > machine.maxY && abs(files.minX - machine.minX) < 2,
-                "ALL MACHINES over MACHINE",
-                got: "ALL MACHINES at \(files), MACHINE at \(machine)"
-            )
-            let name = try frame(of: several, in: window, s: s)
-            // The nearest under the name: oauth.key lacks home-server too.
-            let under = frames(of: "not on home-server", in: window)
-                .filter { $0.maxY <= name.minY }
-                .min { name.minY - $0.maxY < name.minY - $1.maxY }
-            try s.check(
-                under.map { name.minY - $0.maxY < name.height } == true,
-                "not on home-server right under \(several)",
-                got: "\(several) at \(name), the texts at \(frames(of: "not on home-server", in: window))"
+                files.minY > commands.maxY && abs(files.minX - commands.minX) < 2,
+                "FILES over COMMANDS",
+                got: "FILES at \(files), COMMANDS at \(commands)"
             )
         }
         await s.shot("narrow", of: window)
-        try await s.step("Click Cancel") {
-            try s.user.press(try s.ui.accessibleButton("Cancel", in: window))
-        } expect: {
-            try s.check(!s.ui.showsText("Workspace settings", in: window), "the card closed", got: "open")
-        }
     }
 
-    /// The row of `name` says `text` on the same line, after its name.
-    private static func requireOneRow(
-        _ name: String,
-        saying text: String,
-        in window: NSWindow,
-        s: ScenarioContext
-    ) throws {
-        let line = try frame(of: name, in: window, s: s)
-        let texts = frames(of: text, in: window)
-        try s.check(
-            texts.contains { abs(line.midY - $0.midY) < 2 && $0.minX > line.maxX },
-            "“\(text)” after \(name) on its row",
-            got: "\(name) at \(line), “\(text)” at \(texts)"
-        )
+    /// Done keeps `notes.md` shared: HardBox's version on both, this Mac's in the Trash.
+    private static func done(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Click Done", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton("Done", in: window))
+        } expect: {
+            try s.check(!s.ui.showsText("Workspace settings", in: window), "the card closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(notes, in: repos.mac),
+                "HardBox's notes\n",
+                "\(notes) on this Mac"
+            )
+            let mac = try s.ui.project(at: repos.mac).workspaceSettings()
+            try s.check(
+                mac.shared.copy == [notes] && !mac.own.copied.contains(notes),
+                "\(notes) shared, out of this Mac's own list",
+                got: "shared \(mac.shared.rows), own \(mac.own.rows)"
+            )
+        }
     }
 
     /// The frame on screen of the first text of `window` that reads `text`.

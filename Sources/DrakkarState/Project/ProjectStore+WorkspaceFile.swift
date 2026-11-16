@@ -113,9 +113,10 @@ extension ProjectStore {
             setup: settings.setup,
             teardown: settings.teardown,
             fullSetup: settings.fullSetup,
-            copy: settings.copy,
-            sync: settings.sync,
-            removedPresets: settings.removedPresets.isEmpty ? nil : settings.removedPresets
+            // The machine's own list: the shared lines stay in Drakkar, the same on every machine.
+            copy: settings.own.copied,
+            sync: settings.own.synced,
+            removedPresets: settings.own.removedPresets.isEmpty ? nil : settings.own.removedPresets
         )
         do {
             try await writeWorkspaceConfig(.create(config))

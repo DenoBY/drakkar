@@ -56,12 +56,18 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package var teardown: String?
     /// The command that brings a workspace to the full setup when the user or the agent asks.
     package var fullSetup: String?
-    /// Patterns in gitignore syntax of the untracked files copied into a new workspace.
+    /// Patterns in gitignore syntax of the untracked files copied into a new workspace: the shared lines and the
+    /// machine's own.
     package var copy: [String]
-    /// Paths synced into new workspaces, normalized (``WorkspaceCopyList/synced``).
+    /// Paths synced into new workspaces, normalized (``WorkspaceCopyList/synced``): the shared and the own.
     package var sync: [String]
-    /// Presets the user removed from the copy list.
+    /// Presets the user removed from the copy list, shared or own.
     package var removedPresets: [String]
+    /// The lines every machine of the project keeps the same, which ``copy`` and ``sync`` begin with.
+    package var shared = SharedCopyList()
+    /// The machine's own list as read, without the shared lines: from its file, its agent's copy-list file or its
+    /// preferences.
+    package var own: WorkspaceCopyList
     package var commandSource: CommandSource
     /// What waits for the user's Allow, as the box shows it; ``setup``, ``teardown`` and ``fullSetup`` are
     /// what runs meanwhile.
@@ -95,9 +101,15 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         self.removedPresets = removedPresets
         self.commandSource = commandSource
         self.copyFromRepository = copyFromRepository
+        own = WorkspaceCopyList(
+            copied: copy ?? agents.defaultCopy,
+            synced: sync,
+            removedPresets: removedPresets,
+            presets: agents.presets
+        )
     }
 
-    /// The copy list with its modes.
+    /// The copy list with its modes, the shared lines and the machine's own.
     package var copyList: WorkspaceCopyList {
         WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets, presets: presets)
     }
@@ -114,6 +126,9 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     }
 
     /// Returns the settings of a project, made of its files and its preferences.
+    ///
+    /// The copy list is the lines every machine shares (``ProjectPreferences/sharedCopyList``), then the machine's own
+    /// without them; the own list comes from where it always did, as below.
     ///
     /// With `.drakkar/workspace/workspace.json` present its commands are the project's, even when it leaves one
     /// out; else each command waiting for Allow with a new text in place of the user's, else Drakkar's own.
@@ -165,13 +180,30 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             fromRepository = false
         }
         // `.drakkar/workspace/` comes along by itself: a pattern naming it would copy the folder Drakkar mirrors.
-        var settings = ProjectWorkspaceSettings(
-            copy: WorkspaceConfig.withoutDrakkarFolder(list.copied),
-            sync: WorkspaceConfig.withoutDrakkarFolder(list.synced),
+        let shared = preferences.sharedCopyList.map { shared in
+            SharedCopyList(
+                copy: WorkspaceConfig.withoutDrakkarFolder(shared.copy),
+                sync: WorkspaceConfig.withoutDrakkarFolder(shared.sync),
+                removedPresets: shared.removedPresets,
+                drakkarFolder: shared.drakkarFolder
+            )
+        }
+        let own = WorkspaceCopyList(
+            copied: WorkspaceConfig.withoutDrakkarFolder(list.copied),
+            synced: WorkspaceConfig.withoutDrakkarFolder(list.synced),
             removedPresets: list.removedPresets,
+            presets: agents.presets
+        ).without(shared ?? SharedCopyList())
+        let joined = (shared ?? SharedCopyList()).joined(with: own)
+        var settings = ProjectWorkspaceSettings(
+            copy: joined.copied,
+            sync: joined.synced,
+            removedPresets: joined.removedPresets,
             copyFromRepository: fromRepository,
             agents: agents
         )
+        settings.shared = shared ?? SharedCopyList()
+        settings.own = own
         settings.copyListFile = listFile
         if let config {
             settings.setup = nonEmpty(config.setup)
@@ -241,6 +273,7 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     /// - Returns: True when set up.
     package static func isSetUp(_ files: WorkspaceSettingsFiles, preferences: ProjectPreferences) -> Bool {
         if preferences.workspaceSetupAnswered || preferences.copyPaths != nil || preferences.syncPaths != nil
+            || preferences.sharedCopyList != nil
             || !preferences.removedPresets.isEmpty || preferences.pendingCommands != nil
             || !preferences.approvedCommands.isEmpty || nonEmpty(preferences.setupCommand) != nil
             || nonEmpty(preferences.teardownCommand) != nil || nonEmpty(preferences.fullSetupCommand) != nil

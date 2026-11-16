@@ -177,6 +177,8 @@ package final class AppStore {
     package let connectionsSync: ConnectionsSyncRunner?
     /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
     package let replicas: ReplicaRunner
+    /// Keeps the files every machine of a project shares the same on each.
+    package let sharedFiles = SharedFilesRunner()
     /// Ends the moves of workspaces left in the machines' journals.
     package let moveCleanup: MoveCleanupRunner
     /// Tells this Mac's host where the agent of each pane works.
@@ -345,6 +347,7 @@ package final class AppStore {
         connections.app = self
         connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
         replicas.projects = { [weak self] in self?.replicatedProjects() ?? [] }
+        sharedFiles.app = self
         replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
         inbox.app = self
         inboxPanes.app = self

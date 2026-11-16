@@ -111,11 +111,14 @@ package enum NoticeProblem: Sendable, Hashable, Identifiable {
     /// The teardown of a deleted workspace failed at the purge: the entry waits in the trash for Run
     /// teardown again or Erase anyway.
     case teardownFailed(TrashedWorktree)
+    /// A shared line changed on several machines waits for the user to choose whose version stays.
+    case sharedFilesConflict(SharedFilesConflict)
 
     package var id: String {
         switch self {
         case .hookServerLost: "hook-server"
         case .teardownFailed(let entry): "teardown:\(entry.recordFile.path(percentEncoded: false))"
+        case .sharedFilesConflict(let conflict): conflict.id
         }
     }
 }

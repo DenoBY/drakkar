@@ -324,7 +324,9 @@ final class WorkspaceSettingsToolBroker {
                 removedPresets: before.removedPresets,
                 agents: agents
             )
+            // The agent's lines are the machine's own: one every machine shares stays shared, named or not.
             let list = old.replacingLines(copied: copied, synced: arguments.synced)
+                .without(before.sharedCopyList ?? SharedCopyList())
             after.copyPaths = list.copied == agents.defaultCopy ? nil : list.copied
             after.syncPaths = list.synced
             after.removedPresets = list.removedPresets

@@ -32,6 +32,7 @@ extension NoticeContent {
         case .flow(let notices): (notices.last?.title ?? "", notices.last?.detail)
         case .workspace(let notice): (notice.title, notice.detail)
         case .teardown(let notice): (notice.title, notice.detail)
+        case .sharedFiles(let conflict): (conflict.title, conflict.detail)
         case .hookServer(let kind): Self.words(of: kind)
         case .project(let notice): Self.words(of: notice)
         case .review(let notice): Self.words(of: notice)

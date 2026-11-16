@@ -64,6 +64,29 @@ package final class NoticePresenter {
             face.project = store.project(at: notice.project)?.project.name ?? notice.project.lastPathComponent
             face.links = teardownLinks(entry, of: nil).map { .link($0) }
             return face
+        case .sharedFilesConflict(let conflict):
+            var face = NoticeFace(mark: .dot(.waiting), title: conflict.title, text: conflict.detail)
+            face.project = conflict.projectName
+            face.links = [.link(chooseLink(conflict, of: nil))]
+            return face
+        }
+    }
+
+    /// `docs/ changed on this Mac and HardBox` with Choose…, which opens the project's Workspace settings: the line
+    /// heads its files there, with Choose beside it.
+    func sharedFilesFace(_ conflict: SharedFilesConflict, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        var face = NoticeFace(mark: .dot(.waiting), title: conflict.title, text: conflict.detail)
+        face.links = links([chooseLink(conflict, of: notice)], of: notice, inHistory)
+        if face.project == nil, notice.source.projectName == nil { face.project = conflict.projectName }
+        return face
+    }
+
+    /// Choose…: Workspace settings of the conflict's project; the notice stays until the user chose.
+    private func chooseLink(_ conflict: SharedFilesConflict, of notice: Notice?) -> NoticeAction {
+        NoticeAction("Choose…", role: .open) { [weak self, center] in
+            if let notice { center.acted(on: notice.id, closes: false) }
+            guard let self, let project = store.project(at: conflict.project) else { return }
+            openWorkspaceSettings?(project)
         }
     }
 

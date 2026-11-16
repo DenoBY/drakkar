@@ -245,6 +245,24 @@ struct ReplicationTests {
         #expect(a.change(of: onA)?.values["favouriteBranches"] == .array(["refs/heads/dev", "refs/heads/main"]))
     }
 
+    @Test("The shared lines of the copy list reach every machine; each machine's own list stays its own")
+    func sharedCopyList() throws {
+        var onA = ProjectPreferences(root: URL(filePath: "/a"), copyPaths: [".env", "vendor/"])
+        onA.sharedCopyList = SharedCopyList(sync: [".claude/skills"])
+        let onB = ProjectPreferences(root: URL(filePath: "/b"), copyPaths: [".env.server"])
+        var a = PreferencesReplica(id: "a")
+        var b = PreferencesReplica(id: "b")
+        // A write of the own list, as one from before the shared lines, is not shared any more.
+        _ = a.record(onA, keys: ["copyPaths", "sharedCopyList"], now: 1_000)
+        b.apply(a.changes(since: b.position))
+        let change = try #require(b.change(of: onB))
+        #expect(Set(change.values.keys) == ["sharedCopyList"])
+        let merged = try #require(try change.applied(to: [onB]).first)
+        #expect(merged.sharedCopyList == onA.sharedCopyList)
+        #expect(merged.copyPaths == [".env.server"])
+        #expect(SharedPreferences.keys["copyPaths"] == nil && SharedPreferences.keys["sharedFilesBaselines"] == nil)
+    }
+
     @Test("A machine's entry from before replicas undoes nothing another machine wrote")
     func seedDoesNotUndo() {
         var onA = ProjectPreferences(root: URL(filePath: "/a"))

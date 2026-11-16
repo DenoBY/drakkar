@@ -274,10 +274,12 @@ struct ReplicaRunnerTests {
         answer(id, machines)
 
         var onServer = ProjectPreferences(root: serverRoot)
-        onServer.copyPaths = [".env.testing"]
+        onServer.sharedCopyList = SharedCopyList(copy: [".env.testing"])
         server.preferences.keep(onServer, previous: ProjectPreferences(root: serverRoot))
         await server.preferences.flush()
-        #expect(await eventually { await mac.preferences.load()?.first?.copyPaths == [".env.testing"] })
+        #expect(
+            await eventually { await mac.preferences.load()?.first?.sharedCopyList?.copy == [".env.testing"] }
+        )
         #expect(await eventually { runner.isIdle })
         // Its backlog is its folder's: none goes either way.
         #expect(!counts.flushes.contains(.backlog))

@@ -24,6 +24,10 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var sync: [String] = []
     /// Presets the user removed: neither lines nor synced on their own.
     package var removedPresets: [String] = []
+    /// The lines every machine of the project keeps the same, which ``copy`` and ``sync`` begin with.
+    package var shared = SharedCopyList()
+    /// The machine's own list as read; `nil` for the lines of ``copy`` and ``sync`` that are not ``shared``.
+    package var ownList: WorkspaceCopyList?
     /// True when the copy list comes from the repository (`.drakkar/workspace/workspace.json` or an agent's copy-list
     /// file).
     package var copyFromRepository: Bool
@@ -65,10 +69,15 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     /// An id of the repository's commands for display; `nil` for Drakkar's own.
     package var commandHash: String? { repositoryCommands?.hash }
 
-    /// The copy list with its modes; its presets synced without a line are
+    /// The copy list with its modes, shared and own; its presets synced without a line are
     /// ``WorkspaceCopyList/implicitPresets``.
     package var copyList: WorkspaceCopyList {
         WorkspaceCopyList(copied: copy, synced: sync, removedPresets: removedPresets, presets: presets)
+    }
+
+    /// The machine's own list: the lines that are not ``shared``, and the presets it removed.
+    package var own: WorkspaceCopyList {
+        ownList ?? copyList.without(shared)
     }
 }
 
@@ -229,6 +238,8 @@ extension ProjectStore {
             origin: settings.commandSource.origin
         )
         snapshot.presets = settings.presets
+        snapshot.shared = settings.shared
+        snapshot.ownList = settings.own
         snapshot.copyListFile = settings.copyListFile
         snapshot.copyListFiles = services.agents.copyListFiles
         let marked = snapshot.copyList.rows(marked: preferences.pendingLines)
@@ -266,7 +277,8 @@ extension ProjectStore {
     ///   - setup: Run in each new workspace; blank clears it.
     ///   - fullSetup: Run in a workspace when the user or the agent asks; blank clears it.
     ///   - teardown: Run before a workspace is removed; blank clears it.
-    ///   - list: The copy list with its modes and the presets removed (``WorkspaceSettingsDraft/list``).
+    ///   - list: The machine's own copy list with its modes and the presets removed (``WorkspaceSettingsDraft/list``).
+    ///   - shared: The lines every machine keeps the same (``WorkspaceSettingsDraft/sharedList``); `nil` keeps them.
     ///   - shown: The settings the card read and showed the fields from.
     /// - Returns: False, nothing saved, when the repository's file supplies the commands: the card
     ///   holding the edits says so (``WorkspaceSettingsDraft/isOverridden``).
@@ -276,6 +288,7 @@ extension ProjectStore {
         fullSetup: String?,
         teardown: String?,
         list: WorkspaceCopyList,
+        shared: SharedCopyList? = nil,
         shown: WorkspaceSettingsSnapshot
     ) -> Bool {
         saveWorkspaceSettings(
@@ -285,8 +298,77 @@ extension ProjectStore {
             copy: list.copied,
             sync: list.synced,
             removedPresets: list.removedPresets,
+            shared: shared,
             shown: shown
         )
+    }
+
+    /// The copy lists Done in Workspace settings keeps.
+    private struct CopyListsEdit {
+        var copy: [String]
+        var sync: [String]?
+        var removedPresets: [String]
+        var shared: SharedCopyList?
+    }
+
+    /// Writes `edit` into `entry`: the shared lines, then the machine's own without them, and the marks of the lines
+    /// still there in their mode.
+    private static func keep(
+        _ edit: CopyListsEdit,
+        in entry: inout ProjectPreferences,
+        current: WorkspaceSettingsSnapshot,
+        agents: AgentRegistry
+    ) {
+        let shared = edit.shared ?? current.shared
+        entry.sharedCopyList = shared.isEmpty ? nil : shared
+        let list = WorkspaceCopyList(
+            copied: edit.copy,
+            synced: edit.sync ?? current.own.synced,
+            removedPresets: edit.sync == nil ? current.own.removedPresets : edit.removedPresets,
+            presets: agents.presets
+        ).without(shared)
+        let copy = edit.copy.filter { !shared.contains($0) }
+        entry.copyPaths = copy == agents.defaultCopy ? nil : copy
+        if edit.sync != nil {
+            entry.syncPaths = list.synced
+            entry.removedPresets = list.removedPresets
+        }
+        // A mark stays only on a line still there in its mode: one removed or turned to the other mode is the user's
+        // own now.
+        let marked = Set(current.copyList.rows(marked: entry.pendingLines))
+        entry.pendingLines = shared.joined(with: list).rows.filter(marked.contains).map(\.path)
+    }
+
+    /// Done in Workspace settings whose machine's settings are in `.drakkar/workspace/workspace.json`: keeps the lines
+    /// every machine shares, which live in Drakkar whatever the machine's own list does.
+    ///
+    /// - Parameter shared: The shared lines as edited.
+    package func saveSharedCopyList(_ shared: SharedCopyList) {
+        let current = workspaceSettings()
+        guard shared != current.shared else { return }
+        updatePreferences { entry in
+            entry.sharedCopyList = shared.isEmpty ? nil : shared
+            Self.dropShared(shared, fromOwnOf: &entry, defaultCopy: services.agents.defaultCopy)
+        }
+        workspaceConfigRevision += 1
+        app?.sharedFiles.settingsChanged(of: self)
+    }
+
+    /// Takes the lines `shared` has out of the machine's own list kept in `entry`: a line shared while the machine
+    /// kept one of its name is one line, the shared one.
+    private static func dropShared(
+        _ shared: SharedCopyList,
+        fromOwnOf entry: inout ProjectPreferences,
+        defaultCopy: [String]
+    ) {
+        guard !shared.isEmpty else { return }
+        let copy = entry.copyPaths ?? defaultCopy
+        let kept = copy.filter { !shared.contains($0) }
+        if kept != copy { entry.copyPaths = kept }
+        if let sync = entry.syncPaths {
+            let kept = sync.filter { !shared.contains($0) }
+            if kept != sync { entry.syncPaths = kept }
+        }
     }
 
     /// Done in Workspace settings with the copy list as its lines of each mode
@@ -299,6 +381,7 @@ extension ProjectStore {
     ///   - copy: Patterns of the untracked files copied; the default list is kept as "not changed".
     ///   - sync: The synced lines; `nil` keeps the synced lines and removed presets as they are.
     ///   - removedPresets: The presets removed, with `sync`.
+    ///   - shared: The lines every machine keeps the same; `nil` keeps them. The own list never holds one of them.
     ///   - shown: The settings the card read and showed the fields from.
     /// - Returns: False, nothing saved, when the repository's file supplies the commands.
     @discardableResult
@@ -309,6 +392,7 @@ extension ProjectStore {
         copy: [String],
         sync: [String]? = nil,
         removedPresets: [String] = [],
+        shared: SharedCopyList? = nil,
         shown: WorkspaceSettingsSnapshot
     ) -> Bool {
         let current = workspaceSettings()
@@ -357,24 +441,12 @@ extension ProjectStore {
             for command in typed {
                 entry[keyPath: Self.own(command)] = command.pick(setup: setup, teardown: teardown, fullSetup: fullSetup)
             }
-            entry.copyPaths = copy == services.agents.defaultCopy ? nil : copy
-            let list = WorkspaceCopyList(
-                copied: copy,
-                synced: sync ?? current.sync,
-                removedPresets: sync == nil ? current.removedPresets : removedPresets,
-                presets: services.agents.presets
-            )
-            if sync != nil {
-                entry.syncPaths = list.synced
-                entry.removedPresets = list.removedPresets
-            }
-            // A mark stays only on a line still there in its mode: one removed or turned to the other mode is
-            // the user's own now.
-            let marked = Set(current.copyList.rows(marked: entry.pendingLines))
-            entry.pendingLines = list.rows.filter(marked.contains).map(\.path)
+            let lists = CopyListsEdit(copy: copy, sync: sync, removedPresets: removedPresets, shared: shared)
+            Self.keep(lists, in: &entry, current: current, agents: services.agents)
         }
         if typed.contains(.setup) { setupCommand = setup }
         workspaceConfigRevision += 1
+        if (shared ?? current.shared) != current.shared { app?.sharedFiles.settingsChanged(of: self) }
         // A setup typed here is the project's setup as much as one from the file: strips offer it.
         promoteSharedDatabaseStrips()
         let waiters = takeSettledSetupQuestions()

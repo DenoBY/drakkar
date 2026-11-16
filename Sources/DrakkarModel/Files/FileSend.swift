@@ -12,12 +12,15 @@ package struct SentFile: Codable, Hashable, Sendable {
     /// The SHA-256 of its bytes, in lowercase hex.
     package var sha256: String
     package var isExecutable: Bool
+    /// When its bytes last changed, in milliseconds since 1970; `nil` from a host that does not tell.
+    package var modified: Int64?
 
-    package init(path: String, size: Int, sha256: String, isExecutable: Bool) {
+    package init(path: String, size: Int, sha256: String, isExecutable: Bool, modified: Int64? = nil) {
         self.path = path
         self.size = size
         self.sha256 = sha256
         self.isExecutable = isExecutable
+        self.modified = modified
     }
 
     /// What a write over this file expects on disk: these bytes still there.

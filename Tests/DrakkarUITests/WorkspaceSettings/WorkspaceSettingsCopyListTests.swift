@@ -49,12 +49,13 @@ struct WorkspaceSettingsCopyListTests {
         removed: [String] = [],
         facts: CopyListFacts = presets,
         carries: Bool = false,
-        elsewhere: CopyListPresence = CopyListPresence(),
+        shared: SharedCopyList = SharedCopyList(),
         order: [String]? = nil
     ) -> [WorkspaceCopyRow] {
         WorkspaceSettingsForm.copyRows(
             lines: lines,
             removedPresets: removed,
+            shared: shared,
             disk: CopyListDisk(
                 facts: facts,
                 matches: matches,
@@ -62,7 +63,6 @@ struct WorkspaceSettingsCopyListTests {
                 defaultCopy: agents.defaultCopy
             ),
             carriesDrakkarFolder: carries,
-            elsewhere: elsewhere,
             order: order
         )
     }
@@ -111,36 +111,29 @@ struct WorkspaceSettingsCopyListTests {
         #expect(rows[4].meta == "2 files")
     }
 
-    @Test("On several machines the list shows what any machine has, in the same places whichever is picked")
-    func anyMachine() {
-        let lines = [Self.copied(".claude/settings.local.json"), Self.copied("gone/")]
-        #expect(Self.rows(lines).map(\.title) == ["CLAUDE.md", ".claude/", "gone/"])
-        let local = PresetFacts(
-            preset: SyncPreset(path: "CLAUDE.local.md", agent: "claude", reader: "Claude Code", isFolder: false),
-            exists: true,
-            isIgnored: true
-        )
-        let elsewhere = CopyListPresence.union(
-            found: [[".claude/settings.local.json": .file, "gone/": .notFound], ["gone": .folder]],
-            facts: [CopyListFacts(presets: [local]), CopyListFacts()],
-            carries: [false, true]
-        )
-        #expect(elsewhere.shownPresets == ["CLAUDE.local.md"])
-        #expect(elsewhere.carriesDrakkarFolder)
-        #expect(elsewhere.finds("gone/") && elsewhere.finds("CLAUDE.local.md") && !elsewhere.finds("notes/"))
-        let rows = Self.rows(lines, elsewhere: elsewhere)
-        #expect(
-            rows.map(\.title) == [
-                "CLAUDE.md", ".claude/", "CLAUDE.local.md", ".drakkar/workspace/", ".claude/settings.local.json",
-                "gone/",
-            ]
-        )
-        // What the machine picked lacks says so as before: `not on …` beside it tells where it is.
-        #expect(rows.last?.meta == "not found")
-        // A preset named by a line shows while another machine has it.
-        let named = Self.rows([Self.synced("CLAUDE.local.md")], elsewhere: elsewhere)
-        #expect(named.map(\.title).contains("CLAUDE.local.md"))
-        #expect(!Self.rows([Self.synced("CLAUDE.local.md")]).map(\.title).contains("CLAUDE.local.md"))
+    @Test("The lines every machine shares come first, then the machine's own; a line in both shows once, shared")
+    func sharedFirst() {
+        let shared = SharedCopyList(copy: [".env*"], sync: ["docs"], drakkarFolder: true)
+        let rows = Self.rows([Self.copied(".env*"), Self.copied("Vendor/")], carries: true, shared: shared)
+        #expect(rows.map(\.title) == ["docs/", ".drakkar/workspace/", ".env*", "CLAUDE.md", ".claude/", "Vendor/"])
+        #expect(rows.map(\.isShared) == [true, true, true, false, false, false])
+        // Shared, `.drakkar/workspace/` stands there only.
+        #expect(rows.filter { $0.kind == .scripts }.count == 1)
+    }
+
+    @Test("Add file or folder of the shared lines suggests the skills, once git ignores them and no line names them")
+    func sharedSuggestions() {
+        let skills = SyncPreset(path: ".claude/skills", agent: "claude", reader: "Claude Code", isFolder: true)
+        var disk = Self.disk
+        disk.sharedSuggestions = [skills]
+        disk.matches[".claude/skills"] = .folder
+        disk.facts.syncable.insert(".claude/skills")
+        let list = WorkspaceCopyList(copied: [], synced: [], presets: Self.agents.presets)
+        let suggested = WorkspaceSettingsForm.sharedSuggestions(disk: disk, list: list)
+        #expect(suggested.map(\.title) == [".claude/skills/"])
+        #expect(suggested.first?.preset?.agent == "claude")
+        let named = WorkspaceCopyList(copied: [], synced: [".claude/skills"], presets: Self.agents.presets)
+        #expect(WorkspaceSettingsForm.sharedSuggestions(disk: disk, list: named).isEmpty)
     }
 
     @Test("A line keeps its place when its mode changes; lines added go last")
@@ -373,25 +366,18 @@ struct WorkspaceSettingsCopyListTests {
         #expect(WorkspaceSettingsForm.copySource(fromRepository: false, copyListFiles: []).isEmpty)
     }
 
-    @Test("On several machines the caption says what a machine lacking a name does, then where the list comes from")
+    @Test("On several machines the own files say who gets them, then where the list comes from")
     func machinesCaption() {
         let files = AgentAdapters.registry.copyListFiles
         #expect(
-            WorkspaceSettingsForm.machinesCopyCaption(fromRepository: false, copyListFiles: files)
-                == "Each machine copies its own files; a name missing on a machine is skipped there. "
-                + "Also reads .worktreeinclude if there is one."
+            WorkspaceSettingsForm.ownGroupCaption("HardBox", fromRepository: false, copyListFiles: files)
+                == "Only HardBox's workspaces get these. Also reads .worktreeinclude if there is one."
         )
         #expect(
-            WorkspaceSettingsForm.machinesCopyCaption(fromRepository: false, copyListFiles: [])
-                == WorkspaceSettingsForm.machinesCopyLead
+            WorkspaceSettingsForm.ownGroupCaption("this Mac", fromRepository: false, copyListFiles: [])
+                == "Only this Mac's workspaces get these."
         )
-        #expect(
-            WorkspaceSettingsForm.machinesCopyCaption(fromRepository: true, copyListFiles: files)
-                .hasSuffix(
-                    "skipped there. The list comes from the repository: "
-                        + ".drakkar/workspace/workspace.json or .worktreeinclude."
-                )
-        )
+        #expect(WorkspaceSettingsForm.ownGroupTitle("This Mac") == "Only on This Mac")
         // What copy and sync do moves behind ⓘ.
         #expect(
             WorkspaceSettingsForm.copyHelp == [

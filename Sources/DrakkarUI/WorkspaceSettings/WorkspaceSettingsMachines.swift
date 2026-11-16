@@ -24,13 +24,13 @@ package struct WorkspaceSettingsMachine {
 
 /// The machine whose settings Workspace settings show, and the settings of each machine shown so far.
 ///
-/// Setup, full setup, teardown and their Allow are each machine's own; the copy list is one for all: the form
-/// edited last holds it, every form of the project shown takes it, and Done saves it on each machine shown, so none
-/// saves an older one; the replica of the shared settings brings it to the others. A project on two machines or
-/// more splits the card: the Machine select heads the part of the machine shown, on the machine the card was
-/// opened from, and the part of all machines says under each line of the list the machines that lack it, with
-/// Send. Each machine picked keeps its projects and their edits until Done or Cancel, as the project list of a
-/// folder does (``WorkspaceSettingsSelection``).
+/// Setup, full setup, teardown, their Allow and the machine's own copy list are each machine's own; the shared lines
+/// are one for all: the form edited last holds them, every form of the project shown takes them, and Done saves them
+/// on each machine, so none saves older ones. A project on two machines or more shows the Machine select in the
+/// card's title, on the machine the card was opened from, and the files in two groups: On every machine, each line
+/// saying where it stands across the machines (``SharedFilesRunner``), and Only on the machine shown. Each machine
+/// picked keeps its projects and their edits until Done or Cancel, as the project list of a folder does
+/// (``WorkspaceSettingsSelection``).
 @Observable
 final class WorkspaceSettingsMachines {
     /// The machines of the project's places, this Mac first; empty when the card does not know them.
@@ -50,17 +50,12 @@ final class WorkspaceSettingsMachines {
     @ObservationIgnored private var isCounting = false
     /// Counts the machines picked: a machine still being read gives way to a later pick.
     @ObservationIgnored private var picks = 0
-    /// What each machine that answered finds for the lines of the copy list shown, by machine, as last read
-    /// (``readCopyPresence()``); a machine that is offline or did not answer has none.
-    var found: [Int: [String: CopyMatch]] = [:]
-    /// What any machine that answered has of the copy list of the entry shown, as last read: every form of it shows
-    /// the same lines (``WorkspaceSettingsForm/elsewhere``).
-    @ObservationIgnored var presence = CopyListPresence()
-    /// Counts the reads of ``found``: only the latest one is kept.
-    @ObservationIgnored var presenceReads = 0
-    /// The entry shown and the lines ``found`` was last read for.
-    @ObservationIgnored var presenceKey: [String] = []
-    /// Send under a line of the copy list, with its question while it waits for the user.
+    /// The question of Share with all machines on screen, while it waits for the user.
+    var pendingShare: ShareQuestion?
+    /// The machine whose version each line shared on this card keeps, by the line's normalized path: the answers to
+    /// the question of Share with all machines, handed to the runner on Done.
+    @ObservationIgnored var chosenVersions: [String: String] = [:]
+    /// Send of a line of a machine's own list, with its question while it waits for the user.
     let sender = FileSender(origin: "Workspace settings")
 
     /// Shows `project` on its machine among `machines`; alone when none of them is its place.
@@ -161,16 +156,12 @@ final class WorkspaceSettingsMachines {
         if selections[index] == nil { follow(next) }
         selections[index] = next
         if let name = selection.shownName { next.select(named: name) }
-        // Before its first read ends, so its lines take the places they have on the machine shown.
-        next.form.elsewhere = presence
         return next
     }
 
     private func show(_ next: WorkspaceSettingsSelection, at index: Int) {
         guard index != selected else { return }
-        // The copy list is one for every machine: an edit made on another shows on this one, and so do the lines
-        // another machine has.
-        next.form.elsewhere = presence
+        // The shared lines are one for every machine: an edit made on another shows on this one.
         takeLatestCopyList(into: next.form)
         if isCounting {
             selection.stopCounting()
@@ -197,13 +188,26 @@ final class WorkspaceSettingsMachines {
     ///
     /// - Returns: False when a project's edits could not be kept: the card shows it, and it says why.
     func save() -> Bool {
-        // A form left with an older list would save it over the latest one.
+        // A form left with older shared lines would save them over the latest ones.
         for form in shownForms { takeLatestCopyList(into: form) }
+        let edited = shownForms.filter(\.isSharedListEdited).max { $0.copyListEdit < $1.copyListEdit }
         for (index, selection) in shownSelections where !selection.save() {
             if let index { show(selection, at: index) }
             return false
         }
+        if let edited { saveShared(edited.sharedList, of: edited) }
+        applyChosenVersions()
         return true
+    }
+
+    /// Keeps `shared`, edited on `form`, on the machines the card never showed: each drops the lines of its own list
+    /// that are shared now, as the replica of the shared settings would bring only the lines.
+    private func saveShared(_ shared: SharedCopyList, of form: WorkspaceSettingsForm) {
+        let saved = Set(shownForms.compactMap { $0.project.map(ObjectIdentifier.init) })
+        for index in machines.indices where isReachable(machines[index].name) {
+            guard let store = store(on: index), !saved.contains(ObjectIdentifier(store)) else { continue }
+            store.saveSharedCopyList(shared)
+        }
     }
 
     /// Gives `form` the copy list of its project as last edited on any machine shown.

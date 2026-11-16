@@ -144,6 +144,35 @@ struct ProjectWorkspaceSettingsTests {
         #expect(migrated.syncPaths == nil && migrated.removedPresets.isEmpty)
     }
 
+    @Test("Settings kept before the shared lines read as the machine's own list, nothing shared, nothing changed")
+    func sharedListMigration() throws {
+        let folder = try TempFolder()
+        let old = #"{"root": "\#(folder.url.absoluteString)", "copyPaths": [".env", "docs/"], "syncPaths": ["notes"]}"#
+        let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(entry.sharedCopyList == nil && entry.sharedFilesBaselines == nil)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
+        #expect(settings.shared.isEmpty)
+        #expect(settings.own.copied == [".env", "docs/"] && settings.own.synced == ["notes"])
+        #expect(settings.copy == [".env", "docs/"] && settings.sync == ["notes"])
+    }
+
+    @Test("The shared lines come first, then the machine's own without them; both survive a save and load")
+    func sharedAndOwn() throws {
+        let folder = try TempFolder()
+        var entry = ProjectPreferences(root: folder.url, copyPaths: [".env", "vendor/"], syncPaths: ["docs"])
+        entry.sharedCopyList = SharedCopyList(copy: [".env"], sync: ["skills"])
+        entry.sharedFilesBaselines = [
+            "skills": ["host-1": SharedFilesBaseline(version: SharedFilesVersion(files: ["skills/a": "x"]), at: 5)]
+        ]
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded == entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: decoded)
+        #expect(settings.copy == [".env", "vendor/"])
+        #expect(settings.sync == ["skills", "docs"])
+        #expect(settings.own.copied == ["vendor/"] && settings.own.synced == ["docs"])
+        #expect(settings.shared.sync == ["skills"])
+    }
+
     @Test("A removal waiting on this Mac leaves the user's typed command running, with nothing to approve")
     func removalOverTyped() throws {
         let folder = try TempFolder()

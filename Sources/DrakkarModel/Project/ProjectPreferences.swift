@@ -16,13 +16,21 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var teardownCommand: String?
     /// Command that brings a workspace to the full setup when the user or the agent asks, typed in Drakkar.
     package var fullSetupCommand: String?
-    /// Patterns of untracked files copied into a new workspace, `nil` for the defaults.
+    /// Patterns of untracked files copied into a new workspace, `nil` for the defaults: the machine's own list.
     package var copyPaths: [String]?
-    /// Paths synced into new workspaces (``CopyMode/sync``); `nil` for settings kept before lines had
-    /// modes, read as ``WorkspaceCopyList/init(stored:sync:removedPresets:)`` says.
+    /// Paths synced into new workspaces (``CopyMode/sync``) of the machine's own list; `nil` for settings kept
+    /// before lines had modes, read as ``WorkspaceCopyList/init(stored:sync:removedPresets:)`` says.
     package var syncPaths: [String]?
-    /// Presets the user removed from the copy list (``SyncPreset``), never synced again on their own.
+    /// Presets the user removed from the machine's own list (``SyncPreset``), never synced again on their own.
     package var removedPresets: [String]
+    /// The lines every machine of the project keeps the same, beside the machine's own; `nil` for none.
+    ///
+    /// The lists kept before there were two are the machine's own: each machine had the same one.
+    package var sharedCopyList: SharedCopyList?
+    /// What each machine held of each shared line when it was last in step with the others, by the line's normalized
+    /// path, then by the machine's host id; kept by the Drakkar that syncs them (``SharedFilesSync``); `nil` for none,
+    /// which keeps the entry of a project with no shared lines as it was.
+    package var sharedFilesBaselines: [String: [String: SharedFilesBaseline]]?
     /// Commands the user did not type waiting for Allow.
     ///
     /// While there each new text stands in for ``setupCommand``, ``teardownCommand`` or ``fullSetupCommand``,
@@ -88,7 +96,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
-        case fullSetupCommand
+        case fullSetupCommand, sharedCopyList, sharedFilesBaselines
         // The key saved preferences already use.
         case pendingLines = "pendingSyncPaths"
     }
@@ -101,6 +109,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         copyPaths: [String]? = nil,
         syncPaths: [String]? = nil,
         removedPresets: [String] = [],
+        sharedCopyList: SharedCopyList? = nil,
+        sharedFilesBaselines: [String: [String: SharedFilesBaseline]]? = nil,
         pendingCommands: PendingWorkspaceCommands? = nil,
         pendingLines: [String] = [],
         commandsCheckScripts: Bool = false,
@@ -125,6 +135,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.copyPaths = copyPaths
         self.syncPaths = syncPaths
         self.removedPresets = removedPresets
+        self.sharedCopyList = sharedCopyList
+        self.sharedFilesBaselines = sharedFilesBaselines
         self.pendingCommands = pendingCommands
         self.pendingLines = pendingLines
         self.commandsCheckScripts = commandsCheckScripts
@@ -153,6 +165,12 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         copyPaths = try? container.decodeIfPresent([String].self, forKey: .copyPaths)
         syncPaths = try? container.decodeIfPresent([String].self, forKey: .syncPaths)
         removedPresets = (try? container.decodeIfPresent([String].self, forKey: .removedPresets)) ?? []
+        sharedCopyList = try? container.decodeIfPresent(SharedCopyList.self, forKey: .sharedCopyList)
+        // Unreadable, every machine holding files of a line counts as changed: the user chooses once.
+        sharedFilesBaselines = try? container.decodeIfPresent(
+            [String: [String: SharedFilesBaseline]].self,
+            forKey: .sharedFilesBaselines
+        )
         // Unreadable, the commands waiting for Allow are gone and the user's own run: nothing runs
         // that the user did not type or allow.
         pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
@@ -188,7 +206,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// True when there is nothing to keep.
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && fullSetupCommand == nil && copyPaths == nil && syncPaths == nil
-            && removedPresets.isEmpty && pendingCommands == nil && pendingLines.isEmpty
+            && removedPresets.isEmpty && sharedCopyList == nil && sharedFilesBaselines == nil
+            && pendingCommands == nil && pendingLines.isEmpty
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed

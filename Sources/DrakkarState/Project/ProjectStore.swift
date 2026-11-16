@@ -646,6 +646,8 @@ package final class ProjectStore: Identifiable {
         await reloadWorkspaceSettings()
         await refreshRepository()
         await startWatching()
+        // What changed on any machine while Drakkar was away goes now.
+        app?.sharedFiles.filesChanged(in: self)
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = subagentCopies().map(\.copy)

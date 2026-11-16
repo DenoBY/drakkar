@@ -149,7 +149,7 @@ private final class UpdateBody: FlippedView, DialogBody {
 /// A radio card: `◉ Merge` over a sentence on what it does.
 private final class ModeCard: ClickableSurface {
     let mode: UpdateMode
-    private let ring = RadioRing()
+    private let ring = RadioRing(dot: UpdateMetrics.ringDot)
     private let name: TextLabel
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
 
@@ -206,24 +206,4 @@ private final class ModeCard: ClickableSurface {
             height: note.fittingHeight(width: width)
         )
     }
-}
-
-/// The ring of a radio choice with an accent dot when chosen.
-private final class RadioRing: NSView {
-    var isOn = false {
-        didSet { needsDisplay = true }
-    }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.5, dy: 0.5))
-        (isOn ? Theme.Color.accent : Theme.Color.borderControl).nsColor.setStroke()
-        ring.lineWidth = 1
-        ring.stroke()
-        guard isOn else { return }
-        let inset = (bounds.width - UpdateMetrics.ringDot) / 2
-        Theme.Color.accent.nsColor.setFill()
-        NSBezierPath(ovalIn: bounds.insetBy(dx: inset, dy: inset)).fill()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }

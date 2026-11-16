@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -15,6 +16,7 @@ extension AppStore: NoticeDomain {
         var problems: [NoticeProblem] = []
         if isHookServerDown { problems.append(.hookServerLost(agent: hookServerLostAgent)) }
         problems += failedTeardownEntries.map { .teardownFailed($0) }
+        problems += sharedFiles.conflicts.values.sorted { $0.id < $1.id }.map { .sharedFilesConflict($0) }
         return problems
     }
 
@@ -40,7 +42,7 @@ extension AppStore: NoticeDomain {
             trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(trash.holds) ?? true
-        case .flowDeleted, .placeRemoved, .setupFailed:
+        case .flowDeleted, .placeRemoved, .setupFailed, .sharedFiles:
             isStillThere(content)
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
@@ -53,9 +55,11 @@ extension AppStore: NoticeDomain {
     }
 
     /// Whether what the action works on is still there: the Undo of a deleted part of a flow or of a project's place
-    /// on a server, Retry of a setup whose Setup failed strip still stands.
+    /// on a server, Retry of a setup whose Setup failed strip still stands, Choose… of a shared line still changed on
+    /// several machines.
     private func isStillThere(_ content: NoticeContent) -> Bool {
         switch content {
+        case .sharedFiles(let conflict): sharedFiles.conflicts[conflict.id] != nil
         case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
         case .placeRemoved(let removed): placePurges[removed.id] != nil
         case .setupFailed(let notice): canRetry(notice)
@@ -230,5 +234,22 @@ extension AppStore {
             if let tab = project.tab(id: tabID) { project.markSeen(tab) }
         }
         showTab(id: tabID.uuidString)
+    }
+}
+
+extension AppStore {
+    /// Tells that a shared line changed on several machines: Choose… leads to the project's Workspace settings.
+    func tellSharedFilesConflict(_ conflict: SharedFilesConflict, of tab: ProjectStore) {
+        let project =
+            projects.first { $0 === tab }
+            ?? projects.first {
+                PathKey.normalized($0.project.root) == PathKey.normalized(conflict.project)
+            }
+        noticeCenter.post(
+            .sharedFiles(conflict),
+            category: .app,
+            from: project?.noticeSource ?? NoticeSource(projectName: conflict.projectName),
+            in: project.flatMap(projectNoticeWindow) ?? appNoticeWindow
+        )
     }
 }

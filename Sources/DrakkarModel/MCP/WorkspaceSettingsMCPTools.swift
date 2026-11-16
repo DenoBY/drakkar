@@ -107,7 +107,9 @@ package enum WorkspaceSettingsMCPTools {
                                     + "\"mode\": \"sync\"} (or \"copy\"). \(presets) you leave out keep their mode. "
                                     + "A sync entry Drakkar cannot "
                                     + "sync is not saved, an entry that waits for the user's Allow is, and the answer "
-                                    + "names both. .drakkar/workspace/ is left out: Drakkar brings it itself."
+                                    + "names both. .drakkar/workspace/ is left out: Drakkar brings it itself. An entry "
+                                    + "workspace_settings marks `shared` the user keeps the same on every machine: it "
+                                    + "stays, named or not."
                             ),
                         ],
                     ],

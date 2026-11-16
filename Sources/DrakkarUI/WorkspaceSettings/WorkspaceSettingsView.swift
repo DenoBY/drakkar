@@ -8,12 +8,12 @@ import SwiftUI
 /// 120×26, fields `padding: 7px 10px` with 19-point lines, copy rows 28 tall; its mode segments 18 tall in a 1-point
 /// inset track.
 ///
-/// The card is 880 wide in two columns, the machine's 360 wide, while the window holds it.
+/// The card is 880 wide in two columns, FILES and COMMANDS 340 wide, while the window holds it.
 enum WorkspaceSettingsMetrics {
     static let width = Scale.length(470)
     /// The wide card: the copy list at the left, a divider, the column of the machine's settings at the right.
     static let wideWidth = Scale.length(880)
-    static let machineColumnWidth = Scale.length(360)
+    static let machineColumnWidth = Scale.length(340)
     static let titleHeight = Scale.length(44)
     /// Between the fields of a part.
     static let fieldGap = Scale.length(14)
@@ -85,7 +85,10 @@ enum WorkspaceSettingsMetrics {
     static let infoSide = Scale.length(16)
     static let infoWidth = Scale.length(320)
     /// The menu of Send of a line, and the chevron of Send ▾ that opens it.
-    static let sendMenuWidth = Scale.length(220)
+    static let sendMenuWidth = Scale.length(240)
+    /// A press moves this far before a line follows the pointer; its copy stands this far right of the pointer.
+    static let dragThreshold: CGFloat = 4
+    static let ghostOffset = Scale.length(10)
     static let sendChevron: CGFloat = 9
 }
 
@@ -98,7 +101,7 @@ struct WorkspaceSettingsContent: View {
     var done: () -> Void
     var cancel: () -> Void
     var askAgent: () -> Void
-    var addFiles: () -> Void
+    var addFiles: (Bool) -> Void
     var moveToProject: () -> Void
     var moveToThisMac: () -> Void
     var reload: () -> Void
@@ -142,7 +145,8 @@ struct WorkspaceSettingsView: View {
     var done: () -> Void
     var cancel: () -> Void
     var askAgent: () -> Void
-    var addFiles: () -> Void
+    /// Add file or folder's open panel, for the shared lines or the machine's own.
+    var addFiles: (Bool) -> Void
     /// This Mac → Project: asks first when `.drakkar/workspace/` has scripts git does not track.
     var moveToProject: () -> Void
     /// Project → This Mac: asks before the file is deleted.
@@ -150,12 +154,15 @@ struct WorkspaceSettingsView: View {
     /// Reload: drops the edits the repository's file took over from and shows the file.
     var reload: () -> Void
     @Environment(\.settingsFonts) private var fonts
-    /// The view under Add file or folder, for its menu to open under it.
-    @State private var addAnchor = MenuAnchorBox()
     /// The label of the command field with the keyboard.
     @FocusState private var focusedField: String?
     /// The line of the copy list whose menu a right click opened, lit while it is open.
     @State private var menuRow: WorkspaceCopyRow.ID?
+    /// The line being dragged to the other group, while it is.
+    @State private var drag: CopyDrag?
+    /// The boxes of the shared lines and of the machine's own, in ``filesSpace``.
+    @State private var sharedBox: CGRect = .zero
+    @State private var ownBox: CGRect = .zero
 
     /// The project lives on several machines: its parts are headed `ALL MACHINES` and `MACHINE` with the select, and
     /// a line lacking on some machines has Send.
@@ -208,6 +215,13 @@ struct WorkspaceSettingsView: View {
             }
             Spacer(minLength: 0)
             if !selection.choices.isEmpty { projectPicker }
+            if isSplit {
+                // What is the machine's in both columns follows it.
+                HStack(spacing: DesignTokens.Space.s8) {
+                    Text("Machine").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    machinePicker
+                }
+            }
         }
         .padding(.horizontal, DesignTokens.Space.s16)
         .frame(height: WorkspaceSettingsMetrics.titleHeight)
@@ -222,7 +236,7 @@ struct WorkspaceSettingsView: View {
         }
     }
 
-    /// The machines the project lives on, in the head of the machine's part, each with its icon.
+    /// The machines the project lives on, at the right of the title, each with its icon.
     ///
     /// One that does not answer is grey and `offline`. Picking one shows its settings.
     private var machinePicker: some View {
@@ -267,45 +281,44 @@ struct WorkspaceSettingsView: View {
         stackedParts.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// A window too narrow for the wide card: the copy list, then over a divider what is the machine's own.
+    /// A window too narrow for the wide card: FILES, then over a divider COMMANDS.
     private var stackedParts: some View {
         VStack(alignment: .leading, spacing: 0) {
-            allMachinesPart
+            filesPart
             Theme.Color.borderDivider.color.frame(height: 1)
-            machinePart
+            commandsPart
         }
     }
 
-    /// The wide card: the copy list at the left, a divider, the machine's own at the right; a column taller than the
-    /// card scrolls on its own.
+    /// The wide card: FILES at the left, a divider, COMMANDS at the right; a column taller than the card scrolls on
+    /// its own.
     private var columns: some View {
         HStack(alignment: .top, spacing: 0) {
-            scrolling { allMachinesPart }
+            scrolling { filesPart }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             Theme.Color.borderDivider.color.frame(width: 1)
-            scrolling { machinePart }
+            scrolling { commandsPart }
                 .frame(width: WorkspaceSettingsMetrics.machineColumnWidth, alignment: .topLeading)
         }
     }
 
-    /// The copy list, which all machines share, under `ALL MACHINES` on several machines.
-    private var allMachinesPart: some View {
+    /// The files for workspaces and agent copies under `FILES`: on several machines those on every machine, then
+    /// those only on the machine picked.
+    private var filesPart: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
-            if isSplit { partHead("ALL MACHINES") { EmptyView() } }
+            partHead("FILES") { EmptyView() }
             copyList
         }
         .padding(WorkspaceSettingsMetrics.filesPartInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .coordinateSpace(.named(Self.filesSpace))
+        .overlay(alignment: .topLeading) { dragGhost }
     }
 
-    /// What is the machine's own, under `MACHINE` and its select on several machines.
-    private var machinePart: some View {
+    /// Where the machine's settings are, its commands and its language servers, under `COMMANDS`.
+    private var commandsPart: some View {
         VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.fieldGap) {
-            if isSplit {
-                partHead("MACHINE") { machinePicker }
-                    // The list opens over the fields under it.
-                    .zIndex(2)
-            }
+            partHead("COMMANDS") { EmptyView() }
             machineFields
         }
         .padding(WorkspaceSettingsMetrics.machinePartInsets)
@@ -743,170 +756,296 @@ struct WorkspaceSettingsView: View {
 
     // MARK: - Copy
 
+    /// The files: on several machines those kept the same everywhere, then those only on the machine picked; on one
+    /// machine one list.
+    @ViewBuilder
     private var copyList: some View {
-        let rows = form.copyRows
-        let name = form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies"
-        return VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
-            // What copy and sync do waits behind ⓘ.
-            header(name, caption: copyCaption, help: .copy)
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    copyRow(row)
-                    if index < rows.count - 1 || form.canEditCopy {
-                        Theme.Color.borderDivider.color.frame(height: 1)
-                    }
-                }
-                if form.canEditCopy {
-                    addRow
-                } else if rows.isEmpty {
-                    Text("Nothing is copied.")
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
-                        .frame(
-                            maxWidth: .infinity,
-                            minHeight: WorkspaceSettingsMetrics.copyRowHeight,
-                            alignment: .leading
-                        )
-                }
+        if isSplit {
+            VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
+                // What copy, sync and the shared files do waits behind ⓘ.
+                header(
+                    WorkspaceSettingsForm.sharedGroupTitle,
+                    caption: WorkspaceSettingsForm.sharedGroupCaption,
+                    help: .sharedCopy
+                )
+                copyBox(form.sharedRows, shared: true)
+                header(WorkspaceSettingsForm.ownGroupTitle(machineName), caption: ownCaption, help: nil)
+                    .padding(.top, DesignTokens.Space.s6)
+                copyBox(form.ownRows, shared: false)
             }
-            .background(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).strokeBorder(Theme.Color.borderControl.color)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        } else {
+            VStack(alignment: .leading, spacing: WorkspaceSettingsMetrics.sharedPartSpacing) {
+                // What copy and sync do waits behind ⓘ.
+                header(
+                    form.place == .folder ? "Files for workspaces" : "Files for workspaces and agent copies",
+                    caption: copyCaption,
+                    help: .copy
+                )
+                copyBox(form.copyRows, shared: false)
+            }
         }
     }
 
-    /// The caption under the name of the copy list: where the list comes from, after what a machine lacking a name
-    /// does on several machines.
+    /// The machine picked, as the head of its own files names it.
+    private var machineName: String {
+        machines.machine?.name ?? "this machine"
+    }
+
+    /// One group of lines in its box, with Add file or folder at its end; the box a dragged line would go to is lit.
+    private func copyBox(_ rows: [WorkspaceCopyRow], shared: Bool) -> some View {
+        let canAdd = shared ? form.canEditShared : form.canEditCopy
+        let isDropTarget = drag.map { $0.row.isShared != shared && $0.target == shared } ?? false
+        return VStack(spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                copyRow(row)
+                if index < rows.count - 1 || canAdd || (shared && rows.isEmpty) {
+                    Theme.Color.borderDivider.color.frame(height: 1)
+                }
+            }
+            if shared, rows.isEmpty {
+                Text(WorkspaceSettingsForm.emptySharedHint)
+                    .font(fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize))
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+                    .padding(.vertical, DesignTokens.Space.s8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if canAdd { Theme.Color.borderDivider.color.frame(height: 1) }
+            }
+            if canAdd {
+                addRow(shared: shared)
+            } else if rows.isEmpty, !shared {
+                Text("Nothing is copied.")
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+                    .frame(
+                        maxWidth: .infinity,
+                        minHeight: WorkspaceSettingsMetrics.copyRowHeight,
+                        alignment: .leading
+                    )
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.surfaceTerminal.color)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder((isDropTarget ? Theme.Color.accent : Theme.Color.borderControl).color)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named(Self.filesSpace))
+        } action: { frame in
+            if shared { sharedBox = frame } else { ownBox = frame }
+        }
+    }
+
+    /// The caption under the name of the copy list on one machine: where the list comes from.
     private var copyCaption: String {
-        if form.place == .folder { return isSplit ? WorkspaceSettingsForm.machinesCopyLead : "" }
-        let fromRepository = form.snapshot.copyFromRepository
-        let files = form.snapshot.copyListFiles
-        return isSplit
-            ? WorkspaceSettingsForm.machinesCopyCaption(fromRepository: fromRepository, copyListFiles: files)
-            : WorkspaceSettingsForm.copySource(fromRepository: fromRepository, copyListFiles: files)
+        if form.place == .folder { return "" }
+        return WorkspaceSettingsForm.copySource(
+            fromRepository: form.snapshot.copyFromRepository,
+            copyListFiles: form.snapshot.copyListFiles
+        )
     }
 
-    /// Add file or folder: the presets to suggest in a menu under it, else the system's open panel.
-    private var addRow: some View {
-        Button(action: add) {
-            HStack(spacing: DesignTokens.Space.s6) {
-                SettingsIcon(data: Icon.plus.pathData)
-                    .icon(size: WorkspaceSettingsMetrics.addIcon, color: Theme.Color.accentText.color)
-                Text("Add file or folder").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
-            .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
-            .contentShape(Rectangle())
-        }
-        .settingsButtonStyle()
-        .help(WorkspaceSettingsForm.addHint)
-        .background(MenuAnchor(box: addAnchor))
+    /// The caption under the head of the files only on the machine picked: who gets them, then where the list comes
+    /// from.
+    private var ownCaption: String {
+        WorkspaceSettingsForm.ownGroupCaption(
+            machines.machine?.inSentence ?? "this machine",
+            fromRepository: form.snapshot.copyFromRepository,
+            copyListFiles: form.place == .folder ? [] : form.snapshot.copyListFiles
+        )
     }
 
-    private func add() {
-        let suggestions = form.suggestions
-        guard !suggestions.isEmpty, let anchor = addAnchor.view, let window = anchor.window else {
-            addFiles()
+    /// Add file or folder of a group: what it suggests in a menu under it, else the system's open panel.
+    private func addRow(shared: Bool) -> some View {
+        AddCopyRow(shared: shared) { anchor in add(shared: shared, at: anchor) }
+    }
+
+    private func add(shared: Bool, at anchor: NSView?) {
+        // On one machine the agent's suggestion of the shared files goes there too: the list is one.
+        let common = shared || !isSplit ? form.sharedSuggestions : []
+        let own = shared ? [] : form.suggestions
+        guard !common.isEmpty || !own.isEmpty, let anchor, let window = anchor.window else {
+            addFiles(shared)
             return
         }
         let form = form
         var entries: [MenuEntry] = [.header("SUGGESTED")]
-        for row in suggestions {
-            var item = MenuItem(row.title, hint: WorkspaceSettingsForm.suggestionHint) { form.addSuggestion(row) }
+        for (row, toShared) in common.map({ ($0, true) }) + own.map({ ($0, false) }) {
+            let hint = toShared ? WorkspaceSettingsForm.sharedSuggestionHint : WorkspaceSettingsForm.suggestionHint
+            var item = MenuItem(row.title, hint: hint) { form.addSuggestion(row, shared: toShared) }
             let icon = row.title.hasSuffix("/") ? FileIconContent.folder : FileIconContent(fileName: row.title)
             item.makeLeading = { FileIconView(icon, outlineColor: Theme.Color.textMuted) }
             item.monoTitle = true
             item.tag = row.preset?.agent
             entries.append(.item(item))
         }
-        var choose = MenuItem(WorkspaceSettingsForm.chooseFilesTitle, icon: .folderOpen, action: addFiles)
+        var choose = MenuItem(WorkspaceSettingsForm.chooseFilesTitle, icon: .folderOpen) { addFiles(shared) }
         choose.iconColor = Theme.Color.textMuted
         entries += [.divider, .item(choose)]
         PopupMenu(entries, width: WorkspaceSettingsMetrics.addMenuWidth)
             .show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
     }
 
-    /// A line of the copy list, what it lacks and what git sees of it under it; on several machines what it lacks
-    /// stands on its own row in the wide card, and a right click opens its menu of Send.
+    /// A line of the copy list, where a shared one stands under it in a narrow card, the files of its folder to share
+    /// instead and what git sees of it; a right click opens its menu on several machines, and a press that moves takes
+    /// it to the other group.
     private func copyRow(_ row: WorkspaceCopyRow) -> some View {
-        let absence = machines.absenceText(of: row)
-        let absenceUnder = absence != nil && !isSideBySide
+        let status = machines.statusText(of: row)
+        let statusUnder = status != nil && !isSideBySide
         return VStack(spacing: 0) {
-            copyLine(row, absence: isSideBySide ? absence : nil)
-            if absenceUnder, let absence {
-                absenceView(row, text: absence)
+            copyLine(row, status: isSideBySide ? status : nil)
+            if statusUnder, let status {
+                statusView(row, text: status)
                     .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
                     .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
                     .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
             }
+            if isSplit, let suggestion = form.sharedSuggestion(inside: row) { shareInsteadLine(row, suggestion) }
             if row.isVisibleToGit { visibleToGitLine(row) }
         }
         .background(menuRow == row.id ? Theme.Color.surfaceSelected.color : Color.clear)
         .overlay {
-            if isSplit, row.kind == .line {
+            if isSplit, form.canMove(row) || machines.sendChoices(of: row) != nil {
                 MenuClickArea(label: row.title, passesOtherClicks: true) { window, point in
-                    showSendMenu(of: row, in: window, at: point)
+                    showRowMenu(of: row, in: window, at: point)
                 }
             }
         }
+        .opacity(drag?.row.id == row.id ? 0.5 : 1)
     }
 
-    /// What a line some machines of the project lack says of them, with Send.
-    ///
-    /// `not on dev-1 · Send` for one machine, `not on 2 machines · Send ▾` for several, Send ▾ opening a menu with each
-    /// machine and all of them; `not on any machine` without Send when none that answers has it. Send is a link, as an
-    /// action on a row of a list is.
-    private func absenceView(_ row: WorkspaceCopyRow, text: String) -> some View {
+    /// What a shared line says of the machines: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this
+    /// Mac and HardBox · Choose`, Choose opening the machines' versions.
+    private func statusView(_ row: WorkspaceCopyRow, text: String) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let sides = machines.conflictSides(of: row)
         let machines = machines
-        let choices = machines.sendChoices(of: row)?.filter(\.isEnabled) ?? []
-        let hint = machines.absenceHint(of: row)
         return HStack(spacing: DesignTokens.Space.s6) {
             Text(text)
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .help(hint ?? "")
-            if !choices.isEmpty {
+                .help(WorkspaceSettingsForm.statusHint(of: machines.syncStatus(of: row)) ?? "")
+            if !sides.isEmpty {
                 Text("·").foregroundStyle(Theme.Color.textMuted.color)
-                if choices.count == 1, let choice = choices.first {
-                    SettingsLink(title: WorkspaceSettingsForm.sendTitle, font: font, hovers: true) {
-                        Task { await machines.send(row, to: choice.targets) }
-                    }
-                    .lineLimit(1)
-                    .fixedSize()
-                    // Each line's Send says which line it sends.
-                    .accessibilityLabel("\(WorkspaceSettingsForm.sendTitle) \(row.title)")
-                    .help(choice.hint ?? "")
-                } else {
-                    SendMenuLink(font: font, choices: choices, hint: hint) { targets in
-                        Task { await machines.send(row, to: targets) }
-                    }
-                    .accessibilityLabel("\(WorkspaceSettingsForm.sendTitle) \(row.title) to…")
-                }
+                ChooseMenuLink(font: font, sides: sides) { side in machines.choose(side, for: row) }
+                    .accessibilityLabel("\(WorkspaceSettingsForm.chooseTitle) \(row.title)")
             }
             if !isSideBySide { Spacer(minLength: 0) }
         }
         .font(font)
     }
 
-    /// The menu of Send of `row` at `point` of `window`, the row lit while it is open.
-    private func showSendMenu(of row: WorkspaceCopyRow, in window: NSWindow, at point: NSPoint) {
-        guard let choices = machines.sendChoices(of: row) else { return }
+    /// `Includes settings.local.json, each machine's own · Sync .claude/skills/ instead` under `.claude/` of the
+    /// machine's own files.
+    private func shareInsteadLine(_ row: WorkspaceCopyRow, _ suggestion: WorkspaceCopyRow) -> some View {
+        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let form = form
+        return HStack(spacing: DesignTokens.Space.s6) {
+            Text(WorkspaceSettingsForm.includesOwnNote(form.ownFiles(inside: row)))
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .lineLimit(1)
+            Text("·").foregroundStyle(Theme.Color.textMuted.color)
+            SettingsLink(title: WorkspaceSettingsForm.shareInsteadTitle(suggestion.title), font: font, hovers: true) {
+                form.shareInstead(suggestion, of: row)
+            }
+            .lineLimit(1)
+            .fixedSize()
+            .help(WorkspaceSettingsForm.shareInsteadHint(row.title, suggestion.title))
+            Spacer(minLength: 0)
+        }
+        .font(font)
+        .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
+        .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
+        .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
+    }
+
+    /// The menu of `row` at `point` of `window`, the row lit while it is open: Choose's versions and Keep on this
+    /// machine only for a shared line; Send to each other machine and Share with all machines for one of the machine's
+    /// own.
+    private func showRowMenu(of row: WorkspaceCopyRow, in window: NSWindow, at point: NSPoint) {
         let machines = machines
+        let form = form
+        var entries: [MenuEntry] = []
+        if row.isShared {
+            entries += ChooseMenuLink.entries(machines.conflictSides(of: row)) { side in machines.choose(side, for: row)
+            }
+            var keep = MenuItem(
+                WorkspaceSettingsForm.keepOwnTitle,
+                hint: WorkspaceSettingsForm.keepOwnHint(machineName)
+            ) {
+                form.move(row, shared: false)
+            }
+            keep.isEnabled = form.canMove(row)
+            if !entries.isEmpty { entries.append(.divider) }
+            entries.append(.item(keep))
+        } else {
+            let choices = machines.sendChoices(of: row) ?? []
+            entries += SendMenuLink.entries(choices) { targets in Task { await machines.send(row, to: targets) } }
+            var share = MenuItem(WorkspaceSettingsForm.shareTitle, hint: WorkspaceSettingsForm.shareHint) {
+                machines.askToShare(row)
+            }
+            share.isEnabled = form.canMove(row)
+            if !entries.isEmpty { entries.append(.divider) }
+            entries.append(.item(share))
+        }
         let menuRow = $menuRow
         menuRow.wrappedValue = row.id
-        PopupMenu(
-            SendMenuLink.entries(choices) { targets in Task { await machines.send(row, to: targets) } },
-            width: WorkspaceSettingsMetrics.sendMenuWidth
-        )
-        .show(in: window, anchor: nil, placement: .at(point)) { menuRow.wrappedValue = nil }
+        PopupMenu(entries, width: WorkspaceSettingsMetrics.sendMenuWidth)
+            .show(in: window, anchor: nil, placement: .at(point)) { menuRow.wrappedValue = nil }
+    }
+
+    // MARK: - Drag between the groups
+
+    /// The coordinate space of the files' part, where a drag and the groups' boxes are measured.
+    nonisolated static let filesSpace = "workspace-settings-files"
+
+    /// A press that moved on the name of `row`: a line follows the pointer to the other group.
+    private func dragGesture(of row: WorkspaceCopyRow) -> some Gesture {
+        DragGesture(minimumDistance: WorkspaceSettingsMetrics.dragThreshold, coordinateSpace: .named(Self.filesSpace))
+            .onChanged { value in
+                guard isSplit, form.canMove(row) else { return }
+                let target: Bool? =
+                    sharedBox.contains(value.location) ? true : ownBox.contains(value.location) ? false : nil
+                drag = CopyDrag(row: row, point: value.location, target: target)
+            }
+            .onEnded { value in
+                defer { drag = nil }
+                guard isSplit, form.canMove(row) else { return }
+                if !row.isShared, sharedBox.contains(value.location) {
+                    machines.askToShare(row)
+                } else if row.isShared, ownBox.contains(value.location) {
+                    form.move(row, shared: false)
+                }
+            }
+    }
+
+    /// The copy of the dragged line under the pointer, as a pane's while it is dragged.
+    @ViewBuilder
+    private var dragGhost: some View {
+        if let drag {
+            Text(drag.row.title)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .lineLimit(1)
+                .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+                .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(Theme.Color.dragGhostFill.color)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder(Theme.Color.dragGhostBorder.color)
+                )
+                .fixedSize()
+                .position(x: drag.point.x + WorkspaceSettingsMetrics.ghostOffset, y: drag.point.y)
+                .allowsHitTesting(false)
+        }
     }
 
     /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a line an agent saved,
@@ -937,8 +1076,9 @@ struct WorkspaceSettingsView: View {
         .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
     }
 
-    /// The row of a line: its name, what it lacks right after it in the wide card, its label, `copy | sync`, ×.
-    private func copyLine(_ row: WorkspaceCopyRow, absence: String?) -> some View {
+    /// The row of a line: its name, where a shared one stands right after it in the wide card, its label,
+    /// `copy | sync`, ×.
+    private func copyLine(_ row: WorkspaceCopyRow, status: String?) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
             HStack(spacing: DesignTokens.Space.s10) {
                 Text(row.title)
@@ -946,11 +1086,14 @@ struct WorkspaceSettingsView: View {
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(machines.sameHint(of: row) ?? "")
                 // The name gives way first.
-                if let absence { absenceView(row, text: absence).fixedSize() }
+                if let status { statusView(row, text: status).fixedSize() }
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .gesture(dragGesture(of: row))
             switch row.kind {
             case .scripts:
                 rowLabel(
@@ -963,15 +1106,15 @@ struct WorkspaceSettingsView: View {
             case .line:
                 if let preset = row.preset {
                     rowLabel(preset.agent, help: WorkspaceSettingsForm.tagHint(preset))
-                } else if !machines.meta(of: row).isEmpty {
-                    Text(machines.meta(of: row))
+                } else if !row.meta.isEmpty {
+                    Text(row.meta)
                         .font(fonts.font(DesignTokens.Text.caption))
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .lineLimit(1)
                         .fixedSize()
                 }
                 modeSlot(row) {
-                    if form.canEditCopy {
+                    if form.canEdit(row) {
                         modeSegments(row)
                     } else {
                         Text(row.mode.rawValue)
@@ -982,7 +1125,7 @@ struct WorkspaceSettingsView: View {
                 }
             }
             Group {
-                if form.canEditCopy, row.kind == .line {
+                if form.canEdit(row), row.kind == .line {
                     Button {
                         form.removeCopy(row)
                     } label: {
@@ -1171,12 +1314,14 @@ enum WorkspaceSettingsHelp {
     case commands
     /// Beside the copy list: what copy and sync do.
     case copy
+    /// Beside the files on every machine: what copy and sync do, and how those files stay the same.
+    case sharedCopy
 
     /// What VoiceOver reads the ⓘ and its help as.
     var title: String {
         switch self {
         case .commands: WorkspaceSettingsForm.commandsHelpTitle
-        case .copy: WorkspaceSettingsForm.copyHelpTitle
+        case .copy, .sharedCopy: WorkspaceSettingsForm.copyHelpTitle
         }
     }
 
@@ -1188,6 +1333,10 @@ enum WorkspaceSettingsHelp {
         case .copy:
             form.place == .folder
                 ? [WorkspaceSettingsForm.folderCopyNote(form.projectName)] : WorkspaceSettingsForm.copyHelp
+        case .sharedCopy:
+            (form.place == .folder
+                ? [WorkspaceSettingsForm.folderCopyNote(form.projectName)] : WorkspaceSettingsForm.copyHelp)
+                + [WorkspaceSettingsForm.sharedHelp]
         }
     }
 }
@@ -1217,44 +1366,83 @@ private struct WorkspaceSettingsHelpButton: View {
     }
 }
 
-/// `Send ▾` beside a line several machines lack: its menu sends it to each of them, or to all.
-struct SendMenuLink: View {
-    var font: Font
-    /// The items of the menu, each sending.
-    var choices: [CopySendChoice]
-    /// The tooltip: `Not on dev-1, nas`.
-    var hint: String?
-    var send: ([Int]) -> Void
+/// The line being dragged to the other group of the files.
+struct CopyDrag: Equatable {
+    var row: WorkspaceCopyRow
+    /// The pointer, in ``WorkspaceSettingsView/filesSpace``.
+    var point: CGPoint
+    /// The group a drop now goes to: true for the shared lines, false for the machine's own, `nil` for neither.
+    var target: Bool?
+}
+
+/// Add file or folder at the end of a group of the files, its menu opening under it.
+private struct AddCopyRow: View {
+    var shared: Bool
+    var open: (NSView?) -> Void
+    @Environment(\.settingsFonts) private var fonts
     @State private var anchor = MenuAnchorBox()
 
     var body: some View {
-        SettingsLink(
-            title: WorkspaceSettingsForm.sendTitle,
-            font: font,
-            hovers: true,
-            chevron: WorkspaceSettingsMetrics.sendChevron,
-            action: open
-        )
-        .lineLimit(1)
-        .fixedSize()
-        .help(hint ?? "")
+        Button {
+            open(anchor.view)
+        } label: {
+            HStack(spacing: DesignTokens.Space.s6) {
+                SettingsIcon(data: Icon.plus.pathData)
+                    .icon(size: WorkspaceSettingsMetrics.addIcon, color: Theme.Color.accentText.color)
+                Text("Add file or folder").font(fonts.field).foregroundStyle(Theme.Color.accentText.color)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, WorkspaceSettingsMetrics.copyRowInsets.leading)
+            .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .help(shared ? WorkspaceSettingsForm.addSharedHint : WorkspaceSettingsForm.addHint)
+        .accessibilityLabel(shared ? WorkspaceSettingsForm.addSharedLabel : "Add file or folder")
         .background(MenuAnchor(box: anchor))
+    }
+}
+
+/// The items of Send to of a line of a machine's own list.
+enum SendMenuLink {
+    /// An item per choice, the one to all of them under a divider.
+    static func entries(_ choices: [CopySendChoice], send: @escaping ([Int]) -> Void) -> [MenuEntry] {
+        choices.flatMap { choice -> [MenuEntry] in
+            let item = MenuItem(choice.title, hint: choice.hint) { send(choice.targets) }
+            return choice.targets.count > 1 ? [.divider, .item(item)] : [.item(item)]
+        }
+    }
+}
+
+/// `Choose` after a shared line changed on several machines: its menu keeps one machine's version everywhere.
+struct ChooseMenuLink: View {
+    var font: Font
+    var sides: [SharedFilesSide]
+    var choose: (SharedFilesSide) -> Void
+    @State private var anchor = MenuAnchorBox()
+
+    var body: some View {
+        SettingsLink(title: WorkspaceSettingsForm.chooseTitle, font: font, hovers: true, action: open)
+            .lineLimit(1)
+            .fixedSize()
+            .help(WorkspaceSettingsForm.chooseHint)
+            .background(MenuAnchor(box: anchor))
     }
 
     private func open() {
         guard let view = anchor.view, let window = view.window else { return }
-        PopupMenu(Self.entries(choices, send: send), width: WorkspaceSettingsMetrics.sendMenuWidth)
+        PopupMenu(Self.entries(sides, choose: choose), width: WorkspaceSettingsMetrics.sendMenuWidth)
             .show(in: window, anchor: view.convert(view.bounds, to: nil), placement: .belowLeading)
     }
 
-    /// The menu of Send: an item per choice, the one to all of them under a divider; a grey one with its reason at
-    /// its right.
-    static func entries(_ choices: [CopySendChoice], send: @escaping ([Int]) -> Void) -> [MenuEntry] {
-        choices.flatMap { choice -> [MenuEntry] in
-            var item = MenuItem(choice.title, hint: choice.hint) { send(choice.targets) }
-            item.isEnabled = choice.isEnabled
-            item.note = choice.note
-            return choice.targets.count > 1 ? [.divider, .item(item)] : [.item(item)]
+    /// An item per machine, `This Mac's version` with when it changed at its right.
+    static func entries(_ sides: [SharedFilesSide], choose: @escaping (SharedFilesSide) -> Void) -> [MenuEntry] {
+        sides.map { side in
+            var item = MenuItem(WorkspaceSettingsForm.versionTitle(side.name), hint: WorkspaceSettingsForm.chooseHint) {
+                choose(side)
+            }
+            item.note = side.modified.map(WorkspaceSettingsForm.changedWhen)
+            return .item(item)
         }
     }
 }

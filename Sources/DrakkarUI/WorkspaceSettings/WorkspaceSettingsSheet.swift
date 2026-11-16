@@ -31,12 +31,14 @@ final class WorkspaceSettingsSheet {
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
     private var reloadLoop: ObservationLoop?
-    /// Reads what the lines find on every machine again as the lines or the project shown change.
-    private var presenceLoop: ObservationLoop?
     /// Shows the question of Send under a line, Replace N files on <machine>?, over the card.
     private var sendLoop: ObservationLoop?
     private var sendDialog: DialogView?
     private var shownSendRequest: FileSendRequest?
+    /// Shows the question of Share with all machines of a line whose versions differ, over the card.
+    private var shareLoop: ObservationLoop?
+    private var shareDialog: DialogView?
+    private var shownShare: ShareQuestion?
     /// One per entry of the list of each machine shown: what its project waits for and its form follow its
     /// settings.
     private var waitLoops: [ObjectIdentifier: [ObservationLoop]] = [:]
@@ -118,9 +120,29 @@ final class WorkspaceSettingsSheet {
             form.diskChanged()
         }
         followWaits(of: selection)
-        let machines = machines
-        presenceLoop = ObservationLoop { machines.copyListChanged() }
         sendLoop = ObservationLoop { [weak self] in self?.presentSendDialog() }
+        shareLoop = ObservationLoop { [weak self] in self?.presentShareDialog() }
+    }
+
+    /// Shows the question of Share with all machines of a line whose versions differ; Share keeps the version picked
+    /// on every machine, Cancel leaves the line where it was.
+    private func presentShareDialog() {
+        let question = machines.pendingShare
+        guard question?.id != shownShare?.id else { return }
+        shareDialog?.close()
+        shareDialog = nil
+        shownShare = nil
+        guard let question, let window = card.window else { return }
+        shownShare = question
+        let machines = machines
+        let dialog = ShareDialog.make(question) { [weak self] version in
+            self?.shareDialog?.close()
+            self?.shareDialog = nil
+            if let version { machines.share(question.row, keeping: version) }
+            machines.pendingShare = nil
+        }
+        shareDialog = dialog
+        dialog.show(in: window)
     }
 
     /// Shows the question of Send, the answer going to that very question; none closes it.
@@ -183,7 +205,7 @@ final class WorkspaceSettingsSheet {
         _ = (
             form.setup, form.fullSetup, form.teardown, form.copyRows, form.suggestions, form.snapshot,
             form.languageServersAllowed, form.drakkarFolder, form.sharing, form.failedTeardowns,
-            selection.waitingProjects, machines.found
+            selection.waitingProjects, machines.syncTab?.app?.sharedFiles.statuses
         )
         let room = host.bounds.width - WorkspaceSettingsMetrics.windowMargin
         let wide = room >= WorkspaceSettingsMetrics.wideWidth
@@ -221,7 +243,7 @@ final class WorkspaceSettingsSheet {
                 done: { [weak self] in self?.done() },
                 cancel: { [weak self] in self?.close(saving: false) },
                 askAgent: { [weak self] in self?.ask() },
-                addFiles: { [weak self] in self?.addFiles() },
+                addFiles: { [weak self] shared in self?.addFiles(shared: shared) },
                 moveToProject: { [weak self] in self?.moveToProject() },
                 moveToThisMac: { [weak self] in self?.confirmMove() },
                 reload: { [weak self] in self?.form.reloadFromFile() }
@@ -246,8 +268,10 @@ final class WorkspaceSettingsSheet {
         if saving, !machines.save() { return false }
         loop = nil
         reloadLoop = nil
-        presenceLoop = nil
         sendLoop = nil
+        shareLoop = nil
+        shareDialog?.close()
+        shareDialog = nil
         sendDialog?.close()
         sendDialog = nil
         waitLoops = [:]
@@ -358,7 +382,7 @@ final class WorkspaceSettingsSheet {
         if let project { askAgent(project) }
     }
 
-    private func addFiles() {
+    private func addFiles(shared: Bool) {
         guard let window = card.window, let root = form.project?.project.root else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -371,7 +395,7 @@ final class WorkspaceSettingsSheet {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK else { return }
             let urls = panel.urls
-            Task { @MainActor in self?.form.addCopy(urls) }
+            Task { @MainActor in self?.form.addCopy(urls, shared: shared) }
         }
     }
 }

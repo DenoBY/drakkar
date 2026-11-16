@@ -147,7 +147,14 @@ extension WorkspaceSettingsToolBroker {
             "full_setup": settings.fullSetup.map(JSONValue.string) ?? .null,
             "teardown": settings.teardown.map(JSONValue.string) ?? .null,
             "copy": .array(
-                list.rows.map { WorkspaceSettingsWords.copyEntry(of: $0, lines: lines, machine: "this Mac") }
+                list.rows.map {
+                    WorkspaceSettingsWords.copyEntry(
+                        of: $0,
+                        lines: lines,
+                        machine: "this Mac",
+                        shared: settings.shared.contains($0.path)
+                    )
+                }
             ),
             "copy_read_from": .string(
                 inFile

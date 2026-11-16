@@ -11,13 +11,19 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     package var setup: String
     package var fullSetup: String
     package var teardown: String
-    /// The lines of the copy list with their modes, in the order they were read or added.
+    /// The lines of the machine's own list with their modes, in the order they were read or added.
     ///
     /// A preset synced without a line (``WorkspaceCopyList/implicitPresets``) is not among them until the
     /// user changes its mode.
     package private(set) var rows: [CopyRow]
-    /// The presets the user removed.
+    /// The presets the user removed from the machine's own list.
     package private(set) var removedPresets: [String]
+    /// The lines every machine of the project keeps the same, in the order they were read or added.
+    package private(set) var sharedRows: [CopyRow]
+    /// The presets no machine syncs on its own (``SharedCopyList/removedPresets``).
+    package private(set) var sharedRemoved: [String]
+    /// True when `.drakkar/workspace/` stands with the shared lines.
+    package private(set) var sharesDrakkarFolder: Bool
     /// The settings of the repository's file that took over while edits waited; Reload shows them.
     package private(set) var fileTookOver: WorkspaceSettingsSnapshot?
 
@@ -26,62 +32,135 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         setup = snapshot.setup ?? ""
         fullSetup = snapshot.fullSetup ?? ""
         teardown = snapshot.teardown ?? ""
-        rows = snapshot.copyList.rows
-        removedPresets = snapshot.removedPresets
+        rows = snapshot.own.rows
+        removedPresets = snapshot.own.removedPresets
+        sharedRows = snapshot.shared.rows
+        sharedRemoved = snapshot.shared.removedPresets
+        sharesDrakkarFolder = snapshot.shared.drakkarFolder
     }
 
-    /// The copy list as edited, what Done saves
-    /// (``ProjectStore/saveWorkspaceSettings(setup:fullSetup:teardown:list:shown:)``).
+    /// The machine's own copy list as edited, what Done saves
+    /// (``ProjectStore/saveWorkspaceSettings(setup:fullSetup:teardown:list:shared:shown:)``).
     package var list: WorkspaceCopyList {
         WorkspaceCopyList(rows: rows, removedPresets: removedPresets, presets: snapshot.presets)
     }
 
-    /// The copied lines as edited.
-    package var copy: [String] { list.copied }
+    /// The lines every machine keeps the same, as edited.
+    package var sharedList: SharedCopyList {
+        SharedCopyList(rows: sharedRows, removedPresets: sharedRemoved, drakkarFolder: sharesDrakkarFolder)
+    }
 
-    /// The line for `path` as shown: a line, else a preset synced without one; `nil` for neither.
+    /// The copy list new workspaces on the machine get: the shared lines and the own.
+    package var joinedList: WorkspaceCopyList {
+        sharedList.joined(with: list)
+    }
+
+    /// The copied lines as edited, shared and own.
+    package var copy: [String] { joinedList.copied }
+
+    /// The line for `path` as shown: a line of either list, else a preset synced without one; `nil` for neither.
     package func row(_ path: String) -> CopyRow? {
+        if let index = Self.index(of: path, in: sharedRows, presets: snapshot.presets) { return sharedRows[index] }
         if let index = index(of: path) { return rows[index] }
-        return list.implicitPresets.contains { $0.path == WorkspaceCopyList.normalizedPath(path) }
+        return joinedList.implicitPresets.contains { $0.path == WorkspaceCopyList.normalizedPath(path) }
             ? CopyRow(path: WorkspaceCopyList.normalizedPath(path), mode: .sync) : nil
     }
 
-    /// Gives the line `path` the mode `mode`; a preset synced without a line becomes a line.
+    /// True when `path` is a line every machine keeps the same.
+    package func isShared(_ path: String) -> Bool {
+        Self.index(of: path, in: sharedRows, presets: snapshot.presets) != nil
+    }
+
+    /// Gives the line `path` the mode `mode`, in the list that has it; a preset synced without a line becomes a line
+    /// of the machine's own.
     ///
     /// Whether the line may be synced (one path git ignores) is the caller's to check
     /// (``CopyListFacts/canSync(_:)``).
     package mutating func setMode(_ mode: CopyMode, of path: String) {
-        if let index = index(of: path) {
-            rows[index] = CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode)
+        let line = CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode)
+        if let index = Self.index(of: path, in: sharedRows, presets: snapshot.presets) {
+            sharedRows[index] = line
+        } else if let index = index(of: path) {
+            rows[index] = line
         } else if preset(named: path) != nil {
             rows.append(CopyRow(path: WorkspaceCopyList.normalizedPath(path), mode: mode))
             removedPresets.removeAll { $0 == WorkspaceCopyList.normalizedPath(path) }
         }
     }
 
-    /// Takes the line `path` out of the list; a preset is remembered as removed, so it is not synced on its own.
+    /// Takes the line `path` out of the list that has it; a preset is remembered as removed, so it is not synced on
+    /// its own: on every machine for a shared one.
     package mutating func removeRow(_ path: String) {
+        if let index = Self.index(of: path, in: sharedRows, presets: snapshot.presets) {
+            sharedRows.remove(at: index)
+            if let preset = preset(named: path), !sharedRemoved.contains(preset.path) {
+                sharedRemoved.append(preset.path)
+            }
+            return
+        }
         if let index = index(of: path) { rows.remove(at: index) }
         if let preset = preset(named: path), !removedPresets.contains(preset.path) {
             removedPresets.append(preset.path)
         }
     }
 
-    /// Adds the line `path` with `mode` at the end, unless the list has it; a removed preset is no
-    /// longer removed.
-    package mutating func addRow(_ path: String, mode: CopyMode) {
-        if let preset = preset(named: path) { removedPresets.removeAll { $0 == preset.path } }
-        guard index(of: path) == nil else { return }
-        rows.append(CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode))
+    /// Adds the line `path` with `mode` at the end of the machine's own list, or of the shared one, unless either
+    /// has it; a removed preset is no longer removed.
+    package mutating func addRow(_ path: String, mode: CopyMode, shared: Bool = false) {
+        if let preset = preset(named: path) {
+            removedPresets.removeAll { $0 == preset.path }
+            sharedRemoved.removeAll { $0 == preset.path }
+        }
+        guard index(of: path) == nil, !isShared(path) else { return }
+        let line = CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(path) : path, mode: mode)
+        if shared { sharedRows.append(line) } else { rows.append(line) }
     }
 
-    /// The index of the line `path`: the same pattern, or the same path once normalized for a synced line
-    /// or a preset.
+    /// Share with all machines: the line `path` of the machine's own list, or a preset synced without a line, goes
+    /// to the end of the shared lines in its mode; `.drakkar/workspace/` for ``WorkspaceConfig/folderPath``.
+    ///
+    /// Another machine's line of the same name becomes this one there: its own list never holds a shared line.
+    package mutating func share(_ path: String) {
+        if WorkspaceConfig.namesDrakkarFolder(path) {
+            sharesDrakkarFolder = true
+            return
+        }
+        guard !isShared(path), let line = row(path) else { return }
+        if let index = index(of: path) { rows.remove(at: index) }
+        if let preset = preset(named: path) {
+            sharedRemoved.removeAll { $0 == preset.path }
+            removedPresets.removeAll { $0 == preset.path }
+        }
+        sharedRows.append(line)
+    }
+
+    /// Keep on this machine only: the shared line `path` goes to the end of the machine's own list in its mode, and
+    /// the other machines stop copying it; `.drakkar/workspace/` for ``WorkspaceConfig/folderPath``.
+    package mutating func keepOwn(_ path: String) {
+        if WorkspaceConfig.namesDrakkarFolder(path) {
+            sharesDrakkarFolder = false
+            return
+        }
+        guard let index = Self.index(of: path, in: sharedRows, presets: snapshot.presets) else { return }
+        let line = sharedRows.remove(at: index)
+        // A preset no line names would be synced again on the other machines.
+        if let preset = preset(named: path), !sharedRemoved.contains(preset.path) { sharedRemoved.append(preset.path) }
+        removedPresets.removeAll { $0 == WorkspaceCopyList.normalizedPath(path) }
+        if self.index(of: path) == nil { rows.append(line) }
+    }
+
+    /// The index of the line `path` of the machine's own list (``index(of:in:presets:)``).
     private func index(of path: String) -> Int? {
+        Self.index(of: path, in: rows, presets: snapshot.presets)
+    }
+
+    /// The index of the line `path` in `rows`: the same pattern, or the same path once normalized for a synced line
+    /// or a preset.
+    private static func index(of path: String, in rows: [CopyRow], presets: [SyncPreset]) -> Int? {
         let normalized = WorkspaceCopyList.normalizedPath(path)
         return rows.firstIndex { row in
             row.path == path
-                || ((row.mode == .sync || preset(named: row.path) != nil)
+                || ((row.mode == .sync || presets.contains { $0.path == WorkspaceCopyList.normalizedPath(row.path) })
                     && WorkspaceCopyList.normalizedPath(row.path) == normalized)
         }
     }
@@ -98,15 +177,32 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
     /// True when the settings come from `.drakkar/workspace/workspace.json` and are read-only here.
     package var isFromRepository: Bool { snapshot.source == .repoFile }
 
-    /// True when the copy list differs from the settings last read.
+    /// True when the machine's own list or the shared lines differ from the settings last read.
     package var isCopyListEdited: Bool {
-        list != snapshot.copyList
+        list != snapshot.own || isSharedListEdited
     }
 
-    /// Takes the copy list as `other` holds it: the same list edited for the project on another machine.
+    /// True when the shared lines differ from the settings last read.
+    package var isSharedListEdited: Bool {
+        sharedList != snapshot.shared
+    }
+
+    /// Takes the shared lines as `other` holds them: the same lines edited for the project on another machine, whose
+    /// own list stays its own.
+    ///
+    /// A line of this machine's own list that is shared there becomes the shared one.
     package mutating func takeCopyList(of other: WorkspaceSettingsDraft) {
-        rows = other.rows
-        removedPresets = other.removedPresets
+        sharedRows = other.sharedRows
+        sharedRemoved = other.sharedRemoved
+        sharesDrakkarFolder = other.sharesDrakkarFolder
+        dropSharedFromOwn()
+    }
+
+    /// Takes the lines the shared list has out of the machine's own.
+    private mutating func dropSharedFromOwn() {
+        let shared = sharedRows
+        let presets = snapshot.presets
+        rows.removeAll { Self.index(of: $0.path, in: shared, presets: presets) != nil }
     }
 
     /// True when a field differs from the settings last read.
@@ -209,8 +305,11 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         setup = file.setup ?? ""
         fullSetup = file.fullSetup ?? ""
         teardown = file.teardown ?? ""
-        rows = file.copyList.rows
-        removedPresets = file.removedPresets
+        rows = file.own.rows
+        removedPresets = file.own.removedPresets
+        sharedRows = file.shared.rows
+        sharedRemoved = file.shared.removedPresets
+        sharesDrakkarFolder = file.shared.drakkarFolder
     }
 
     /// Shows `fresh`, keeping the fields the user changed while they can be saved here.
@@ -221,9 +320,15 @@ package struct WorkspaceSettingsDraft: Sendable, Hashable {
         if readOnly || setup == (old.setup ?? "") { setup = fresh.setup ?? "" }
         if readOnly || fullSetup == (old.fullSetup ?? "") { fullSetup = fresh.fullSetup ?? "" }
         if readOnly || teardown == (old.teardown ?? "") { teardown = fresh.teardown ?? "" }
-        if readOnly || fresh.copyFromRepository || list == old.copyList {
-            rows = fresh.copyList.rows
-            removedPresets = fresh.removedPresets
+        if readOnly || fresh.copyFromRepository || list == old.own {
+            rows = fresh.own.rows
+            removedPresets = fresh.own.removedPresets
         }
+        if sharedList == old.shared {
+            sharedRows = fresh.shared.rows
+            sharedRemoved = fresh.shared.removedPresets
+            sharesDrakkarFolder = fresh.shared.drakkarFolder
+        }
+        dropSharedFromOwn()
     }
 }

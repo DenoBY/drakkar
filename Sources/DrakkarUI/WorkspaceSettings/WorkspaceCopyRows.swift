@@ -4,52 +4,64 @@ import Foundation
 
 /// The lines of the copy list in Workspace settings and what they say.
 extension WorkspaceSettingsForm {
-    /// The lines of the copy list as shown: the synced first (the presets the project keeps out of git
-    /// without a line of their own, then the synced lines), `.drakkar/workspace/` while Drakkar carries it, then the
-    /// copied (the default rules that find something, then the rest), each in the list's order.
+    /// The lines of the copy list as shown: those every machine shares first, then the machine's own.
     ///
-    /// A preset shows only while the project has it; a line that names `.drakkar/workspace/` never shows. With
-    /// `order`, the lines keep the places it gives them, and the ones it lacks go last. A project on several machines
-    /// shows what any of them has (`elsewhere`), so the list is the same whichever machine is picked.
+    /// The shared lines show as they are kept, `.drakkar/workspace/` among them while it is shared. The own list shows
+    /// the synced first (the presets the project keeps out of git without a line of their own, then the synced
+    /// lines), `.drakkar/workspace/` while Drakkar carries it and no machine shares it, then the copied (the default
+    /// rules that find something, then the rest), each in the list's order. A preset shows only while the machine has
+    /// it; a line that names `.drakkar/workspace/` never shows. With `order`, the lines keep the places it gives them
+    /// in their part, and the ones it lacks go last.
     ///
     /// - Parameters:
-    ///   - lines: The lines of the list, in the order they were read or added.
-    ///   - removedPresets: The presets the user removed.
+    ///   - lines: The lines of the machine's own list, in the order they were read or added.
+    ///   - removedPresets: The presets the machine's own list removed.
+    ///   - shared: The lines every machine keeps the same.
     ///   - disk: What the main checkout says about the lines and the presets.
     ///   - carriesDrakkarFolder: True while Drakkar brings `.drakkar/workspace/` itself.
-    ///   - elsewhere: What every machine of the project that answered has of the list; empty on one machine.
     ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
     /// - Returns: The rows top to bottom.
     static func copyRows(
         lines: [CopyRow],
         removedPresets: [String],
+        shared: SharedCopyList = SharedCopyList(),
         disk: CopyListDisk,
         carriesDrakkarFolder: Bool,
-        elsewhere: CopyListPresence = CopyListPresence(),
         order: [String]?
     ) -> [WorkspaceCopyRow] {
-        let list = WorkspaceCopyList(rows: lines, removedPresets: removedPresets, presets: disk.presets)
+        let own = WorkspaceCopyList(rows: lines, removedPresets: removedPresets, presets: disk.presets)
+        let list = shared.joined(with: own)
         let facts = disk.facts
+        let scripts = WorkspaceCopyRow(pattern: drakkarFolderTitle, title: drakkarFolderTitle, kind: .scripts)
+        var sharedRows = shared.rows.filter { !WorkspaceConfig.namesDrakkarFolder($0.path) }
+            .map { $0.row(disk) }
+        if shared.drakkarFolder { sharedRows.insert(scripts, at: shared.sync.count) }
         let shown = lines.filter { line in
-            if WorkspaceConfig.namesDrakkarFolder(line.path) { return false }
-            if let preset = disk.preset(named: line.path) {
-                return facts.preset(preset.path)?.exists == true || elsewhere.finds(preset.path)
-            }
-            return !disk.defaultCopy.contains(line.path) || finds(disk.match(line.path)) || elsewhere.finds(line.path)
+            if shared.contains(line.path) || WorkspaceConfig.namesDrakkarFolder(line.path) { return false }
+            if let preset = disk.preset(named: line.path) { return facts.preset(preset.path)?.exists == true }
+            return !disk.defaultCopy.contains(line.path) || finds(disk.match(line.path))
         }
-        func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk, elsewhere: elsewhere) }
+        func row(_ line: CopyRow) -> WorkspaceCopyRow { line.row(disk) }
         let here = Set(facts.shownPresets(of: list).map(\.path))
         let implicit = list.implicitPresets
-            .filter { here.contains($0.path) || elsewhere.shownPresets.contains($0.path) }
+            .filter { here.contains($0.path) }
             .map { CopyRow(path: $0.path, mode: .sync) }
         let synced = implicit + shown.filter { $0.mode == .sync }
         let copied = shown.filter { $0.mode == .copy }
         let defaults = copied.filter { disk.defaultCopy.contains($0.path) }
         let added = copied.filter { !disk.defaultCopy.contains($0.path) }
-        let scripts =
-            carriesDrakkarFolder || elsewhere.carriesDrakkarFolder
-            ? [WorkspaceCopyRow(pattern: drakkarFolderTitle, title: drakkarFolderTitle, kind: .scripts)] : []
-        let rows = synced.map(row) + scripts + (defaults + added).map(row)
+        let ownScripts = carriesDrakkarFolder && !shared.drakkarFolder ? [scripts] : []
+        let ownRows = synced.map(row) + ownScripts + (defaults + added).map(row)
+        let marked = sharedRows.map { row in
+            var row = row
+            row.isShared = true
+            return row
+        }
+        return ordered(marked, by: order) + ordered(ownRows, by: order)
+    }
+
+    /// `rows` in the places `order` gives them, the ones it lacks last in their order; as they are without `order`.
+    private static func ordered(_ rows: [WorkspaceCopyRow], by order: [String]?) -> [WorkspaceCopyRow] {
         guard let order else { return rows }
         let places = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         return rows.enumerated()
@@ -67,6 +79,22 @@ extension WorkspaceSettingsForm {
         disk.facts.suggestedPresets(for: list).map { CopyRow(path: $0.path, mode: .sync).row(disk) }
     }
 
+    /// What Add file or folder of the shared lines suggests, such as `.claude/skills/`: each agent's suggestion the
+    /// machine has out of git and no line names yet, as the synced line it becomes.
+    static func sharedSuggestions(disk: CopyListDisk, list: WorkspaceCopyList) -> [WorkspaceCopyRow] {
+        disk.sharedSuggestions
+            .filter { suggestion in
+                disk.canSync(suggestion.path) && finds(disk.match(suggestion.path))
+                    && !list.rows.contains { WorkspaceCopyList.normalizedPath($0.path) == suggestion.path }
+            }
+            .map { suggestion in
+                var row = CopyRow(path: suggestion.path, mode: .sync).row(disk)
+                row.title = suggestion.shownPath
+                row.preset = suggestion
+                return row
+            }
+    }
+
     // MARK: - Edits
 
     /// Gives `row` the mode `mode` in `draft`; synced only for a line that may be synced.
@@ -76,17 +104,24 @@ extension WorkspaceSettingsForm {
         draft.setMode(mode, of: mode == .copy ? row.title : row.pattern)
     }
 
-    /// Adds the preset of a suggestion to `draft` as a synced line, at the end.
-    static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft) {
+    /// Adds the preset of a suggestion to `draft` as a synced line, at the end of the machine's own list or of the
+    /// shared lines.
+    static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft, shared: Bool = false) {
         guard let preset = row.preset else { return }
-        draft.addRow(preset.path, mode: .sync)
+        draft.addRow(preset.path, mode: .sync, shared: shared)
     }
 
-    /// Adds files or folders picked under `root` to `draft` as copied lines; a folder is written `name/`.
+    /// Adds files or folders picked under `root` to `draft` as copied lines, of the machine's own list or of the
+    /// shared ones; a folder is written `name/`.
     ///
     /// A path the list already shows is left out, a preset synced without a line among them; so is
     /// `.drakkar/workspace/`, which Drakkar brings itself, and anything outside `root`.
-    static func addPicked(_ urls: [URL], root: URL, to draft: inout WorkspaceSettingsDraft) {
+    static func addPicked(
+        _ urls: [URL],
+        root: URL,
+        to draft: inout WorkspaceSettingsDraft,
+        shared: Bool = false
+    ) {
         let base = root.standardizedFileURL.path(percentEncoded: false)
         for url in urls {
             let path = url.standardizedFileURL.path(percentEncoded: false)
@@ -95,7 +130,7 @@ extension WorkspaceSettingsForm {
             guard !relative.isEmpty else { continue }
             if url.hasDirectoryPath { relative += "/" }
             guard draft.row(relative) == nil, !WorkspaceConfig.namesDrakkarFolder(relative) else { continue }
-            draft.addRow(relative, mode: .copy)
+            draft.addRow(relative, mode: .copy, shared: shared)
         }
     }
 
@@ -176,40 +211,160 @@ extension WorkspaceSettingsForm {
     /// How many files the tooltip of Ignore on this Mac names before `and 3 more`.
     static let ignoreHintNames = 5
 
-    /// The link after `not on dev-1` beside a line some machines of the project lack.
-    static let sendTitle = "Send"
-
-    /// The tooltip of Send: `Sends it from this Mac to dev-1 and nas now`.
+    /// The tooltip of Send to: `Sends it from this Mac to dev-1 and nas now`.
     static func sendHint(from source: String, to targets: [String]) -> String {
-        let last = targets.last ?? ""
-        let names = targets.count > 1 ? targets.dropLast().joined(separator: ", ") + " and " + last : last
-        return "Sends it from \(source) to \(names) now"
+        "Sends it from \(source) to \(SharedFilesRunner.sentence(targets)) now"
     }
 
-    /// An item of the menu of Send: `Send to dev-1`.
+    /// An item of the menu of a line of a machine's own list: `Send to dev-1`.
     static func sendToTitle(_ machine: String) -> String {
         "Send to \(machine)"
     }
 
-    /// The last item of the menu of Send to several machines.
+    /// The last item of Send to several machines.
     static let sendToAllTitle = "Send to all of them"
-    /// Why Send is grey in the menu of a line every machine has.
-    static let onEveryMachineNote = "on every machine"
-    /// Why Send is grey in the menu of a line no machine has.
-    static let onNoMachineNote = "not on any machine"
 
-    /// `not on 2 machines` beside a line several machines lack.
-    static func notOnMachines(_ count: Int) -> String {
-        "not on \(count) machines"
+    // MARK: - Files on every machine
+
+    /// The head of the files kept the same on every machine.
+    static let sharedGroupTitle = "On every machine"
+    /// The caption under it.
+    static let sharedGroupCaption = "Kept the same everywhere: a change on one machine goes to the others."
+    /// What the empty group says.
+    static let emptySharedHint =
+        "Put here what must match on every machine, such as your skills and notes: a change on one machine goes to "
+        + "the others. Right-click a line below and pick Share with all machines, or drag it here."
+
+    /// The head of the files only on the machine picked: `Only on HardBox`.
+    static func ownGroupTitle(_ machine: String) -> String {
+        "Only on \(machine)"
     }
 
-    /// The tooltip of `not on 2 machines` and of its Send: `Not on dev-1, nas`.
-    static func notOnHint(_ machines: [String]) -> String {
-        "Not on " + machines.joined(separator: ", ")
+    /// The caption under the head of the files only on `machine`, as a sentence names it: who gets them, then where
+    /// the list comes from.
+    static func ownGroupCaption(_ machine: String, fromRepository: Bool, copyListFiles: [String]) -> String {
+        let lead = "Only \(machine)'s workspaces get these."
+        let source = copySource(fromRepository: fromRepository, copyListFiles: copyListFiles)
+        return source.isEmpty ? lead : lead + " " + source
     }
 
-    /// What the caption of the copy list of a project on several machines begins with.
-    static let machinesCopyLead = "Each machine copies its own files; a name missing on a machine is skipped there."
+    /// What the files on every machine do: the last paragraph of the help under ⓘ beside them.
+    static let sharedHelp =
+        "Files on every machine stay the same: a change on one goes to the others by itself, a machine that was off "
+        + "gets it once it is back, and a file deleted on one goes to the Trash on the others. Changed on two "
+        + "machines while they were apart, a line waits for you to choose. Files only on one machine are never "
+        + "compared."
+
+    /// What a shared line says after its name: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this
+    /// Mac and HardBox`; `nil` for one in step everywhere.
+    static func syncText(_ status: SharedLineStatus) -> String? {
+        func machines(_ names: [String]) -> String {
+            names.count == 1 ? names[0] : "\(names.count) machines"
+        }
+        switch status.state {
+        case .conflict(let sides):
+            return sides.count == 2
+                ? "changed on \(sides[0].name) and \(sides[1].name)" : "changed on \(sides.count) machines"
+        case .syncing(let names): return names.isEmpty ? nil : "syncing to \(machines(names))"
+        case .failed(let names): return "not synced to \(machines(names))"
+        case .inStep: return status.offline.isEmpty ? nil : "\(machines(status.offline)) offline · will sync"
+        }
+    }
+
+    /// The tooltip of what a shared line says: the machines it names.
+    static func statusHint(of status: SharedLineStatus?) -> String? {
+        guard let status else { return nil }
+        switch status.state {
+        case .conflict(let sides):
+            return "Changed on \(SharedFilesRunner.sentence(sides.map(\.name))) since they were last the same"
+        case .syncing(let names): return "Syncing to \(SharedFilesRunner.sentence(names))"
+        case .failed(let names):
+            return "Not synced to \(SharedFilesRunner.sentence(names)): tried again on the next change"
+        case .inStep:
+            return status.offline.isEmpty
+                ? nil : "Offline: \(SharedFilesRunner.sentence(status.offline)). They get the files once they are back"
+        }
+    }
+
+    /// The tooltip of a shared line's name while it is the same everywhere: `Same on this Mac and HardBox`.
+    static func sameHint(_ machines: [String]) -> String {
+        machines.count == 2 ? "Same on \(machines[0]) and \(machines[1])" : "Same on all \(machines.count) machines"
+    }
+
+    /// The link after a shared line changed on several machines.
+    static let chooseTitle = "Choose"
+    /// The tooltip of Choose and of its items.
+    static let chooseHint = "Keeps one version on every machine; the others go to the Trash on their machines"
+
+    /// An item of Choose: `This Mac's version`.
+    static func versionTitle(_ machine: String) -> String {
+        machine.prefix(1).uppercased() + machine.dropFirst() + "'s version"
+    }
+
+    /// When a version changed: `changed today 14:20`.
+    static func changedWhen(_ date: Date) -> String {
+        let when = GitFormat.date(date, now: Date(), calendar: .current)
+        return "changed " + when.prefix(1).lowercased() + when.dropFirst()
+    }
+
+    /// The item of a shared line's menu that moves it to the machine's own files.
+    static let keepOwnTitle = "Keep on this machine only"
+
+    /// The tooltip of Keep on this machine only.
+    static func keepOwnHint(_ machine: String) -> String {
+        "Moves it to \(machine)'s own files; the other machines stop copying it"
+    }
+
+    /// The item of a line of the machine's own files that moves it to the files on every machine.
+    static let shareTitle = "Share with all machines"
+    /// The tooltip of Share with all machines.
+    static let shareHint = "Moves it to the files kept the same on every machine"
+    /// The tooltip of a suggestion that goes to the files on every machine.
+    static let sharedSuggestionHint = "Adds it as sync, kept the same on every machine"
+    /// The tooltip of Add file or folder of the files on every machine.
+    static let addSharedHint = "Pick an untracked file or folder to keep the same on every machine"
+    /// What VoiceOver and the scenarios call it.
+    static let addSharedLabel = "Add file or folder on every machine"
+
+    /// What a folder of the machine's own files says it holds of the machine's own: `Includes settings.local.json,
+    /// each machine's own`.
+    static func includesOwnNote(_ files: [String]) -> String {
+        files.isEmpty
+            ? "Includes what each machine keeps its own"
+            : "Includes \(SharedFilesRunner.sentence(files)), each machine's own"
+    }
+
+    /// The link after it: `Sync .claude/skills/ instead`.
+    static func shareInsteadTitle(_ suggestion: String) -> String {
+        "Sync \(suggestion) instead"
+    }
+
+    /// The tooltip of the link.
+    static func shareInsteadHint(_ folder: String, _ suggestion: String) -> String {
+        "Replaces \(folder) with \(suggestion) in the files kept the same on every machine"
+    }
+
+    /// The title of the question of Share with all machines: `docs/ differs on This Mac and HardBox`.
+    static func shareQuestionTitle(_ line: String, machines: [String]) -> String {
+        "\(line) differs on \(SharedFilesRunner.sentence(machines))"
+    }
+
+    /// Its first line.
+    static func shareQuestionText(machines: Int) -> String {
+        machines == 2 ? "Sharing keeps one version on both machines." : "Sharing keeps one version on every machine."
+    }
+
+    /// A choice of it: `This Mac's — changed today 14:20`.
+    static func shareChoice(_ version: ShareVersion) -> String {
+        let name = version.name.prefix(1).uppercased() + version.name.dropFirst() + "'s"
+        return version.modified.map { "\(name) — \(changedWhen($0))" } ?? name
+    }
+
+    /// Its note under the choices.
+    static func shareQuestionNote(machines: Int) -> String {
+        machines == 2
+            ? "The other one goes to the Trash on its machine." : "The others go to the Trash on their machines."
+    }
 
     /// The tooltip of a preset's tag: who reads the file.
     static func tagHint(_ preset: SyncPreset) -> String {
@@ -238,13 +393,6 @@ extension WorkspaceSettingsForm {
                 + ([WorkspaceConfig.relativePath] + copyListFiles).joined(separator: " or ") + "."
             : files.isEmpty ? "" : "Also reads \(files) if there is one."
     }
-
-    /// The caption under the head of the copy list of a project on several machines: what a machine lacking a name
-    /// does, then where the list comes from.
-    static func machinesCopyCaption(fromRepository: Bool, copyListFiles: [String]) -> String {
-        let source = copySource(fromRepository: fromRepository, copyListFiles: copyListFiles)
-        return source.isEmpty ? machinesCopyLead : machinesCopyLead + " " + source
-    }
 }
 
 /// What the main checkout says about the copy list: which lines may be synced, the presets, what each
@@ -257,11 +405,19 @@ struct CopyListDisk: Hashable {
     var presets: [SyncPreset] = []
     /// The lines a project copies when it names none (``AgentRegistry/defaultCopy``).
     var defaultCopy: [String] = []
+    /// What Add file or folder of the shared lines suggests (``AgentRegistry/sharedSuggestions``).
+    var sharedSuggestions: [SyncPreset] = []
 
     /// The preset a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
     func preset(named line: String) -> SyncPreset? {
         let path = WorkspaceCopyList.normalizedPath(line)
         return presets.first { $0.path == path }
+    }
+
+    /// The suggestion of the shared lines a line names, such as `.claude/skills` for `.claude/skills/`.
+    func sharedSuggestion(named line: String) -> SyncPreset? {
+        let path = WorkspaceCopyList.normalizedPath(line)
+        return sharedSuggestions.first { $0.path == path }
     }
 
     /// What `pattern` finds, asked as written, normalized or as a folder: a line keeps its match when its
@@ -280,56 +436,14 @@ struct CopyListDisk: Hashable {
     }
 }
 
-/// What the machines of a project on several machines have of its copy list: the list shows a line any of them has,
-/// so it is the same whichever machine is picked.
-struct CopyListPresence: Hashable {
-    /// What some machine finds for each line and preset, by normalized path.
-    var matches: [String: CopyMatch] = [:]
-    /// The presets some machine has out of git or untracked: the list shows them synced without a line.
-    var shownPresets: Set<String> = []
-    /// True when some machine brings `.drakkar/workspace/` into its copies.
-    var carriesDrakkarFolder = false
-
-    /// True when some machine finds the line `pattern`.
-    func finds(_ pattern: String) -> Bool {
-        WorkspaceSettingsForm.finds(matches[WorkspaceCopyList.normalizedPath(pattern)])
-    }
-
-    /// The union of what each machine answered: a line found anywhere, the first machine's match for it.
-    ///
-    /// - Parameters:
-    ///   - found: What each machine finds, by the line as asked.
-    ///   - facts: Each machine's facts of the presets.
-    ///   - carries: Whether each machine brings `.drakkar/workspace/` into its copies.
-    /// - Returns: What the list shows of them all.
-    static func union(found: [[String: CopyMatch]], facts: [CopyListFacts], carries: [Bool]) -> CopyListPresence {
-        var presence = CopyListPresence(carriesDrakkarFolder: carries.contains(true))
-        for matches in found {
-            for (pattern, match) in matches where WorkspaceSettingsForm.finds(match) {
-                let path = WorkspaceCopyList.normalizedPath(pattern)
-                if !WorkspaceSettingsForm.finds(presence.matches[path]) { presence.matches[path] = match }
-            }
-        }
-        for machine in facts {
-            for preset in machine.presets {
-                let path = preset.preset.path
-                if preset.exists, presence.matches[path] == nil {
-                    presence.matches[path] = preset.preset.isFolder ? .folder : .file
-                }
-                if preset.isAvailable || machine.visibleToGit.contains(path) { presence.shownPresets.insert(path) }
-            }
-        }
-        return presence
-    }
-}
-
 extension CopyRow {
     /// The row that shows the line: its title as the machine that has it names it, a folder with its `/`.
-    fileprivate func row(_ disk: CopyListDisk, elsewhere: CopyListPresence = CopyListPresence()) -> WorkspaceCopyRow {
-        let preset = disk.preset(named: path)
+    fileprivate func row(_ disk: CopyListDisk) -> WorkspaceCopyRow {
+        // A suggestion of the shared lines, such as `.claude/skills/`, is tagged with its agent as a preset is.
+        let preset = disk.preset(named: path) ?? disk.sharedSuggestion(named: path)
         let match = disk.match(path)
         let normalized = WorkspaceCopyList.normalizedPath(path)
-        let isFolder = WorkspaceSettingsForm.finds(match) ? match == .folder : elsewhere.matches[normalized] == .folder
+        let isFolder = match == .folder
         let title = mode == .sync || preset != nil ? (isFolder ? normalized + "/" : normalized) : path
         let visiblePaths = mode == .copy ? disk.facts.visiblePaths(copyLine: path) : []
         return WorkspaceCopyRow(

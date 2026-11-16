@@ -183,8 +183,26 @@ extension DiskFiles {
         var hasher = sha256()
         data.withUnsafeBytes { hasher.update($0) }
         var info = stat()
-        let executable = stat(file, &info) == 0 && info.st_mode & 0o100 != 0
-        return SentFile(path: path, size: data.count, sha256: hasher.finalizeHex(), isExecutable: executable)
+        guard stat(file, &info) == 0 else {
+            return SentFile(path: path, size: data.count, sha256: hasher.finalizeHex(), isExecutable: false)
+        }
+        return SentFile(
+            path: path,
+            size: data.count,
+            sha256: hasher.finalizeHex(),
+            isExecutable: info.st_mode & 0o100 != 0,
+            modified: modifiedMillis(of: info)
+        )
+    }
+
+    /// When the file of `info` last changed, in milliseconds since 1970.
+    private static func modifiedMillis(of info: stat) -> Int64 {
+        #if canImport(Darwin)
+            let time = info.st_mtimespec
+        #else
+            let time = info.st_mtim
+        #endif
+        return Int64(time.tv_sec) * 1000 + Int64(time.tv_nsec) / 1_000_000
     }
 }
 

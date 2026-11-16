@@ -2,242 +2,205 @@ import DrakkarModel
 import DrakkarState
 import Foundation
 
-/// The machines that lack a line of the copy list, among those that answer.
-struct CopyLineAbsence: Hashable {
-    /// The machines without it, by their place in the Machine select.
-    var machines: [Int]
-    /// The machine Send takes it from: the one shown when it has it, else the first that does; `nil` when none
-    /// that answers has it.
-    var source: Int?
-}
-
-/// An item of the menu of Send of a line of the copy list.
+/// An item of the menu of Send of a line of a machine's own list: a one-off send to another machine, unchecked.
 struct CopySendChoice: Hashable {
     /// `Send to dev-1`, `Send to all of them`.
     var title: String
-    /// The machines it sends to, by their place in the Machine select; empty for a grey item.
+    /// The machines it sends to, by their place in the Machine select.
     var targets: [Int]
     /// The tooltip: `Sends it from this Mac to dev-1 now`.
     var hint: String?
-    /// Why a grey item is grey, at its right: `on every machine`.
-    var note: String?
-
-    var isEnabled: Bool { !targets.isEmpty }
 }
 
-/// The copy list across the project's machines: what each line finds on each machine, and Send of a line to the
-/// machines that lack it.
+/// A machine's version of a line about to be shared, as the question of Share with all machines offers it.
+struct ShareVersion: Hashable {
+    /// The machine, as ``SharedFilesMachine/id`` names it.
+    var machine: String
+    /// `This Mac`, `HardBox`.
+    var name: String
+    var modified: Date?
+}
+
+/// The question of Share with all machines of a line whose versions differ: which one every machine keeps.
+struct ShareQuestion: Identifiable {
+    let id = UUID()
+    var row: WorkspaceCopyRow
+    /// One per machine that has the line, in the order of the Machine select.
+    var versions: [ShareVersion]
+}
+
+/// The copy list across the project's machines: where each shared line stands (``SharedFilesRunner``), Choose of a
+/// line changed on several machines, Share with all machines with its question, and a one-off Send of a line of a
+/// machine's own list.
 extension WorkspaceSettingsMachines {
-    /// The machines that lack the line `pattern`, by what each machine that answered finds; `nil` when none lacks
-    /// it, or nothing tells.
-    ///
-    /// A machine missing from `found`, offline or not answering, and a line it cannot check, such as a `!` negation,
-    /// count as neither having it nor lacking it.
-    ///
-    /// - Parameters:
-    ///   - pattern: The line, as the list keeps it.
-    ///   - found: What each machine that answered finds, by its place in the select and by the line as asked.
-    ///   - shown: The machine on screen, which Send takes the files from when it has them.
-    /// - Returns: The machines without it and the one Send takes it from.
-    static func absence(of pattern: String, found: [Int: [String: CopyMatch]], shown: Int?) -> CopyLineAbsence? {
-        var missing: [Int] = []
-        var having: [Int] = []
-        for (index, matches) in found.sorted(by: { $0.key < $1.key }) {
-            switch match(pattern, in: matches) {
-            case .notFound: missing.append(index)
-            case .files, .file, .folder: having.append(index)
-            case .unknown, nil: break
-            }
+    /// The store of the project's tab whose settings hold the shared lines the runner syncs.
+    var syncTab: ProjectStore? {
+        machines.first?.store
+    }
+
+    /// The runner that keeps the shared lines the same on every machine.
+    private var runner: SharedFilesRunner? {
+        syncTab?.app?.sharedFiles
+    }
+
+    /// Where the shared `row` stands; `nil` on one machine, for a line of a machine's own list, a line not saved as
+    /// shared yet, and one of a repository of a folder of several, which the runner leaves alone.
+    func syncStatus(of row: WorkspaceCopyRow) -> SharedLineStatus? {
+        let saved =
+            row.kind == .scripts ? form.snapshot.shared.drakkarFolder : form.snapshot.shared.contains(row.pattern)
+        guard showsMachines, row.isShared, !isMember, saved, let tab = syncTab, let runner else { return nil }
+        return runner.status(of: row.pattern, in: tab)
+    }
+
+    /// True when the card shows a repository of a folder of several.
+    private var isMember: Bool {
+        if case .member = form.place { true } else { false }
+    }
+
+    /// What `row` says after its name: `syncing to HardBox`, `HardBox offline · will sync`, `changed on this Mac and
+    /// HardBox`; `nil` for a line in step everywhere.
+    func statusText(of row: WorkspaceCopyRow) -> String? {
+        syncStatus(of: row).flatMap(WorkspaceSettingsForm.syncText)
+    }
+
+    /// The tooltip of a shared line's name: `Same on this Mac and HardBox` while it is in step everywhere.
+    func sameHint(of row: WorkspaceCopyRow) -> String? {
+        guard let status = syncStatus(of: row), status.state == .inStep, status.offline.isEmpty else { return nil }
+        return WorkspaceSettingsForm.sameHint(machines.map(\.inSentence))
+    }
+
+    /// The versions Choose offers for `row`, changed on several machines; empty for none.
+    func conflictSides(of row: WorkspaceCopyRow) -> [SharedFilesSide] {
+        guard case .conflict(let sides)? = syncStatus(of: row)?.state else { return [] }
+        return sides
+    }
+
+    /// Choose: the version of `side` goes to the other machines; theirs goes to the Trash there.
+    func choose(_ side: SharedFilesSide, for row: WorkspaceCopyRow) {
+        guard let tab = syncTab else { return }
+        runner?.choose(row.pattern, of: tab, on: side.machine)
+    }
+
+    /// The question of Share with all machines of `row`, when the machines that answer hold different versions of
+    /// it; `nil` when they hold one version, or one at most has it: the line is shared at once.
+    func readShareQuestion(of row: WorkspaceCopyRow) async -> ShareQuestion? {
+        guard showsMachines, let tab = syncTab else { return nil }
+        let ends = syncMachines(of: tab)
+        let found = await SharedFilesRunner.versions(of: row.pattern, on: ends)
+        let held = ends.compactMap { end in
+            found[end.id].flatMap { $0.version.isEmpty ? nil : (end, $0) }
         }
-        guard !missing.isEmpty else { return nil }
-        let source = shown.flatMap { having.contains($0) ? $0 : nil } ?? having.first
-        return CopyLineAbsence(machines: missing, source: source)
+        guard Set(held.map(\.1.version)).count > 1 else { return nil }
+        return ShareQuestion(
+            row: row,
+            versions: held.map { end, read in ShareVersion(machine: end.id, name: end.name, modified: read.modified) }
+        )
     }
 
-    /// What `pattern` finds in `matches`, asked as written, normalized or as a folder, as ``CopyListDisk`` reads it.
-    static func match(_ pattern: String, in matches: [String: CopyMatch]?) -> CopyMatch? {
-        guard let matches else { return nil }
-        let path = WorkspaceCopyList.normalizedPath(pattern)
-        return matches[pattern] ?? matches[path] ?? matches[path + "/"]
-    }
-
-    /// `not on dev-1` beside a line one machine lacks, `not on 2 machines` beside one several lack, by the machines as
-    /// a sentence names them; `not on any machine` when none that answers has it.
-    static func absenceText(_ absence: CopyLineAbsence, names: [String]) -> String {
-        guard absence.source != nil else { return WorkspaceSettingsForm.onNoMachineNote }
-        return names.count == 1 ? "not on " + names[0] : WorkspaceSettingsForm.notOnMachines(names.count)
-    }
-
-    /// The machines that lack `row`; `nil` for a project on one machine, `.drakkar/workspace/`, and a line every
-    /// machine that answers has.
-    func absence(of row: WorkspaceCopyRow) -> CopyLineAbsence? {
-        guard showsMachines, row.kind == .line else { return nil }
-        return Self.absence(of: row.pattern, found: found, shown: selected)
-    }
-
-    /// What `row` says of the machines that lack it, `not on dev-1`; `nil` for none.
-    func absenceText(of row: WorkspaceCopyRow) -> String? {
-        absence(of: row).map { absence in
-            Self.absenceText(absence, names: absence.machines.map { machines[$0].inSentence })
+    /// Share with all machines of `row`, or a drop on the files on every machine: a line whose versions differ on the
+    /// machines asks which one stays (``pendingShare``); one the same everywhere, or on one machine only, goes at once.
+    func askToShare(_ row: WorkspaceCopyRow) {
+        guard form.canMove(row), !row.isShared else { return }
+        let form = form
+        Task {
+            let question = await readShareQuestion(of: row)
+            // Re-check after await: the card may show another machine or project now.
+            guard self.form === form else { return }
+            if let question { pendingShare = question } else { form.move(row, shared: true) }
         }
     }
 
-    /// The tooltip of `not on 2 machines` beside `row`, `Not on dev-1, nas`; `nil` unless several machines lack it.
-    func absenceHint(of row: WorkspaceCopyRow) -> String? {
-        guard let absence = absence(of: row), absence.source != nil, absence.machines.count > 1 else { return nil }
-        return WorkspaceSettingsForm.notOnHint(absence.machines.map { machines[$0].inSentence })
+    /// Share with all machines once the question is answered: `version` is the one every machine keeps.
+    func share(_ row: WorkspaceCopyRow, keeping version: ShareVersion) {
+        form.move(row, shared: true)
+        chosenVersions[WorkspaceCopyList.normalizedPath(row.pattern)] = version.machine
     }
 
-    /// The items of the menu of Send of `row`, from Send beside it or a right click on it: one per machine that lacks
-    /// it, then, for several, one to all of them; a single grey item saying why when it has nothing to send, `on
-    /// every machine` or `not on any machine`. `nil` without a menu: a project on one machine, `.drakkar/workspace/`,
-    /// and a line nothing tells about on some machine, offline, not read yet or one it cannot check.
+    /// The machines of the card as the runner names them; one it does not know is left out, as a version picked there
+    /// could not reach it.
+    private func syncMachines(of tab: ProjectStore) -> [SharedFilesMachine] {
+        let known = runner?.machines(of: tab) ?? []
+        return machines.indices.compactMap { index in
+            guard let store = store(on: index) else { return nil }
+            let machine = machines[index]
+            guard let id = known.first(where: { $0.store === machine.store })?.id else { return nil }
+            return SharedFilesMachine(
+                id: id,
+                name: machine.name,
+                isThisMac: machine.isThisMac,
+                store: store,
+                isReachable: isReachable(machine.name)
+            )
+        }
+    }
+
+    /// Hands the versions the user kept on Share to the runner, once the shared lines are saved.
+    func applyChosenVersions() {
+        guard let tab = syncTab, let runner else { return }
+        for (line, machine) in chosenVersions { runner.choose(line, of: tab, on: machine) }
+        chosenVersions = [:]
+    }
+
+    /// The items of the menu of a line of the machine's own list on several machines: Send to each other machine
+    /// that answers, then to all of them; `nil` on one machine and for a shared line.
     func sendChoices(of row: WorkspaceCopyRow) -> [CopySendChoice]? {
-        guard showsMachines, row.kind == .line else { return nil }
-        let lacking = absence(of: row)
-        if lacking == nil, !hasEverywhere(row) { return nil }
-        guard let absence = lacking, let source = absence.source else {
-            let others = machines.indices.filter { $0 != selected }
-            let title =
-                others.count == 1
-                ? WorkspaceSettingsForm.sendToTitle(machines[others[0]].name) : WorkspaceSettingsForm.sendTitle
-            let why =
-                lacking == nil ? WorkspaceSettingsForm.onEveryMachineNote : WorkspaceSettingsForm.onNoMachineNote
-            return [CopySendChoice(title: title, targets: [], hint: nil, note: why)]
-        }
-        let from = machines[source].inSentence
-        var choices = absence.machines.map { index in
+        guard showsMachines, !row.isShared, row.kind == .line, let selected else { return nil }
+        let others = machines.indices.filter { $0 != selected && isReachable(machines[$0].name) }
+        let from = machines[selected].inSentence
+        var choices = others.map { index in
             CopySendChoice(
                 title: WorkspaceSettingsForm.sendToTitle(machines[index].name),
                 targets: [index],
                 hint: WorkspaceSettingsForm.sendHint(from: from, to: [machines[index].inSentence])
             )
         }
-        if absence.machines.count > 1 {
-            let names = absence.machines.map { machines[$0].inSentence }
+        if others.count > 1 {
             choices.append(
                 CopySendChoice(
                     title: WorkspaceSettingsForm.sendToAllTitle,
-                    targets: absence.machines,
-                    hint: WorkspaceSettingsForm.sendHint(from: from, to: names)
+                    targets: others,
+                    hint: WorkspaceSettingsForm.sendHint(from: from, to: others.map { machines[$0].inSentence })
                 )
             )
         }
         return choices
     }
 
-    /// Whether every machine of the project answered that it has `row`.
-    private func hasEverywhere(_ row: WorkspaceCopyRow) -> Bool {
-        machines.indices.allSatisfy { index in
-            switch Self.match(row.pattern, in: found[index]) {
-            case .files, .file, .folder: true
-            case .notFound, .unknown, nil: false
-            }
-        }
-    }
-
-    /// What `row` finds, its label: on a project on several machines never `not found`, which `not on dev-1` says
-    /// better; what the machine Send takes it from finds when the one shown lacks it.
-    func meta(of row: WorkspaceCopyRow) -> String {
-        let notFound = WorkspaceSettingsForm.matchText(.notFound)
-        guard showsMachines, row.meta == notFound || row.meta.isEmpty, row.kind == .line, row.preset == nil else {
-            return row.meta
-        }
-        guard let source = absence(of: row)?.source else { return row.meta == notFound ? "" : row.meta }
-        return WorkspaceSettingsForm.matchText(Self.match(row.pattern, in: found[source]))
-    }
-
-    /// Waits for what the card first shows: the projects of the machine shown, then what their lines find on every
-    /// machine.
-    func firstRead() async {
-        await selection.firstRead()
-        await readCopyPresence()
-    }
-
-    /// Reads what the lines find again once the lines or the entry shown changed; an edit of a command reads nothing.
-    func copyListChanged() {
-        guard showsMachines, presenceKey != currentPresenceKey else { return }
-        Task { await readCopyPresence() }
-    }
-
-    /// The entry shown and its lines, shown or not, as ``found`` is read for them.
-    private var currentPresenceKey: [String] {
-        [selection.shownName ?? ""] + form.copyLines
-    }
-
-    /// Reads what the lines of the copy list and the presets find on every machine that answers, and gives the
-    /// forms of the entry shown what any machine has (``WorkspaceSettingsForm/elsewhere``); a project on one machine
-    /// reads nothing.
-    func readCopyPresence() async {
-        guard showsMachines else { return }
-        presenceReads += 1
-        let read = presenceReads
-        presenceKey = currentPresenceKey
-        let patterns = Array(presenceKey.dropFirst()) + form.disk.presets.map(\.path)
-        let isFromRepository = form.isFromRepository
-        // Each machine is asked at once; a slow one does not hold the others back.
-        let reads = machines.indices.compactMap { index -> (Int, Task<MachineCopyPresence, Never>)? in
-            guard isReachable(machines[index].name), let store = store(on: index) else { return nil }
-            return (index, Task { await MachineCopyPresence.read(patterns, on: store, isFromRepository) })
-        }
-        var found: [Int: [String: CopyMatch]] = [:]
-        var answered: [MachineCopyPresence] = []
-        for (index, task) in reads {
-            let machine = await task.value
-            // A machine that could not be asked finds nothing: it tells nothing either.
-            guard !machine.matches.isEmpty else { continue }
-            found[index] = machine.matches
-            answered.append(machine)
-        }
-        // Re-check after await: a later read, for lines added meanwhile or another project, has the last word; one
-        // not started yet still makes this one stale.
-        guard read == presenceReads, presenceKey == currentPresenceKey else { return }
-        self.found = found
-        presence = CopyListPresence.union(
-            found: answered.map(\.matches),
-            facts: answered.map(\.facts),
-            carries: answered.map(\.carriesDrakkarFolder)
-        )
-        form.elsewhere = presence
-    }
-
-    /// Send of `row`: the files go at once from the machine that has them to the machines of `picked` that answer and
-    /// lack them, every such machine when `nil`, where files differ once the user says Replace; the line goes
-    /// once they are there.
-    func send(_ row: WorkspaceCopyRow, to picked: [Int]? = nil) async {
-        guard let absence = absence(of: row), let from = absence.source, let source = end(on: from) else { return }
-        let lacking = absence.machines.filter { picked?.contains($0) ?? true }
-        let targets = lacking.compactMap(end(on:))
-        guard !targets.isEmpty else { return }
+    /// Send of a line of the machine's own list: its files go from the machine shown to each of `targets` at once,
+    /// where files differ once the user says Replace.
+    func send(_ row: WorkspaceCopyRow, to targets: [Int]) async {
+        guard let from = selected, let source = end(on: from) else { return }
+        let ends = targets.compactMap(end(on:))
+        guard !ends.isEmpty else { return }
         // The notice is the project's tab's: Show on <machine> opens the place there.
-        let store = machines[selected ?? from].store.tabStore
+        let store = machines[from].store.tabStore
         let path = WorkspaceCopyList.normalizedPath(row.pattern)
         let sent: FileSendSource
         if WorkspaceCopyList.namesOnePath(row.pattern) {
-            let isFolder = Self.match(row.pattern, in: found[from]) == .folder
-            sent = FileSendSource(item: FileSendItem(path: path, isFolder: isFolder), from: source)
+            sent = FileSendSource(item: FileSendItem(path: path, isFolder: row.title.hasSuffix("/")), from: source)
         } else {
             let paths: [String]
             do {
                 paths = try await source.store?.copyPatternPaths(row.pattern) ?? []
             } catch {
                 let item = FileSendItem(path: path, isFolder: false)
-                let machines = targets.map(\.machine)
-                sender.tell(failedReading: item, on: source.machine, to: machines, error, notifying: store)
+                sender.tell(failedReading: item, on: source.machine, to: ends.map(\.machine), error, notifying: store)
                 return
             }
-            // Nothing there any more: the line says so once read again.
-            guard !paths.isEmpty else { return await readCopyPresence() }
+            guard !paths.isEmpty else { return }
             sent = FileSendSource(item: FileSendItem(path: path, isFolder: false), paths: paths, from: source)
         }
-        await sender.send(sent, to: targets, notifying: store)
-        await readCopyPresence()
+        await sender.send(sent, to: ends, notifying: store)
     }
 
-    /// Answers the question of Send on screen; the lines are read again once it is answered.
+    /// Answers the question of Send on screen.
     func answerSend(_ request: FileSendRequest, _ confirmed: Bool) async {
         await sender.answer(request, confirmed)
-        await readCopyPresence()
+    }
+
+    /// Waits for what the card first shows: the projects of the machine shown.
+    func firstRead() async {
+        await selection.firstRead()
     }
 
     /// The copy of the entry shown on the machine at `index`, as Send goes from it or to it.
@@ -268,42 +231,5 @@ extension WorkspaceSettingsMachines {
         guard inner.hasPrefix(outer) else { return "" }
         let path = WorkspaceCopyList.normalizedPath(String(inner.dropFirst(outer.count)))
         return path.isEmpty ? "" : path + "/"
-    }
-}
-
-/// What one machine has of the copy list of the entry shown.
-private struct MachineCopyPresence {
-    /// What the lines and the presets find there, by the line as asked.
-    var matches: [String: CopyMatch]
-    var facts: CopyListFacts
-    /// True when the machine brings `.drakkar/workspace/` into its copies.
-    var carriesDrakkarFolder: Bool
-
-    /// Reads `patterns`, the presets and `.drakkar/workspace/` on the machine of `store`.
-    ///
-    /// - Parameters:
-    ///   - patterns: The lines and the presets, as asked.
-    ///   - store: The entry shown, on the machine.
-    ///   - isFromRepository: True when the settings shown come from the project's file; the machine's own file says
-    ///     so for it when it has one.
-    /// - Returns: What the machine has.
-    static func read(_ patterns: [String], on store: ProjectStore, _ isFromRepository: Bool) async
-        -> MachineCopyPresence
-    {
-        // At once: each is a call to the machine.
-        async let asked = store.copyMatches(patterns)
-        async let presets = store.copyListFacts(for: [])
-        async let drakkarFolder = store.drakkarFolder()
-        let (matches, facts, folder) = await (asked, presets, drakkarFolder)
-        let sharing = folder.hasConfig ? await store.workspaceFileSharing() : .committed
-        return MachineCopyPresence(
-            matches: matches,
-            facts: facts,
-            carriesDrakkarFolder: WorkspaceSettingsForm.carries(
-                folder,
-                isFromRepository: isFromRepository || folder.hasConfig,
-                sharing: sharing
-            )
-        )
     }
 }

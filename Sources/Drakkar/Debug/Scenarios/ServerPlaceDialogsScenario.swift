@@ -9,9 +9,11 @@ import Foundation
 
 /// Workspace settings and Delete of a workspace on a server's place, which the window holds through its project's tab.
 ///
-/// On this Mac's place, ▾ › Workspace settings… opens on This Mac split in two: ALL MACHINES with the copy list, where
-/// `.env.testing`, only on this Mac, says `not on <server> · Send`, and MACHINE with its select; Send puts it
-/// on the server at once with a notice, and the line goes. Picking the server in the select shows the server's
+/// `docs/`, shared, keeps the same on both by itself: a file written on this Mac reaches the server, and an edit there,
+/// which its `files.watch` sees, comes back. On this Mac's place, ▾ › Workspace settings… opens on This Mac with FILES
+/// beside COMMANDS and the Machine select in the title: On every machine with `docs/`, Only on This Mac with
+/// `.env.testing`; a right click on it › Send to <server> puts it on the server at once with a notice. Picking the
+/// server in the select shows the server's
 /// setup, and Done keeps an edit on the server, this Mac's setup as it was. The server's place
 /// shown, ▾ › Shell makes a workspace there with the server's setup; ▾ › Workspace settings… shows the server's
 /// setup, not this Mac's, and Done keeps an edit on the server; a right click › Delete workspace… asks, and Delete
@@ -28,10 +30,12 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
             "Sources/DrakkarState/Files/FileSender.swift",
+            "Sources/DrakkarState/Machines/SharedFilesRunner.swift",
         ),
         summary:
-            "On this Mac's place, Workspace settings… opens on This Mac split into MACHINE and ALL MACHINES; "
-            + ".env.testing says not on the server · Send, and Send puts it there with a notice; the Machine select "
+            "docs/, shared, goes from this Mac to the server by itself and an edit there comes back; on this Mac's "
+            + "place, Workspace settings… opens on This Mac with FILES and COMMANDS, On every machine and Only on This "
+            + "Mac; a right click on .env.testing › Send to the server puts it there with a notice; the Machine select "
             + "picks the Docker server: Done keeps an edit of the server's setup there, this Mac's as it was; on the project's place "
             + "on the server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
             + "Workspace settings… opens over the window with the server's setup and Done keeps an edit there; "
@@ -58,6 +62,7 @@ enum ServerPlaceDialogsScenario {
     private static func dialogs(on server: ScenarioServer, s: ScenarioContext) async throws {
         let (project, window) = try await openPlace(on: server, s: s)
         let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        try await syncShared(on: server, project: project, place: place, s: s)
         try await switchMachine(to: server, project: project, place: place, in: window, s: s)
         try await showPlace(place, of: project, on: server, in: window, s: s)
         let name = try await makeWorkspace(on: server, place: place, in: window, s: s)
@@ -114,6 +119,36 @@ enum ServerPlaceDialogsScenario {
         return (project, window)
     }
 
+    /// `docs/` shared on both machines: a file written on this Mac reaches the server by itself, and an edit on the
+    /// server, which its `files.watch` sees, comes back with no question.
+    private static func syncShared(
+        on server: ScenarioServer,
+        project: ProjectStore,
+        place: ProjectStore,
+        s: ScenarioContext
+    ) async throws {
+        let note = "docs/note.md"
+        try await s.prepare("Share docs/ on both machines, as Share with all machines and the replica leave it") {
+            for store in [project, place] { store.saveSharedCopyList(SharedCopyList(sync: ["docs"])) }
+        }
+        let there = place.project.root.appending(path: note).path(percentEncoded: false)
+        try await s.step("Write \(note) on this Mac", within: .seconds(60)) {
+            try s.disk.write("from this Mac\n", to: note, in: project.project.root)
+        } expect: {
+            let text = try await server.run("cat '\(there)' 2>/dev/null || echo gone")
+            try ScenarioCheckFailure.requireEqual(text, "from this Mac", "\(note) on \(server.name)")
+        }
+        try await s.step("Edit \(note) on \(server.name)", within: .seconds(60)) {
+            _ = try await server.run("printf 'from the server\\n' > '\(there)'")
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(note, in: project.project.root),
+                "from the server\n",
+                "\(note) on this Mac"
+            )
+        }
+    }
+
     /// ▾ › Workspace settings… on this Mac's place opens on This Mac; Machine › the server shows the server's setup, and
     /// an edit there with Done is kept on the server, this Mac's setup as it was.
     private static func switchMachine(
@@ -135,12 +170,9 @@ enum ServerPlaceDialogsScenario {
             let editor = try WorkspaceSettingsScenario.setupEditor(in: window, s: s)
             try ScenarioCheckFailure.requireEqual(editor.string, macSetup, "the Setup field: this Mac's")
             _ = try s.ui.accessibleButton("Machine", in: window)
-            for head in ["MACHINE", "ALL MACHINES"] {
+            for head in ["FILES", "COMMANDS", "On every machine", "Only on This Mac", "docs/", envFile] {
                 try s.check(s.ui.showsText(head, in: window), "“\(head)” in the sheet", got: "none")
             }
-            let missing = "not on \(server.name)"
-            try s.check(s.ui.showsText(missing, in: window), "“\(missing)” beside \(envFile)", got: "none")
-            _ = try s.ui.accessibleButton("Send \(envFile)", in: window)
         }
         await s.shot("settings-mac", of: window)
         try await sendEnvFile(to: server, place: place, in: window, s: s)
@@ -177,16 +209,24 @@ enum ServerPlaceDialogsScenario {
         try await requireDone(keeping: switchedSetup, on: server, place: place, in: window, s: s)
     }
 
-    /// Send under `.env.testing` puts it on the server at once: a notice from Workspace settings says so, the line
-    /// goes, and the server has the file.
+    /// A right click on `.env.testing` › Send to <server> puts it on the server at once: a notice from Workspace
+    /// settings says so, and the server has the file.
     private static func sendEnvFile(
         to server: ScenarioServer,
         place: ProjectStore,
         in window: NSWindow,
         s: ScenarioContext
     ) async throws {
-        try await s.step("Click Send under \(envFile)", within: .seconds(30)) {
-            try s.user.press(try s.ui.accessibleButton("Send \(envFile)", in: window))
+        try await s.step("Right-click \(envFile)") {
+            let area = s.ui.views(in: window).compactMap { $0 as? MenuClickView }.first { $0.label == envFile }
+            try s.user.showMenu(of: try s.found(area, "the row of \(envFile)"))
+        } expect: {
+            for title in ["Send to \(server.name)", "Share with all machines"] {
+                _ = try s.ui.menuItem(title, in: window)
+            }
+        }
+        try await s.step("Click Send to \(server.name)", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Send to \(server.name)", in: window))
         } expect: {
             let path = place.project.root.appending(path: envFile).path(percentEncoded: false)
             let there = try await server.run("cat '\(path)' 2>/dev/null || echo gone")
@@ -198,8 +238,6 @@ enum ServerPlaceDialogsScenario {
                 "the notice from Workspace settings with 1 file",
                 got: texts.joined(separator: " | ")
             )
-            let missing = "not on \(server.name)"
-            try s.check(!s.ui.showsText(missing, in: window), "“\(missing)” gone", got: "still there")
         }
         await s.shot("settings-sent", of: window)
     }

@@ -157,8 +157,12 @@ enum WorkspaceSettingsScenario {
                 "the files beside Stored in, at its left",
                 got: "files at \(files), Stored in at \(fields)"
             )
-            for head in ["ALL MACHINES", "MACHINE"] {
-                try s.check(!s.ui.showsText(head, in: window), "no “\(head)”", got: "shown")
+            // FILES and COMMANDS head the columns; on one machine no group, select or words about machines.
+            for head in ["FILES", "COMMANDS"] {
+                try s.check(s.ui.showsText(head, in: window), "“\(head)”", got: "none")
+            }
+            for text in ["On every machine", "Only on This Mac", "Machine"] {
+                try s.check(!s.ui.showsText(text, in: window), "no “\(text)”", got: "shown")
             }
         }
         await s.shot("settings", of: window)

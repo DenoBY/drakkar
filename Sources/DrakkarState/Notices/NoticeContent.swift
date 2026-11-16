@@ -105,6 +105,8 @@ package enum NoticeContent: Sendable, Hashable {
     case workspace(WorkspaceNotice)
     /// The teardown the trash purge ran for a deleted workspace.
     case teardown(TeardownNotice)
+    /// A shared line changed on several machines while they were out of touch: the user chooses whose version stays.
+    case sharedFiles(SharedFilesConflict)
     /// The hook server lost its port, listens again, or agents lost Drakkar's tools.
     case hookServer(HookServerNotice.Kind)
     /// An outcome of a project's work that has no place of its own.
@@ -159,7 +161,7 @@ package enum NoticeContent: Sendable, Hashable {
     package var awaitsReaction: Bool {
         switch self {
         case .agent, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted, .placeRemoved,
-            .tasksDeleted, .burst, .update:
+            .tasksDeleted, .burst, .update, .sharedFiles:
             true
         case .teardown(let notice):
             switch notice.kind {
@@ -223,6 +225,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .flow(let notices):
             joinsBurst ? notices.last.map { "flow.\($0.title)" } : nil
         case .terminal: "terminal"
+        case .sharedFiles(let conflict): conflict.id
         case .gitAction(let report): report.keptStash == nil ? "git.\(report.title)" : nil
         case .message(let message): "message.\(message.title)"
         default: nil
