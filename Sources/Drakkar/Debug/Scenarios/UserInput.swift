@@ -295,6 +295,19 @@ struct UserInput {
         try viewAt(point, in: window).mouseEntered(with: try mouseEvent(.mouseMoved, at: point, in: window))
     }
 
+    /// Brings the mouse onto `view` (`true`) or takes it off (`false`), as its own tracking area reports, whatever
+    /// lies over it, as an AppKit view under a SwiftUI control.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when `view` is in no window.
+    func hover(_ view: NSView, entering: Bool) throws(ScenarioCheckFailure) {
+        guard let window = view.window else {
+            throw ScenarioCheckFailure(expected: "\(Swift.type(of: view)) in a window", actual: "none")
+        }
+        let frame = view.convert(view.bounds, to: nil)
+        let event = try mouseEvent(.mouseMoved, at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+        if entering { view.mouseEntered(with: event) } else { view.mouseExited(with: event) }
+    }
+
     /// Scrolls whatever scrolls at `point` of `window` by `delta`, right and down positive, as a mouse
     /// wheel does, delivered as ``drag(at:by:in:)`` delivers its press; the event's location is `point`.
     ///

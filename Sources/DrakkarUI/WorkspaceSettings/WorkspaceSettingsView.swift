@@ -1196,7 +1196,7 @@ enum WorkspaceSettingsHelp {
     /// Beside the copy list: what copy and sync do.
     case copy
 
-    /// The ⓘ's tooltip, and what VoiceOver reads it and its help as.
+    /// What VoiceOver reads the ⓘ and its help as.
     var title: String {
         switch self {
         case .commands: WorkspaceSettingsForm.commandsHelpTitle
@@ -1216,12 +1216,12 @@ enum WorkspaceSettingsHelp {
     }
 }
 
-/// ⓘ after a field's name: a click shows its help under it; it stays lit while the help is open.
+/// ⓘ after a field's name: the pointer resting on it shows its help under it, a click keeps the help; it stays lit
+/// while the help is shown.
 private struct WorkspaceSettingsHelpButton: View {
     var help: WorkspaceSettingsHelp
     var form: WorkspaceSettingsForm
-    @State private var anchor = MenuAnchorBox()
-    @State private var isOpen = false
+    @State private var trigger = InfoPopoverTrigger()
 
     var body: some View {
         SettingsIconButton(
@@ -1229,25 +1229,15 @@ private struct WorkspaceSettingsHelpButton: View {
             name: help.title,
             side: WorkspaceSettingsMetrics.infoSide,
             iconSize: WorkspaceSettingsMetrics.portsIcon,
-            isLit: isOpen,
-            action: show
+            isLit: trigger.isOpen,
+            hasTooltip: false,
+            action: trigger.click
         )
-        .background(MenuAnchor(box: anchor))
+        .background(InfoAnchor(trigger: trigger, name: help.title, popover: popover))
     }
 
-    private func show() {
-        guard let view = anchor.view, let window = view.window else { return }
-        // It stays inside the card, the view the window's overlay host holds.
-        var card: NSView = view
-        while let parent = card.superview, !(parent is OverlayHost) { card = parent }
-        let isOpen = $isOpen
-        isOpen.wrappedValue = true
+    private func popover() -> InfoPopover {
         InfoPopover(title: help.title, paragraphs: help.paragraphs(form), width: WorkspaceSettingsMetrics.infoWidth)
-            .show(
-                in: window,
-                under: view.convert(view.bounds, to: nil),
-                inside: card.convert(card.bounds, to: nil)
-            ) { isOpen.wrappedValue = false }
     }
 }
 

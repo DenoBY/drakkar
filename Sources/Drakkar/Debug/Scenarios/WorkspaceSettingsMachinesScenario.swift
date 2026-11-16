@@ -12,9 +12,10 @@ import Foundation
 /// window harness has them, since real servers need Docker. In a window that fills the screen the card shows ALL
 /// MACHINES at the left beside MACHINE: each line of the copy list is one row, `.env.testing`, only on this Mac, says
 /// `not on 2 machines · Send ▾` after its name and `oauth.key`, missing on home-server, `not on home-server · Send`;
-/// the fields' notes stand under their names and ⓘ beside Setup shows the ports and variables. Send ▾ opens Send to
-/// dev-1, Send to home-server and Send to all of them, and Send to dev-1 puts the file there only; a right click on
-/// `.env.shared`, on every machine, offers Send greyed out with `on every machine`. In the window at its smallest the
+/// the fields' notes stand under their names and ⓘ beside Setup shows the ports and variables while the pointer rests
+/// on it or on them, and keeps them on a click. Send ▾ opens Send to dev-1, Send to home-server and Send to all of
+/// them, and Send to dev-1 puts the file there only; a right click on `.env.shared`, on every machine, offers Send
+/// greyed out with `on every machine`. In the window at its smallest the
 /// card is one column, the files over the machine, and `not on home-server · Send` stands under `.env.testing`.
 enum WorkspaceSettingsMachinesScenario {
     static let scenario = Scenario(
@@ -27,13 +28,14 @@ enum WorkspaceSettingsMachinesScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceCopyRows.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SettingsRowParts.swift",
             "Sources/DrakkarUI/Components/InfoPopover.swift",
+            "Sources/DrakkarUI/Components/InfoHover.swift",
             "Sources/DrakkarState/Files/FileSender.swift",
         ),
         summary:
             "sundial on this Mac, dev-1 and home-server (checkouts on this Mac standing in): Workspace settings in a "
             + "wide window shows ALL MACHINES beside MACHINE; .env.testing says not on 2 machines · Send ▾ on its own "
             + "row, oauth.key not on home-server · Send; notes stand under the fields' names, ⓘ beside Setup shows "
-            + "the ports and variables; Send ▾ › Send to dev-1 puts .env.testing on dev-1 only; a right click on "
+            + "the ports and variables while the pointer rests on it or on them and keeps them on a click; Send ▾ › Send to dev-1 puts .env.testing on dev-1 only; a right click on "
             + ".env.shared offers Send greyed out, on every machine; the window at its smallest shows one column, "
             + "files over the machine, not on home-server · Send under .env.testing"
     ) { s in
@@ -138,15 +140,20 @@ enum WorkspaceSettingsMachinesScenario {
         await s.shot("two-columns", of: window)
     }
 
-    /// ⓘ beside Setup shows the ports and the variables; Esc closes it.
+    /// ⓘ beside Setup shows the ports and the variables: the pointer resting on it opens them, the way onto them keeps
+    /// them, leaving both closes them; a click keeps them past the pointer, Esc closes them.
     static func showHelp(in window: NSWindow, s: ScenarioContext) async throws {
-        try await s.step("Click ⓘ beside Setup") {
-            try s.user.press(try s.ui.accessibleButton("Ports and variables", in: window))
+        let name = "Ports and variables"
+        let anchor = try s.found(
+            s.ui.views(in: window).compactMap { $0 as? InfoAnchorView }.first { $0.name == name },
+            "the view under ⓘ beside Setup"
+        )
+        func shown() -> InfoPopover? { s.ui.views(in: window).compactMap { $0 as? InfoPopover }.first }
+        try await s.step("Rest the pointer on ⓘ beside Setup") {
+            try s.user.hover(anchor, entering: true)
         } expect: {
-            let help = try s.found(
-                s.ui.views(in: window).compactMap { $0 as? InfoPopover }.first,
-                "the help of ⓘ"
-            )
+            let help = try s.found(shown(), "the help of ⓘ")
+            try s.check(!help.isKept, "the help shown for the pointer", got: "kept")
             try s.check(
                 help.texts.first?.hasPrefix("Each workspace gets 10 ports: $PORT") == true
                     && help.texts.last?.contains("$DRAKKAR_WORKSPACE_KEY (ws_4)") == true,
@@ -154,15 +161,35 @@ enum WorkspaceSettingsMachinesScenario {
                 got: help.texts.joined(separator: " | ")
             )
         }
+        var help: InfoPopover?
+        try await s.step("Move the pointer from ⓘ onto its help and rest there") {
+            help = shown()
+            try s.user.hover(anchor, entering: false)
+            try await Task.sleep(for: .milliseconds(100))
+            try s.user.hover(try s.found(help, "the help of ⓘ"), entering: true)
+            try await Task.sleep(for: .milliseconds(600))
+        } expect: {
+            try s.check(shown() === help && help != nil, "the help still open", got: "closed")
+        }
+        try await s.step("Move the pointer off the help") {
+            try s.user.hover(try s.found(help, "the help of ⓘ"), entering: false)
+        } expect: {
+            try s.check(shown() == nil, "the help closed", got: "still open")
+        }
+        try await s.step("Click ⓘ beside Setup, then move the pointer away") {
+            try s.user.hover(anchor, entering: true)
+            try s.user.press(try s.ui.accessibleButton(name, in: window))
+            try s.user.hover(anchor, entering: false)
+            try await Task.sleep(for: .milliseconds(600))
+        } expect: {
+            let help = try s.found(shown(), "the help of ⓘ")
+            try s.check(help.isKept, "the help kept past the pointer", got: "shown for the pointer")
+        }
         await s.shot("ports-help", of: window)
         try await s.step("Press Esc") {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
-            try s.check(
-                !s.ui.views(in: window).contains { $0 is InfoPopover },
-                "the help closed",
-                got: "still open"
-            )
+            try s.check(shown() == nil, "the help closed", got: "still open")
             try s.check(s.ui.showsText("Workspace settings", in: window), "the card still open", got: "closed")
         }
     }

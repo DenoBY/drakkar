@@ -127,19 +127,20 @@ package final class OverlayHost: FlippedView {
     ///   - focus: Becomes first responder; the previous one gets focus back on dismissal.
     ///   - isPanel: A panel with menus of its own, such as Find in files; those menus open over it
     ///     without closing it (``dismissMenus(keepingPanels:)``).
+    ///   - catchesClicks: False lets clicks and the pointer through around a menu, as around help shown for the
+    ///     pointer, until ``catchClicks(outside:onClick:)``.
     package func present(
         _ view: NSView,
         scrim: Bool,
         dismissOnOutsideClick: (() -> Void)?,
         focus: NSView? = nil,
-        isPanel: Bool = false
+        isPanel: Bool = false,
+        catchesClicks: Bool = true
     ) {
         if let window, OverlayHost.of(window) !== self { return }
-        let catcher = ClickCatcher(frame: bounds, scrim: scrim)
-        catcher.autoresizingMask = [.width, .height]
-        catcher.onClick = dismissOnOutsideClick
-        catcher.overlay = view
-        addSubview(catcher)
+        let catcher =
+            scrim || catchesClicks ? makeCatcher(scrim: scrim, under: view, onClick: dismissOnOutsideClick) : nil
+        if let catcher { addSubview(catcher) }
         addSubview(view)
         let previous = window?.firstResponder
         stack.append(
@@ -155,6 +156,24 @@ package final class OverlayHost: FlippedView {
         updateKeyMonitor()
         invalidateCatcherCursors()
         if let focus { window?.makeFirstResponder(focus) }
+    }
+
+    /// Starts catching clicks around `view`, a menu presented without catching them: `onClick` runs on a click
+    /// outside it.
+    package func catchClicks(outside view: NSView, onClick: @escaping () -> Void) {
+        guard let index = stack.firstIndex(where: { $0.view === view }), stack[index].catcher == nil else { return }
+        let catcher = makeCatcher(scrim: false, under: view, onClick: onClick)
+        addSubview(catcher, positioned: .below, relativeTo: view)
+        stack[index].catcher = catcher
+        invalidateCatcherCursors()
+    }
+
+    private func makeCatcher(scrim: Bool, under view: NSView, onClick: (() -> Void)?) -> ClickCatcher {
+        let catcher = ClickCatcher(frame: bounds, scrim: scrim)
+        catcher.autoresizingMask = [.width, .height]
+        catcher.onClick = onClick
+        catcher.overlay = view
+        return catcher
     }
 
     // MARK: - Closing menus like native ones
@@ -377,7 +396,7 @@ package final class OverlayHost: FlippedView {
     private struct Presented {
         enum Kind { case menu, dialog }
         let view: NSView
-        let catcher: ClickCatcher?
+        var catcher: ClickCatcher?
         let previousResponder: NSResponder?
         let kind: Kind
         let isPanel: Bool

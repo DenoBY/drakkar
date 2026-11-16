@@ -149,6 +149,8 @@ struct SettingsIconButton: View {
     var iconSize: CGFloat = SettingsIconButtonMetrics.icon
     /// Lit as under the pointer, such as while the help it opened is shown.
     var isLit = false
+    /// False for a button that shows more than a tooltip would under the pointer, as ⓘ's help.
+    var hasTooltip = true
     var action: () -> Void
     @State private var isHovered = false
 
@@ -171,7 +173,7 @@ struct SettingsIconButton: View {
         .settingsButtonStyle(enabled: isEnabled)
         .disabled(!isEnabled)
         .onHover { isHovered = $0 }
-        .help(name)
+        .help(hasTooltip ? name : "")
         .accessibilityLabel(name)
     }
 }
