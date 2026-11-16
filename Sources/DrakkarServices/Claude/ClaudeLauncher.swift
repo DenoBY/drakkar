@@ -119,6 +119,8 @@ package struct ClaudeLauncher: AgentLauncher {
             "NO_PROXY": noProxy,
             "no_proxy": noProxy,
         ]) { _, own in own }
+        // The secrets go under everything the launch sets itself.
+        environment = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }.merging(environment) { _, own in own }
         var isSessionOfAutomation = false
         if case .automationSession = place.profile { isSessionOfAutomation = true }
         // The folder a session of an automation reads is not one whose instructions it follows.
@@ -131,7 +133,8 @@ package struct ClaudeLauncher: AgentLauncher {
                 "--settings", settingsFile.path(percentEncoded: false),
             ]
             + (prompt.map { ["--", $0] } ?? [])
-        let unset = isSessionOfAutomation ? secretVariables : []
+        // What the session of an automation inherits as secrets goes, but for the ones turned on for it.
+        let unset = isSessionOfAutomation ? secretVariables.filter { place.secrets[$0] == nil } : []
         return AgentLaunch(
             executable: unset.isEmpty ? program : URL(filePath: "/usr/bin/env"),
             arguments: unset.isEmpty

@@ -28,6 +28,9 @@ package struct WorkspaceReportAnswer: Sendable {
 /// named none) and returns Drakkar's line for it, ANSI colours included.
 package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: AgentUsage) async -> String
 
+/// Gives the plain secrets the agent of the pane `agentID` starts with, by variable.
+package typealias AgentEnvironmentProvider = @Sendable (_ agentID: String) async -> [String: String]
+
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
     /// The agent whose hook posted it, whose ``FlowDialect`` reads it.
@@ -97,6 +100,10 @@ package protocol HookServer: Sendable {
     /// the reply is empty.
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async
 
+    /// Sets who gives the plain secrets of the agent a shell's `claude` starts in a pane, posted to `/env`; until then
+    /// none.
+    func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async
+
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
     /// a pane that closed or exited.
     func forget(session: String)
@@ -116,6 +123,9 @@ extension HookServer {
 
     /// A server that keeps nothing of the sessions, such as a fake in a harness, has nothing to forget.
     package func forget(session: String) {}
+
+    /// A server no shell's `claude` reaches, such as a fake in a harness, gives no secrets.
+    package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {}
 }
 
 /// Why the hook server is not running.
@@ -169,6 +179,7 @@ package actor LocalHookServer: HookServer {
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
     private let workspaceReports = WorkspaceReportSource()
+    private let agentEnvironments = AgentEnvironmentSource()
     private let timing: HookServerTiming
     private let version: String
     private let dialects: AgentHookDialects
@@ -294,6 +305,7 @@ package actor LocalHookServer: HookServer {
             statusLines: statusLines,
             flowChecks: flowChecks,
             workspaceReports: workspaceReports,
+            agentEnvironments: agentEnvironments,
             mcp: MCPResponder(tools: mcpTools, serverVersion: version),
             dialects: dialects,
             timing: timing
@@ -338,6 +350,10 @@ package actor LocalHookServer: HookServer {
     /// Sets who answers the waits for workspace reports posted to `/reports` in place of the one it was made with.
     package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) {
         workspaceReports.set(provider)
+    }
+
+    package func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
+        agentEnvironments.set(provider)
     }
 
     package nonisolated func forget(session: String) {
@@ -446,6 +462,7 @@ enum Route: String, Sendable {
     case flow = "/flow"
     case copy = "/copy"
     case reports = "/reports"
+    case env = "/env"
 
     /// The route of a request target, the query left out; `nil` for any other path.
     init?(target: String) {
@@ -490,6 +507,7 @@ struct RequestHandler: Sendable {
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
     let workspaceReports: WorkspaceReportSource
+    let agentEnvironments: AgentEnvironmentSource
     let mcp: MCPResponder
     let dialects: AgentHookDialects
     let timing: HookServerTiming
@@ -512,6 +530,8 @@ struct RequestHandler: Sendable {
         /// The status line input `body` of `agent` in the pane `agentID`, which reads as `status`; the reply is
         /// Drakkar's line.
         case statusLine(agent: AgentKind, agentID: String?, body: Data, status: AgentUsage)
+        /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`.
+        case env(agentID: String)
     }
 
     /// Refuses a request by its head, before its body is read.
@@ -571,6 +591,10 @@ struct RequestHandler: Sendable {
             // Not a hook event either: the agent's Stop came to `/hook` on its own.
             guard let agent else { return .status(.ok) }
             return .reports(agentID: agent, deadline: timing.reportWait)
+        }
+        if route == .env {
+            guard let agent else { return .status(.badRequest) }
+            return .env(agentID: agent)
         }
         if route == .statusLine {
             guard let status = try? dialect.usage(statusLine: request.body) else { return .status(.badRequest) }
@@ -645,6 +669,32 @@ final class StatusLineSource: Sendable {
     func response(agentID: String?, status: AgentUsage) async -> Data {
         guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
         return HTTPStatus.ok.response(text: await provider(agentID, status))
+    }
+}
+
+/// The secrets of a shell's `claude`, from the window, read by every connection.
+final class AgentEnvironmentSource: Sendable {
+    private let provider = Mutex<AgentEnvironmentProvider?>(nil)
+
+    func set(_ provider: @escaping AgentEnvironmentProvider) {
+        self.provider.withLock { $0 = provider }
+    }
+
+    /// The variables the shim sets itself, which a secret never takes the place of.
+    private static let shimsOwn: Set<String> = ["NO_PROXY", "no_proxy"]
+
+    /// The secrets of the agent in the pane `agentID` as lines a shell runs: `export NAME='value'`, each value
+    /// quoted and each name an env name; empty until a provider is set.
+    func response(agentID: String) async -> Data {
+        guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
+        let variables = await provider(agentID)
+        let lines = variables.keys.sorted().compactMap { name -> String? in
+            guard SecretReference.isValidName(name), !name.hasPrefix("DRAKKAR_"), !Self.shimsOwn.contains(name),
+                let value = variables[name]
+            else { return nil }
+            return "export \(name)=\(ShellQuote.word(value))"
+        }
+        return HTTPStatus.ok.response(text: lines.map { $0 + "\n" }.joined())
     }
 }
 
@@ -800,11 +850,15 @@ package struct HookServerTiming: Sendable, Hashable {
 private final class HookConnection: Sendable {
     /// How long a read MCP request may take to answer: `create_workspaces` adds worktrees.
     private static let toolTimeout = DispatchTimeInterval.seconds(120)
+    /// How long a call of a connection may take: a command over SSH runs for many minutes, which only Claude Code's
+    /// own limit on a silent call bounds (`MCPConfig.toolIdleLimit`).
+    private static let connectionCallTimeout = DispatchTimeInterval.seconds(1800)
     private static let readSize = 64 * 1024
 
     private let connection: NWConnection
     private let handler: RequestHandler
     private let slot: HeldSlot
+    private let pools: LongPools
     private let reader: Mutex<HTTPRequestReader>
     /// Set once an MCP request, a flow check, a copy or a wait for workspace reports is read, so the request
     /// timeout leaves its answer to the deadline of its own.
@@ -818,6 +872,7 @@ private final class HookConnection: Sendable {
         self.connection = connection
         self.handler = handler
         self.slot = slot
+        self.pools = pools
         reader = Mutex(
             HTTPRequestReader(check: { head in
                 if let refused = handler.check(head) { return refused }
@@ -889,6 +944,9 @@ private final class HookConnection: Sendable {
             Task {
                 self.respond(await handler.hookResponse(agent: agent, agentID: agentID, read: read))
             }
+        case .env(let agentID):
+            let source = handler.agentEnvironments
+            Task { self.respond(await source.response(agentID: agentID)) }
         case .statusLine(let agent, let agentID, let body, let status):
             let source = handler.statusLines
             let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
@@ -898,13 +956,24 @@ private final class HookConnection: Sendable {
             }
         case .mcp(let request):
             answeringLong.withLock { $0 = true }
-            queue.asyncAfter(deadline: .now() + Self.toolTimeout) { [weak self] in
+            // A call of a connection lasts as long as its command: out of the general pool, so hooks keep theirs.
+            let isConnectionCall = MCPProtocol.isCall(of: AutomationMCPTools.connectionCall, in: request.body)
+            if isConnectionCall, !slot.move(to: pools.requests) {
+                respond(HTTPStatus.serviceUnavailable.response)
+                return
+            }
+            let limit = isConnectionCall ? Self.connectionCallTimeout : Self.toolTimeout
+            queue.asyncAfter(deadline: .now() + limit) { [weak self] in
                 self?.connection.cancel()
             }
             let responder = handler.mcp
-            Task {
+            let answer = Task {
                 self.respond(await responder.response(to: request))
             }
+            guard isConnectionCall else { return }
+            // An agent that dropped the call, or quit, stops its command rather than hold a slot for half an hour.
+            work.withLock { $0 = answer }
+            watchHangUp()
         case .flow(let request, let deadline):
             let source = handler.flowChecks
             answerLong(within: deadline, on: queue) { LongAnswer(await source.response(to: request)) }

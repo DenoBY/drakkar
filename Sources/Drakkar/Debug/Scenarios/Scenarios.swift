@@ -104,6 +104,7 @@ enum Scenarios {
         ("server-scratch", ServerScratchScenario.scenario),
         ("server-offline", ServerOfflineScenario.scenario),
         ("server-connections-sync", ServerConnectionsSyncScenario.scenario),
+        ("server-connection-call", ServerConnectionCallScenario.scenario),
         ("server-backlog-sync", ServerBacklogSyncScenario.scenario),
         ("server-send-files", ServerSendFilesScenario.scenario),
         ("server-inbox", ServerInboxScenario.scenario),
@@ -409,6 +410,8 @@ enum FakeClaude {
     static let leftRunning = "Left running: "
     /// What a line holding the Esc byte prints.
     static let escReceived = "Esc received."
+    /// What `env <name>` prints before the value of that variable in its environment (`unset` without one).
+    static func environment(_ name: String) -> String { "Env \(name): " }
     /// What `fail <status>` prints before it ends with that status.
     static let failed = "Fake claude failed."
     /// What `-p` with `FAKE_CLAUDE_COMMANDS` reports before a command that ended well.

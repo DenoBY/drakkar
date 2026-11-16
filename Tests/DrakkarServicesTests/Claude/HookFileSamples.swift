@@ -537,6 +537,7 @@ enum HookFileSamples {
         "X-Drakkar-Agent-Kind" : "claude",
         "X-Drakkar-Token" : "${DRAKKAR_TOKEN}"
       },
+      "timeout" : 1800000,
       "type" : "http",
       "url" : "http://127.0.0.1:41234/mcp"
     }
@@ -1340,6 +1341,14 @@ export DRAKKAR_HOOK_URL=http://127.0.0.1:41234/hook
 no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
 no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}127.0.0.1,localhost
 export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
+# The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
+# the command line.
+secrets=$(curl -s -f -m 10 -d '' -K /dev/fd/3 \
+  "${DRAKKAR_HOOK_URL%/hook}/env" 2>/dev/null 3<<DRAKKAR_HEADERS
+header = "X-Drakkar-Token: $DRAKKAR_TOKEN"
+header = "X-Drakkar-Agent: $DRAKKAR_AGENT_ID"
+DRAKKAR_HEADERS
+) || secrets=
 set -- --mcp-config '/Users/someone/Library/Application Support/Drakkar/claude-mcp.json' --settings '/Users/someone/Library/Application Support/Drakkar/claude-hooks.json' "$@"
 flow_plugins=${DRAKKAR_FLOW_PLUGINS-}
 if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
@@ -1356,6 +1365,10 @@ if [ -n "$add_dirs" ]; then
   set +f
   # The folders go first: --add-dir takes several values, and the option after them ends the list.
   while [ "$kept" -gt 0 ]; do set -- "$@" "$1"; shift; kept=$((kept - 1)); done
+fi
+if [ -n "$secrets" ]; then
+  # Set where they can't change the shim's own variables.
+  exec /bin/sh -c 'eval "$1"; shift; exec "$@"' sh "$secrets" "$real" "$@"
 fi
 exec "$real" "$@"
 

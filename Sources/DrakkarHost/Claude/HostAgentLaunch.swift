@@ -125,7 +125,9 @@ enum HostAgentLaunch {
             model: session.model
         )
         arguments += ["--settings", settings.path(percentEncoded: false)]
-        var environment = parts.environment
+        // The secrets turned on for the automation, under everything the launch sets itself.
+        var environment = session.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
+            .merging(parts.environment) { _, setup in setup }
         environment[DrakkarEnvironment.agentID] = params.placement.agentID
         environment[DrakkarEnvironment.token] = parts.files.token
         environment[DrakkarEnvironment.hookURL] = parts.files.hookURL

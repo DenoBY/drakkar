@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -117,6 +118,39 @@ struct MCPServerTests {
         let anonymous = try await post(call, to: endpoint.mcpURL, agent: nil)
         #expect(anonymous.status == 200)
         #expect(anonymous.json?["result"]?["isError"] == true)
+        await server.stop()
+    }
+
+    /// Tools whose calls run until they are cancelled.
+    private final class HeldCalls: MCPToolHandler {
+        let started = Mutex(false)
+        let cancelled = Mutex(false)
+
+        func tools(forAgent agentID: String) async -> [MCPTool] { [] }
+
+        func instructions(forAgent agentID: String) async -> String? { nil }
+
+        func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
+            started.withLock { $0 = true }
+            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+            cancelled.withLock { $0 = true }
+            return MCPToolResult(text: "too late")
+        }
+    }
+
+    @Test("A call of a connection the agent drops stops: its command does not hold a slot for half an hour")
+    func droppedConnectionCall() async throws {
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
+        let held = HeldCalls()
+        await server.provideMCPTools(held)
+        let endpoint = try await server.start()
+        let body =
+            #"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"connection_call","#
+            + #""arguments":{"connection":"box","tool":"exec","arguments":{"command":"sleep 900"}}}}"#
+        let call = Task { try await post(body, to: endpoint.mcpURL) }
+        #expect(await eventually { held.started.withLock { $0 } })
+        call.cancel()
+        #expect(await eventually { held.cancelled.withLock { $0 } })
         await server.stop()
     }
 

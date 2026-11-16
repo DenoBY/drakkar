@@ -417,6 +417,9 @@ package final class AppStore {
         await services.hookServer.provideStatusLine { [weak self] _, status in
             await self?.statusLine(status) ?? ""
         }
+        await services.hookServer.provideAgentEnvironment { [weak self] agentID in
+            await self?.shellAgentEnvironment(ofPane: agentID) ?? [:]
+        }
         listenForHooks()
         hostNotices.start()
         listenForHookOutages()

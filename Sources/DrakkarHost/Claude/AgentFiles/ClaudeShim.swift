@@ -11,6 +11,8 @@ import DrakkarModel
 package struct ClaudeShim: Sendable, Hashable {
     /// Set by Claude Code for the commands it runs, such as its Bash tool's shells.
     static let insideClaude = ClaudeCommandLine.insideClaude
+    /// Seconds the shim waits for the secrets of the pane before it runs `claude` without them.
+    static let environmentWaitSeconds = 10
 
     /// Path of the shim.
     package var file: URL
@@ -60,8 +62,9 @@ package struct ClaudeShim: Sendable, Hashable {
     /// In a workspace of a folder of several a session also gets the projects it left out with `--add-dir`,
     /// unless the user passes `--add-dir` themselves. Drakkar's MCP server comes with the hooks, next to any
     /// `--mcp-config` of the user's, and so do the project's flow plugins (`--plugin-dir`, which may be
-    /// given more than once) while their folder exists. A shim given its `claude` runs that one and
-    /// looks for no other.
+    /// given more than once) while their folder exists, and the plain secrets bound to the pane's project in
+    /// its environment, as Drakkar's `/env` gives them; a Drakkar that does not answer gives none. A shim given its
+    /// `claude` runs that one and looks for no other.
     package func script(
         address: HookAddress,
         settingsFile: URL,
@@ -115,6 +118,14 @@ package struct ClaudeShim: Sendable, Hashable {
             no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
             no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
+            # The plain secrets bound to the pane's project, as `export NAME='value'` lines; the token stays off
+            # the command line.
+            secrets=$(curl -s -f -m \(Self.environmentWaitSeconds) -d '' -K /dev/fd/3 \\
+              "${\(DrakkarEnvironment.hookURL)%/hook}/env" 2>/dev/null 3<<DRAKKAR_HEADERS
+            header = "\(HookHeader.token): $\(DrakkarEnvironment.token)"
+            header = "\(HookHeader.agent): $\(DrakkarEnvironment.agentID)"
+            DRAKKAR_HEADERS
+            ) || secrets=
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
             flow_plugins=${\(shell.flowPlugins)-}
             if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
@@ -130,6 +141,10 @@ package struct ClaudeShim: Sendable, Hashable {
               set +f
               # The folders go first: --add-dir takes several values, and the option after them ends the list.
               while [ "$kept" -gt 0 ]; do set -- "$@" "$1"; shift; kept=$((kept - 1)); done
+            fi
+            if [ -n "$secrets" ]; then
+              # Set where they can't change the shim's own variables.
+              exec /bin/sh -c 'eval "$1"; shift; exec "$@"' sh "$secrets" "$real" "$@"
             fi
             exec "$real" "$@"
 

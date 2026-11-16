@@ -142,6 +142,12 @@ package final class InboxPanes: InboxSessions {
             folder.remove(ofItem: id)
             return nil
         }
+        // The plain secrets turned on for the automation, as its run had them; read before the pane counts.
+        let secrets = await app.connections.automationEnvironment(of: automation)
+        guard app.inbox.item(id) != nil else {
+            folder.remove(ofItem: id)
+            return nil
+        }
         let pane = PaneModel(kind: automation.agent, directory: session.folder)
         pane.sessionID = session.sessionID
         // What a resumed session reports before its first work is old news.
@@ -154,7 +160,8 @@ package final class InboxPanes: InboxSessions {
                 tools: AutomationAgentServers.tools(of: automation, folders: app.connections.snapshot.folderNames),
                 files: written,
                 model: automation.model
-            )
+            ),
+            secrets: secrets
         )
         panes[id] = pane
         showingTerminal.insert(id)

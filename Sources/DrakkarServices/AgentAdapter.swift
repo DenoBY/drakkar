@@ -288,13 +288,18 @@ package struct AgentLaunchPlace: Sendable, Hashable {
     package var pluginFolder: URL?
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
+    /// The plain secrets bound to its project or to Scratch, or turned on for its automation, by variable: under
+    /// everything Drakkar sets.
+    package var secrets: [String: String]
 
     package init(
         directory: URL,
         additionalDirectories: [URL] = [],
         pluginFolder: URL? = nil,
-        profile: AgentLaunchProfile = .regular
+        profile: AgentLaunchProfile = .regular,
+        secrets: [String: String] = [:]
     ) {
+        self.secrets = secrets
         self.directory = directory
         self.additionalDirectories = additionalDirectories
         self.pluginFolder = pluginFolder

@@ -8,8 +8,8 @@ import DrakkarUI
 import Foundation
 
 /// An agent of a project calls a fake MCP server bound to its project through Drakkar with `connection_call`, its key
-/// filled in by Drakkar and kept from the answer; it starts with the plain secret bound to its project in its
-/// environment; unbound, the server is refused at the next call.
+/// filled in by Drakkar, the answer as the server gave it; it starts with the plain secret bound to its project in its
+/// environment, and so does a `claude` typed in a shell of the project; unbound, the server is refused at the next call.
 enum ConnectionCallScenario {
     static let scenario = Scenario(
         block: .mcp,
@@ -18,10 +18,13 @@ enum ConnectionCallScenario {
             "Sources/DrakkarModel/MCP/ConnectionCall.swift",
             "Sources/DrakkarState/Automations/AutomationToolBroker.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
+            "Sources/DrakkarServices/HookServer/HookServer.swift",
         ),
         summary:
-            "A claude of a project gets ZABBIX_TOKEN bound to its project in its env, lists tracker with its tools and "
-            + "calls it with connection_call, the key hidden in the answer; unbound, tracker is refused"
+            "A claude of a project gets ZABBIX_TOKEN bound to its project in its env, so does one typed in a shell; it "
+            + "lists tracker with its tools and calls it with connection_call, the key filled in by Drakkar; unbound, "
+            + "tracker is refused"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -57,6 +60,7 @@ enum ConnectionCallScenario {
             try ScenarioCheckFailure.requireEqual(environment["ZABBIX_TOKEN"], "zbx-7", "ZABBIX_TOKEN of the agent")
             try s.check(environment["KEY"] == nil, "no MCP key in the env", got: "KEY there")
         }
+        try await shellClaude(beside: pane, in: project, window: window, s: s)
 
         var listed = ""
         try await s.prepare("The agent lists its connections") {
@@ -82,7 +86,7 @@ enum ConnectionCallScenario {
         try await s.step("Look at the answer") {
         } expect: {
             try s.check(!answer.isError, "an answer", got: answer.text)
-            try ScenarioCheckFailure.requireEqual(answer.text, "key ••••", "the answer, the key hidden")
+            try ScenarioCheckFailure.requireEqual(answer.text, "key tracker-key-42", "the answer as the server gave it")
         }
 
         try await s.prepare("The user binds tracker to nobody") {
@@ -103,6 +107,67 @@ enum ConnectionCallScenario {
                 answer.text.hasPrefix("tracker is not one of this project's connections"),
                 "why",
                 got: answer.text
+            )
+        }
+    }
+
+    /// Opens a shell beside the agent's pane and checks that a `claude` typed there gets ZABBIX_TOKEN from the shim.
+    private static func shellClaude(
+        beside agent: PaneModel,
+        in project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let tab = try s.found(project.activeTab, "the claude tab")
+        try await s.step("Press ⌘D (Split Right…)") {
+            try s.user.press("d", .command, in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Shell", in: window)
+        }
+        var shell: PaneModel?
+        try await s.step("Click Shell", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Shell", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(tab.orderedPanes.count, 2, "the panes of the tab")
+            let pane = try s.found(tab.focusedPane, "a focused pane")
+            try s.check(
+                pane !== agent && pane.kind == .shell,
+                "the new shell pane focused",
+                got: "the \(pane.kind) pane"
+            )
+            try s.requireTyping(into: pane, in: window)
+            // Typing before the shell's prompt may be lost.
+            try s.check(
+                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                "the shell at its prompt",
+                got: "the shell still starting"
+            )
+            shell = pane
+        }
+        let shellPane = try s.found(shell, "the shell pane")
+        try await s.step("Type claude in the shell") {
+            s.user.type("claude\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: shellPane)
+            try s.check(screen.contains(FakeClaude.banner), "the stand-in's banner", got: s.tail(screen))
+        }
+        try await s.step("Ask the claude of the shell for ZABBIX_TOKEN") {
+            s.user.type("env ZABBIX_TOKEN\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: shellPane)
+            try s.check(
+                screen.contains(FakeClaude.environment("ZABBIX_TOKEN") + "zbx-7"),
+                "ZABBIX_TOKEN of the shell's claude",
+                got: s.tail(screen)
+            )
+        }
+        try await s.step("Type /exit") {
+            s.user.type("/exit\n", in: window)
+        } expect: {
+            try s.check(
+                s.app.pool.foregroundOfFocusedPane(in: project) == .prompt,
+                "the shell back at its prompt",
+                got: "still running"
             )
         }
     }

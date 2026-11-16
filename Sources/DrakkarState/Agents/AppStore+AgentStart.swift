@@ -29,8 +29,6 @@ private struct AgentStartPlace {
     var place: AgentLaunchPlace
     /// What the pane's environment adds to the launcher's.
     var environment: [String: String] = [:]
-    /// The plain secrets bound to the agent's project or to Scratch, by variable: under everything Drakkar sets.
-    var secrets: [String: String] = [:]
 }
 
 extension AppStore {
@@ -103,9 +101,9 @@ extension AppStore {
                 return AgentStartPlace(
                     place: AgentLaunchPlace(
                         directory: pane.directory,
-                        profile: .clean(permissionMode: self.settings.scratch.permissionMode)
-                    ),
-                    secrets: secrets
+                        profile: .clean(permissionMode: self.settings.scratch.permissionMode),
+                        secrets: secrets
+                    )
                 )
             }
             return
@@ -134,12 +132,21 @@ extension AppStore {
                 place: AgentLaunchPlace(
                     directory: pane.directory,
                     additionalDirectories: project.additionalDirectories(of: tab),
-                    pluginFolder: pluginFolder
+                    pluginFolder: pluginFolder,
+                    secrets: secrets
                 ),
-                environment: project.workspaceEnvironment(of: tab),
-                secrets: secrets
+                environment: project.workspaceEnvironment(of: tab)
             )
         }
+    }
+
+    /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`, by variable: as for an agent
+    /// pane of its project; none for a pane of no project on this Mac.
+    func shellAgentEnvironment(ofPane agentID: String) async -> [String: String] {
+        guard let place = place(ofAgent: agentID), place.project.services.server == nil else { return [:] }
+        // A workspace's agent is its project's: bindings name the project it belongs to.
+        let project = (place.project.owner ?? place.project).project.root.path(percentEncoded: false)
+        return await connections.agentEnvironment(for: .project(project))
     }
 
     /// Finds the agent's program and the launcher, and runs the start in the pane.
@@ -193,10 +200,7 @@ extension AppStore {
             // Known before the await below, as the start's own session.
             pane.sessionID = launch.sessionID
             pane.agentMissing = nil
-            let environment = startPlace.secrets
-                .filter { launch.environment[$0.key] == nil && !$0.key.hasPrefix("DRAKKAR_") }
-                .merging(startPlace.environment) { _, own in own }
-            await openTerminal(of: launch, in: pane, start: start, environment: environment)
+            await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
         }
         scheduleSave()
     }

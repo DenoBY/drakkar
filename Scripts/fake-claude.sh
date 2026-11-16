@@ -154,6 +154,10 @@ while IFS= read -r line; do
         printf '%s\n' "$@" >"${line#args }"
         printf 'Fake claude: done.\n> '
         ;;
+    "env "*)
+        printf 'Env %s: %s\n' "${line#env }" "$(/usr/bin/printenv "${line#env }" || echo unset)"
+        printf 'Fake claude: done.\n> '
+        ;;
     "fail "*)
         printf 'Fake claude failed.\n'
         exit "${line#fail }"

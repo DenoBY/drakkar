@@ -66,6 +66,10 @@ final class RecordingHookServer: HookServer {
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {
         await server.provideStatusLine(provider)
     }
+
+    func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
+        await server.provideAgentEnvironment(provider)
+    }
 }
 
 extension AgentEvent {

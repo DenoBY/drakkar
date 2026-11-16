@@ -29,6 +29,8 @@ struct MCPConfigTests {
                 "X-Drakkar-Agent-Kind": "claude",
             ]
         )
+        // An HTTP server's calls are dropped after 5 silent minutes otherwise.
+        #expect(server["timeout"] as? Int == 1_800_000)
         #expect(String(bytes: data, encoding: .utf8)?.contains("secret") == false)
     }
 

@@ -18,6 +18,8 @@ struct AutomationSessionLaunch: Sendable, Hashable {
     /// Its files: the MCP config of its servers and the plugin of its skills.
     var files: AgentSessionFiles
     var model: String?
+    /// The plain secrets turned on for it, by variable, as its run had them.
+    var secrets: [String: String] = [:]
 }
 
 extension AgentRunProfile {
@@ -79,8 +81,10 @@ extension HostEngine {
             throw Self.sessionRefusal("\(automation.agent.name) can't go on in a terminal on this machine.")
         }
         let servers: [AgentMCPServer]
+        let secrets: AutomationScriptSecrets
         do throws(AutomationConnectionRefusal) {
             servers = try await parts.connections.servers(of: automation, run: item.runID ?? id)
+            secrets = try await parts.connections.secrets(of: automation)
         } catch {
             throw Self.sessionRefusal(error.description)
         }
@@ -100,7 +104,8 @@ extension HostEngine {
             project: automation.projectPath,
             tools: await parts.connections.tools(of: automation),
             files: written.files,
-            model: automation.model
+            model: automation.model,
+            secrets: secrets.variables
         )
     }
 

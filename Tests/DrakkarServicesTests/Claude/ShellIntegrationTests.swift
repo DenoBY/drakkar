@@ -55,6 +55,34 @@ struct ShellIntegrationTests {
         #expect(version.arguments == ["--settings", setup.settingsFile, "--version"])
     }
 
+    @Test("The shim gives a session the plain secrets Drakkar has for its pane, under the variables it sets itself")
+    func secrets() async throws {
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
+        let endpoint = try await server.start()
+        await server.provideAgentEnvironment { agentID in
+            guard agentID == "pane-7" else { return [:] }
+            return ["DB_PASSWORD": "it's $HOME", "real": "/bin/false", "DRAKKAR_TOKEN": "theirs", "NO_PROXY": "theirs"]
+        }
+        let setup = try ShimSetup(endpoint: endpoint)
+        let run = try await setup.run(["--model", "opus"])
+        #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
+        #expect(run.environment["DB_PASSWORD"] == "it's $HOME")
+        // A secret named as a variable of the shim's own still runs the claude it found.
+        #expect(run.environment["real"] == "/bin/false")
+        #expect(run.environment["DRAKKAR_TOKEN"] == "t0k")
+        #expect(run.environment["NO_PROXY"] == "corp.example,127.0.0.1,localhost")
+
+        let print = try await setup.run(["-p", "hi"])
+        #expect(print.arguments == ["-p", "hi"])
+        #expect(print.environment["DB_PASSWORD"] == nil)
+        await server.stop()
+
+        // A Drakkar that does not answer gives none.
+        let gone = try await setup.run(["--model", "opus"])
+        #expect(gone.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
+        #expect(gone.environment["DB_PASSWORD"] == nil)
+    }
+
     @Test("The shim adds Drakkar's MCP server before --settings, after the linked worktrees")
     func mcpConfig() async throws {
         let config = "/support/claude mcp.json"
@@ -323,19 +351,22 @@ private struct ShimSetup {
     let home: URL
     let realBin: URL
 
-    /// Writes the shim; with `mcpConfig` it also adds Drakkar's MCP server, with `claude` it runs that.
-    init(mcpConfig: String? = nil, claude: Place? = nil) throws {
+    /// Writes the shim; with `mcpConfig` it also adds Drakkar's MCP server, with `claude` it runs that, with `endpoint`
+    /// it reaches that hook server instead of none.
+    init(mcpConfig: String? = nil, claude: Place? = nil, endpoint: HookEndpoint? = nil) throws {
         temp = try TempFolder()
         integration = ShellIntegration(folder: AppSupportFolder(url: temp.url.appending(path: "support")))
-        endpoint = HookEndpoint(
-            url: try #require(URL(string: "http://127.0.0.1:50000/hook")),
-            token: "secret-token"
-        )
+        self.endpoint =
+            try endpoint
+            ?? HookEndpoint(
+                url: try #require(URL(string: "http://127.0.0.1:50000/hook")),
+                token: "secret-token"
+            )
         settingsFile = temp.url.appending(path: "support/claude hooks.json").path(percentEncoded: false)
         home = try temp.folder("home")
         realBin = try temp.folder("real bin")
         try ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand)).write(
-            address: endpoint.address,
+            address: self.endpoint.address,
             settingsFile: URL(filePath: settingsFile),
             mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
             fallbacks: LoginShellClaudeLocator.knownPaths(home: home),

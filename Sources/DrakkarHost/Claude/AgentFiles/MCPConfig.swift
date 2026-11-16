@@ -23,7 +23,8 @@ package enum MCPConfig {
     /// How long Claude Code waits on a tool call of a stdio server that sends nothing before it drops the call.
     ///
     /// Its default, checked with 2.1.318: `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` or a server's `timeout` change it,
-    /// `MCP_TOOL_TIMEOUT` does not.
+    /// `MCP_TOOL_TIMEOUT` does not. An HTTP server's default is 5 minutes (2.1.325), so Drakkar's server names this
+    /// one as its `timeout`: a `connection_call` of a command over SSH runs for many minutes with nothing sent.
     package static let toolIdleLimit = Duration.seconds(1800)
 
     /// The config JSON for `address`.
@@ -35,11 +36,12 @@ package enum MCPConfig {
                 HookHeader.token: "${\(DrakkarEnvironment.token)}",
                 HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
                 HookHeader.agentKind: AgentKind.claude.rawValue,
-            ]
+            ],
+            timeout: Int(toolIdleLimit.components.seconds) * 1000
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        // Only strings: encoding cannot fail.
+        // Only strings and a number: encoding cannot fail.
         return (try? encoder.encode(File(mcpServers: [MCPProtocol.serverName: server]))) ?? Data()
     }
 
@@ -61,5 +63,7 @@ package enum MCPConfig {
         var type: String
         var url: String
         var headers: [String: String]
+        /// Milliseconds a call may take, and be silent, before Claude Code drops it.
+        var timeout: Int
     }
 }

@@ -574,6 +574,7 @@ final class AutomationToolBroker {
             guard let kind = entry.allowed?.kind, kind != .secret else { return nil }
             return entry.name
         }
+        guard !names.isEmpty else { return [:] }
         return await withTaskGroup(of: (String, Result<[MCPTool], ConnectionCallRefusal>).self) { group in
             for name in names {
                 group.addTask {
@@ -584,11 +585,26 @@ final class AutomationToolBroker {
                     }
                 }
             }
+            // The list answers within its request's 120 seconds: a server slower to start is named as such.
+            group.addTask {
+                try? await Task.sleep(for: Self.listWait)
+                return ("", .failure(ConnectionCallRefusal("")))
+            }
             var tools: [String: Result<[MCPTool], ConnectionCallRefusal>] = [:]
-            for await (name, result) in group { tools[name] = result }
+            for await (name, result) in group {
+                guard !name.isEmpty else { break }
+                tools[name] = result
+                if tools.count == names.count { break }
+            }
+            group.cancelAll()
+            let late = ConnectionCallRefusal("Its server did not answer within 60 seconds.")
+            for name in names where tools[name] == nil { tools[name] = .failure(late) }
             return tools
         }
     }
+
+    /// How long `connection_list` waits for the servers it lists the tools of.
+    private static let listWait = Duration.seconds(60)
 
     /// A connection as the tools show it: settings can hold what was pasted, so only what names no value.
     private func json(
