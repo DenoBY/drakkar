@@ -47,4 +47,6 @@ package struct NoConnectionGateway: ConnectionGateway {
     ) async -> MCPToolResult {
         .error("No connections here.")
     }
+
+    package func stopAll() async {}
 }

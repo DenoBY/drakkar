@@ -322,6 +322,7 @@ enum DrakkarHostCommand {
         )
         let server = AutomationRunServer(runID: run, parts: parts, machine: machine)
         await MCPStdio.serve(server.responder, input: StandardInput.chunks()) { POSIX.writeAll(STDOUT_FILENO, $0) }
+        await server.stopConnections()
         return 0
     }
 

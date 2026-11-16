@@ -488,6 +488,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updates?.stop()
             await servers?.stop()
             await store?.shutdown()
+            // The servers this Mac's gateway keeps for agents go with the app.
+            await store?.connections.gateway?.stopAll()
             await serverTerminals?.stop()
             await servers?.leave()
             if let quitFinished {

@@ -29,6 +29,11 @@ extension HostEngine {
         return gateway
     }
 
+    /// Stops the servers the gateway keeps, as the daemon ends.
+    package func stopConnections() async {
+        await heldConnectionGateway?.stopAll()
+    }
+
     /// The plain secrets the agents of `target` start with, by variable.
     func connectionEnvironment(for target: ConnectionTarget) async -> [String: String] {
         guard let connectionStore else { return [:] }

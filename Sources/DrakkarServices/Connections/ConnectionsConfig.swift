@@ -718,14 +718,14 @@ package actor ConnectionsConfig {
 
     /// What the user bound, as the copy keeps it; nothing while it can't be read.
     ///
-    /// A copy from before connections had bindings of their own binds folders to one project each, and so may
-    /// `connections.json` of then: either one's project stays the folder's, the copy's first.
+    /// A copy from before connections had bindings of their own binds folders to one project each, which stays each
+    /// folder's. `connections.json` of then bound them too, but agents write that file, and a binding now gives access.
     private func allowedBindings() -> ConnectionBindings {
         guard let data = try? JSONFile.read(allowedFile),
             let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
         else { return ConnectionBindings() }
         if let bindings = stored.bindings { return bindings.keyed }
-        var folders = (storedLegacy(of: liveFile)?.folderProjects ?? [:]).compactMapValues(ConnectionReach.key)
+        var folders: [String: String] = [:]
         for (folder, project) in stored.projects {
             if let key = ConnectionReach.key(project) { folders[folder] = key }
         }
@@ -739,15 +739,9 @@ package actor ConnectionsConfig {
         guard let data = try? JSONFile.read(allowedFile),
             let stored = try? JSONDecoder().decode(StoredConnections.self, from: data), stored.bindings == nil
         else { return }
+        // Written even when empty: from then on only `bound_to` counts.
         let legacy = allowedBindings()
-        guard !legacy.isEmpty else { return }
         try write(try allowedForWriting(), to: allowedFile, bindings: legacy)
-    }
-
-    /// The projects a file from before connections had bindings of their own binds folders to, by folder.
-    private func storedLegacy(of file: URL) -> LegacyFolders? {
-        guard let data = try? JSONFile.read(file) else { return nil }
-        return try? JSONDecoder().decode(LegacyFolders.self, from: data)
     }
 
     /// Fails when an automation of the project at `project`, `nil` for none, may not take one of `names`: one bound
@@ -1223,28 +1217,6 @@ private struct StoredConnections: Codable {
     }
 }
 
-/// The folders of a file from before connections had bindings of their own, with the project each was bound to.
-private struct LegacyFolders: Decodable {
-    private struct Folder: Decodable {
-        var name: String
-        var project: String?
-    }
-
-    /// The project of each bound folder, by folder.
-    var folderProjects: [String: String]
-
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let folders = (try? container.decodeIfPresent([Folder].self, forKey: .folders)) ?? []
-        folderProjects = Dictionary(folders.compactMap { folder in folder.project.map { (folder.name, $0) } }) {
-            first, _ in first
-        }
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case folders
-    }
-}
 
 extension [Connection] {
     fileprivate func named(_ name: String) -> Connection? {

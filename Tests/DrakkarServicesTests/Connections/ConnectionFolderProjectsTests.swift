@@ -92,7 +92,7 @@ struct ConnectionFolderProjectsTests {
         #expect(await config.snapshot().binding(of: "tracker") == ConnectionBinding(projects: [Self.shop], scratch: true))
     }
 
-    @Test("A copy from before own bindings: its folder's project and the old connections.json's stay, once")
+    @Test("A copy from before own bindings: its folders' projects stay, once; connections.json's bind nothing")
     func legacyCopy() async throws {
         let live = #"""
             {"version":2,"connections":[{"name":"primrose.API_KEY","kind":"secret"},{"name":"tracker","kind":"secret"},
@@ -109,9 +109,9 @@ struct ConnectionFolderProjectsTests {
 
         var shown = await config.snapshot()
         #expect(shown.fileProblem == nil)
-        // The copy's project wins; one only connections.json had stays the folder's; outside folders nobody's.
+        // The copy's project stays; one only connections.json had binds nothing: agents write that file.
         #expect(shown.bindings.folder("primrose") == ConnectionBinding(projects: [Self.primrose]))
-        #expect(shown.bindings.folder("shop") == ConnectionBinding(projects: [Self.shop]))
+        #expect(shown.bindings.folder("shop").isEmpty)
         #expect(shown.binding(of: "tracker").isEmpty)
         // What automations reached before, they reach still; agents get nothing they did not get.
         #expect(shown.reaches("primrose.API_KEY", as: .project(Self.primrose)))
@@ -126,7 +126,8 @@ struct ConnectionFolderProjectsTests {
         #expect(!(try String(contentsOf: liveFile, encoding: .utf8)).contains("\"project\""))
         #expect(try json(allowedFile)["projects"] == nil)
         shown = await config.snapshot()
-        #expect(shown.bindings.folder("shop") == ConnectionBinding(projects: [Self.shop]))
+        #expect(shown.bindings.folder("shop").isEmpty)
+        #expect(try json(allowedFile)["bound_to"] != nil)
         #expect(shown.bindings.folder("primrose") == ConnectionBinding(projects: [Self.primrose]))
     }
 

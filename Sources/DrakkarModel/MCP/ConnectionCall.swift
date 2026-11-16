@@ -49,6 +49,9 @@ package protocol ConnectionGateway: Sendable {
         arguments: [String: JSONValue],
         for caller: ConnectionCaller
     ) async -> MCPToolResult
+
+    /// Stops every server it keeps, as its process ends: a server need not end with its input.
+    func stopAll() async
 }
 
 /// `connection_call` and what `connection_list` says of each connection, as every machine's agents get them.

@@ -169,6 +169,11 @@ extension UIProbe {
         accessibleElements(in: window).contains { $0.name == text }
     }
 
+    /// Whether `window` shows a text that starts with `start`: a sentence whose quieter end is part of the same text.
+    func showsText(startingWith start: String, in window: NSWindow) -> Bool {
+        accessibleElements(in: window).contains { $0.name.hasPrefix(start) }
+    }
+
     /// The texts read after the first element of `window` that reads `anchor`, in reading order, up to `count`
     /// of them: the lines under a head or a button, such as the groups and rows of a yellow Allow box.
     func texts(after anchor: String, count: Int, in window: NSWindow) -> [String] {

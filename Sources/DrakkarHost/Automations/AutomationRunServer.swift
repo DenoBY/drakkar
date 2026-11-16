@@ -70,6 +70,11 @@ package struct AutomationRunServer: Sendable {
         now = parts.now
     }
 
+    /// Stops the servers the run's gateway started, as the run's server ends.
+    package func stopConnections() async {
+        await gateway.stopAll()
+    }
+
     /// The responder that answers this server's messages.
     package var responder: MCPStdioResponder {
         MCPStdioResponder(

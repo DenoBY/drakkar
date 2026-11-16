@@ -107,8 +107,7 @@ struct MacConnectionGatewayTests {
         #expect(changed.text != first.text)
         #expect(fixture.starts == 2)
 
-        try await Task.sleep(for: .seconds(2))
-        #expect(await fixture.gateway.running.isEmpty)
+        #expect(await eventually { await fixture.gateway.running.isEmpty })
     }
 
     @Test("A plain secret is no server: the agent is told where it is")

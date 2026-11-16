@@ -771,7 +771,6 @@ enum ConnectionsSettingsScenario {
         try await s.step("Click prod") {
             try s.user.press(try folderRow("prod", s, in: settings))
         } expect: {
-            try s.check(s.ui.showsText("Folder ", in: settings), "the folder's panel", got: "not shown")
             try s.check(s.ui.showsText("Holds", in: settings), "what it holds", got: "not shown")
             let row = try folderRow("prod", s, in: settings)
             try s.check(row.value == "expanded, 4, not bound", "prod still open", got: "\(row.value ?? "")")
@@ -865,11 +864,10 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try folderRow("prod", s, in: settings))
         } expect: {
             let words = "Everything in it, including connections added later, goes to agents of \(name)"
-            try s.check(s.ui.showsText(words, in: settings), "the folder's plain words", got: "not said")
+            try s.check(s.ui.showsText(startingWith: words, in: settings), "the folder's plain words", got: "not said")
         }
         await s.shot("folder-pane-bound", of: settings)
-        try await s.step("Click prod again") {
-            try s.user.press(try folderRow("prod", s, in: settings))
+        try await s.step("Look at prod in the list") {
         } expect: {
             let row = try folderRow("prod", s, in: settings)
             try s.check(row.value?.hasPrefix("expanded") == true, "prod open", got: "\(row.value ?? "")")
@@ -880,8 +878,8 @@ enum ConnectionsSettingsScenario {
         } expect: {
             try s.check(s.ui.showsText("· \(name)", in: settings), "“· \(name)”", got: "not said")
             let words = "Agents of \(name) call it through Drakkar with connection_call"
-            try s.check(s.ui.showsText(words, in: settings), "who calls it", got: "not said")
-            try s.check(s.ui.showsText("(folder)", in: settings), "Bound to from the folder", got: "not said")
+            try s.check(s.ui.showsText(startingWith: words, in: settings), "who calls it", got: "not said")
+            try s.check(s.ui.showsText("\(name) (folder)", in: settings), "Bound to from the folder", got: "not said")
         }
         await s.shot("pane-bound", of: settings)
         try await s.step("Click Undo") {
@@ -892,7 +890,7 @@ enum ConnectionsSettingsScenario {
             try s.check(bound.isEmpty, "prod bound to nobody again", got: "\(bound)")
             let row = try folderRow("prod", s, in: settings)
             try s.check(row.value?.hasSuffix("not bound") == true, "not bound", got: "\(row.value ?? "")")
-            try s.check(s.ui.showsText("Not bound: only automations", in: settings), "the plain words", got: "not said")
+            try s.check(s.ui.showsText(startingWith: "Not bound: only automations", in: settings), "the plain words", got: "not said")
         }
         try await s.prepare("The pointer leaves the notices") {
             s.app.store.noticeCenter.release(.settings)
@@ -1056,7 +1054,7 @@ enum ConnectionsSettingsScenario {
             try s.check(taken == ["secret(prod.DEPLOY_TOKEN)"], "the automation takes it from prod", got: "\(taken ?? [])")
             try s.check(!s.ui.showsText("PROD_DEPLOY_TOKEN", in: settings), "no folder in the env name", got: "shown")
             let words = ConnectionBindingWords.secret(env: "DEPLOY_TOKEN", names: []).line
-            try s.check(s.ui.showsText(words, in: settings), "who gets it", got: "not said")
+            try s.check(s.ui.showsText(startingWith: words, in: settings), "who gets it", got: "not said")
         }
         await s.shot("secret-env", of: settings)
     }

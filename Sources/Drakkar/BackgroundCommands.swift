@@ -54,7 +54,9 @@ enum BackgroundCommands {
                 wakeApp: { await wakeApp(processes, environment) },
                 serverVersion: version
             )
-            await DarwinStandardIO.serve(AutomationRunServer(runID: runID, parts: parts, machine: machine).responder)
+            let server = AutomationRunServer(runID: runID, parts: parts, machine: machine)
+            await DarwinStandardIO.serve(server.responder)
+            await server.stopConnections()
             return 0
         case .mcpLaunch(let connection):
             return await launch(connection, connections, environment)

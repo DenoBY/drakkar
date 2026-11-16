@@ -139,6 +139,8 @@ package actor HostDaemon: HostDaemonControl {
             await engine.accept(transport)
         }
         // The socket closed: the daemon gives way or stops, and ends its process once the caller has its answer.
+        // The servers its gateway keeps for agents go first: a server need not end with its input.
+        await engine.stopConnections()
         await daemon.serverClosed()
         while true {
             try? await Task.sleep(for: .seconds(3600))

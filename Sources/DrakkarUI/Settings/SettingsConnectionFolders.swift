@@ -95,7 +95,7 @@ struct ConnectionFolderRow: View {
             (isExpanded ? "expanded, \(count)" : "collapsed, \(count)") + ", " + (bound.isEmpty ? "not bound" : bound)
         )
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { toggle() }
+        .accessibilityAction { pick() }
     }
 
     private func toggle() {
