@@ -368,7 +368,7 @@ package enum Keymap {
         ),
         KeyCommand(
             id: "markdownPreview",
-            name: "Markdown preview",
+            name: "Preview",
             group: "WINDOW",
             defaultKeys: "⌥⌘P",
             selector: "cycleMarkdownView:"
