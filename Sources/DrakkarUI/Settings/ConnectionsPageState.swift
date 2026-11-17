@@ -159,8 +159,6 @@ struct ConnectionContextMenu: Equatable {
     enum Target: Equatable {
         case connection(String)
         case folder(String)
-        /// The BOUND TO menu of `Change` at a binding.
-        case bound(ConnectionBindingChange.Target)
     }
 
     var target: Target

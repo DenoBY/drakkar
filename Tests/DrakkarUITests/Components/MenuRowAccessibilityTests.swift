@@ -46,6 +46,17 @@ struct MenuRowAccessibilityTests {
         #expect(!other.isAccessibilitySelected())
     }
 
+    @Test("A ticked row reads as selected; one with its ✓ room empty does not")
+    func ticked() throws {
+        var on = MenuItem("Shop") {}
+        on.tick = true
+        var off = MenuItem("drakkar") {}
+        off.tick = false
+        let found = rows([.item(on), .item(off)])
+        #expect(try #require(found.first { $0.item.title == "Shop" }).isAccessibilitySelected())
+        #expect(try !#require(found.first { $0.item.title == "drakkar" }).isAccessibilitySelected())
+    }
+
     @Test("Pressing an enabled row picks it; a disabled one refuses and runs nothing")
     func press() throws {
         var picked: [String] = []

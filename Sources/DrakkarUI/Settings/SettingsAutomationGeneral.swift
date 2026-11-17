@@ -1,3 +1,4 @@
+import AppKit
 import DrakkarCore
 import DrakkarModel
 import DrakkarState
@@ -88,6 +89,8 @@ struct AutomationGeneralFields: View {
     var entry: AutomationEntry
     var automation: Automation
     @State private var cronProblem: String?
+    /// Whether the menu of Project is open, which lights its field.
+    @State private var projectMenuOpen = false
     @Environment(\.settingsFonts) private var fonts
 
     private var slug: String { entry.slug }
@@ -218,23 +221,13 @@ struct AutomationGeneralFields: View {
 
     // MARK: - Project
 
-    private static let noProject = ""
-
-    private var projectOptions: [SettingsOption] {
-        let known = model.app.knownProjects.sorted { AutomationsPage.natural($0.name, $1.name) }
-        var options = known.map { project in
-            let isFolder = model.app.project(at: project.root)?.repository.isMultiRepo == true
-            let count = model.app.project(at: project.root)?.repository.projects.count ?? 0
-            return SettingsOption(
-                id: AutomationsPage.projectPath(of: project.root),
-                label: project.name,
-                note: isFolder ? "\(count) repositories" : nil
-            )
+    /// Every project Drakkar knows, A–Z, and No project; the chosen one ticked.
+    private var projectChoices: (projects: [ProjectChoice], pinned: ProjectChoice) {
+        let app = model.app
+        return AutomationsPage.projectChoices(known: app.knownProjects, chosen: automation.projectPath) { project in
+            guard let repository = app.project(at: project.root)?.repository, repository.isMultiRepo else { return nil }
+            return "\(repository.projects.count) repositories"
         }
-        if let path = automation.projectPath, !options.contains(where: { $0.id == path }) {
-            options.append(SettingsOption(id: path, label: AutomationsPage.fallbackProjectName(path)))
-        }
-        return [SettingsOption(id: Self.noProject, label: "No project", isSeparated: !options.isEmpty)] + options
     }
 
     private var projectHint: String {
@@ -250,7 +243,7 @@ struct AutomationGeneralFields: View {
             let machine = machines.machine(of: slug)
             return "Reads the project's place on \(machine.kind == .thisMac ? "this Mac" : machine.name)."
         }
-        let name = projectOptions.first { $0.id == path }?.label ?? AutomationsPage.fallbackProjectName(path)
+        let name = projectChoices.projects.first { $0.id == path }?.name ?? AutomationsPage.fallbackProjectName(path)
         return "Reads \(name) in its main folder, read only. Tasks go to its backlog."
     }
 
@@ -267,18 +260,44 @@ struct AutomationGeneralFields: View {
     }
 
     private var projectRow: some View {
-        AutomationFieldRow(label: "Project") {
-            select(
-                "Project",
-                options: projectOptions,
-                selected: automation.projectPath ?? Self.noProject,
+        let choices = projectChoices
+        let chosen = choices.projects.first(where: \.isTicked) ?? choices.pinned
+        return AutomationFieldRow(label: "Project") {
+            SettingsSelect(
+                options: [SettingsOption(id: chosen.id, label: chosen.name, note: chosen.note)],
+                selected: chosen.id,
+                fieldNote: serverProjectFolder,
                 width: AutomationsMetrics.projectWidth,
-                listWidth: FlowsSettingsMetrics.choiceListWidth,
-                fieldNote: serverProjectFolder
-            ) { id in
-                ui.change(slug) { $0.projectPath = id == Self.noProject ? nil : id }
-            }
+                compact: true,
+                ticksCurrent: true,
+                isOpen: $projectMenuOpen,
+                opensMenu: openProjects(under:),
+                pick: { _ in }
+            )
+            .accessibilityLabel("Project")
+            .accessibilityValue(chosen.name)
             AutomationHint(text: projectHint)
+        }
+    }
+
+    /// Opens the projects under the field: the filter on top, a click picks one and closes.
+    private func openProjects(under view: NSView?) {
+        guard let view, let window = view.window else { return }
+        model.openMenu = nil
+        let fields = self
+        let menu = ProjectChoiceMenu(
+            mode: .single,
+            width: FlowsSettingsMetrics.choiceListWidth,
+            choices: { fields.projectChoices },
+            onPick: { choice in
+                fields.ui.change(fields.slug) {
+                    $0.projectPath = choice.id == AutomationsPage.noProjectID ? nil : choice.id
+                }
+            }
+        )
+        projectMenuOpen = true
+        menu.show(in: window, anchor: view.convert(view.bounds, to: nil), placement: .belowLeading) {
+            fields.projectMenuOpen = false
         }
     }
 

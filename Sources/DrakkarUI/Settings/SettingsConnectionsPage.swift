@@ -446,8 +446,7 @@ struct SettingsConnectionsPage: View {
     @ViewBuilder private var contextMenu: some View {
         if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
             GeometryReader { page in
-                let width = menuWidth(of: menu.target)
-                SettingsMenu(items: items, width: width, leadingSlot: !isBound(menu.target)) { id in
+                SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
                     pick(id, on: menu.target)
                 }
                 .fixedSize()
@@ -460,7 +459,7 @@ struct SettingsConnectionsPage: View {
                 .offset(
                     SettingsFlowsPage.contextOrigin(
                         at: menu.point,
-                        size: CGSize(width: menuWidth(of: menu.target), height: menuHeight),
+                        size: CGSize(width: ConnectionsMetrics.rowMenuWidth, height: menuHeight),
                         in: page.size
                     )
                 )
@@ -481,28 +480,8 @@ struct SettingsConnectionsPage: View {
         case .folder(let name):
             guard folders.contains(where: { $0.name == name }) else { return nil }
             let binding = store.snapshot.bindings.folder(name)
-            return Self.folderMenuItems(projects: model.bindingProjects(holding: binding), binding: binding)
-        case .bound(let bound):
-            let binding = store.binding(of: bound)
-            var folder: ConnectionBinding?
-            if case .connection(let name) = bound, let named = ConnectionName.folder(of: name) {
-                folder = store.snapshot.bindings.folder(named)
-            }
-            return Self.boundItems(
-                projects: model.bindingProjects(holding: binding.union(folder ?? .none)),
-                binding: binding,
-                folder: folder
-            )
+            return Self.folderMenuItems(projects: model.rowMenuBindingProjects(holding: binding), binding: binding)
         }
-    }
-
-    private func isBound(_ target: ConnectionContextMenu.Target) -> Bool {
-        if case .bound = target { return true }
-        return false
-    }
-
-    private func menuWidth(of target: ConnectionContextMenu.Target) -> CGFloat {
-        isBound(target) ? ConnectionsMetrics.boundMenuWidth : ConnectionsMetrics.rowMenuWidth
     }
 
     /// The items of a row's menu: a plain secret has nothing to test, the folders it can move to, and a connection in
@@ -562,7 +541,7 @@ struct SettingsConnectionsPage: View {
     /// - Returns: The items.
     static func folderMenuItems(projects: [ConnectionFolderProject], binding: ConnectionBinding) -> [SettingsMenuItem] {
         var items = [SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData)]
-        items += boundItems(projects: projects, binding: binding, folder: nil, asCurrent: true)
+        items += boundItems(projects: projects, binding: binding)
         items.append(
             SettingsMenuItem(
                 id: "deleteFolder",
@@ -584,8 +563,6 @@ struct SettingsConnectionsPage: View {
         model.openMenu = nil
         state.contextMenu = nil
         switch target {
-        case .bound:
-            break
         case .connection(let name):
             guard let entry = store.entry(named: name) else { return }
             pick(id, on: entry)
@@ -600,7 +577,6 @@ struct SettingsConnectionsPage: View {
 
     private func toggle(_ agent: ConnectionTarget, on target: ConnectionContextMenu.Target) {
         switch target {
-        case .bound(let bound): model.toggleBinding(agent, of: bound)
         case .folder(let name): model.toggleBinding(agent, of: .folder(name))
         case .connection: break
         }

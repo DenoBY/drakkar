@@ -227,6 +227,37 @@ package enum AutomationsPage {
         URL(filePath: path).lastPathComponent
     }
 
+    /// The id of No project among the rows of an automation's Project.
+    static let noProjectID = ""
+
+    /// The rows of an automation's Project, the chosen one ticked.
+    ///
+    /// Every project Drakkar knows, those of groups too, and the chosen one if it no longer knows it, A–Z; then No
+    /// project.
+    ///
+    /// - Parameters:
+    ///   - known: The projects Drakkar knows, as the Welcome list has them.
+    ///   - chosen: The folder of the automation's project, `nil` for none.
+    ///   - note: Words on the right of a project's row, such as `3 repositories`.
+    /// - Returns: The rows of the projects, and No project's.
+    static func projectChoices(
+        known: [Project],
+        chosen: String?,
+        note: (Project) -> String?
+    ) -> (projects: [ProjectChoice], pinned: ProjectChoice) {
+        var projects: [ProjectChoice] = []
+        for project in known {
+            let path = projectPath(of: project.root)
+            guard !projects.contains(where: { $0.id == path }) else { continue }
+            projects.append(ProjectChoice(id: path, name: project.name, isTicked: path == chosen, note: note(project)))
+        }
+        if let chosen, !projects.contains(where: { $0.id == chosen }) {
+            projects.append(ProjectChoice(id: chosen, name: fallbackProjectName(chosen), isTicked: true))
+        }
+        projects.sort { natural($0.name, $1.name) }
+        return (projects, ProjectChoice(id: noProjectID, name: "No project", isTicked: chosen == nil))
+    }
+
     /// What happens to an automation.
     static func rowState(
         of entry: AutomationEntry,

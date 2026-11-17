@@ -539,9 +539,14 @@ struct SettingsSelect: View {
     /// False shows the field in `text-disabled` and keeps its list shut.
     var isEnabled = true
     @Binding var isOpen: Bool
+    /// Opens a menu of the caller's under the field, the view it hangs from given, in place of the list: a menu with a
+    /// filter, such as ``ProjectChoiceMenu``. `isOpen` then only lights the field.
+    var opensMenu: ((NSView?) -> Void)?
     var pick: (String) -> Void
     /// The height of the open list's rows as laid out, for its scroll view.
     @State private var listHeight: CGFloat?
+    /// The field's AppKit view, for ``opensMenu``.
+    @State private var anchor = MenuAnchorBox()
     /// The row under the pointer, lit as the app's own menus light theirs; the current one has its ✓.
     @State private var hoveredOption: String?
     @Environment(\.settingsFonts) private var fonts
@@ -549,6 +554,11 @@ struct SettingsSelect: View {
 
     private var current: SettingsOption? {
         options.first { $0.id == selected } ?? options.first
+    }
+
+    /// Whether the select draws its own open list: open, on, and without a menu of the caller's.
+    private var drawsList: Bool {
+        isOpen && isEnabled && opensMenu == nil
     }
 
     var body: some View {
@@ -561,7 +571,11 @@ struct SettingsSelect: View {
 
     private var field: some View {
         Button {
-            isOpen.toggle()
+            if let opensMenu {
+                opensMenu(anchor.view)
+            } else {
+                isOpen.toggle()
+            }
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let icon = current?.icon { optionIcon(icon, isEnabled: isEnabled) }
@@ -600,11 +614,14 @@ struct SettingsSelect: View {
         }
         .settingsButtonStyle(enabled: isEnabled)
         .disabled(!isEnabled)
+        .background {
+            if opensMenu != nil { MenuAnchor(box: anchor) }
+        }
         .overlay(alignment: listAlignment) {
-            if isOpen && isEnabled && !liftsList { openList }
+            if drawsList && !liftsList { openList }
         }
         .anchorPreference(key: LiftedSettingsListKey.self, value: .bounds) { field in
-            isOpen && isEnabled && liftsList
+            drawsList && liftsList
                 ? LiftedSettingsList(field: field, list: AnyView(liftedList), opensAbove: opensAbove) : nil
         }
     }

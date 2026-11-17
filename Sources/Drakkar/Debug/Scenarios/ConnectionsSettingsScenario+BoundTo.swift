@@ -1,0 +1,75 @@
+#if DEBUG
+import AppKit
+import DrakkarCore
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+extension ConnectionsSettingsScenario {
+    /// BOUND TO under Change offers every project Drakkar knows, a closed one of a Welcome group among them: the filter
+    /// narrows it whatever the case, ↵ ticks the lit project and the menu stays, Esc empties the filter and a second
+    /// Esc closes the menu.
+    static func boundToFilter(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
+        let repo = try await s.prepare("Make the repository atlas") {
+            try await s.disk.makeGitRepository("atlas")
+        }
+        _ = try await s.openProject(repo)
+        let path = try await s.prepare("atlas goes to the group Work on Welcome, its tab closes, Settings comes back") {
+            let store = s.app.store
+            let project = try s.ui.project(at: repo)
+            let root = project.project.root
+            _ = store.addGroup("Work", moving: root)
+            store.closeProject(project)
+            settings.orderFront(nil)
+            store.isSettingsInFront = true
+            return try s.found(ConnectionReach.key(root.path(percentEncoded: false)), "its path")
+        }
+        let open = try s.found(s.app.store.projects.first?.project.name, "a project open")
+
+        try await s.step("Click the folder empty") {
+            try s.user.press(try folderRow("empty", s, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Holds", in: settings), "the folder's panel", got: "not shown")
+            _ = try s.ui.accessibleButton("Change Bound to", in: settings)
+        }
+        try await s.step("Click Change at Bound to") {
+            try s.user.press(try s.ui.accessibleButton("Change Bound to", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("BOUND TO", in: settings), "the Bound to heading", got: "not shown")
+            let titles = s.ui.projectChoiceTitles(in: settings)
+            try s.check(titles.first == open, "the open project \(open) first", got: "\(titles)")
+            try s.check(titles.contains("atlas"), "atlas, closed and in a group", got: "\(titles)")
+            try s.check(titles.last == ConnectionsStore.scratchName, "Scratch last", got: "\(titles)")
+            let atlas = try s.ui.menuItem("atlas", in: settings)
+            try s.check(!atlas.isAccessibilitySelected(), "atlas not ticked", got: "ticked")
+        }
+        try await s.step("Type TLA") {
+            s.user.type("TLA", in: settings)
+        } expect: {
+            let titles = s.ui.projectChoiceTitles(in: settings)
+            try ScenarioCheckFailure.requireEqual(titles, ["atlas", ConnectionsStore.scratchName], "the rows")
+        }
+        await s.shot("bound-to-filter", of: settings)
+        try await s.step("Press ↵") {
+            s.user.type("\n", in: settings)
+        } expect: {
+            let bound = connections.snapshot.bindings.folder("empty").projects
+            try s.check(bound.contains(path), "empty bound to atlas", got: "\(bound)")
+            let atlas = try s.ui.menuItem("atlas", in: settings)
+            try s.check(atlas.isAccessibilitySelected(), "atlas ticked, the menu open", got: "not ticked")
+        }
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: settings)
+        } expect: {
+            let titles = s.ui.projectChoiceTitles(in: settings)
+            try s.check(titles.contains(open), "the filter emptied, \(open) back", got: "\(titles)")
+        }
+        try await s.step("Press Esc again") {
+            s.user.pressInFocus("\u{1b}", [], in: settings)
+        } expect: {
+            let titles = s.ui.projectChoiceTitles(in: settings)
+            try s.check(titles.isEmpty, "the menu closed", got: "\(titles)")
+        }
+    }
+}
+#endif

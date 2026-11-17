@@ -1,14 +1,51 @@
 import AppKit
 import DrakkarCore
 
+/// The search row of a menu, as the branch menu has it: a muted magnifier, then a borderless field.
+enum MenuSearchRow {
+    /// The row's height, the icon and where the field starts.
+    static let height = Scale.length(32)
+    static let icon: CGFloat = 14
+    static let iconX = Scale.length(8)
+    static let iconTop = ((height - icon) / 2).rounded()
+    static let fieldX = iconX + icon + Scale.length(8)
+
+    /// Makes the field, `placeholder` muted in it.
+    static func field(placeholder: String) -> NSTextField {
+        let field = NSTextField()
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: DesignTokens.Text.body.nsFont]
+        )
+        field.font = DesignTokens.Text.body.nsFont
+        field.textColor = Theme.Color.textPrimary.nsColor
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        return field
+    }
+
+    /// Makes the magnifier before the field.
+    static func iconView() -> IconView {
+        IconView(.search, size: icon, color: Theme.Color.textMuted)
+    }
+
+    /// Lays out `icon` and `field` in the row whose top left is `origin`, the field ending at `right`.
+    static func place(icon: NSView?, field: NSTextField, at origin: NSPoint, right: CGFloat) {
+        icon?.frame = NSRect(x: origin.x + iconX, y: origin.y + iconTop, width: Self.icon, height: Self.icon)
+        let fieldHeight = field.fittingSize.height
+        field.frame = NSRect(
+            x: origin.x + fieldX,
+            y: origin.y + (height - fieldHeight) / 2,
+            width: max(0, right - origin.x - fieldX),
+            height: fieldHeight
+        )
+    }
+}
+
 /// Sizes of menus: row menu, tab menu, "+" menu, branch menu.
 private enum MenuMetrics {
-    /// The search row of the branch menu: its height, icon and where the field starts.
-    static let searchHeight = Scale.length(32)
-    static let searchIcon: CGFloat = 14
-    static let searchIconX = Scale.length(8)
-    static let searchIconTop = ((searchHeight - searchIcon) / 2).rounded()
-    static let searchFieldX = searchIconX + searchIcon + Scale.length(8)
+    /// Room the branch menu's search field leaves at the right of the row.
     static let searchFieldRight = Scale.length(38)
     /// Gap between the anchor and the menu.
     static let anchorGap = Scale.length(4)
@@ -114,6 +151,8 @@ package struct MenuItem {
     package var searchText: String?
     /// Shown only while a search matches it, such as the branch of an agent's copy.
     package var isSearchOnly = false
+    /// The part of the title a filter found, on `search-match`.
+    package var titleMatch: Range<String.Index>?
     /// Title in mono, as branch names are.
     package var monoTitle = false
     /// Makes the view of the left column in place of an icon or glyph, such as a project's status
@@ -325,21 +364,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         self.footnote = footnote.map {
             TextLabel($0, style: DesignTokens.Text.caption, color: Theme.Color.textMuted).wraps()
         }
-        if let searchPlaceholder {
-            let field = NSTextField()
-            field.placeholderAttributedString = NSAttributedString(
-                string: searchPlaceholder,
-                attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: DesignTokens.Text.body.nsFont]
-            )
-            field.font = DesignTokens.Text.body.nsFont
-            field.textColor = Theme.Color.textPrimary.nsColor
-            field.isBordered = false
-            field.drawsBackground = false
-            field.focusRingType = .none
-            searchField = field
-        } else {
-            searchField = nil
-        }
+        searchField = searchPlaceholder.map(MenuSearchRow.field(placeholder:))
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
@@ -365,7 +390,7 @@ package final class PopupMenu: Surface, OverlayMenu {
             addSubview(note)
         }
         if let searchField {
-            let icon = IconView(.search, size: MenuMetrics.searchIcon, color: Theme.Color.textMuted)
+            let icon = MenuSearchRow.iconView()
             icon.identifier = NSUserInterfaceItemIdentifier("searchIcon")
             addSubview(icon)
             addSubview(searchField)
@@ -637,7 +662,7 @@ package final class PopupMenu: Surface, OverlayMenu {
 
     /// The height that shows every row: the list, the search row and the padding.
     private var contentHeight: CGFloat {
-        let searchHeight: CGFloat = searchField == nil ? 0 : MenuMetrics.searchHeight
+        let searchHeight: CGFloat = searchField == nil ? 0 : MenuSearchRow.height
         return list.frame.height + DesignTokens.Space.s6 * 2 + searchHeight + hintsHeight + footnoteHeight
     }
 
@@ -839,21 +864,13 @@ package final class PopupMenu: Surface, OverlayMenu {
         let padding = DesignTokens.Space.s6
         var top = padding
         if let searchField {
-            let iconView = subviews.first { $0.identifier?.rawValue == "searchIcon" }
-            iconView?.frame = NSRect(
-                x: padding + MenuMetrics.searchIconX,
-                y: top + MenuMetrics.searchIconTop,
-                width: MenuMetrics.searchIcon,
-                height: MenuMetrics.searchIcon
+            MenuSearchRow.place(
+                icon: subviews.first { $0.identifier?.rawValue == "searchIcon" },
+                field: searchField,
+                at: NSPoint(x: padding, y: top),
+                right: bounds.width - padding + MenuSearchRow.fieldX - MenuMetrics.searchFieldRight
             )
-            let fieldHeight = searchField.fittingSize.height
-            searchField.frame = NSRect(
-                x: padding + MenuMetrics.searchFieldX,
-                y: top + (MenuMetrics.searchHeight - fieldHeight) / 2,
-                width: bounds.width - padding * 2 - MenuMetrics.searchFieldRight,
-                height: fieldHeight
-            )
-            top += MenuMetrics.searchHeight
+            top += MenuSearchRow.height
         }
         scrollView.frame = NSRect(
             x: borderWidth,
@@ -1129,6 +1146,17 @@ final class MenuRowView: Surface {
                 )
             )
             title.attributedStringValue = text
+        } else if let match = item.titleMatch {
+            let text = NSMutableAttributedString(
+                string: item.title,
+                attributes: [.font: font, .foregroundColor: foreground.nsColor]
+            )
+            text.addAttribute(
+                .backgroundColor,
+                value: Theme.Color.searchMatch.nsColor,
+                range: NSRange(match, in: item.title)
+            )
+            title.attributedStringValue = text
         }
         titleDot = item.titleDot.map { StatusDotView($0, diameter: Metrics.dotMedium) }
         let quiet = disabled ?? Theme.Color.textMuted
@@ -1349,8 +1377,8 @@ final class MenuRowView: Surface {
 
     override func isAccessibilityEnabled() -> Bool { item.isEnabled }
 
-    /// The current tab or branch of a list, which the menu shows highlighted as it opens.
-    override func isAccessibilitySelected() -> Bool { item.isCurrent }
+    /// The current tab or branch of a list, which the menu shows highlighted as it opens, or a ticked row.
+    override func isAccessibilitySelected() -> Bool { item.isCurrent || item.tick == true }
 
     /// Picks the item as a click without ⇧ does.
     override func accessibilityPerformPress() -> Bool {

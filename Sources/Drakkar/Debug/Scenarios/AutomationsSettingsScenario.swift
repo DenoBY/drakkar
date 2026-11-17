@@ -54,6 +54,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
+            "Sources/DrakkarUI/Components/ProjectChoiceMenu.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationFiles.swift",
             "Sources/DrakkarUI/Settings/SettingsTreeNameRow.swift",
             "Sources/DrakkarUI/Settings/SettingsTreeKeys.swift",
@@ -75,7 +76,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarServices/Claude/Headless/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now (an icon) with the fake agent, "
-            + "Runs, Tasks at once last on General and in the file, the "
+            + "Runs, Tasks at once last on General and in the file, Project offering a closed project of a Welcome "
+            + "group with its filter, the "
             + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
             + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools with a tool of a "
             + "folder bound to another project, Delete and Undo, "
@@ -144,6 +146,7 @@ enum AutomationsSettingsScenario {
         }
         await s.shot("general", of: settings)
         try await tasksAtOnce(s, settings: settings, folder: folder)
+        try await projectFilter(s, settings: settings)
 
         try await waitForAllow(s, settings: settings, folder: folder)
         try await previewPrompt(s, settings: settings)

@@ -330,25 +330,51 @@ struct ConnectionFoldersListTests {
     }
 
     @Test("BOUND TO of a connection in a folder: the folder's projects ticked, grey and from folder; its own ticked")
-    func boundItems() {
+    func boundChoices() {
         let projects = [
             ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
             ConnectionFolderProject(path: "/p/shop", name: "Shop"),
             ConnectionFolderProject(path: "/p/drakkar", name: "Drakkar"),
         ]
-        let items = SettingsConnectionsPage.boundItems(
+        let choices = SettingsConnectionsPage.boundChoices(
             projects: projects,
             binding: ConnectionBinding(projects: ["/p/shop"]),
             folder: ConnectionBinding(projects: ["/p/primrose/"])
         )
-        #expect(items.map(\.label) == ["Bound to", "Primrose", "Shop", "Drakkar", "Scratch"])
-        let primrose = items.first { $0.label == "Primrose" }
+        #expect(choices.projects.map(\.name) == ["Primrose", "Shop", "Drakkar"])
+        #expect(choices.pinned.name == "Scratch" && !choices.pinned.isTicked)
+        let primrose = choices.projects.first { $0.name == "Primrose" }
         #expect(primrose?.isTicked == true && primrose?.isEnabled == false && primrose?.note == "from folder")
-        #expect(items.filter { $0.isTicked == true }.map(\.label) == ["Primrose", "Shop"])
-        #expect(items.last?.startsSection == true)
-        #expect(SettingsConnectionsPage.boundAgent(of: items[2].id) == .project("/p/shop"))
-        #expect(SettingsConnectionsPage.boundAgent(of: items[4].id) == .scratch)
+        #expect(choices.projects.filter(\.isTicked).map(\.name) == ["Primrose", "Shop"])
+        #expect(SettingsConnectionsPage.boundAgent(ofChoice: choices.projects[1].id) == .project("/p/shop"))
+        #expect(SettingsConnectionsPage.boundAgent(ofChoice: choices.pinned.id) == .scratch)
         #expect(SettingsConnectionsPage.boundAgent(of: "rename") == nil)
+    }
+
+    @Test("BOUND TO lists the open projects in tab order, then every other known one and the bound closed ones A–Z")
+    func bindingProjectsOrder() {
+        let open = [
+            ConnectionFolderProject(path: "/p/drakkar", name: "drakkar"),
+            ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
+        ]
+        // As the Welcome list has them: grouped ones among them, the open ones too.
+        let known = [
+            ConnectionFolderProject(path: "/p/shop", name: "Shop"),
+            ConnectionFolderProject(path: "/w/billing", name: "billing-service"),
+            ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
+            ConnectionFolderProject(path: "/p/app10", name: "app10"),
+            ConnectionFolderProject(path: "/p/app9", name: "app9"),
+        ]
+        let projects = SettingsModel.bindingProjects(
+            open: open,
+            known: known,
+            bound: ["/gone/atlas/", "/p/shop"],
+            name: { URL(filePath: $0).lastPathComponent }
+        )
+        #expect(
+            projects.map(\.name) == ["drakkar", "Primrose", "app9", "app10", "atlas", "billing-service", "Shop"]
+        )
+        #expect(projects.first { $0.name == "atlas" }?.path == "/gone/atlas")
     }
 }
 

@@ -50,6 +50,8 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/ConnectionDialogParts.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionFolders.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionBinding.swift",
+            "Sources/DrakkarUI/Components/ProjectChoiceMenu.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionDrag.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
@@ -69,7 +71,8 @@ enum ConnectionsSettingsScenario {
             + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from its menu, asking first while automations of none use it, its chip, the panel's line and Undo; a "
-            + "move into a bound folder asks the same and has Undo"
+            + "move into a bound folder asks the same and has Undo; BOUND TO under Change offers a closed project of "
+            + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -89,6 +92,7 @@ enum ConnectionsSettingsScenario {
         try await importFromAgent(s, settings: settings, connections: connections, live: live)
         try await folders(s, settings: settings, connections: connections, live: live)
         try await bindFolder(s, settings: settings, connections: connections, live: live)
+        try await boundToFilter(s, settings: settings, connections: connections)
     }
 
     private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {
@@ -1189,8 +1193,7 @@ enum ConnectionsSettingsScenario {
     }
 
     /// The row of a folder, which reads whether it is open and how many it holds.
-    private static func folderRow(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> AccessibleElement
-    {
+    static func folderRow(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> AccessibleElement {
         try s.found(
             s.ui.accessibleButtons(name, in: window).first {
                 $0.value?.contains("expanded") == true || $0.value?.contains("collapsed") == true

@@ -10,6 +10,26 @@ import Testing
 @MainActor
 @Suite("What Settings › Automations works out from the stores")
 struct AutomationsPageTests {
+    @Test("Project lists every known project A–Z, those of groups too, and the chosen one Drakkar no longer knows")
+    func projectChoices() {
+        let known = [
+            Project(root: URL(filePath: "/p/shop/", directoryHint: .isDirectory), name: "Shop"),
+            Project(root: URL(filePath: "/w/billing"), name: "billing-service", group: "Work"),
+            Project(root: URL(filePath: "/p/drakkar"), name: "drakkar"),
+        ]
+        let choices = AutomationsPage.projectChoices(known: known, chosen: "/gone/atlas") { project in
+            project.name == "drakkar" ? "3 repositories" : nil
+        }
+        #expect(choices.projects.map(\.name) == ["atlas", "billing-service", "drakkar", "Shop"])
+        #expect(choices.projects.filter(\.isTicked).map(\.id) == ["/gone/atlas"])
+        #expect(choices.projects.first { $0.name == "Shop" }?.id == "/p/shop")
+        #expect(choices.projects.first { $0.name == "drakkar" }?.note == "3 repositories")
+        #expect(choices.pinned.name == "No project" && !choices.pinned.isTicked)
+        let none = AutomationsPage.projectChoices(known: known, chosen: nil) { _ in nil }
+        #expect(none.pinned.isTicked && none.pinned.id == AutomationsPage.noProjectID)
+        #expect(none.projects.count == 3)
+    }
+
     @Test("A server's When note tells this Mac's zone, and the time the server runs it at in its own")
     func serverClock() throws {
         var calendar = Calendar(identifier: .gregorian)

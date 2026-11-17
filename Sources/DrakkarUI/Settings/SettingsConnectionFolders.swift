@@ -301,23 +301,71 @@ extension SettingsModel {
         }
     }
 
-    /// The projects a BOUND TO menu offers: the open ones in the order of their tabs, then those `binding` holds that
-    /// are closed.
+    /// The projects BOUND TO offers: every project Drakkar knows, those of groups too, and those `binding` holds that it
+    /// no longer knows; the open ones first in the order of their tabs, then the rest A–Z.
     func bindingProjects(holding binding: ConnectionBinding) -> [ConnectionFolderProject] {
-        var projects: [ConnectionFolderProject] = []
-        for store in app.projects {
-            let project = store.project
-            guard let path = ConnectionReach.key(AutomationsPage.projectPath(of: project.root)),
-                !projects.contains(where: { $0.path == path })
-            else { continue }
-            projects.append(ConnectionFolderProject(path: path, name: project.name))
-        }
+        Self.bindingProjects(
+            open: openBindingProjects(),
+            known: app.knownProjects.compactMap(Self.folderProject),
+            bound: Array(binding.projects),
+            name: app.connections.projectName(at:)
+        )
+    }
+
+    /// The projects a folder's row menu offers under BOUND TO: the open ones in the order of their tabs, then those
+    /// `binding` holds that are closed.
+    func rowMenuBindingProjects(holding binding: ConnectionBinding) -> [ConnectionFolderProject] {
+        var projects = openBindingProjects()
         let store = app.connections
         for path in binding.projects.compactMap(ConnectionReach.key).sorted()
         where !projects.contains(where: { $0.path == path }) {
             projects.append(ConnectionFolderProject(path: path, name: store.projectName(at: path)))
         }
         return projects
+    }
+
+    /// The projects open in tabs, in their order.
+    private func openBindingProjects() -> [ConnectionFolderProject] {
+        var projects: [ConnectionFolderProject] = []
+        for store in app.projects {
+            guard let project = Self.folderProject(store.project),
+                !projects.contains(where: { $0.path == project.path })
+            else { continue }
+            projects.append(project)
+        }
+        return projects
+    }
+
+    /// `project` as bindings keep it.
+    private static func folderProject(_ project: Project) -> ConnectionFolderProject? {
+        ConnectionReach.key(AutomationsPage.projectPath(of: project.root)).map {
+            ConnectionFolderProject(path: $0, name: project.name)
+        }
+    }
+
+    /// The projects of BOUND TO: `open` first as they come, then the rest of `known` and of `bound` A–Z, each once.
+    ///
+    /// - Parameters:
+    ///   - open: The projects open in tabs, in their order.
+    ///   - known: Every project Drakkar knows, as the Welcome list has them.
+    ///   - bound: The projects the binding holds, as it keeps them.
+    ///   - name: The name of a bound project Drakkar no longer knows.
+    /// - Returns: The projects in the menu's order.
+    static func bindingProjects(
+        open: [ConnectionFolderProject],
+        known: [ConnectionFolderProject],
+        bound: [String],
+        name: (String) -> String
+    ) -> [ConnectionFolderProject] {
+        var seen = Set(open.map(\.path))
+        var rest: [ConnectionFolderProject] = []
+        for project in known where seen.insert(project.path).inserted {
+            rest.append(project)
+        }
+        for path in bound.compactMap(ConnectionReach.key) where seen.insert(path).inserted {
+            rest.append(ConnectionFolderProject(path: path, name: name(path)))
+        }
+        return open + rest.sorted { AutomationsPage.natural($0.name, $1.name) }
     }
 
     /// Turns the agents of `agent` in or out of the binding of `target`; when that stops automations, it asks first.
@@ -338,6 +386,7 @@ extension SettingsModel {
         // The menu stays under a dialog otherwise.
         connectionsPage.contextMenu = nil
         openMenu = nil
+        if let window, let host = OverlayHost.of(window) { host.dismissMenus() }
         var count = 1
         if case .folder(let folder) = target {
             count = store.snapshot.folders.first { $0.name == folder }?.connections.count ?? 0

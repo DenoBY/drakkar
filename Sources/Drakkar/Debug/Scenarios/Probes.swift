@@ -250,9 +250,19 @@ struct UIProbe {
         .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
     }
 
-    /// The item of an open pop-up menu in `window` titled `title`, found by its accessibility label.
+    /// The rows of the open ``ProjectChoiceMenu`` in `window` top to bottom, by their titles: the projects the filter
+    /// leaves, or `No projects match`, and Scratch or No project.
+    func projectChoiceTitles(in window: NSWindow) -> [String] {
+        views(in: window).compactMap { $0 as? ProjectChoiceMenu }.flatMap(Self.subtree)
+            .filter { $0.accessibilityRole() == .menuItem && !$0.isHiddenOrHasHiddenAncestor && Self.isOnScreen($0) }
+            .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
+            .compactMap { $0.accessibilityLabel() }
+    }
+
+    /// The item of an open pop-up menu in `window` titled `title`, found by its accessibility label: of a
+    /// ``PopupMenu`` or of another menu of the overlay, such as ``ProjectChoiceMenu``.
     func menuItem(_ title: String, in window: NSWindow) throws(ScenarioCheckFailure) -> NSView {
-        let menus = views(in: window).compactMap { $0 as? PopupMenu }
+        let menus = views(in: window).filter { $0 is any OverlayMenu }
         guard !menus.isEmpty else { throw ScenarioCheckFailure(expected: "a menu open", actual: "no menu") }
         let items = menus.flatMap { Self.subtree($0) }.filter {
             $0.accessibilityRole() == .menuItem && Self.isOnScreen($0)
