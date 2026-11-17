@@ -87,7 +87,7 @@ struct SharePartsTests {
         #expect(WorkspaceSettingsForm.sharePartsLink(["commands"]) == "Share commands with all machines")
         #expect(
             WorkspaceSettingsForm.sharePartsHint(".claude/")
-                == "Picks folders of .claude/ to keep the same on every machine"
+                == "Picks folders and files of .claude/ to keep the same on every machine"
         )
         #expect(
             WorkspaceSettingsForm.sharePartsLink(["skills", "agents", "commands", "hooks", "settings.json"])

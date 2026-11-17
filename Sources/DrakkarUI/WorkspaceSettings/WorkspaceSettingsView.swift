@@ -948,25 +948,26 @@ struct WorkspaceSettingsView: View {
         .font(font)
     }
 
-    /// `Includes settings.local.json, each machine's own · Share skills, agents and commands with all machines` under
-    /// `.claude/` of the machine's own files: the link opens Share parts of `.claude/`.
+    /// The note and the link under `.claude/` of the machine's own files.
+    ///
+    /// `Includes settings.local.json, each machine's own`, and under it `Share skills, agents and commands with all
+    /// machines`, which opens Share parts of `.claude/`. Each wraps rather than cut short: on one line the note lost
+    /// its end to the link.
     private func sharePartsLine(_ row: WorkspaceCopyRow, _ parts: [SharePart]) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
         let form = form
         let machines = machines
-        return HStack(spacing: DesignTokens.Space.s6) {
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
             Text(WorkspaceSettingsForm.includesOwnNote(form.ownFiles(inside: row)))
                 .foregroundStyle(Theme.Color.textMuted.color)
-                .lineLimit(1)
-            Text("·").foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
             SettingsLink(title: WorkspaceSettingsForm.sharePartsLink(parts.map(\.name)), font: font, hovers: true) {
                 machines.askToShare(row)
             }
-            .lineLimit(1)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .help(WorkspaceSettingsForm.sharePartsHint(row.title))
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .font(font)
         .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
         .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)

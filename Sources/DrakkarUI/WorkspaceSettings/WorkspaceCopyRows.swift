@@ -338,16 +338,16 @@ extension WorkspaceSettingsForm {
     /// How many names the link names before `and N more`.
     private static let sharePartsNamed = 3
 
-    /// The tooltip of the link: `Picks folders of .claude/ to keep the same on every machine`.
+    /// The tooltip of the link: `Picks folders and files of .claude/ to keep the same on every machine`.
     static func sharePartsHint(_ folder: String) -> String {
-        "Picks folders of \(folder) to keep the same on every machine"
+        "Picks folders and files of \(folder) to keep the same on every machine"
     }
 
     /// The item of the menu of an agent's settings folder of the machine's own files: it asks which of its folders.
     static let sharePartsItemTitle = "Share with all machines…"
     /// The tooltip of Share with all machines… of an agent's settings folder.
-    static let sharePartsItemHint = "Picks folders of it to keep the same on every machine"
-    /// What Share with all machines… says at its right, grey, once every folder it offers is shared.
+    static let sharePartsItemHint = "Picks folders and files of it to keep the same on every machine"
+    /// What Share with all machines… says at its right, grey, once everything it offers is shared.
     static let allPartsSharedNote = "all shared"
 
     /// The title of Share parts of `.claude/`, the folder following in mono.

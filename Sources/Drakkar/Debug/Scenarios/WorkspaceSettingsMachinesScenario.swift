@@ -375,8 +375,7 @@ enum WorkspaceSettingsMachinesScenario {
             let claude = try frame(of: ".claude/", in: window, s: s)
             let own = try frame(of: "Only on This Mac", in: window, s: s)
             try s.check(claude.minY < own.minY, ".claude/ among this Mac's own files", got: "\(claude), \(own)")
-            _ = try s.ui.accessibleButton(link, in: window)
-            _ = try frame(of: "Includes settings.local.json, each machine's own", in: window, s: s)
+            try checkNoteOverLink(link, in: window, s: s)
         }
         try await s.step("Click \(link)", within: .seconds(30)) {
             try s.user.press(try s.ui.accessibleButton(link, in: window))
@@ -420,6 +419,8 @@ enum WorkspaceSettingsMachinesScenario {
         }
         await s.shot("shared-skills", of: window)
         try await s.step("Right-click .claude/") {
+            // Share rebuilt the rows: the area of `.claude/` found before the next layout pass is the one it drops.
+            window.contentView?.layoutSubtreeIfNeeded()
             let area = s.ui.views(in: window).compactMap { $0 as? MenuClickView }.first { $0.label == ".claude/" }
             try s.user.showMenu(of: try s.found(area, "the row of .claude/"))
         } expect: {
@@ -517,6 +518,7 @@ enum WorkspaceSettingsMachinesScenario {
                 "FILES over COMMANDS",
                 got: "FILES at \(files), COMMANDS at \(commands)"
             )
+            try checkNoteOverLink("Share agents and commands with all machines", in: window, s: s)
         }
         await s.shot("narrow", of: window)
     }
@@ -549,6 +551,26 @@ enum WorkspaceSettingsMachinesScenario {
                 "HardBox's skill on this Mac"
             )
         }
+    }
+
+    /// Checks the note under `.claude/` stands whole on its own line, `link` under it from the same left edge, both
+    /// inside the window.
+    private static func checkNoteOverLink(_ link: String, in window: NSWindow, s: ScenarioContext) throws {
+        let note = try frame(of: "Includes settings.local.json, each machine's own", in: window, s: s)
+        let button = try s.found(
+            s.ui.accessibleButton(link, in: window).object.accessibilityFrame?(),
+            "where “\(link)” is"
+        )
+        try s.check(
+            button.maxY <= note.minY + 1 && abs(button.minX - note.minX) < 2,
+            "the link under the note, from its left edge",
+            got: "note \(note), link \(button)"
+        )
+        try s.check(
+            max(note.maxX, button.maxX) <= window.frame.maxX,
+            "the note and the link inside the window",
+            got: "note \(note), link \(button), window \(window.frame)"
+        )
     }
 
     /// The frame on screen of the first text of `window` that reads `text`.
