@@ -39,7 +39,7 @@ enum SettingsKey: String, CaseIterable {
     case start, quit, pane, tab, sleep, updates
     case theme, uiSize, font, termSize, preview
     case shell, scrollback, cursor, option, copy
-    case agentPath, statusLine, statusLineShow
+    case agentPath, statusLine, statusBarShow
     case scratchFolder, scratchMode
     case notifyNeedsYou, notifyFinished, notifyProject, notifyTerminal, notifyGit, notifyServer, notifyApp, dock
     case flowList, flowProjects, flowLines
@@ -153,10 +153,15 @@ enum SettingsKey: String, CaseIterable {
                 .agents,
                 "STATUS LINE",
                 AgentKind.defaultAgent.name,
-                words: ["Status line", "statusLine", "Drakkar", "Mine", "Off", AgentKind.defaultAgent.productName]
+                words: ["Status line", "statusLine", "Mine", "Off", AgentKind.defaultAgent.productName]
             )
-        case .statusLineShow:
-            row(.agents, "STATUS LINE", "Show", words: StatusLineSegment.allCases.map(\.label) + ["usage", "tokens"])
+        case .statusBarShow:
+            row(
+                .agents,
+                "STATUS BAR",
+                "Show",
+                words: StatusBarPart.allCases.map(\.label) + ["Status bar", "usage", "tokens", "model", "limits"]
+            )
         case .scratchFolder:
             row(
                 .scratch,

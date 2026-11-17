@@ -302,7 +302,7 @@ enum WorkspaceWaitScenario {
     ) async throws {
         let tab = try s.found(project.tab(of: creator), "the creator's tab")
         let reset = Date().addingTimeInterval(2 * 3600)
-        let time = StatusLineRenderer.resetTime(reset, now: Date())
+        let time = UsageText.resetTime(reset, now: Date())
         try await s.prepare(
             "cart's status line shows its five-hour limit used up; cart's claude runs into the limit (status line, "
                 + "StopFailure rate_limit)"

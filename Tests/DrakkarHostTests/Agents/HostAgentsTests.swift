@@ -41,14 +41,14 @@ struct HostAgentsTests {
         #expect(agents.read(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8)), at: now) == nil)
     }
 
-    @Test("A status line's input is the agent's usage, told once a change, and answered with the line")
+    @Test("A status line's input is the agent's usage, told once a change, and answered empty: the bar shows it")
     func statusLine() throws {
         var agents = HostAgents()
         let input = Array(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
         let firstRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
         let first = try #require(firstRead)
         #expect(first.notices.count == 1)
-        #expect(String(bytes: first.answer.body, encoding: .utf8)?.contains("Opus") == true)
+        #expect(first.answer == .empty)
         let againRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
         let again = try #require(againRead)
         #expect(again.notices.isEmpty)

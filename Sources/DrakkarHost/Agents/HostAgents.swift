@@ -311,17 +311,16 @@ struct HostAgents {
         with reader: inout any AgentHookReader,
         at now: Date
     ) -> Reading {
-        let line = StatusLineRenderer.render(usage, segments: StatusLineSegments(), now: now)
-        let answer = HookAnswer(status: 200, body: Array(line.utf8))
+        // The window's status bar shows the usage; the agent's own line prints nothing of Drakkar's.
         // Without a session there is no agent to keep it on; it is told every time, for the limits and the pane.
         guard let session = usage.sessionID else {
-            return Reading(notices: [.usage(agentID: agentID, usage)], answer: answer)
+            return Reading(notices: [.usage(agentID: agentID, usage)], answer: .empty)
         }
         var record = record(agentID: agentID, sessionID: session, at: now)
         let changed = record.usage != usage
         record.usage = usage
         if let dropped = keep(record) { reader.forget(session: dropped.sessionID) }
-        return Reading(notices: changed ? [.usage(agentID: agentID, usage)] : [], answer: answer)
+        return Reading(notices: changed ? [.usage(agentID: agentID, usage)] : [], answer: .empty)
     }
 
     /// How many agents the host keeps: one that died without its `SessionEnd` would otherwise stay for ever.

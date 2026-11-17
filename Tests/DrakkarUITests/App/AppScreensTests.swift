@@ -250,7 +250,8 @@ struct AppScreensTests {
     @Test(
         "Settings search finds the newer settings by the words on screen",
         arguments: [
-            ("status line", "statusLine"), ("context", "statusLineShow"), ("agent workspaces", "agentWorkspaces"),
+            ("status line", "statusLine"), ("context", "statusBarShow"), ("status bar", "statusBarShow"),
+            ("agent workspaces", "agentWorkspaces"),
             ("mcp", "agentWorkspaces"), ("branch types", "branchTypes"), ("location", "worktrees"),
             ("worktrees", "worktrees"),
             ("lsp", "languageServers"), ("keyboard layout", "layout"), ("keymap", "layout"), ("awake", "sleep"),

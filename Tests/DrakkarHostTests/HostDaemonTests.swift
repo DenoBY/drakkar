@@ -140,7 +140,8 @@ extension HostSuites {
                     )
                     let line = #"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#
                     let answered = try await home.post(line, to: "/statusline", endpoint, token: endpoint.token)
-                    #expect(answered.hasPrefix("200 ") && answered.contains("Opus"), "\(machine)")
+                    // Read for the window's status bar; the agent's own line gets nothing of Drakkar's.
+                    #expect(answered == "200 ", "\(machine)")
                     // Over 32 MiB of body: refused, not read on.
                     let large = try await home.run(
                         "head -c 33554500 /dev/zero | curl -s -o /dev/null -w '%{http_code}' -H 'X-Drakkar-Token: "

@@ -96,7 +96,8 @@ struct LiveClaudeAgentTests {
         watchdog.cancel()
         print("live: agents events \(kinds), statuses \(statuses), usage \(usage?.model ?? "none")")
         #expect(statuses.first == .working && statuses.contains(.done) && usage?.model == "Opus")
-        #expect(line.output.contains("Opus"))
+        // No line of the user's on the server: the model goes to the window's status bar, nothing is printed.
+        #expect(line.output.isEmpty)
         let file = try run("ls /home/dev/.claude/projects/drakkar-live-ws/\(session).jsonl").output
         print("live: transcript under the workspace's name: \(file.trimmingCharacters(in: .whitespacesAndNewlines))")
         let sessions = HostSessionStore(client: client)

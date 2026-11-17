@@ -26,7 +26,7 @@ private func parse(_ json: String) throws -> AgentUsage {
     try ClaudeStatusLineInput.usage(json: Data(json.utf8))
 }
 
-private func plain(_ pieces: [StatusLinePiece]) -> String {
+private func plain(_ pieces: [UsagePiece]) -> String {
     pieces.map(\.text).joined()
 }
 
@@ -46,20 +46,18 @@ struct ClaudeStatusLineInputTests {
         #expect(status.costUSD == 1.8412)
     }
 
-    @Test("Renders the user's line: order, separators, formats; cost only when ticked")
-    func rendersUserLine() throws {
+    @Test("Reads as the status bar words it: order, separators, formats; cost only when ticked")
+    func wordsTheBar() throws {
         let status = try parse(fullInput)
         // 2026-10-16 10:00 UTC, a Friday: the 5-hour reset is today, the week's on Sunday night.
         let now = Date(timeIntervalSince1970: 1_792_144_800)
-        var segments = StatusLineSegments()
-        let line = plain(StatusLineRenderer.pieces(status, segments: segments, now: now, timeZone: utc))
-        #expect(line == "Opus 5.5 (Concise) | high | 65.8K/1M (7%) | 5h 3% → \(fiveHourReset) | week 12% → Mon 00:00")
-        segments.cost = true
-        segments.effort = false
-        let withCost = plain(StatusLineRenderer.pieces(status, segments: segments, now: now, timeZone: utc))
-        #expect(
-            withCost == "Opus 5.5 (Concise) | 65.8K/1M (7%) | 5h 3% → \(fiveHourReset) | week 12% → Mon 00:00 | $1.84"
-        )
+        var parts = StatusBarParts()
+        let line = plain(UsageText.pieces(status, parts: parts, now: now, timeZone: utc))
+        #expect(line == "Opus 5.5 (Concise) · high · 7% of 1M · 5h 3% → \(fiveHourReset) · week 12% → Mon 00:00")
+        parts.cost = true
+        parts.effort = false
+        let withCost = plain(UsageText.pieces(status, parts: parts, now: now, timeZone: utc))
+        #expect(withCost == "Opus 5.5 (Concise) · 7% of 1M · 5h 3% → \(fiveHourReset) · week 12% → Mon 00:00 · $1.84")
     }
 
     @Test("Missing fields leave their parts out; a default style is not shown")
@@ -70,8 +68,8 @@ struct ClaudeStatusLineInputTests {
         )
         #expect(start.context == nil)
         #expect(start.fiveHour == nil)
-        #expect(plain(StatusLineRenderer.pieces(start, segments: StatusLineSegments())) == "Sonnet 5")
-        #expect(StatusLineRenderer.render(try parse("{}"), segments: StatusLineSegments()).isEmpty)
+        #expect(plain(UsageText.pieces(start, parts: StatusBarParts())) == "Sonnet 5")
+        #expect(UsageText.pieces(try parse("{}"), parts: StatusBarParts()).isEmpty)
     }
 
     @Test("Wrong types are dropped, numbers in strings are read, a percentage alone gives the tokens")

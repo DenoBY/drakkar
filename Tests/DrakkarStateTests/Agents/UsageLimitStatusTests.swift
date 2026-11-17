@@ -220,7 +220,7 @@ struct UsageLimitStatusTests {
         let reset = Date().addingTimeInterval(7200)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
         limit(harness, pane)
-        let body = "Usage limit · " + StatusLineRenderer.resetPhrase(reset, now: Date())
+        let body = "Usage limit · " + UsageText.resetPhrase(reset, now: Date())
         #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == [body] })
         #expect(harness.notifier.posted.withLock { $0.first?.kind } == .limit)
         #expect(AgentStateNotice.Kind.limit.category == .needsYou)
@@ -243,7 +243,7 @@ struct UsageLimitStatusTests {
         #expect(AppStore.notificationBody(.limit, detail: "resets at 20:20") == "Usage limit · resets at 20:20")
         #expect(AppStore.notificationBody(.limit, detail: nil) == "Usage limit")
         let now = try date(18)
-        #expect(StatusLineRenderer.resetPhrase(try date(20, 20), now: now) == "resets at 20:20")
-        #expect(StatusLineRenderer.resetPhrase(try date(day: 9, 9), now: now) == "resets Mon 09:00")
+        #expect(UsageText.resetPhrase(try date(20, 20), now: now) == "resets at 20:20")
+        #expect(UsageText.resetPhrase(try date(day: 9, 9), now: now) == "resets Mon 09:00")
     }
 }

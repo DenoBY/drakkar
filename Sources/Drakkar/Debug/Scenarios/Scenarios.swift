@@ -55,6 +55,7 @@ enum Scenarios {
         ("keymap-search", KeymapSearchScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
         ("tab-rows", TabRowsScenario.scenario),
+        ("status-bar-usage", StatusBarUsageScenario.scenario),
         ("language-server", LanguageServerScenario.scenario),
         ("workspace-settings", WorkspaceSettingsScenario.scenario),
         ("notice-history", NoticeHistoryScenario.scenario),

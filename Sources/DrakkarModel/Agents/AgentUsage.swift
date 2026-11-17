@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-/// What an agent reports of its session for the status line: model, effort, context and limits.
+/// What an agent reports of its session for the window's status bar: model, effort, context and limits.
 ///
 /// Every field may be missing, such as the limits before the first reply of a session or on an API key
 /// without a subscription.
@@ -95,13 +95,13 @@ package struct AgentUsage: Sendable, Hashable, Codable {
     }
 }
 
-/// How full a context window looks: the status line and the sidebar meter share the thresholds.
+/// How full a context window looks: the status bar and the sidebar meter share the thresholds.
 package enum ContextLevel: Sendable, Hashable {
     /// Under 50%.
     case normal
     /// From 50%: yellow.
     case warning
-    /// From 75%: coral, time for `/compact` or a new conversation.
+    /// From 75%: red, time for `/compact` or a new conversation.
     case critical
 
     package init(percent: Int) {

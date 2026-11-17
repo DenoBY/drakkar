@@ -548,18 +548,17 @@ enum HookFileSamples {
     /// `statusline`.
     static let statusLine = ###"""
 #!/bin/sh
-# Drakkar's statusLine for claude, written on every launch: Settings > Agents > STATUS LINE picks
-# what it prints, read on every update.
+# Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar;
+# Settings > Agents > STATUS LINE picks whether your own line runs, read on every update.
 [ -z "${DRAKKAR_STATUS_LINE_NESTED-}" ] || exit 0
 input=$(cat)
 here=$(dirname "$0")
-own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
-  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
 mode=$(/usr/bin/plutil -extract claudeStatusLine raw -o - "$here/../settings.json" 2>/dev/null) || mode=
-case $mode in
-  drakkar|off) ;;
-  *) if [ -n "$own" ]; then mode=mine; else mode=drakkar; fi ;;
-esac
+own=
+if [ "$mode" = mine ]; then
+  own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
+fi
 
 post() {
   [ -n "${DRAKKAR_HOOK_URL-}" ] || return 1
@@ -570,24 +569,12 @@ header = "X-Drakkar-Agent: ${DRAKKAR_AGENT_ID-}"
 DRAKKAR_HEADERS
 }
 
-case $mode in
-  mine)
-    post >/dev/null 2>&1 &
-    DRAKKAR_STATUS_LINE_NESTED=1
-    export DRAKKAR_STATUS_LINE_NESTED
-    printf '%s\n' "$input" | /bin/sh -c "$own"
-    ;;
-  off)
-    post >/dev/null 2>&1 &
-    ;;
-  *)
-    if line=$(post); then
-      printf '%s\n' "$line"
-    else
-      printf '%s' "$input" | /usr/bin/plutil -extract model.display_name raw -o - - 2>/dev/null
-    fi
-    ;;
-esac
+post >/dev/null 2>&1 &
+if [ -n "$own" ]; then
+  DRAKKAR_STATUS_LINE_NESTED=1
+  export DRAKKAR_STATUS_LINE_NESTED
+  printf '%s\n' "$input" | /bin/sh -c "$own"
+fi
 exit 0
 """###
 

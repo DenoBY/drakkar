@@ -17,6 +17,8 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
     private let continuation: AsyncStream<AgentEvent>.Continuation
     private let read: Read
     let statusLines = Mutex<[Data]>([])
+    /// The pane each status line named, in the order of ``statusLines``.
+    let statusLinePanes = Mutex<[String?]>([])
     let forgotten = Mutex<[String]>([])
     /// The output it answers a file edit of each pane with, as the host's refusal; none for a pane not in it.
     let editAnswers = Mutex<[String: Data]>([:])
@@ -56,6 +58,7 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {
         statusLines.withLock { $0.append(body) }
+        statusLinePanes.withLock { $0.append(agentID) }
     }
 
     func forget(session: String) async {

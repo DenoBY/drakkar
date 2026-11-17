@@ -11,7 +11,9 @@ extension Settings {
         case notifications, dockBadge
         // Read from files of older versions, never written.
         case notifyWhenNeedsYou, notifyWhenFinished
-        case statusLineSegments, defaultFlow, scratch
+        // The status bar's parts keep the key of the status line they were the parts of.
+        case statusBarParts = "statusLineSegments"
+        case defaultFlow, scratch
         case worktreesFolder, branchPrefix, branchTypes, deleteBranchWhenMerged, fetchIntervalMinutes
         case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, updateReferencesOnRename, shortcutsFollowKeyPosition
@@ -73,7 +75,7 @@ extension Settings {
             notifications.setShown(finished, for: .finished)
         }
         values.update(&dockBadge, .dockBadge)
-        values.update(&statusLineSegments, .statusLineSegments)
+        values.update(&statusBarParts, .statusBarParts)
         values.update(&defaultFlow, .defaultFlow)
         values.update(&scratch, .scratch)
         values.update(&worktreesFolder, .worktreesFolder)
@@ -103,7 +105,9 @@ extension Settings {
                 agentPaths[agent] = path
             }
             let modeKey = AnyKey(stringValue: Self.statusLineKey(of: agent))
-            if let mode = try? agentValues.decodeIfPresent(StatusLineMode.self, forKey: modeKey) {
+            if let stored = try? agentValues.decodeIfPresent(String.self, forKey: modeKey),
+                let mode = StatusLineMode(stored: stored)
+            {
                 statusLines[agent] = mode
             }
         }
@@ -129,7 +133,7 @@ extension Settings {
         try values.encode(copyOnSelect, forKey: .copyOnSelect)
         try values.encode(notifications, forKey: .notifications)
         try values.encode(dockBadge, forKey: .dockBadge)
-        try values.encode(statusLineSegments, forKey: .statusLineSegments)
+        try values.encode(statusBarParts, forKey: .statusBarParts)
         try values.encode(defaultFlow, forKey: .defaultFlow)
         try values.encode(scratch, forKey: .scratch)
         try values.encode(worktreesFolder, forKey: .worktreesFolder)

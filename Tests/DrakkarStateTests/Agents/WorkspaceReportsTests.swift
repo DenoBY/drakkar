@@ -904,7 +904,7 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await wait.value) == nil)
         creator.send(.stop)
         let answer = await creator.harness.hooks.waitForReports(ofAgent: creator.pane.agentID)
-        let phrase = StatusLineRenderer.resetPhrase(reset, now: Date())
+        let phrase = UsageText.resetPhrase(reset, now: Date())
         #expect(
             creator.sent(answer) == report("Workspace \(child.name) hit the usage limit; it \(phrase):\nHalf done.")
         )

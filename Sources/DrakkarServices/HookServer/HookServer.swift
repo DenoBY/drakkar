@@ -24,10 +24,6 @@ package struct WorkspaceReportAnswer: Sendable {
     }
 }
 
-/// Takes what the agent passed to the status line of the pane `agentID` (`nil` when the request
-/// named none) and returns Drakkar's line for it, ANSI colours included.
-package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: AgentUsage) async -> String
-
 /// Gives the plain secrets the agent of the pane `agentID` starts with, by variable.
 package typealias AgentEnvironmentProvider = @Sendable (_ agentID: String) async -> [String: String]
 
@@ -96,10 +92,6 @@ package protocol HookServer: Sendable {
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
     func provideMCPTools(_ handler: any MCPToolHandler) async
 
-    /// Sets who takes the status line input `StatusLineScript` posts and renders the line; until then
-    /// the reply is empty.
-    func provideStatusLine(_ provider: @escaping StatusLineProvider) async
-
     /// Sets who gives the plain secrets of the agent a shell's `claude` starts in a pane, posted to `/env`; until then
     /// none.
     func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async
@@ -143,7 +135,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// the receiver writes both in the agent's dialect. `POST /mcp`
 /// is Drakkar's MCP server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
 /// stream of server messages. `POST /statusline` takes the status line input of an agent, hands it to the
-/// receiver, and answers with Drakkar's line as plain text.
+/// receiver for the window's status bar, and answers empty.
 ///
 /// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`, this Mac's
 /// host) and answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
@@ -176,7 +168,6 @@ package actor LocalHookServer: HookServer {
     private let longSlots: ConnectionSlots
     private let reportSlots: ConnectionSlots
     private let mcpTools = MCPToolSource()
-    private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
     private let workspaceReports = WorkspaceReportSource()
     private let agentEnvironments = AgentEnvironmentSource()
@@ -302,7 +293,6 @@ package actor LocalHookServer: HookServer {
             token: token,
             receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink,
-            statusLines: statusLines,
             flowChecks: flowChecks,
             workspaceReports: workspaceReports,
             agentEnvironments: agentEnvironments,
@@ -336,10 +326,6 @@ package actor LocalHookServer: HookServer {
 
     package func provideMCPTools(_ handler: any MCPToolHandler) {
         mcpTools.set(handler)
-    }
-
-    package func provideStatusLine(_ provider: @escaping StatusLineProvider) {
-        statusLines.set(provider)
     }
 
     /// Sets who runs the checks of flow lines posted to `/flow` in place of the one it was made with.
@@ -504,7 +490,6 @@ struct RequestHandler: Sendable {
     /// Reads the hooks and status lines in the order they were queued.
     let receiver: any HookReceiver
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
-    let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
     let workspaceReports: WorkspaceReportSource
     let agentEnvironments: AgentEnvironmentSource
@@ -527,9 +512,8 @@ struct RequestHandler: Sendable {
         case hook(agent: AgentKind, agentID: String?, body: Data)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
-        /// The status line input `body` of `agent` in the pane `agentID`, which reads as `status`; the reply is
-        /// Drakkar's line.
-        case statusLine(agent: AgentKind, agentID: String?, body: Data, status: AgentUsage)
+        /// The status line input `body` of `agent` in the pane `agentID`; the reply is empty.
+        case statusLine(agent: AgentKind, agentID: String?, body: Data)
         /// The plain secrets of the agent a shell's `claude` starts in the pane `agentID`.
         case env(agentID: String)
     }
@@ -597,8 +581,8 @@ struct RequestHandler: Sendable {
             return .env(agentID: agent)
         }
         if route == .statusLine {
-            guard let status = try? dialect.usage(statusLine: request.body) else { return .status(.badRequest) }
-            return .statusLine(agent: kind, agentID: agent, body: request.body, status: status)
+            guard (try? dialect.usage(statusLine: request.body)) != nil else { return .status(.badRequest) }
+            return .statusLine(agent: kind, agentID: agent, body: request.body)
         }
         return .hook(agent: kind, agentID: agent, body: request.body)
     }
@@ -654,21 +638,6 @@ struct RequestHandler: Sendable {
         let right = Array(rhs.utf8)
         guard left.count == right.count else { return false }
         return zip(left, right).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
-    }
-}
-
-/// The status line provider, set once the app store is ready and read by every connection.
-final class StatusLineSource: Sendable {
-    private let provider = Mutex<StatusLineProvider?>(nil)
-
-    func set(_ provider: @escaping StatusLineProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    /// Drakkar's line for `status` as a plain-text reply; empty until a provider is set.
-    func response(agentID: String?, status: AgentUsage) async -> Data {
-        guard let provider = provider.withLock({ $0 }) else { return HTTPStatus.ok.response }
-        return HTTPStatus.ok.response(text: await provider(agentID, status))
     }
 }
 
@@ -947,12 +916,11 @@ private final class HookConnection: Sendable {
         case .env(let agentID):
             let source = handler.agentEnvironments
             Task { self.respond(await source.response(agentID: agentID)) }
-        case .statusLine(let agent, let agentID, let body, let status):
-            let source = handler.statusLines
+        case .statusLine(let agent, let agentID, let body):
             let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
             Task {
                 await read()
-                self.respond(await source.response(agentID: agentID, status: status))
+                self.respond(HTTPStatus.ok.response)
             }
         case .mcp(let request):
             answeringLong.withLock { $0 = true }

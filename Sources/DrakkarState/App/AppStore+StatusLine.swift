@@ -24,16 +24,6 @@ package struct ContextMeter: Sendable, Hashable {
 }
 
 extension AppStore {
-    /// Returns Drakkar's line for what an agent reported for its status line.
-    ///
-    /// The line is rendered whatever the mode: the proxy prints it only in the Drakkar mode.
-    ///
-    /// - Parameter status: What the agent reported for the status line.
-    /// - Returns: The line with ANSI colours.
-    package func statusLine(_ status: AgentUsage) -> String {
-        StatusLineRenderer.render(status, segments: settings.statusLineSegments)
-    }
-
     /// Keeps what the agent of the pane `agentID` reported for its status line, as this Mac's host tells it.
     ///
     /// - Parameters:

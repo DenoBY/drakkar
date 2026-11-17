@@ -199,7 +199,7 @@ package final class SettingsModel {
         }
     }
 
-    /// The agents Drakkar draws a status line for, in the order of ``AgentKind/agents``.
+    /// The agents with a status line under their prompt, in the order of ``AgentKind/agents``.
     var statusLineAgents: [AgentKind] {
         AgentKind.agents.filter { app.agents[$0]?.program?.statusLineSettings != nil }
     }
@@ -214,7 +214,7 @@ package final class SettingsModel {
         !(ownStatusLines[agent] ?? "").isEmpty
     }
 
-    /// The status line mode shown for the agent: the one chosen, or the default for the user's settings.
+    /// The status line mode shown for the agent: Mine when chosen and the user has a line, else Off.
     func statusLineMode(of agent: AgentKind) -> StatusLineMode {
         settings.statusLineMode(of: agent, userHasOwn: hasOwnStatusLine(agent))
     }
@@ -224,9 +224,9 @@ package final class SettingsModel {
         update { $0.statusLines[agent] = mode }
     }
 
-    /// Shows or hides a part of Drakkar's status line.
-    func toggle(_ segment: StatusLineSegment) {
-        update { $0.statusLineSegments[segment].toggle() }
+    /// Shows or hides a part of the focused agent's usage in the window's status bar.
+    func toggle(_ part: StatusBarPart) {
+        update { $0.statusBarParts[part].toggle() }
     }
 
     /// Uses the program the user picked for the agent, or the one on `PATH` for `nil`.

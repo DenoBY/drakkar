@@ -27,7 +27,7 @@ package enum ClaudeAgentSupport {
         package enum StatusLine: Sendable, Hashable {
             /// This Mac's, in the hooks folder: it reads its mode from Drakkar's settings on every update.
             case mac(StatusLineScript.ModeSetting)
-            /// A server's, beside the settings file: the user's own command there written in, or Drakkar's line.
+            /// A server's, beside the settings file: the user's own command there written in, or no line.
             case server(own: String?)
         }
 
@@ -191,7 +191,7 @@ package enum ClaudeAgentSupport {
     ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`; Drakkar's MCP server is its `/mcp`.
     ///   - support: The host's `support/` folder.
     ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
-    ///     `settings.json` is what the line runs, as Mine does on the Mac; without one it prints Drakkar's line.
+    ///     `settings.json` is what the line runs, as Mine does on the Mac; without one it prints nothing.
     /// - Returns: The files written, the settings file for `--settings`, and what was left out, which the caller logs.
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
     package static func write(hookURL: String, in support: URL, user: ClaudeFolders) throws(AgentFileFailure)

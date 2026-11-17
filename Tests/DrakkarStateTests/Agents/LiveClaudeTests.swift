@@ -63,10 +63,6 @@ final class RecordingHookServer: HookServer {
         await server.provideMCPTools(handler)
     }
 
-    func provideStatusLine(_ provider: @escaping StatusLineProvider) async {
-        await server.provideStatusLine(provider)
-    }
-
     func provideAgentEnvironment(_ provider: @escaping AgentEnvironmentProvider) async {
         await server.provideAgentEnvironment(provider)
     }

@@ -90,18 +90,12 @@ struct StatusLineStateTests {
         #expect(project.contextMeter(of: first) == ContextMeter(percent: 60))
     }
 
-    @Test("The line has the ticked parts; what the host tells of the usage is kept on the pane")
-    func rendersForPane() async throws {
+    @Test("What the host tells of the usage is kept on the agent's pane, for the status bar")
+    func keptOnPane() async throws {
         let harness = Harness()
         let project = await harness.open()
         let store = harness.store
         let pane = try #require(project.newTab(.claude).orderedPanes.first)
-        var settings = store.settings
-        settings.statusLineSegments.context = false
-        await store.saveSettings(settings)
-        let line = store.statusLine(status(percent: 60))
-        #expect(line == StatusLineRenderer.render(status(percent: 60), segments: settings.statusLineSegments))
-        #expect(!line.contains("60%"))
         #expect(pane.usage == nil)
         store.noteUsage(status(percent: 60), ofAgent: pane.agentID)
         #expect(pane.usage == status(percent: 60))

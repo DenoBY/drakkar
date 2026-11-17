@@ -46,8 +46,8 @@ package struct Settings: Sendable, Hashable, Codable {
     /// What each agent shows under its prompt; an agent left out has no choice yet, see
     /// ``statusLineMode(of:userHasOwn:)``.
     package var statusLines: [AgentKind: StatusLineMode] = [:]
-    /// The parts of Drakkar's own status line.
-    package var statusLineSegments = StatusLineSegments()
+    /// The parts of the focused agent's usage in the window's status bar.
+    package var statusBarParts = StatusBarParts()
     /// Slug of the flow projects use unless they pick another one.
     package var defaultFlow = Flow.firstSlug
     /// The folder and the permission mode of the Scratch agent.

@@ -89,7 +89,7 @@ struct HookServerTests {
     }
 
     @Test(
-        "Hooks are answered with what the receiver gives, and status lines rendered in the dialect the server is given"
+        "Hooks are answered with what the receiver gives, and status lines read in the dialect the server is given"
     )
     func injectedDialect() async throws {
         let receiver = RecordingHookReceiver { body, agentID in
@@ -109,7 +109,6 @@ struct HookServerTests {
             dialects: AgentHookDialects([.claude: PlainDialect()])
         )
         receiver.contextAnswers.withLock { $0["pane-1"] = Data("context: ctx".utf8) }
-        await server.provideStatusLine { _, status in status.model ?? "-" }
         let endpoint = try await server.start()
 
         let (status, reply) = try await post(Data("s-9".utf8), to: endpoint, token: "t0k")
@@ -121,7 +120,8 @@ struct HookServerTests {
         #expect(event.paneID == "pane-1")
 
         let line = try await post(Data("opus".utf8), to: endpoint, token: "t0k", route: .statusLine)
-        #expect(String(bytes: line.1, encoding: .utf8) == "opus")
+        #expect(line.0 == 200)
+        #expect(line.1.isEmpty)
         #expect(receiver.statusLines.withLock { $0 } == [Data("opus".utf8)])
         #expect(try await post(Data(), to: endpoint, token: "t0k").0 == 400)
         await server.stop()

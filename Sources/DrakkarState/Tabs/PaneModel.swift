@@ -478,7 +478,7 @@ nonisolated extension AgentStatus {
     /// ``wordParts`` with a time when the status ends told against `now`.
     func wordParts(now: Date) -> StatusWordParts {
         if case .limit(let resetsAt?) = self {
-            return StatusWordParts(word: plainWord, time: StatusLineRenderer.resetTime(resetsAt, now: now))
+            return StatusWordParts(word: plainWord, time: UsageText.resetTime(resetsAt, now: now))
         }
         guard case .waiting(let agents, let tasks, let workspaces) = self else {
             return StatusWordParts(word: plainWord)

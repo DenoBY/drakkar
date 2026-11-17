@@ -6,23 +6,22 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// The `statusLine` command in Drakkar's `--settings`: a proxy that follows Settings › Agents › STATUS
-/// LINE on every update, so a new choice reaches running agents at once.
+/// The `statusLine` command in Drakkar's `--settings`: a proxy that hands every update to Drakkar's status bar and
+/// follows Settings › Agents › STATUS LINE for what shows under the prompt, so a new choice reaches running agents at
+/// once.
 ///
-/// On this Mac it reads the mode from Drakkar's `settings.json` (``ModeSetting``; absent means Mine when
-/// Claude Code's own `settings.json` names a `statusLine` command, Drakkar otherwise) and:
-/// - **drakkar** prints the line `POST /statusline` answers; without an answer, the model name alone;
-/// - **mine** runs the user's command with the same stdin and prints its output unchanged;
-/// - **off** prints nothing.
+/// On this Mac it reads the mode from Drakkar's `settings.json` (``ModeSetting``) and:
+/// - **mine** runs the user's command from Claude Code's own `settings.json` with the same stdin and prints its
+///   output unchanged;
+/// - **off**, absent, or Mine without a command of the user's prints nothing.
 ///
-/// In every mode the input also goes to `POST /statusline`, for the context meter in the sidebar: in
-/// the background for Mine and Off, so it never holds up the user's line. Requests carry the token
-/// and pane like the `SessionStart` hook (a curl config on descriptor 3, never in the argument list)
-/// and give up after ``answerLimit`` seconds; a Drakkar that is gone or stuck costs nothing but the
-/// Drakkar line. POSIX `sh`; JSON is read with `/usr/bin/plutil`. The user's `~/.claude` is only read.
+/// In every mode the input goes to `POST /statusline` in the background, so it never holds up the user's line.
+/// Requests carry the token and pane like the `SessionStart` hook (a curl config on descriptor 3, never in the
+/// argument list) and give up after ``answerLimit`` seconds. POSIX `sh`; JSON is read with `/usr/bin/plutil`. The
+/// user's `~/.claude` is only read.
 ///
 /// A server's line (``serverScript(own:)``) has no `plutil` and no settings of Drakkar: the user's own command is
-/// written into it, and it runs that or prints Drakkar's line.
+/// written into it, and it runs that or prints nothing.
 package enum StatusLineScript {
     /// Name of the script in the hooks folder.
     static let fileName = "statusline"
@@ -47,8 +46,7 @@ package enum StatusLineScript {
             .appending(path: fileName, directoryHint: .notDirectory)
     }
 
-    /// How long the proxy waits for Drakkar's answer, in seconds: Claude Code waits for the line, and
-    /// Drakkar answers within milliseconds unless it is stuck.
+    /// How long a post to Drakkar may take, in seconds: Drakkar answers within milliseconds unless it is stuck.
     static let answerLimit = 2
 
     /// Writes the script into `folder`, replacing the one of an earlier launch.
@@ -56,7 +54,7 @@ package enum StatusLineScript {
     /// - Parameters:
     ///   - folder: Drakkar's data folder.
     ///   - mode: Where the line reads its mode.
-    ///   - seconds: How long the proxy waits for Drakkar's answer.
+    ///   - seconds: How long a post to Drakkar may take.
     /// - Returns: Its path.
     /// - Throws: ``AgentFileFailure`` when the script cannot be written.
     package static func write(
@@ -69,23 +67,21 @@ package enum StatusLineScript {
         return file
     }
 
-    /// The script, waiting `seconds` for Drakkar's answer; it finds Drakkar's settings file one folder up from
-    /// itself.
+    /// The script, its post taking at most `seconds`; it finds Drakkar's settings file one folder up from itself.
     package static func script(mode setting: ModeSetting, answerWithin seconds: Int) -> String {
         #"""
         #!/bin/sh
-        # Drakkar's statusLine for claude, written on every launch: Settings > Agents > STATUS LINE picks
-        # what it prints, read on every update.
+        # Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar;
+        # Settings > Agents > STATUS LINE picks whether your own line runs, read on every update.
         [ -z "${\#(DrakkarEnvironment.statusLineNested)-}" ] || exit 0
         input=$(cat)
         here=$(dirname "$0")
-        own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
-          "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
         mode=$(/usr/bin/plutil -extract \#(setting.key) raw -o - "$here/../\#(setting.file)" 2>/dev/null) || mode=
-        case $mode in
-          drakkar|off) ;;
-          *) if [ -n "$own" ]; then mode=mine; else mode=drakkar; fi ;;
-        esac
+        own=
+        if [ "$mode" = mine ]; then
+          own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
+            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
+        fi
 
         post() {
           [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1
@@ -96,24 +92,12 @@ package enum StatusLineScript {
         DRAKKAR_HEADERS
         }
 
-        case $mode in
-          mine)
-            post >/dev/null 2>&1 &
-            \#(DrakkarEnvironment.statusLineNested)=1
-            export \#(DrakkarEnvironment.statusLineNested)
-            printf '%s\n' "$input" | /bin/sh -c "$own"
-            ;;
-          off)
-            post >/dev/null 2>&1 &
-            ;;
-          *)
-            if line=$(post); then
-              printf '%s\n' "$line"
-            else
-              printf '%s' "$input" | /usr/bin/plutil -extract model.display_name raw -o - - 2>/dev/null
-            fi
-            ;;
-        esac
+        post >/dev/null 2>&1 &
+        if [ -n "$own" ]; then
+          \#(DrakkarEnvironment.statusLineNested)=1
+          export \#(DrakkarEnvironment.statusLineNested)
+          printf '%s\n' "$input" | /bin/sh -c "$own"
+        fi
         exit 0
         """#
     }
@@ -125,8 +109,8 @@ package enum StatusLineScript {
 
     /// A server's line, in POSIX `sh` and `curl` as the hooks.
     ///
-    /// It posts its input to the host's `/statusline` and prints the answer, or runs `own` with the same input and
-    /// posts in the background; headers go on descriptor 3.
+    /// It posts its input to the host's `/statusline` in the background and runs `own` with the same input, or prints
+    /// nothing; headers go on descriptor 3.
     ///
     /// - Parameter own: The `statusLine` command of the user's own Claude Code there, `nil` without one.
     /// - Returns: The script.
@@ -146,13 +130,11 @@ package enum StatusLineScript {
             header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)-}"
             DRAKKAR_HEADERS
             }
+            post >/dev/null 2>&1 &
             if [ -n "$own" ]; then
-              post >/dev/null 2>&1 &
               \#(DrakkarEnvironment.statusLineNested)=1
               export \#(DrakkarEnvironment.statusLineNested)
               printf '%s\n' "$input" | /bin/sh -c "$own"
-            elif line=$(post); then
-              printf '%s\n' "$line"
             fi
             exit 0
 

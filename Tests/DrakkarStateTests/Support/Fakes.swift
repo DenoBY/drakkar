@@ -910,7 +910,6 @@ struct FakeHookServer: HookServer {
 
     func stop() async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
-    func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
 }
 
 final class FakeSessions: SessionStore, Sendable {

@@ -541,7 +541,7 @@ enum AgentStatusScenario {
         s: ScenarioContext
     ) async throws {
         let reset = Date().addingTimeInterval(2 * 3600)
-        let time = StatusLineRenderer.resetTime(reset, now: Date())
+        let time = UsageText.resetTime(reset, now: Date())
         try await s.prepare(
             "The status line of tab 1's claude shows its five-hour limit used up; it works, then runs into the "
                 + "limit (status line, UserPromptSubmit, StopFailure rate_limit)"

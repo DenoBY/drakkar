@@ -554,13 +554,11 @@ struct SettingsPageView: View {
                             StatusLineModeControl(model: model, agent: agent)
                         }
                     }
-                    // The parts are only Drakkar's line; Mine and Off have nothing to tick.
-                    if statusLineAgents.contains(where: { model.statusLineMode(of: $0) == .drakkar }) {
-                        SettingsRow(.statusLineShow, highlighted: lit(.statusLineShow)) {
-                            StatusLineShowControl(model: model)
-                        }
-                        .padding(.top, -DesignTokens.Space.s4)
-                    }
+                }
+            }
+            SettingsGroup(title: "STATUS BAR") {
+                SettingsRow(.statusBarShow, hint: "For the agent pane in focus.", highlighted: lit(.statusBarShow)) {
+                    StatusBarShowControl(model: model)
                 }
             }
         }

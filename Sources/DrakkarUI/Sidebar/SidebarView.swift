@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the status bar, the same in every window.
@@ -115,7 +116,9 @@ package final class SidebarView: Surface {
 protocol SidebarPaddedContent: NSView {}
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
-/// bar's, panes with the focused one's grid, and the shell.
+/// bar's, the focused agent's model and limits, panes with the focused one's grid, and the shell.
+///
+/// In a narrow window the items give way in the order of ``UsageBarFit``.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -129,6 +132,10 @@ package final class StatusBarView: Surface {
     /// Review: the file shown in the diff, relative to the copy, after the branch as a file tab's bar has its path.
     private let fileLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private var filePath = ""
+    /// The focused agent's usage, `Opus 5.5 (Concise) · high · 51% of 1M · week 29% → Sat 04:00`; layout folds it.
+    private let usageLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// What the focused agent reported and the parts the user ticked; `nil` for a shell, no agent or Review.
+    private var usage: (report: AgentUsage, parts: StatusBarParts)?
     private var loop: ObservationLoop?
     /// The pane and grid last rendered: a change of the same pane's grid is a resize.
     private var lastGrid: (pane: ObjectIdentifier, grid: TerminalGrid)?
@@ -140,7 +147,7 @@ package final class StatusBarView: Surface {
         self.project = project
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, branch, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
+        [location, branch, usageLabel, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -186,6 +193,11 @@ package final class StatusBarView: Surface {
         } else {
             gridLabel.stringValue = ""
         }
+        // Only the agent in focus of the tab in front; Review shows a copy, not a pane.
+        let agent = project.mode == .workspaces ? tab?.focusedPane.flatMap { $0.kind.isAgent ? $0 : nil } : nil
+        let parts = project.app?.settings.statusBarParts ?? StatusBarParts()
+        usage = agent?.usage.map { ($0, parts) }
+        usageLabel.toolTip = agent?.usage.flatMap(UsageText.toolTip)
         // An untracked nested repository is listed as `folder/`.
         var shown = inReview ? (project.reviewPosition?.file ?? "") : ""
         if shown.hasSuffix("/") { shown.removeLast() }
@@ -275,18 +287,49 @@ package final class StatusBarView: Surface {
         super.layout()
         let height = bounds.height
         typealias Dims = SidebarMetrics
-        var right = bounds.width - Dims.statusPadding
-        for label in [shellLabel, gridLabel, panesLabel] where !label.stringValue.isEmpty {
-            let width = label.fittingWidth
-            place(label, x: right - width, height: height, width: width)
-            right -= width + Dims.statusGap - Dims.labelSlack
-        }
+        let gap = Dims.statusGap - Dims.labelSlack
         let font = DesignTokens.Text.monoSmall.nsFont
         func measure(_ text: String) -> CGFloat {
             ceil((text as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
         }
         let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
-        let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + Dims.statusGap - Dims.labelSlack }
+        let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
+        let panes = [shellLabel, gridLabel, panesLabel].filter { !$0.stringValue.isEmpty }
+        // A usage with nothing ticked or reported takes no place; without one nothing gives way to it.
+        let usage = self.usage.flatMap { usage in
+            UsageText.pieces(usage.report, parts: usage.parts).isEmpty ? nil : usage
+        }
+        let fit =
+            usage.map { usage in
+                UsageBarFit.fit(
+                    available: bounds.width - 2 * Dims.statusPadding,
+                    left: (locationPath.isEmpty
+                        ? 0 : measure(StatusBarFit.shortenings(of: locationPath).last ?? locationPath))
+                        + afterWidth,
+                    panes: panes.reduce(0) { $0 + $1.fittingWidth + gap }
+                ) { fold in
+                    measure(UsageText.pieces(usage.report, parts: usage.parts, fold: fold).map(\.text).joined()) + gap
+                }
+            } ?? UsageBarFit()
+        var right = bounds.width - Dims.statusPadding
+        for label in panes {
+            label.isHidden = !fit.showsPanes
+            guard fit.showsPanes else { continue }
+            let width = label.fittingWidth
+            place(label, x: right - width, height: height, width: width)
+            right -= width + gap
+        }
+        usageLabel.isHidden = usage == nil
+        if let usage {
+            let text = UsageText.attributed(
+                UsageText.pieces(usage.report, parts: usage.parts, fold: fit.fold),
+                font: font
+            )
+            if usageLabel.attributedStringValue != text { usageLabel.attributedStringValue = text }
+            let width = usageLabel.fittingWidth
+            place(usageLabel, x: right - width, height: height, width: width)
+            right -= width + gap
+        }
         // Only the path: the branch button names the machine of the copy, and the pane's strip its link.
         let locationRoom = right - Dims.statusPadding - afterWidth
         let shownLocation = StatusBarFit.shown(locationPath, width: locationRoom, measure: measure)

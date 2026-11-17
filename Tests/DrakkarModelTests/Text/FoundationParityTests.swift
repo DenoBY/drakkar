@@ -170,7 +170,7 @@ struct FoundationParityTests {
                 formatter.locale = Locale(identifier: "en_US_POSIX")
                 formatter.timeZone = zone
                 formatter.dateFormat = ahead < 24 * 3600 ? "HH:mm" : ahead <= 7 * 24 * 3600 ? "EEE HH:mm" : "MMM d"
-                #expect(StatusLineRenderer.resetTime(date, now: now, timeZone: zone) == formatter.string(from: date))
+                #expect(UsageText.resetTime(date, now: now, timeZone: zone) == formatter.string(from: date))
             }
         }
     }

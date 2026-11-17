@@ -2,7 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import SwiftUI
 
-/// Sizes of the STATUS LINE group: the options of an agent's status line.
+/// Sizes of the STATUS LINE and STATUS BAR groups.
 private enum StatusLineMetrics {
     /// The checkboxes: 16-point boxes with 4-point corners, the label 8 after, rows 24 tall.
     static let box: CGFloat = 16
@@ -11,17 +11,17 @@ private enum StatusLineMetrics {
     /// `column-gap: 18px; row-gap: 4px` between the checkboxes.
     static let columnGap = Scale.length(18)
     static let rowGap = Scale.length(4)
-    /// The sample: `padding: 8px 12px`, mono 11 at `line-height: 1.55`.
+    /// The sample: `padding: 6px 10px`, mono 11 at `line-height: 1.55`.
     static let samplePadding = EdgeInsets(
-        top: Scale.length(8),
-        leading: Scale.length(12),
-        bottom: Scale.length(8),
-        trailing: Scale.length(12)
+        top: Scale.length(6),
+        leading: Scale.length(10),
+        bottom: Scale.length(6),
+        trailing: Scale.length(10)
     )
     static let sampleLineHeight: CGFloat = 1.55
 }
 
-/// Drakkar / Mine / Off, the user's command under Mine, and the hint.
+/// Mine / Off, the user's command under Mine, and the hint.
 struct StatusLineModeControl: View {
     var model: SettingsModel
     var agent: AgentKind
@@ -31,7 +31,6 @@ struct StatusLineModeControl: View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             SettingsSegmented(
                 options: [
-                    SettingsSegment(id: StatusLineMode.drakkar.rawValue, label: "Drakkar"),
                     SettingsSegment(
                         id: StatusLineMode.mine.rawValue,
                         label: "Mine",
@@ -57,14 +56,14 @@ struct StatusLineModeControl: View {
 
     /// The hint, the agent's settings file in mono.
     private var hint: AttributedString {
+        let statusBar = " Model and limits are in the window’s status bar."
         let (before, after): (String, String) =
             switch model.statusLineMode(of: agent) {
-            case .drakkar:
-                model.hasOwnStatusLine(agent) || model.ownStatusLines[agent] == nil
-                    ? ("Drakkar draws the line under \(agent.name)’s prompt. Your ", " is not changed.")
-                    : ("Drakkar draws the line under \(agent.name)’s prompt. Mine: no statusLine in ", ".")
             case .mine: ("Your own statusLine from ", ", as \(agent.name) shows it everywhere.")
-            case .off: ("No line under \(agent.name)’s prompt. Your ", " is not changed.")
+            case .off:
+                model.hasOwnStatusLine(agent) || model.ownStatusLines[agent] == nil
+                    ? ("No line under \(agent.name)’s prompt. Your ", " is not changed." + statusBar)
+                    : ("No line under \(agent.name)’s prompt. Mine: no statusLine in ", "." + statusBar)
             }
         var path = AttributedString(model.statusLineSettings(of: agent))
         path.font = fonts.monoSmall
@@ -73,18 +72,18 @@ struct StatusLineModeControl: View {
     }
 }
 
-/// The parts of Drakkar's line, and a sample that follows them; shown only in the Drakkar mode.
-struct StatusLineShowControl: View {
+/// The parts of the focused agent's usage in the window's status bar, and a sample that follows them as the bar
+/// shows it.
+struct StatusBarShowControl: View {
     var model: SettingsModel
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             FlowLayout(columnGap: StatusLineMetrics.columnGap, rowGap: StatusLineMetrics.rowGap) {
-                ForEach(StatusLineSegment.allCases, id: \.self) { segment in
-                    StatusLineCheckbox(label: segment.label, isOn: model.settings.statusLineSegments.contains(segment))
-                    {
-                        model.toggle(segment)
+                ForEach(StatusBarPart.allCases, id: \.self) { part in
+                    StatusLineCheckbox(label: part.label, isOn: model.settings.statusBarParts.contains(part)) {
+                        model.toggle(part)
                     }
                 }
             }
@@ -93,13 +92,10 @@ struct StatusLineShowControl: View {
     }
 
     private var sample: some View {
-        let pieces = StatusLineRenderer.pieces(
-            .sample(),
-            segments: model.settings.statusLineSegments
-        )
+        let pieces = UsageText.pieces(.sample(), parts: model.settings.statusBarParts)
         let line = pieces.reduce(into: AttributedString()) { line, piece in
             var run = AttributedString(piece.text)
-            run.foregroundColor = Self.color(piece.style).color
+            run.foregroundColor = piece.level.barColor.color
             line += run
         }
         let size = DesignTokens.Text.monoSmall.size
@@ -109,19 +105,10 @@ struct StatusLineShowControl: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(StatusLineMetrics.samplePadding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color))
+            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTitlebar.color))
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
             )
-    }
-
-    /// The terminal colour each style gets under an agent, as the proxy prints it.
-    private static func color(_ style: StatusLinePiece.Style) -> RGBA {
-        switch style {
-        case .plain: Theme.Color.termForeground
-        case .warning: Theme.Color.ansi3
-        case .critical: Theme.Color.ansi1
-        }
     }
 }
 
@@ -142,6 +129,8 @@ private struct StatusLineCheckbox: View {
                         Text("✓")
                             .font(.system(size: StatusLineMetrics.tick, weight: .bold))
                             .foregroundStyle(Theme.Color.backdrop.color)
+                            // The value says on or off; the tick is not part of the name.
+                            .accessibilityHidden(true)
                     }
                 }
                 .frame(width: StatusLineMetrics.box, height: StatusLineMetrics.box)

@@ -2198,7 +2198,6 @@ private actor DemoHookServer: HookServer {
 
     func stop() async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async { tools = handler }
-    func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
 
     func callTool(_ tool: String, _ arguments: [String: JSONValue], agentID: String) async -> MCPToolResult? {
         await tools?.call(tool: tool, arguments: arguments, agentID: agentID)

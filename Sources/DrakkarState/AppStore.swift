@@ -414,9 +414,6 @@ package final class AppStore {
         // The context of a starting session, the checks of the flows and the waits for the reports of workspaces are
         // this Mac's host's.
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
-        await services.hookServer.provideStatusLine { [weak self] _, status in
-            await self?.statusLine(status) ?? ""
-        }
         await services.hookServer.provideAgentEnvironment { [weak self] agentID in
             await self?.shellAgentEnvironment(ofPane: agentID) ?? [:]
         }
@@ -1146,7 +1143,7 @@ package final class AppStore {
         let detail =
             switch kind {
             case .needsYou: ask?.line
-            case .limit: pane.status.limitResetsAt.map { StatusLineRenderer.resetPhrase($0, now: now()) }
+            case .limit: pane.status.limitResetsAt.map { UsageText.resetPhrase($0, now: now()) }
             case .finished, .failed, .workspacesCreated: pane.statusDetail
             }
         let body = Self.notificationBody(kind, detail: detail)

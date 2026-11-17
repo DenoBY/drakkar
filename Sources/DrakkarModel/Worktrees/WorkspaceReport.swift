@@ -62,7 +62,7 @@ package struct WorkspaceReport: Sendable, Hashable, Codable {
             case .error: "Workspace \(workspace) ended in error"
             case .limit:
                 "Workspace \(workspace) hit the usage limit"
-                    + (resetsAt.map { "; it " + StatusLineRenderer.resetPhrase($0, now: now) } ?? "")
+                    + (resetsAt.map { "; it " + UsageText.resetPhrase($0, now: now) } ?? "")
             case .interrupted:
                 "Workspace \(workspace) is not finished: the user interrupted its agent, and you get another report if"
                     + " they continue it"
