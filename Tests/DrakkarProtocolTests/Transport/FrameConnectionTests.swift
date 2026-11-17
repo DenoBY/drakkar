@@ -434,10 +434,13 @@ struct ConnectionCoreTests {
             Issue.record("expected a PING, got \(String(describing: ping))")
             return
         }
-        _ = try core.receive(.pong(Ping(nonce: sent.nonce + 1, sentAtMonotonicNanos: 0)), at: .milliseconds(1))
+        let stray = try core.receive(.pong(Ping(nonce: sent.nonce + 1, sentAtMonotonicNanos: 0)), at: .milliseconds(1))
+        #expect(stray == nil)
         #expect(core.window.minRTT == nil)
         // The echoed time is the peer's: the round trip comes from this side's own record.
-        _ = try core.receive(.pong(Ping(nonce: sent.nonce, sentAtMonotonicNanos: 999_999_999)), at: .milliseconds(40))
+        let echo = Ping(nonce: sent.nonce, sentAtMonotonicNanos: 999_999_999)
+        let answer = try core.receive(.pong(echo), at: .milliseconds(40))
+        #expect(answer == .roundTrip(.milliseconds(40)))
         #expect(core.window.minRTT == .milliseconds(40))
     }
 

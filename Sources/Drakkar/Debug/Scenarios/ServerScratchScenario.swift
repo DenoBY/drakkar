@@ -7,7 +7,7 @@ import DrakkarUI
 import Foundation
 
 /// Scratch on a Docker server: the header's machine button picks the server, whose host starts the agent in its
-/// Scratch folder; the history labels the session with its machine; a session that ends with the server is Lost, and
+/// Scratch folder, and the header shows the round trip to it before the status; the history labels the session with its machine; a session that ends with the server is Lost, and
 /// Resume takes it up there again; the next launch goes on with it on the server, and This Mac picked again starts the
 /// next session here.
 enum ServerScratchScenario {
@@ -20,10 +20,11 @@ enum ServerScratchScenario {
             "Sources/DrakkarUI/Machines/ScratchMachineModel.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowController.swift",
             "Sources/DrakkarUI/Scratch/ScratchWindowBody.swift",
+            "Sources/DrakkarUI/Scratch/ScratchWindowHeader.swift",
         ),
         summary:
-            "Scratch's machine button picks a Docker server: its host starts the agent in its Scratch folder, typing "
-            + "reaches it, the history labels its session, its session ended with the server is Lost and Resume takes "
+            "Scratch's machine button picks a Docker server: its host starts the agent in its Scratch folder, the "
+            + "header shows the round trip to it, typing reaches it, the history labels its session, its session ended with the server is Lost and Resume takes "
             + "it up there; the next launch goes on with it there, This Mac picked again starts the next one here",
         launches: 3,
         needsServer: true
@@ -90,6 +91,20 @@ enum ServerScratchScenario {
             let screen = try s.ui.screen(of: agent)
             try s.check(screen.contains("said: hello"), "its answer", got: s.tail(screen))
         }
+        try await s.step("Look at Scratch's header: the round trip to \(server.name)", within: .seconds(30)) {
+        } expect: {
+            let content = try s.found(scratchWindow.contentView, "Scratch's window")
+            let trip = try s.found(
+                ServerLinkScenario.roundTrips(in: content).first,
+                "a round trip in the header, such as 42 ms"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                trip.toolTip,
+                "Round trip to \(server.name): \(trip.stringValue)",
+                "its tooltip"
+            )
+        }
+        await s.shot("round-trip", of: scratchWindow)
         let session = try s.found(agent.sessionID, "its session")
         try await s.prepare("Its session has a transcript on \(server.name), as Claude Code writes it") {
             _ = try await server.run(transcript(session, in: agent.directory))

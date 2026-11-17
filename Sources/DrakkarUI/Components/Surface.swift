@@ -370,6 +370,12 @@ package final class TextLabel: NSTextField {
         ceil(attributedStringValue.size().width) + 4
     }
 
+    /// The width of the text cut down to its ellipsis: the least a label that truncates shows.
+    package var ellipsisWidth: CGFloat {
+        guard let font else { return 0 }
+        return ceil(NSAttributedString(string: "…", attributes: [.font: font]).size().width) + 4
+    }
+
     /// The height of the text when wrapped to `width`.
     package func fittingHeight(width: CGFloat) -> CGFloat {
         ceil(cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)

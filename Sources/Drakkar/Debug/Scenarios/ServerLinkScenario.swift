@@ -10,10 +10,11 @@ import Foundation
 /// A claude tab in the main checkout of a server's place while the server does not answer.
 ///
 /// sundial has a place on the server; New claude tab of its main row starts the agent there, which answers what is
-/// typed. The server then refuses the app's key and drops its connections: the pane keeps its last screen under the
-/// grey strip naming the server, its header keeps the agent's status without a word of the link, the row of main says
-/// it in its note and the status bar does not. Reconnect once the server lets the key in again takes the strip away,
-/// and the agent answers again. The next launch starts with the server not answering: the place's tab shows the same
+/// typed, and the pane's header shows the round trip to the server before its status. The server then refuses the
+/// app's key and drops its connections: the pane keeps its last screen under the grey strip naming the server, its
+/// header keeps the agent's status without a word of the link or the round trip, the row of main says it in its note
+/// and the status bar does not. Reconnect once the server lets the key in again takes the strip away, the round trip
+/// comes back, and the agent answers again. The next launch starts with the server not answering: the place's tab shows the same
 /// strip until Reconnect, after which its agent answers.
 enum ServerLinkScenario {
     static let scenario = Scenario(
@@ -21,14 +22,16 @@ enum ServerLinkScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Tabs/PaneView.swift",
             "Sources/DrakkarUI/Machines/MachineMarks.swift",
+            "Sources/DrakkarUI/Machines/RoundTrip.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
             "Sources/DrakkarMachineLink/PlaceMarks.swift",
         ),
         summary:
-            "A claude tab on the main checkout of a Docker server's place while the server does not answer: the pane "
-            + "shows the grey strip naming the server under its last screen, the header no word of it, the row of "
-            + "main says it; Reconnect takes the strip away and the agent answers; a launch while the server does not "
-            + "answer shows the strip on the place's tab until Reconnect",
+            "A claude tab on the main checkout of a Docker server's place, its header showing the round trip to the "
+            + "server, while the server does not answer: the pane shows the grey strip naming the server under its "
+            + "last screen, the header no word of it and no round trip, the row of main says it; Reconnect takes the "
+            + "strip away, the round trip comes back and the agent answers; a launch while the server does not answer "
+            + "shows the strip on the place's tab until Reconnect",
         launches: 3,
         needsServer: true
     ) { s in
@@ -95,6 +98,8 @@ enum ServerLinkScenario {
             store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.sessionID ?? "", agentID: pane.agentID))
         }
         try await answers("hello", pane: pane, in: window, s: s)
+        try await requireRoundTrip(to: server.name, in: window, s: s)
+        await s.shot("round-trip", of: window)
 
         try await s.prepare("\(server.name) stops answering: its connections drop, the app's key is refused") {
             try await server.goOffline()
@@ -109,6 +114,8 @@ enum ServerLinkScenario {
             try s.check(note.contains { $0.hasPrefix("was ") }, "the row of main saying was …", got: "\(note)")
             let bar = s.ui.views(in: window).compactMap { $0 as? StatusBarView }.flatMap(texts(of:))
             try s.check(!bar.contains { $0.contains("offline") }, "the status bar without the link", got: "\(bar)")
+            let trips = try roundTrips(in: paneView(in: window, s: s)).map(\.stringValue)
+            try s.check(trips.isEmpty, "the header without the round trip", got: "\(trips)")
         }
         await s.shot("offline", of: window)
 
@@ -116,6 +123,7 @@ enum ServerLinkScenario {
             try await server.comeBack()
         }
         try await reconnect(server, in: window, s: s)
+        try await requireRoundTrip(to: server.name, in: window, s: s)
         try await answers("again", pane: pane, in: window, s: s)
         await s.shot("back", of: window)
         // The next launch finds the server not answering from the start.
@@ -192,6 +200,41 @@ enum ServerLinkScenario {
         }
     }
 
+    /// Waits for the pane's header to show the round trip to `machine` before its status, its tooltip naming it.
+    private static func requireRoundTrip(to machine: String, in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Look at the pane's header: the round trip to \(machine)", within: .seconds(30)) {
+        } expect: {
+            let pane = try paneView(in: window, s: s)
+            let trip = try s.found(roundTrips(in: pane).first, "a round trip in the header, such as 42 ms")
+            try ScenarioCheckFailure.requireEqual(
+                trip.toolTip,
+                "Round trip to \(machine): \(trip.stringValue)",
+                "its tooltip"
+            )
+            let status = try s.found(
+                UIProbe.subtree(pane).first { $0 is StatusWordView && !$0.isHiddenOrHasHiddenAncestor },
+                "the header's status"
+            )
+            let tripEnd = trip.convert(trip.bounds, to: nil).maxX
+            let statusStart = status.convert(status.bounds, to: nil).minX
+            try s.check(tripEnd <= statusStart, "the round trip before the status", got: "\(tripEnd) > \(statusStart)")
+        }
+    }
+
+    /// The round trips shown under `view`: `42 ms`, `1.2 s`.
+    static func roundTrips(in view: NSView) -> [NSTextField] {
+        UIProbe.subtree(view).compactMap { $0 as? NSTextField }.filter { label in
+            !label.isHiddenOrHasHiddenAncestor
+                && label.stringValue.wholeMatch(of: /\d+ ms|\d+\.\d s/) != nil
+        }
+    }
+
+    /// The pane shown in the window.
+    private static func paneView(in window: NSWindow, s: ScenarioContext) throws -> PaneView {
+        let panes = s.ui.views(in: window).compactMap { $0 as? PaneView }.filter { !$0.isHiddenOrHasHiddenAncestor }
+        return try s.found(panes.first, "the pane")
+    }
+
     /// Checks the pane's strip starts with `title`, says the agent keeps running, and the header has no link word.
     private static func requireStrip(_ title: String, in window: NSWindow, s: ScenarioContext) throws {
         let shown = try paneTexts(in: window, s: s)
@@ -208,8 +251,7 @@ enum ServerLinkScenario {
 
     /// The texts on screen in the pane of the window, its header and strips.
     private static func paneTexts(in window: NSWindow, s: ScenarioContext) throws -> [String] {
-        let panes = s.ui.views(in: window).compactMap { $0 as? PaneView }.filter { !$0.isHiddenOrHasHiddenAncestor }
-        return texts(of: try s.found(panes.first, "the pane"))
+        texts(of: try paneView(in: window, s: s))
     }
 
     private static func texts(of view: NSView) -> [String] {

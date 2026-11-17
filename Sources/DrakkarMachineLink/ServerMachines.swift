@@ -87,6 +87,8 @@ package final class ServerMachines {
     /// The name each saved server's ssh asks its questions under, by name: it follows a rename.
     private var promptRoutes: [String: PromptRoute] = [:]
     private var watches: [String: Task<Void, Never>] = [:]
+    /// Each server's reading of the round trips its connection measures, by name.
+    private var roundTripWatches: [String: Task<Void, Never>] = [:]
     /// The troubles of each server's standing notices, by its name and the notice: the window's feed of the server's
     /// notices tells of each one posted or dismissed while connected (``noticesChanged(of:posted:dismissed:)``).
     private var troubleNotices: [String: [UUID: MachineTrouble]] = [:]
@@ -352,6 +354,23 @@ package final class ServerMachines {
                 await self?.changed(remote, to: status)
             }
         }
+        roundTripWatches[name]?.cancel()
+        let roundTrips = remote.client.roundTrips
+        roundTripWatches[name] = Task { [weak self] in
+            for await roundTrip in roundTrips {
+                self?.measured(roundTrip, by: remote)
+            }
+        }
+    }
+
+    /// Takes a round trip the heartbeat of `remote` measured.
+    ///
+    /// The headers of its server's panes show the last one while its host is connected. The first comes before the
+    /// handshake's answer, so it is kept until then.
+    private func measured(_ roundTrip: Duration, by remote: RemoteHostClient) {
+        guard let name = currentName(of: remote) else { return }
+        let shown = RoundTrip(roundTrip)
+        if model.roundTrips[name] != shown { model.roundTrips[name] = shown }
     }
 
     /// The name of the server whose client is `remote` now: a rename changes it, so what waited on its host looks it
@@ -448,6 +467,8 @@ package final class ServerMachines {
         if let opener = opening, opener.name == name { closeOpening(opener) }
         signingIn[name]?.cancel()
         watches.removeValue(forKey: name)?.cancel()
+        roundTripWatches.removeValue(forKey: name)?.cancel()
+        model.roundTrips[name] = nil
         troubleNotices[name] = nil
         awaySince[name] = nil
         powerWatches.removeValue(forKey: name)?.cancel()
@@ -491,6 +512,7 @@ package final class ServerMachines {
         move(&promptRoutes)
         promptRoutes[new]?.name = new
         move(&watches)
+        move(&roundTripWatches)
         move(&troubleNotices)
         move(&statuses)
         move(&concerns)
@@ -554,6 +576,8 @@ package final class ServerMachines {
         } else {
             store.noteUnreached(name)
             if let before, Self.isOnline(before) { store.update(name) { $0.lastSeen = Date() } }
+            // A round trip measured before the drop says nothing of the next connection.
+            model.roundTrips[name] = nil
             connectedAt[name] = nil
             working[name] = nil
             powerWatches.removeValue(forKey: name)?.cancel()

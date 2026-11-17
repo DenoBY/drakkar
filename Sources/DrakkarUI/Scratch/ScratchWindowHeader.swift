@@ -17,6 +17,11 @@ final class ScratchWindowHeader: Surface {
         var isStarting: Bool
         /// How the agent on a server is reached, when not plainly: its word in place of the status's.
         var link: PaneLink?
+        /// The round trip to the server the agent runs on, before the status: none on this Mac and while the link is
+        /// down.
+        var roundTrip: RoundTrip?
+        /// The machine the agent runs on, for the round trip's tooltip.
+        var machine: String
         var title: String
         var canStartNew: Bool
     }
@@ -31,6 +36,8 @@ final class ScratchWindowHeader: Surface {
     private let mark = TextLabel("", style: DesignTokens.Text.small)
     private let name = TextLabel(ScratchStore.name, style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
+    private let roundTrip = TextLabel.roundTrip()
+    private var shownRoundTrip: RoundTrip?
     private let new = FirstClickButton("New", icon: .plus, style: .toolbar)
 
     init() {
@@ -46,7 +53,7 @@ final class ScratchWindowHeader: Surface {
         history.onPress = { [weak self] in self?.onHistory?() }
         machine.onPress = { [weak self] in self?.onMachine?() }
         machine.isHidden = true
-        [mark, name, machine, status, history, new].forEach(addSubview)
+        [mark, name, machine, roundTrip, status, history, new].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -67,6 +74,8 @@ final class ScratchWindowHeader: Surface {
             status.show(content.status, word: content.word, color: color)
         }
         status.showsHalo = !content.isStarting && content.link == nil && content.status == .working
+        shownRoundTrip = RoundTrip.shown(content.roundTrip, link: content.link)
+        roundTrip.show(shownRoundTrip, to: content.machine)
         history.show(title: content.title)
         new.isEnabled = content.canStartNew
         needsLayout = true
@@ -99,13 +108,29 @@ final class ScratchWindowHeader: Surface {
             x += width
         }
         x += Dims.statusExtraGap + PaneMetrics.headerSlack
-        let statusWidth = status.intrinsicContentSize.width
-        status.frame = NSRect(x: x, y: 0, width: statusWidth, height: height)
-        x += statusWidth + gap
         var right = bounds.width - Dims.headerRight
         let newWidth = new.intrinsicContentSize.width
         new.frame = NSRect(x: right - newWidth, y: buttonTop, width: newWidth, height: Dims.headerButtonHeight)
         right -= newWidth + gap
+        let statusWidth = status.intrinsicContentSize.width
+        // The list shrinks to its least width before the round trip goes.
+        if shownRoundTrip == nil {
+            roundTrip.isHidden = true
+        } else {
+            let width = roundTrip.fittingWidth
+            let spacing = DesignTokens.Space.s12
+            roundTrip.isHidden = !RoundTrip.fits(
+                room: right - x - statusWidth - gap,
+                width: width + spacing,
+                minimum: Dims.historyMinWidth
+            )
+            if !roundTrip.isHidden {
+                place(roundTrip, x: x, height: height, width: width)
+                x += width + spacing - PaneMetrics.headerSlack
+            }
+        }
+        status.frame = NSRect(x: x, y: 0, width: statusWidth, height: height)
+        x += statusWidth + gap
         // The list gives way to the status and New, down to a width that still reads as a control.
         let width = max(Dims.historyMinWidth, min(history.fittingWidth, right - x))
         history.frame = NSRect(x: right - width, y: buttonTop, width: width, height: Dims.headerButtonHeight)

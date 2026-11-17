@@ -97,7 +97,7 @@ struct Simulation {
                 case .chunk:
                     host.childAlive = false
                     report.ctrlCReachedHost = now - ctrlCAt
-                case nil:
+                case .roundTrip, nil:
                     break
                 }
             }
@@ -131,7 +131,7 @@ struct Simulation {
                 case .rpc(let json):
                     let sentAt = Duration.nanoseconds(Int64(String(bytes: json, encoding: .utf8) ?? "") ?? 0)
                     if sentAt >= .seconds(1), sentAt < ctrlCAt { report.rpcLatencies.append(now - sentAt) }
-                case nil:
+                case .roundTrip, nil:
                     break
                 }
             }

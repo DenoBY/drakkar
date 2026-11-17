@@ -401,6 +401,16 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func theHeartbeatOfAServerOnlineGivesItsPanesOneRoundTripGoneWithTheServer() async throws {
+        let (machines, store) = try await onlineServer()
+        // The first PING goes out with the connection.
+        #expect(await eventually { machines.model.roundTrip(to: "dev-1") != nil })
+        #expect(machines.model.roundTrip(to: "This Mac") == nil)
+        await machines.forget("dev-1")
+        #expect(machines.model.roundTrips["dev-1"] == nil)
+        await store.stop()
+    }
+
     @Test func eachLinkOfTheServersPageOpensItsOwnCardNotTheSetup() async throws {
         let (machines, store) = try await onlineServer()
         let links: [(MachineAction, SetupTask)] = [

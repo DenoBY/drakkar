@@ -430,6 +430,19 @@ struct HostClientTests {
         withExtendedLifetime(hostEnd) {}
     }
 
+    @Test func everyAnsweredHeartbeatTellsItsRoundTrip() async throws {
+        let host = TestHost()
+        var configuration = HostClient.Configuration()
+        configuration.connection.pingInterval = .milliseconds(20)
+        let client = try await connected(to: host, configuration: configuration)
+        var roundTrips = client.roundTrips.makeAsyncIterator()
+        // The heartbeat goes on: one round trip after another, each of this connection.
+        for _ in 0..<3 {
+            let roundTrip = try #require(await roundTrips.next())
+            #expect(roundTrip >= .zero && roundTrip < .seconds(5))
+        }
+    }
+
     @Test func brokenFrameFromTheHostEndsTheConnection() async throws {
         let client = HostClient(identity: Self.identity)
         let (clientEnd, hostEnd) = InMemoryTransport.pair()

@@ -260,6 +260,8 @@ package final class MachinesModel {
     package var removal: MachineRemoval?
     /// What Remove machine has ticked: kept here, so a tick stays while its host stops.
     package private(set) var removeChoice = RemoveMachineChoice()
+    /// The last round trip to each server whose host answers, by name: one for all its panes.
+    package var roundTrips: [String: RoundTrip] = [:]
     /// Runs what the user asks.
     @ObservationIgnored package var perform: (MachineAction) -> Void
 
@@ -330,6 +332,13 @@ package final class MachinesModel {
         if welcomeFilter == old { welcomeFilter = new }
         if removing == old { removing = new }
         if renameRequest == old { renameRequest = nil }
+        if let trip = roundTrips.removeValue(forKey: old) { roundTrips[new] = trip }
+    }
+
+    /// The round trip to the server named `name` while its host is connected; `nil` for this Mac.
+    package func roundTrip(to name: String) -> RoundTrip? {
+        guard let server = servers.first(where: { $0.name == name }), server.health.isConnected else { return nil }
+        return roundTrips[name]
     }
 
     /// The machine Settings › Machines shows: the one picked, else the first server, else this Mac.

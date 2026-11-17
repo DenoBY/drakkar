@@ -23,6 +23,8 @@ package struct ConnectionCore: Sendable {
         case rpc([UInt8])
         /// A chunk for the consumer of `lease`; a chunk flagged `end` is the stream's last.
         case chunk(DataChunk, lease: UInt64)
+        /// The peer answered a PING of this side's after this long: the heartbeat's or a probe's.
+        case roundTrip(Duration)
     }
 
     /// A stream opened for a consumer by `openInbound(_:at:)`.
@@ -181,8 +183,8 @@ package struct ConnectionCore: Sendable {
     /// - Parameters:
     ///   - frame: The frame.
     ///   - now: When it arrived.
-    /// - Returns: What the owner gets: an RPC payload or a chunk for a consumer; `nil` for frames
-    ///   the connection handles itself.
+    /// - Returns: What the owner gets: an RPC payload, a chunk for a consumer or the round trip a PONG measured;
+    ///   `nil` for frames the connection handles itself.
     /// - Throws: `FrameConnection.End` when the peer broke flow control.
     package mutating func receive(_ frame: Frame, at now: Duration) throws(FrameConnection.End) -> Arrival? {
         switch frame {
@@ -203,7 +205,9 @@ package struct ConnectionCore: Sendable {
             pings = pings.filter { $0.key > pong.nonce }
             unansweredPings = 0
             if let probe, probe <= pong.nonce { self.probe = nil }
-            window.rttSample(now - record.sentAt, inFlightAtSend: record.inFlight, at: now)
+            let roundTrip = now - record.sentAt
+            window.rttSample(roundTrip, inFlightAtSend: record.inFlight, at: now)
+            return .roundTrip(roundTrip)
         }
         return nil
     }

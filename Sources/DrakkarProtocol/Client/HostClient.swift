@@ -80,6 +80,7 @@ package actor HostClient {
     private var expiry: Task<Void, Never>?
     private var subscriptions: [UUID: Subscription] = [:]
     private let stateContinuation: AsyncStream<State>.Continuation
+    private let roundTripContinuation: AsyncStream<Duration>.Continuation
     /// Uploads that wait for the handshake of a client still connecting.
     private var handshakeWaiters: [CheckedContinuation<Void, Never>] = []
     /// The callers of ``connections()``, told of each handshake with a host of the client's build.
@@ -95,6 +96,12 @@ package actor HostClient {
 
     /// Every change of `state`, for the one owner that reconnects and shows the machine's status.
     package nonisolated let stateChanges: AsyncStream<State>
+
+    /// The round trip of each PING the host answers, connection after connection, for the one owner that shows it.
+    ///
+    /// The heartbeat PINGs every `pingInterval`; the newest round trip is kept for a slow reader. None in memory, where
+    /// nothing PINGs.
+    package nonisolated let roundTrips: AsyncStream<Duration>
 
     /// Creates a client, not yet connected.
     ///
@@ -113,6 +120,10 @@ package actor HostClient {
         self.configuration = configuration
         state = waitsForFirstConnection ? .connecting : .disconnected
         (stateChanges, stateContinuation) = AsyncStream.makeStream(of: State.self)
+        (roundTrips, roundTripContinuation) = AsyncStream.makeStream(
+            of: Duration.self,
+            bufferingPolicy: .bufferingNewest(1)
+        )
     }
 
     deinit {
@@ -120,6 +131,7 @@ package actor HostClient {
         if let connection { Task { await connection.close() } }
         expiry?.cancel()
         stateContinuation.finish()
+        roundTripContinuation.finish()
         for subscription in subscriptions.values { subscription.sink.finish() }
         for follower in connectionFollowers.values { follower.finish() }
     }
@@ -149,6 +161,11 @@ package actor HostClient {
                 await self?.received(message, on: connection)
             }
             await self?.ended(connection)
+        }
+        Task { [weak self] in
+            for await roundTrip in connection.roundTrips {
+                await self?.measured(roundTrip, on: connection)
+            }
         }
         let timeout = configuration.handshakeTimeout
         let timer = Task {
@@ -694,6 +711,12 @@ package actor HostClient {
         run = nil
         setState(.disconnected)
         scheduleExpiry()
+    }
+
+    /// Passes on a round trip of the client's own connection; one of a connection replaced since is stale.
+    private func measured(_ roundTrip: Duration, on connection: FrameConnection) {
+        guard connection === self.connection else { return }
+        roundTripContinuation.yield(roundTrip)
     }
 
     private func setState(_ state: State) {

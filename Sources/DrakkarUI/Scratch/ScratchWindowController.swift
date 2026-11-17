@@ -200,6 +200,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
                 word: scratch.statusWord,
                 isStarting: isStarting,
                 link: machine?.link,
+                roundTrip: machine.flatMap { $0.machines.roundTrip(to: $0.current) },
+                machine: machine?.current ?? "",
                 title: currentTitle,
                 canStartNew: scratch.canStartNew
             )

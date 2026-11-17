@@ -79,6 +79,7 @@ package actor FrameConnection {
     private let wake: AsyncStream<Void>.Continuation
     private let rpcContinuation: AsyncStream<[UInt8]>.Continuation
     private let laggingContinuation: AsyncStream<UInt32>.Continuation
+    private let roundTripContinuation: AsyncStream<Duration>.Continuation
     private let outbox = Mutex(Outbox())
     /// Why the connection ended, `nil` while it is open.
     package private(set) var end: End?
@@ -87,6 +88,11 @@ package actor FrameConnection {
     package nonisolated let rpcMessages: AsyncStream<[UInt8]>
     /// Terminal streams whose queued DATA was dropped: each needs a snapshot of a newer epoch.
     package nonisolated let laggingStreams: AsyncStream<UInt32>
+    /// The round trip of each PING the peer answers.
+    ///
+    /// The newest is kept for a slow reader; none comes in memory, where nothing PINGs. It finishes when the
+    /// connection ends.
+    package nonisolated let roundTrips: AsyncStream<Duration>
 
     package init(
         transport: any HostTransport,
@@ -102,6 +108,10 @@ package actor FrameConnection {
             bufferingPolicy: .bufferingOldest(configuration.rpcBacklog)
         )
         (laggingStreams, laggingContinuation) = AsyncStream.makeStream(of: UInt32.self)
+        (roundTrips, roundTripContinuation) = AsyncStream.makeStream(
+            of: Duration.self,
+            bufferingPolicy: .bufferingNewest(1)
+        )
     }
 
     /// The credit window of what this side sends.
@@ -313,6 +323,7 @@ package actor FrameConnection {
                         return false
                     }
                 case .chunk(let chunk, let lease): deliver(chunk, to: lease)
+                case .roundTrip(let roundTrip): roundTripContinuation.yield(roundTrip)
                 case nil: break
                 }
             }
@@ -479,6 +490,7 @@ package actor FrameConnection {
         }
         rpcContinuation.finish()
         laggingContinuation.finish()
+        roundTripContinuation.finish()
         wake.finish()
         for continuation in consumers.values {
             continuation.finish(throwing: InboundStream.Interruption.connectionEnded)
