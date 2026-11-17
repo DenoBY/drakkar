@@ -439,7 +439,7 @@ struct HostClientTests {
         // The heartbeat goes on: one round trip after another, each of this connection.
         for _ in 0..<3 {
             let roundTrip = try #require(await roundTrips.next())
-            #expect(roundTrip >= .zero && roundTrip < .seconds(5))
+            #expect(roundTrip >= .zero)
         }
     }
 

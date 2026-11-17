@@ -115,6 +115,10 @@ package enum Typography {
         let font = row
         return .monospacedDigitSystemFont(ofSize: font.pointSize, weight: .regular)
     }
+    /// The caption (11 pt) with digits of one width, so a number that changes in place does not jump.
+    package static var captionDigits: NSFont {
+        .monospacedDigitSystemFont(ofSize: DesignTokens.Text.caption.nsFont.pointSize, weight: .regular)
+    }
     /// Branch names and other mono text in chrome (12.5 pt); code itself keeps ``DesignTokens/Text/code``.
     package static var monoRow: NSFont { DesignTokens.Text.code.scaled(by: InterfaceScale.factor).nsFont }
     /// Primary buttons (12.5 pt, semibold).

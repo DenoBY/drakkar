@@ -224,12 +224,6 @@ package final class MachineMarks {
         machine(ofCopy: path, place: root, onServer: onServer).flatMap { links[$0.name] }
     }
 
-    /// The round trip to the server of the copy at `path` of the place at `root`, the same for every pane there: `nil`
-    /// on this Mac and while the server's host is not connected.
-    package func roundTrip(ofCopy path: String, place root: String, onServer: Bool) -> RoundTrip? {
-        machine(ofCopy: path, place: root, onServer: onServer).flatMap { machines.roundTrip(to: $0.name) }
-    }
-
     /// The problems of the machines of `things`, once each: offline machines first, then expired sign-ins.
     package func banners(for things: [MarkedThing]) -> [MachineProblem] {
         var seen = Set<String>()

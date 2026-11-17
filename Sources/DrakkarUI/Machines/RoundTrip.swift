@@ -35,12 +35,12 @@ package struct RoundTrip: Hashable, Sendable {
         "Round trip to \(machine): \(text)"
     }
 
-    /// The round trip a header shows of a server reached by `link`: none while the link is down or the session is
-    /// lost, as the strip under the terminal tells it then.
-    package static func shown(_ trip: RoundTrip?, link: PaneLink?) -> RoundTrip? {
+    /// Whether a header shows the round trip to a server reached by `link`: not while the link is down or the session
+    /// is lost, as the strip under the terminal tells it then.
+    package static func shows(for link: PaneLink?) -> Bool {
         switch link {
-        case nil, .signInExpired: trip
-        case .reconnecting, .detached, .updating, .lost: nil
+        case nil, .signInExpired: true
+        case .reconnecting, .detached, .updating, .lost: false
         }
     }
 
@@ -57,20 +57,81 @@ package struct RoundTrip: Hashable, Sendable {
     }
 }
 
-extension TextLabel {
-    /// A label for a header's round trip: caption, digits of one width, so the number does not jump as it changes.
-    static func roundTrip() -> TextLabel {
-        let size = DesignTokens.Text.caption.nsFont.pointSize
-        let font = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .regular)
-        return TextLabel("", font: font, color: Theme.Color.textMuted)
+/// A header's round trip: its label, which follows the value of one server alone.
+///
+/// The header tells it which server to follow; a heartbeat then redraws the label and asks the header for a layout,
+/// without the header's own render: one server's PONG touches nothing of another's panes.
+@MainActor
+package final class RoundTripWatch {
+    /// The number, caption with digits of one width, so it does not jump as it changes.
+    package let label = TextLabel("", font: Typography.captionDigits, color: Theme.Color.textMuted)
+    /// What the label shows; `nil` while it is hidden.
+    package private(set) var shown: RoundTrip?
+    /// Runs after the number came, changed or went: its width is the header's to lay out.
+    package var onChange: (() -> Void)?
+    private var target: Target?
+    private var loop: ObservationLoop?
+    private var isStarting = false
+
+    /// The server whose round trip the label follows.
+    private struct Target: Equatable {
+        let machines: MachinesModel
+        let name: String
+
+        static func == (lhs: Target, rhs: Target) -> Bool {
+            lhs.machines === rhs.machines && lhs.name == rhs.name
+        }
     }
 
-    /// Shows `trip` to the server named `machine`, or hides the label for none.
-    func show(_ trip: RoundTrip?, to machine: String) {
-        isHidden = trip == nil
-        guard let trip else { return }
-        stringValue = trip.text
-        color = trip.color
-        toolTip = trip.toolTip(to: machine)
+    package init() {
+        label.isHidden = true
+    }
+
+    /// Follows the round trip to the machine named `name` while `link` lets it show; none for `nil`, and none on this
+    /// Mac, which has no round trip.
+    ///
+    /// Called from the header's render, it reads no round trip there: the label's own loop does, a turn later.
+    package func follow(_ name: String?, in machines: MachinesModel?, link: PaneLink?) {
+        let next: Target? =
+            if let name, let machines, RoundTrip.shows(for: link) { Target(machines: machines, name: name) } else {
+                nil
+            }
+        guard next != target else { return }
+        target = next
+        if next == nil { show(nil) }
+        startSoon()
+    }
+
+    /// Renders the label's loop on the next turn: begun inside the caller's render, it would add the server's value to
+    /// what the caller observes.
+    private func startSoon() {
+        guard !isStarting else { return }
+        isStarting = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            isStarting = false
+            if let loop {
+                loop.renderNow()
+            } else {
+                loop = ObservationLoop { [weak self] in self?.render() }
+            }
+        }
+    }
+
+    private func render() {
+        show(target.flatMap { $0.machines.roundTrip(to: $0.name) })
+    }
+
+    private func show(_ trip: RoundTrip?) {
+        let tip = target.flatMap { target in trip?.toolTip(to: target.name) }
+        guard trip != shown || label.toolTip != tip else { return }
+        shown = trip
+        label.isHidden = trip == nil
+        label.toolTip = tip
+        if let trip {
+            label.stringValue = trip.text
+            label.color = trip.color
+        }
+        onChange?()
     }
 }

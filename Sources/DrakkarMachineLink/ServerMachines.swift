@@ -369,8 +369,7 @@ package final class ServerMachines {
     /// handshake's answer, so it is kept until then.
     private func measured(_ roundTrip: Duration, by remote: RemoteHostClient) {
         guard let name = currentName(of: remote) else { return }
-        let shown = RoundTrip(roundTrip)
-        if model.roundTrips[name] != shown { model.roundTrips[name] = shown }
+        model.setRoundTrip(RoundTrip(roundTrip), of: name)
     }
 
     /// The name of the server whose client is `remote` now: a rename changes it, so what waited on its host looks it
@@ -468,7 +467,7 @@ package final class ServerMachines {
         signingIn[name]?.cancel()
         watches.removeValue(forKey: name)?.cancel()
         roundTripWatches.removeValue(forKey: name)?.cancel()
-        model.roundTrips[name] = nil
+        model.setRoundTrip(nil, of: name)
         troubleNotices[name] = nil
         awaySince[name] = nil
         powerWatches.removeValue(forKey: name)?.cancel()
@@ -577,7 +576,7 @@ package final class ServerMachines {
             store.noteUnreached(name)
             if let before, Self.isOnline(before) { store.update(name) { $0.lastSeen = Date() } }
             // A round trip measured before the drop says nothing of the next connection.
-            model.roundTrips[name] = nil
+            model.setRoundTrip(nil, of: name)
             connectedAt[name] = nil
             working[name] = nil
             powerWatches.removeValue(forKey: name)?.cancel()

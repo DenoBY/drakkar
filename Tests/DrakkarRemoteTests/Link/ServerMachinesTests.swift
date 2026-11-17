@@ -407,7 +407,7 @@ struct ServerMachinesTests {
         #expect(await eventually { machines.model.roundTrip(to: "dev-1") != nil })
         #expect(machines.model.roundTrip(to: "This Mac") == nil)
         await machines.forget("dev-1")
-        #expect(machines.model.roundTrips["dev-1"] == nil)
+        #expect(machines.model.roundTrip(to: "dev-1") == nil)
         await store.stop()
     }
 

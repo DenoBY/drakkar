@@ -17,11 +17,11 @@ final class ScratchWindowHeader: Surface {
         var isStarting: Bool
         /// How the agent on a server is reached, when not plainly: its word in place of the status's.
         var link: PaneLink?
-        /// The round trip to the server the agent runs on, before the status: none on this Mac and while the link is
-        /// down.
-        var roundTrip: RoundTrip?
-        /// The machine the agent runs on, for the round trip's tooltip.
-        var machine: String
+        /// The machine the agent runs on, whose round trip shows before the status: none on this Mac and while the link
+        /// is down.
+        var machine: String?
+        /// The machines, whose round trips the header follows.
+        var machines: MachinesModel?
         var title: String
         var canStartNew: Bool
     }
@@ -36,8 +36,7 @@ final class ScratchWindowHeader: Surface {
     private let mark = TextLabel("", style: DesignTokens.Text.small)
     private let name = TextLabel(ScratchStore.name, style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
-    private let roundTrip = TextLabel.roundTrip()
-    private var shownRoundTrip: RoundTrip?
+    private let roundTrip = RoundTripWatch()
     private let new = FirstClickButton("New", icon: .plus, style: .toolbar)
 
     init() {
@@ -53,7 +52,8 @@ final class ScratchWindowHeader: Surface {
         history.onPress = { [weak self] in self?.onHistory?() }
         machine.onPress = { [weak self] in self?.onMachine?() }
         machine.isHidden = true
-        [mark, name, machine, roundTrip, status, history, new].forEach(addSubview)
+        roundTrip.onChange = { [weak self] in self?.needsLayout = true }
+        [mark, name, machine, roundTrip.label, status, history, new].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -74,8 +74,7 @@ final class ScratchWindowHeader: Surface {
             status.show(content.status, word: content.word, color: color)
         }
         status.showsHalo = !content.isStarting && content.link == nil && content.status == .working
-        shownRoundTrip = RoundTrip.shown(content.roundTrip, link: content.link)
-        roundTrip.show(shownRoundTrip, to: content.machine)
+        roundTrip.follow(content.machine, in: content.machines, link: content.link)
         history.show(title: content.title)
         new.isEnabled = content.canStartNew
         needsLayout = true
@@ -114,18 +113,19 @@ final class ScratchWindowHeader: Surface {
         right -= newWidth + gap
         let statusWidth = status.intrinsicContentSize.width
         // The list shrinks to its least width before the round trip goes.
-        if shownRoundTrip == nil {
-            roundTrip.isHidden = true
+        let trip = roundTrip.label
+        if roundTrip.shown == nil {
+            trip.isHidden = true
         } else {
-            let width = roundTrip.fittingWidth
+            let width = trip.fittingWidth
             let spacing = DesignTokens.Space.s12
-            roundTrip.isHidden = !RoundTrip.fits(
+            trip.isHidden = !RoundTrip.fits(
                 room: right - x - statusWidth - gap,
                 width: width + spacing,
                 minimum: Dims.historyMinWidth
             )
-            if !roundTrip.isHidden {
-                place(roundTrip, x: x, height: height, width: width)
+            if !trip.isHidden {
+                place(trip, x: x, height: height, width: width)
                 x += width + spacing - PaneMetrics.headerSlack
             }
         }

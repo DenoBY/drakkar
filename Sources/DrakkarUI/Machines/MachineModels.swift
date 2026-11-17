@@ -232,6 +232,13 @@ package struct RemoveMachineChoice: Hashable, Sendable {
     }
 }
 
+/// The last round trip to one server, observed apart from the other machines' values.
+@Observable
+@MainActor
+private final class MachineRoundTrip {
+    var value: RoundTrip?
+}
+
 /// The machines Welcome and Settings › Machines show, and what the user asks of them.
 ///
 /// Without servers there are no machine labels anywhere: Welcome shows only Connect a server… and the projects
@@ -261,7 +268,9 @@ package final class MachinesModel {
     /// What Remove machine has ticked: kept here, so a tick stays while its host stops.
     package private(set) var removeChoice = RemoveMachineChoice()
     /// The last round trip to each server whose host answers, by name: one for all its panes.
-    package var roundTrips: [String: RoundTrip] = [:]
+    ///
+    /// Each is observed on its own, so a heartbeat redraws only the numbers of its server, not the views around them.
+    @ObservationIgnored private var roundTrips: [String: MachineRoundTrip] = [:]
     /// Runs what the user asks.
     @ObservationIgnored package var perform: (MachineAction) -> Void
 
@@ -336,9 +345,26 @@ package final class MachinesModel {
     }
 
     /// The round trip to the server named `name` while its host is connected; `nil` for this Mac.
+    ///
+    /// A reader observes that server's value alone, and its health.
     package func roundTrip(to name: String) -> RoundTrip? {
         guard let server = servers.first(where: { $0.name == name }), server.health.isConnected else { return nil }
-        return roundTrips[name]
+        return roundTripBox(of: name).value
+    }
+
+    /// Notes the last round trip to the server named `name`; `nil` forgets it.
+    package func setRoundTrip(_ trip: RoundTrip?, of name: String) {
+        guard roundTrips[name]?.value != trip else { return }
+        roundTripBox(of: name).value = trip
+    }
+
+    /// The round trip of `name`, made on first use: a reader that comes before the first heartbeat observes the box
+    /// the heartbeat fills.
+    private func roundTripBox(of name: String) -> MachineRoundTrip {
+        if let box = roundTrips[name] { return box }
+        let box = MachineRoundTrip()
+        roundTrips[name] = box
+        return box
     }
 
     /// The machine Settings › Machines shows: the one picked, else the first server, else this Mac.

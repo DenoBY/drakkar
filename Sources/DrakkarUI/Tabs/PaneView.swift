@@ -59,8 +59,7 @@ package final class PaneView: Surface {
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = PaneView.makeStatus()
     /// The round trip to the pane's server, before the status; none on this Mac and while the link is down.
-    private let roundTrip = TextLabel.roundTrip()
-    private var shownRoundTrip: RoundTrip?
+    private let roundTrip = RoundTripWatch()
     private let content = FlippedView()
     private let exitStrip = ExitStrip(.paneExited)
     private let retiredStrip = ExitStrip(.retired)
@@ -91,7 +90,7 @@ package final class PaneView: Surface {
         header.addSubview(shellIcon)
         header.addSubview(name)
         header.addSubview(path)
-        header.addSubview(roundTrip)
+        header.addSubview(roundTrip.label)
         header.addSubview(status)
         addSubview(header)
         addSubview(content)
@@ -150,6 +149,7 @@ package final class PaneView: Surface {
         }
         startStrip.onPrimary = { [weak self] in self?.terminal?.retryStart() }
         setUpFind()
+        roundTrip.onChange = { [weak self] in self?.needsLayout = true }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -404,18 +404,19 @@ package final class PaneView: Surface {
             right -= width + DesignTokens.Space.s12
         }
         // The folder shrinks to its ellipsis before the round trip goes.
-        if shownRoundTrip == nil {
-            roundTrip.isHidden = true
+        let trip = roundTrip.label
+        if roundTrip.shown == nil {
+            trip.isHidden = true
         } else {
-            let width = roundTrip.fittingWidth
+            let width = trip.fittingWidth
             let minimum = min(path.fittingWidth, path.ellipsisWidth)
-            roundTrip.isHidden = !RoundTrip.fits(
+            trip.isHidden = !RoundTrip.fits(
                 room: right - pathX,
                 width: width + DesignTokens.Space.s12,
                 minimum: minimum
             )
-            if !roundTrip.isHidden {
-                header.place(roundTrip, x: right - width, height: height, width: width)
+            if !trip.isHidden {
+                header.place(trip, x: right - width, height: height, width: width)
                 right -= width + DesignTokens.Space.s12
             }
         }
@@ -615,9 +616,7 @@ extension PaneView {
         if let ended = pane.endedWithMachine, pane.exit != nil, pane.retirement == nil {
             link = .lost(at: Self.lostTime(ended))
         }
-        let trip = marks?.roundTrip(ofCopy: path, place: root, onServer: onServer)
-        shownRoundTrip = RoundTrip.shown(trip, link: link)
-        roundTrip.show(shownRoundTrip, to: machine?.name ?? "")
+        roundTrip.follow(machine?.name, in: marks?.machines, link: link)
         let look = machine.flatMap { PaneLinkLook(link, on: $0.name, kind: pane.kind) }
         // An exit of its own comes first: the agent ended, whatever its machine does.
         let started = startStrip.isHidden && serverStartStrips.values.allSatisfy(\.isHidden)
