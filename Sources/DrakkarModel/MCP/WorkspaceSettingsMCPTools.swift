@@ -13,7 +13,8 @@
 /// `save_workspace_settings` saves where the project keeps them now, on this Mac or in
 /// `.drakkar/workspace/workspace.json`. The copy list applies at once, but for entries whose files git sees, which wait
 /// for the user's Allow; the commands are kept apart from the user's own commands and do not run until the
-/// user allows them in Drakkar. `workspace_settings` and
+/// user allows them in Drakkar. On a project on several machines the agent may ask for an entry every machine keeps
+/// the same, which waits for the user's Allow too; it never takes a shared entry back. `workspace_settings` and
 /// `workspace_setup_guide` change nothing; `run_workspace_setup` and `try_workspace_setup` run only a setup
 /// the user allowed.
 package enum WorkspaceSettingsMCPTools {
@@ -46,6 +47,10 @@ package enum WorkspaceSettingsMCPTools {
     ///   `try_workspace_setup`, `workspace_setup_guide`.
     package static func definitions(agents: AgentRegistry) -> [MCPTool] {
         let presets = agents.rootsSentence(slash: false)
+        // An agent's settings folder part, the line an agent most often asks every machine to keep the same.
+        let sharedExample =
+            agents.settingsFolders.first.flatMap { folder in folder.leading.first.map { folder.shownPath + $0 + "/" } }
+            ?? "docs/"
         return [
             MCPTool(
                 name: saveWorkspaceSettings,
@@ -57,7 +62,9 @@ package enum WorkspaceSettingsMCPTools {
                     + "setup request does. Read workspace_setup_guide first. Saves where the project keeps its "
                     + "workspace settings: on this Mac or in .drakkar/workspace/workspace.json. The copy list applies at once, "
                     + "but for entries whose files git sees, which wait for the user's Allow; the commands wait for "
-                    + "the user's Allow in Drakkar before they run. A field you leave out stays as it is.",
+                    + "the user's Allow in Drakkar before they run. A field you leave out stays as it is. On a "
+                    + "project on several machines shared asks for entries kept the same on every machine, which "
+                    + "wait for the user's Allow.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -112,6 +119,33 @@ package enum WorkspaceSettingsMCPTools {
                                     + "stays, named or not."
                             ),
                         ],
+                        "shared": [
+                            "type": "array",
+                            "items": [
+                                "anyOf": [
+                                    ["type": "string"],
+                                    [
+                                        "type": "object",
+                                        "properties": [
+                                            "path": ["type": "string"],
+                                            "mode": ["type": "string", "enum": ["copy", "sync"]],
+                                        ],
+                                        "required": ["path", "mode"],
+                                        "additionalProperties": false,
+                                    ],
+                                ]
+                            ],
+                            "description": .string(
+                                "Only on a project on several machines (on one, the save is refused): entries to keep "
+                                    + "the same on every machine, as copy takes them, such as {\"path\": "
+                                    + "\"\(sharedExample)\", \"mode\": \"sync\"}. Each names one file or folder and "
+                                    + "waits for the user's Allow in "
+                                    + "Workspace settings: until then it is not shared and nothing syncs. It adds: "
+                                    + "entries shared already stay, and only the user takes one back. What each "
+                                    + "machine keeps its own is refused: an agent's settings folder whole, its local "
+                                    + "settings and agent copies, and .git."
+                            ),
+                        ],
                     ],
                     "additionalProperties": false,
                 ]
@@ -121,7 +155,9 @@ package enum WorkspaceSettingsMCPTools {
                 description: "Read-only: this project's Drakkar workspace settings as Drakkar applies them (where "
                     + "they are stored, setup, full setup, teardown, the copy list with each entry's mode, \(presets) "
                     + "synced without an entry or removed, what Drakkar brings into workspaces itself, commands and "
-                    + "copy entries waiting for the user's Allow) and the last setup, full setup and teardown run of each workspace "
+                    + "copy entries waiting for the user's Allow, the entries asked to be kept the same on every machine "
+                    + "that wait, and on the user's Mac the machines of a project on several) and the last setup, full setup and teardown run of each "
+                    + "workspace "
                     + "(outcome, duration, the end of the output). In a folder of several repositories without "
                     + "project: the folder's own and each project's place in the folder, ports, whether it has a "
                     + "setup and its last runs. Use when the user "
@@ -227,6 +263,9 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     /// The new synced lines, normalized, without repeats: sent with `copy` as `{"path", "mode":
     /// "sync"}`; empty when `copy` is `.unchanged`.
     package var synced: [String]
+    /// The lines the agent asks every machine of the project to keep the same, sent as `shared`: a synced one
+    /// normalized, without repeats; each waits for the user's Allow.
+    package var shared: [CopyRow]
 
     package init(
         project: String? = nil,
@@ -234,7 +273,8 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         teardown: WorkspaceConfigChange<String> = .unchanged,
         fullSetup: WorkspaceConfigChange<String> = .unchanged,
         copy: WorkspaceConfigChange<[String]> = .unchanged,
-        synced: [String] = []
+        synced: [String] = [],
+        shared: [CopyRow] = []
     ) {
         self.project = project
         self.setup = setup
@@ -242,6 +282,7 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
         self.fullSetup = fullSetup
         self.copy = copy
         self.synced = synced
+        self.shared = shared
     }
 
     /// Reads the arguments of a `save_workspace_settings` call.
@@ -251,24 +292,28 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
     /// - Parameter arguments: The call's `arguments` as the agent sent them.
     /// - Returns: The changes, or what is wrong with them.
     package static func parse(_ arguments: [String: JSONValue]) -> Result<WorkspaceSettingsArguments, ParseError> {
-        let known: Set = ["project", "setup", "full_setup", "teardown", "copy"]
+        let known: Set = ["project", "setup", "full_setup", "teardown", "copy", "shared"]
         if let unknown = arguments.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(
-                ParseError("`\(unknown)` is not a workspace setting: pass setup, full_setup, teardown or copy.")
+                ParseError(
+                    "`\(unknown)` is not a workspace setting: pass setup, full_setup, teardown, copy or shared."
+                )
             )
         }
         do {
             let list = try copyList(arguments["copy"])
+            let shared = try sharedList(arguments["shared"])
             let project = try projectName(arguments["project"])
             var parsed = WorkspaceSettingsArguments(
                 setup: try command("setup", in: arguments),
                 teardown: try command("teardown", in: arguments),
                 fullSetup: try command("full_setup", in: arguments),
                 copy: list.map { .set($0.copied) } ?? .unchanged,
-                synced: list?.synced ?? []
+                synced: list?.synced ?? [],
+                shared: shared
             )
             if parsed == WorkspaceSettingsArguments() {
-                return .failure(ParseError("Pass at least one of setup, full_setup, teardown or copy."))
+                return .failure(ParseError("Pass at least one of setup, full_setup, teardown, copy or shared."))
             }
             parsed.project = project
             return .success(parsed)
@@ -328,6 +373,27 @@ package struct WorkspaceSettingsArguments: Sendable, Hashable {
             }
         }
         return (copied, synced)
+    }
+
+    /// The lines of `shared`, each with its mode; none when it is left out.
+    private static func sharedList(_ value: JSONValue?) throws(ParseError) -> [CopyRow] {
+        guard let value, !value.isNull else { return [] }
+        guard let items = value.arrayValue else {
+            throw ParseError(
+                "`shared` must be an array of entries, such as [{\"path\": \"docs/\", \"mode\": \"sync\"}]."
+            )
+        }
+        var rows: [CopyRow] = []
+        for (index, item) in items.enumerated() {
+            let (text, mode) = try entry(item, place: "shared[\(index)]")
+            let pattern = text.trimming(.whitespacesAndNewlines)
+            try check(pattern, place: "shared[\(index)]")
+            let row = CopyRow(path: mode == .sync ? WorkspaceCopyList.normalizedPath(pattern) : pattern, mode: mode)
+            // One path named twice, in either mode, is one line: the one named last.
+            rows.removeAll { WorkspaceCopyList.normalizedPath($0.path) == WorkspaceCopyList.normalizedPath(row.path) }
+            rows.append(row)
+        }
+        return rows
     }
 
     /// The path and mode of one entry of `copy`: a string is copy; an agent still on the old names may

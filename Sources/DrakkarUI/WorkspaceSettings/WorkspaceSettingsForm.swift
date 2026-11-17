@@ -34,6 +34,9 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var awaitsAllow = false
     /// True for a line every machine of the project keeps the same; false for one of the machine's own.
     var isShared = false
+    /// True for a line an agent asked every machine to keep the same: it stands with the shared lines and waits for
+    /// the user's Allow, neither shared nor synced until then.
+    var isAsked = false
     /// The files of a copied line git sees, which Ignore on this Mac hides; empty for a synced line.
     var visiblePaths: [String] = []
 
@@ -164,7 +167,7 @@ final class WorkspaceSettingsForm {
     /// True when `row` can be changed here: a shared line while the shared lines can, an own one while the own list
     /// can.
     func canEdit(_ row: WorkspaceCopyRow) -> Bool {
-        row.isShared ? canEditShared : canEditCopy
+        !row.isAsked && (row.isShared ? canEditShared : canEditCopy)
     }
 
     /// The text of each command waiting for Allow that the user changed: the box shows it, and Allow saves
@@ -184,8 +187,13 @@ final class WorkspaceSettingsForm {
         )
     }
 
-    /// The lines every machine keeps the same, as shown.
-    var sharedRows: [WorkspaceCopyRow] { copyRows.filter(\.isShared) }
+    /// The lines every machine keeps the same, as shown, then those an agent asked for that wait for Allow.
+    var sharedRows: [WorkspaceCopyRow] { copyRows.filter(\.isShared) + askedRows }
+
+    /// The lines an agent asked every machine to keep the same, waiting for Allow; none once shared here.
+    var askedRows: [WorkspaceCopyRow] {
+        Self.askedRows(snapshot.pendingShared, disk: disk).filter { !draft.isShared($0.pattern) }
+    }
 
     /// The lines of the machine's own list, as shown.
     var ownRows: [WorkspaceCopyRow] { copyRows.filter { !$0.isShared } }
@@ -396,7 +404,7 @@ final class WorkspaceSettingsForm {
     /// True when `row` can go to the other part: Share with all machines from the machine's own list, Keep on this
     /// machine only from the shared lines.
     func canMove(_ row: WorkspaceCopyRow) -> Bool {
-        canEditShared && canEditCopy
+        !row.isAsked && canEditShared && canEditCopy
     }
 
     /// Share with all machines: `row` of the machine's own list goes to the end of the shared lines; Keep on this
@@ -466,6 +474,27 @@ final class WorkspaceSettingsForm {
 
     /// True when the lines every machine shares were edited here.
     var isSharedListEdited: Bool { draft.isSharedListEdited }
+
+    /// Allow of a line an agent asked every machine to keep the same: it is shared at once and starts to sync
+    /// (``ProjectStore/allowSharedLine(_:)``).
+    func allowShared(_ row: WorkspaceCopyRow) {
+        guard row.isAsked, canEditShared, let project else { return }
+        let line = CopyRow(path: row.pattern, mode: row.mode)
+        guard project.allowSharedLine(line) else { return }
+        // Done saves the shared lines as edited here over the ones kept: the line joins them, or Done would drop it.
+        if draft.isSharedListEdited {
+            draft.share(line.path)
+            draft.addRow(line.path, mode: line.mode, shared: true)
+            copyListEdited()
+        }
+        Task { await refreshFacts() }
+    }
+
+    /// × of a line an agent asked every machine to keep the same: the request goes, nothing is shared.
+    func dismissShared(_ row: WorkspaceCopyRow) {
+        guard row.isAsked, let project else { return }
+        project.dismissSharedLine(CopyRow(path: row.pattern, mode: row.mode))
+    }
 
     /// Ignore on this Mac: adds a synced line git sees, or the files of a copied one the row shows, to the
     /// repository's `info/exclude`; the row turns plain once the facts are read again.

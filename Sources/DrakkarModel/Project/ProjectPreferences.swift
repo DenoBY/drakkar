@@ -43,6 +43,11 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// A mark stands for the line in the mode it had when marked. Kept here even when the copy list is in
     /// `.drakkar/workspace/workspace.json`: the mark is this Mac's.
     package var pendingLines: [String]
+    /// Lines an agent asked every machine of the project to keep the same: each waits for the user's Allow in
+    /// Workspace settings and is neither shared nor synced until then; `nil` for none.
+    ///
+    /// The machine's own, as the Allow is given where the agent asked: the replica never brings it to another machine.
+    package var pendingSharedList: SharedCopyList?
     /// True when ``setupCommand``, ``teardownCommand`` and ``fullSetupCommand`` are ones the user allowed
     /// rather than typed.
     ///
@@ -96,7 +101,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
-        case fullSetupCommand, sharedCopyList, sharedFilesBaselines
+        case fullSetupCommand, sharedCopyList, sharedFilesBaselines, pendingSharedList
         // The key saved preferences already use.
         case pendingLines = "pendingSyncPaths"
     }
@@ -113,6 +118,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         sharedFilesBaselines: [String: [String: SharedFilesBaseline]]? = nil,
         pendingCommands: PendingWorkspaceCommands? = nil,
         pendingLines: [String] = [],
+        pendingSharedList: SharedCopyList? = nil,
         commandsCheckScripts: Bool = false,
         workspaceSetupAnswered: Bool = false,
         approvedCommands: [WorkspaceCommands] = [],
@@ -139,6 +145,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.sharedFilesBaselines = sharedFilesBaselines
         self.pendingCommands = pendingCommands
         self.pendingLines = pendingLines
+        self.pendingSharedList = pendingSharedList
         self.commandsCheckScripts = commandsCheckScripts
         self.workspaceSetupAnswered = workspaceSetupAnswered
         self.approvedCommands = approvedCommands
@@ -176,6 +183,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         pendingCommands = try? container.decodeIfPresent(PendingWorkspaceCommands.self, forKey: .pendingCommands)
         // Unreadable, the lines no longer wait: they show as any line git sees.
         pendingLines = (try? container.decodeIfPresent([String].self, forKey: .pendingLines)) ?? []
+        // Unreadable, the agent's lines no longer wait: nothing is shared that the user did not allow.
+        pendingSharedList = try? container.decodeIfPresent(SharedCopyList.self, forKey: .pendingSharedList)
         // Present but unreadable, the scripts are still checked: at worst the user is asked again.
         commandsCheckScripts =
             (try? container.decodeIfPresent(Bool.self, forKey: .commandsCheckScripts))
@@ -207,7 +216,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     package var isEmpty: Bool {
         setupCommand == nil && teardownCommand == nil && fullSetupCommand == nil && copyPaths == nil && syncPaths == nil
             && removedPresets.isEmpty && sharedCopyList == nil && sharedFilesBaselines == nil
-            && pendingCommands == nil && pendingLines.isEmpty
+            && pendingCommands == nil && pendingLines.isEmpty && pendingSharedList == nil
             && !commandsCheckScripts && !workspaceSetupAnswered && approvedCommands.isEmpty
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed

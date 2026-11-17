@@ -56,4 +56,21 @@ struct AgentSettingsFolderTests {
         let choices = claude.choices(found: found) { $0 == ".claude/skills" }
         #expect(choices.map(\.isShared) == [true, false])
     }
+
+    @Test("What a line names that each machine keeps its own: the folder whole, its own parts, .git, agent copies")
+    func machineOwnLines() {
+        let agents = AgentRegistry([ClaudeAgent.profile])
+        #expect(agents.machineOwn(".claude/") == .settingsFolder(claude))
+        #expect(agents.machineOwn(".claude/settings.local.json") == .ownPart(claude, name: "settings.local.json"))
+        #expect(agents.machineOwn(".claude/worktrees/agent-a1b2c3d/") == .ownPart(claude, name: "worktrees"))
+        #expect(agents.machineOwn("vendor/.git/hooks") == .git)
+        #expect(agents.machineOwn(".gemini/") == .agentCopies(".gemini/worktrees"))
+        // On the Mac's disk the case does not tell names apart.
+        #expect(agents.machineOwn(".CLAUDE/") == .settingsFolder(claude))
+        #expect(agents.machineOwn(".Claude/Settings.Local.json") == .ownPart(claude, name: "settings.local.json"))
+        #expect(agents.machineOwn("vendor/.GIT/config") == .git)
+        for line in [".claude/skills/", ".claude/skills/build/SKILL.md", ".claude/settings.json", "docs/", ".env"] {
+            #expect(agents.machineOwn(line) == nil, "\(line)")
+        }
+    }
 }

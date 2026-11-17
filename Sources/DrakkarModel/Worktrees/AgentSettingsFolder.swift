@@ -92,6 +92,50 @@ package struct AgentSettingsFolder: Sendable, Hashable {
     }
 }
 
+/// What a line names that each machine of a project keeps its own, so it is never kept the same on every machine.
+package enum MachineOwnLine: Sendable, Hashable {
+    /// An agent's settings folder whole, such as `.claude`: it holds each machine's own settings and agent copies.
+    case settingsFolder(AgentSettingsFolder)
+    /// What an agent's settings folder keeps each machine's own, or a line inside it: `settings.local.json`.
+    case ownPart(AgentSettingsFolder, name: String)
+    /// Git's own folder, or a line inside one.
+    case git
+    /// A folder of the agents' copies, such as `.claude/worktrees`, a line inside it, or one holding it.
+    case agentCopies(String)
+}
+
+extension AgentRegistry {
+    /// What of each machine's own the line `line` names; `nil` for a line every machine may keep the same.
+    ///
+    /// The same parts Share parts of `.claude/` never offers (``AgentSettingsFolder/offers(_:)``), and the agents'
+    /// copies wherever the line reaches them. Compared ignoring case: on the Mac's disk `.Claude/` is `.claude/`.
+    package func machineOwn(_ line: String) -> MachineOwnLine? {
+        let path = WorkspaceCopyList.normalizedPath(line).lowercased()
+        let steps = path.split(separator: "/").map(String.init)
+        if steps.contains(".git") { return .git }
+        for folder in settingsFolders {
+            let root = folder.path.lowercased()
+            if path == root { return .settingsFolder(folder) }
+            guard WorkspaceCopyList.path(path, isIn: root) else { continue }
+            let name = steps.dropFirst(root.split(separator: "/").count).first ?? ""
+            let own = folder.machineOwn.first { $0.lowercased() == name }
+            if name.isEmpty || own != nil { return .ownPart(folder, name: own ?? name) }
+        }
+        // The copies of every agent recognized, not only of those Drakkar runs: a line holding them would carry them.
+        let copies = worktreeConventions.flatMap { convention in
+            convention.pathRules.compactMap { rule in
+                if case .insideWorktree(let folder) = rule { folder } else { nil }
+            }
+        }
+        let reached = copies.first { folder in
+            let folder = folder.lowercased()
+            return path.isEmpty || WorkspaceCopyList.path(path, isIn: folder)
+                || WorkspaceCopyList.path(folder, isIn: path)
+        }
+        return reached.map(MachineOwnLine.agentCopies)
+    }
+}
+
 /// What Share parts of `.claude/` offers, directly in an agent's settings folder: `skills/ on This Mac and HardBox`.
 package struct SharePart: Sendable, Hashable {
     /// The line it becomes, from the checkout: `.claude/skills`.

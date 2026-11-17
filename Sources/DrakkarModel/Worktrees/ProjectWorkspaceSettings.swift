@@ -65,6 +65,10 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
     package var removedPresets: [String]
     /// The lines every machine of the project keeps the same, which ``copy`` and ``sync`` begin with.
     package var shared = SharedCopyList()
+    /// The lines an agent asked every machine to keep the same that wait for the user's Allow
+    /// (``ProjectPreferences/pendingSharedList``), without those shared since: not in ``copy``, ``sync`` or
+    /// ``shared``.
+    package var pendingShared = SharedCopyList()
     /// The machine's own list as read, without the shared lines: from its file, its agent's copy-list file or its
     /// preferences.
     package var own: WorkspaceCopyList
@@ -203,6 +207,14 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
             agents: agents
         )
         settings.shared = shared ?? SharedCopyList()
+        settings.pendingShared = SharedCopyList(
+            // An ask written by an older or another machine's Drakkar is checked again: Allow must never share what
+            // each machine keeps its own.
+            rows: (preferences.pendingSharedList?.rows ?? []).filter { row in
+                !settings.shared.contains(row.path) && !WorkspaceConfig.namesDrakkarFolder(row.path)
+                    && WorkspaceCopyList.namesOnePath(row.path) && agents.machineOwn(row.path) == nil
+            }
+        )
         settings.own = own
         settings.copyListFile = listFile
         if let config {

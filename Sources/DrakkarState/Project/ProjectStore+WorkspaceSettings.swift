@@ -26,6 +26,8 @@ package struct WorkspaceSettingsSnapshot: Sendable, Hashable {
     package var removedPresets: [String] = []
     /// The lines every machine of the project keeps the same, which ``copy`` and ``sync`` begin with.
     package var shared = SharedCopyList()
+    /// The lines an agent asked every machine to keep the same, waiting for the user's Allow: not among ``shared``.
+    package var pendingShared = SharedCopyList()
     /// The machine's own list as read; `nil` for the lines of ``copy`` and ``sync`` that are not ``shared``.
     package var ownList: WorkspaceCopyList?
     /// True when the copy list comes from the repository (`.drakkar/workspace/workspace.json` or an agent's copy-list
@@ -239,6 +241,7 @@ extension ProjectStore {
         )
         snapshot.presets = settings.presets
         snapshot.shared = settings.shared
+        snapshot.pendingShared = settings.pendingShared
         snapshot.ownList = settings.own
         snapshot.copyListFile = settings.copyListFile
         snapshot.copyListFiles = services.agents.copyListFiles
@@ -352,6 +355,45 @@ extension ProjectStore {
         }
         workspaceConfigRevision += 1
         app?.sharedFiles.settingsChanged(of: self)
+    }
+
+    /// Allow of the line `row` an agent asked every machine to keep the same: it joins the shared lines, the machine's
+    /// own line of its name goes, and the files start to sync to the other machines.
+    ///
+    /// - Returns: False when the line no longer waits: the user or Undo took it away meanwhile.
+    @discardableResult
+    package func allowSharedLine(_ row: CopyRow) -> Bool {
+        guard let entry = app?.preferences(for: project.root),
+            workspaceSettings().pendingShared.rows.contains(row)
+        else { return false }
+        let kept = entry.sharedCopyList ?? SharedCopyList()
+        let shared = SharedCopyList(
+            rows: kept.rows + [row],
+            // A preset named again is no longer removed.
+            removedPresets: kept.removedPresets.filter { $0 != WorkspaceCopyList.normalizedPath(row.path) },
+            drakkarFolder: kept.drakkarFolder
+        )
+        updatePreferences { entry in
+            entry.sharedCopyList = shared
+            entry.pendingSharedList = Self.proposals(entry.pendingSharedList, without: row)
+            Self.dropShared(shared, fromOwnOf: &entry, defaultCopy: services.agents.defaultCopy)
+        }
+        workspaceConfigRevision += 1
+        app?.sharedFiles.settingsChanged(of: self)
+        return true
+    }
+
+    /// × of a line an agent asked every machine to keep the same: it no longer waits, and nothing is shared.
+    package func dismissSharedLine(_ row: CopyRow) {
+        guard app?.preferences(for: project.root).pendingSharedList?.rows.contains(row) == true else { return }
+        updatePreferences { $0.pendingSharedList = Self.proposals($0.pendingSharedList, without: row) }
+        workspaceConfigRevision += 1
+    }
+
+    /// The lines an agent asked to share, `proposals`, without `row`; `nil` when none is left.
+    private static func proposals(_ proposals: SharedCopyList?, without row: CopyRow) -> SharedCopyList? {
+        let left = SharedCopyList(rows: (proposals?.rows ?? []).filter { $0 != row })
+        return left.isEmpty ? nil : left
     }
 
     /// Takes the lines `shared` has out of the machine's own list kept in `entry`: a line shared while the machine

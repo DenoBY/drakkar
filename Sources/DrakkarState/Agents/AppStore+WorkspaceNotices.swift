@@ -64,6 +64,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
     var syncPaths: [String]?
     var removedPresets: [String]
     var pendingLines: [String]
+    var pendingSharedList: SharedCopyList?
     var commandsCheckScripts: Bool
 
     init(_ preferences: ProjectPreferences) {
@@ -75,6 +76,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
         syncPaths = preferences.syncPaths
         removedPresets = preferences.removedPresets
         pendingLines = preferences.pendingLines
+        pendingSharedList = preferences.pendingSharedList
         commandsCheckScripts = preferences.commandsCheckScripts
     }
 
@@ -88,6 +90,7 @@ struct WorkspaceSettingsFields: Sendable, Hashable {
         preferences.syncPaths = syncPaths
         preferences.removedPresets = removedPresets
         preferences.pendingLines = pendingLines
+        preferences.pendingSharedList = pendingSharedList
         preferences.commandsCheckScripts = commandsCheckScripts
     }
 }
@@ -98,15 +101,17 @@ enum WorkspaceSettingsUndo: Sendable, Hashable {
     /// Settings kept on this Mac, before and after the save.
     case preferences(previous: WorkspaceSettingsFields, written: WorkspaceSettingsFields)
     /// `.drakkar/workspace/workspace.json` before the save (`nil` when there was none) and after it, the
-    /// commands waiting in the preferences that name their author, and the lines of the copy list marked as
-    /// waiting for Allow there.
+    /// commands waiting in the preferences that name their author, the lines of the copy list marked as
+    /// waiting for Allow there, and the lines the agent asked every machine to keep the same.
     case file(
         previous: Data?,
         written: Data,
         pendingBefore: PendingWorkspaceCommands?,
         pendingWritten: PendingWorkspaceCommands?,
         pendingLinesBefore: [String],
-        pendingLinesWritten: [String]
+        pendingLinesWritten: [String],
+        sharedBefore: SharedCopyList?,
+        sharedWritten: SharedCopyList?
     )
 }
 
@@ -262,19 +267,36 @@ extension AppStore {
         switch change.undo {
         case .preferences(let previous, let written):
             var entry = preferences(for: root)
-            // The user's Ignore on this Mac takes a mark off meanwhile: not a change Undo refuses over.
+            // The user's Ignore on this Mac takes a mark off meanwhile, and Allow or × a line asked to be shared: not a
+            // change Undo refuses over.
             var now = WorkspaceSettingsFields(entry)
             now.pendingLines = written.pendingLines
+            now.pendingSharedList = written.pendingSharedList
             guard now == written else { throw WorkspaceFilesError.changedMeanwhile }
             let marks = Self.marksUndone(
                 entry.pendingLines,
                 before: previous.pendingLines,
                 written: written.pendingLines
             )
+            let shared = Self.asksUndone(
+                entry.pendingSharedList,
+                before: previous.pendingSharedList,
+                written: written.pendingSharedList
+            )
             previous.apply(to: &entry)
             entry.pendingLines = marks
+            entry.pendingSharedList = shared
             remember(entry)
-        case .file(let previous, let written, let pendingBefore, let pendingWritten, let marksBefore, let marksWritten):
+        case .file(
+            let previous,
+            let written,
+            let pendingBefore,
+            let pendingWritten,
+            let marksBefore,
+            let marksWritten,
+            let sharedBefore,
+            let sharedWritten
+        ):
             // A save that only removed left the file alone: an edit of it since is no reason to refuse.
             if previous != written {
                 try await services.workspaceSettings.write(.restore(previous, expecting: written), in: root)
@@ -283,6 +305,11 @@ extension AppStore {
             let kept = preferences(for: root)
             var entry = kept
             if entry.pendingCommands == pendingWritten { entry.pendingCommands = pendingBefore }
+            entry.pendingSharedList = Self.asksUndone(
+                entry.pendingSharedList,
+                before: sharedBefore,
+                written: sharedWritten
+            )
             entry.pendingLines = Self.marksUndone(
                 entry.pendingLines,
                 before: marksBefore,
@@ -304,6 +331,16 @@ extension AppStore {
     /// marks are still as the save left them, else the marks now, which the user's Allow or Ignore changed.
     private static func marksUndone(_ marks: [String], before: [String], written: [String]) -> [String] {
         marks == written ? before : marks
+    }
+
+    /// The lines asked to be shared after Undo of an agent's save: those waiting now without the ones the save asked
+    /// for, so a line the user allowed or took away meanwhile stays as the user left it.
+    private static func asksUndone(_ asks: SharedCopyList?, before: SharedCopyList?, written: SharedCopyList?)
+        -> SharedCopyList?
+    {
+        let added = Set(written?.rows ?? []).subtracting(before?.rows ?? [])
+        let rows = (asks?.rows ?? []).filter { !added.contains($0) }
+        return rows.isEmpty ? nil : SharedCopyList(rows: rows)
     }
 
     private static let workspaceNoticeLog = Logger(subsystem: "dev.drakkar", category: "worktree")

@@ -16,7 +16,10 @@ import Foundation
 /// Mac (``ProjectPreferences/pendingLines``), and so does a copied line that brings files git sees: until
 /// then new workspaces and agent copies do not get those. One git tracks, a pattern or a path the project
 /// lacks is not synced, nor is `.drakkar/workspace/` saved, which Drakkar keeps out of git or not and brings itself;
-/// the answer names them. A folder without git has no commands of its own, its copy list takes only entries
+/// the answer names them. On a project on several machines the agent may ask for lines every machine keeps the same
+/// (`shared`): each waits for the user's Allow on the machine it asked (``ProjectPreferences/pendingSharedList``), shared
+/// and synced only then; what each machine keeps its own is refused, and no shared line is ever taken back.
+/// A folder without git has no commands of its own, its copy list takes only entries
 /// on its first level, and each one path there syncs at once. Each save is remembered for Undo and shown as a notice in
 /// the window of the caller's pane, unless Workspace settings show that project and the change.
 ///
@@ -81,6 +84,14 @@ final class WorkspaceSettingsToolBroker {
         var refused: [(path: String, reason: String)] = []
     }
 
+    /// The lines an agent's save asks every machine to keep the same.
+    private struct SharedAsk {
+        /// The lines asked for that wait now: not shared yet.
+        var asked: [CopyRow] = []
+        /// The lines asked for that every machine shares already.
+        var already: [String] = []
+    }
+
     /// The lines of an agent's save git sees files of, which wait for the user's Allow unless already the
     /// user's own and not ``widened``: the synced ones, normalized, and the copied ones as written with their
     /// files.
@@ -91,6 +102,8 @@ final class WorkspaceSettingsToolBroker {
         /// The copied lines of ``rows`` git now sees more files of than before the save: such a line waits
         /// even if it was the user's own, as when the agent drops `!.env.secret` beside `.env*`.
         var widened: Set<String> = []
+        /// The lines the save asks every machine to keep the same.
+        var shared = SharedAsk()
     }
 
     /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
@@ -203,12 +216,16 @@ final class WorkspaceSettingsToolBroker {
         -> MCPToolResult
     {
         if let refusal = await Self.plainFolderRefusal(of: arguments, for: caller) { return .error(refusal) }
-        var arguments = arguments
-        var dropped: [String] = []
-        var synced = SyncedLines()
+        var dropped = arguments.shared.map(\.path).filter(WorkspaceConfig.namesDrakkarFolder)
         var waiting = Waiting()
+        switch sharedAsk(arguments.shared, app: app, for: caller) {
+        case .success(let ask): waiting.shared = ask
+        case .failure(let refusal): return .error(refusal.message)
+        }
+        var arguments = arguments
+        var synced = SyncedLines()
         if case .set(let patterns) = arguments.copy {
-            dropped = (patterns + arguments.synced).filter(WorkspaceConfig.namesDrakkarFolder)
+            dropped += (patterns + arguments.synced).filter(WorkspaceConfig.namesDrakkarFolder)
             let candidates = arguments.synced.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
             synced = await Self.sorted(candidates, app: app, for: caller)
             let copied = patterns.filter { !WorkspaceConfig.namesDrakkarFolder($0) }
@@ -248,23 +265,41 @@ final class WorkspaceSettingsToolBroker {
         } catch {
             return .error(Self.text(of: error))
         }
-        let note = [saved.note, folderNote].compactMap(\.self).joined(separator: " ")
-        var json: [String: JSONValue] = ["note": .string(note)]
-        if !dropped.isEmpty { json["dropped"] = .array(dropped.map(JSONValue.string)) }
-        if !saved.waiting.isEmpty {
-            json["waiting"] = .array(saved.waiting.map { Self.waitingEntry($0, files: waiting.files[$0.path] ?? []) })
-        }
-        if !synced.refused.isEmpty {
-            json["not_synced"] = .array(
-                synced.refused.map { line in .object(["path": .string(line.path), "reason": .string(line.reason)]) }
-            )
-        }
         if let undo = saved.undo {
             caller.project.workspaceConfigRevision += 1
             let change = app.rememberWorkspaceSettings(undo, in: caller.root)
             notify(change, app: app, for: caller)
         }
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+        let answer = Self.answer(saved, waiting: waiting, dropped: dropped, synced: synced, folderNote: folderNote)
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
+    }
+
+    /// The answer of a save: what it did, the lines left out, those that wait for Allow and why, those shared
+    /// already, and the synced lines not saved.
+    private static func answer(
+        _ saved: Saved,
+        waiting: Waiting,
+        dropped: [String],
+        synced: SyncedLines,
+        folderNote: String?
+    ) -> JSONValue {
+        let asked = waiting.shared
+        let sharedNote = asked.asked.isEmpty ? nil : WorkspaceSettingsWords.sharedSavedNote
+        let note = [saved.note, sharedNote, folderNote].compactMap(\.self).filter { !$0.isEmpty }
+            .joined(separator: " ")
+        var json: [String: JSONValue] = ["note": .string(note)]
+        if !dropped.isEmpty { json["dropped"] = .array(dropped.map(JSONValue.string)) }
+        let waitingEntries =
+            saved.waiting.map { waitingEntry($0, files: waiting.files[$0.path] ?? []) }
+            + asked.asked.map(sharedWaitingEntry)
+        if !waitingEntries.isEmpty { json["waiting"] = .array(waitingEntries) }
+        if !asked.already.isEmpty { json["already_shared"] = .array(asked.already.map(JSONValue.string)) }
+        if !synced.refused.isEmpty {
+            json["not_synced"] = .array(
+                synced.refused.map { line in .object(["path": .string(line.path), "reason": .string(line.reason)]) }
+            )
+        }
+        return .object(json)
     }
 
     /// Saves the agent's settings in the preferences.
@@ -285,6 +320,11 @@ final class WorkspaceSettingsToolBroker {
         let before = app.preferences(for: caller.root)
         var after = before
         after.workspaceSetupAnswered = true
+        after.pendingSharedList = Self.asking(
+            waiting.shared.asked,
+            besides: before.pendingSharedList,
+            shared: before.sharedCopyList
+        )
         for command in PendingWorkspaceCommands.Command.allCases {
             let own = WorkspaceConfig.normalizedCommand(
                 command.pick(
@@ -349,9 +389,11 @@ final class WorkspaceSettingsToolBroker {
         return Saved(undo: .preferences(previous: previous, written: written), note: note, waiting: marked)
     }
 
-    /// Changes `.drakkar/workspace/workspace.json`, only while it holds the bytes of `file`; each changed command is
-    /// named as the agent's in the preferences until the user allows them, and so is each line in `waiting`
-    /// that was not already the user's own, or is widened.
+    /// Changes `.drakkar/workspace/workspace.json`, only while it holds the bytes of `file`.
+    ///
+    /// Each changed command is named as the agent's in the preferences until the user allows them, and so is each
+    /// line in `waiting` that was not already the user's own, or is widened. The lines `waiting` asks to be shared wait
+    /// in the preferences: the shared lines live in Drakkar whatever the machine's own list does.
     ///
     /// A command the agent removes stays in the file, running, until Allow takes it out: it only waits, and
     /// with nothing else to write the file is not rewritten. Sent back with the file's text, it no longer waits.
@@ -363,6 +405,7 @@ final class WorkspaceSettingsToolBroker {
         for caller: Caller
     ) async throws -> Saved {
         let widened = waiting.widened
+        let asked = waiting.shared.asked
         let waiting = waiting.rows
         let config = file.config
         let bytes = file.bytes
@@ -424,7 +467,7 @@ final class WorkspaceSettingsToolBroker {
         let rewritesFile =
             setup != .unchanged || teardown != .unchanged || fullSetup != .unchanged || copy != .unchanged
             || sync != .unchanged || presets != .unchanged
-        guard rewritesFile || !newRemovals.isEmpty || !restored.isEmpty else {
+        guard rewritesFile || !newRemovals.isEmpty || !restored.isEmpty || !asked.isEmpty else {
             let marks = app.preferences(for: caller.root).pendingLines
             return Saved(undo: nil, note: Self.unchanged, waiting: waiting.filter { marks.contains($0.path) })
         }
@@ -446,6 +489,7 @@ final class WorkspaceSettingsToolBroker {
             ) ?? Data() : bytes
         // Read after the await: the preferences may have changed meanwhile.
         let kept = app.preferences(for: caller.root)
+        let shared = Self.asking(asked, besides: kept.pendingSharedList, shared: kept.sharedCopyList)
         let pendingBefore = kept.pendingCommands
         var pendingWritten = pendingBefore
         let pendingLinesWritten =
@@ -469,6 +513,7 @@ final class WorkspaceSettingsToolBroker {
         caller.project.updatePreferences { entry in
             entry.pendingCommands = pendingWritten
             entry.pendingLines = pendingLinesWritten
+            entry.pendingSharedList = shared
             entry.workspaceSetupAnswered = true
         }
         let marked = waiting.filter { pendingLinesWritten.contains($0.path) }
@@ -479,15 +524,57 @@ final class WorkspaceSettingsToolBroker {
                 pendingBefore: pendingBefore,
                 pendingWritten: pendingWritten,
                 pendingLinesBefore: kept.pendingLines,
-                pendingLinesWritten: pendingLinesWritten
+                pendingLinesWritten: pendingLinesWritten,
+                sharedBefore: kept.pendingSharedList,
+                sharedWritten: shared
             ),
-            note: Self.savedToFile(
-                waits: !marked.isEmpty,
-                removes: !removed.isEmpty,
-                newText: pendingWritten?.hasNewText == true
-            ),
+            // Only lines asked to be shared: the file is as it was, and the answer says what waits.
+            note: rewritesFile || !newRemovals.isEmpty || !restored.isEmpty
+                ? Self.savedToFile(
+                    waits: !marked.isEmpty,
+                    removes: !removed.isEmpty,
+                    newText: pendingWritten?.hasNewText == true
+                ) : "",
             waiting: marked
         )
+    }
+
+    /// The lines `rows` the agent asks every machine to keep the same, sorted: those that wait, joined to the ones
+    /// waiting before, and those shared already; why nothing is saved when the project is on one machine, or a line
+    /// names more than one path or what each machine keeps its own. `.drakkar/workspace/` is left out.
+    private func sharedAsk(_ rows: [CopyRow], app: AppStore, for caller: Caller) -> Result<SharedAsk, Refusal> {
+        var ask = SharedAsk()
+        let rows = rows.filter { !WorkspaceConfig.namesDrakkarFolder($0.path) }
+        guard !rows.isEmpty else { return .success(ask) }
+        guard app.sharedFiles.machines(holding: caller.project).count > 1 else {
+            return .failure(Refusal(message: WorkspaceSettingsWords.sharedOnOneMachine(caller.project.project.name)))
+        }
+        let agents = caller.project.services.agents
+        for row in rows {
+            guard WorkspaceCopyList.namesOnePath(row.path) else {
+                return .failure(Refusal(message: WorkspaceSettingsWords.sharedNotOnePath(row.path)))
+            }
+            if let own = agents.machineOwn(row.path) {
+                return .failure(Refusal(message: WorkspaceSettingsWords.sharedMachineOwn(row.path, own)))
+            }
+        }
+        let shared = caller.project.workspaceSettings().shared
+        ask.already = rows.filter { shared.contains($0.path) }.map(\.path)
+        ask.asked = rows.filter { !shared.contains($0.path) }
+        return .success(ask)
+    }
+
+    /// The lines that wait for Allow once `asked` joins those waiting, `waiting`, read when the save writes them:
+    /// a line asked for again in the other mode waits in the mode asked last, and one shared by then waits no more.
+    /// `waiting` as it is when nothing is asked.
+    private static func asking(_ asked: [CopyRow], besides waiting: SharedCopyList?, shared: SharedCopyList?)
+        -> SharedCopyList?
+    {
+        guard !asked.isEmpty else { return waiting }
+        let paths = Set(asked.map { WorkspaceCopyList.normalizedPath($0.path) })
+        let kept = (waiting?.rows ?? []).filter { !paths.contains(WorkspaceCopyList.normalizedPath($0.path)) }
+        let rows = (kept + asked).filter { !(shared ?? SharedCopyList()).contains($0.path) }
+        return rows.isEmpty ? nil : SharedCopyList(rows: rows)
     }
 
     /// Why a folder of several repositories without git does not take `arguments`, `nil` when it does or
@@ -650,6 +737,16 @@ final class WorkspaceSettingsToolBroker {
                 "reason": .string(waitingReason(copyFiles: files)),
             ])
         }
+    }
+
+    /// One line of the answer's `waiting` the agent asked every machine to keep the same.
+    private static func sharedWaitingEntry(_ row: CopyRow) -> JSONValue {
+        .object([
+            "path": .string(row.path),
+            "mode": .string(row.mode.rawValue),
+            "shared": .bool(true),
+            "reason": .string(WorkspaceSettingsWords.sharedWaitingReason),
+        ])
     }
 
     /// What happens to the synced line `path` the user has yet to allow.

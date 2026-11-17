@@ -72,6 +72,7 @@ extension HostEngine {
         let waiting = WorkspaceSettingsWords.waitingForAllow(
             sync: settings.sync.filter { lines.awaitsAllow($0) },
             copy: settings.copy.filter { lines.awaitsAllow(copyLine: $0) },
+            shared: settings.pendingShared,
             commands: settings.awaiting,
             inFile: inFile
         )

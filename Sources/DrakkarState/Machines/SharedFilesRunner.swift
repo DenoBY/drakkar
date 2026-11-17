@@ -200,6 +200,11 @@ package final class SharedFilesRunner {
         return tabs
     }
 
+    /// The machines of the project `store` stands in, this Mac first; one or none for a project on this machine only.
+    package func machines(holding store: ProjectStore) -> [SharedFilesMachine] {
+        tabs(holding: store).first.map(machines(of:)) ?? []
+    }
+
     /// The machines of the project of `tab`, this Mac first: its stand-ins, else its places.
     package func machines(of tab: ProjectStore) -> [SharedFilesMachine] {
         if let standIns = standIns[Self.key(of: tab)] { return standIns }

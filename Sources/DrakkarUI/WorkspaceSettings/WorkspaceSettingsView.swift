@@ -909,6 +909,7 @@ struct WorkspaceSettingsView: View {
             }
             if let parts = machines.partsToShare(of: row) { sharePartsLine(row, parts) }
             if row.isVisibleToGit { visibleToGitLine(row) }
+            if row.isAsked { askedLine(row) }
         }
         .background(menuRow == row.id ? Theme.Color.surfaceSelected.color : Color.clear)
         .overlay {
@@ -1099,6 +1100,36 @@ struct WorkspaceSettingsView: View {
         .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
     }
 
+    /// `⚠ Waits for you: the agent asks to share it · Allow` under a line an agent asked every machine to keep the same,
+    /// as under the lines an agent saved that wait (``visibleToGitLine(_:)``).
+    private func askedLine(_ row: WorkspaceCopyRow) -> some View {
+        let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
+        let form = form
+        return HStack(spacing: DesignTokens.Space.s6) {
+            SettingsIcon(data: Icon.warning.pathData)
+                .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
+            Text(WorkspaceSettingsForm.askedWarning)
+                .foregroundStyle(Theme.Color.statusWaiting.color)
+                .lineLimit(1)
+            // While the project's file took over, the shared lines cannot change here: Allow would do nothing.
+            if form.canEditShared {
+                Text("·").foregroundStyle(Theme.Color.textMuted.color)
+                SettingsLink(title: WorkspaceSettingsForm.allowSharedTitle, font: font, hovers: true) {
+                    form.allowShared(row)
+                }
+                .lineLimit(1)
+                .fixedSize()
+                .help(WorkspaceSettingsForm.allowSharedHint)
+                .accessibilityLabel("\(WorkspaceSettingsForm.allowSharedTitle) \(row.title)")
+            }
+            Spacer(minLength: 0)
+        }
+        .font(font)
+        .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
+        .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
+        .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
+    }
+
     /// The row of a line: its name, where a shared one stands right after it in the wide card, its label,
     /// `copy | sync`, ×.
     private func copyLine(_ row: WorkspaceCopyRow, status: String?) -> some View {
@@ -1148,9 +1179,9 @@ struct WorkspaceSettingsView: View {
                 }
             }
             Group {
-                if form.canEdit(row), row.kind == .line {
+                if form.canEdit(row) || row.isAsked, row.kind == .line {
                     Button {
-                        form.removeCopy(row)
+                        if row.isAsked { form.dismissShared(row) } else { form.removeCopy(row) }
                     } label: {
                         SettingsIcon(data: Icon.close.pathData)
                             .icon(

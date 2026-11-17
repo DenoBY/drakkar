@@ -7,8 +7,14 @@ extension WorkspaceSettingsToolBroker {
     /// and teardown run of each workspace; nothing changes.
     func readSettings(app: AppStore, for caller: Caller) async -> MCPToolResult {
         let project = caller.project
+        var settings = await settingsFacts(of: project, app: app)
+        let machines = app.sharedFiles.machines(holding: project)
+        if machines.count > 1 {
+            settings["machines"] = .array(machines.map { .string($0.name) })
+            settings["machines_note"] = .string(WorkspaceSettingsWords.machinesNote)
+        }
         var json: [String: JSONValue] = [
-            "settings": .object(await settingsFacts(of: project, app: app)),
+            "settings": .object(settings),
             "workspaces": .array(
                 project.workspaces.map { workspace in .object(lastRuns(of: workspace, in: project)) }
             ),
@@ -184,6 +190,7 @@ extension WorkspaceSettingsToolBroker {
         WorkspaceSettingsWords.waitingForAllow(
             sync: sync,
             copy: copy,
+            shared: settings.pendingShared,
             commands: settings.pending,
             inFile: settings.source == .repoFile
         )

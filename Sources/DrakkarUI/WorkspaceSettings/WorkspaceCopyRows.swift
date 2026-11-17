@@ -60,6 +60,20 @@ extension WorkspaceSettingsForm {
         return ordered(marked, by: order) + ordered(ownRows, by: order)
     }
 
+    /// The lines an agent asked every machine to keep the same, as the shared lines show them, each waiting for Allow.
+    static func askedRows(_ asked: SharedCopyList, disk: CopyListDisk) -> [WorkspaceCopyRow] {
+        asked.rows.filter { !WorkspaceConfig.namesDrakkarFolder($0.path) }
+            .map { line in
+                var row = line.row(disk)
+                row.isShared = true
+                row.isAsked = true
+                row.awaitsAllow = true
+                row.isVisibleToGit = false
+                row.visiblePaths = []
+                return row
+            }
+    }
+
     /// `rows` in the places `order` gives them, the ones it lacks last in their order; as they are without `order`.
     private static func ordered(_ rows: [WorkspaceCopyRow], by order: [String]?) -> [WorkspaceCopyRow] {
         guard let order else { return rows }
@@ -151,7 +165,8 @@ extension WorkspaceSettingsForm {
 
     /// The tooltip of × on `row`.
     static func removeHint(_ row: WorkspaceCopyRow) -> String {
-        row.preset == nil
+        if row.isAsked { return "Don't share it: the agent's request goes" }
+        return row.preset == nil
             ? "Stop copying \(row.title)"
             : "Stop syncing \(row.title): new workspaces won't get it unless it's in git"
     }
@@ -170,6 +185,13 @@ extension WorkspaceSettingsForm {
         return row.awaitsAllow
             ? "Waits for you: git sees \(files)" : "\(files) visible to git: uncommitted in workspaces"
     }
+
+    /// Says under a line an agent asked every machine to keep the same that it waits for Allow.
+    static let askedWarning = "Waits for you: the agent asks to share it"
+    /// The link after ``askedWarning``.
+    static let allowSharedTitle = "Allow"
+    /// The tooltip of Allow under a line an agent asked every machine to keep the same.
+    static let allowSharedHint = "Keeps it the same on every machine: Drakkar starts syncing it"
 
     /// The link after ``visibleToGitWarning(_:)``.
     static let ignoreTitle = "Ignore on this Mac"

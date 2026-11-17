@@ -36,7 +36,7 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(try parsed(["full_setup": " \n"]).fullSetup == .clear)
         #expect(try parsed(["setup": "npm ci"]).fullSetup == .unchanged)
         #expect(try parsed(["setup": "npm ci", "full_setup": .null]).fullSetup == .unchanged)
-        #expect(failure(["full_setup": .null]) == "Pass at least one of setup, full_setup, teardown or copy.")
+        #expect(failure(["full_setup": .null]) == "Pass at least one of setup, full_setup, teardown, copy or shared.")
     }
 
     @Test("The copy list is trimmed and keeps its order without repeats; an empty list copies nothing")
@@ -62,10 +62,11 @@ struct WorkspaceSettingsArgumentsTests {
 
     @Test("Shape errors name the field in one sentence")
     func shapeErrors() {
-        #expect(failure([:]) == "Pass at least one of setup, full_setup, teardown or copy.")
-        #expect(failure(["setup": .null]) == "Pass at least one of setup, full_setup, teardown or copy.")
+        #expect(failure([:]) == "Pass at least one of setup, full_setup, teardown, copy or shared.")
+        #expect(failure(["setup": .null]) == "Pass at least one of setup, full_setup, teardown, copy or shared.")
         #expect(
-            failure(["ports": 3]) == "`ports` is not a workspace setting: pass setup, full_setup, teardown or copy."
+            failure(["ports": 3])
+                == "`ports` is not a workspace setting: pass setup, full_setup, teardown, copy or shared."
         )
         #expect(failure(["full_setup": true]) == "`full_setup` must be a string, \"\" for none.")
         #expect(failure(["setup": 1]) == "`setup` must be a string, \"\" for none.")
@@ -199,7 +200,7 @@ struct WorkspaceSettingsArgumentsTests {
         #expect(try parsed(["project": " api ", "setup": "npm ci"]).project == "api")
         #expect(try parsed(["project": "  ", "setup": "npm ci"]).project == nil)
         #expect(try parsed(["project": .null, "setup": "npm ci"]).project == nil)
-        #expect(failure(["project": "api"]) == "Pass at least one of setup, full_setup, teardown or copy.")
+        #expect(failure(["project": "api"]) == "Pass at least one of setup, full_setup, teardown, copy or shared.")
         #expect(
             failure(["project": 3, "setup": "npm ci"])
                 == "`project` must be a string: a project's name, as workspace_info lists it."
@@ -213,5 +214,39 @@ struct WorkspaceSettingsArgumentsTests {
         let text = String(describing: tool.inputSchema)
         #expect(text.contains(".drakkar/workspace/ is left out: Drakkar brings it itself."))
         #expect(text.contains("CLAUDE.md, .claude and CLAUDE.local.md you leave out keep their mode."))
+    }
+
+    @Test("shared takes entries as copy does, a synced path normalized, each once; it alone is a save")
+    func sharedArgument() throws {
+        let arguments = try parsed([
+            "shared": [
+                ["path": ".claude/skills/", "mode": "sync"], "notes.md", ["path": ".claude/skills", "mode": "sync"],
+                ["path": "notes.md", "mode": "sync"],
+            ]
+        ])
+        #expect(
+            arguments.shared == [CopyRow(path: ".claude/skills", mode: .sync), CopyRow(path: "notes.md", mode: .sync)]
+        )
+        #expect(arguments.copy == .unchanged)
+        #expect(try parsed(["shared": .null, "setup": "npm ci"]).shared.isEmpty)
+        #expect(failure(["shared": "skills"])?.hasPrefix("`shared` must be an array of entries") == true)
+        #expect(failure(["shared": ["../up"]]) == "shared[0] must stay inside the project: `..` is not allowed.")
+    }
+
+    @Test("The description of shared says it waits for Allow, only on several machines, and what is refused")
+    func sharedDescription() throws {
+        let tool = try #require(WorkspaceSettingsMCPTools.definitions(agents: TestAgents.registry).first)
+        let text = try #require(tool.inputSchema.value(atPath: "properties.shared.description")?.stringValue)
+        #expect(text.hasPrefix("Only on a project on several machines (on one, the save is refused)"))
+        #expect(text.contains(#"{"path": "docs/", "mode": "sync"}"#))
+        // The example is the first part of an agent's settings folder the adapter offers.
+        let claude = try #require(
+            WorkspaceSettingsMCPTools.definitions(agents: AgentRegistry([ClaudeAgent.profile])).first
+        )
+        let example = try #require(claude.inputSchema.value(atPath: "properties.shared.description")?.stringValue)
+        #expect(example.contains(#"{"path": ".claude/skills/", "mode": "sync"}"#))
+        #expect(text.contains("waits for the user's Allow in Workspace settings: until then it is not shared"))
+        #expect(text.contains("only the user takes one back"))
+        #expect(tool.description.contains("shared asks for entries kept the same on every machine"))
     }
 }
