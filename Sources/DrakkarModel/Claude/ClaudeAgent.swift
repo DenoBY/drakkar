@@ -54,9 +54,21 @@ package enum ClaudeAgent {
     /// carries.
     package static let defaultCopy = [".claude/settings.local.json"]
 
-    /// What Add file or folder suggests keeping the same on every machine: the skills, without `settings.local.json`,
-    /// which is each machine's own.
-    package static let sharedSuggestions = [".claude/skills"]
+    /// `.claude`: what lies directly in it may be the same on every machine, `skills/` offered first; its
+    /// `settings.local.json`, the copies in `worktrees/` and the runtime state Claude Code keeps there (``files``,
+    /// `neverCarried`) are each machine's own.
+    package static let settingsFolder = AgentSettingsFolder(
+        path: ".claude",
+        leading: ["skills", "agents", "commands"],
+        machineOwn: Set(
+            files.neverCarried.compactMap { path in
+                let name = path.dropFirst(".claude/".count)
+                return path.hasPrefix(".claude/") && !name.contains("/") ? String(name) : nil
+            }
+        ).union(files.ignoredNames),
+        agent: files.agent,
+        reader: files.reader
+    )
 
     /// The profile general code reads.
     package static let profile = AgentProfile(
@@ -64,7 +76,7 @@ package enum ClaudeAgent {
         files: files,
         worktrees: worktrees,
         defaultCopy: defaultCopy,
-        sharedSuggestions: sharedSuggestions,
+        settingsFolder: settingsFolder,
         copyListFile: copyListFile,
         readLock: lock(reason:),
         program: AgentProgram(

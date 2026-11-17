@@ -571,8 +571,10 @@ package final class SharedFilesRunner {
             let leftOver = SharedFilesSync.leftOver(on: theirs.version, by: read.version)
             let trashed = leftOver + (replacing ? plan.replaced.map(\.file.path) : [])
             guard try await holds(trashed, of: theirs, in: root, files: files) else { return false }
-            if read.version.isEmpty, !theirs.hasTracked, WorkspaceCopyList.namesOnePath(line.pattern) {
-                // Deleted there: the whole file or folder goes to the Trash here, unless a file came into it since.
+            // A folder may hold an agent's copy, which the read leaves out: only the files read of it go.
+            let isFile = theirs.files.map(\.path) == [line.key]
+            if read.version.isEmpty, !theirs.hasTracked, isFile, WorkspaceCopyList.namesOnePath(line.pattern) {
+                // Deleted there: the whole file goes to the Trash here, unless it changed since.
                 let now = (try? await files.sendList(line.key, in: root)) ?? []
                 guard SharedFilesVersion(now) == theirs.version else { return false }
                 try await files.trash(root.appending(path: line.key))

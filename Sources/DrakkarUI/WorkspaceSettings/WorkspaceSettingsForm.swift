@@ -115,7 +115,7 @@ final class WorkspaceSettingsForm {
         disk = CopyListDisk(
             presets: project.agents.presets,
             defaultCopy: project.agents.defaultCopy,
-            sharedSuggestions: project.agents.sharedSuggestions
+            settingsFolders: project.agents.settingsFolders
         )
         projectName = project.project.name
         initialRead = Task { [weak self] in await self?.load() }
@@ -203,17 +203,37 @@ final class WorkspaceSettingsForm {
         Self.suggestions(disk: disk, list: draft.joinedList)
     }
 
-    /// What Add file or folder of the shared lines suggests, such as `.claude/skills/`.
-    var sharedSuggestions: [WorkspaceCopyRow] {
-        Self.sharedSuggestions(disk: disk, list: draft.joinedList)
+    /// The agent's settings folder `row` of the machine's own list is, such as `.claude/`, while the shared lines can
+    /// change: sharing it shares what lies in it, one by one (``AgentSettingsFolder``); `nil` for any other line.
+    func settingsFolder(of row: WorkspaceCopyRow) -> AgentSettingsFolder? {
+        guard !row.isShared, row.kind == .line, canEditShared else { return nil }
+        return disk.settingsFolder(named: row.pattern)
     }
 
-    /// True when `row` is a preset folder of the machine's own list that holds a suggestion of the shared lines, such
-    /// as `.claude/` holding `.claude/skills/`, which is not shared yet: the row offers to share that instead.
-    func sharedSuggestion(inside row: WorkspaceCopyRow) -> WorkspaceCopyRow? {
-        guard !row.isShared, row.kind == .line, let preset = row.preset, preset.isFolder, canEditCopy, canEditShared
-        else { return nil }
-        return sharedSuggestions.first { WorkspaceCopyList.path($0.pattern, isIn: preset.path) }
+    /// The agent's settings folder `url`, picked in the project, is; `nil` for any other file or folder.
+    func settingsFolder(at url: URL) -> AgentSettingsFolder? {
+        guard let root = project?.project.root else { return nil }
+        let path = WorkspaceSettingsMachines.prefix(of: url, in: root)
+        return path.isEmpty ? nil : disk.settingsFolder(named: path)
+    }
+
+    /// The agents' settings folders.
+    var settingsFolders: [AgentSettingsFolder] { disk.settingsFolders }
+
+    /// Takes what the machines have as folders directly in the agents' settings folders, by line: a shared one shows
+    /// with its `/` on a machine that lacks it yet.
+    func takePartFolders(_ folders: Set<String>) {
+        if disk.partFolders != folders { disk.partFolders = folders }
+    }
+
+    /// True when the line `path` is what an agent's settings folder may share directly in it, such as `.claude/skills`.
+    func isSettingsPart(_ path: String) -> Bool {
+        disk.settingsPart(named: path) != nil
+    }
+
+    /// True when every machine shares the line `path` already.
+    func isSharedLine(_ path: String) -> Bool {
+        draft.isShared(path)
     }
 
     /// True while Drakkar keeps `.drakkar/workspace/` out of git and brings it into every copy: its files are
@@ -327,8 +347,7 @@ final class WorkspaceSettingsForm {
         factsReads += 1
         let read = factsReads
         let agents = project.agents
-        let suggested = agents.sharedSuggestions.map(\.path)
-        let paths = copyLines + suggested.filter { !copyLines.contains($0) }
+        let paths = copyLines
         let facts = await project.copyListFacts(for: paths, copied: draft.joinedList.copied)
         let found = await project.copyMatches(paths + agents.presets.map(\.path))
         // Re-check after await: a later read, for lines added meanwhile, has the last word.
@@ -338,7 +357,8 @@ final class WorkspaceSettingsForm {
             matches: found,
             presets: agents.presets,
             defaultCopy: agents.defaultCopy,
-            sharedSuggestions: agents.sharedSuggestions
+            settingsFolders: agents.settingsFolders,
+            partFolders: disk.partFolders
         )
     }
 
@@ -408,14 +428,15 @@ final class WorkspaceSettingsForm {
             .compactMap { $0.split(separator: "/").last.map(String.init) }
     }
 
-    /// Sync .claude/skills/ instead under `.claude/` of the machine's own list: `suggestion` goes to the shared lines,
-    /// synced, and the folder holding it stops being synced here.
-    func shareInstead(_ suggestion: WorkspaceCopyRow, of row: WorkspaceCopyRow) {
-        guard canEditCopy, canEditShared, let preset = suggestion.preset else { return }
-        draft.removeRow(row.pattern)
-        draft.addRow(preset.path, mode: .sync, shared: true)
+    /// Share of Share parts of `.claude/`: `path`, directly in an agent's settings folder, such as `.claude/skills`,
+    /// goes to the end of the shared lines, synced, a line of the machine's own list of its name with it; the settings
+    /// folder stays the machine's own.
+    func sharePart(_ path: String) {
+        guard canEditShared, !draft.isShared(path) else { return }
+        draft.share(path)
+        if !draft.isShared(path) { draft.addRow(path, mode: .sync, shared: true) }
         copyListEdited()
-        order?.removeAll { $0 == row.orderKey }
+        order?.removeAll { $0 == WorkspaceCopyRow.key(path) }
         Task { await refreshFacts() }
     }
 
@@ -460,13 +481,12 @@ final class WorkspaceSettingsForm {
         }
     }
 
-    /// Adds a preset Add file or folder suggested as a synced line, at the end of the machine's own list or of the
-    /// shared lines.
-    func addSuggestion(_ row: WorkspaceCopyRow, shared: Bool = false) {
-        guard shared ? canEditShared : canEditCopy else { return }
-        Self.addSuggestion(row, to: &draft, shared: shared)
+    /// Adds a preset Add file or folder suggested as a synced line, at the end of the machine's own list; a folder
+    /// of an agent's settings folder it suggests for the shared lines goes there by ``sharePart(_:)``.
+    func addSuggestion(_ row: WorkspaceCopyRow) {
+        guard canEditCopy else { return }
+        Self.addSuggestion(row, to: &draft)
         copyListEdited()
-        if shared { Task { await refreshFacts() } }
     }
 
     /// Adds files or folders the user picked in the project as copied lines, of the machine's own list or of the

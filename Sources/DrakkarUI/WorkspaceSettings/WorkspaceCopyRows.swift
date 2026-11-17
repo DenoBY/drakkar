@@ -79,22 +79,6 @@ extension WorkspaceSettingsForm {
         disk.facts.suggestedPresets(for: list).map { CopyRow(path: $0.path, mode: .sync).row(disk) }
     }
 
-    /// What Add file or folder of the shared lines suggests, such as `.claude/skills/`: each agent's suggestion the
-    /// machine has out of git and no line names yet, as the synced line it becomes.
-    static func sharedSuggestions(disk: CopyListDisk, list: WorkspaceCopyList) -> [WorkspaceCopyRow] {
-        disk.sharedSuggestions
-            .filter { suggestion in
-                disk.canSync(suggestion.path) && finds(disk.match(suggestion.path))
-                    && !list.rows.contains { WorkspaceCopyList.normalizedPath($0.path) == suggestion.path }
-            }
-            .map { suggestion in
-                var row = CopyRow(path: suggestion.path, mode: .sync).row(disk)
-                row.title = suggestion.shownPath
-                row.preset = suggestion
-                return row
-            }
-    }
-
     // MARK: - Edits
 
     /// Gives `row` the mode `mode` in `draft`; synced only for a line that may be synced.
@@ -104,11 +88,10 @@ extension WorkspaceSettingsForm {
         draft.setMode(mode, of: mode == .copy ? row.title : row.pattern)
     }
 
-    /// Adds the preset of a suggestion to `draft` as a synced line, at the end of the machine's own list or of the
-    /// shared lines.
-    static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft, shared: Bool = false) {
+    /// Adds the preset of a suggestion to `draft` as a synced line, at the end of the machine's own list.
+    static func addSuggestion(_ row: WorkspaceCopyRow, to draft: inout WorkspaceSettingsDraft) {
         guard let preset = row.preset else { return }
-        draft.addRow(preset.path, mode: .sync, shared: shared)
+        draft.addRow(preset.path, mode: .sync)
     }
 
     /// Adds files or folders picked under `root` to `draft` as copied lines, of the machine's own list or of the
@@ -341,15 +324,49 @@ extension WorkspaceSettingsForm {
             : "Includes \(SharedFilesRunner.sentence(files)), each machine's own"
     }
 
-    /// The link after it: `Sync .claude/skills/ instead`.
-    static func shareInsteadTitle(_ suggestion: String) -> String {
-        "Sync \(suggestion) instead"
+    /// The link after it, naming what of the settings folder no machine shares yet, without slashes: `Share skills,
+    /// agents and commands with all machines`; past three, `Share skills, agents, commands and 2 more with all
+    /// machines`.
+    static func sharePartsLink(_ names: [String]) -> String {
+        let shown =
+            names.count > sharePartsNamed
+            ? names.prefix(sharePartsNamed).joined(separator: ", ")
+                + " and \(names.count - sharePartsNamed) more" : SharedFilesRunner.sentence(names)
+        return "Share \(shown) with all machines"
     }
 
-    /// The tooltip of the link.
-    static func shareInsteadHint(_ folder: String, _ suggestion: String) -> String {
-        "Replaces \(folder) with \(suggestion) in the files kept the same on every machine"
+    /// How many names the link names before `and N more`.
+    private static let sharePartsNamed = 3
+
+    /// The tooltip of the link: `Picks folders of .claude/ to keep the same on every machine`.
+    static func sharePartsHint(_ folder: String) -> String {
+        "Picks folders of \(folder) to keep the same on every machine"
     }
+
+    /// The item of the menu of an agent's settings folder of the machine's own files: it asks which of its folders.
+    static let sharePartsItemTitle = "Share with all machines…"
+    /// The tooltip of Share with all machines… of an agent's settings folder.
+    static let sharePartsItemHint = "Picks folders of it to keep the same on every machine"
+    /// What Share with all machines… says at its right, grey, once every folder it offers is shared.
+    static let allPartsSharedNote = "all shared"
+
+    /// The title of Share parts of `.claude/`, the folder following in mono.
+    static let sharePartsTitle = "Share parts of"
+    /// Its first line.
+    static let sharePartsText = "The whole folder holds each machine's own settings and agent copies."
+
+    /// The line under its choices: `The rest of .claude/ stays each machine's own.`.
+    static func sharePartsNote(_ folder: String) -> String {
+        "The rest of \(folder) stays each machine's own."
+    }
+
+    /// What a choice says at its right: the machines that have the folder, `on This Mac and HardBox`, or `shared`.
+    static func sharePartWhere(_ part: SharePart) -> String {
+        part.isShared ? "shared" : "on \(SharedFilesRunner.sentence(part.machines))"
+    }
+
+    /// The tooltip of a folder shared already, ticked and grey.
+    static let sharedPartHint = "Already on every machine: Keep on this machine only in its menu takes it back"
 
     /// The title of the question of Share with all machines: `docs/ differs on This Mac and HardBox`.
     static func shareQuestionTitle(_ line: String, machines: [String]) -> String {
@@ -415,8 +432,10 @@ struct CopyListDisk: Hashable {
     var presets: [SyncPreset] = []
     /// The lines a project copies when it names none (``AgentRegistry/defaultCopy``).
     var defaultCopy: [String] = []
-    /// What Add file or folder of the shared lines suggests (``AgentRegistry/sharedSuggestions``).
-    var sharedSuggestions: [SyncPreset] = []
+    /// Every agent's folder of settings (``AgentRegistry/settingsFolders``).
+    var settingsFolders: [AgentSettingsFolder] = []
+    /// What any machine has as a folder directly in an agent's settings folder, by line: `.claude/skills`.
+    var partFolders: Set<String> = []
 
     /// The preset a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
     func preset(named line: String) -> SyncPreset? {
@@ -424,10 +443,19 @@ struct CopyListDisk: Hashable {
         return presets.first { $0.path == path }
     }
 
-    /// The suggestion of the shared lines a line names, such as `.claude/skills` for `.claude/skills/`.
-    func sharedSuggestion(named line: String) -> SyncPreset? {
+    /// What a line names directly in an agent's settings folder that may be shared, such as `.claude/agents` for
+    /// `.claude/agents/`: tagged with its agent as a preset is; `nil` for any other line.
+    func settingsPart(named line: String) -> SyncPreset? {
         let path = WorkspaceCopyList.normalizedPath(line)
-        return sharedSuggestions.first { $0.path == path }
+        guard let folder = settingsFolders.first(where: { $0.name(of: path) != nil }) else { return nil }
+        let isFolder = partFolders.contains(path) || match(path) == .folder
+        return SyncPreset(path: path, agent: folder.agent, reader: folder.reader, isFolder: isFolder)
+    }
+
+    /// The agent's settings folder a line names, such as `.claude` for `/.claude/`; `nil` for any other line.
+    func settingsFolder(named line: String) -> AgentSettingsFolder? {
+        let path = WorkspaceCopyList.normalizedPath(line)
+        return settingsFolders.first { $0.path == path }
     }
 
     /// What `pattern` finds, asked as written, normalized or as a folder: a line keeps its match when its
@@ -449,11 +477,12 @@ struct CopyListDisk: Hashable {
 extension CopyRow {
     /// The row that shows the line: its title as the machine that has it names it, a folder with its `/`.
     fileprivate func row(_ disk: CopyListDisk) -> WorkspaceCopyRow {
-        // A suggestion of the shared lines, such as `.claude/skills/`, is tagged with its agent as a preset is.
-        let preset = disk.preset(named: path) ?? disk.sharedSuggestion(named: path)
+        // A folder of an agent's settings folder, such as `.claude/skills/`, is tagged with its agent as a preset is.
+        let preset = disk.preset(named: path) ?? disk.settingsPart(named: path)
         let match = disk.match(path)
         let normalized = WorkspaceCopyList.normalizedPath(path)
-        let isFolder = match == .folder
+        // Shared from another machine, the folder may not be here yet.
+        let isFolder = match == .folder || (match == nil || match == .notFound) && preset?.isFolder == true
         let title = mode == .sync || preset != nil ? (isFolder ? normalized + "/" : normalized) : path
         let visiblePaths = mode == .copy ? disk.facts.visiblePaths(copyLine: path) : []
         return WorkspaceCopyRow(

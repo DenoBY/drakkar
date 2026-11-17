@@ -233,6 +233,31 @@ struct SharedFilesTests {
         #expect(fixture.runner.status(of: "notes.md", in: fixture.mac) == SharedLineStatus())
     }
 
+    @Test("An agent's copy inside a shared folder never travels, and stays when the folder is deleted elsewhere")
+    func agentCopiesStay() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        fixture.share(SharedCopyList(sync: [".claude"]))
+        try fixture.write("Build it.\n", to: ".claude/skills/build/SKILL.md", on: fixture.mac)
+        try fixture.write("gitdir: /elsewhere\n", to: ".claude/worktrees/agent-a1b2c3d/.git", on: fixture.mac)
+        try fixture.write("the copy's\n", to: ".claude/worktrees/agent-a1b2c3d/notes.md", on: fixture.mac)
+        try fixture.write("[core]\n", to: ".claude/skills/.git/config", on: fixture.mac)
+        #expect(await fixture.changed(on: fixture.mac))
+        #expect(fixture.read(".claude/skills/build/SKILL.md", on: fixture.box) == "Build it.\n")
+        #expect(fixture.read(".claude/worktrees/agent-a1b2c3d/notes.md", on: fixture.box) == nil)
+        #expect(fixture.read(".claude/skills/.git/config", on: fixture.box) == nil)
+
+        // HardBox's own copy stays when the folder goes on this Mac: only the files both shared go to the Trash.
+        try fixture.write("gitdir: /there\n", to: ".claude/worktrees/agent-e4f5a6b/.git", on: fixture.box)
+        try fixture.write("HardBox's copy\n", to: ".claude/worktrees/agent-e4f5a6b/work.md", on: fixture.box)
+        #expect(await fixture.changed(on: fixture.box))
+        try FileManager.default.removeItem(at: fixture.mac.project.root.appending(path: ".claude"))
+        #expect(await fixture.changed(on: fixture.mac))
+        #expect(fixture.read(".claude/skills/build/SKILL.md", on: fixture.box) == nil)
+        #expect(fixture.read(".claude/worktrees/agent-e4f5a6b/work.md", on: fixture.box) == "HardBox's copy\n")
+        #expect(fixture.trashed.count == 1 && fixture.trashed.first?.hasPrefix("SKILL.md") == true)
+    }
+
     @Test("A file git tracks never travels nor goes to the Trash: only the untracked files of a line are shared")
     func trackedFilesStay() async throws {
         let fixture = try fixture()

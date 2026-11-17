@@ -486,6 +486,41 @@ extension ProjectStore {
         .sorted()
     }
 
+    /// What lies directly in the folder `folder` of the main checkout, such as `.claude`, by name, true for a folder:
+    /// git's own folder and a git worktree in it, such as an agent's copy, left out; empty when the folder is not
+    /// there.
+    ///
+    /// - Returns: `nil` when the machine could not tell.
+    package func entries(inSettingsFolder folder: String) async -> [String: Bool]? {
+        guard let client = placeClient else { return nil }
+        let files = HostProjectFiles(client: client)
+        let url = project.root.appending(path: folder, directoryHint: .isDirectory)
+        let entries: [FolderEntry]
+        do {
+            entries = try await files.entries(of: url)
+        } catch ProjectFilesError.notFound {
+            return [:]
+        } catch {
+            return nil
+        }
+        var found: [String: Bool] = [:]
+        for entry in entries where entry.name != ".git" && !entry.isLoop {
+            if entry.isFolder {
+                // A worktree's `.git` is a file: an agent's copy is never one of the files every machine shares.
+                let git = url.appending(path: entry.name, directoryHint: .isDirectory).appending(path: ".git")
+                let kind: FileKind?
+                do {
+                    kind = try await files.kind(of: git)
+                } catch {
+                    return nil
+                }
+                if kind == .file { continue }
+            }
+            found[entry.name] = entry.isFolder
+        }
+        return found
+    }
+
     /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.
     ///
     /// - Returns: The pane of the new tab.

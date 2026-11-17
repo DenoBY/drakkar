@@ -121,21 +121,6 @@ struct WorkspaceSettingsCopyListTests {
         #expect(rows.filter { $0.kind == .scripts }.count == 1)
     }
 
-    @Test("Add file or folder of the shared lines suggests the skills, once git ignores them and no line names them")
-    func sharedSuggestions() {
-        let skills = SyncPreset(path: ".claude/skills", agent: "claude", reader: "Claude Code", isFolder: true)
-        var disk = Self.disk
-        disk.sharedSuggestions = [skills]
-        disk.matches[".claude/skills"] = .folder
-        disk.facts.syncable.insert(".claude/skills")
-        let list = WorkspaceCopyList(copied: [], synced: [], presets: Self.agents.presets)
-        let suggested = WorkspaceSettingsForm.sharedSuggestions(disk: disk, list: list)
-        #expect(suggested.map(\.title) == [".claude/skills/"])
-        #expect(suggested.first?.preset?.agent == "claude")
-        let named = WorkspaceCopyList(copied: [], synced: [".claude/skills"], presets: Self.agents.presets)
-        #expect(WorkspaceSettingsForm.sharedSuggestions(disk: disk, list: named).isEmpty)
-    }
-
     @Test("A line keeps its place when its mode changes; lines added go last")
     func keepsPlace() {
         let loaded = Self.rows([Self.copied("Vendor/"), Self.synced("docs")])

@@ -14,9 +14,9 @@ package struct AgentProfile: Sendable {
     /// Copy-list lines a project copies when it names none, such as the agent's settings a workspace keeps
     /// its own.
     package var defaultCopy: [String]
-    /// Paths Add file or folder suggests for the files every machine of a project keeps the same, such as the agent's
-    /// skills: they go there synced, as one path git ignores.
-    package var sharedSuggestions: [String]
+    /// The agent's folder of settings in a project and the folders of it the machines may share, which Share parts of
+    /// `.claude/` and Add file or folder of the files every machine keeps the same offer; `nil` for none.
+    package var settingsFolder: AgentSettingsFolder?
     /// A file in the repository, relative to its root, listing in gitignore syntax the ignored files the agent
     /// copies into its worktrees, such as `.worktreeinclude`: the project's copy list when it has no
     /// `.drakkar/workspace/workspace.json` one; `nil` for an agent without one.
@@ -31,7 +31,7 @@ package struct AgentProfile: Sendable {
         files: AgentFileSet,
         worktrees: AgentWorktreeConvention,
         defaultCopy: [String] = [],
-        sharedSuggestions: [String] = [],
+        settingsFolder: AgentSettingsFolder? = nil,
         copyListFile: String? = nil,
         readLock: @escaping @Sendable (String) -> AgentLock? = { _ in nil },
         program: AgentProgram? = nil
@@ -40,7 +40,7 @@ package struct AgentProfile: Sendable {
         self.files = files
         self.worktrees = worktrees
         self.defaultCopy = defaultCopy
-        self.sharedSuggestions = sharedSuggestions
+        self.settingsFolder = settingsFolder
         self.copyListFile = copyListFile
         self.readLock = readLock
         self.program = program
@@ -137,13 +137,9 @@ package struct AgentRegistry: Sendable {
         Self.sentence(presets.map { slash ? $0.shownPath : $0.path })
     }
 
-    /// The paths Add file or folder suggests for the files every machine keeps the same, each agent's in turn.
-    package var sharedSuggestions: [SyncPreset] {
-        all.flatMap { profile in
-            profile.sharedSuggestions.map {
-                SyncPreset(path: $0, agent: profile.files.agent, reader: profile.files.reader, isFolder: true)
-            }
-        }
+    /// Every agent's folder of settings, in the agents' order (``AgentProfile/settingsFolder``).
+    package var settingsFolders: [AgentSettingsFolder] {
+        all.compactMap(\.settingsFolder)
     }
 
     /// What a project copies when it names nothing: local env files and each agent's settings that a

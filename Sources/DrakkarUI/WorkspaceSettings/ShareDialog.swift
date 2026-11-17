@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the question of which version stays: 440 wide, a choice 28 tall with its 14-point ring.
@@ -8,6 +9,8 @@ private enum ShareMetrics {
     static let choiceHeight = Scale.length(28)
     static let ring: CGFloat = 14
     static let ringDot: CGFloat = 6
+    /// The settings folder after the title of Share parts of `.claude/`: mono a point under the title's size.
+    static var folderFont: NSFont { DesignTokens.Text.code.resized(to: Scale.font(14)) }
 }
 
 /// The question of which version of a line every machine keeps, a choice per machine with when it changed, and the
@@ -157,5 +160,132 @@ private final class ShareChoiceRow: ClickableSurface {
         ring.frame = NSRect(x: 0, y: ringY, width: ShareMetrics.ring, height: ShareMetrics.ring)
         let x = ShareMetrics.ring + DesignTokens.Space.s10
         place(label, x: x, top: 0, height: bounds.height, width: bounds.width - x)
+    }
+}
+
+/// Share parts of `.claude/`: a checkbox for each folder and file directly in an agent's settings folder.
+///
+/// Each one any machine has shows with where it is at its right; Share stays grey until something no machine shares
+/// yet is ticked: ↵. What is shared already is ticked and grey, `shared`, and cannot be unticked here: Keep on this machine only of its
+/// line takes it back.
+@MainActor
+enum SharePartsDialog {
+    /// - Parameters:
+    ///   - question: The settings folder and its folders.
+    ///   - answer: Told the folders ticked that no machine shares yet, by path, on Share; `nil` on Cancel and Esc.
+    /// - Returns: The dialog, to show over the card.
+    static func make(_ question: SharePartsQuestion, answer: @escaping ([String]?) -> Void) -> DialogView {
+        let text = TextLabel(
+            WorkspaceSettingsForm.sharePartsText,
+            style: DesignTokens.Text.body,
+            color: Theme.Color.textBody
+        )
+        .wraps()
+        let rows = question.parts.map { SharePartRow($0, isTicked: question.ticked.contains($0.path)) }
+        let list = SharePartList(rows)
+        let note = TextLabel(
+            WorkspaceSettingsForm.sharePartsNote(question.folder.shownPath),
+            style: DesignTokens.Text.body,
+            color: Theme.Color.textMuted
+        )
+        .wraps()
+        let folder = TextLabel(question.folder.shownPath, font: ShareMetrics.folderFont, color: Theme.Color.textPrimary)
+        let cancel = ChromeButton("Cancel", style: .plain)
+        let share = ChromeButton(WorkspaceSettingsForm.shareButtonTitle, style: .primary)
+        let dialog = DialogView(
+            title: WorkspaceSettingsForm.sharePartsTitle,
+            accessory: folder,
+            width: ShareMetrics.width,
+            body: TextDialogBody([text, list, note], spacing: DesignTokens.Space.s8),
+            hint: [.confirm(WorkspaceSettingsForm.shareButtonTitle.lowercased()), .cancel],
+            buttons: [cancel, share]
+        )
+        let picked = { rows.filter(\.isNew).map(\.part.path) }
+        share.isEnabled = !picked().isEmpty
+        for row in rows {
+            row.onChange = { share.isEnabled = !picked().isEmpty }
+        }
+        let confirm = {
+            let paths = picked()
+            guard !paths.isEmpty else { return }
+            answer(paths)
+        }
+        cancel.onPress = { answer(nil) }
+        share.onPress = confirm
+        dialog.onCancel = { answer(nil) }
+        dialog.onDefault = confirm
+        return dialog
+    }
+}
+
+/// The choices of Share parts of `.claude/`, one under another.
+private final class SharePartList: FlippedView {
+    private let rows: [SharePartRow]
+
+    init(_ rows: [SharePartRow]) {
+        self.rows = rows
+        super.init(frame: .zero)
+        rows.forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var fittingSize: NSSize {
+        NSSize(width: 0, height: ShareMetrics.choiceHeight * CGFloat(rows.count))
+    }
+
+    override func layout() {
+        super.layout()
+        for (index, row) in rows.enumerated() {
+            row.frame = NSRect(
+                x: 0,
+                y: ShareMetrics.choiceHeight * CGFloat(index),
+                width: bounds.width,
+                height: ShareMetrics.choiceHeight
+            )
+        }
+    }
+}
+
+/// A folder or file to share: `☑ skills/` with `on HardBox` at its right; one shared already ticked and grey,
+/// `shared`.
+private final class SharePartRow: FlippedView {
+    let part: SharePart
+    /// Told when a click ticks or unticks it.
+    var onChange: (() -> Void)?
+    private let box: Checkbox
+    private let whereLabel: TextLabel
+
+    init(_ part: SharePart, isTicked: Bool) {
+        self.part = part
+        box = Checkbox(part.shownName, isOn: part.isShared || isTicked, font: Typography.monoRow)
+        box.isEnabled = !part.isShared
+        whereLabel = TextLabel(
+            WorkspaceSettingsForm.sharePartWhere(part),
+            style: DesignTokens.Text.small,
+            color: Theme.Color.textMuted
+        )
+        super.init(frame: .zero)
+        if part.isShared { toolTip = WorkspaceSettingsForm.sharedPartHint }
+        [box, whereLabel].forEach(addSubview)
+        box.onChange = { [weak self] _ in self?.onChange?() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// True when it is ticked and no machine shares it yet: Share takes it.
+    var isNew: Bool { box.isOn && !part.isShared }
+
+    override func layout() {
+        super.layout()
+        let width = ceil(whereLabel.fittingSize.width)
+        place(whereLabel, x: bounds.width - width, height: bounds.height, width: width)
+        place(box, x: 0, height: bounds.height, width: max(0, bounds.width - width - DesignTokens.Space.s10))
     }
 }

@@ -18,7 +18,8 @@ import DrakkarProtocol
 /// over, and the write. Every path is one from the project's root and stays inside it, links included.
 extension DiskFiles {
     /// Returns the files a send takes from `path` of `root`, a file or a folder, by path: regular files, and links to
-    /// files inside `root`; git's own folder, links to folders and links out of `root` stay out.
+    /// files inside `root`; git's own folder, a checkout of its own inside it (an agent's copy, whose `.git` is a
+    /// file), links to folders and links out of `root` stay out.
     ///
     /// - Parameters:
     ///   - path: The file or folder, from `root`.
@@ -233,6 +234,8 @@ private struct SendWalk {
             guard lstat(item, &info) == 0 else { continue }
             switch info.st_mode & S_IFMT {
             case S_IFDIR:
+                // An agent's copy is a checkout of its own, never one of the files every machine keeps the same.
+                guard !Self.isCheckout(item) else { continue }
                 try walk(item, as: itemPath)
             case S_IFREG:
                 try add(item, as: itemPath, size: Int(info.st_size))
@@ -246,6 +249,12 @@ private struct SendWalk {
                 continue
             }
         }
+    }
+
+    /// True when `folder` is a git worktree, such as an agent's copy: its `.git` is a file.
+    private static func isCheckout(_ folder: String) -> Bool {
+        var info = stat()
+        return lstat(folder + "/.git", &info) == 0 && info.st_mode & S_IFMT == S_IFREG
     }
 
     /// Adds the file at `file`, `path` from the root.

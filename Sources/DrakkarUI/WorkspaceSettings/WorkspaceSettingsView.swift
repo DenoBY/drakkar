@@ -867,7 +867,7 @@ struct WorkspaceSettingsView: View {
 
     private func add(shared: Bool, at anchor: NSView?) {
         // On one machine the agent's suggestion of the shared files goes there too: the list is one.
-        let common = shared || !isSplit ? form.sharedSuggestions : []
+        let common = shared || !isSplit ? machines.sharedSuggestions : []
         let own = shared ? [] : form.suggestions
         guard !common.isEmpty || !own.isEmpty, let anchor, let window = anchor.window else {
             addFiles(shared)
@@ -877,7 +877,9 @@ struct WorkspaceSettingsView: View {
         var entries: [MenuEntry] = [.header("SUGGESTED")]
         for (row, toShared) in common.map({ ($0, true) }) + own.map({ ($0, false) }) {
             let hint = toShared ? WorkspaceSettingsForm.sharedSuggestionHint : WorkspaceSettingsForm.suggestionHint
-            var item = MenuItem(row.title, hint: hint) { form.addSuggestion(row, shared: toShared) }
+            var item = MenuItem(row.title, hint: hint) {
+                if toShared { form.sharePart(row.pattern) } else { form.addSuggestion(row) }
+            }
             let icon = row.title.hasSuffix("/") ? FileIconContent.folder : FileIconContent(fileName: row.title)
             item.makeLeading = { FileIconView(icon, outlineColor: Theme.Color.textMuted) }
             item.monoTitle = true
@@ -891,9 +893,9 @@ struct WorkspaceSettingsView: View {
             .show(in: window, anchor: anchor.convert(anchor.bounds, to: nil), placement: .belowLeading)
     }
 
-    /// A line of the copy list, where a shared one stands under it in a narrow card, the files of its folder to share
-    /// instead and what git sees of it; a right click opens its menu on several machines, and a press that moves takes
-    /// it to the other group.
+    /// A line of the copy list, where a shared one stands under it in a narrow card, what of an agent's settings folder
+    /// is left to share and what git sees of it; a right click opens its menu on several machines, and a press that
+    /// moves takes it to the other group.
     private func copyRow(_ row: WorkspaceCopyRow) -> some View {
         let status = machines.statusText(of: row)
         let statusUnder = status != nil && !isSideBySide
@@ -905,7 +907,7 @@ struct WorkspaceSettingsView: View {
                     .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
                     .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
             }
-            if isSplit, let suggestion = form.sharedSuggestion(inside: row) { shareInsteadLine(row, suggestion) }
+            if let parts = machines.partsToShare(of: row) { sharePartsLine(row, parts) }
             if row.isVisibleToGit { visibleToGitLine(row) }
         }
         .background(menuRow == row.id ? Theme.Color.surfaceSelected.color : Color.clear)
@@ -946,22 +948,23 @@ struct WorkspaceSettingsView: View {
         .font(font)
     }
 
-    /// `Includes settings.local.json, each machine's own · Sync .claude/skills/ instead` under `.claude/` of the
-    /// machine's own files.
-    private func shareInsteadLine(_ row: WorkspaceCopyRow, _ suggestion: WorkspaceCopyRow) -> some View {
+    /// `Includes settings.local.json, each machine's own · Share skills, agents and commands with all machines` under
+    /// `.claude/` of the machine's own files: the link opens Share parts of `.claude/`.
+    private func sharePartsLine(_ row: WorkspaceCopyRow, _ parts: [SharePart]) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
         let form = form
+        let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
             Text(WorkspaceSettingsForm.includesOwnNote(form.ownFiles(inside: row)))
                 .foregroundStyle(Theme.Color.textMuted.color)
                 .lineLimit(1)
             Text("·").foregroundStyle(Theme.Color.textMuted.color)
-            SettingsLink(title: WorkspaceSettingsForm.shareInsteadTitle(suggestion.title), font: font, hovers: true) {
-                form.shareInstead(suggestion, of: row)
+            SettingsLink(title: WorkspaceSettingsForm.sharePartsLink(parts.map(\.name)), font: font, hovers: true) {
+                machines.askToShare(row)
             }
             .lineLimit(1)
             .fixedSize()
-            .help(WorkspaceSettingsForm.shareInsteadHint(row.title, suggestion.title))
+            .help(WorkspaceSettingsForm.sharePartsHint(row.title))
             Spacer(minLength: 0)
         }
         .font(font)
@@ -996,10 +999,20 @@ struct WorkspaceSettingsView: View {
         } else {
             let choices = machines.sendChoices(of: row) ?? []
             entries += SendMenuLink.entries(choices) { targets in Task { await machines.send(row, to: targets) } }
-            var share = MenuItem(WorkspaceSettingsForm.shareTitle, hint: WorkspaceSettingsForm.shareHint) {
-                machines.askToShare(row)
+            var share: MenuItem
+            if let folder = form.settingsFolder(of: row) {
+                // The folder stays this machine's own: what lies in it goes to the files on every machine.
+                let title = WorkspaceSettingsForm.sharePartsItemTitle
+                share = MenuItem(title, hint: WorkspaceSettingsForm.sharePartsItemHint) { machines.askToShare(row) }
+                let parts = machines.partChoices(of: folder)
+                share.isEnabled = parts.contains { !$0.isShared }
+                if !parts.isEmpty, !share.isEnabled { share.note = WorkspaceSettingsForm.allPartsSharedNote }
+            } else {
+                share = MenuItem(WorkspaceSettingsForm.shareTitle, hint: WorkspaceSettingsForm.shareHint) {
+                    machines.askToShare(row)
+                }
+                share.isEnabled = form.canMove(row)
             }
-            share.isEnabled = form.canMove(row)
             if !entries.isEmpty { entries.append(.divider) }
             entries.append(.item(share))
         }

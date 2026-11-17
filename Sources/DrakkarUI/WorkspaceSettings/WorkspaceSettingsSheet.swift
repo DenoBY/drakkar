@@ -39,6 +39,10 @@ final class WorkspaceSettingsSheet {
     private var questionLoop: ObservationLoop?
     private var questionDialog: DialogView?
     private var shownQuestion: ShareQuestion?
+    /// Shows Share parts of `.claude/` over the card.
+    private var partsLoop: ObservationLoop?
+    private var partsDialog: DialogView?
+    private var shownParts: SharePartsQuestion.ID?
     /// The shared line whose Choose opens once the card is on screen, as Choose… of its notice asks.
     private var choosing: String?
     /// One per entry of the list of each machine shown: what its project waits for and its form follow its
@@ -124,6 +128,7 @@ final class WorkspaceSettingsSheet {
         followWaits(of: selection)
         sendLoop = ObservationLoop { [weak self] in self?.presentSendDialog() }
         questionLoop = ObservationLoop { [weak self] in self?.presentQuestion() }
+        partsLoop = ObservationLoop { [weak self] in self?.presentParts() }
         if let line = choosing {
             choosing = nil
             machines.askToChoose(line: line)
@@ -158,6 +163,26 @@ final class WorkspaceSettingsSheet {
             machines.answer(question, with: version)
         }
         questionDialog = dialog
+        dialog.show(in: window)
+    }
+
+    /// Shows Share parts of `.claude/`; Share shares the folders ticked, asking which version stays of each one that
+    /// differs on the machines, and Cancel leaves the folder as it was.
+    private func presentParts() {
+        let question = machines.pendingParts
+        guard question?.id != shownParts else { return }
+        partsDialog?.close()
+        partsDialog = nil
+        shownParts = nil
+        guard let question, let window = card.window else { return }
+        shownParts = question.id
+        let machines = machines
+        let dialog = SharePartsDialog.make(question) { [weak self] paths in
+            self?.partsDialog?.close()
+            self?.partsDialog = nil
+            machines.answer(question, with: paths)
+        }
+        partsDialog = dialog
         dialog.show(in: window)
     }
 
@@ -288,6 +313,9 @@ final class WorkspaceSettingsSheet {
         questionLoop = nil
         questionDialog?.close()
         questionDialog = nil
+        partsLoop = nil
+        partsDialog?.close()
+        partsDialog = nil
         sendDialog?.close()
         sendDialog = nil
         waitLoops = [:]
@@ -411,8 +439,23 @@ final class WorkspaceSettingsSheet {
         panel.beginSheetModal(for: window) { [weak self] response in
             guard response == .OK else { return }
             let urls = panel.urls
-            Task { @MainActor in self?.form.addCopy(urls, shared: shared) }
+            Task { @MainActor in self?.add(urls, shared: shared) }
         }
+    }
+}
+
+extension WorkspaceSettingsSheet {
+    /// Adds what the open panel picked to the shared lines or the machine's own; an agent's settings folder, such as
+    /// `.claude/`, picked for the shared lines asks which of its folders go instead (``SharePartsDialog``).
+    fileprivate func add(_ urls: [URL], shared: Bool) {
+        var urls = urls
+        if shared, machines.showsMachines, let index = urls.firstIndex(where: { form.settingsFolder(at: $0) != nil }),
+            let folder = form.settingsFolder(at: urls[index])
+        {
+            urls.remove(at: index)
+            machines.askToShareParts(of: folder)
+        }
+        if !urls.isEmpty { form.addCopy(urls, shared: shared) }
     }
 }
 

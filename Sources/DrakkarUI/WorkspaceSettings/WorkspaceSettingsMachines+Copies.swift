@@ -110,6 +110,8 @@ extension WorkspaceSettingsMachines {
     /// as it was.
     func answer(_ question: ShareQuestion, with version: ShareVersion?) {
         if pendingQuestion?.id == question.id { pendingQuestion = nil }
+        // The next folder Share parts of `.claude/` picked asks once this one is answered.
+        defer { askNextQuestion() }
         guard let version else { return }
         switch question.kind {
         case .share: share(question.row, keeping: version)
@@ -142,7 +144,13 @@ extension WorkspaceSettingsMachines {
 
     /// Share with all machines of `row`, or a drop on the files on every machine: a line whose versions differ on the
     /// machines asks which one stays (``pendingQuestion``); one the same everywhere, or on one machine only, goes at once.
+    ///
+    /// An agent's settings folder, such as `.claude/`, asks which of its folders go instead (``askToShareParts(of:)``).
     func askToShare(_ row: WorkspaceCopyRow) {
+        if let folder = form.settingsFolder(of: row) {
+            askToShareParts(of: folder)
+            return
+        }
         guard form.canMove(row), !row.isShared else { return }
         let form = form
         Task {
@@ -155,7 +163,7 @@ extension WorkspaceSettingsMachines {
 
     /// Share with all machines once the question is answered: `version` is the one every machine keeps.
     func share(_ row: WorkspaceCopyRow, keeping version: ShareVersion) {
-        form.move(row, shared: true)
+        if form.isSettingsPart(row.pattern) { form.sharePart(row.pattern) } else { form.move(row, shared: true) }
         chosenVersions[WorkspaceCopyList.normalizedPath(row.pattern)] = version.machine
     }
 

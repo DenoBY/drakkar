@@ -70,6 +70,27 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func aSendNeverTakesAnAgentsCopyNorGitsFolderInsideTheFolderItSends(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, _) = try await files(of: host)
+        let disk = host.disk
+        let root = try await disk.makeFolder(named: "copies")
+        let claude = root.appending(path: ".claude")
+        try await disk.write([
+            (claude.appending(path: "skills/build/SKILL.md"), Data("Build it.\n".utf8)),
+            // An agent's copy: a worktree, whose `.git` is a file naming its gitdir.
+            (claude.appending(path: "worktrees/agent-a1b2c3d/.git"), Data("gitdir: /elsewhere\n".utf8)),
+            (claude.appending(path: "worktrees/agent-a1b2c3d/README.md"), Data("# copy\n".utf8)),
+            (claude.appending(path: "skills/build/.git/config"), Data("[core]\n".utf8)),
+            (claude.appending(path: "worktrees/notes.md"), Data("kept\n".utf8)),
+        ])
+
+        let sent = try await files.sendList(".claude", in: root)
+        #expect(sent.map(\.path) == [".claude/skills/build/SKILL.md", ".claude/worktrees/notes.md"])
+        #expect(try await files.sendList(".claude/worktrees", in: root).map(\.path) == [".claude/worktrees/notes.md"])
+    }
+
+    @Test(arguments: HostKind.allCases)
     func aReceivedFileMakesItsFoldersTakesItsBitAndKeepsAFileChangedSince(kind: HostKind) async throws {
         let host = try kind.start()
         let (files, _) = try await files(of: host)

@@ -14,7 +14,10 @@ import Foundation
 /// its title, On every machine over Only on This Mac; `docs/guide.md`, only on this Mac, is on HardBox by itself. An
 /// edit of it on HardBox reaches this Mac with no question; edits on both while apart say `changed on this Mac and
 /// HardBox · Choose` with a notice; Choose… on the notice and Choose beside the line ask which version every machine
-/// keeps, Cancel keeping both, and HardBox's and Keep keep that one on both. A right click on `notes.md`
+/// keeps, Cancel keeping both, and HardBox's and Keep keep that one on both. Under `.claude/` of this Mac's own files
+/// `Share skills, agents and commands with all machines` opens Share parts of `.claude/`, `skills/` ticked; Share puts
+/// `.claude/skills/` among the files on every machine, `.claude/` staying this Mac's own, and Share with all machines…
+/// of `.claude/` opens it again with `skills/` ticked, grey and `shared`. A right click on `notes.md`
 /// › Share with all machines asks which version stays; HardBox's and Share move it to the files on every machine, and
 /// Done keeps HardBox's on both. In the window at its smallest the card is one column, FILES over COMMANDS.
 enum WorkspaceSettingsMachinesScenario {
@@ -25,6 +28,9 @@ enum WorkspaceSettingsMachinesScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsSheet.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
+            "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Parts.swift",
+            "Sources/DrakkarModel/Worktrees/AgentSettingsFolder.swift",
+            "Sources/DrakkarHost/Files/DiskFiles+Send.swift",
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceCopyRows.swift",
             "Sources/DrakkarUI/WorkspaceSettings/ShareDialog.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SettingsRowParts.swift",
@@ -43,7 +49,10 @@ enum WorkspaceSettingsMachinesScenario {
             + "reaches HardBox by itself; an edit on HardBox reaches this Mac with no question; edits on both say "
             + "changed on this Mac and HardBox · Choose with a notice; Choose… on the notice and Choose beside the "
             + "line ask which version stays, Cancel keeps both, HardBox's and Keep keep it on both; "
-            + "ⓘ beside Setup shows the ports and variables; a right click on notes.md › Share with all machines asks "
+            + "ⓘ beside Setup shows the ports and variables; Share skills, agents and commands with all machines under "
+            + ".claude/ opens Share parts of .claude/, skills/ ticked, Share puts .claude/skills/ on every machine, "
+            + "Share with all machines… of .claude/ shows skills/ grey and shared; a right click on notes.md › "
+            + "Share with all machines asks "
             + "which version stays, HardBox's and Share move it, Done keeps HardBox's on both; the window at its "
             + "smallest shows one column, FILES over COMMANDS"
     ) { s in
@@ -57,12 +66,15 @@ enum WorkspaceSettingsMachinesScenario {
         try await editOnOne(repos, s: s)
         try await editOnBoth(repos, in: window, s: s)
         try await showHelp(in: window, s: s)
+        try await shareParts(in: window, s: s)
         try await share(repos, in: window, s: s)
         try await narrow(window, s: s)
         try await done(repos, in: window, s: s)
     }
 
     private static let guide = "docs/guide.md"
+    /// The skill only HardBox has, which reaches this Mac once `.claude/skills/` is shared.
+    private static let skill = (path: ".claude/skills/build/SKILL.md", text: "Build it.\n")
     private static let notes = "notes.md"
 
     /// sundial's checkouts: this Mac's, and the one standing in for HardBox.
@@ -75,7 +87,7 @@ enum WorkspaceSettingsMachinesScenario {
     /// `notes.md`; git ignores them all.
     private static func makeCheckouts(s: ScenarioContext) async throws -> Checkouts {
         try await s.prepare("Make sundial and a checkout standing in for it on HardBox") {
-            let ignore = [".gitignore": ".env\n\(notes)\ndocs/\n"]
+            let ignore = [".gitignore": ".env\n\(notes)\ndocs/\n.claude/\n"]
             let mac = try await s.disk.makeGitRepository("sundial")
             let box = try await s.disk.makeGitRepository("sundial-hardbox")
             for repo in [mac, box] { try await s.disk.commit("Ignore the files", writing: ignore, in: repo) }
@@ -84,6 +96,11 @@ enum WorkspaceSettingsMachinesScenario {
             try s.disk.write("BOX=1\n", to: ".env", in: box)
             try s.disk.write("this Mac's notes\n", to: notes, in: mac)
             try s.disk.write("HardBox's notes\n", to: notes, in: box)
+            try s.disk.write("{}\n", to: ".claude/settings.local.json", in: mac)
+            try s.disk.write("Review it.\n", to: ".claude/agents/reviewer.md", in: mac)
+            try s.disk.write("Ship it.\n", to: ".claude/commands/ship.md", in: mac)
+            try s.disk.write("Review it.\n", to: ".claude/agents/reviewer.md", in: box)
+            try s.disk.write(skill.text, to: skill.path, in: box)
             return Checkouts(mac: mac, box: box)
         }
     }
@@ -241,7 +258,8 @@ enum WorkspaceSettingsMachinesScenario {
             let dialog = try s.ui.requireDialog(title, in: window)
             let choice = try s.found(
                 UIProbe.subtree(dialog).first {
-                    $0.accessibilityRole() == .radioButton && $0.accessibilityLabel()?.hasPrefix("HardBox's") == true
+                    $0.accessibilityRole() == .radioButton
+                        && $0.accessibilityLabel()?.hasPrefix("HardBox's") == true
                 },
                 "HardBox's version in the question"
             )
@@ -346,6 +364,95 @@ enum WorkspaceSettingsMachinesScenario {
         }
     }
 
+    /// Share parts of `.claude/`: the link under `.claude/` names the folders no machine shares yet; the dialog offers
+    /// each with where it is, `skills/` ticked; Share puts `.claude/skills/` among the files on every machine and the
+    /// link names the rest; Share with all machines… of `.claude/` opens it again, `skills/` ticked, grey and `shared`.
+    private static func shareParts(in window: NSWindow, s: ScenarioContext) async throws {
+        let title = "Share parts of"
+        let link = "Share skills, agents and commands with all machines"
+        try await s.step("Look at the line under .claude/") {
+        } expect: {
+            let claude = try frame(of: ".claude/", in: window, s: s)
+            let own = try frame(of: "Only on This Mac", in: window, s: s)
+            try s.check(claude.minY < own.minY, ".claude/ among this Mac's own files", got: "\(claude), \(own)")
+            _ = try s.ui.accessibleButton(link, in: window)
+            _ = try frame(of: "Includes settings.local.json, each machine's own", in: window, s: s)
+        }
+        try await s.step("Click \(link)", within: .seconds(30)) {
+            try s.user.press(try s.ui.accessibleButton(link, in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+            for text in [
+                ".claude/", "The whole folder holds each machine's own settings and agent copies.", "on HardBox",
+                "on This Mac and HardBox", "on This Mac", "The rest of .claude/ stays each machine's own.",
+            ] {
+                try s.check(texts.contains(text), "“\(text)”", got: texts.joined(separator: " | "))
+            }
+            let boxes = UIProbe.subtree(dialog).compactMap { $0 as? Checkbox }
+            try s.check(
+                boxes.map { $0.accessibilityLabel() ?? "" } == ["skills/", "agents/", "commands/"]
+                    && boxes.map(\.isOn) == [true, false, false],
+                "skills/ ticked, agents/ and commands/ not",
+                got: boxes.map { "\($0.accessibilityLabel() ?? "") \($0.isOn)" }.joined(separator: " | ")
+            )
+            try s.check(
+                try s.ui.button("Share", in: window, inside: dialog).isEnabled,
+                "Share enabled",
+                got: "grey"
+            )
+        }
+        await s.shot("share-parts-dialog", of: window)
+        try await s.step("Click Share") {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            try s.user.press(try s.ui.button("Share", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the dialog closed", got: "open")
+            let skills = try frame(of: ".claude/skills/", in: window, s: s)
+            let own = try frame(of: "Only on This Mac", in: window, s: s)
+            let claude = try frame(of: ".claude/", in: window, s: s)
+            try s.check(
+                skills.minY > own.maxY && claude.maxY < own.minY,
+                ".claude/skills/ among the files on every machine, .claude/ still this Mac's own",
+                got: "\(skills), \(own), \(claude)"
+            )
+            _ = try s.ui.accessibleButton("Share agents and commands with all machines", in: window)
+        }
+        await s.shot("shared-skills", of: window)
+        try await s.step("Right-click .claude/") {
+            let area = s.ui.views(in: window).compactMap { $0 as? MenuClickView }.first { $0.label == ".claude/" }
+            try s.user.showMenu(of: try s.found(area, "the row of .claude/"))
+        } expect: {
+            _ = try s.ui.menuItem("Share with all machines…", in: window)
+        }
+        try await s.step("Click Share with all machines…", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Share with all machines…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog(title, in: window)
+            let boxes = UIProbe.subtree(dialog).compactMap { $0 as? Checkbox }
+            try s.check(
+                boxes.map(\.isOn) == [true, false, false] && boxes.map(\.isEnabled) == [false, true, true],
+                "skills/ ticked and grey, the others not ticked",
+                got: boxes.map { "\($0.accessibilityLabel() ?? "") \($0.isOn) \($0.isEnabled)" }
+                    .joined(separator: " | ")
+            )
+            let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(texts.contains("shared"), "“shared” beside skills/", got: texts.joined(separator: " | "))
+            try s.check(
+                !(try s.ui.button("Share", in: window, inside: dialog).isEnabled),
+                "Share grey",
+                got: "enabled"
+            )
+        }
+        await s.shot("share-parts-again", of: window)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(s.ui.dialog(title, in: window) == nil, "the dialog closed", got: "open")
+            try s.check(s.ui.showsText("Workspace settings", in: window), "the card still open", got: "closed")
+        }
+    }
+
     /// Share with all machines of `notes.md`, which differs on the two: the question names both versions, Share stays
     /// grey until one is picked, and HardBox's moves the line to the files on every machine.
     private static func share(_ repos: Checkouts, in window: NSWindow, s: ScenarioContext) async throws {
@@ -379,7 +486,8 @@ enum WorkspaceSettingsMachinesScenario {
             let shown = try s.found(dialog(), "the question of Share")
             let choice = try s.found(
                 UIProbe.subtree(shown).first {
-                    $0.accessibilityRole() == .radioButton && $0.accessibilityLabel()?.hasPrefix("HardBox's") == true
+                    $0.accessibilityRole() == .radioButton
+                        && $0.accessibilityLabel()?.hasPrefix("HardBox's") == true
                 },
                 "HardBox's version in the question"
             )
@@ -429,6 +537,16 @@ enum WorkspaceSettingsMachinesScenario {
                 mac.shared.copy == [notes] && !mac.own.copied.contains(notes),
                 "\(notes) shared, out of this Mac's own list",
                 got: "shared \(mac.shared.rows), own \(mac.own.rows)"
+            )
+            try s.check(
+                mac.shared.sync == ["docs", ".claude/skills"] && mac.own.syncedRoots.contains(".claude"),
+                ".claude/skills shared, .claude/ still this Mac's own",
+                got: "shared \(mac.shared.rows), own \(mac.own.syncedRoots)"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                try? s.disk.read(skill.path, in: repos.mac),
+                skill.text,
+                "HardBox's skill on this Mac"
             )
         }
     }

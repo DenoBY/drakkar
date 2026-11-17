@@ -52,6 +52,16 @@ final class WorkspaceSettingsMachines {
     @ObservationIgnored private var picks = 0
     /// The question of Share with all machines or of Choose on screen, while it waits for the user.
     var pendingQuestion: ShareQuestion?
+    /// The questions of Share of the folders Share parts of `.claude/` picked that differ on the machines, each asked
+    /// once the one before is answered.
+    @ObservationIgnored var queuedQuestions: [ShareQuestion] = []
+    /// Share parts of `.claude/` on screen, while it waits for the user.
+    var pendingParts: SharePartsQuestion?
+    /// What lies directly in each agent's settings folder on each machine that answered, by folder, as last read
+    /// (``readParts()``): by name, true for a folder.
+    var foundParts: [(machine: String, folders: [String: [String: Bool]])] = []
+    /// Counts the reads of ``foundParts``: only the latest one is kept.
+    @ObservationIgnored var partsReads = 0
     /// The machine whose version each line shared on this card keeps, by the line's normalized path: the answers to
     /// the question of Share with all machines, handed to the runner on Done.
     @ObservationIgnored var chosenVersions: [String: String] = [:]
@@ -68,6 +78,7 @@ final class WorkspaceSettingsMachines {
         selected = index
         if let index { selections[index] = selection }
         follow(selection)
+        Task { [weak self] in await self?.readParts() }
     }
 
     /// Whether the card shows the Machine select: the project lives on two machines or more.
@@ -170,6 +181,7 @@ final class WorkspaceSettingsMachines {
         selected = index
         selection = next
         onShow?(next)
+        Task { await readParts() }
     }
 
     /// Counts the project shown as open until ``stopCounting()``, following the machine and the entry picked.
