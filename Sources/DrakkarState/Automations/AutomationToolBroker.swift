@@ -6,8 +6,9 @@ import Foundation
 /// Answers the automation and connection tools of Drakkar's MCP server (`AutomationMCPTools`).
 ///
 /// The caller is only the pane `X-Drakkar-Agent` names (``AppStore/toolCaller(ofAgent:)``); an unknown or retired pane
-/// gets an error. An agent of a project, in a workspace too, reaches only that project's automations, and what it saves
-/// belongs to that project; the agent of Scratch reaches them all. Everything saved here waits for the user's Allow
+/// gets an error. An agent of a project, in a workspace too, reaches only that project's automations and the
+/// connections bound to it, changes only those bound to it alone, and what it saves belongs to that project; the agent
+/// of Scratch reaches them all. Everything saved here waits for the user's Allow
 /// (``AutomationsStore/propose(_:prompt:edits:by:)``, ``ConnectionsStore/propose(_:by:)``) and is written to Drakkar's
 /// folder on this Mac, never to a repository. Nothing here runs git (SEC-5).
 @MainActor
@@ -28,10 +29,21 @@ final class AutomationToolBroker {
         /// Whose connections it calls and has in its environment: its project's or Scratch's.
         let agent: ConnectionTarget
 
-        /// The connections it looks after: what automations of its project may turn on, bound to no one or to its
-        /// project; all of them for Scratch.
+        /// The connections it lists and looks after: those bound to its project, directly or through their folder;
+        /// all of them for Scratch.
         var reach: ConnectionReach {
+            root == nil ? .everything : .agent(agent)
+        }
+
+        /// The folders it may file into: those bound to no one or to its project; all of them for Scratch.
+        var folderReach: ConnectionReach {
             root.map(ConnectionReach.project(at:)) ?? .everything
+        }
+
+        /// What it may change: everything for Scratch, else what is bound to its project and to nothing else.
+        var changes: ConnectionBinding? {
+            guard case .project(let key) = agent, root != nil else { return nil }
+            return ConnectionBinding(projects: [key])
         }
     }
 
@@ -261,10 +273,11 @@ final class AutomationToolBroker {
         else {
             throw Refusal("There is no such connection: connection_list shows them.")
         }
-        let users = app.connections.automations(using: name)
+        try checkOwn(name, for: caller)
+        let users = app.connections.users(of: name)
         guard users.isEmpty else {
             throw Refusal(
-                "\(name) is used by \(users.joined(separator: ", ")): ask the user to delete it in Settings › "
+                "\(name) is used by \(Self.users(users, for: caller)): ask the user to delete it in Settings › "
                     + "Connections, or change those automations first."
             )
         }
@@ -290,6 +303,7 @@ final class AutomationToolBroker {
         let folder = try Self.folder(in: arguments.removeValue(forKey: AutomationMCPTools.folderKey))
         let renamed = try Self.renaming(in: &arguments)
         try checkReach(of: renamed, name: arguments["name"]?.stringValue, folder: folder, for: caller)
+        let isNew = try checkChanged(renamed, name: arguments["name"]?.stringValue, for: caller)
         // Checked before the rename, so a refused proposal leaves the connection as it was.
         let connection: Connection?
         do throws(ConnectionProposalError) {
@@ -325,6 +339,7 @@ final class AutomationToolBroker {
             waits = app.connections.entry(named: name)?.change != nil
         }
         if let folder { name = try await file(name, in: folder) }
+        try await bindNew(name, ifNew: isNew, for: caller)
         let saved = connection ?? app.connections.entry(named: name).flatMap { $0.current ?? $0.allowed }
         var missing: [String] = []
         if let saved { missing = await missingSecrets(of: saved) }
@@ -357,12 +372,14 @@ final class AutomationToolBroker {
             throw Refusal("There is no connection \(from) to rename: connection_list shows them.")
         }
         if let name, let named = ConnectionName.folder(of: name),
-            !store.snapshot.reaches(folder: named, as: caller.reach)
+            !store.snapshot.reaches(folder: named, as: caller.folderReach)
         {
             throw Refusal("\(Self.foreignFolder(named)) Choose another folder.")
         }
         let target = target(of: folder, store: store)
-        if let target: String? = target, let target, !store.snapshot.reaches(folder: target, as: caller.reach) {
+        if let target: String? = target, let target,
+            !store.snapshot.reaches(folder: target, as: caller.folderReach)
+        {
             throw Refusal("\(Self.foreignFolder(target)) Choose another folder.")
         }
         try checkBinding(of: renamed, name: name, target: target, store: store)
@@ -434,10 +451,63 @@ final class AutomationToolBroker {
                     continue
                 }
                 throw Refusal(
-                    "Couldn’t save: the name is taken by a connection in another project's folder. Choose another name."
+                    "Couldn’t save: the name is taken by a connection you, the agent, can't see. Choose another name."
                 )
             }
         }
+    }
+
+    /// Refuses a change of a connection there is, by its name or by the one it is renamed from, that `caller` may
+    /// not make (``checkOwn(_:for:)``).
+    ///
+    /// - Returns: Whether `connection_save` adds a connection.
+    private func checkChanged(_ renamed: Renaming, name: String?, for caller: Caller) throws(Refusal) -> Bool {
+        let isNew = renamed.from == nil && name.flatMap { app?.connections.entry(named: $0) } == nil
+        if let changed = renamed.from ?? (isNew ? nil : name) { try checkOwn(changed, for: caller) }
+        return isNew
+    }
+
+    /// Binds the connection `name`, when an agent of a project added it (`isNew`), to that project, unless its folder
+    /// gives it to it.
+    ///
+    /// Drakkar binds it as the user would: the binding is no part of the file the agent writes, which gives no access.
+    private func bindNew(_ name: String, ifNew isNew: Bool, for caller: Caller) async throws(Refusal) {
+        guard isNew, let own = caller.changes, let store = app?.connections else { return }
+        guard !store.reaches(name, as: caller.reach) else { return }
+        do throws(AutomationActionError) {
+            _ = try await store.bind(connection: name, to: own, notifying: false)
+        } catch {
+            throw Refusal("The connection is saved, but not bound to this project: \(error.description)")
+        }
+    }
+
+    /// Refuses a change by an agent of a project of the connection `name` that is not bound to its project alone:
+    /// one bound to no one, to Scratch or to other projects too is the user's to change.
+    private func checkOwn(_ name: String, for caller: Caller) throws(Refusal) {
+        guard let own = caller.changes, let store = app?.connections else { return }
+        guard store.reaches(name, as: caller.reach) else {
+            throw Refusal(
+                "\(name) is not this project's connection: only the user changes it, in Settings › Connections."
+            )
+        }
+        guard store.snapshot.binding(of: name).keyed == own else {
+            throw Refusal(
+                "\(name) is shared beyond this project: only the user changes it, in Settings › Connections."
+            )
+        }
+    }
+
+    /// The automations of `users` as `connection_delete` names them: all of them to the agent of Scratch, to an agent
+    /// of a project those of its project, the others only counted.
+    private static func users(_ users: [Automation], for caller: Caller) -> String {
+        guard let root = caller.root else { return users.map(\.name).joined(separator: ", ") }
+        let key = PathKey.normalized(root)
+        let own = users.filter { automation in
+            automation.projectPath.map { PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) } == key
+        }
+        let others = users.count - own.count
+        let counted = others == 0 ? [] : ["\(others) automation\(others == 1 ? "" : "s") of other projects or none"]
+        return (own.map(\.name) + counted).joined(separator: ", ")
     }
 
     /// Why a folder bound to another project is closed to the caller, naming nothing in it.
@@ -549,9 +619,9 @@ final class AutomationToolBroker {
         return missing
     }
 
-    /// Lists what the caller looks after: what is bound to it, which it calls or has in its environment, and what
-    /// automations of its project may turn on; each MCP server's tools with their arguments, its server started if
-    /// need be.
+    /// Lists what the caller looks after: for an agent of a project what is bound to its project, which it calls or
+    /// has in its environment, for Scratch every connection; each MCP server's tools with their arguments, its server
+    /// started if need be.
     private func listConnections(for caller: Caller) async -> MCPToolResult {
         guard let store = app?.connections else { return .error(Self.gone) }
         // In the order of the user's list, so the agent names them as the user sees them.

@@ -23,7 +23,7 @@ extension HostEngine {
     /// Runs one of the automation tools for the agent working at `place`.
     func answerAutomationTool(_ params: AgentToolParams, at place: AgentWorkspace) async -> AgentToolAnswer {
         if [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall].contains(params.tool) {
-            return await answerConnectionTool(params, as: .project(place.project), project: place.project)
+            return await answerConnectionTool(params, as: .project(place.project))
         }
         guard let parts = automationParts else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)

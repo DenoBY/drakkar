@@ -51,6 +51,8 @@ struct ToolServer {
     private let setup: ClaudeSetup
     /// The engine's data folder, `nil` for one that keeps its state in memory.
     let dataFolder: URL?
+    /// The copy of the Mac's connections the engine keeps, `nil` for none.
+    private let connections: ConnectionStore?
 
     /// Makes the server.
     ///
@@ -60,13 +62,16 @@ struct ToolServer {
     ///   - keepsState: True for an engine that keeps its state in a data folder, as a server's daemon does.
     ///   - projects: The repositories of a folder of several, each with its `.drakkar/workspace/workspace.json` when
     ///     given: `shop` is then that folder, no repository itself, and `setupFile` and `ignored` are left out.
+    ///   - connections: The copy of the Mac's connections the engine keeps; none without.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
     init(
         setupFile: String? = nil,
         ignored: [String] = [],
         keepsState: Bool = false,
-        projects: [String: String?] = [:]
+        projects: [String: String?] = [:],
+        connections: ConnectionStore? = nil
     ) async throws {
+        self.connections = connections
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
         dataFolder = keepsState ? root.appending(path: "data", directoryHint: .isDirectory) : nil
         if let dataFolder { try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true) }
@@ -103,7 +108,7 @@ struct ToolServer {
             attributes: [.posixPermissions: 0o755]
         )
         self.setup = setup
-        engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder)
+        engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, connections: connections)
         await engine.useAgentFiles(
             AgentLaunchFiles(
                 hookURL: "http://127.0.0.1:4100/hook",
@@ -168,17 +173,23 @@ struct ToolServer {
 
     /// A new engine of the machine, as a daemon that starts again makes: with the same data folder.
     func restartedEngine() -> HostEngine {
-        Self.engine(platform: platform, setup: setup, dataFolder: dataFolder)
+        Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, connections: connections)
     }
 
-    private static func engine(platform: RecordingPlatform, setup: ClaudeSetup, dataFolder: URL?) -> HostEngine {
+    private static func engine(
+        platform: RecordingPlatform,
+        setup: ClaudeSetup,
+        dataFolder: URL?,
+        connections: ConnectionStore?
+    ) -> HostEngine {
         HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory,
             claude: setup.folders.claudeFolders,
             agents: AgentRegistry([ClaudeAgent.profile]),
-            claudeSetup: setup
+            claudeSetup: setup,
+            connections: connections
         )
     }
 

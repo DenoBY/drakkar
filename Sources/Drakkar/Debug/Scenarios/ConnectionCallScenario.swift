@@ -9,7 +9,8 @@ import Foundation
 
 /// An agent of a project calls a fake MCP server bound to its project through Drakkar with `connection_call`, its key
 /// filled in by Drakkar, the answer as the server gave it; it starts with the plain secret bound to its project in its
-/// environment, and so does a `claude` typed in a shell of the project; unbound, the server is refused at the next call.
+/// environment, and so does a `claude` typed in a shell of the project; unbound, the server is refused at the next call
+/// and left out of its list.
 enum ConnectionCallScenario {
     static let scenario = Scenario(
         block: .mcp,
@@ -24,7 +25,7 @@ enum ConnectionCallScenario {
         summary:
             "A claude of a project gets ZABBIX_TOKEN bound to its project in its env, so does one typed in a shell; it "
             + "lists tracker with its tools and calls it with connection_call, the key filled in by Drakkar; unbound, "
-            + "tracker is refused"
+            + "tracker is refused and no longer listed"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -108,6 +109,15 @@ enum ConnectionCallScenario {
                 "why",
                 got: answer.text
             )
+        }
+        try await s.prepare("The agent lists its connections again") {
+            listed = try await call(AutomationMCPTools.connectionList, [:], as: pane, s: s).text
+        }
+        try await s.step("Look at the list") {
+        } expect: {
+            // Bound to no one, it is no agent's: an agent of a project lists only what is bound to its project.
+            try s.check(!listed.contains("\"tracker\""), "no tracker", got: listed)
+            try s.check(listed.contains("\"env\":\"ZABBIX_TOKEN\""), "ZABBIX_TOKEN still there", got: listed)
         }
     }
 

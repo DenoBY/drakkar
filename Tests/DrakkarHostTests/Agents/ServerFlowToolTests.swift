@@ -145,3 +145,36 @@ struct ServerFlowToolTests {
         await server.finish()
     }
 }
+
+/// `connection_list` of a server's agent of a project: only what is bound to its project, directly or through a folder.
+@Suite("Connections of a server's agent")
+struct ServerConnectionToolTests {
+    @Test("Bound to its project it is listed; bound to no one or to another project it is not, nor named")
+    func listsOnlyItsProjects() async throws {
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        let server = try await ToolServer(connections: store)
+        let root = server.repository.path(percentEncoded: false)
+        let secrets: [(String, ConnectionBinding)] = [
+            ("OWN", ConnectionBinding(projects: [root])),
+            ("ops.DB", ConnectionBinding(projects: [root + "/"], scratch: true)),
+            ("FREE", ConnectionBinding()),
+            ("ZEBRA_BILLING", ConnectionBinding(projects: ["/srv/zebra-billing"])),
+        ]
+        for (name, binding) in secrets {
+            try await store.put(
+                SyncedConnection(name: name, definition: ["name": .string(name), "kind": "secret"], binding: binding)
+            )
+        }
+        let listed = await server.call(AutomationMCPTools.connectionList)
+        #expect(!listed.isError, "\(listed.text)")
+        let json = (try? JSONDecoder().decode(JSONValue.self, from: Data(listed.text.utf8))) ?? .null
+        let names = json["connections"]?.arrayValue?.compactMap { $0["connection"]?.stringValue }
+        #expect(names == ["OWN", "ops.DB"], "\(listed.text)")
+        #expect(!listed.text.contains("FREE") && !listed.text.contains("zebra"), "\(listed.text)")
+        // The catalog of its instructions says the same.
+        let catalog = await server.engine.connectionCatalog(for: .project(root)).map(\.name)
+        let variables = (names ?? []).map { ConnectionCatalog.name($0, kind: .secret) }
+        #expect(Set(catalog) == Set(variables), "\(catalog)")
+        await server.finish()
+    }
+}

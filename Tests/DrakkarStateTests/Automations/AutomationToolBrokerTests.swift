@@ -178,24 +178,48 @@ struct AutomationToolBrokerTests {
         #expect(instructions?.contains("in Scratch") == true)
     }
 
-    @Test("An agent deletes a connection nothing uses; one in use is refused with who uses it")
+    @Test("An agent deletes its project's connection nothing uses; one in use is refused, naming its project's users")
     func deletesConnection() async throws {
         let setup = try await setup()
         let store = setup.fixture.connections
         let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
-        try await config.propose(try Connection.secret(name: "UNUSED"))
-        try await config.propose(try Connection.secret(name: "USED"))
+        let own = ConnectionBinding(projects: [setup.root])
+        for name in ["UNUSED", "USED", "SHARED", "FREE"] {
+            try await config.propose(try Connection.secret(name: name))
+        }
+        try await config.bind(connection: "UNUSED", to: own)
+        try await config.bind(connection: "USED", to: own)
+        try await config.bind(connection: "SHARED", to: ConnectionBinding(projects: [setup.root], scratch: true))
         await store.refresh()
         _ = try await setup.fixture.automations.create(
-            Automation(id: UUID(), name: "Morning", tools: ["secret(USED)"]),
+            Automation(id: UUID(), name: "Morning", projectPath: setup.root, tools: ["secret(USED)"]),
             prompt: "Go."
         )
+        for name in ["Evening", "Night"] {
+            _ = try await setup.fixture.automations.create(
+                Automation(id: UUID(), name: name, projectPath: "/Users/dev/Projects/zebra", tools: ["secret(USED)"]),
+                prompt: "Go."
+            )
+        }
 
         let unknown = await setup.call(AutomationMCPTools.connectionDelete, ["name": "NOPE"], agent: setup.mainAgent)
         #expect(unknown.isError)
+        // Bound to no one: not there for an agent of a project.
+        let unbound = await setup.call(AutomationMCPTools.connectionDelete, ["name": "FREE"], agent: setup.mainAgent)
+        #expect(unbound.isError && unbound.text == "There is no such connection: connection_list shows them.")
+        let shared = await setup.call(AutomationMCPTools.connectionDelete, ["name": "SHARED"], agent: setup.mainAgent)
+        #expect(
+            shared.isError
+                && shared.text
+                    == "SHARED is shared beyond this project: only the user changes it, in Settings › Connections.",
+            "\(shared.text)"
+        )
         let used = await setup.call(AutomationMCPTools.connectionDelete, ["name": "USED"], agent: setup.mainAgent)
-        #expect(used.isError && used.text.contains("Morning"), "\(used.text)")
-        #expect(store.entry(named: "USED") != nil)
+        #expect(used.isError && used.text.hasPrefix("USED is used by Morning, 2 automations of other"), "\(used.text)")
+        #expect(!used.text.contains("Evening") && !used.text.contains("zebra"), "\(used.text)")
+        let all = await setup.call(AutomationMCPTools.connectionDelete, ["name": "USED"], agent: setup.scratchAgent)
+        #expect(["Morning", "Evening", "Night"].allSatisfy { all.text.contains($0) }, "\(all.text)")
+        #expect(store.entry(named: "USED") != nil && store.entry(named: "SHARED") != nil)
         let free = await setup.call(AutomationMCPTools.connectionDelete, ["name": "UNUSED"], agent: setup.mainAgent)
         #expect(!free.isError, "\(free.text)")
         #expect(store.entry(named: "UNUSED") == nil)
@@ -941,7 +965,7 @@ struct AutomationToolBrokerTests {
         let renamed = await setup.call(
             AutomationMCPTools.connectionSave,
             ["name": "tracker", "new_name": "issues"],
-            agent: setup.mainAgent
+            agent: setup.scratchAgent
         )
         #expect(try json(renamed)["waits_for_allow"]?.boolValue == true, "\(renamed.text)")
         let byTool = try #require(store.entry(named: "issues"))

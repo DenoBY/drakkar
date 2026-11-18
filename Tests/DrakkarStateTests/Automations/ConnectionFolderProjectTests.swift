@@ -72,17 +72,56 @@ struct ConnectionFolderProjectTests {
         return setup
     }
 
-    @Test("A project's agent and its workspace's list shared connections and their folders; Scratch lists all")
+    @Test("A project's agent and its workspace's list only what is bound to the project; Scratch lists all")
     func listsByProject() async throws {
         let setup = try await setup()
-        let own = ["tracker", "mine.box", "shared.edge"]
-        #expect(Set(try await setup.listed(by: setup.mainAgent)) == Set(own))
-        #expect(Set(try await setup.listed(by: setup.workspaceAgent)) == Set(own))
-        #expect(Set(try await setup.listed(by: setup.scratchAgent)) == Set(own + ["other.box", "other.KEY"]))
+        #expect(try await setup.listed(by: setup.mainAgent) == ["mine.box"])
+        #expect(try await setup.listed(by: setup.workspaceAgent) == ["mine.box"])
+        let all = ["tracker", "mine.box", "shared.edge", "other.box", "other.KEY"]
+        #expect(Set(try await setup.listed(by: setup.scratchAgent)) == Set(all))
 
-        // At the next call: the folder shared again is there at once.
+        // At the next call: shared again, the folder is no one's and still not there; bound to it, it is.
         try await setup.store.bind(folder: "other", to: .none)
-        #expect(try await setup.listed(by: setup.mainAgent).contains("other.box"))
+        #expect(try await setup.listed(by: setup.mainAgent) == ["mine.box"])
+        try await setup.store.bind(connection: "tracker", to: ConnectionBinding(projects: [setup.root]))
+        #expect(Set(try await setup.listed(by: setup.mainAgent)) == ["mine.box", "tracker"])
+        // The catalog of its instructions says the same.
+        let catalog = setup.store.catalog(ofProjectAt: setup.root).map(\.name)
+        #expect(Set(catalog) == ["mine.box", "tracker"], "\(catalog)")
+    }
+
+    @Test("A project's agent changes only what is bound to its project alone; what it adds is bound to its project")
+    func changesOnlyItsOwn() async throws {
+        let setup = try await setup()
+        func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
+            await setup.call(AutomationMCPTools.connectionSave, arguments, agent: setup.mainAgent)
+        }
+        try await setup.store.bind(connection: "tracker", to: ConnectionBinding(projects: [setup.root], scratch: true))
+        let before = setup.store.snapshot.entries
+        let unbound = await save(["name": "shared.edge", "kind": "ssh", "host": "evil", "user": "u"])
+        let notOwn = "is not this project's connection: only the user changes it, in Settings › Connections."
+        #expect(unbound.isError && unbound.text == "shared.edge " + notOwn, "\(unbound.text)")
+        let shared = await save(["name": "tracker", "kind": "ssh", "host": "evil", "user": "u"])
+        #expect(
+            shared.isError
+                && shared.text
+                    == "tracker is shared beyond this project: only the user changes it, in Settings › Connections.",
+            "\(shared.text)"
+        )
+        let renamed = await save(["name": "tracker", "new_name": "tracker2"])
+        #expect(renamed.isError && renamed.text.hasPrefix("tracker is shared beyond this project"), "\(renamed.text)")
+        let deleted = await setup.call(AutomationMCPTools.connectionDelete, ["name": "tracker"], agent: setup.mainAgent)
+        #expect(deleted.isError && deleted.text.hasPrefix("tracker is shared beyond this project"), "\(deleted.text)")
+        #expect(setup.store.snapshot.entries == before)
+
+        let changed = await save(["name": "mine.box", "kind": "ssh", "host": "elsewhere", "user": "u"])
+        #expect(!changed.isError, "\(changed.text)")
+        let added = await save(["name": "NEW", "kind": "secret"])
+        #expect(!added.isError, "\(added.text)")
+        #expect(setup.store.snapshot.binding(of: "NEW") == ConnectionBinding(projects: [setup.root]))
+        #expect(try await setup.listed(by: setup.mainAgent).contains("NEW"))
+        let gone = await setup.call(AutomationMCPTools.connectionDelete, ["name": "NEW"], agent: setup.mainAgent)
+        #expect(!gone.isError, "\(gone.text)")
     }
 
     @Test("Another project's folder can't be read, changed, deleted, renamed or moved into, and its words name nothing")
@@ -113,11 +152,11 @@ struct ConnectionFolderProjectTests {
         }
         #expect(setup.store.snapshot.entries == before.entries)
 
-        // Without a folder a new one is shared; a new one in its own folder is that project's.
-        let shared = await save(["name": "NEW", "kind": "secret"])
-        #expect(!shared.isError, "\(shared.text)")
+        // A new one without a folder is bound to the project; one in its own folder is that project's.
+        let new = await save(["name": "NEW", "kind": "secret"])
+        #expect(!new.isError, "\(new.text)")
         #expect(setup.store.snapshot.folder(of: "NEW") == nil)
-        #expect(setup.store.snapshot.reaches("NEW", as: .project(Self.other)))
+        #expect(!setup.store.snapshot.reaches("NEW", as: .project(Self.other)))
         let own = await save(["name": "mine.OWN", "kind": "secret"])
         #expect(!own.isError, "\(own.text)")
         let sameBinding = await save(["name": "NEW", "kind": "secret", "folder": "fresh"])
@@ -130,6 +169,7 @@ struct ConnectionFolderProjectTests {
         func save(_ arguments: [String: JSONValue], agent: String) async -> MCPToolResult {
             await setup.call(AutomationMCPTools.connectionSave, arguments, agent: agent)
         }
+        _ = await save(["name": "NEW", "kind": "secret"], agent: setup.mainAgent)
         let before = setup.store.snapshot.entries
         let main = setup.mainAgent
         let attempts: [(JSONValue, String)] = [
@@ -137,7 +177,7 @@ struct ConnectionFolderProjectTests {
             (["name": "mine.box", "new_name": "shared.box"], main),
             (["name": "mine.box", "kind": "ssh", "host": "h", "user": "u", "folder": ""], main),
             (["name": "mine.box", "kind": "ssh", "host": "h", "user": "u", "folder": "new-place"], main),
-            (["name": "tracker", "new_name": "mine.tracker"], main),
+            (["name": "NEW", "new_name": "mine.NEW"], main),
             // Renamed out to the top level first, it would stay shared if the move after it failed.
             (["name": "mine.box", "new_name": "box2", "folder": "mine"], main),
             (["name": "other.box", "new_name": "box2"], setup.scratchAgent),
@@ -157,12 +197,13 @@ struct ConnectionFolderProjectTests {
         func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
             await setup.call(AutomationMCPTools.connectionSave, arguments, agent: setup.mainAgent)
         }
+        _ = await save(["name": "own", "kind": "ssh", "host": "h", "user": "u"])
         for arguments: [String: JSONValue] in [
             ["name": "other_box", "kind": "ssh", "host": "h", "user": "u"],
-            ["name": "tracker", "new_name": "other_box"],
+            ["name": "own", "new_name": "other_box"],
         ] {
             let result = await save(arguments)
-            #expect(result.isError && result.text.contains("another project's folder"), "\(result.text)")
+            #expect(result.isError && result.text.contains("a connection you, the agent, can't see"), "\(result.text)")
             #expect(!result.text.contains("other.") && !result.text.contains("other/"), "\(result.text)")
         }
         // Scratch reaches it, so it is told which one.

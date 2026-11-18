@@ -154,7 +154,8 @@ package final class ConnectionsStore {
         entries(using: name).compactMap { entry in entry.automation.map { ($0.name, entry.slug) } }
     }
 
-    private func users(of name: String) -> [Automation] {
+    /// The automations that use the connection `name`.
+    func users(of name: String) -> [Automation] {
         entries(using: name).compactMap(\.automation)
     }
 

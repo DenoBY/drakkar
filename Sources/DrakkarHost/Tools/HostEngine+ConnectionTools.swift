@@ -61,7 +61,7 @@ extension HostEngine {
 
     /// Answers `connection_list` or `connection_call` for the agent of Scratch.
     func answerScratchTool(_ params: AgentToolParams) async -> AgentToolAnswer {
-        await answerConnectionTool(params, as: .scratch, project: nil)
+        await answerConnectionTool(params, as: .scratch)
     }
 
     /// Answers `connection_list` or `connection_call` for an agent of `target`.
@@ -69,14 +69,8 @@ extension HostEngine {
     /// - Parameters:
     ///   - params: The call.
     ///   - target: Its project, by root here, or Scratch.
-    ///   - project: The root of its project, whose automations may turn on what is bound to nobody; `nil` for Scratch,
-    ///     which looks after every automation.
     /// - Returns: The answer.
-    func answerConnectionTool(
-        _ params: AgentToolParams,
-        as target: ConnectionTarget,
-        project: String?
-    ) async -> AgentToolAnswer {
+    func answerConnectionTool(_ params: AgentToolParams, as target: ConnectionTarget) async -> AgentToolAnswer {
         guard let gateway = connectionGateway() else {
             return AgentToolAnswer(text: "This server keeps no connections of the Mac.", isError: true)
         }
@@ -97,18 +91,18 @@ extension HostEngine {
             }
         }
         do throws(AutomationToolRefusal) {
-            let listed = try await listConnections(for: target, project: project, gateway: gateway)
+            let listed = try await listConnections(for: target, gateway: gateway)
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: listed), isError: false)
         } catch {
             return AgentToolAnswer(text: error.message, isError: true)
         }
     }
 
-    /// The connections of the Mac's this server keeps that the agent looks after: those bound to it, `for_you`, and
-    /// those its project's automations may turn on; settings can hold what was pasted, so only what names no value.
+    /// The connections of the Mac's this server keeps that the agent looks after: for an agent of a project those bound
+    /// to its project, for Scratch every one, `for_you` telling those bound to it; settings can hold what was pasted,
+    /// so only what names no value.
     private func listConnections(
         for target: ConnectionTarget,
-        project: String?,
         gateway: ServerConnectionGateway
     ) async throws(AutomationToolRefusal) -> JSONValue {
         let kept: [SyncedConnection]
@@ -118,10 +112,7 @@ extension HostEngine {
             throw AutomationToolRefusal("Drakkar could not read this server's connections.")
         }
         let shown = kept.filter { connection in
-            let binding = connection.binding
-            guard let project else { return true }
-            return binding.isEmpty || binding.includes(.project(project), by: SyncedConnection.rootKey)
-                || binding.includes(target, by: SyncedConnection.rootKey)
+            target == .scratch || connection.binding.includes(target, by: SyncedConnection.rootKey)
         }
         var items: [JSONValue] = []
         for connection in shown {

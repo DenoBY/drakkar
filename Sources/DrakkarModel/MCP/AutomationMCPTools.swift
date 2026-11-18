@@ -146,17 +146,23 @@ package enum AutomationMCPTools {
                     + "follow, and neither it nor `folder`, which moves it into a folder of the page, needs Allow; "
                     + "another `name` makes a second connection. A connection in a folder is named <folder>.<name>, "
                     + "as connection_list shows it, and so are its tools. Use only when the user asks you to connect "
-                    + "or rename something. Only the user binds a connection to projects, in Settings › Connections.",
+                    + "or rename something. Only the user binds a connection to projects, in Settings › Connections"
+                    + (inScratch
+                        ? "."
+                        : "; a new one you save is bound to your project, and you change only those bound to your "
+                            + "project alone."),
                 inputSchema: connectionSchema
             ),
             MCPTool(
                 name: connectionList,
-                description: "List connections, in the order of the user's list in Settings › Connections: those the "
-                    + "user bound to \(inScratch ? "Scratch" : "your project"), `for_you`, which you, the agent, call "
-                    + "with \(connectionCall) or, for a plain secret, find in your environment as $<env> from your "
-                    + "start on; and those the automations of \(inScratch ? "any project" : "your project") may turn on. "
-                    + "For each: name, kind, where it points, whether it waits for the user's Allow, the names of its "
-                    + "secrets and whether each has a value, and `tools` with the arguments each takes (`input_schema`), "
+                description: "List connections, in the order of the user's list in Settings › Connections: "
+                    + (inScratch
+                        ? "every one, those the user bound to Scratch marked `for_you`"
+                        : "those the user bound to your project, directly or through their folder")
+                    + ", which you, the agent, call with \(connectionCall) or, for a plain secret, find in your "
+                    + "environment as $<env> from your start on. For each: name, kind, where it points, whether it "
+                    + "waits for the user's Allow, the names of its secrets and whether each has a value, and `tools` "
+                    + "with the arguments each takes (`input_schema`), "
                     + "or `tools_problem` when its server did not answer; `folder` is the folder it is in, if any, and "
                     + "then its name is <folder>.<name>. An automation turns a tool on as `<connection>.<tool>`, such "
                     + "as primrose.landing.exec for landing in the folder primrose. It shows no value, and neither "
@@ -167,7 +173,9 @@ package enum AutomationMCPTools {
                 name: connectionDelete,
                 description: "Delete a connection no automation uses; the user can undo it for a while, and its "
                     + "secrets' values go after that. One that an automation uses is refused with their names: "
-                    + "the user deletes it in Settings › Connections. Use only when the user asks you to.",
+                    + "the user deletes it in Settings › Connections."
+                    + (inScratch ? "" : " You delete only a connection bound to your project alone.")
+                    + " Use only when the user asks you to.",
                 inputSchema: [
                     "type": "object",
                     "properties": [
