@@ -10,7 +10,8 @@ import Foundation
 /// shop's setup runs a server that does not exit. ⌘N shows ws-1 "creating…" with a × that stops the
 /// setup and no right-click menu; the × makes ws-1 with Setup stopped, claude not started and the row
 /// "setup stopped". Run again shows "setting up · …" with the × and Stop setup first in the full menu;
-/// Stop setup stops it again. Run again once more, then Delete workspace… names the running setup and
+/// Stop setup stops it again. Run again: the setup shows in the right corner of the status bar, and Cancel in its
+/// list stops it, with a reply that says so. Run again once more, then Delete workspace… names the running setup and
 /// Delete anyway stops it and deletes the workspace. Then a setup that fails: Ask ✻ claude to fix on the
 /// Setup failed strip opens a workspace setup tab in the main checkout with the failure in its request.
 enum SetupStopScenario {
@@ -29,10 +30,14 @@ enum SetupStopScenario {
             "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupAssistant.swift",
             "Sources/DrakkarState/Project/ProjectStore+SetupFix.swift",
+            "Sources/DrakkarState/App/AppStore+Activities.swift",
+            "Sources/DrakkarUI/Components/ActivityPopover.swift",
+            "Sources/DrakkarUI/Components/ActivityCorner.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "shop's setup never ends: ws-1's creating… row has a × and no menu; the × makes it with Setup "
             + "stopped and no claude; Run again shows setting up · … with the × and Stop setup first in its menu; "
+            + "the setup in the status bar's corner, Cancel in its list stops it; "
             + "Delete workspace… during the setup names it, stops it and deletes ws-1; a failing setup's Ask ✻ "
             + "claude to fix opens a workspace setup tab in the main checkout naming the failure"
     ) { s in
@@ -115,6 +120,45 @@ enum SetupStopScenario {
         } expect: {
             try requireStopped(workspace, project: project, window: window, s: s)
         }
+
+        try await s.step("Click Run again") {
+            try s.user.press(try s.ui.button("Run again", in: window))
+        } expect: {
+            _ = try s.ui.label("setting up · \(command)", in: window)
+        }
+        try await s.step("Look at the right corner of the status bar") {
+        } expect: {
+            let corner = try s.ui.activityCorner(in: window)
+            try ScenarioCheckFailure.requireEqual(corner.toolTip, "Setting up \(name)", "the corner's tooltip")
+        }
+        try await s.step("Click the corner") {
+            try s.user.press(try s.ui.activityCorner(in: window))
+        } expect: {
+            let list = try s.found(s.ui.activityList(in: window), "the list of background tasks")
+            for text in ["THIS MAC", "Setting up \(name)"] { _ = try s.ui.label(text, in: window, inside: list) }
+            _ = try s.ui.label("\(repo.lastPathComponent) · \(command)", in: window, inside: list)
+            _ = try s.ui.button("Cancel", in: window, inside: list)
+            let corner = try s.ui.activityCorner(in: window)
+            // Window coordinates grow upward.
+            let below = corner.convert(corner.bounds, to: nil)
+            let shown = list.convert(list.bounds, to: nil)
+            try s.check(
+                abs(shown.maxX - below.maxX) < 1 && shown.minY > below.maxY,
+                "the list over the corner, right edges aligned",
+                got: "\(shown) over \(below)"
+            )
+        }
+        await s.shot("tasks-list", of: window)
+        try await s.step("Click Cancel in the list", within: .seconds(30)) {
+            let list = try s.found(s.ui.activityList(in: window), "the list of background tasks")
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: list))
+        } expect: {
+            try requireStopped(workspace, project: project, window: window, s: s)
+            _ = try s.notice("Setup of \(name) stopped", in: window)
+            try s.check(s.ui.activityList(in: window) == nil, "the list closed with its last task", got: "open")
+            try s.check(s.ui.hasNoActivityCorner(in: window), "no corner", got: "the corner")
+        }
+        await s.shot("task-cancelled", of: window)
 
         try await s.step("Click Run again") {
             try s.user.press(try s.ui.button("Run again", in: window))

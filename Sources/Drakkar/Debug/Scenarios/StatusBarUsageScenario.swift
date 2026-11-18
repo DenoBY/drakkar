@@ -10,7 +10,9 @@ import Foundation
 ///
 /// The model, effort, context and limits of the claude of a workspace stand before the shell, the tokens in the
 /// tooltip; a shell in focus leaves the bar as it was, with no count of panes. In the smallest window the copy's path
-/// is cut first and the shell gives way before the usage folds, its shares whole. Settings › Agents offers Mine | Off for the line under
+/// is cut first and the shell gives way before the usage folds, its shares whole. Background tasks stand last in the
+/// right corner: one is a bar alone, three a bar and `3 tasks`, the user's Add to named first in the tooltip; the
+/// corner never gives way, in the smallest window too. Settings › Agents offers Mine | Off for the line under
 /// the prompt, Off by default, and STATUS BAR the parts, Cost not ticked.
 enum StatusBarUsageScenario {
     static let scenario = Scenario(
@@ -21,6 +23,9 @@ enum StatusBarUsageScenario {
             "Sources/DrakkarModel/Agents/AgentUsage.swift",
             "Sources/DrakkarUI/Settings/SettingsStatusLine.swift",
             "Sources/DrakkarCore/Settings/Settings+StatusLine.swift",
+            "Sources/DrakkarUI/Sidebar/SidebarView.swift",
+            "Sources/DrakkarUI/Components/ActivityCorner.swift",
+            "Sources/DrakkarUI/Components/ActivityBar.swift",
         ),
         summary: "The focused claude's model and limits in the status bar, none for a shell; folded in a narrow "
             + "window with the shares whole; Settings › Agents: Mine | Off, STATUS BAR parts"
@@ -78,6 +83,68 @@ enum StatusBarUsageScenario {
         }
         await s.shot("agent-in-focus", of: window)
 
+        var tasks: [ActivityHandle] = []
+        try await s.prepare("A sync of docs/ to HardBox runs in the background") {
+            tasks.append(
+                s.app.store.activities.begin(
+                    "Syncing docs/ to HardBox",
+                    on: .server("HardBox"),
+                    place: "shop",
+                    detail: "4 files changed on this Mac",
+                    by: .automatic,
+                    afterQuit: .catchesUpOnLaunch
+                )
+            )
+        }
+        try await s.step("Look at the right corner of the status bar") {
+        } expect: {
+            let bar = try bar(in: window, s: s)
+            let corner = try s.ui.activityCorner(in: window)
+            try ScenarioCheckFailure.requireEqual(corner.toolTip, "Syncing docs/ to HardBox", "the corner's tooltip")
+            try s.check(s.ui.labels("1 tasks", in: window).isEmpty, "a bar alone for one task", got: "a count")
+            try requireLast(corner, in: bar, s: s)
+        }
+        try await s.prepare("Add to HardBox at 42% and an update of dev-1's host run too") {
+            tasks.append(
+                s.app.store.activities.begin(
+                    "Adding shop to HardBox",
+                    on: .server("HardBox"),
+                    place: "shop",
+                    detail: "129 of 212 MB · 8.3 MB/s",
+                    progress: .share(0.42),
+                    by: .user,
+                    afterQuit: .startsOver
+                )
+            )
+            tasks.append(
+                s.app.store.activities.begin(
+                    "Updating Drakkar on dev-1",
+                    on: .server("dev-1"),
+                    detail: "0.41.2 → 0.42.0 · agents keep running",
+                    by: .automatic,
+                    afterQuit: .resumesOnLaunch
+                )
+            )
+        }
+        try await s.step("Look at the right corner of the status bar again") {
+        } expect: {
+            let bar = try bar(in: window, s: s)
+            let corner = try s.ui.activityCorner(in: window)
+            _ = try s.ui.label("3 tasks", in: window, inside: corner)
+            try ScenarioCheckFailure.requireEqual(
+                corner.toolTip,
+                "Adding shop to HardBox · 42%\n+2 more",
+                "the corner's tooltip"
+            )
+            try requireLast(corner, in: bar, s: s)
+            try ScenarioCheckFailure.requireEqual(
+                try usageLabel(in: window, s: s).stringValue,
+                whole(),
+                "the usage whole beside the corner"
+            )
+        }
+        await s.shot("tasks-corner", of: window)
+
         try await s.step("Choose File › New Shell Tab") {
             try s.user.choose("File", "New Shell Tab", in: window)
         } expect: {
@@ -132,8 +199,27 @@ enum StatusBarUsageScenario {
                 "nothing under the usage",
                 got: left.map { "\($0.stringValue) \($0.frame)" }.joined(separator: ", ")
             )
+            // The corner keeps its place: the bar and the count whole, after the usage.
+            let corner = try s.ui.activityCorner(in: window)
+            let count = try s.ui.label("3 tasks", in: window, inside: corner)
+            try s.check(
+                count.frame.width >= count.fittingSize.width - 0.5,
+                "3 tasks whole",
+                got: "\(count.frame.width) of \(count.fittingSize.width)"
+            )
+            try requireLast(corner, in: bar, s: s)
         }
         await s.shot("smallest-window", of: window)
+
+        try await s.prepare("The three tasks end") {
+            for task in tasks { task.end() }
+        }
+        try await s.step("Look at the right corner of the status bar once they ended") {
+        } expect: {
+            try s.check(s.ui.hasNoActivityCorner(in: window), "no corner without tasks", got: "the corner")
+            let label = try usageLabel(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(label.stringValue, whole(), "the usage back whole")
+        }
 
         var shown: NSWindow?
         try await s.step("Press ⌘, (Settings…) and click Agents") {
@@ -166,6 +252,23 @@ enum StatusBarUsageScenario {
     /// The status bar of the project window.
     private static func bar(in window: NSWindow, s: ScenarioContext) throws -> StatusBarView {
         try s.found(s.ui.views(in: window).compactMap { $0 as? StatusBarView }.first, "the status bar")
+    }
+
+    /// Fails unless `corner` stands last in `bar`, inside its right padding, every text of the bar left of it.
+    private static func requireLast(_ corner: NSView, in bar: StatusBarView, s: ScenarioContext) throws {
+        let frame = bar.convert(corner.bounds, from: corner)
+        try s.check(
+            frame.maxX <= bar.bounds.maxX && frame.maxX >= bar.bounds.maxX - Metrics.statusBarPadding,
+            "the corner at the right edge",
+            got: "\(frame) in \(bar.bounds)"
+        )
+        let texts = UIProbe.subtree(bar).compactMap { $0 as? NSTextField }
+            .filter { !$0.isHidden && !$0.stringValue.isEmpty && !$0.isDescendant(of: corner) }
+        try s.check(
+            texts.allSatisfy { bar.convert($0.bounds, from: $0).maxX <= frame.minX },
+            "every other item left of the corner",
+            got: texts.map { "\($0.stringValue) \(bar.convert($0.bounds, from: $0))" }.joined(separator: ", ")
+        )
     }
 
     /// The label of the usage in the status bar, shown.

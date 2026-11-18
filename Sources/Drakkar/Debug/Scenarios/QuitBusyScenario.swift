@@ -7,8 +7,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// ⌘Q while two claude tabs work on your branch: Drakkar asks first, listing the place, and Cancel keeps the app
-/// and both agents.
+/// ⌘Q while two claude tabs work on your branch and two background tasks run: Drakkar asks first, listing the place
+/// and under it the tasks with what quitting does to each, and Cancel keeps the app, both agents and the tasks.
 ///
 /// Quit itself is not run: the scenario runs inside the app's own process, which the quit ends before the
 /// report is written, and a second launch (`second-launch`) is a process the scenario cannot drive.
@@ -20,11 +20,13 @@ enum QuitBusyScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Dialogs/BusyAgentsDialog.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
+            "Sources/DrakkarState/App/ActivityCenter.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
         ).adding(Scenarios.tabs),
         summary:
-            "⌘Q with two claude tabs busy on your branch: “Quit Drakkar?” fits and lists the place once, "
-            + "2 agents, needs you; Cancel keeps the app and both agents running"
+            "⌘Q with two claude tabs busy on your branch and two background tasks: “Quit Drakkar?” fits and lists "
+            + "the place once, 2 agents, needs you, then the tasks with starts over and catches up on launch; Cancel "
+            + "keeps the app, both agents and the tasks running"
     ) { s in
         let tabs = try await twoClaudeTabs(in: "shop", s: s)
         let (repo, window, project, claudes) = (tabs.repo, tabs.window, tabs.project, tabs.claudes)
@@ -48,13 +50,54 @@ enum QuitBusyScenario {
             )
         }
 
+        var tasks: [ActivityHandle] = []
+        try await s.prepare("Add to HardBox at 42% and a sync of docs/ to HardBox run in the background") {
+            let center = s.app.store.activities
+            tasks = [
+                center.begin(
+                    "Adding \(repo.lastPathComponent) to HardBox",
+                    on: .server("HardBox"),
+                    place: repo.lastPathComponent,
+                    progress: .share(0.42),
+                    by: .user,
+                    afterQuit: .startsOver
+                ),
+                center.begin(
+                    "Syncing docs/ to HardBox",
+                    on: .server("HardBox"),
+                    place: repo.lastPathComponent,
+                    by: .automatic,
+                    afterQuit: .catchesUpOnLaunch
+                ),
+            ]
+        }
+        try await s.step("Look at the right corner of the status bar") {
+        } expect: {
+            _ = try s.ui.label("2 tasks", in: window, inside: try s.ui.activityCorner(in: window))
+        }
+
         try await pressQuit("Press ⌘Q", in: window, s: s) {
             let dialog = try s.ui.requireDialog(question, in: window)
             _ = try s.ui.label(
-                "2 agents are still working or waiting for you. Quitting stops them; their sessions can be resumed "
-                    + "later.",
+                "2 agents are still working or waiting for you. 2 tasks are still running. Quitting stops them; "
+                    + "their sessions can be resumed later.",
                 in: window,
                 inside: dialog
+            )
+            // The tasks under the agents, with what quitting does to each.
+            for text in ["Adding \(repo.lastPathComponent) to HardBox", "42%", "starts over"] {
+                _ = try s.ui.label(text, in: window, inside: dialog)
+            }
+            for text in ["Syncing docs/ to HardBox", "catches up on launch"] {
+                _ = try s.ui.label(text, in: window, inside: dialog)
+            }
+            let place = try s.ui.label(project.mainName, in: window, inside: dialog)
+            let task = try s.ui.label("Syncing docs/ to HardBox", in: window, inside: dialog)
+            try s.check(
+                // Window coordinates grow upward.
+                place.convert(place.bounds, to: nil).minY > task.convert(task.bounds, to: nil).maxY,
+                "the tasks under the agents",
+                got: "above them"
             )
             // Both tabs run on your branch: one row for the place, its most important status.
             _ = try s.ui.label(project.mainName, in: window, inside: dialog)
@@ -81,6 +124,10 @@ enum QuitBusyScenario {
                 try s.check(pane.displayStatus.isBusy, "both still busy", got: "\(pane.displayStatus)")
             }
             try ScenarioCheckFailure.requireEqual(s.app.store.busyPlaces.map(\.agents), [2], "busy agents by place")
+            try ScenarioCheckFailure.requireEqual(s.app.store.activities.running.count, 2, "the tasks still running")
+        }
+        try await s.prepare("The tasks end") {
+            for task in tasks { task.end() }
         }
 
         try await s.step("Type to the claude of the second tab: it answers") {
