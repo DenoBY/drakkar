@@ -51,10 +51,14 @@ extension DiskFiles {
         }
     }
 
-    /// Pathspecs that leave the excluded folders out of a search, whatever their case.
+    /// Pathspecs that leave out of a search the excluded folders, whatever their case, and the generated and service
+    /// files of ``SearchFileTable``: lock files, minified files, source maps, logs, Laravel's caches and build.
     static let noiseExclusions: [String] =
         NoisePaths.excludedAnywhere.sorted().map { ":(exclude,top,glob,icase)**/\($0)/**" }
         + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob,icase)\($0)/**" }
+        + SearchFileTable.generatedRootFolders.map { ":(exclude,top,literal)\($0)" }
+        + (SearchFileTable.generatedGlobs + SearchFileTable.lockFiles.sorted().map(escapingGlob))
+        .map { ":(exclude,top,glob)**/\($0)" }
 
     /// A folder name inside a glob pathspec: `*`, `?`, `[` and `\` match themselves.
     static func escapingGlob(_ text: String) -> String {

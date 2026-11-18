@@ -889,6 +889,21 @@ struct FilesStoreTests {
         #expect(search.hits.isEmpty)
     }
 
+    @Test("A Directory scope in a folder left out by default searches it as Include excluded does")
+    func folderLeftOutByDefault() async {
+        let (store, _) = await makeStore()
+        let search = store.search
+        #expect(!search.searchesExcluded)
+        for folder in ["storage/logs", "storage/framework/views/compiled", "node_modules/ws", "vendor"] {
+            search.scope = .folder(folder)
+            #expect(search.searchesExcluded, "\(folder)")
+        }
+        for folder in ["storage", "storage/app", "app/Logs"] {
+            search.scope = .folder(folder)
+            #expect(!search.searchesExcluded, "\(folder)")
+        }
+    }
+
     @Test("Find in files says a broken regular expression is the reason it found nothing, until the query runs")
     func brokenRegexProblem() async {
         let (store, _) = await makeStore()

@@ -345,6 +345,26 @@ struct ProjectFilesTests {
         #expect(lines.allSatisfy { $0.text == "hit" })
     }
 
+    @Test("Lock files, minified files, maps, logs and Laravel's caches are searched only with Include excluded")
+    func searchLeavesGeneratedOut() async throws {
+        let repository = try await TempRepository()
+        let generated = [
+            "composer.lock", "web/yarn.lock", "public/js/app.min.js", "public/js/app.js.map", "storage/logs/laravel.log",
+            "debug.log", "storage/framework/views/a.php", "bootstrap/cache/services.php", "public/build/assets/app.js",
+        ]
+        for path in generated + ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"] {
+            try repository.write(path, "reconnect\n")
+        }
+        try await repository.commitAll("Initial")
+        let plain = TextSearchRequest(pattern: "reconnect")
+        var everything = plain
+        everything.includesExcluded = true
+        let found = try await files.search(plain, in: repository.url, isRepository: true, limit: 100)
+        #expect(Set(found.map(\.path)) == ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"])
+        let all = try await files.search(everything, in: repository.url, isRepository: true, limit: 100)
+        #expect(Set(all.map(\.path)) == Set(generated + ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"]))
+    }
+
     @Test("Cancelling a search ends its git at once: a keystroke does not wait for the search of the text before")
     func cancelledSearchEndsGit() async throws {
         let git = HangingGrep()

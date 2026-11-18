@@ -5,8 +5,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Find in files on a Laravel-like project: the matches come by the kind of file, generated ones under "Other
-/// files"; the preview holds the whole file of the selected match, opens on its line and scrolls by itself, the list
+/// Find in files on a Laravel-like project: the matches come by the kind of file; the lock file and the log are
+/// left out until Include excluded brings them back under "Other files", counted as ignored; the preview holds the whole file of the selected match, opens on its line and scrolls by itself, the list
 /// staying where it is.
 enum FindInFilesScenario {
     static let query = "exportRows"
@@ -24,7 +24,10 @@ enum FindInFilesScenario {
         test: "<?php\n\n// exportRows of an account\n",
         config: "export:\n  method: exportRows\n",
         lock: "{\n    \"hash\": \"exportRows\"\n}\n",
+        ".gitignore": "/storage/logs\n",
     ]
+    /// Ignored by git and left out by default as a log.
+    static let log = "storage/logs/laravel.log"
 
     /// The matches top to bottom: code, then tests, then configuration, the lock file last.
     static let ranked = [
@@ -33,6 +36,7 @@ enum FindInFilesScenario {
         "\(test):3 · // exportRows of an account",
         "\(config):2 · method: exportRows",
         "\(lock):2 · \"hash\": \"exportRows\"",
+        "\(log):1 · local.ERROR: exportRows failed",
     ]
 
     static var serviceText: String {
@@ -58,6 +62,7 @@ enum FindInFilesScenario {
         let repo = try await s.prepare("Make shop: a Laravel-like project with an 80-line service, a test, config, a lock") {
             let repo = try await s.disk.makeGitRepository("shop")
             try await s.disk.commit("Add the shop", writing: files, in: repo)
+            try s.disk.write("local.ERROR: exportRows failed\n", to: log, in: repo)
             return repo
         }
         let window = try await s.openProject(repo)
@@ -73,11 +78,24 @@ enum FindInFilesScenario {
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
             let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
-            try ScenarioCheckFailure.requireEqual(names, ranked, "the matches by kind of file")
-            try requireHeading(before: 4, in: window, inside: panel, s: s)
-            _ = try s.ui.label("5 matches in 5 files", in: window)
+            // The lock file and the log are left out by default.
+            try ScenarioCheckFailure.requireEqual(names, Array(ranked.prefix(4)), "the matches by kind of file")
+            try requireHeadings([], in: window, inside: panel, s: s)
+            _ = try s.ui.label("4 matches in 4 files", in: window)
         }
         await s.shot("ranked", of: window)
+
+        try await s.step("Tick Include excluded") {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.press(try s.ui.checkbox("Include excluded", in: window, inside: panel))
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try ScenarioCheckFailure.requireEqual(names, ranked, "the matches, the lock file and the log last")
+            try requireHeadings([4], in: window, inside: panel, s: s)
+            _ = try s.ui.label("6 matches in 6 files · 2 ignored", in: window)
+        }
+        await s.shot("ranked-with-excluded", of: window)
 
         let serviceHit = "\(service):\(serviceLine) · public function exportRows(array $rows): array"
         try await s.step("Click the match in \(service)") {
@@ -128,16 +146,16 @@ enum FindInFilesScenario {
         }
     }
 
-    /// The list reads "Other files" as text right before the match `index`, and nowhere else.
-    static func requireHeading(before index: Int, in window: NSWindow, inside panel: NSView, s: ScenarioContext) throws {
+    /// The list reads "Other files" as text right before each match of `indices`, and nowhere else.
+    static func requireHeadings(_ indices: [Int], in window: NSWindow, inside panel: NSView, s: ScenarioContext) throws {
         let list = s.ui.views(in: window).first {
             $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Matches" && $0.isDescendant(of: panel)
         }
         let children = (list?.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
         let headings = children.indices.filter { children[$0].accessibilityRole() == .staticText }
         let labels = headings.map { children[$0].accessibilityLabel() ?? "" }
-        try ScenarioCheckFailure.requireEqual(labels, ["Other files"], "the list's headings")
-        try ScenarioCheckFailure.requireEqual(headings, [index], "the heading's place among the rows")
+        try ScenarioCheckFailure.requireEqual(labels, indices.map { _ in "Other files" }, "the list's headings")
+        try ScenarioCheckFailure.requireEqual(headings, indices, "the headings' places among the rows")
     }
 
     static func previewLines(in window: NSWindow, s: ScenarioContext) throws -> HitPreviewLines {

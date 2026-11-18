@@ -51,7 +51,7 @@ package final class FileSearch {
     package internal(set) var hits: [SearchHit] = []
     /// Number of files the hits are in.
     package internal(set) var fileCount = 0
-    /// Number of those files git ignores.
+    /// Number of those files git ignores or Find in files leaves out by default.
     package internal(set) var ignoredFileCount = 0
     /// The index of the first hit in a generated or service file, after which the list says "Other files"; `nil`
     /// when there is none, or no hit before it.
@@ -177,7 +177,10 @@ package final class FileSearch {
         guard case .folder(let folder) = scope else { return false }
         // Each project of a folder of several is searched with exclusions from its own root: `web/build`.
         let roots = searchedCopy.flatMap { copy in store?.nestedRoots(of: copy) } ?? []
-        return NoisePaths.isExcluded(folder + "/", roots: roots)
+        if NoisePaths.isExcluded(folder + "/", roots: roots) { return true }
+        return ([""] + roots).contains {
+            folder.hasPrefix($0) && SearchFileTable.isGeneratedFolder(String(folder.dropFirst($0.count)))
+        }
     }
 
     /// One hit per match: git finds the lines, the query finds the matches in each. The hits come by the kind of
@@ -212,7 +215,8 @@ package final class FileSearch {
                 until: deadline
             ) {
             case .found(let ranges):
-                let isIgnored = ignored.contains(line.path)
+                // A file Find in files leaves out by default counts with the ignored ones when it is searched.
+                let isIgnored = ignored.contains(line.path) || SearchFileTable.isExcluded(line.path)
                 hits += ranges.map {
                     SearchHit(path: line.path, line: line.line, text: line.text, range: $0, isIgnored: isIgnored)
                 }

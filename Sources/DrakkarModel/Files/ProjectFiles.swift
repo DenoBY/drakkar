@@ -50,7 +50,8 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
     package var folder: String?
     /// File name pattern such as `*.py`; `nil` for every file.
     package var mask: String?
-    /// Also searches the excluded folders such as `node_modules`; files git ignores are searched either way.
+    /// Also searches the excluded folders such as `node_modules` and the generated and service files of
+    /// ``SearchFileTable`` such as lock files and logs; other files git ignores are searched either way.
     package var includesExcluded: Bool
     /// Folders relative to the copy's root the search leaves out: the repositories of a folder of several,
     /// which are searched one by one, and the hidden worktrees.

@@ -872,7 +872,7 @@ enum FilesEditorScenario {
         )
     }
 
-    /// Find in files reads what git ignores (`logs/app.log`) and skips excluded folders (`node_modules`) until
+    /// Find in files reads what git ignores (`.env`) and skips excluded folders (`node_modules`) and logs until
     /// Include excluded is ticked.
     private static func findInFilesIgnoredAndExcluded(
         window: NSWindow,
@@ -880,7 +880,7 @@ enum FilesEditorScenario {
         s: ScenarioContext
     ) async throws {
         let mode = try s.ui.files(of: project)
-        let ignoredHit = "logs/app.log:1 · started"
+        let ignoredHit = ".env:1 · TOKEN=secret"
         let excludedHit = "node_modules/left-pad/index.js:1 · module.exports = pad;"
         try await s.step("Press ⇧⌘F (Find in Files…) for an ignored file") {
             try s.user.press("F", .command, in: window)
@@ -889,12 +889,12 @@ enum FilesEditorScenario {
             try requireFieldFocused(in: window, s: s)
         }
 
-        try await s.step("Type “started” over the last query") {
-            s.user.type("started", in: window)
+        try await s.step("Type “TOKEN” over the last query") {
+            s.user.type("TOKEN", in: window)
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
             let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
-            try ScenarioCheckFailure.requireEqual(names, [ignoredHit], "the matches: the ignored log")
+            try ScenarioCheckFailure.requireEqual(names, [ignoredHit], "the matches: the ignored .env")
             _ = try s.ui.label("1 match in 1 file · 1 ignored", in: window)
             let box = try s.ui.checkbox("Include excluded", in: window, inside: panel)
             try s.check(!box.isOn, "Include excluded clear", got: "ticked")
@@ -902,7 +902,7 @@ enum FilesEditorScenario {
         await s.shot("find-in-files-ignored", of: window)
 
         try await s.step("Erase it and type “module.exports”") {
-            s.user.type(String(repeating: "\u{7f}", count: "started".count) + "module.exports", in: window)
+            s.user.type(String(repeating: "\u{7f}", count: "TOKEN".count) + "module.exports", in: window)
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
             // Only in node_modules, an excluded folder: skipped without Include excluded.
