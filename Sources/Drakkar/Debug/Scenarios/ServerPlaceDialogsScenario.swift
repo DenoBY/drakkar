@@ -31,6 +31,8 @@ enum ServerPlaceDialogsScenario {
             "Sources/DrakkarUI/WorkspaceSettings/WorkspaceSettingsMachines+Copies.swift",
             "Sources/DrakkarState/Files/FileSender.swift",
             "Sources/DrakkarState/Machines/SharedFilesRunner.swift",
+            "Sources/DrakkarState/App/AppStore+ProjectTrash.swift",
+            "Sources/DrakkarUI/Welcome/ProjectRowMenu.swift",
         ),
         summary:
             "docs/, shared, goes from this Mac to the server by itself and an edit there comes back; on this Mac's "
@@ -40,7 +42,8 @@ enum ServerPlaceDialogsScenario {
             + "on the server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
             + "Workspace settings… opens over the window with the server's setup and Done keeps an edit there; "
             + "Delete workspace… asks, and Delete workspace deletes it on the server: its host lists it no more, its "
-            + "folder is gone",
+            + "folder is gone; Move to Trash… on this Mac keeps sundial as a project on the server, and Delete on the "
+            + "server… erases its folder there",
         launches: 2,
         needsServer: true
     ) { s in
@@ -68,6 +71,104 @@ enum ServerPlaceDialogsScenario {
         let name = try await makeWorkspace(on: server, place: place, in: window, s: s)
         try await editSettings(on: server, place: place, in: window, s: s)
         try await delete(name, on: server, place: place, in: window, s: s)
+        try await trashBoth(on: server, project: project, in: window, s: s)
+    }
+
+    /// Move to Trash… on this Mac takes only this Mac's folder: sundial stays listed as a project on the server; Delete
+    /// on <server>… then erases its folder there once Undo is over.
+    private static func trashBoth(
+        on server: ScenarioServer,
+        project: ProjectStore,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let store = s.app.store
+        let repo = project.project.root
+        let there = try s.found(project.project.places.first?.path, "sundial's place on \(server.name)")
+        let path = there.path(percentEncoded: false)
+        try await s.prepare("Undo lasts 3 s") { store.trashUndoWindow = .seconds(3) }
+        try await s.step("Click + (Open a project)") {
+            let plus = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
+                .first { $0.toolTip?.hasPrefix("Open a project") == true && UIProbe.isOnScreen($0) }
+            try s.user.press(try s.found(plus, "the + button"))
+        } expect: {
+            _ = try pickerRow("sundial", in: window, s: s)
+        }
+        try await s.step("Right-click sundial in the menu") {
+            try s.user.rightClick(try pickerRow("sundial", in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Move to Trash…", in: window)
+        }
+        try await s.step("Click Move to Trash…") {
+            try s.user.press(try s.ui.menuItem("Move to Trash…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Move sundial to the Trash on this Mac?", in: window)
+            try s.ui.requireDialogFits(dialog, in: window)
+            try s.check(s.ui.labels("counting…", in: window).isEmpty, "the sizes counted", got: "still counting")
+        }
+        await s.shot("trash-on-this-mac", of: window)
+        try await s.step("Click Move to Trash", within: .seconds(60)) {
+            let dialog = try s.ui.requireDialog("Move sundial to the Trash on this Mac?", in: window)
+            try s.user.press(try s.ui.button("Move to Trash", in: window, inside: dialog))
+        } expect: {
+            try s.check(store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
+            try s.check(!s.disk.exists(repo), "this Mac's folder gone", got: "still there")
+            let row = try s.found(store.knownProject(at: there), "sundial listed at its place on \(server.name)")
+            try s.check(row.rootHost != nil && row.name == "sundial", "a project of the server", got: "\(row)")
+            let left = try await server.run("test -d '\(path)' && echo there || echo gone")
+            try s.check(left.contains("there"), "the place on \(server.name) kept", got: left)
+        }
+        var shown: NSWindow?
+        try await s.step("Look for Welcome: sundial's window closed with it") {
+        } expect: {
+            shown = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is WelcomeWindowController },
+                "the Welcome window"
+            )
+        }
+        let welcome = try s.found(shown, "the Welcome window")
+        try await s.step("Right-click sundial on Welcome") {
+            let rows = s.ui.views(in: welcome).filter { $0 is ProjectRowView && UIProbe.isOnScreen($0) }
+            let row = rows.first { row in
+                UIProbe.subtree(row).contains { ($0 as? NSTextField)?.stringValue == "sundial" }
+            }
+            try s.user.rightClick(try s.found(row, "the row of sundial"))
+        } expect: {
+            _ = try s.ui.menuItem("Delete on \(server.name)…", in: welcome)
+            try s.check(
+                (try? s.ui.menuItem("Reveal in Finder", in: welcome)) == nil,
+                "no Reveal in Finder",
+                got: "it is there"
+            )
+        }
+        try await s.step("Click Delete on \(server.name)…") {
+            try s.user.press(try s.ui.menuItem("Delete on \(server.name)…", in: welcome))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Delete sundial on \(server.name)?", in: welcome)
+            try s.ui.requireDialogFits(dialog, in: welcome)
+            try s.check(s.ui.labels("counting…", in: welcome).isEmpty, "the size counted", got: "still counting")
+        }
+        await s.shot("delete-on-server", of: welcome)
+        try await s.step("Click Delete", within: .seconds(60)) {
+            let dialog = try s.ui.requireDialog("Delete sundial on \(server.name)?", in: welcome)
+            try s.user.press(try s.ui.button("Delete", in: welcome, inside: dialog))
+        } expect: {
+            try s.check(store.knownProject(at: there) == nil, "sundial off the list", got: "listed")
+            try s.check(store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
+            let left = try await server.run("test -d '\(path)' && echo there || echo gone")
+            try s.check(left.contains("gone"), "the folder on \(server.name) erased", got: left)
+        }
+    }
+
+    /// The row of `name` in the project menu under "+".
+    private static func pickerRow(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let rows = s.ui.views(in: window).filter {
+            String(describing: type(of: $0)) == "PickerRowView" && UIProbe.isOnScreen($0)
+        }
+        return try s.found(
+            rows.first { row in UIProbe.subtree(row).contains { ($0 as? NSTextField)?.stringValue == name } },
+            "the row of \(name) in the project menu"
+        )
     }
 
     /// Opens sundial with a place on the server, each machine with a setup of its own; this Mac's place stays shown.

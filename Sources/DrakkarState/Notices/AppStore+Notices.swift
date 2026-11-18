@@ -42,7 +42,7 @@ extension AppStore: NoticeDomain {
             trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(trash.holds) ?? true
-        case .flowDeleted, .placeRemoved, .setupFailed, .sharedFiles:
+        case .flowDeleted, .placeRemoved, .projectRemoved, .setupFailed, .sharedFiles:
             isStillThere(content)
         case .branchRenamed(let result):
             // Retry on origin checks the branch again itself and tells why it does nothing.
@@ -62,6 +62,7 @@ extension AppStore: NoticeDomain {
         case .sharedFiles(let conflict): sharedFiles.conflicts[conflict.id] != nil
         case .flowDeleted(let deletion): flows.deletions.holds(deletion.id)
         case .placeRemoved(let removed): placePurges[removed.id] != nil
+        case .projectRemoved(let removed): canUndo(removed)
         case .setupFailed(let notice): canRetry(notice)
         default: true
         }

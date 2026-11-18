@@ -73,6 +73,7 @@ enum Scenarios {
         ("merge-tool-conflict", MergeToolConflictScenario.scenario),
         ("quit-busy", QuitBusyScenario.scenario),
         ("teardown-at-purge", TeardownAtPurgeScenario.scenario),
+        ("project-trash", ProjectTrashScenario.scenario),
         ("setup-skip", SetupSkipScenario.scenario),
         ("setup-stop", SetupStopScenario.scenario),
         ("full-setup", FullSetupScenario.scenario),

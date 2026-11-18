@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the project picker.
@@ -63,8 +64,12 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     var onShowOpen: ((URL) -> Void)?
     /// A project of RECENT PROJECTS, by root.
     var onOpenRecent: ((URL) -> Void)?
+    /// The menu of a project's row on its right click, by root; `nil` gives the rows none.
+    var rowMenu: ((URL) -> [MenuEntry])?
+    /// Saves the name typed in a row's name field, by root.
+    var onRename: ((URL, String) -> Void)?
 
-    private let list: ProjectPickerList
+    private var list: ProjectPickerList
     /// The server of a project that lives only on servers, by its root: its row names it.
     private let serverOf: (URL) -> MachinePlace?
     private let searchIcon = IconView(.search, size: PickerMetrics.searchIcon, color: Theme.Color.textMuted)
@@ -78,6 +83,8 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     private let sticky = StickyHeader()
     /// Section headers in the list, by their top in the list.
     private var headers: [(title: String, top: CGFloat)] = []
+    /// The project rows, by normalized root.
+    private var rows: [String: PickerRowView] = [:]
     /// Rows the arrow keys move through, Open folder… first.
     private var targets: [(row: any PickerHighlightable, pick: () -> Void)] = []
     private var highlighted: Int?
@@ -189,6 +196,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     /// Fills the list with the projects matching `query`.
     private func build(query: String) {
         content.subviews.forEach { $0.removeFromSuperview() }
+        rows = [:]
         headers = []
         targets = [(openFolder, { [weak self] in self?.pick { $0.onOpenFolder?() } })]
         if let openOnServer {
@@ -224,7 +232,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         for entry in projects {
             let row = PickerRowView(open: entry, server: serverOf(entry.project.root))
             let root = entry.project.root
-            y = addRow(row, width: width, top: y) { $0.onShowOpen?(root) }
+            y = addRow(row, root: root, width: width, top: y) { $0.onShowOpen?(root) }
         }
         return y
     }
@@ -258,7 +266,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
             group = entry.group
             let row = PickerRowView(recent: entry, server: serverOf(entry.project.root))
             let root = entry.project.root
-            y = addRow(row, width: width, top: y) { $0.onOpenRecent?(root) }
+            y = addRow(row, root: root, width: width, top: y) { $0.onOpenRecent?(root) }
         }
         return y
     }
@@ -280,6 +288,7 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
 
     private func addRow(
         _ row: PickerRowView,
+        root: URL,
         width: CGFloat,
         top: CGFloat,
         action: @escaping (ProjectPickerMenu) -> Void
@@ -291,7 +300,41 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         targets.append((row, { [weak self] in self?.pick(action) }))
         row.onHover = { [weak self] in self?.highlight(index) }
         row.onPick = { [weak self] in self?.targets[index].pick() }
+        row.onMenu = { [weak self, weak row] event in
+            guard let row else { return }
+            self?.showMenu(of: root, row: row, at: event.locationInWindow)
+        }
+        rows[PathKey.normalized(root)] = row
         return top + PickerMetrics.rowHeight
+    }
+
+    // MARK: - Row menu
+
+    /// Shows the menu of the row of `root` at `point` in window coordinates; the picker stays open under it.
+    private func showMenu(of root: URL, row: PickerRowView, at point: NSPoint) {
+        guard let rowMenu, let window else { return }
+        let entries = rowMenu(root)
+        guard !entries.isEmpty else { return }
+        row.menuOpen = true
+        let menu = PopupMenu(entries, width: ProjectRowMenu.width)
+        menu.show(in: window, anchor: nil, placement: .at(point), keeping: self) { [weak row] in row?.menuOpen = false }
+    }
+
+    /// Fills the list anew from `list`, as the search left it: a row the menu removed or renamed shows so.
+    func reload(_ list: ProjectPickerList) {
+        self.list = list
+        build(query: searchField.stringValue)
+    }
+
+    /// Turns the name of the row of `root` into a field: ↵ saves the name, Esc keeps the old one.
+    func beginRename(_ root: URL) {
+        guard let row = rows[PathKey.normalized(root)] else { return }
+        row.beginRename { [weak self] name in
+            guard let self else { return }
+            if let name { onRename?(root, name) }
+            build(query: searchField.stringValue)
+            window?.makeFirstResponder(searchField)
+        }
     }
 
     private func addEmpty(query: String, width: CGFloat) -> CGFloat {
@@ -559,9 +602,17 @@ private final class PickerGroupView: FlippedView {
 private final class PickerRowView: Surface, PickerHighlightable {
     var onHover: (() -> Void)?
     var onPick: (() -> Void)?
+    /// A right click on the row.
+    var onMenu: ((NSEvent) -> Void)?
     var isHighlighted = false {
-        didSet { background = isHighlighted ? Theme.Color.surfaceSelected : nil }
+        didSet { updateBackground() }
     }
+    /// True while the row's menu is open: the row stays highlighted under it.
+    var menuOpen = false {
+        didSet { updateBackground() }
+    }
+    /// The name field while the project is renamed here.
+    private var nameField: WelcomeNameField?
     private let left: CGFloat
     private let tile: ProjectTile
     private let name: TextLabel
@@ -735,6 +786,15 @@ private final class PickerRowView: Surface, PickerHighlightable {
             name.frame = NSRect(x: x, y: top, width: textWidth, height: nameHeight)
         }
         path.frame = NSRect(x: x, y: top + nameHeight, width: textWidth, height: pathHeight)
+        if let nameField {
+            let inset = DesignTokens.Space.s6
+            nameField.frame = NSRect(
+                x: x - inset,
+                y: top - Scale.length(2),
+                width: textWidth + inset,
+                height: nameHeight + Scale.length(4)
+            )
+        }
     }
 
     override func updateTrackingAreas() {
@@ -758,6 +818,30 @@ private final class PickerRowView: Surface, PickerHighlightable {
     }
 
     override func mouseDown(with event: NSEvent) {}
+
+    override func rightMouseDown(with event: NSEvent) {
+        onMenu?(event)
+    }
+
+    private func updateBackground() {
+        background = isHighlighted || menuOpen ? Theme.Color.surfaceSelected : nil
+    }
+
+    /// Puts a name field over the name; `done` gets the name typed on ↵, `nil` on Esc.
+    func beginRename(_ done: @escaping (String?) -> Void) {
+        let field = WelcomeNameField(
+            text: name.stringValue,
+            placeholder: "Project name",
+            font: name.font ?? DesignTokens.Text.body.nsFont
+        )
+        field.onCommit = { done($0) }
+        field.onCancel = { done(nil) }
+        addSubview(field)
+        nameField = field
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        field.beginEditing()
+    }
 }
 
 /// `window 2`: where an open project is when it is not in this window.

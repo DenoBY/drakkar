@@ -217,13 +217,8 @@ package final class NoticePresenter {
             }
             face.links = links([undo], of: notice, inHistory)
             return face
-        case .placeRemoved(let removed):
-            var face = NoticeFace(mark: .dot(.done), title: removed.title)
-            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { await store.undoPlaceRemovalTellingFailure(removed) }
-            }
-            face.links = links([undo], of: notice, inHistory)
-            return face
+        case .placeRemoved, .projectRemoved:
+            return removalFace(of: notice, inHistory: inHistory)
         case .tasksDeleted(let items):
             return deletedTasksFace(items, of: notice, inHistory: inHistory)
         case .automation(let told):
@@ -231,6 +226,31 @@ package final class NoticePresenter {
         case .message(let message):
             var face = NoticeFace(mark: Self.mark(of: message.tone), title: message.title, text: message.detail)
             face.alert = message.alert
+            return face
+        default:
+            return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)
+        }
+    }
+
+    /// A place taken from a server, or a project's row taken off the list: Undo puts it back.
+    private func removalFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
+        switch notice.content {
+        case .placeRemoved(let removed):
+            var face = NoticeFace(mark: .dot(.done), title: removed.title)
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { await store.undoPlaceRemovalTellingFailure(removed) }
+            }
+            face.links = links([undo], of: notice, inHistory)
+            return face
+        case .projectRemoved(let removed):
+            var face = NoticeFace(
+                mark: .dot(.done),
+                title: removed.title,
+                text: removed.detail.isEmpty ? nil : removed.detail
+            )
+            let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoProjectRemoval(removed) }
+            // The Trash's Undo shows what is left of it in the stack too: the folder goes for good after.
+            face.links = links([undo], of: notice, inHistory || removed.kind == .trash)
             return face
         default:
             return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)

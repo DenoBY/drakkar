@@ -380,10 +380,11 @@ package final class OverlayHost: FlippedView {
         }
     }
 
-    /// Removes every menu, keeping dialogs, and panels when `keepingPanels`.
-    package func dismissMenus(keepingPanels: Bool = false) {
+    /// Removes every menu but `kept`, keeping dialogs, and panels when `keepingPanels`.
+    package func dismissMenus(keepingPanels: Bool = false, keeping kept: NSView? = nil) {
         for presented in stack.reversed() where presented.kind == .menu {
             if keepingPanels && presented.isPanel { continue }
+            if presented.view === kept { continue }
             close(presented.view)
         }
     }

@@ -270,8 +270,8 @@ struct ReviewSavedNotesTests {
         #expect(review.notes(of: fix).isEmpty)
     }
 
-    @Test("A project removed from Welcome loses its saved notes; an open one keeps them")
-    func removedProjectForgotten() async throws {
+    @Test("A project removed from Welcome keeps its saved notes, open or not: Open folder brings them back")
+    func removedProjectKeepsNotes() async throws {
         let kept = KeptNotes()
         let harness = ReviewHarness(Self.repository, notes: kept)
         let root = PathKey.normalized(harness.root)
@@ -279,12 +279,10 @@ struct ReviewSavedNotesTests {
         let copies = [root: CopyReviewNotes(notes: [note])]
         kept.keep(copies, project: root, previous: [:])
         await harness.store.start(launchDirectory: nil)
-        let project = await harness.store.open(harness.root)
+        _ = await harness.store.open(harness.root)
         harness.store.removeKnownProject(harness.root)
+        #expect(harness.store.project(at: harness.root) == nil)
         #expect(kept.projects.withLock { $0[root] } == copies)
-        harness.store.closeProject(project)
-        harness.store.removeKnownProject(harness.root)
-        #expect(kept.projects.withLock { $0[root] } == nil)
     }
 
     @Test("A file listed only for its notes and too large to read says so, as a new file does")

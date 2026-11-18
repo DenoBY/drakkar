@@ -1,0 +1,486 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+import os
+
+/// What Move to Trash… or Delete on <server>… shows before the user agrees: what goes and what would be lost.
+package struct ProjectTrashFacts: Sendable, Hashable {
+    /// A copy with files not committed.
+    package struct Uncommitted: Sendable, Hashable {
+        package var copy: String
+        package var files: Int
+    }
+
+    /// A local branch with commits no remote-tracking branch has.
+    package struct Unpushed: Sendable, Hashable {
+        package var branch: String
+        /// The commits origin does not have; `nil` when the branch is not on origin at all.
+        package var commits: Int?
+    }
+
+    package var root: URL
+    package var name: String
+    /// The server of a project that lives only there, whose folder goes; `nil` for this Mac's.
+    package var server: String?
+    /// The server whose place stays, for a project of this Mac that also has one; `nil` for none.
+    package var keptOn: String?
+    /// The folders of the project's workspaces on the machine.
+    package var workspaces: [URL] = []
+    /// The folders of its agents' copies there.
+    package var copies: [URL] = []
+    /// Where new workspaces go on the machine; `nil` for none.
+    package var workspacesFolder: URL?
+    /// True when the project has a teardown command: the purge runs it in each workspace.
+    package var hasTeardown = false
+    /// True when Drakkar keeps something of the project: tabs, settings, workspaces.
+    package var hasData = false
+    /// True while it is open in a window: it closes first.
+    package var isOpen = false
+    /// Places of the open project with agents that work or wait for an answer.
+    package var working: [BusyPlace] = []
+    package var uncommitted: [Uncommitted] = []
+    package var unpushed: [Unpushed] = []
+    /// The bytes of the folder, of the workspaces and of the copies, once counted; `nil` before, or when unknown.
+    package var folderBytes: Int64?
+    package var workspaceBytes: Int64?
+    package var copyBytes: Int64?
+}
+
+/// A step of a project's purge, for whoever shows it going: the teardown of which workspace runs, or the folder going.
+package struct ProjectPurgeProgress: Sendable, Hashable {
+    package enum Step: Sendable, Hashable {
+        /// The workspace `index` of `count`, from 1, is being deleted: its teardown runs, then it is erased.
+        case teardown(index: Int, count: Int)
+        /// The folder goes to the Trash, or off the server's disk.
+        case folder
+        /// The purge is over, whatever came of it.
+        case ended
+    }
+
+    /// The ``TrashedProjectRecord``.
+    package var id: UUID
+    package var name: String
+    package var step: Step
+}
+
+/// How a purge ended.
+private enum PurgeOutcome {
+    /// It went, or stopped for good on something the user sees, such as a failed teardown: the record goes.
+    case over
+    /// The machine did not answer: the record stays, for a later try.
+    case notReached
+}
+
+private nonisolated let projectTrashLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+
+/// Move to Trash… and Delete on <server>…: the row leaves the list at once and the record waits for the end of Undo;
+/// nothing on disk changes before. The purge then deletes each workspace and agent's copy, teardown first, moves the
+/// folder to the Trash (off the disk on a server) and erases what Drakkar kept of the project.
+extension AppStore {
+    /// How long a purge that could not reach its machine waits before it tries again.
+    static let purgeRetry: Duration = .seconds(300)
+
+    /// Reads what moving the project at `root` to the Trash would take and lose, without the sizes
+    /// (``countSizes(of:)``).
+    ///
+    /// - Returns: The facts; `nil` when the list has no project at `root`.
+    package func projectTrashFacts(of root: URL) async -> ProjectTrashFacts? {
+        guard let known = knownProject(at: root) else { return nil }
+        var facts = ProjectTrashFacts(root: root, name: known.name)
+        let machine = serverOnlyHost(ofProjectAt: root)
+        facts.server = machine.flatMap(machines.serverName(of:))
+        if machine == nil, let first = known.places.first { facts.keptOn = machines.serverName(of: first.hostId) }
+        guard let (services, client) = machineParts(of: root, on: machine) else { return facts }
+        if let open = project(at: root) {
+            facts.isOpen = true
+            facts.working = busyPlaces(in: open)
+        }
+        let preferences = await loadPreferences(of: root, on: machine, services: services)
+        facts.hasTeardown = !(preferences.teardownCommand ?? "").trimmingCharacters(in: .whitespaces).isEmpty
+        if let (layout, entries) = await worktrees(of: root, services: services) {
+            facts.workspaces = entries.filter(\.kind.isWorkspace).map(\.worktree.path)
+            facts.copies = entries.filter(Self.isCopy).map(\.worktree.path)
+            facts.workspacesFolder =
+                layout.root.map { $0.appending(path: layout.repoKey, directoryHint: .isDirectory) }
+                ?? root.appending(path: layout.legacyFolder, directoryHint: .isDirectory)
+        }
+        facts.hasData =
+            facts.isOpen || savedLayout(for: root) != nil || !preferences.isEmpty || !facts.workspaces.isEmpty
+            || !facts.copies.isEmpty
+        let places = HostPlaces(client: client)
+        for copy in [root] + facts.workspaces + facts.copies {
+            guard let read = try? await places.info(copy.path(percentEncoded: false)), let repository = read.repository,
+                repository.uncommitted > 0
+            else { continue }
+            let name =
+                PathKey.normalized(copy) == PathKey.normalized(root)
+                ? (repository.branch ?? known.name) : copy.lastPathComponent
+            facts.uncommitted.append(ProjectTrashFacts.Uncommitted(copy: name, files: repository.uncommitted))
+        }
+        facts.unpushed = await unpushed(in: root, client: client)
+        return facts
+    }
+
+    /// The facts with the bytes of the folder, the workspaces and the copies counted on their machine.
+    package func countSizes(of facts: ProjectTrashFacts) async -> ProjectTrashFacts {
+        guard let (_, client) = machineParts(of: facts.root, on: serverOnlyHost(ofProjectAt: facts.root)) else {
+            return facts
+        }
+        let files = HostProjectFiles(client: client)
+        func bytes(_ folders: [URL]) async -> Int64? {
+            var total: Int64 = 0
+            for folder in folders { total += (try? await files.folderSize(of: folder)) ?? 0 }
+            return total
+        }
+        var counted = facts
+        counted.folderBytes = (try? await files.folderSize(of: facts.root)) ?? nil
+        counted.workspaceBytes = await bytes(facts.workspaces)
+        counted.copyBytes = await bytes(facts.copies)
+        return counted
+    }
+
+    /// Takes the project of `facts` off the list for the Trash: the row goes (a project with a place on a server stays
+    /// as a project of that server), and its purge waits for the end of Undo.
+    ///
+    /// - Parameters:
+    ///   - facts: What the dialog showed.
+    ///   - window: Where its notice with Undo shows; `nil` for the window in front.
+    /// - Returns: The removal, `nil` when the list has no project there.
+    @discardableResult
+    package func moveProjectToTrash(_ facts: ProjectTrashFacts, noticeIn window: NoticeWindow? = nil)
+        -> RemovedProject?
+    {
+        let key = PathKey.normalized(facts.root)
+        guard let index = knownProjects.firstIndex(where: { PathKey.normalized($0.root) == key }) else { return nil }
+        if let open = project(at: facts.root) { closeProject(open) }
+        let project = knownProjects[index]
+        let machine = serverOnlyHost(ofProjectAt: facts.root)
+        var stays: Project?
+        if machine == nil, let first = project.places.first, knownProject(at: first.path) == nil {
+            stays = Project(
+                root: first.path,
+                name: project.name,
+                group: project.group,
+                lastOpened: project.lastOpened,
+                projectId: project.projectId,
+                places: Array(project.places.dropFirst()),
+                rootHost: first.hostId
+            )
+        }
+        if let stays { knownProjects[index] = stays } else { knownProjects.remove(at: index) }
+        let record = TrashedProjectRecord(
+            project: project,
+            index: index,
+            purgeAt: now().addingTimeInterval(Self.seconds(trash.undo)),
+            machine: machine,
+            stays: stays
+        )
+        trashedProjects.append(record)
+        scheduleSave()
+        schedulePurge(record)
+        let (title, detail) = Self.trashWords(facts, keeps: stays != nil)
+        let removed = RemovedProject(
+            id: record.id,
+            kind: .trash,
+            project: project,
+            index: index,
+            title: title,
+            detail: detail
+        )
+        noticeCenter.post(
+            .projectRemoved(removed),
+            category: nil,
+            in: window ?? appNoticeWindow,
+            actionsLastUntil: noticeCenter.clock.now() + trash.undo
+        )
+        return removed
+    }
+
+    /// The notice's words: `Primrose moved to the Trash` and what goes with it.
+    private static func trashWords(_ facts: ProjectTrashFacts, keeps: Bool) -> (String, String) {
+        if let server = facts.server {
+            return ("\(facts.name) deleted on \(server)", "Erased from \(server)’s disk in 2 minutes.")
+        }
+        if keeps, let server = facts.keptOn {
+            return ("\(facts.name) moved to the Trash on this Mac", "Its place on \(server) stays.")
+        }
+        let count = facts.workspaces.count
+        guard count > 0 else { return ("\(facts.name) moved to the Trash", "") }
+        let with = count == 1 ? "1 workspace with it" : "\(count) workspaces with it"
+        let teardown = count == 1 ? "; its teardown runs in 2 minutes." : "; their teardown runs in 2 minutes."
+        return ("\(facts.name) moved to the Trash", with + (facts.hasTeardown ? teardown : "."))
+    }
+
+    /// Gives a project moved to the Trash back whole while its purge has not started: nothing on disk changed.
+    func undoTrash(_ id: UUID) {
+        guard !purgingProjects.contains(id), let at = trashedProjects.firstIndex(where: { $0.id == id }) else { return }
+        let record = trashedProjects.remove(at: at)
+        projectPurges.removeValue(forKey: id)?.cancel()
+        let stays = record.stays.map { PathKey.normalized($0.root) }
+        if let stays, let index = knownProjects.firstIndex(where: { PathKey.normalized($0.root) == stays }) {
+            knownProjects.remove(at: index)
+        }
+        putBack(record.project, at: record.index)
+        scheduleSave()
+    }
+
+    // MARK: - Purge
+
+    /// Starts the purge of every record whose purge is not waiting yet: at its time, at once when it is overdue.
+    func schedulePurges() {
+        for record in trashedProjects where projectPurges[record.id] == nil { schedulePurge(record) }
+    }
+
+    private func schedulePurge(_ record: TrashedProjectRecord, after wait: Duration? = nil) {
+        let wait = wait ?? .seconds(max(0, record.purgeAt.timeIntervalSince(now())))
+        projectPurges[record.id] = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            await self?.purgeProject(record.id)
+        }
+    }
+
+    /// Purges a project moved to the Trash: its workspaces, then its folder, then what Drakkar kept of it.
+    private func purgeProject(_ id: UUID) async {
+        guard let record = trashedProjects.first(where: { $0.id == id }), purgingProjects.insert(id).inserted else {
+            return
+        }
+        defer { purgingProjects.remove(id) }
+        let root = record.project.root
+        let outcome: PurgeOutcome
+        // Opened again meanwhile with Open folder: the user wants it, and it stays.
+        if knownProject(at: root) != nil || project(at: root) != nil {
+            outcome = .over
+        } else if let machine = record.machine {
+            outcome = await purgeOnServer(record, machine)
+        } else {
+            outcome = await purgeOnThisMac(record)
+        }
+        onProjectPurge?(ProjectPurgeProgress(id: id, name: record.project.name, step: .ended))
+        // Stopped by quitting: the record stays, and the next launch goes on from where it is.
+        guard !Task.isCancelled else { return }
+        switch outcome {
+        case .over:
+            projectPurges[id] = nil
+            trashedProjects.removeAll { $0.id == id }
+            scheduleSave()
+        case .notReached:
+            schedulePurge(record, after: Self.purgeRetry)
+        }
+    }
+
+    private func purgeOnThisMac(_ record: TrashedProjectRecord) async -> PurgeOutcome {
+        let root = record.project.root
+        guard await folderExists(root) else {
+            eraseData(of: record, services: services)
+            return .over
+        }
+        if let stayed = await eraseWorkspaces(of: record, services: services, client: machines.thisMac.client) {
+            return stayed
+        }
+        onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
+        do {
+            try await HostProjectFiles(client: machines.thisMac.client).trash(root)
+        } catch {
+            projectTrashLog.error("A project's folder did not go to the Trash: \(String(describing: error))")
+            return .over
+        }
+        eraseData(of: record, services: services)
+        return .over
+    }
+
+    private func purgeOnServer(_ record: TrashedProjectRecord, _ machine: HostID) async -> PurgeOutcome {
+        let root = record.project.root
+        guard let (services, client) = machineParts(of: root, on: machine) else { return .notReached }
+        if let stayed = await eraseWorkspaces(of: record, services: services, client: client) { return stayed }
+        onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
+        let places = HostPlaces(client: client)
+        let path = root.path(percentEncoded: false)
+        do {
+            let removal: PlaceRemoval
+            do {
+                removal = try await places.remove(path)
+            } catch .place(.notAPlace) {
+                // A folder opened on the server as it was is no place of the host yet: it becomes one to go as one.
+                _ = try await places.open(record.project.projectId, at: path)
+                removal = try await places.remove(path)
+            }
+            try await places.purge(removal.id)
+        } catch .offline {
+            return .notReached
+        } catch {
+            projectTrashLog.error("A project's folder on a server was not erased: \(String(describing: error))")
+            return .over
+        }
+        eraseData(of: record, services: services)
+        return .over
+    }
+
+    /// Deletes every workspace and agent's copy of the project of `record` on its machine, each purged at once:
+    /// teardown, then the folder; workspaces first, as each takes the copies inside it.
+    ///
+    /// - Returns: `nil` when all went; else how the purge ends, the folder kept: a teardown that failed shows its
+    ///   notice, and the workspace waits in the trash.
+    private func eraseWorkspaces(
+        of record: TrashedProjectRecord,
+        services: StoreServices,
+        client: HostClient
+    ) async -> PurgeOutcome? {
+        let root = record.project.root
+        guard let (layout, entries) = await worktrees(of: root, services: services) else { return nil }
+        let going = entries.filter(\.kind.isWorkspace) + entries.filter(Self.isCopy)
+        guard !going.isEmpty else { return nil }
+        let preferences = await loadPreferences(of: root, on: record.machine, services: services)
+        let deletes = HostWorkspaceDeletes(client: client)
+        let choice = RemovalChoice(
+            confirmedLosingWork: true,
+            confirmedBusy: true,
+            deleteBranch: .keep,
+            copyBranches: .keep
+        )
+        for (index, entry) in going.enumerated() {
+            let step = ProjectPurgeProgress.Step.teardown(index: index + 1, count: going.count)
+            onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: step))
+            // A copy inside a workspace went with it.
+            guard await services.files.isFolder(entry.worktree.path) == true else { continue }
+            let name = entry.worktree.path.lastPathComponent
+            let request = WorkspaceDeleteRequest(
+                project: root,
+                layout: layout,
+                workspace: entry.worktree.path,
+                caller: "",
+                told: DeleteTold(
+                    name: name,
+                    toolName: name,
+                    mergedTip: nil,
+                    agentFilesBaseName: nil,
+                    preferences: preferences,
+                    branchChoice: .keep,
+                    agentTokens: agentTokens.sorted()
+                )
+            )
+            do {
+                guard case .facts(let facts) = try await deletes.facts(request) else {
+                    projectTrashLog.error("A workspace of a purged project was refused its Delete")
+                    return .over
+                }
+                let confirmed = DeleteConfirmation(
+                    key: facts.key,
+                    snapshot: facts.snapshot,
+                    lostAgentFiles: facts.lostAgentFiles,
+                    choice: choice
+                )
+                // The host keeps the batch its usual time; the purge right below takes it first.
+                let done = try await deletes.deleteNow(
+                    request,
+                    id: UUID(),
+                    undo: TrashKeeper.undoWindow,
+                    confirmed: confirmed
+                )
+                guard done.approval == nil, case .removed(let result, _) = done.outcome else {
+                    projectTrashLog.error("A workspace of a purged project stayed")
+                    return .over
+                }
+                guard !result.trashed.isEmpty else { continue }
+                let purged = await deletes.purge(result.trashed, teardown: .run(limit: TrashKeeper.teardownLimit))
+                notePurge(purged)
+                guard purged.failures.isEmpty else { return .over }
+            } catch .offline {
+                return .notReached
+            } catch {
+                projectTrashLog.error("A workspace of a purged project was not deleted: \(String(describing: error))")
+                return .over
+            }
+        }
+        return nil
+    }
+
+    /// Erases what Drakkar keeps of the project of `record`: its saved tabs and review notes, and, unless its place on
+    /// a server stays, its settings and Backlog.
+    private func eraseData(of record: TrashedProjectRecord, services: StoreServices) {
+        let root = record.project.root
+        _ = takeSavedLayout(for: root)
+        reviews?.forgetNotes(ofProject: root)
+        scheduleSave()
+        guard record.stays == nil else { return }
+        if record.machine == nil {
+            remember(ProjectPreferences(root: root))
+        } else if let storage = services.preferences {
+            Task {
+                guard
+                    let entry = await storage.load()?.first(where: {
+                        PathKey.normalized($0.root) == PathKey.normalized(root)
+                    })
+                else { return }
+                storage.keep(ProjectPreferences(root: entry.root), previous: entry)
+            }
+        }
+        if let backlog = services.backlog {
+            let key = PathKey.normalized(root)
+            Task {
+                guard let kept = await backlog.load(project: key), !kept.tasks.isEmpty else { return }
+                backlog.keep(Backlog(tasks: [], nextNumber: kept.nextNumber), project: key, previous: kept)
+            }
+        }
+    }
+
+    // MARK: - Machines
+
+    /// The services and the host's client of the machine of the project at `root`: this Mac's for `nil`, else the
+    /// server's while it answers.
+    private func machineParts(of root: URL, on machine: HostID?) -> (StoreServices, HostClient)? {
+        guard let machine else { return (services, machines.thisMac.client) }
+        guard let name = machines.serverName(of: machine), let link = machines.link(of: name),
+            let parts = serverServices(for: ProjectPlace(hostId: machine, path: root)), parts.isReached
+        else { return nil }
+        return (parts.services, link.client)
+    }
+
+    /// The project's settings on its machine: this Mac keeps them for its projects, a server for the projects that live
+    /// there.
+    private func loadPreferences(of root: URL, on machine: HostID?, services: StoreServices) async
+        -> ProjectPreferences
+    {
+        guard machine != nil else { return preferences(for: root) }
+        let key = PathKey.normalized(root)
+        return await services.preferences?.load()?.first { PathKey.normalized($0.root) == key }
+            ?? ProjectPreferences(root: root)
+    }
+
+    /// The layout and worktrees of the repository at `root`, the main checkout and others' worktrees left out; `nil`
+    /// for a folder without git.
+    private func worktrees(of root: URL, services: StoreServices) async
+        -> (WorktreeLayout, [ClassifiedWorktree])?
+    {
+        guard let layout = try? await services.worktrees.layout(for: root, settings: settings),
+            let inventory = try? await services.inventory.workspaces(of: root, layout: layout)
+        else { return nil }
+        // The open project follows its list itself; a closed one is not followed on.
+        if project(at: root) == nil { await services.inventory.unfollow(root) }
+        return (layout, inventory.entries.filter { $0.kind != .main && $0.kind != .external })
+    }
+
+    private static func isCopy(_ entry: ClassifiedWorktree) -> Bool {
+        if case .agent = entry.kind { true } else { false }
+    }
+
+    /// The local branches of the repository at `root` with commits origin does not have.
+    private func unpushed(in root: URL, client: HostClient) async -> [ProjectTrashFacts.Unpushed] {
+        guard let read = try? await HostPlaces(client: client).info(root.path(percentEncoded: false)),
+            let branches = read.repository?.branchesOnlyHere
+        else { return [] }
+        let git = HostGitClient(client: client)
+        var unpushed: [ProjectTrashFacts.Unpushed] = []
+        for branch in branches {
+            let onOrigin = (try? await git.remoteBranchExists(branch, remote: "origin", in: root)) ?? false
+            let commits = onOrigin ? (try? await git.unpushedCommits(of: branch, in: root))?.count : nil
+            unpushed.append(ProjectTrashFacts.Unpushed(branch: branch, commits: commits))
+        }
+        return unpushed
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+    }
+}

@@ -28,10 +28,14 @@ package struct AppState: Sendable, Hashable, Codable {
     package var workspaceGroups: [WorkspaceGroup]
     /// The sessions of the Scratch agent; `nil` before its first.
     package var scratch: ScratchState?
+    /// Projects moved to the Trash whose purge has not run yet: it runs at their time, on a later launch if need be.
+    ///
+    /// Added without a new version: an older Drakkar drops them, and their folders stay where they are.
+    package var trashedProjects: [TrashedProjectRecord]
 
     private enum CodingKeys: String, CodingKey {
         case version, projects, groups, windows, projectPreferences, closedProjects, panels, workspaceGroups
-        case scratch
+        case scratch, trashedProjects
     }
 
     package init(
@@ -42,7 +46,8 @@ package struct AppState: Sendable, Hashable, Codable {
         closedProjects: [ProjectLayout] = [],
         panels: PanelSizes = PanelSizes(),
         workspaceGroups: [WorkspaceGroup] = [],
-        scratch: ScratchState? = nil
+        scratch: ScratchState? = nil,
+        trashedProjects: [TrashedProjectRecord] = []
     ) {
         self.projects = projects
         self.groups = groups
@@ -52,6 +57,7 @@ package struct AppState: Sendable, Hashable, Codable {
         self.panels = panels
         self.workspaceGroups = workspaceGroups
         self.scratch = scratch
+        self.trashedProjects = trashedProjects
     }
 
     package init(from decoder: any Decoder) throws {
@@ -70,6 +76,7 @@ package struct AppState: Sendable, Hashable, Codable {
         workspaceGroups = (try? container.decodeIfPresent([WorkspaceGroup].self, forKey: .workspaceGroups)) ?? []
         // Only the list of its sessions: their transcripts stay with the agent.
         scratch = (try? container.decodeIfPresent(ScratchState.self, forKey: .scratch)) ?? nil
+        trashedProjects = try container.decodeEachIfPresent(TrashedProjectRecord.self, forKey: .trashedProjects) ?? []
     }
 }
 

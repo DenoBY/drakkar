@@ -208,6 +208,14 @@ package final class AppStore {
     @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
     /// How long a place taken from a server can be put back.
     @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
+    /// Projects moved to the Trash or deleted on their server whose purge has not run yet.
+    package internal(set) var trashedProjects: [TrashedProjectRecord] = []
+    /// The purges of ``trashedProjects`` waiting for their time, or running, by record.
+    @ObservationIgnored var projectPurges: [UUID: Task<Void, Never>] = [:]
+    /// The records of ``trashedProjects`` whose purge runs now: their Undo is over.
+    @ObservationIgnored var purgingProjects: Set<UUID> = []
+    /// Gets each step of a project's purge as it goes, and its end.
+    @ObservationIgnored package var onProjectPurge: ((ProjectPurgeProgress) -> Void)?
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
@@ -448,6 +456,7 @@ package final class AppStore {
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.failedTeardowns() })
+        schedulePurges()
         isReady = true
         // Changes made while the windows were restored were not saved yet.
         scheduleSave()
@@ -471,6 +480,8 @@ package final class AppStore {
         hostNotices.stop()
         thisMacAwake.stop()
         trash.stop()
+        // A project's purge goes on at the next launch: its record is saved.
+        projectPurges.values.forEach { $0.cancel() }
         flows.stop()
         automations.stop()
         connections.stop()
@@ -1421,7 +1432,8 @@ package final class AppStore {
                 scratchWindow: scratchWindowFrame
             ),
             workspaceGroups: workspaceGroups,
-            scratch: scratch.saved
+            scratch: scratch.saved,
+            trashedProjects: trashedProjects
         )
     }
 
@@ -1609,6 +1621,7 @@ package final class AppStore {
             return
         }
         knownProjects = state.projects
+        trashedProjects = state.trashedProjects
         groups = state.groups
         sidebarWidth = state.panels.sidebarWidth
         filesPanelWidth = state.panels.filesPanelWidth

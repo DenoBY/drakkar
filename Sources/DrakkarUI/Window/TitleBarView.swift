@@ -80,6 +80,8 @@ package final class TitleBarView: Surface {
     private var loop: ObservationLoop?
     /// True from a press on "+" until the project picker closes.
     private var pickerShown = false
+    /// The menu of the picker's rows; it outlives the picker while a dialog it opened shows.
+    private var pickerRows: ProjectRowMenu?
     /// Opens a folder as a new project tab.
     var onOpenFolder: (() -> Void)?
 
@@ -431,43 +433,7 @@ package final class TitleBarView: Surface {
     /// Closes one project of the window: busy agents and editor tabs not yet saved are asked about
     /// first, then its terminals stop.
     private func close(_ project: ProjectStore) {
-        let places = store.busyPlaces(in: project)
-        guard !places.isEmpty, let window else {
-            closeAfterEditors(project)
-            return
-        }
-        let confirmation = BusyAgentsDialog(
-            title: "Close \(project.project.name)?",
-            consequence: "Closing stops them; their sessions can be resumed later.",
-            places: places,
-            action: "Close"
-        )
-        let dialog = confirmation.dialog
-        let cancel: () -> Void = { [weak dialog] in dialog?.close() }
-        let confirm: () -> Void = { [weak self, weak dialog, weak project] in
-            dialog?.close()
-            guard let self, let project else { return }
-            self.closeAfterEditors(project)
-        }
-        confirmation.cancel.onPress = cancel
-        dialog.onCancel = cancel
-        confirmation.confirm.onPress = confirm
-        dialog.onDefault = confirm
-        dialog.show(in: window)
-    }
-
-    /// Settles the project's editor tabs as a window close does, then closes the project.
-    private func closeAfterEditors(_ project: ProjectStore) {
-        guard let beforeClose = hooks.beforeClose else {
-            store.closeProject(project)
-            return
-        }
-        Task { [weak self, weak project] in
-            guard let project, await beforeClose([project]) else { return }
-            // Re-check after await: the project may have closed or moved meanwhile.
-            guard let self, self.store.window(of: project) != nil else { return }
-            self.store.closeProject(project)
-        }
+        ProjectClosing.close(project, store: store, hooks: hooks, in: window)
     }
 
     // MARK: - Project picker
@@ -506,13 +472,42 @@ package final class TitleBarView: Surface {
         )
         menu.onOpenFolder = { [weak self] in self?.onOpenFolder?() }
         menu.onShowOpen = { root in projectList.showOpen(root) }
-        menu.onOpenRecent = { [weak self, weak model] root in
+        let openRecent: (URL) -> Void = { [weak self, weak model] root in
             guard let model else { return }
             Task { [weak self] in
                 guard !(await projectList.openRecent(root, in: model)) else { return }
                 self?.showMissingFolder(root)
             }
         }
+        menu.onOpenRecent = openRecent
+        let rows = ProjectRowMenu(
+            welcome: projectList,
+            machines: machines,
+            window: nsWindow,
+            noticeWindow: .project(model.id)
+        )
+        rows.onOpen = { [weak menu] root in
+            menu?.close()
+            openRecent(root)
+        }
+        rows.onRename = { [weak menu] root in menu?.beginRename(root) }
+        rows.onWorkspaceSettings = { [weak menu] root in
+            menu?.close()
+            Task {
+                guard let project = await projectList.projectForSettings(root) else { return }
+                // The window of a project that was just opened appears on the next observation pass.
+                await Task.yield()
+                hooks.openWorkspaceSettings?(project)
+            }
+        }
+        rows.onListChanged = { [weak menu, weak model] in
+            guard let model else { return }
+            menu?.reload(projectList.pickerList(for: model))
+        }
+        rows.onDialog = { [weak menu] in menu?.close() }
+        pickerRows = rows
+        menu.rowMenu = { [weak rows] root in rows?.entries(for: root) ?? [] }
+        menu.onRename = { root, name in projectList.app.renameKnownProject(root, to: name) }
         // The menu hangs from where the tabs end: 8 left of "+".
         let anchor = openButton.frame.insetBy(dx: -TitleBarMetrics.openGap, dy: 0)
         menu.show(in: nsWindow, anchor: convert(anchor, to: nil)) { [weak self] in

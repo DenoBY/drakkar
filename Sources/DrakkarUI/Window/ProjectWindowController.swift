@@ -133,6 +133,21 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         return controllers.first { $0.model === window }
     }
 
+    /// Closes the tab of `project` in this window, asking first when its agents work unless `asking` is false; `then`
+    /// runs once it is closed.
+    package func close(_ project: ProjectStore, asking: Bool = true, then: (() -> Void)? = nil) {
+        ProjectClosing.close(project, store: store, hooks: hooks, in: window, asking: asking, then: then)
+    }
+
+    /// Returns the command lines of the programs running in front of the shells in the tabs of `project`.
+    ///
+    /// Such as `npm run dev`; a program whose command line is unknown is left out.
+    package func runningPrograms(of project: ProjectStore) -> [String] {
+        let tabs = project.tabs
+        let foregrounds = pool.foregrounds(in: tabs)
+        return tabs.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }.flatMap(\.names)
+    }
+
     /// Puts `project` in front in this window: its tab selected, showing its place; a hidden repository of a folder of
     /// several shows the folder.
     package func bringToFront(_ project: ProjectStore) {

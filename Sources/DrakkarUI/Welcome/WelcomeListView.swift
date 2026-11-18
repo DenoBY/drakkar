@@ -19,6 +19,8 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     private let list = FlippedView()
     private let noMatch = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private var rows: [(row: WelcomeRow, view: any WelcomeListRow)] = []
+    /// The menu of the row last right-clicked, whose items act after it closes.
+    private var rowMenu: ProjectRowMenu?
     private var loop: ObservationLoop?
     /// The rows changed while the window was off screen; they are built when it shows again.
     private var isStale = false
@@ -235,82 +237,13 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
 
     func projectMenu(_ row: WelcomeProjectRow, at point: NSPoint?, anchor: NSView) {
         guard let window else { return }
-        let rename: () -> Void = { [weak self] in self?.welcome.beginRename(row.root) }
-        let settings: () -> Void = { [weak self] in self?.onWorkspaceSettings?(row.root) }
-        let reveal: () -> Void = { NSWorkspace.shared.activateFileViewerSelecting([row.root]) }
-        let remove: () -> Void = { [weak self] in self?.welcome.app.removeKnownProject(row.root) }
-        var entries: [MenuEntry] = [
-            .item(moveToGroup(row)),
-            .item(
-                item(
-                    "Rename…",
-                    icon: .pencil,
-                    hint: "Renames it in this list; the folder stays as it is",
-                    action: rename
-                )
-            ),
-            .item(item("Reveal in Finder", icon: .reveal, action: reveal)),
-            .item(
-                item("Workspace settings…", icon: .gear, action: settings)
-            ),
-        ]
-        // A project that lives only on a server has no folder in the Finder.
-        if machines?.serverOnly[row.root.standardizedFileURL] != nil { entries.remove(at: 2) }
-        // Its machines' items have a group of their own: Remove from <machine>… is not Remove from list.
-        let places =
-            machines.map { machines in
-                machines.placeEntries(
-                    forProjectAt: row.root,
-                    removable: machines.serverPlaces(of: row.root).map(\.machine.name)
-                )
-            } ?? []
-        if !places.isEmpty { entries += [.divider] + places }
-        entries += [
-            .divider,
-            .item(
-                item(
-                    "Remove from list",
-                    icon: .close,
-                    hint: "Files and sessions stay where they are; Open folder brings it back",
-                    action: remove
-                )
-            ),
-        ]
-        show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: point, anchor: anchor)
-    }
-
-    /// Move to group ›: its groups open in a submenu to the left of the project menu.
-    private func moveToGroup(_ row: WelcomeProjectRow) -> MenuItem {
-        var move = item("Move to group", icon: .folder, more: true) {}
-        move.submenu = { [weak self] in self?.moveMenu(row) ?? PopupMenu([], width: WelcomeMetrics.submenuWidth) }
-        return move
-    }
-
-    private func moveMenu(_ row: WelcomeProjectRow) -> PopupMenu {
-        var entries: [MenuEntry] = welcome.app.groupNames.map { name in
-            var entry = item(name) { [weak self] in self?.welcome.app.moveKnownProject(row.root, toGroup: name) }
-            entry.tick = row.group == name
-            return .item(entry)
-        }
-        if !entries.isEmpty { entries.append(.divider) }
-        if row.group != nil {
-            entries.append(
-                .item(
-                    item("No group", icon: .minus) { [weak self] in
-                        self?.welcome.app.moveKnownProject(row.root, toGroup: nil)
-                    }
-                )
-            )
-        }
-        entries.append(
-            .item(
-                item("New group…", icon: .plus) { [weak self] in
-                    self?.welcome.beginNewGroup(.project(row.root))
-                }
-            )
-        )
-        entries.insert(.header("Move to group"), at: 0)
-        return PopupMenu(entries, width: WelcomeMetrics.submenuWidth)
+        let menu = ProjectRowMenu(welcome: welcome, machines: machines, window: window, noticeWindow: .welcome)
+        menu.onOpen = { [weak self] root in self?.openProject(root) }
+        menu.onRename = { [weak self] root in self?.welcome.beginRename(root) }
+        menu.onWorkspaceSettings = { [weak self] root in self?.onWorkspaceSettings?(root) }
+        menu.onNewGroup = { [weak self] root in self?.welcome.beginNewGroup(.project(root)) }
+        rowMenu = menu
+        show(PopupMenu(menu.entries(for: row.root), width: ProjectRowMenu.width), in: window, at: point, anchor: anchor)
     }
 
     func groupMenu(_ row: WelcomeGroupRow, at point: NSPoint?, anchor: NSView) {

@@ -104,17 +104,6 @@ extension AppStore {
         updateKnownProject(root) { $0.group = group }
     }
 
-    /// Drops a project from the Welcome list, and the review notes kept for it unless it is open; files
-    /// and sessions stay where they are.
-    package func removeKnownProject(_ root: URL) {
-        let key = PathKey.normalized(root)
-        knownProjects.removeAll { PathKey.normalized($0.root) == key }
-        // An open project's review holds its notes and would write them back.
-        if project(at: root) == nil { reviews?.forgetNotes(ofProject: root) }
-        // Its saved tabs stay: Open folder brings the project back with them.
-        scheduleSave()
-    }
-
     /// Adds a group, with `root` in it when given.
     ///
     /// - Returns: The name used: `name` trimmed, `New group` when empty, with a number when taken.

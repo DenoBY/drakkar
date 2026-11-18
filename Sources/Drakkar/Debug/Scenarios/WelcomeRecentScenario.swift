@@ -19,11 +19,13 @@ enum WelcomeRecentScenario {
             "Sources/DrakkarModel/Project/Project.swift",
             "Sources/DrakkarState/App/WelcomeStore.swift",
             "Sources/DrakkarState/App/AppStore+Welcome.swift",
+            "Sources/DrakkarState/App/AppStore+ProjectRemoval.swift",
             "Sources/DrakkarUI/Welcome/",
         ),
         summary:
             "Three projects closed, two moved to a group; beta, then alpha, then beta again from Finder: Welcome "
-            + "lists beta before alpha in the group, and state.json keeps when each was opened"
+            + "lists beta before alpha in the group, and state.json keeps when each was opened; gamma's menu, Remove "
+            + "from list and Undo in its notice put it back"
     ) { s in
         let (alpha, beta, gamma) = try await s.prepare("Make the repositories alpha, beta and gamma") {
             (
@@ -90,6 +92,48 @@ enum WelcomeRecentScenario {
                 "beta after alpha after gamma in state.json",
                 got: "\(times)"
             )
+        }
+        try await removeAndUndo("gamma", in: welcome, names: names, s: s)
+    }
+
+    /// The row's menu, in the draft's order; Remove from list takes only the row, Undo in its notice puts it back.
+    private static func removeAndUndo(
+        _ project: String,
+        in welcome: NSWindow,
+        names: [String],
+        s: ScenarioContext
+    ) async throws {
+        try await s.step("Right-click \(project)") {
+            try s.user.rightClick(try row(of: project, in: welcome, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.menuItems(in: welcome).compactMap { $0.accessibilityLabel() },
+                [
+                    "Open", "Reveal in Finder", "Copy path", "Move to group", "Rename…", "Workspace settings…",
+                    "Remove from list", "Move to Trash…",
+                ],
+                "the row's menu"
+            )
+        }
+        await s.shot("row-menu", of: welcome)
+        try await s.step("Click Remove from list") {
+            try s.user.press(try s.ui.menuItem("Remove from list", in: welcome))
+        } expect: {
+            let listed = listed(in: welcome, names: names, s: s)
+            try s.check(!listed.contains(project), "\(project) off the list", got: "\(listed)")
+            _ = try s.notice(
+                "\(project) removed from the list",
+                saying: "The folder stays; Open folder brings it back.",
+                in: welcome
+            )
+        }
+        await s.shot("removed-from-list", of: welcome)
+        try await s.step("Click Undo in the notice") {
+            let notice = try s.notice("\(project) removed from the list", in: welcome)
+            try s.user.press(try s.ui.button("Undo", in: welcome, inside: notice))
+        } expect: {
+            let listed = listed(in: welcome, names: names, s: s)
+            try s.check(listed.contains(project), "\(project) back on the list", got: "\(listed)")
         }
     }
 

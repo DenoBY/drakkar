@@ -17,6 +17,8 @@ package enum Icon: Sendable, CaseIterable {
     case server, mac
     /// A key: the key a server signs in to its hostings with.
     case key
+    /// What Drakkar keeps of a project: its tabs, Backlog, notes and settings.
+    case database
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -126,6 +128,8 @@ package enum Icon: Sendable, CaseIterable {
                 + "a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 7h2M7 17h2"
         case .mac: "M6 5h12a2 2 0 0 1 2 2v9H4V7a2 2 0 0 1 2-2zM2 19h20"
         case .key: "M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-1-3 9-9M17 6l3 3M14 9l2 2"
+        case .database:
+            "M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"
         // Material Icons `auto_fix_high` (Apache 2.0, notice in `Licenses/material-design-icons-Apache-2.0.txt`):
         // a wand and three sparks, filled, without a stroke.
         case .magicWand:

@@ -477,10 +477,17 @@ package final class PopupMenu: Surface, OverlayMenu {
     ///   - window: The window to show it in.
     ///   - anchor: The control that opened it, in window coordinates; `nil` with `.at`.
     ///   - placement: Where the menu goes.
+    ///   - kept: A menu it opens over, such as the project menu under "+" for a row's menu: it stays open under it.
     ///   - onClose: Runs when the menu closes for any reason, before an item's action.
-    package func show(in window: NSWindow, anchor: NSRect?, placement: Placement, onClose: (() -> Void)? = nil) {
+    package func show(
+        in window: NSWindow,
+        anchor: NSRect?,
+        placement: Placement,
+        keeping kept: NSView? = nil,
+        onClose: (() -> Void)? = nil
+    ) {
         guard let host = OverlayHost.of(window) else { return }
-        host.dismissMenus(keepingPanels: true)
+        host.dismissMenus(keepingPanels: true, keeping: kept)
         self.host = host
         self.onClose = onClose
         let available = host.bounds.height - DesignTokens.Space.s16 * 2
