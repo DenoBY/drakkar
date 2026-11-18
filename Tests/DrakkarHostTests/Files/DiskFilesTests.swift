@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -344,6 +345,24 @@ struct ProjectFilesTests {
         #expect(lines.allSatisfy { $0.text == "hit" })
     }
 
+    @Test("Cancelling a search ends its git at once: a keystroke does not wait for the search of the text before")
+    func cancelledSearchEndsGit() async throws {
+        let git = HangingGrep()
+        let files = DiskFiles(runner: git)
+        let search = Task {
+            try await files.search(
+                TextSearchRequest(pattern: "hit"),
+                in: URL(filePath: "/tmp"),
+                isRepository: true,
+                limit: 20
+            )
+        }
+        #expect(await eventually { git.state.withLock { $0.started } })
+        search.cancel()
+        await #expect(throws: CancellationError.self) { try await search.value }
+        #expect(git.state.withLock { $0.ended })
+    }
+
     @Test("A folder reads without .git and .DS_Store, in any order; links show their target and loops are found")
     func folderEntries() async throws {
         let folder = try await TempRepository()
@@ -500,5 +519,17 @@ struct ProjectFilesTests {
         #expect(skipped.map(\.path) == ["index.js"])
         let searched = try await files.search(everything, in: folder.url, isRepository: false, limit: 10)
         #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js", "Vendor/ws/index.php"])
+    }
+}
+
+/// A `git grep` that prints nothing and never ends, until its reader leaves.
+private final class HangingGrep: ProcessRunner {
+    let state = Mutex<(started: Bool, ended: Bool)>((false, false))
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        AsyncThrowingStream { continuation in
+            state.withLock { $0.started = true }
+            continuation.onTermination = { _ in self.state.withLock { $0.ended = true } }
+        }
     }
 }

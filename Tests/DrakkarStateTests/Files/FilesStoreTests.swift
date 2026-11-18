@@ -212,9 +212,18 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     /// What a search finds and how long it takes, by the folder it is narrowed to; "" is the whole copy.
     let searches = Mutex<[String: (delay: Duration, lines: [GrepLine])]>([:])
 
+    /// The patterns of the searches that started, and of those cancelled before they answered.
+    let searched = Mutex<(started: [String], cancelled: [String])>(([], []))
+
     func search(_ request: TextSearchRequest, in root: URL, isRepository: Bool, limit: Int) async throws -> [GrepLine] {
         guard let answer = searches.withLock({ $0[request.folder ?? ""] }) else { return [] }
-        if answer.delay > .zero { try await Task.sleep(for: answer.delay) }
+        searched.withLock { $0.started.append(request.pattern) }
+        do {
+            if answer.delay > .zero { try await Task.sleep(for: answer.delay) }
+        } catch {
+            searched.withLock { $0.cancelled.append(request.pattern) }
+            throw error
+        }
         return answer.lines
     }
 }
@@ -860,6 +869,24 @@ struct FilesStoreTests {
         await slow.value
         #expect(search.hits.map(\.path) == ["b.py"])
         #expect(!search.isSearching)
+    }
+
+    @Test("A keystroke cancels the search still running for the text before it, and closing cancels the last")
+    func typingCancelsTheSearchBefore() async {
+        let (store, _) = await makeStore()
+        files.searches.withLock { $0[""] = (.seconds(600), [GrepLine(path: "b.py", line: 2, text: "order")]) }
+        let search = store.search
+        search.query = TextQuery("ord")
+        search.schedule()
+        #expect(await eventually { files.searched.withLock { $0.started } == ["ord"] })
+        search.query = TextQuery("orde")
+        search.schedule()
+        #expect(await eventually { files.searched.withLock { $0.cancelled } == ["ord"] })
+        #expect(await eventually { files.searched.withLock { $0.started } == ["ord", "orde"] })
+        search.cancel()
+        #expect(await eventually { files.searched.withLock { $0.cancelled } == ["ord", "orde"] })
+        #expect(await eventually { !search.isSearching })
+        #expect(search.hits.isEmpty)
     }
 
     @Test("Find in files says a broken regular expression is the reason it found nothing, until the query runs")

@@ -126,6 +126,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     /// Closes the panel and stops its search and preview.
     package func close() {
         previewTask?.cancel()
+        search.cancel()
         host?.dismiss(self)
         host = nil
         loop?.cancel()

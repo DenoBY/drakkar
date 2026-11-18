@@ -89,14 +89,24 @@ package final class FileSearch {
         store.map { $0.active?.copy ?? $0.copyPath }
     }
 
-    /// Runs the search again after a short pause, as the query is typed.
+    /// The pause after a keystroke before the search runs: a search of an ordinary project takes about as long, and
+    /// each keystroke cancels the one before, its git with it.
+    static let typingPause = Duration.milliseconds(80)
+
+    /// Runs the search again after a short pause, as the query is typed; a search still running stops.
     package func schedule() {
         task?.cancel()
         task = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(200))
+            try? await Task.sleep(for: Self.typingPause)
             guard !Task.isCancelled else { return }
             await self?.run()
         }
+    }
+
+    /// Stops the search scheduled or running, as the panel closes: its hits stay for the next time it opens.
+    package func cancel() {
+        task?.cancel()
+        task = nil
     }
 
     /// Searches now.
