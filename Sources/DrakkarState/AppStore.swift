@@ -1458,6 +1458,17 @@ package final class AppStore {
         preferences.filter { $0.flow == slug }.map(\.root)
     }
 
+    /// The flows the projects' checkouts name: this Mac's, then those on servers whose preferences the app read.
+    func flowChoices() -> [FlowChoice] {
+        let here = preferences.compactMap { entry in
+            entry.flow.map { FlowChoice(root: entry.root, host: nil, flow: $0) }
+        }
+        let there = placePreferences.flatMap { host, entries in
+            entries.compactMap { entry in entry.flow.map { FlowChoice(root: entry.root, host: host, flow: $0) } }
+        }
+        return here + there
+    }
+
     /// The flow slugs Settings and project preferences name, whether or not a flow has them.
     func namedFlowSlugs() -> Set<String> {
         Set(preferences.compactMap(\.flow)).union([settings.defaultFlow])

@@ -59,12 +59,36 @@ extension FlowsStore {
         setFlow(assignedFlow(forProject: root) == slug ? nil : slug, forProject: root)
     }
 
-    /// The flow the project at `root` names other than the default, `nil` when it follows the default.
-    private func ownFlow(forProject root: URL) -> Flow? {
+    /// The flow the project at `root` adds to the default, `nil` when it runs the default alone.
+    func ownFlow(forProject root: URL) -> Flow? {
         guard let flow = assignedFlow(forProject: root).flatMap(flow(_:)), flow.slug != defaultFlow?.slug else {
             return nil
         }
         return flow
+    }
+
+    /// The slugs of the flows more than one project has as its own: an agent changes only its project's own flow,
+    /// and only while no other project has it.
+    ///
+    /// A project counts once over its checkouts: this Mac's and those on servers whose preferences the app read.
+    var sharedFlows: Set<String> {
+        guard let app else { return [] }
+        let base = defaultFlow?.slug
+        var owners: [String: Set<String>] = [:]
+        for choice in app.flowChoices() where choice.flow != base {
+            owners[choice.flow, default: []].insert(projectKey(choice.root, on: choice.host))
+        }
+        return Set(owners.filter { $0.value.count > 1 }.keys)
+    }
+
+    /// One key for every checkout of a project Drakkar knows: its root here; else the checkout's own.
+    private func projectKey(_ root: URL, on host: HostID?) -> String {
+        let key = PathKey.normalized(root)
+        let known = app?.knownProjects.first { project in
+            guard let host else { return PathKey.normalized(project.root) == key }
+            return project.places.contains { $0.hostId == host && PathKey.normalized($0.path) == key }
+        }
+        return known.map { PathKey.normalized($0.root) } ?? "\(host?.rawValue ?? ""):\(key)"
     }
 
     private func projectName(_ root: URL) -> String {
@@ -74,4 +98,14 @@ extension FlowsStore {
             ?? app?.knownProjects.first { PathKey.normalized($0.root) == key }
         return known?.name ?? root.lastPathComponent
     }
+}
+
+/// The flow a project's checkout names as its own.
+struct FlowChoice {
+    /// The checkout's folder on its machine.
+    let root: URL
+    /// The server it is on, `nil` for this Mac.
+    let host: HostID?
+    /// The flow's slug.
+    let flow: String
 }

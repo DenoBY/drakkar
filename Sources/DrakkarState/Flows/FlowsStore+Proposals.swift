@@ -6,7 +6,9 @@ import Foundation
 // The changes of the flows the agents of a host asked for (`flows.proposals`): the host keeps them until the Mac takes
 // them, and the Mac applies each as a change its own agent made through the flow tools: nothing that runs is allowed
 // by it, a line that runs something waits for the user's Allow, and the notice offers Allow and Undo as for an agent
-// of this Mac. What the flow tools refuse an agent, the Mac refuses a proposal too.
+// of this Mac. What the flow tools refuse an agent, the Mac refuses a proposal too: an agent of a project changes only
+// its project's own flow, while no other project has it, and creates one only while the project has none, the new
+// flow then becoming its own.
 extension FlowsStore {
     /// Applies the proposals of `host` that the store has not taken yet, then tells the host they are taken; one taken
     /// before that the host tells again is told taken again.
@@ -35,13 +37,26 @@ extension FlowsStore {
     /// Applies `proposal` as a change of its agent, and shows it.
     private func apply(_ proposal: FlowProposal, from host: FlowsHost) async {
         do throws(FlowProposalRefusal) {
+            let scope = try await scope(of: proposal, from: host)
             switch proposal.change {
-            case .saveLine(let slug, let line): try await saveLine(line, in: slug, proposal, from: host)
-            case .deleteLine(let slug, let id): try await deleteLine(id, in: slug, proposal, from: host)
-            case .saveSet(let slug, let set): try await saveSet(set, in: slug, proposal, from: host)
-            case .createFlow(let name): try await makeFlow(named: name, from: nil, proposal, host: host)
-            case .duplicateFlow(let slug, let name): try await makeFlow(named: name, from: slug, proposal, host: host)
-            case .renameFlow(let slug, let name): try await renameFlow(slug, to: name, proposal, from: host)
+            case .saveLine(let slug, let line):
+                try scope.check(slug, shared: sharedFlows)
+                try await saveLine(line, in: slug, proposal, from: host)
+            case .deleteLine(let slug, let id):
+                try scope.check(slug, shared: sharedFlows)
+                try await deleteLine(id, in: slug, proposal, from: host)
+            case .saveSet(let slug, let set):
+                try scope.check(slug, shared: sharedFlows)
+                try await saveSet(set, in: slug, proposal, from: host)
+            case .createFlow(let name):
+                if case .project(_, let own?) = scope { throw FlowProposalRefusal("a second flow of \(own)") }
+                try await makeFlow(named: name, from: nil, proposal, host: host, scope: scope)
+            case .duplicateFlow(let slug, let name):
+                try scope.check(slug, shared: sharedFlows)
+                try await makeFlow(named: name, from: slug, proposal, host: host, scope: .everything)
+            case .renameFlow(let slug, let name):
+                try scope.check(slug, shared: sharedFlows)
+                try await renameFlow(slug, to: name, proposal, from: host)
             }
         } catch {
             Self.proposalLog.error("A proposal of a flow change was refused", detail: error.reason)
@@ -91,10 +106,15 @@ extension FlowsStore {
         notify(title, about: proposal, from: host, flow: slug, undo: undo)
     }
 
-    /// Creates the flow `name`, a copy of the flow `source` when there is one.
-    private func makeFlow(named name: String, from source: String?, _ proposal: FlowProposal, host: FlowsHost)
-        async throws(FlowProposalRefusal)
-    {
+    /// Creates the flow `name`, a copy of the flow `source` when there is one; a new flow of an agent of a project
+    /// becomes that project's own.
+    private func makeFlow(
+        named name: String,
+        from source: String?,
+        _ proposal: FlowProposal,
+        host: FlowsHost,
+        scope: ProposalScope
+    ) async throws(FlowProposalRefusal) {
         let copied = try source.map { (slug) throws(FlowProposalRefusal) in try flow(named: slug).slug }
         let slug = try await perform { () throws(FlowStoreError) -> String in
             if let copied {
@@ -104,6 +124,7 @@ extension FlowsStore {
             }
         }
         guard let made = flow(slug) else { return }
+        if case .project(let root, _) = scope { await choose(slug, forProject: root, on: host) }
         let undo = remember(.createdFlow(slug, lines: made.lines), by: proposal.agent)
         let title = "\(proposal.agent.name) \(copied == nil ? "created" : "duplicated") a flow · \(made.name)"
         notify(title, about: proposal, from: host, flow: slug, undo: undo)
@@ -123,6 +144,54 @@ extension FlowsStore {
             flow: slug,
             undo: undo
         )
+    }
+
+    // MARK: - Scope
+
+    /// What the agent of `proposal` may change: every flow for one outside a project, else its project's own flow, as
+    /// the project's checkout on `host` names it.
+    private func scope(of proposal: FlowProposal, from host: FlowsHost) async throws(FlowProposalRefusal)
+        -> ProposalScope
+    {
+        guard let workspace = proposal.workspace else { return .everything }
+        let root = URL(filePath: workspace.project, directoryHint: .isDirectory)
+        guard let assigned = await assignedFlow(of: root, on: host) else {
+            throw FlowProposalRefusal("the flow of its project is not known here")
+        }
+        let own = assigned.flatMap(flow(_:)).flatMap { $0.slug == defaultFlow?.slug ? nil : $0.slug }
+        return .project(root: root, own: own)
+    }
+
+    /// The flow the checkout at `root` on `host` names, `.some(nil)` for none; `nil` when its server's preferences
+    /// can't be read.
+    private func assignedFlow(of root: URL, on host: FlowsHost) async -> String?? {
+        guard case .server = host, app?.serverPlace(at: PathKey.normalized(root)) == nil else {
+            return .some(assignedFlow(forProject: root))
+        }
+        guard let client = hosts[host]?.client,
+            let entries = await HostProjectPreferences(client: client).load()
+        else { return nil }
+        let key = PathKey.normalized(root)
+        return .some(entries.first { PathKey.normalized($0.root) == key }?.flow)
+    }
+
+    /// Makes `slug` the own flow of the checkout at `root` on `host`: through the window's store of its place when it
+    /// shows one, else on its server directly.
+    private func choose(_ slug: String, forProject root: URL, on host: FlowsHost) async {
+        guard case .server = host, app?.serverPlace(at: PathKey.normalized(root)) == nil else {
+            setFlow(slug, forProject: root)
+            return
+        }
+        guard let client = hosts[host]?.client else { return }
+        let storage = HostProjectPreferences(client: client)
+        let key = PathKey.normalized(root)
+        let kept = await storage.load()?.first { PathKey.normalized($0.root) == key }
+        let previous = kept ?? ProjectPreferences(root: root)
+        var chosen = previous
+        chosen.flow = slug
+        storage.keep(chosen, previous: previous)
+        await storage.flush()
+        scheduleSync()
     }
 
     /// The flow `slug`, or a refusal.
@@ -213,6 +282,22 @@ extension FlowsStore {
     }
 
     private static let proposalLog = DrakkarLog(.flows)
+}
+
+/// What the agent of a proposal may change, as the flow tools let it.
+enum ProposalScope {
+    /// Every flow: an agent outside a project.
+    case everything
+    /// The own flow of the project at `root`, by its slug; `nil` while it has none.
+    case project(root: URL, own: String?)
+
+    /// Refuses a change of the flow `slug` the agent may not make: another flow than its project's own, or one in
+    /// `shared`, which other projects have too.
+    func check(_ slug: String, shared: Set<String>) throws(FlowProposalRefusal) {
+        guard case .project(_, let own) = self else { return }
+        guard own == slug else { throw FlowProposalRefusal("a flow that is not its project's own") }
+        if shared.contains(slug) { throw FlowProposalRefusal("a flow other projects have too") }
+    }
 }
 
 /// Why the Mac did not apply a proposal: what it would change is gone, or the flow tools refuse it.

@@ -19,6 +19,9 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
     ///
     /// Their folders are the Mac's, as it allowed them: a host links only those it has itself.
     package var plugins: [String: [FlowPluginLink]]?
+    /// The slugs of the flows more than one project has as its own, sorted, which only the user changes; `nil` for
+    /// none, and from a Mac that tells none.
+    package var shared: [String]?
     /// The copy's version: the SHA-256 of what it holds, the same for the same flows on every machine.
     package var version: String
 
@@ -29,17 +32,20 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
     ///   - awaiting: The lines that wait for the user's Allow.
     ///   - defaultFlow: The flow of a project that names none.
     ///   - plugins: The imported plugins each flow links, by the flow's slug.
+    ///   - shared: The flows more than one project has as its own.
     package init(
         flows: [Flow],
         awaiting: Set<FlowLineRef>,
         defaultFlow: String?,
-        plugins: [String: [FlowPluginLink]] = [:]
+        plugins: [String: [FlowPluginLink]] = [:],
+        shared: Set<String> = []
     ) {
         self.flows = flows
         self.awaiting = awaiting.sorted { ($0.flow, $0.line) < ($1.flow, $1.line) }
         self.defaultFlow = defaultFlow
         let linked = plugins.filter { !$0.value.isEmpty }
         self.plugins = linked.isEmpty ? nil : linked
+        self.shared = shared.isEmpty ? nil : shared.sorted()
         version = ""
         version = Self.version(of: self)
     }

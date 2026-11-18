@@ -6,8 +6,9 @@
 
 /// The flow tools of Drakkar's MCP server: read and change the flows that set how agents work.
 ///
-/// The caller is the agent of a Drakkar pane, whichever agent it is; "its" flow is the flow of that
-/// pane's project. The wording names no agent, so every agent Drakkar runs can share the tools.
+/// The caller is the agent of a Drakkar pane, whichever agent it is; "its" flow is the own flow of that
+/// pane's project, which Drakkar adds to the default flow, the only one an agent of a project reaches
+/// (``FlowToolAnswers``). The wording names no agent, so every agent Drakkar runs can share the tools.
 /// Every changing tool says to use it only when the user asks, so an agent does not rewrite its own
 /// rules on a whim. Lines that run something wait for the user's Allow in Drakkar after any save
 /// made here; nothing here touches git or files outside the flows.
@@ -21,9 +22,10 @@ package enum FlowMCPTools {
 
     /// Every flow tool name.
     ///
-    /// None picks the flow a project uses or the default flow: an agent nudged
-    /// by a repository must not move a project onto a flow whose commands are already allowed, so
-    /// only the user does that, in Settings › Flows.
+    /// None moves a project onto a flow there is or picks the default flow: an agent nudged by a
+    /// repository must not move a project onto a flow whose commands are already allowed, so only the
+    /// user does that, in Settings › Flows. A flow an agent creates is empty, and becomes its
+    /// project's own only while the project has none.
     package static let names: Set<String> = [flowsList, flowGet, flowLineSave, flowLineDelete, flowSave, flowSetSave]
 
     /// The keys of a line's file header besides `kind`, `title` and `enabled`, as `flow_line_save`
@@ -52,15 +54,31 @@ package enum FlowMCPTools {
         guard inScratch else { return projectDefinitions }
         return projectDefinitions.map { tool in
             var tool = tool
-            tool.description = tool.description.replacing(
-                "Without `flow`, this project's flow.",
-                with: "You, the agent, are in Scratch, with no project of your own: name the flow."
-            )
-            if tool.name == flowsList { tool.description += " In Scratch no flow is this project's." }
+            switch tool.name {
+            case flowsList: tool.description = scratchList
+            case flowSave: tool.description = scratchSave
+            default:
+                tool.description = tool.description.replacing(
+                    "Without `flow`, this project's own flow; you, the agent, reach no other.",
+                    with: "You, the agent, are in Scratch, with no project of your own: name the flow."
+                )
+            }
             tool.inputSchema = namingFlow(tool.inputSchema)
             return tool
         }
     }
+
+    /// `flows_list` for the agent of Scratch, which reaches every flow.
+    private static let scratchList =
+        "List the Drakkar flows: named lists of rules, skills, roles and checks that set how you, the agent, work in "
+        + "a project. Shows which flow is the default (run by every project, a project's own flow added to it), the "
+        + "projects that chose each, and each flow's sets. Only the user changes which flow a project has, in "
+        + "Settings › Flows. In Scratch no flow is this project's."
+
+    /// `flow_save` for the agent of Scratch.
+    private static let scratchSave =
+        "Create, rename or duplicate a Drakkar flow. A new flow is empty; a duplicate copies every line. Neither is "
+        + "used by a project until the user picks it in Settings › Flows." + onlyWhenAsked
 
     /// `schema`, whose `flow` argument, if any, says that the flow must be named.
     private static func namingFlow(_ schema: JSONValue) -> JSONValue {
@@ -77,10 +95,11 @@ package enum FlowMCPTools {
         [
             MCPTool(
                 name: flowsList,
-                description: "List the Drakkar flows: named lists of rules, skills, roles and checks that set how "
-                    + "you, the agent, work in a project. Shows which flow is the default (used by every project that "
-                    + "chose none), which one this project uses, the projects that chose each, and each flow's sets. "
-                    + "Only the user changes which flow a project uses, in Settings › Flows.",
+                description: "List this project's own Drakkar flow, with its sets: a named list of rules, skills, "
+                    + "roles and checks that Drakkar adds to the default flow every project runs, to set how you, the "
+                    + "agent, work here. Empty while the project has none; `shared` tells whether other projects "
+                    + "have it too. The default flow, and which flow a project has, only the user changes, in "
+                    + "Settings › Flows.",
                 inputSchema: ["type": "object", "properties": [:]]
             ),
             MCPTool(
@@ -88,7 +107,8 @@ package enum FlowMCPTools {
                 description: "Show a Drakkar flow with its sets and every line: kind, title, whether it is on "
                     + "(`enabled`, its own switch), its set, its fields and text, whether it waits for the user's "
                     + "Allow, and `active`: whether it works now (on, its set on, its role on for role-done, not "
-                    + "waiting for Allow). Without `flow`, this project's flow." + setsNote,
+                    + "waiting for Allow). Without `flow`, this project's own flow; you, the agent, reach no other."
+                    + setsNote,
                 inputSchema: [
                     "type": "object",
                     "properties": ["flow": flowProperty],
@@ -126,9 +146,11 @@ package enum FlowMCPTools {
             ),
             MCPTool(
                 name: flowSave,
-                description: "Create, rename or duplicate a Drakkar flow. A new flow is empty; a duplicate copies "
-                    + "every line. Neither is used by a project until the user picks it in Settings › Flows."
-                    + onlyWhenAsked,
+                description: "Create this project's own Drakkar flow, or rename or duplicate it. A new flow is empty "
+                    + "and becomes this project's own at once, added to the default flow; a project has one, so "
+                    + "create works only while it has none. A duplicate copies every line and is used by no project "
+                    + "until the user picks it in Settings › Flows. A flow other projects have too only the user "
+                    + "changes." + onlyWhenAsked,
                 inputSchema: [
                     "type": "object",
                     "properties": [

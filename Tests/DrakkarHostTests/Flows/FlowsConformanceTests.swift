@@ -207,7 +207,14 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func aServersAgentsFlowToolsReadTheCopyAndProposeTheirChangesToTheMac(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            _ = try await placedWithFlows([Self.copy([Self.rule])], on: host)
+            // The project's own flow, added to an empty Default: the only flow its agent reaches.
+            let copy = FlowsCopy(
+                flows: [Flow(slug: "default", name: "Default"), Flow(slug: "own", name: "Own", lines: [Self.rule])],
+                awaiting: [],
+                defaultFlow: nil
+            )
+            let fixture = try await placedWithFlows([copy], on: host)
+            try await choose("own", forProject: fixture.repository, on: host)
             let call = { (tool: String, arguments: String) in
                 let params = #"{"name":"\#(tool)","arguments":\#(arguments)}"#
                 let body = #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":\#(params)}"#
@@ -233,7 +240,9 @@ extension HostSuites.HostConformanceTests {
             #expect(answer["waiting_for_mac"] == true)
             let refused = try await call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","set":"nope"}"#)
             #expect(refused.isError)
-            #expect(refused.text == "Flow default has no set nope; flow_get lists its sets, flow_set_save creates one.")
+            #expect(refused.text == "Flow own has no set nope; flow_get lists its sets, flow_set_save creates one.")
+            let hidden = try await call(FlowMCPTools.flowGet, #"{"flow":"default"}"#)
+            #expect(hidden.isError && hidden.text == FlowToolAnswers.noFlow("default"), "\(hidden.text)")
             // The copy stays as the Mac sent it until the Mac takes the change.
             #expect(try await call(FlowMCPTools.flowGet, "{}").text.contains(#""enabled":true"#))
 
@@ -242,9 +251,22 @@ extension HostSuites.HostConformanceTests {
             var off = Self.rule
             off.enabled = false
             let proposed = try await HostFlows(client: client).proposals().map(\.change)
-            #expect(proposed == [.saveLine(flow: "default", line: off)])
+            #expect(proposed == [.saveLine(flow: "own", line: off)])
             await client.disconnect()
         }
+    }
+
+    /// Makes `slug` the own flow of the project at `root` in the host's preferences, as the user's Mac does.
+    private func choose(_ slug: String, forProject root: URL, on host: any HostUnderTest) async throws {
+        let client = client(of: host)
+        try await client.connect(over: try await host.connect())
+        let storage = HostProjectPreferences(client: client, delay: .zero)
+        let previous = ProjectPreferences(root: root)
+        var chosen = previous
+        chosen.flow = slug
+        storage.keep(chosen, previous: previous)
+        await storage.flush()
+        await client.disconnect()
     }
 
     /// Posts the hook of flow line `line`, as written for it, as the agent on the host's machine does, and returns the

@@ -8,9 +8,9 @@ import DrakkarProtocol
 #endif
 
 // The flow tools for the agents of a machine with no Mac of its own: they read the engine's copy of the Mac's flows,
-// and a change is checked as the Mac checks it and then only proposed (`HostEngine.propose`): the Mac takes it as its
-// agent's change, so what runs something waits for Allow there. Nothing changes in the copy meanwhile. This Mac's
-// window answers its agents' flow tools itself.
+// an agent reaching only its project's own flow, and a change is checked as the Mac checks it and then only proposed
+// (`HostEngine.propose`): the Mac takes it as its agent's change, so what runs something waits for Allow there.
+// Nothing changes in the copy meanwhile. This Mac's window answers its agents' flow tools itself.
 extension HostEngine {
     /// What a flow tool that changes the flows asks for: nothing, as the flow is that way already, or a change.
     private enum FlowAsk {
@@ -71,18 +71,19 @@ extension HostEngine {
         }
     }
 
-    /// What the flow tools answer and check by: the engine's copy of the Mac's flows, a project's flow being the one it
-    /// names, `assigned`.
+    /// What the flow tools answer and check by: the engine's copy of the Mac's flows, the project's own flow being the
+    /// one it names, `assigned`, unless that is the default.
     private static func flowToolAnswers(_ copy: FlowsCopy, assigned: String?) -> FlowToolAnswers {
         FlowToolAnswers(
             flows: copy.flows,
             defaultFlow: copy.flow(assigned: nil),
-            projectFlow: copy.flow(assigned: assigned),
+            projectFlow: copy.ownFlow(assigned: assigned),
             inScratch: false,
             awaiting: Set(copy.awaiting),
             reserved: FlowChecks.reservedNames,
-            // The engine knows the choices only of the projects it keeps: which projects chose a flow is unknown.
+            // Only the agent of Scratch hears which projects chose a flow, and a server's has no flow tools.
             chosenBy: nil,
+            shared: Set(copy.shared ?? []),
             // Without the transliteration of full Foundation, which a server's build lacks: the Mac's id of a title
             // in another script may differ.
             fold: { $0.lowercased() }
@@ -93,7 +94,7 @@ extension HostEngine {
         throws(FlowToolArgumentError) -> FlowAsk
     {
         let parsed = try FlowLineArguments.parse(arguments).get()
-        let flow = try answers.resolve(parsed.flow)
+        let flow = try answers.changeable(parsed.flow)
         let (line, existing) = try answers.line(parsed, in: flow)
         guard line != existing else { return .unchanged(FlowToolAnswers.unchanged(flow: flow.slug, "line", line.id)) }
         let answer: [String: JSONValue] = [
@@ -105,7 +106,7 @@ extension HostEngine {
     private static func lineDelete(_ arguments: [String: JSONValue], _ answers: FlowToolAnswers)
         throws(FlowToolArgumentError) -> FlowAsk
     {
-        let flow = try answers.resolve(try FlowToolArguments.flow(arguments))
+        let flow = try answers.changeable(try FlowToolArguments.flow(arguments))
         let line = try FlowToolAnswers.lineToDelete(try FlowToolArguments.required("id", in: arguments), in: flow)
         return .change(
             .deleteLine(flow: flow.slug, id: line.id),
@@ -121,14 +122,18 @@ extension HostEngine {
         // `flow_save` without `flow` creates, so only rename and duplicate name one.
         switch parsed.action {
         case .create:
-            return .change(.createFlow(name: parsed.name), ["name": name])
+            try answers.checkCreate()
+            return .change(.createFlow(name: parsed.name), ["name": name, "this_project": true])
         case .rename:
-            let flow = try answers.resolve(parsed.flow)
+            let flow = try answers.changeable(parsed.flow)
             return .change(.renameFlow(flow: flow.slug, name: parsed.name), ["flow": .string(flow.slug), "name": name])
         case .duplicate:
-            let flow = try answers.resolve(parsed.flow)
+            let flow = try answers.changeable(parsed.flow)
             let change = FlowProposalChange.duplicateFlow(flow: flow.slug, name: parsed.name)
-            return .change(change, ["flow": .string(flow.slug), "name": name])
+            let answer: [String: JSONValue] = [
+                "flow": .string(flow.slug), "name": name, "copy": .string(FlowToolAnswers.duplicateNote),
+            ]
+            return .change(change, answer)
         }
     }
 
@@ -136,7 +141,7 @@ extension HostEngine {
         throws(FlowToolArgumentError) -> FlowAsk
     {
         let parsed = try FlowSetArguments.parse(arguments).get()
-        let flow = try answers.resolve(parsed.flow)
+        let flow = try answers.changeable(parsed.flow)
         let existing = parsed.set.flatMap(flow.set(_:))
         let set = try answers.set(parsed, existing: existing, in: flow)
         guard set != existing else { return .unchanged(FlowToolAnswers.unchanged(flow: flow.slug, "set", set.id)) }

@@ -1,0 +1,147 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+/// The flow tools of a server's agent of a project: it reaches only its project's own flow, added to the default; a
+/// change of it is proposed to the Mac while no other project has it, and a flow it creates is proposed as the
+/// project's own while it has none.
+@Suite("Flow tools of a server's agent")
+struct ServerFlowToolTests {
+    private static let rule = FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Write tests."))
+
+    /// Default, Mine and Strict review, `shared` other projects' too.
+    private static func copy(shared: Set<String> = []) -> FlowsCopy {
+        FlowsCopy(
+            flows: [
+                Flow(slug: "default", name: "Default", lines: [rule]),
+                Flow(slug: "mine", name: "Mine", lines: [rule]),
+                Flow(slug: "strict", name: "Strict review", lines: [rule]),
+            ],
+            awaiting: [],
+            defaultFlow: nil,
+            shared: shared
+        )
+    }
+
+    /// A server whose project has `own` for its own flow, the Mac's flows sent.
+    private static func server(own: String?, shared: Set<String> = []) async throws -> ToolServer {
+        let server = try await ToolServer()
+        try await HostFlows(client: server.client).sync(copy(shared: shared))
+        if let own {
+            let storage = HostProjectPreferences(client: server.client, delay: .zero)
+            let previous = ProjectPreferences(root: server.repository)
+            var chosen = previous
+            chosen.flow = own
+            storage.keep(chosen, previous: previous)
+            await storage.flush()
+        }
+        return server
+    }
+
+    private static func json(_ text: String) -> JSONValue {
+        (try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))) ?? .null
+    }
+
+    /// The changes that wait for the Mac.
+    private static func proposed(on server: ToolServer) async throws -> [FlowProposalChange] {
+        try await HostFlows(client: server.client).proposals().map(\.change)
+    }
+
+    @Test("Without a flow of its own the list is empty; a flow it creates goes to the Mac as the project's own")
+    func noOwnFlow() async throws {
+        let server = try await Self.server(own: nil)
+        let list = await server.call(FlowMCPTools.flowsList)
+        #expect(Self.json(list.text)["flows"]?.arrayValue?.isEmpty == true, "\(list.text)")
+        #expect(Self.json(list.text)["note"]?.stringValue == FlowToolAnswers.noOwnFlow)
+        let get = await server.call(FlowMCPTools.flowGet)
+        #expect(get.isError && get.text == FlowToolAnswers.noOwnFlow)
+        let line = await server.call(FlowMCPTools.flowLineSave, #"{"flow":"default","id":"tests-first"}"#)
+        #expect(line.isError && line.text == FlowToolAnswers.noFlow("default"))
+
+        let created = await server.call(FlowMCPTools.flowSave, #"{"action":"create","name":"Docs"}"#)
+        #expect(!created.isError, "\(created.text)")
+        #expect(Self.json(created.text)["waiting_for_mac"] == true)
+        let proposals = try await HostFlows(client: server.client).proposals()
+        #expect(proposals.map(\.change) == [.createFlow(name: "Docs")])
+        // The Mac makes it the project's own: the proposal names the project.
+        #expect(proposals.first?.workspace?.project == server.repository.path(percentEncoded: false))
+        await server.finish()
+    }
+
+    @Test("Its own flow: read and changed through the Mac; Default, another flow and a second flow are refused")
+    func ownFlow() async throws {
+        let server = try await Self.server(own: "mine")
+        let list = Self.json(await server.call(FlowMCPTools.flowsList).text)
+        #expect(list["flows"]?.arrayValue?.compactMap { $0["flow"]?.stringValue } == ["mine"])
+        #expect(list["flows"]?.arrayValue?.first?["shared"] == false)
+
+        let saved = await server.call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","enabled":false}"#)
+        #expect(!saved.isError, "\(saved.text)")
+        for (tool, arguments) in [
+            (FlowMCPTools.flowGet, #"{"flow":"strict"}"#),
+            (FlowMCPTools.flowLineSave, #"{"flow":"strict","id":"tests-first","enabled":false}"#),
+            (FlowMCPTools.flowLineDelete, #"{"flow":"Default","id":"tests-first"}"#),
+            (FlowMCPTools.flowSetSave, #"{"flow":"strict","name":"Planning"}"#),
+            (FlowMCPTools.flowSave, #"{"action":"rename","flow":"strict","name":"Mine too"}"#),
+            (FlowMCPTools.flowSave, #"{"action":"duplicate","flow":"default","name":"Copy"}"#),
+        ] {
+            let refused = await server.call(tool, arguments)
+            #expect(refused.isError && refused.text.hasPrefix("Drakkar has no flow "), "\(tool) \(refused.text)")
+            #expect(!refused.text.contains("Strict review") && !refused.text.contains("mine"), "\(refused.text)")
+        }
+        let second = await server.call(FlowMCPTools.flowSave, #"{"action":"create","name":"Docs"}"#)
+        #expect(second.isError && second.text == FlowToolAnswers.hasOwnFlow("Mine"), "\(second.text)")
+        let renamed = await server.call(FlowMCPTools.flowSave, #"{"action":"rename","flow":"mine","name":"Mine 2"}"#)
+        #expect(!renamed.isError, "\(renamed.text)")
+
+        var off = Self.rule
+        off.enabled = false
+        #expect(
+            try await Self.proposed(on: server) == [
+                .saveLine(flow: "mine", line: off), .renameFlow(flow: "mine", name: "Mine 2"),
+            ]
+        )
+        await server.finish()
+    }
+
+    @Test("Its own flow other projects have too: read, never changed")
+    func sharedFlow() async throws {
+        let server = try await Self.server(own: "mine", shared: ["mine"])
+        let get = Self.json(await server.call(FlowMCPTools.flowGet).text)
+        #expect(get["shared"] == true && get["flow"]?.stringValue == "mine")
+        for (tool, arguments) in [
+            (FlowMCPTools.flowLineSave, #"{"id":"tests-first","enabled":false}"#),
+            (FlowMCPTools.flowLineDelete, #"{"id":"tests-first"}"#),
+            (FlowMCPTools.flowSetSave, #"{"name":"Planning"}"#),
+            (FlowMCPTools.flowSave, #"{"action":"rename","flow":"mine","name":"Careful"}"#),
+            (FlowMCPTools.flowSave, #"{"action":"duplicate","flow":"mine","name":"Copy"}"#),
+        ] {
+            let refused = await server.call(tool, arguments)
+            #expect(refused.isError && refused.text == FlowToolAnswers.sharedFlow("Mine"), "\(tool) \(refused.text)")
+        }
+        #expect(try await Self.proposed(on: server).isEmpty)
+        await server.finish()
+    }
+
+    @Test("The outputs of its flow tools name no other flow and no other project")
+    func namesNothingElse() async throws {
+        let server = try await Self.server(own: "mine")
+        var outputs = await server.engine.tools(forAgent: "main").filter { FlowMCPTools.names.contains($0.name) }
+            .map(\.description)
+        for (tool, arguments) in [
+            (FlowMCPTools.flowsList, "{}"), (FlowMCPTools.flowGet, "{}"), (FlowMCPTools.flowGet, #"{"flow":"x"}"#),
+            (FlowMCPTools.flowSave, #"{"action":"create","name":"New"}"#),
+        ] {
+            outputs.append(await server.call(tool, arguments).text)
+        }
+        for output in outputs {
+            for word in ["Strict review", "\"strict\"", "\"default\"", "chosen_by"] {
+                #expect(!output.contains(word), "\(word) in \(output)")
+            }
+        }
+        await server.finish()
+    }
+}

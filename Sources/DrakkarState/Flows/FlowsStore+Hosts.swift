@@ -36,7 +36,9 @@ extension FlowsStore {
             awaiting: awaitingApproval,
             defaultFlow: app?.settings.defaultFlow,
             // This Mac's imported plugins: a host links only those it has itself.
-            plugins: Dictionary(flows.map { ($0.slug, pluginLinks(of: $0)) }) { first, _ in first }
+            plugins: Dictionary(flows.map { ($0.slug, pluginLinks(of: $0)) }) { first, _ in first },
+            // A server's agents change their project's own flow only while it is not shared, as this Mac's do.
+            shared: sharedFlows
         )
     }
 

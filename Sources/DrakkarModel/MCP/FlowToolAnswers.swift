@@ -6,12 +6,16 @@
 
 /// What the flow tools answer and check, the same wherever they run: the Mac's window over its flows, and a machine's
 /// engine over its copy of them, which only proposes a change for the Mac to take (``waitsForMac``).
+///
+/// The agent of Scratch reaches every flow. An agent of a project reaches only its project's own flow, which Drakkar
+/// adds to the default flow: it never sees the default, another flow or another project, and changes its flow only
+/// while no other project has it too.
 package struct FlowToolAnswers: Sendable {
     /// Every flow.
     package var flows: [Flow]
-    /// The flow of a project that names none.
+    /// The flow every project runs.
     package var defaultFlow: Flow?
-    /// The flow of the caller's project; `nil` for the agent of Scratch, which has no project.
+    /// The own flow of the caller's project, added to the default flow; `nil` in Scratch and for a project with none.
     package var projectFlow: Flow?
     /// True for the agent of Scratch.
     package var inScratch: Bool
@@ -19,9 +23,11 @@ package struct FlowToolAnswers: Sendable {
     package var awaiting: Set<FlowLineRef>
     /// The words no line id or set id may start with.
     package var reserved: [String]
-    /// The names of the projects that chose a flow, by its slug; `nil` where they are unknown, which the answers leave
-    /// out.
+    /// The names of the projects that chose a flow, by its slug, which only the agent of Scratch is told; `nil` where
+    /// they are unknown, which the answers leave out.
     package var chosenBy: [String: [String]]?
+    /// The slugs of the flows more than one project has as its own: only the user changes those.
+    package var shared: Set<String>
     /// A title lowercased and folded to Latin as far as the machine can, for the id of a new line or set
     /// (``FlowSlug/make(fromFolded:taken:fallback:reserved:)``).
     package var fold: @Sendable (String) -> String
@@ -34,6 +40,7 @@ package struct FlowToolAnswers: Sendable {
         awaiting: Set<FlowLineRef>,
         reserved: [String],
         chosenBy: [String: [String]]?,
+        shared: Set<String> = [],
         fold: @escaping @Sendable (String) -> String
     ) {
         self.flows = flows
@@ -43,15 +50,39 @@ package struct FlowToolAnswers: Sendable {
         self.awaiting = awaiting
         self.reserved = reserved
         self.chosenBy = chosenBy
+        self.shared = shared
         self.fold = fold
     }
 
     // MARK: - Texts
 
-    /// Where an agent learns that only the user picks flows for projects.
+    /// Where the agent of Scratch learns that only the user picks flows for projects.
     package static let choiceNote =
         "Which flow a project uses, and the default flow, only the user changes, in Settings › Flows; "
         + "ask the user to do it there."
+
+    /// Where an agent of a project learns what its project's flow is to it.
+    package static let ownFlowNote =
+        "Drakkar adds this project's own flow to the default flow every project runs. The default flow, and which "
+        + "flow a project has, only the user changes, in Settings › Flows."
+
+    /// The answer about the flow of a project that has none of its own.
+    package static let noOwnFlow = "This project has no flow of its own yet; create one with flow_save if needed."
+
+    /// The refusal of a second flow of a project's own.
+    package static func hasOwnFlow(_ name: String) -> String {
+        "This project already has its flow \(name); change it with flow_line_save and flow_set_save."
+    }
+
+    /// The refusal of a change of a flow another project has too.
+    package static func sharedFlow(_ name: String) -> String {
+        "\(name) is shared with other projects: only the user changes it, in Settings › Flows."
+    }
+
+    /// The answer about a flow the caller does not reach, naming nothing else.
+    package static func noFlow(_ reference: String) -> String {
+        "Drakkar has no flow \(reference)."
+    }
 
     package static let noFlows = "Drakkar has no flows to change."
 
@@ -64,16 +95,26 @@ package struct FlowToolAnswers: Sendable {
         "Not changed yet: you run on a server, and Drakkar changes flows only on the user's Mac. The change waits "
         + "there for the user, who sees it as yours once the Mac connects; flow_get shows the flow as it is until then."
 
+    /// What `flow_save` tells of a duplicate an agent of a project made: no project has it.
+    package static let duplicateNote =
+        "The copy is no project's flow, and you, the agent, don't see it: only the user gives it to a project, in "
+        + "Settings › Flows."
+
     // MARK: - Reading
 
-    /// `flows_list`: every flow, the default and the caller's project's marked; `project` names that project.
+    /// The flows the caller reaches: every flow in Scratch, else its project's own flow alone.
+    private var reachable: [Flow] {
+        inScratch ? flows : projectFlow.map { [$0] } ?? []
+    }
+
+    /// `flows_list`: in Scratch every flow, the default marked; for an agent of a project only its own flow, or none;
+    /// `project` names that project.
     package func list(project: String?) -> JSONValue {
-        let items: [JSONValue] = flows.map { flow in
-            withChoices(
+        let items: [JSONValue] = reachable.map { flow in
+            withScope(
                 [
                     "flow": .string(flow.slug),
                     "name": .string(flow.name),
-                    "default": .bool(flow.slug == defaultFlow?.slug),
                     "this_project": .bool(flow.slug == projectFlow?.slug),
                     "lines": .number(Double(flow.lines.count)),
                     "sets": .array(
@@ -85,7 +126,8 @@ package struct FlowToolAnswers: Sendable {
                 of: flow
             )
         }
-        var list: [String: JSONValue] = ["flows": .array(items), "note": .string(Self.choiceNote)]
+        let note = inScratch ? Self.choiceNote : projectFlow == nil ? Self.noOwnFlow : Self.ownFlowNote
+        var list: [String: JSONValue] = ["flows": .array(items), "note": .string(note)]
         if let project { list["project"] = .string(project) }
         return .object(list)
     }
@@ -117,32 +159,44 @@ package struct FlowToolAnswers: Sendable {
         let answer: JSONValue = [
             "flow": .string(flow.slug),
             "name": .string(flow.name),
-            "default": .bool(flow.slug == defaultFlow?.slug),
             "this_project": .bool(flow.slug == projectFlow?.slug),
             "sets": .array(sets),
             "lines": .array(lines),
         ]
-        return withChoices(answer, of: flow)
+        return withScope(answer, of: flow)
     }
 
-    /// `object` with `chosen_by`, the projects that chose `flow`, where they are known.
-    private func withChoices(_ object: JSONValue, of flow: Flow) -> JSONValue {
-        guard let chosenBy, var fields = object.objectValue else { return object }
-        fields["chosen_by"] = .array((chosenBy[flow.slug] ?? []).map(JSONValue.string))
+    /// `object` with what the caller may know of `flow` beside it: in Scratch whether it is the default and, where
+    /// known, the projects that chose it (`chosen_by`); for an agent of a project whether another project has it too.
+    private func withScope(_ object: JSONValue, of flow: Flow) -> JSONValue {
+        guard var fields = object.objectValue else { return object }
+        guard inScratch else {
+            fields["shared"] = .bool(shared.contains(flow.slug))
+            return .object(fields)
+        }
+        fields["default"] = .bool(flow.slug == defaultFlow?.slug)
+        if let chosenBy { fields["chosen_by"] = .array((chosenBy[flow.slug] ?? []).map(JSONValue.string)) }
         return .object(fields)
     }
 
     // MARK: - Checks
 
-    /// The flow named by `reference` (slug, then name in any case), or the caller's project flow for `nil`.
+    /// The flow named by `reference` (slug, then name in any case), or the caller's project flow for `nil`; an agent of
+    /// a project finds only its project's own flow.
     package func resolve(_ reference: String?) throws(FlowToolArgumentError) -> Flow {
         guard !flows.isEmpty else { throw FlowToolArgumentError(Self.noFlows) }
-        guard let reference else {
-            guard !inScratch else {
-                throw FlowToolArgumentError("You, the agent, are in Scratch, with no flow of your own: name the flow.")
+        guard inScratch else {
+            guard let own = projectFlow else {
+                throw FlowToolArgumentError(reference.map(Self.noFlow) ?? Self.noOwnFlow)
             }
-            guard let flow = projectFlow else { throw FlowToolArgumentError(Self.noFlows) }
-            return flow
+            guard let reference else { return own }
+            guard own.slug == reference || own.name.equalsIgnoringCase(reference) else {
+                throw FlowToolArgumentError(Self.noFlow(reference))
+            }
+            return own
+        }
+        guard let reference else {
+            throw FlowToolArgumentError("You, the agent, are in Scratch, with no flow of your own: name the flow.")
         }
         if let flow = flows.first(where: { $0.slug == reference }) { return flow }
         if let flow = flows.first(where: { $0.name.equalsIgnoringCase(reference) }) {
@@ -150,6 +204,19 @@ package struct FlowToolAnswers: Sendable {
         }
         let names = flows.map { "\($0.slug) (\($0.name))" }.joined(separator: ", ")
         throw FlowToolArgumentError("Drakkar has no flow \(reference). Flows: \(names).")
+    }
+
+    /// The flow named by `reference` that the caller may change (``resolve(_:)``): for an agent of a project only its
+    /// project's own flow, and only while no other project has it.
+    package func changeable(_ reference: String?) throws(FlowToolArgumentError) -> Flow {
+        let flow = try resolve(reference)
+        if !inScratch, shared.contains(flow.slug) { throw FlowToolArgumentError(Self.sharedFlow(flow.name)) }
+        return flow
+    }
+
+    /// Refuses a new flow of an agent of a project that has its own: a project has one, and a new flow becomes it.
+    package func checkCreate() throws(FlowToolArgumentError) {
+        if !inScratch, let own = projectFlow { throw FlowToolArgumentError(Self.hasOwnFlow(own.name)) }
     }
 
     /// What `flow_line_save` asks to write: the line and the one it replaces, `nil` for a new line.

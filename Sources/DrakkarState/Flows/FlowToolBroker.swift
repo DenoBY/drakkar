@@ -6,8 +6,9 @@ import Foundation
 /// Answers the flow tools of Drakkar's MCP server (`FlowMCPTools`).
 ///
 /// The caller is only the pane named by `X-Drakkar-Agent` (``AppStore/toolCaller(ofAgent:)``); an unknown
-/// pane gets an error result. "This project" is that pane's project; the agent of Scratch has none and names the
-/// flow. Every save goes through
+/// pane gets an error result. "This project" is that pane's project, whose agent reaches only the project's own flow
+/// (``FlowToolAnswers``); the agent of Scratch has none, reaches every flow and names the one it means. Every save goes
+/// through
 /// ``FlowsStore`` with `approvedByUser: false`, so a line that runs something waits for the user's
 /// Allow; each change is remembered for Undo and shown as a notice in the window of the caller's tab.
 /// Nothing here runs git or touches files outside the flows (SEC-5).
@@ -82,11 +83,12 @@ final class FlowToolBroker {
         return FlowToolAnswers(
             flows: flows.flows,
             defaultFlow: flows.defaultFlow,
-            projectFlow: caller.root.flatMap(flows.flow(forProject:)),
+            projectFlow: caller.root.flatMap(flows.ownFlow(forProject:)),
             inScratch: caller.root == nil,
             awaiting: flows.awaitingApproval,
             reserved: flows.reservedNames,
             chosenBy: Dictionary(chosen, uniquingKeysWith: { first, _ in first }),
+            shared: flows.sharedFlows,
             fold: FlowSlug.folded
         )
     }
@@ -101,7 +103,7 @@ final class FlowToolBroker {
         case .success(let value): parsed = value
         case .failure(let error): throw error
         }
-        let flow = try resolve(parsed.flow, for: caller)
+        let flow = try changeable(parsed.flow, for: caller)
         guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         let (line, existing) = try answers.line(parsed, in: flow)
         let id = line.id
@@ -138,7 +140,7 @@ final class FlowToolBroker {
     private func deleteLine(_ arguments: [String: JSONValue], for caller: Caller) async throws(FlowToolArgumentError)
         -> MCPToolResult
     {
-        let flow = try resolve(try FlowToolArguments.flow(arguments), for: caller)
+        let flow = try changeable(try FlowToolArguments.flow(arguments), for: caller)
         let id = try FlowToolArguments.required("id", in: arguments)
         let line = try FlowToolAnswers.lineToDelete(id, in: flow)
         guard let flows else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
@@ -170,21 +172,9 @@ final class FlowToolBroker {
         }
         guard let flows else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         // `flow_save` without `flow` creates, so only rename and duplicate name one.
-        let source = parsed.action == .create ? nil : try resolve(parsed.flow, for: caller)
-        let slug: String
-        do {
-            switch (parsed.action, source) {
-            case (.rename, let source?):
-                slug = source.slug
-                try await flows.renameFlow(slug, to: parsed.name)
-            case (.duplicate, let source?):
-                slug = try await flows.duplicateFlow(source.slug, named: parsed.name)
-            default:
-                slug = try await flows.createFlow(named: parsed.name)
-            }
-        } catch {
-            throw FlowToolArgumentError(Self.text(of: error))
-        }
+        let source = parsed.action == .create ? nil : try changeable(parsed.flow, for: caller)
+        if parsed.action == .create { try answers(for: caller)?.checkCreate() }
+        let slug = try await make(parsed, from: source, in: flows, for: caller)
         guard let flow = flows.flow(slug) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         let undo: UUID
         let title: String
@@ -197,7 +187,42 @@ final class FlowToolBroker {
             title = "\(caller.agent.name) \(verb) a flow · \(flow.name)"
         }
         notify(title, flow: flow, undo: undo, for: caller)
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["flow": .string(slug), "name": .string(flow.name)]))
+        var json: [String: JSONValue] = ["flow": .string(slug), "name": .string(flow.name)]
+        if caller.root != nil {
+            switch parsed.action {
+            case .create: json["this_project"] = true
+            case .duplicate: json["note"] = .string(FlowToolAnswers.duplicateNote)
+            case .rename: break
+            }
+        }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    /// Renames `source`, copies it or creates a flow, as `parsed` asks; a flow an agent of a project creates becomes
+    /// its project's own, an empty one added to the default.
+    ///
+    /// - Returns: The flow's slug.
+    private func make(
+        _ parsed: FlowSaveArguments,
+        from source: Flow?,
+        in flows: FlowsStore,
+        for caller: Caller
+    ) async throws(FlowToolArgumentError) -> String {
+        do {
+            switch (parsed.action, source) {
+            case (.rename, let source?):
+                try await flows.renameFlow(source.slug, to: parsed.name)
+                return source.slug
+            case (.duplicate, let source?):
+                return try await flows.duplicateFlow(source.slug, named: parsed.name)
+            default:
+                let slug = try await flows.createFlow(named: parsed.name)
+                if let root = caller.root { flows.setFlow(slug, forProject: root) }
+                return slug
+            }
+        } catch {
+            throw FlowToolArgumentError(Self.text(of: error))
+        }
     }
 
     // MARK: - Sets
@@ -210,7 +235,7 @@ final class FlowToolBroker {
         case .success(let value): parsed = value
         case .failure(let error): throw error
         }
-        let flow = try resolve(parsed.flow, for: caller)
+        let flow = try changeable(parsed.flow, for: caller)
         let existing = parsed.set.flatMap(flow.set(_:))
         guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         let set = try answers.set(parsed, existing: existing, in: flow)
@@ -251,6 +276,12 @@ final class FlowToolBroker {
     private func resolve(_ reference: String?, for caller: Caller) throws(FlowToolArgumentError) -> Flow {
         guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
         return try answers.resolve(reference)
+    }
+
+    /// The flow named by `reference` that `caller` may change (``FlowToolAnswers/changeable(_:)``).
+    private func changeable(_ reference: String?, for caller: Caller) throws(FlowToolArgumentError) -> Flow {
+        guard let answers = answers(for: caller) else { throw FlowToolArgumentError(FlowToolAnswers.noFlows) }
+        return try answers.changeable(reference)
     }
 
     private func notify(
