@@ -195,7 +195,7 @@ struct ServerWiring {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
-        panel.directoryURL = folder
+        panel.directoryURL = FinderPaths.panelStart(folder)
         panel.prompt = "Use This Key"
         guard await panel.begin() == .OK else { return nil }
         return panel.url?.path(percentEncoded: false)

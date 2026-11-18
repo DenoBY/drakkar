@@ -43,6 +43,7 @@ enum AgentProgramPanel {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        panel.directoryURL = FinderPaths.panelStart(besideFile: app.settings.agentPaths[kind])
         panel.message = "Choose the \(kind.name) program"
         panel.prompt = "Choose"
         panel.beginSheetModal(for: window) { response in

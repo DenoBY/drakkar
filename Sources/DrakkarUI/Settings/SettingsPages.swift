@@ -698,6 +698,7 @@ struct SettingsPageView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
+        panel.directoryURL = FinderPaths.panelStart(folderPath: settings.worktreesFolder)
         panel.message = "Choose a folder for the workspaces of every project"
         panel.prompt = "Use"
         panel.begin { response in
@@ -755,9 +756,14 @@ private struct AgentPathField: View {
     }
 
     private var shownPath: String {
+        programPath ?? "Not on your PATH"
+    }
+
+    /// The program chosen here, else the one found on `PATH`.
+    private var programPath: String? {
         if let configured = model.settings.agentPaths[agent], !configured.isEmpty { return configured }
         if case .found(let path) = model.programs[agent] { return path }
-        return "Not on your PATH"
+        return nil
     }
 
     @ViewBuilder private var status: some View {
@@ -800,6 +806,7 @@ private struct AgentPathField: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.treatsFilePackagesAsDirectories = true
+        panel.directoryURL = FinderPaths.panelStart(besideFile: programPath)
         panel.message = "Choose the \(agent.name) program"
         panel.prompt = "Use"
         panel.begin { response in

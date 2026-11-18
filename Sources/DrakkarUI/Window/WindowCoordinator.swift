@@ -162,6 +162,7 @@ package final class WindowCoordinator {
         panel.allowsMultipleSelection = false
         panel.prompt = "Open"
         panel.message = "Choose a project folder"
+        panel.directoryURL = FinderPaths.panelStart(nil)
         // The window in front may be Scratch or Settings, which hold no project.
         let target = window ?? frontmostController?.model
         panel.begin { [weak self] response in

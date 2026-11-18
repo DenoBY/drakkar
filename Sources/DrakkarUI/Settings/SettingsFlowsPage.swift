@@ -641,6 +641,7 @@ private struct FlowsPageHead: View {
             panel.canChooseDirectories = true
             panel.canChooseFiles = false
             panel.allowsMultipleSelection = false
+            panel.directoryURL = FinderPaths.panelStart(nil)
             panel.prompt = "Import"
             panel.message = "A \(flows.dialect.pluginKind): a folder with \(flows.dialect.pluginManifest)"
             guard panel.runModal() == .OK, let folder = panel.url else { return }
@@ -696,6 +697,7 @@ private struct FlowsPageHead: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = flow.slug
         panel.canCreateDirectories = true
+        panel.directoryURL = FinderPaths.panelStart(nil)
         panel.prompt = "Export"
         panel.message = "A \(flows.dialect.pluginKind) folder that works without Drakkar"
         guard panel.runModal() == .OK, let folder = panel.url else { return }
@@ -725,6 +727,7 @@ private struct FlowsPageHead: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = set.id
         panel.canCreateDirectories = true
+        panel.directoryURL = FinderPaths.panelStart(nil)
         panel.prompt = "Export"
         panel.message = "“\(set.name)” as a \(model.app.flows.dialect.pluginKind) folder that works without Drakkar"
         guard panel.runModal() == .OK, let folder = panel.url else { return }

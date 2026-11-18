@@ -85,9 +85,10 @@ extension WorkspaceSettingsScenario {
         }
     }
 
-    /// With the sheet open: × on `CLAUDE.md` and Done remember it removed; Add file or folder then
-    /// suggests it under SUGGESTED, and picking it makes it synced again.
-    static func syncedPresets(window: NSWindow, s: ScenarioContext) async throws {
+    /// With the sheet open: × on `CLAUDE.md` and Done remember it removed; Choose file or folder… of Add file or folder
+    /// opens the open panel in the project; Add file or folder then suggests `CLAUDE.md` under SUGGESTED, and picking it
+    /// makes it synced again.
+    static func syncedPresets(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Click × on CLAUDE.md") {
             try s.user.press(try copyRow("CLAUDE.md", in: window, s: s).remove)
         } expect: {
@@ -118,6 +119,16 @@ extension WorkspaceSettingsScenario {
             try s.check((try? s.ui.menuItem(".claude/", in: window)) == nil, "no .claude/ suggested", got: "suggested")
         }
         await s.shot("suggested", of: window)
+
+        try await OpenPanelProbe.open("Click Choose file or folder…", showing: repo, over: window, s: s) {
+            try s.user.press(try s.ui.menuItem("Choose file or folder…", in: window))
+        }
+
+        try await s.step("Click Add file or folder again") {
+            try s.user.press(try s.ui.accessibleButton("Add file or folder", in: window))
+        } expect: {
+            _ = try s.ui.menuItem("CLAUDE.md", in: window)
+        }
 
         try await s.step("Click CLAUDE.md") {
             try s.user.press(try s.ui.menuItem("CLAUDE.md", in: window))

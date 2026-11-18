@@ -71,6 +71,7 @@ enum FilesEditorScenario {
             "Sources/DrakkarUI/Components/InlineRename.swift",
             "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarCore/Highlight/",
+            "Sources/Drakkar/Debug/Scenarios/OpenPanelProbe.swift",
         ).adding(Scenarios.hostFiles),
         summary:
             "Files: the tree is the disk, ignored in its colour, the eye shows excluded; edit and ⌘S; "
@@ -259,7 +260,7 @@ enum FilesEditorScenario {
             try requireFieldFocused(in: window, s: s)
         }
         await s.shot("find-in-files", of: window)
-        try await findInFilesScope(window: window, s: s)
+        try await findInFilesScope(repo: repo, window: window, s: s)
 
         try await s.step("Click the match in \(checkout)") {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
@@ -770,7 +771,7 @@ enum FilesEditorScenario {
 
     /// Directory in Find in files shows the folder's field with the keyboard in it, and the project is still searched
     /// while it is empty; In project hides the field and gives the keyboard back to the query.
-    private static func findInFilesScope(window: NSWindow, s: ScenarioContext) async throws {
+    private static func findInFilesScope(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         let matches = "3 matches in 2 files"
         try await s.step("Click Directory in the Find in files panel") {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
@@ -784,6 +785,14 @@ enum FilesEditorScenario {
             _ = try s.ui.label(matches, in: window, inside: panel)
         }
         await s.shot("find-in-files-directory", of: window)
+        try await chooseFolder(typed: nil, opensIn: repo, window: window, s: s)
+        try await s.step("Type “src/” in the folder's field") {
+            s.user.type("src/", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try ScenarioCheckFailure.requireEqual(try folderField(in: panel, s: s).stringValue, "src/", "the folder")
+        }
+        try await chooseFolder(typed: "src/", opensIn: repo.appending(path: "src"), window: window, s: s)
 
         try await s.step("Click In project in the Find in files panel") {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
@@ -798,6 +807,38 @@ enum FilesEditorScenario {
             )
             try requireFocused(query, "the query field", in: window, s: s)
             _ = try s.ui.label(matches, in: window, inside: panel)
+        }
+    }
+
+    /// The folder icon of Directory opens the folder chooser in `folder`, not where an open panel was last; Cancel
+    /// leaves the typed folder as it was.
+    private static func chooseFolder(
+        typed: String?,
+        opensIn folder: URL,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let field = typed.map { "with “\($0)” typed" } ?? "with nothing typed"
+        try await OpenPanelProbe.open(
+            "Click the folder icon of the folder's field, \(field)",
+            showing: folder,
+            over: window,
+            s: s
+        ) {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try s.user.press(
+                try s.found(
+                    UIProbe.subtree(panel).first { $0.accessibilityLabel() == "Choose folder…" },
+                    "the folder icon"
+                )
+            )
+        } afterCancel: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            try ScenarioCheckFailure.requireEqual(
+                try folderField(in: panel, s: s).stringValue,
+                typed ?? "",
+                "the folder's field"
+            )
         }
     }
 

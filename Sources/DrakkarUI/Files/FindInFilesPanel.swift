@@ -162,9 +162,19 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     /// The copy the open panel chooses in, while it is shown.
     private var choosingIn: URL?
 
-    /// Opens the folder chooser in the folder typed, else at the copy's root; the chosen folder becomes the scope.
+    /// The folder on this Mac the chooser picks in: the searched copy, or for a server's place this Mac's checkout of
+    /// the project, whose folders stand for the server's; `nil` when this Mac has none.
+    private var chooserRoot: URL? {
+        guard let copy = search.searchedCopy, let project = store.project else { return nil }
+        guard project.isServerPlace else { return copy }
+        let mac = project.tabStore
+        return mac.isServerPlace ? nil : mac.main.path
+    }
+
+    /// Opens the folder chooser in the folder typed, else in the nearest folder above it inside the copy; the chosen
+    /// folder becomes the scope.
     private func chooseFolder() {
-        guard let window, let root = search.searchedCopy else { return }
+        guard let window, let root = chooserRoot else { return }
         let typed = folderField.stringValue.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
         let start = typed.isEmpty ? root : root.appending(path: typed, directoryHint: .isDirectory)
         let panel = NSOpenPanel()
@@ -172,7 +182,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
-        panel.directoryURL = FileManager.default.fileExists(atPath: start.path) ? start : root
+        panel.directoryURL = FinderPaths.panelStart(start)
         panel.prompt = "Choose"
         panel.delegate = self
         choosingIn = root
@@ -232,6 +242,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         let hits = search.hits
         let copy = search.searchedCopy.map(store.name(of:)) ?? ""
         copyLabel.stringValue = copy
+        // A server's folders are not on this Mac: without a checkout here, the folder is only typed.
+        let choosable = chooserRoot != nil
+        if folderIcon.isHidden == choosable {
+            folderIcon.isHidden = !choosable
+            needsLayout = true
+        }
         let maskText = search.mask ?? "all"
         mask.title = "Files"
         mask.detail = maskText + " ▾"
@@ -546,10 +562,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
                 height: iconSquare
             )
             let folderHeight = folderField.fittingSize.height
+            let fieldX =
+                folderIcon.isHidden ? DesignTokens.Space.s10 : folderIcon.frame.maxX - reach + DesignTokens.Space.s6
             folderField.frame = NSRect(
-                x: folderIcon.frame.maxX - reach + DesignTokens.Space.s6,
+                x: fieldX,
                 y: (Dims.maskHeight - folderHeight) / 2,
-                width: boxWidth - folderIcon.frame.maxX + reach - DesignTokens.Space.s10,
+                width: boxWidth - fieldX - DesignTokens.Space.s4,
                 height: folderHeight
             )
             x += boxWidth + DesignTokens.Space.s10

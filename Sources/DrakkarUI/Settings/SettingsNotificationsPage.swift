@@ -179,6 +179,10 @@ struct NotificationsPage: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.aiff, .wav, .mp3, .mpeg4Audio]
+        // Beside the category's own sound file, else the one picked last.
+        let current: String? =
+            if case .file(let path) = notifications[category].sound { path } else { notifications.soundFiles.last }
+        panel.directoryURL = FinderPaths.panelStart(besideFile: current)
         panel.message = "Choose a sound for “\(category.settingsTitle)”"
         panel.prompt = "Use"
         panel.begin { response in

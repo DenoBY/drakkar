@@ -65,6 +65,7 @@ enum WorkspaceSettingsScenario {
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceConfig.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
+            "Sources/Drakkar/Debug/Scenarios/OpenPanelProbe.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; the sheet shows the files beside the "
@@ -76,7 +77,8 @@ enum WorkspaceSettingsScenario {
             + ".drakkar/workspace/serve.sh is a grey scripts row kept out of git, Project asks Move settings to the project?, "
             + "Only me keeps it out again; CLAUDE.md and .claude/ git ignores show sync with claude, docs/ "
             + "switched to sync stays so in state.json, × on CLAUDE.md and Done remember it removed, SUGGESTED "
-            + "in Add file or folder brings it back as sync; a workspace's docs/ edit is carried to main on Merge "
+            + "in Add file or folder brings it back as sync, its Choose file or folder… opens in shop; "
+            + "a workspace's docs/ edit is carried to main on Merge "
             + "with synced files updated: 1 in the merged notice; a script changed since the Allow shows the box "
             + "naming it, Allow lets the setup run again; todo.txt the user syncs says Visible to git, agent.env claude syncs says "
             + "Waits for you: git sees it, the link Ignore on this Mac under todo.txt puts it in .git/info/exclude "
@@ -190,7 +192,7 @@ enum WorkspaceSettingsScenario {
         try await allowAgentSetup(project: project, workspace: workspace, window: window, s: s)
         try await drakkarFolderScripts(project: project, repo: repo, window: window, s: s)
         try await syncedRows(project: project, repo: repo, window: window, s: s)
-        try await syncedPresets(window: window, s: s)
+        try await syncedPresets(repo: repo, window: window, s: s)
         try await syncedMerge(project: project, repo: repo, window: window, s: s)
         try await visibleToGitRows(project: project, repo: repo, workspace: workspace, window: window, s: s)
         try await visibleToGitCopyRows(project: project, repo: repo, window: window, s: s)

@@ -433,7 +433,7 @@ final class WorkspaceSettingsSheet {
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.showsHiddenFiles = true
-        panel.directoryURL = root
+        panel.directoryURL = FinderPaths.panelStart(root)
         panel.message = "Choose untracked files or folders to copy into new workspaces"
         panel.prompt = "Add"
         panel.beginSheetModal(for: window) { [weak self] response in

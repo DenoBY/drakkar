@@ -108,6 +108,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.treatsFilePackagesAsDirectories = true
+        panel.directoryURL = FinderPaths.panelStart(besideFile: welcome.app.settings.agentPaths[welcome.agent])
         panel.message = "Choose the \(welcome.agent.name) program"
         panel.prompt = "Use"
         panel.beginSheetModal(for: window) { [weak self] response in
