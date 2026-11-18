@@ -55,7 +55,7 @@ extension ProjectStore {
             if head != defaultBranch { defaultBranch = head }
         } catch {
             // The stars keep the default branch last read; main and master stand in before the first read.
-            Self.log.error("Reading origin's default branch failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading origin's default branch failed", error: error)
         }
     }
 

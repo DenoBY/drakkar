@@ -108,10 +108,10 @@ extension ServerMachines {
         guard connecting == nil, setup == nil, opening == nil, signingIn[name] == nil, let session = sessions[name],
             let remote = remotes[name], let saved = store.server(named: name)
         else {
-            Self.log.notice("Setup of \(name, privacy: .private) did not open: another card is up or no link")
+            Self.log.notice("Setup of a server did not open: another card is up or no link", detail: name)
             return
         }
-        Self.log.notice("Setup of \(name, privacy: .private): signing in to continue it")
+        Self.log.notice("Setup of a server: signing in to continue it", detail: name)
         let target = ConnectTarget(
             name: saved.name,
             address: saved.address,
@@ -125,13 +125,13 @@ extension ServerMachines {
             // ssh may ask a password or a code: Connect a server comes up over the card with the question. A failure
             // of the sign-in or of the look at the server shows in the card, with Try again.
             guard let check = await signInAndCheck(name, over: session, opener: opener) else {
-                Self.log.notice("Setup of \(name, privacy: .private) did not open: the user cancelled")
+                Self.log.notice("Setup of a server did not open: the user cancelled", detail: name)
                 closeOpening(opener)
                 // A sign-in the user gave up leaves the link to connect on its own.
                 await remote.reconnectNow()
                 return
             }
-            Self.log.notice("Setup of \(name, privacy: .private): signed in and looked at, opening")
+            Self.log.notice("Setup of a server: signed in and looked at, opening", detail: name)
             let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
             await openSetup(server, remote: remote, resumed: resumed, opener: opener)
         }
@@ -277,7 +277,7 @@ extension ServerMachines {
         let closed = opening !== opener
         let current = currentName(of: remote)
         guard closed || current == nil || setup != nil || connecting != nil else { return true }
-        Self.log.notice("Setup of \(name, privacy: .private) did not open: its card was closed or the server went")
+        Self.log.notice("Setup of a server did not open: its card was closed or the server went", detail: name)
         closeOpening(opener)
         // Closed before its setup came, as Close of the setup: a server set up before keeps its link going, one not
         // set up waits for Continue setup….
@@ -341,7 +341,7 @@ extension ServerMachines {
         // Not through closeSetup: its link would start, and put the host on the server.
         setup = nil
         open.shown.close()
-        Self.log.notice("Setup of \(name, privacy: .private) cancelled before anything went on the server")
+        Self.log.notice("Setup of a server cancelled before anything went on the server", detail: name)
         Task { await remove(name, RemoveMachineChoice()) }
     }
 

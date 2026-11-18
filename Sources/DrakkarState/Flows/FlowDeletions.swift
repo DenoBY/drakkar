@@ -1,7 +1,7 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// A deletion on Settings › Flows, offered with Undo for ``FlowDeletions/undoWindow``.
 package struct FlowDeletion: Identifiable, Sendable, Hashable {
@@ -68,7 +68,7 @@ package final class FlowDeletions {
     /// How long the Undo of a deletion works: as long as a notice's actions do in the history.
     package static let undoWindow = Notice.actionWindow
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     init() {}
 
@@ -105,7 +105,7 @@ package final class FlowDeletions {
             if let plugin { stopRestoring(plugin) }
         } catch {
             if let plugin { stopRestoring(plugin) }
-            Self.log.error("Flow undo failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Flow undo failed", error: error)
             await release(deletion, flows: flows)
             onUndo?(deletion, error)
             throw error

@@ -1,6 +1,6 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
-import os
 
 /// Plugs Review into the project window: the Review mode (View › Review), the workspace row's Merge, Push and
 /// Delete, and the dialogs and notices of each project's ``ReviewStore``.
@@ -324,7 +324,7 @@ private final class ReviewModeProvider: WorkAreaProvider {
 /// Shows the dialogs and notices of one project's review in its window.
 @MainActor
 private final class Presenter {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "review")
+    private static let log = DrakkarLog(.git)
     private(set) weak var project: ProjectStore?
     private weak var store: ReviewStore?
     private weak var coordinator: ReviewCoordinator?

@@ -1,9 +1,9 @@
 #if DEBUG
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarTerminal
 import DrakkarUI
-import os
 
 /// A window with split terminals, used to check libghostty end to end by hand.
 ///
@@ -11,7 +11,7 @@ import os
 /// Split Down ⇧⌘D, Close Pane ⌘W, Next Pane ⌘], Previous Pane ⌘[).
 final class TerminalSpike: NSObject {
     private let app: TerminalApp
-    private let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private let log = DrakkarLog(.terminal)
     private var window: NSWindow?
     private var splitView: SplitView?
 
@@ -65,7 +65,7 @@ final class TerminalSpike: NSObject {
         default:
             // Payloads (paths, notification text) are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }
-            log.debug("Terminal event: \(kind, privacy: .public)")
+            log.debug("Terminal event: \(kind)")
         }
     }
 

@@ -4,7 +4,6 @@ import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarUI
-import os
 
 /// A window with ``DiffView`` on real `git diff` output, to check by eye.
 ///
@@ -18,7 +17,7 @@ import os
 /// line), `DRAKKAR_DIFF_FIND` (query), `DRAKKAR_DIFF_LINE` (new line to scroll to),
 /// `DRAKKAR_DIFF_SCROLL_X` (points to scroll sideways).
 final class DiffHarness: NSObject, DiffViewDelegate {
-    private let log = Logger(subsystem: "dev.drakkar", category: "git")
+    private let log = DrakkarLog(.git)
     private let git = CLIGitClient(runner: SystemProcessRunner())
     private var window: NSWindow?
     private let diffView = DiffView()
@@ -201,7 +200,7 @@ final class DiffHarness: NSObject, DiffViewDelegate {
             }
             return documents
         } catch {
-            log.error("Diff of \(revision, privacy: .public) failed: \(String(describing: error))")
+            log.error("Diff of \(revision) failed", error: error)
             return []
         }
     }
@@ -234,7 +233,7 @@ final class DiffHarness: NSObject, DiffViewDelegate {
             diff.change.path = "daemon/conn.py"
             return DiffDocument(diff: diff, newFileLines: DiffDocument.lines(of: newText))
         } catch {
-            log.error("Sample diff failed: \(String(describing: error))")
+            log.error("Sample diff failed", error: error)
             return nil
         }
     }

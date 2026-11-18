@@ -297,7 +297,7 @@ extension ProjectStore {
             if isInUse(copy) { return .inUse }
             return hold.holdsAll ? .clean(head: head) : .work(commits: hold.missing)
         } catch {
-            Self.log.error("Reading a copy for Clean up failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading a copy for Clean up failed", error: error)
             return .work(commits: 0)
         }
     }
@@ -401,7 +401,7 @@ extension ProjectStore {
         do {
             _ = try await services.worktrees.removeGroupCopyFolderIfOnlyLinks(group.folder)
         } catch {
-            Self.log.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Removing a copy's folder failed", error: error)
         }
         return .removed
     }
@@ -443,7 +443,7 @@ extension ProjectStore {
             snapshot = try await RemovalContext(project: self, base: parentBranch)
                 .snapshot(of: copy.path, mergedTip: changesOnly ? going.head : nil)
         } catch {
-            Self.log.error("Reading a copy for Clean up failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading a copy for Clean up failed", error: error)
             return .failed(String(describing: error))
         }
         // Re-check after await: an agent may have committed, changed files or started working there

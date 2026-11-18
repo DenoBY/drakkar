@@ -298,7 +298,7 @@ package final class GitLogStore {
         } catch is CancellationError {
             return MergedBranches()
         } catch {
-            gitLog.error("Merged branches unreadable: \(String(describing: error), privacy: .private)")
+            gitLog.error("Merged branches unreadable", error: error)
             return MergedBranches()
         }
     }
@@ -472,7 +472,7 @@ package final class GitLogStore {
         } catch is CancellationError {
             return nil
         } catch {
-            gitLog.error("\(what, privacy: .public) unreadable: \(String(describing: error), privacy: .private)")
+            gitLog.error("\(what) unreadable", error: error)
             return nil
         }
     }
@@ -499,7 +499,7 @@ package final class GitLogStore {
         } catch is CancellationError {
             return []
         } catch {
-            gitLog.error("Files of a commit unreadable: \(String(describing: error), privacy: .private)")
+            gitLog.error("Files of a commit unreadable", error: error)
             return []
         }
     }
@@ -519,7 +519,7 @@ package final class GitLogStore {
             }
             trackedFiles = files.sorted()
         } catch {
-            gitLog.error("Tracked files unreadable: \(String(describing: error), privacy: .private)")
+            gitLog.error("Tracked files unreadable", error: error)
             trackedFiles = []
         }
     }

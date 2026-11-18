@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// Why a change to the config was not made.
 package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConvertible {
@@ -84,7 +83,7 @@ package struct ConnectionsMigration: Sendable, Hashable {
 /// nothing but this type writes, and which no agent tool reaches. So a changed command gets no secret until the
 /// user has seen it: a change waits, and the old config works meanwhile. Files hold `${NAME}`, values stay in Keychain.
 package actor ConnectionsConfig {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let log = DrakkarLog(.automations)
     /// 2 from when a connection's name holds its folder: version 1 kept connections in folders by their names alone.
     private static let formatVersion = 2
 
@@ -1045,7 +1044,7 @@ package actor ConnectionsConfig {
         do throws(PersistenceError) {
             return try read(allowedFile)
         } catch {
-            Self.log.error("Unreadable allowed connections, nothing runs: \(ErrorKind.of(error), privacy: .public)")
+            Self.log.error("Unreadable allowed connections, nothing runs:")
             return []
         }
     }

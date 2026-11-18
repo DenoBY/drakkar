@@ -333,7 +333,7 @@ extension GitLogStore {
         do {
             return try await place.store.services.git.tracking(of: name, in: place.folder)
         } catch {
-            gitLog.error("Upstream of a renamed branch unread: \(String(describing: error), privacy: .private)")
+            gitLog.error("Upstream of a renamed branch unread", error: error)
             return nil
         }
     }

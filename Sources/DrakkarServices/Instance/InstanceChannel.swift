@@ -1,6 +1,6 @@
+import DrakkarModel
 import Foundation
 import Synchronization
-import os
 
 /// What a second launch asks of the Drakkar that holds the data folder.
 package struct LaunchRequest: Codable, Sendable, Hashable {
@@ -25,7 +25,7 @@ package final class InstanceChannel: Sendable {
     /// How long a launch may take to send its request.
     static let readTimeout = DispatchTimeInterval.seconds(2)
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
 
     /// Requests in arrival order; one consumer.
     package let requests: AsyncStream<LaunchRequest>
@@ -119,7 +119,7 @@ package final class InstanceChannel: Sendable {
                 try deliver(body, to: path)
                 return
             } catch .sendFailed(_, let reason) where ContinuousClock.now < deadline {
-                Self.log.debug("Instance not listening yet: \(reason, privacy: .public)")
+                Self.log.debug("Instance not listening yet: \(reason)")
                 retrying()
                 do {
                     try await Task.sleep(for: .milliseconds(50))
@@ -204,7 +204,7 @@ package final class InstanceChannel: Sendable {
                     if let request = try? JSONDecoder().decode(LaunchRequest.self, from: body) {
                         continuation.yield(request)
                     } else {
-                        log.error("Unreadable launch request of \(body.count, privacy: .public) bytes")
+                        log.error("Unreadable launch request of \(body.count) bytes")
                     }
                     source.cancel()
                     return

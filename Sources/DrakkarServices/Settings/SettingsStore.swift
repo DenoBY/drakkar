@@ -1,6 +1,6 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
-import os
 
 /// Loads and saves the user's settings and tells listeners when they change.
 package protocol SettingsStore: Sendable {
@@ -21,7 +21,7 @@ package protocol SettingsStore: Sendable {
 
 /// `SettingsStore` on a JSON file, by default `~/Library/Application Support/Drakkar/settings.json`.
 package actor FileSettingsStore: SettingsStore {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "settings")
+    private static let log = DrakkarLog(.storage)
 
     /// Name of the settings file in the Application Support folder.
     package static let fileName = "settings.json"
@@ -83,7 +83,9 @@ package actor FileSettingsStore: SettingsStore {
             data = read
         } catch {
             Self.log.error(
-                "Unreadable settings at \(self.file.path(percentEncoded: false), privacy: .private), using defaults: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+                "Unreadable settings, using defaults",
+                error: error,
+                context: self.file.path(percentEncoded: false)
             )
             return Settings()
         }
@@ -92,7 +94,10 @@ package actor FileSettingsStore: SettingsStore {
         } catch {
             let broken = JSONFile.setAside(file)
             Self.log.error(
-                "Broken settings at \(self.file.path(percentEncoded: false), privacy: .private) moved to \(broken?.path(percentEncoded: false) ?? "nowhere", privacy: .private), using defaults: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
+                "Broken settings moved aside, using defaults",
+                error: error,
+                context:
+                    "\(self.file.path(percentEncoded: false)) moved to \(broken?.path(percentEncoded: false) ?? "nowhere")"
             )
             return Settings()
         }

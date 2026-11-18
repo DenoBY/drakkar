@@ -3,7 +3,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import SwiftUI
-import os
 
 /// Settings › Flows: the flow picked in the head, its tree on the left, what is selected in it on
 /// the right.
@@ -351,7 +350,7 @@ private struct FlowsPageHead: View {
 
     private var flows: FlowsStore { model.app.flows }
     private var state: FlowsPageState { model.flowsPage }
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
@@ -683,7 +682,7 @@ private struct FlowsPageHead: View {
                     isProblem: false
                 )
             } catch {
-                log.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                log.error("Flow import failed", error: error)
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: "add", dialect: flows.dialect),
@@ -711,7 +710,7 @@ private struct FlowsPageHead: View {
                     isProblem: false
                 )
             } catch {
-                Self.log.error("Flow export failed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Flow export failed", error: error)
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: "export", dialect: flows.dialect),
@@ -742,7 +741,7 @@ private struct FlowsPageHead: View {
                     isProblem: false
                 )
             } catch {
-                log.error("Set export failed: \(String(describing: error), privacy: .private)")
+                log.error("Set export failed", error: error)
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: "export", dialect: flows.dialect),

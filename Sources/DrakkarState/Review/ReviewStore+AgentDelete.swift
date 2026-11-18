@@ -251,7 +251,7 @@ extension ReviewStore {
         let label = { (process: StoppedProcess) in "\(process.name) (pid \(process.pid))" }
         let running = stopped.filter(\.stillRunning).map(label)
         if !running.isEmpty {
-            log.error("\(running.count, privacy: .public) processes left behind did not stop before Delete")
+            log.error("\(running.count) processes left behind did not stop before Delete")
         }
         return (stopped.filter { !$0.stillRunning }.map(label), running)
     }

@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
-import os
 
 /// Runs the move of one automation for its sheet with ``AutomationMove``: clones its project first when the machine it
 /// goes to lacks it, tells the sheet each step, and reads both machines' automations again once it ended.
@@ -45,7 +44,7 @@ final class AutomationMoveRunner: AutomationMoving {
     /// Opens a shell on the machine named, in the project's place there when it has one; false when nothing opened.
     var openShell: (_ machine: String, _ project: URL?) -> Bool = { _, _ in false }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     init(route: Route, app: AppStore, machines: AutomationMachines, perform: @escaping (MachineAction) -> Void) {
         self.route = route
@@ -120,7 +119,7 @@ final class AutomationMoveRunner: AutomationMoving {
             bytes = try await HostAutomations(client: route.sourceClient).exportSize(route.slug)
         } catch {
             // The move reads the automation itself; the sheet goes without the blocker.
-            Self.log.error("An automation move's size failed: \(MachineWords.of(error), privacy: .private)")
+            Self.log.error("An automation move's size failed", detail: MachineWords.of(error))
             return
         }
         let needed = AutomationMove.room(forBytes: bytes)

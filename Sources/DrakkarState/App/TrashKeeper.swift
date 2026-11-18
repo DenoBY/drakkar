@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
 /// Knows what Deletes put in the trash of this Mac while Undo is offered, as its host keeps it: the host's keeper of
 /// the trash purges each Delete once its Undo is over and sweeps what earlier runs left (`EngineTrash`); the window
@@ -33,7 +32,7 @@ final class TrashKeeper {
         var server: HostWorkspaceDeletes?
     }
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+    static let log = DrakkarLog(.workspaces)
 
     /// How long a Delete of this run can be undone: ``undoWindow``, shorter in a scenario.
     var undo = TrashKeeper.undoWindow
@@ -74,7 +73,7 @@ final class TrashKeeper {
                 try await host.keep(records, batch: batch, undo: undo)
             } catch {
                 // Not kept there: the host's sweep purges the entries later.
-                Self.log.error("The host did not keep a Delete's trash: \(String(describing: error), privacy: .public)")
+                Self.log.error("The host did not keep a Delete's trash: \(String(describing: error))")
             }
         }
     }
@@ -249,7 +248,7 @@ final class TrashKeeper {
             try await host.sweep(root: root, projects: projects)
         } catch {
             // The next sweep asks again.
-            Self.log.error("The host did not sweep the trash: \(String(describing: error), privacy: .public)")
+            Self.log.error("The host did not sweep the trash: \(String(describing: error))")
         }
     }
 
@@ -284,7 +283,8 @@ final class TrashKeeper {
         }
         for failure in result.failures {
             Self.log.error(
-                "Purging \(failure.record.name, privacy: .private) left something: \(failure.reason, privacy: .private)"
+                "Purging a trashed item left something",
+                detail: "\(failure.record.name): \(failure.reason)"
             )
         }
     }

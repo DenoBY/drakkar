@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// Which lines of each flow worked when Drakkar last read or changed the flows, kept on this Mac in
 /// `<AppSupport>/flow-activity.json`, outside `flows/`.
@@ -9,7 +8,7 @@ import os
 /// turned on, so the state Drakkar last knew is kept here: a line that works now and did not then
 /// waits for Allow again, as for an edit outside Drakkar while it runs.
 struct FlowActivity: Sendable, Hashable {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     /// Name of the file in the Application Support folder.
     static let fileName = "flow-activity.json"
@@ -64,9 +63,7 @@ struct FlowActivity: Sendable, Hashable {
             guard let data = try JSONFile.read(file) else { return nil }
             return FlowActivity(stored: try JSONDecoder().decode(Stored.self, from: data))
         } catch {
-            log.error(
-                "Unreadable flow activity, flows on disk taken as known: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            log.error("Unreadable flow activity, flows on disk taken as known: ", error: error)
             return nil
         }
     }

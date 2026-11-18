@@ -35,7 +35,7 @@ extension PlaceSheets {
         noticeIn window: NoticeWindow? = nil
     ) async -> RemoveFromMachineModel? {
         guard let app, let found = await app.placeRemovalFacts(ofProjectAt: root, on: server) else {
-            Self.log.error("Remove from: \(server, privacy: .private) did not tell what its place holds")
+            Self.log.error("Remove from: the server did not tell what its place holds", detail: server)
             return nil
         }
         let (place, client) = (found.place, found.client)
@@ -67,7 +67,7 @@ extension PlaceSheets {
                 } catch HostError.busy(.agentRunning) {
                     model.refusedForTabs()
                 } catch {
-                    Self.log.error("Remove from: \(String(describing: error), privacy: .private)")
+                    Self.log.error("Remove from", error: error)
                     model.failed()
                 }
             }

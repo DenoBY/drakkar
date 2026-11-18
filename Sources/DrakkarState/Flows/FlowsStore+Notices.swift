@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarServices
 import Foundation
-import os
 
 /// A change an agent made to a flow through Drakkar's tools, shown in the window of the agent's
 /// tab: `<mark> <agent> added a check · swift test` with Allow, Show and Undo; or a follow-up saying an
@@ -203,9 +202,7 @@ extension FlowsStore {
 
     /// Follows `notice` with `Couldn't <action>: …` and Show.
     private func showProblem(_ error: any Error, action: String, about notice: FlowNotice, from source: NoticeSource) {
-        Self.noticeLog.error(
-            "Flow notice \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
-        )
+        Self.noticeLog.error("Flow notice \(action) failed", error: error)
         let title: String
         if case FlowStoreError.changedSince = error {
             title = "Couldn’t \(action): it changed since" + (action == "allow" ? " it was shown" : "")
@@ -226,5 +223,5 @@ extension FlowsStore {
         )
     }
 
-    private static let noticeLog = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let noticeLog = DrakkarLog(.flows)
 }

@@ -1,13 +1,12 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// Who wrote the versions in one history folder, kept in its hidden `.authors.json`, and who wrote
 /// the text now on disk, by its SHA-256, so the version it becomes is named too.
 ///
 /// It only names versions in History; a missing or unreadable file names none.
 struct FlowVersionAuthors: Codable, Equatable {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     /// Name of the file in a history folder.
     static let fileName = ".authors.json"
@@ -44,7 +43,7 @@ struct FlowVersionAuthors: Codable, Equatable {
         do {
             try JSONFile.write(JSONFile.encode(self, for: Self.file(in: folder)), to: Self.file(in: folder))
         } catch {
-            Self.log.error("Keeping who wrote a version failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Keeping who wrote a version failed", error: error)
         }
     }
 

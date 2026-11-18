@@ -2,9 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
-private nonisolated let serverAgentLog = Logger(subsystem: "dev.drakkar", category: "agents")
+private nonisolated let serverAgentLog = DrakkarLog(.agents)
 
 /// The agents of servers' places: the server's host launches each with its own Claude Code and files (`agent.run`) in
 /// a session there, the pane's surface attaches to it, and the server's `agents` topic drives the pane's status.
@@ -56,7 +55,7 @@ extension AppStore {
             }
             session = opened
         } catch {
-            serverAgentLog.error("The server did not start the agent: \(String(describing: error))")
+            serverAgentLog.error("The server did not start the agent", error: error)
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
                 // Its strip says why, as the server told it, with Retry and the way to fix it.
@@ -128,7 +127,7 @@ extension AppStore {
             do {
                 listed = try await client.call(.terminalList, Empty()).map(\.sessionId)
             } catch {
-                serverAgentLog.error("The server did not list its sessions: \(String(describing: error))")
+                serverAgentLog.error("The server did not list its sessions", error: error)
                 listed = nil
             }
             // Re-check after await: the pane may have closed, or started its agent again, meanwhile.

@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// The flow lines the user allowed to run, kept on this Mac in `<AppSupport>/flow-approvals.json`.
 ///
@@ -9,7 +8,7 @@ import os
 /// ``FlowLine/approvalText(inFlow:loading:)``, so a line whose command or hook changes by one byte waits for
 /// Allow again.
 package struct FlowApprovals: Sendable {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     /// Name of the approvals file in the Application Support folder.
     package static let fileName = "flow-approvals.json"
@@ -42,9 +41,7 @@ package struct FlowApprovals: Sendable {
             return FlowApprovals(file: file, keys: Set(stored.approved), changedBy: stored.changedBy ?? [:])
         } catch {
             // Losing approvals only asks again; it never lets a command run unapproved.
-            log.error(
-                "Unreadable flow approvals, nothing is approved: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            log.error("Unreadable flow approvals, nothing is approved: ", error: error)
             return FlowApprovals(file: file, keys: [], changedBy: [:])
         }
     }

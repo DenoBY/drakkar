@@ -1,9 +1,8 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
-private let log = Logger(subsystem: "dev.drakkar", category: "agents")
+private let log = DrakkarLog(.agents)
 
 // The reports of the workspaces an agent created are this Mac's host's: it makes them as each one's work ends or
 // pauses, wakes the agent's end of turn with them (`/reports`) and tells a session it starts again what it missed.
@@ -21,7 +20,7 @@ extension AppStore {
         do {
             return try await machines.thisMac.client.call(.agentReport, params).report
         } catch {
-            log.error("This Mac's host gave no report of a workspace: \(String(describing: error), privacy: .private)")
+            log.error("This Mac's host gave no report of a workspace", error: error)
             return nil
         }
     }

@@ -1,6 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
-import os
+import DrakkarModel
 
 /// Secure Keyboard Entry while a focused terminal waits for a password, as Ghostty's own app does.
 ///
@@ -16,7 +16,7 @@ package final class SecureInput {
     private var prompts: [ObjectIdentifier: Bool] = [:]
     private var appIsActive: Bool
     private let setSystem: @MainActor (Bool) -> Bool
-    private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private static let log = DrakkarLog(.terminal)
 
     /// Creates the switch over the system's secure event input.
     ///
@@ -67,7 +67,7 @@ package final class SecureInput {
         if setSystem(wanted) {
             enabled = wanted
         } else {
-            Self.log.warning("Secure input not \(wanted ? "enabled" : "disabled", privacy: .public)")
+            Self.log.error("Secure input not \(wanted ? "enabled" : "disabled")")
         }
     }
 

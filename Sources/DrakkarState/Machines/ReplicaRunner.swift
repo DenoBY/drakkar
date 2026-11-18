@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// An open project whose backlog and shared settings the machines keep replicas of: its root on this Mac and its
 /// places on the servers.
@@ -69,7 +68,7 @@ package final class ReplicaRunner {
         var hostId: HostID
     }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "replicas")
+    private static let log = DrakkarLog(.machines)
 
     /// - Parameters:
     ///   - machines: The machines and the clients of their hosts.
@@ -230,17 +229,13 @@ package final class ReplicaRunner {
                 for (spoke, failure) in zip(spokes, failures) {
                     guard let failure, !Task.isCancelled else { continue }
                     Self.log.error(
-                        """
-                        \(Self.name(kind), privacy: .public) not synced with \(spoke.name, privacy: .private): \
-                        \(failure.kind, privacy: .public)
-                        """
+                        "\(Self.name(kind)) not synced with a server: \(failure.kind)",
+                        detail: spoke.name
                     )
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                Self.log.error(
-                    "\(Self.name(kind), privacy: .public) not synced: this Mac's \(error.kind, privacy: .public)"
-                )
+                Self.log.error("\(Self.name(kind)) not synced: this Mac's \(error.kind)")
             }
         }
     }

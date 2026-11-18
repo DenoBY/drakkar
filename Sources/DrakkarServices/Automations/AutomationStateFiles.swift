@@ -1,8 +1,7 @@
 import DrakkarModel
 import Foundation
-import os
 
-private let stateLog = Logger(subsystem: "dev.drakkar", category: "automations")
+private let stateLog = DrakkarLog(.automations)
 
 /// One small JSON file of this Mac's automation state, with a single writer.
 ///
@@ -52,9 +51,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode(Value.self, from: data)
         } catch {
-            stateLog.error(
-                "Unreadable automation state: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            stateLog.error("Unreadable automation state: ", error: error)
             return nil
         }
     }

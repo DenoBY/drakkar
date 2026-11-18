@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarServices
 import Foundation
-import os
 
 /// A notice about a project's workspace settings, shown in the window of the project.
 ///
@@ -145,9 +144,7 @@ extension AppStore {
         do {
             try await revertWorkspaceSettings(change)
         } catch {
-            Self.workspaceNoticeLog.error(
-                "Workspace settings undo failed: \(String(describing: error), privacy: .private)"
-            )
+            Self.workspaceNoticeLog.error("Workspace settings undo failed", error: error)
             let changed: Bool
             if case WorkspaceFilesError.changedMeanwhile = error { changed = true } else { changed = false }
             showWorkspaceNotice(
@@ -343,5 +340,5 @@ extension AppStore {
         return rows.isEmpty ? nil : SharedCopyList(rows: rows)
     }
 
-    private static let workspaceNoticeLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+    private static let workspaceNoticeLog = DrakkarLog(.workspaces)
 }

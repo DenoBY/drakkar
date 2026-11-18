@@ -1,6 +1,6 @@
 import AppKit
+import DrakkarModel
 import GhosttyKit
-import os
 
 /// Why the terminal engine could not start.
 package enum TerminalError: Error, Equatable {
@@ -28,7 +28,7 @@ package final class TerminalApp {
     package var drawsCoveredWindows = false
     /// The configuration libghostty loaded last, in Ghostty's file syntax: what the terminals run with.
     package private(set) var loadedConfig: String
-    private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private static let log = DrakkarLog(.terminal)
 
     /// Starts libghostty with a configuration built by Drakkar.
     ///
@@ -125,7 +125,7 @@ package final class TerminalApp {
         for index in 0..<ghostty_config_diagnostics_count(config) {
             let diagnostic = ghostty_config_get_diagnostic(config, index)
             guard let message = diagnostic.message else { continue }
-            log.error("Terminal config: \(String(cString: message), privacy: .public)")
+            log.error("Terminal config: \(String(cString: message))")
         }
     }
 

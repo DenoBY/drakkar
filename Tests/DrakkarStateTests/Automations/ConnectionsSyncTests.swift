@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -27,6 +28,8 @@ struct ConnectionsSyncTests {
 
     @Test func thePagesChangesReachTheServerAndLeaveNoValueInALog() async throws {
         let started = Date()
+        // What the app logs reaches the system log through the backend its composition root installs.
+        LogBackends.install(DarwinLogBackend())
         let fixture = try AutomationsFixture(syncsConnections: true)
         let project = await fixture.harness.open()
         let app = fixture.app

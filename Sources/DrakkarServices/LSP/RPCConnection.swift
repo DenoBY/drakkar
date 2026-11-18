@@ -84,7 +84,7 @@ actor RPCConnection {
     private var pending: [RPCRequestID: Pending] = [:]
     private var closedReason: LSPError?
     private var readTask: Task<Void, Never>?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
+    private static let log = DrakkarLog(.editor)
 
     private struct Pending {
         var method: String
@@ -194,7 +194,7 @@ actor RPCConnection {
                 dispatch(message)
             } catch .malformedBody(let detail) {
                 // The frame boundaries are intact, so the stream goes on after a bad body.
-                Self.log.error("dropped a malformed language server message: \(detail, privacy: .public)")
+                Self.log.error("dropped a malformed language server message: \(detail)")
             } catch {
                 close(.protocolViolation(String(describing: error)))
             }

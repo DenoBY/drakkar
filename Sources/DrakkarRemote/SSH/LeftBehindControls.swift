@@ -1,13 +1,13 @@
 import Darwin
+import DrakkarModel
 import Foundation
-import os
 
 /// Drakkar's own ssh masters that outlived the app which started them, still signed in to their servers.
 ///
 /// A master is the app's child, so one whose app crashed or was killed has launchd for a parent. Each master has a
 /// watcher that closes it when the app goes (`SSHConnection`); these are the ones whose watcher went too.
 package enum LeftBehindControls {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
+    private static let log = DrakkarLog(.remote)
 
     /// Closes each master in the private folder whose app is gone, with `ssh -O exit`; the user's masters live
     /// elsewhere and are never touched.
@@ -28,10 +28,10 @@ package enum LeftBehindControls {
             let exit = try? await SSHConnection.run(ssh, SSHArguments.control("exit", controlPath: path))
             guard exit?.status == 0 else {
                 let reason = exit?.errors ?? "no answer"
-                log.error("ssh control connection \(pid, privacy: .public) left behind did not exit: \(reason)")
+                log.error("ssh control connection \(pid) left behind did not exit", detail: reason)
                 continue
             }
-            log.notice("Closed ssh control connection \(pid, privacy: .public) that an earlier Drakkar left running")
+            log.notice("Closed ssh control connection \(pid) that an earlier Drakkar left running")
             closed.append(path)
         }
         return closed

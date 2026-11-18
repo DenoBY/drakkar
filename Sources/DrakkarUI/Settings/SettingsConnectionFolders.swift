@@ -2,7 +2,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import SwiftUI
-import os
 
 /// A folder's header in the list of Settings › Connections, as a group of the sidebar: chevron under the rows' dots,
 /// the name in capitals where their names start, who it is bound to after it, how many connections it holds at the
@@ -140,7 +139,7 @@ struct ConnectionFolderNameRow: View {
 }
 
 extension SettingsModel {
-    private static let foldersLog = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let foldersLog = DrakkarLog(.automations)
 
     /// Opens the name field of a new folder, which takes `connection` when one is given.
     package func newConnectionFolder(moving connection: String? = nil) {
@@ -295,7 +294,7 @@ extension SettingsModel {
                 try await store.deleteFolder(name) { state.follow($0) }
                 state.collapsedFolders.remove(name)
             } catch {
-                Self.foldersLog.error("Folder delete failed: \(error.description, privacy: .private)")
+                Self.foldersLog.error("Folder delete failed", detail: error.description)
                 tellFolderStays(name, why: error.description)
             }
         }
@@ -405,7 +404,7 @@ extension SettingsModel {
                 case .connection(let name): try await store.bind(connection: name, to: binding)
                 }
             } catch {
-                Self.foldersLog.error("Binding failed: \(error.description, privacy: .private)")
+                Self.foldersLog.error("Binding failed", detail: error.description)
                 let name: String
                 switch target {
                 case .folder(let folder): name = folder
@@ -445,7 +444,7 @@ extension SettingsModel {
                 }
             } catch {
                 if case .connection(let name) = item { state.changeProblems[name] = error.description }
-                Self.foldersLog.error("Move in the list failed: \(error.description, privacy: .private)")
+                Self.foldersLog.error("Move in the list failed", detail: error.description)
             }
         }
     }

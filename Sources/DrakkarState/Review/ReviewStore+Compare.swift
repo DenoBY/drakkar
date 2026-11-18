@@ -27,7 +27,7 @@ extension ReviewStore {
         do {
             defaultBranch = try await project.services.git.defaultBranch(remote: Self.remote, in: project.project.root)
         } catch {
-            Self.log.error("Reading origin/HEAD failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading origin/HEAD failed", error: error)
             defaultBranch = nil
         }
         let lookup = ReviewBaseLookup(

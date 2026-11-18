@@ -6,7 +6,6 @@ import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
 import Foundation
-import os
 
 /// The app a scenario drives: the delegate AppKit talks to and what its launch built.
 struct ScenarioApp {
@@ -53,7 +52,7 @@ final class ScenarioRun {
     private var resignObserver: (any NSObjectProtocol)?
     /// The key window the scenario had set when macOS last made the run active.
     private var keyWindowBeforeActivation: UUID?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
 
     private init(
         scenario: Scenario,
@@ -100,7 +99,7 @@ final class ScenarioRun {
             report.failRun(step: "launch", message: ScenarioOutput.describe(error), at: Date())
             ScenarioOutput.line(report.outcomeLine)
             // The message may name the root or the stand-in's path.
-            log.error("Scenario not started: \(ScenarioOutput.describe(error), privacy: .private)")
+            log.error("Scenario not started", detail: ScenarioOutput.describe(error))
             return nil
         }
     }
@@ -152,7 +151,7 @@ final class ScenarioRun {
                 )
             }
         } catch let failed as ScenarioStepFailed {
-            Self.log.notice("Scenario failed at \(failed.step, privacy: .public)")
+            Self.log.notice("Scenario failed at \(failed.step)")
         } catch {
             recorder.failRun(step: recorder.runningStep ?? "scenario", message: ScenarioOutput.describe(error))
         }

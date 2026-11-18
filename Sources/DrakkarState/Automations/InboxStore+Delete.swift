@@ -111,7 +111,7 @@ extension InboxStore {
             } catch {
                 // The file stays, and the next read lists it again.
                 self?.trashedItems[id] = nil
-                Self.log.error("An Inbox item was not deleted: \(String(describing: error), privacy: .private)")
+                Self.log.error("An Inbox item was not deleted", error: error)
             }
         }
         endDeletedTasks()

@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// One running language server as the editor sees it.
 ///
@@ -108,7 +107,7 @@ package actor LanguageServer: LanguageServerSession {
     private var startedAt = ContinuousClock.now
     private var tasks: [Task<Void, Never>] = []
     private var stopped = false
-    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
+    private static let log = DrakkarLog(.editor)
 
     /// Makes a server; nothing runs until `start`.
     ///
@@ -579,7 +578,7 @@ package actor LanguageServer: LanguageServerSession {
     private func connectionEnded() async {
         guard !stopped else { return }
         let reason = await failureReason(LSPError.serverExited("language server exited"))
-        Self.log.error("\(self.key.language, privacy: .public) server exited: \(reason, privacy: .private)")
+        Self.log.error("\(self.key.language) server exited", detail: reason)
         setState(.failed(reason: reason))
         // A connection can break while the process runs on (it closed its output, or sent a frame
         // that cannot be read); nobody would talk to it again, and its output would pile up.

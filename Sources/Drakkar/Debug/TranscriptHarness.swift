@@ -3,7 +3,6 @@ import AppKit
 import DrakkarModel
 import DrakkarServices
 import DrakkarUI
-import os
 
 /// A window with one ``TranscriptView``: `DRAKKAR_HARNESS=transcript`.
 ///
@@ -19,7 +18,7 @@ import os
 /// over, for a stress run. Keys: `/` find, `n` `N` matches, `[` `]` prompts,
 /// `g` `G` start and end, `⌃O` unfold all.
 final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate, TranscriptViewDelegate {
-    private let log = Logger(subsystem: "dev.drakkar", category: "session")
+    private let log = DrakkarLog(.sessions)
     private var window: NSWindow?
     private var transcript: TranscriptView?
     private let status = NSTextField(labelWithString: "")
@@ -131,9 +130,7 @@ final class TranscriptHarness: NSObject, NSWindowDelegate, NSSearchFieldDelegate
                 self?.transcript?.setItems(items)
                 self?.applyNavigation()
                 let shown = ContinuousClock.now
-                self?.log.info(
-                    "\(items.count, privacy: .public) items; parse \(parsed - started, privacy: .public), layout \(shown - parsed, privacy: .public)"
-                )
+                self?.log.info("\(items.count) items; parse \(parsed - started), layout \(shown - parsed)")
                 self?.refreshStatus()
                 return
             }

@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
 extension PaneModel {
     /// Forgets what the last process of the pane left behind, as a new one starts.
@@ -240,7 +239,7 @@ extension AppStore {
                 )
             )
         } catch {
-            Self.agentStartLog.error("The host did not start the agent: \(String(describing: error))")
+            Self.agentStartLog.error("The host did not start the agent", error: error)
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
             }
@@ -270,7 +269,7 @@ extension AppStore {
         pane.generation += 1
     }
 
-    private static let agentStartLog = Logger(subsystem: "dev.drakkar", category: "agents")
+    private static let agentStartLog = DrakkarLog(.agents)
 
     /// Ends the session a start no pane takes made: nothing would ever attach to it, and its agent would run on.
     private func closeDiscarded(_ opened: TerminalLaunch) {
@@ -280,7 +279,7 @@ extension AppStore {
             do {
                 _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
             } catch {
-                Self.agentStartLog.error("The host did not end a session no pane took: \(String(describing: error))")
+                Self.agentStartLog.error("The host did not end a session no pane took", error: error)
             }
         }
     }

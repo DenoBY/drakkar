@@ -1,8 +1,8 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
-import os
 
 /// What the quit confirmation decided.
 package enum QuitDecision: Sendable {
@@ -24,7 +24,7 @@ package final class AppScreens {
     private var appliedTerminal: TerminalConfiguration?
     private var appliedKeymap: [String: String]?
     private var loops: [ObservationLoop] = []
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     private static let repository = URL(string: "https://github.com/DenoBY/drakkar")
 
     /// Creates the screens; ``start()`` begins following settings.
@@ -111,7 +111,7 @@ package final class AppScreens {
             do {
                 try terminalApp.update(configuration: configuration)
             } catch {
-                Self.log.error("Terminal settings not applied: \(String(describing: error), privacy: .public)")
+                Self.log.error("Terminal settings not applied: \(String(describing: error))")
             }
         }
         if settings.keymap != appliedKeymap {

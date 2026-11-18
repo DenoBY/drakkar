@@ -471,7 +471,7 @@ package final class PushStore {
                 let read = try await details.changedFiles(ofCommits: missing, in: copy.path)
                 for hash in missing { files[hash] = read[hash]?.changes.map(GitFileEntry.init(change:)) ?? [] }
             } catch {
-                gitLog.error("Files of outgoing commits unreadable: \(String(describing: error), privacy: .private)")
+                gitLog.error("Files of outgoing commits unreadable", error: error)
                 for hash in missing { files[hash] = [] }
             }
             // The selection may have changed meanwhile: the diffs are of the one there is now.
@@ -512,7 +512,7 @@ package final class PushStore {
             } catch {
                 guard !Task.isCancelled else { return }
                 // The files keep their commits' counts added up.
-                gitLog.error("Diffs of selected commits unreadable: \(String(describing: error), privacy: .private)")
+                gitLog.error("Diffs of selected commits unreadable", error: error)
             }
             spanRead = nil
         }

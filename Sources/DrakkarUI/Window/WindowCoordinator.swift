@@ -1,11 +1,11 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
-import os
 
 /// Keeps one project window per ``WindowModel`` and shows Welcome when none is open.
 @MainActor
 package final class WindowCoordinator {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     private let store: AppStore
     private let pool: TerminalPool
     private let hooks: WindowHooks

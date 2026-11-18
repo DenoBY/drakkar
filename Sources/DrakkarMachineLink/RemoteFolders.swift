@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
-import os
 
 /// The folders of a server for the picker of Open folder on a server.
 ///
@@ -21,7 +20,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
     private var looking: Task<Void, Never>?
     /// Waits for the machine listed to answer: a picker opened before it does lists once it does.
     private let answers: ServerAnswerWait
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     init(app: AppStore, machines: ServerMachines, includesFiles: Bool = false) {
         self.app = app
@@ -177,7 +176,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 do {
                     _ = try await places.open(id, at: folder.path(percentEncoded: false))
                 } catch {
-                    Self.log.error("A server did not keep an opened folder as a place: \(String(describing: error))")
+                    Self.log.error("A server did not keep an opened folder as a place", error: error)
                 }
             }
             switch app.openOnServer(folder, on: host, project: id) {

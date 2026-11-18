@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// Keeps the state Drakkar restores on the next launch.
 package protocol AppStateStore: Sendable {
@@ -38,7 +37,7 @@ package actor FileAppStateStore: AppStateStore {
     /// Why the read the host made for the preferences failed: the next ``load()`` reports it, as the file it
     /// read may be set aside since.
     private var failure: PersistenceError?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
 
     /// Creates a store on `file`.
     package init(file: URL) {
@@ -79,7 +78,7 @@ package actor FileAppStateStore: AppStateStore {
         guard version == AppState.currentVersion else {
             keepsFile = true
             if version < AppState.currentVersion {
-                Self.log.error("state.json of version \(version, privacy: .public) is older than this Drakkar reads")
+                Self.log.error("state.json of version \(version) is older than this Drakkar reads")
             }
             throw .unsupportedVersion(path: path, version: version)
         }
@@ -144,7 +143,7 @@ package actor FileAppStateStore: AppStateStore {
         do {
             _ = try read()
         } catch {
-            Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading the app state failed", error: error)
             failure = error
         }
     }

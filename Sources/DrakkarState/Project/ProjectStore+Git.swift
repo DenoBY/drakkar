@@ -56,7 +56,7 @@ extension ProjectStore {
         } catch {
             // Not a plain folder: git failed (an unaccepted Xcode license, a timeout). A repository
             // stays one, an unchecked folder offers no git init, and git is asked again.
-            Self.log.error("Repository check failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Repository check failed", error: error)
             // Re-check after await: a project closed meanwhile asks git no more.
             guard !Task.isCancelled, app?.isOpen(self) == true else { return }
             scheduleRepositoryRetry()
@@ -121,7 +121,7 @@ extension ProjectStore {
             }
             if unchecked { await refreshBusy(workRead: workRead) }
         } catch {
-            Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Git refresh failed", error: error)
         }
     }
 
@@ -172,7 +172,7 @@ extension ProjectStore {
             do {
                 try await refreshMainStatus(inventory: inventory)
             } catch {
-                Self.log.error("Git refresh failed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Git refresh failed", error: error)
             }
             main.gitRevision += 1
             // Every copy is measured against the main checkout's branch.
@@ -213,7 +213,7 @@ extension ProjectStore {
             if operation != inProgress { inProgress = operation }
         } catch {
             // The branch and counts are read; the stop shown keeps its last known state.
-            Self.log.error("Reading a stopped merge or rebase failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading a stopped merge or rebase failed", error: error)
         }
     }
 
@@ -263,11 +263,11 @@ extension ProjectStore {
             excludedLocationFolder = folder
         } catch WorkspaceFilesError.readFailed(let path, _) {
             // A file that is not text stays so: asking again on every refresh would only repeat this.
-            Self.log.error("info/exclude is not readable: \(path, privacy: .private)")
+            Self.log.error("info/exclude is not readable", detail: String(describing: path))
             excludedLocationFolder = folder
         } catch {
             // Most likely written meanwhile by another refresh; the next one tries again.
-            Self.log.error("Excluding the workspaces folder failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Excluding the workspaces folder failed", error: error)
         }
     }
 
@@ -286,7 +286,7 @@ extension ProjectStore {
             // The host follows the list from then on and tells when it changes (``HostWorkspaceLists``).
             return try await services.inventory.workspaces(of: root, layout: layout)
         } catch {
-            Self.log.error("Worktree list failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Worktree list failed", error: error)
             return nil
         }
     }
@@ -393,7 +393,7 @@ extension ProjectStore {
             await defaultBranchRead
             return refs
         } catch {
-            Self.log.error("Reading refs failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading refs failed", error: error)
             return []
         }
     }

@@ -1,10 +1,10 @@
 import CoreText
+import DrakkarModel
 import Foundation
-import os
 
 /// The fonts that ship with Drakkar: JetBrains Mono for code and terminals.
 package enum BundledFonts {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     private static let extensions: Set<String> = ["otf", "ttf"]
 
     /// Registers every font file of `Contents/Resources/Fonts` for this process.
@@ -22,7 +22,7 @@ package enum BundledFonts {
             files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { extensions.contains($0.pathExtension.lowercased()) }
         } catch {
-            log.error("Reading the fonts folder failed: \(String(describing: error), privacy: .public)")
+            log.error("Reading the fonts folder failed: \(String(describing: error))")
             return
         }
         for file in files {
@@ -31,9 +31,7 @@ package enum BundledFonts {
             let failure = error?.takeRetainedValue()
             // The user may have the same font installed; theirs is used and nothing is lost.
             if let failure, CFErrorGetCode(failure) == CTFontManagerError.alreadyRegistered.rawValue { continue }
-            log.error(
-                "Font \(file.lastPathComponent, privacy: .public) not registered: \(String(describing: failure), privacy: .public)"
-            )
+            log.error("Font \(file.lastPathComponent) not registered: \(String(describing: failure))")
         }
     }
 

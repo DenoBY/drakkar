@@ -1,5 +1,5 @@
+import DrakkarModel
 import Foundation
-import os
 
 /// Puts this Mac's build of the host on a machine; `RemoteHostClient` calls it when the machine has none.
 package protocol HostInstalling: Sendable {
@@ -30,7 +30,7 @@ package actor HostInstaller: HostInstalling {
     static let headroomBytes: UInt64 = 32 << 20
     /// How long the check may take: it reads a few files and runs `df`, which a dead network mount can hang.
     static let checkLimit: Duration = .seconds(30)
-    private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
+    private static let log = DrakkarLog(.remote)
 
     /// Creates the installer of one machine.
     ///
@@ -98,11 +98,14 @@ package actor HostInstaller: HostInstalling {
                 limit: Self.checkLimit
             )
             guard run.output.split(whereSeparator: \.isNewline).contains(where: { $0 == Self.doneLine }) else {
-                Self.log.error("Ghostty's terminfo did not go to a server: \(Self.lastLines(run.errors))")
+                Self.log.error(
+                    "Ghostty's terminfo did not go to a server",
+                    detail: String(describing: Self.lastLines(run.errors))
+                )
                 return
             }
         } catch {
-            Self.log.error("Ghostty's terminfo did not go to a server: \(String(describing: error))")
+            Self.log.error("Ghostty's terminfo did not go to a server", error: error)
         }
     }
 

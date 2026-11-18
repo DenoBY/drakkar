@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// Why something asked of an automation was not done, in words for the person.
 package enum AutomationActionError: Error, Sendable, Hashable, CustomStringConvertible {
@@ -105,7 +104,7 @@ package final class AutomationsStore {
     /// The version of each automation already told of in this launch.
     @ObservationIgnored var toldChanges: [UUID: String] = [:]
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "automations")
+    private static let log = DrakkarLog(.automations)
 
     /// Creates the store; nothing is read until ``start()``.
     init(
@@ -697,7 +696,7 @@ package final class AutomationsStore {
                 }
             }
             if let failure {
-                Self.log.error("Who saved a change was not noted: \(String(describing: failure), privacy: .private)")
+                Self.log.error("Who saved a change was not noted", error: failure)
             }
         }
         await refresh()
@@ -915,7 +914,7 @@ package final class AutomationsStore {
             }
         }
         if let failure {
-            Self.log.error("A change's note was not saved: \(String(describing: failure), privacy: .private)")
+            Self.log.error("A change's note was not saved", error: failure)
         }
     }
 }

@@ -2,9 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
-private nonisolated let automationMachinesLog = Logger(subsystem: "dev.drakkar", category: "automations")
+private nonisolated let automationMachinesLog = DrakkarLog(.automations)
 
 /// The automations of a server, as this Mac last read them.
 struct ServerAutomations {
@@ -216,7 +215,7 @@ extension AutomationsStore {
             try await automations.noteTold(id, hash: hash)
         } catch {
             let words = error.description
-            automationMachinesLog.error("A change's note was not kept on the server: \(words, privacy: .private)")
+            automationMachinesLog.error("A change's note was not kept on the server", detail: words)
         }
     }
 

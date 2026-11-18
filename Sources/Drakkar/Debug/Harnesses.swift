@@ -1,13 +1,13 @@
 #if DEBUG
 import AppKit
+import DrakkarModel
 import DrakkarTerminal
-import os
 
 /// Debug windows that show one component alone: `DRAKKAR_HARNESS=<name> Drakkar.app/Contents/MacOS/Drakkar`.
 ///
 /// Each UI task adds its harness in its own file and one entry in ``builders``.
 enum Harnesses {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     /// Keeps harness windows and their controllers alive.
     private static var open: [AnyObject] = []
 
@@ -39,7 +39,7 @@ enum Harnesses {
     /// Shows the harness named `name`; returns false when there is no such harness or it failed to open.
     static func show(_ name: String, terminalApp: TerminalApp) -> Bool {
         guard let harness = builders[name]?(terminalApp) else {
-            log.error("No harness named \(name, privacy: .public)")
+            log.error("No harness named \(name)")
             return false
         }
         open.append(harness)
@@ -69,7 +69,7 @@ enum Harnesses {
             do {
                 try picture.write(to: URL(filePath: path))
             } catch {
-                log.error("Snapshot not written: \(String(describing: error), privacy: .private)")
+                log.error("Snapshot not written", error: error)
             }
         }
     }

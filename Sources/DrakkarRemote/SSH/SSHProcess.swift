@@ -1,7 +1,7 @@
 import Darwin
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// One running `ssh`: stdout as a stream, stdin written in order on its own queue, the end of
 /// stderr kept for the reason it stops.
@@ -23,7 +23,7 @@ final class SSHProcess: Sendable {
     private let stderr = Shared(StderrTail())
     private let exit = Shared(ExitState())
     private let outputClosed = Shared(false)
-    private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
+    private static let log = DrakkarLog(.remote)
 
     /// Starts ssh.
     ///

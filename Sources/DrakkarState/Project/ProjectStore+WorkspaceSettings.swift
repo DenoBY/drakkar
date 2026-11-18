@@ -175,7 +175,7 @@ extension ProjectStore {
             _ = try await readWorkspaceSettingsFiles()
             return true
         } catch {
-            Self.log.error("Reading the workspace settings failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading the workspace settings failed", error: error)
             return false
         }
     }
@@ -900,7 +900,7 @@ extension ProjectStore {
             taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
         } catch {
             // The manager refuses an existing branch itself; the form just cannot say so early.
-            Self.log.error("Branch list failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Branch list failed", error: error)
         }
         return taken
     }

@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// Why a flow change could not be made.
 package enum FlowStoreError: Error, Sendable, Hashable {
@@ -346,7 +345,7 @@ extension FlowStore {
 ///
 /// History lives outside `flows/` so the folder can be kept in dotfiles without it.
 package actor FileFlowStore: FlowStore {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
     private static let watchLatency = Duration.milliseconds(200)
 
     /// Name of the flows folder in the Application Support folder.
@@ -848,7 +847,7 @@ package actor FileFlowStore: FlowStore {
         do throws(FlowLayout.MoveError) {
             moved = try FlowLayout.move(item, to: folder, in: flowFolder(flow))
         } catch {
-            Self.log.notice("A line stays out of its set's folder: \(error.reason, privacy: .private)")
+            Self.log.notice("A line stays out of its set's folder", detail: error.reason)
             return item
         }
         noteMove(from: item, to: moved, in: flow)
@@ -1763,9 +1762,7 @@ package actor FileFlowStore: FlowStore {
         do {
             try writeManifest(FlowManifest(name: Flow.firstName), flow: Flow.firstSlug)
         } catch {
-            Self.log.error(
-                "Cannot create the first flow: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            Self.log.error("Cannot create the first flow: ", error: error)
         }
     }
 
@@ -1811,7 +1808,7 @@ package actor FileFlowStore: FlowStore {
                 do {
                     try recordChange(approval, by: .outside)
                 } catch {
-                    Self.log.error("Noting an outside edit failed: \(String(describing: error), privacy: .private)")
+                    Self.log.error("Noting an outside edit failed", error: error)
                 }
             }
         }
@@ -1825,7 +1822,7 @@ package actor FileFlowStore: FlowStore {
             try now.write(folder: folder)
             activity = now
         } catch {
-            Self.log.error("Keeping the flow activity failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Keeping the flow activity failed", error: error)
         }
     }
 
@@ -1847,7 +1844,7 @@ package actor FileFlowStore: FlowStore {
             do {
                 try withdrawAllow(of: approved, in: flow.slug, by: .outside)
             } catch {
-                Self.log.error("Withdrawing an Allow failed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Withdrawing an Allow failed", error: error)
             }
         }
     }

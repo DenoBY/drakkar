@@ -40,7 +40,7 @@ extension GitLogStore {
                     lost[item.key] = counts[item.ref.fullName]
                 }
             } catch {
-                gitLog.error("Lost commits uncounted: \(String(describing: error), privacy: .private)")
+                gitLog.error("Lost commits uncounted", error: error)
             }
         }
         return lost

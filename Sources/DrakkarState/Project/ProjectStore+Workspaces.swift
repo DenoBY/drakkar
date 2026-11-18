@@ -354,7 +354,7 @@ extension ProjectStore {
                 excluding: reservedWorkspaceNames
             )
         } catch {
-            Self.log.error("Next workspace name failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Next workspace name failed", error: error)
             return "ws-\(workspaces.count + 1)"
         }
     }

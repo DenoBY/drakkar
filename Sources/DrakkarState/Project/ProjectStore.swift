@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// One open project: its working copies, tabs, panes and git state.
 ///
@@ -306,7 +305,7 @@ package final class ProjectStore: Identifiable {
     /// The project's files: the tree, the file tabs and the language servers, once they were made.
     @ObservationIgnored package internal(set) weak var files: FilesStore?
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "project")
+    static let log = DrakkarLog(.workspaces)
 
     init(project: Project, services: StoreServices, app: AppStore?, owner: ProjectStore? = nil) {
         self.project = project

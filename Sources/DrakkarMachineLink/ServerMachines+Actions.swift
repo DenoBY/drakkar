@@ -49,7 +49,7 @@ extension ServerMachines {
         switch action {
         case .rename(let name, let typed):
             if let problem = rename(name, to: typed) {
-                Self.log.notice("Rename of \(name, privacy: .private) refused: \(problem, privacy: .public)")
+                Self.log.notice("Rename of a server refused: \(problem)", detail: name)
             }
         case .remove(let name, let choice):
             Task { await remove(name, choice) }
@@ -57,7 +57,7 @@ extension ServerMachines {
             restartHost(name)
         case .logs(let name):
             if onOpenLogs?(name) != true {
-                Self.log.notice("Logs: \(name, privacy: .private) does not answer")
+                Self.log.notice("Logs: the server does not answer", detail: name)
             }
         case .showKey(let name), .changeCommitIdentity(let name), .addProject(let name), .fixSandbox(let name):
             continueSetup(name, resumed: SetupResume.card(of: action))
@@ -96,11 +96,12 @@ extension ServerMachines {
             do {
                 let run = try await session.run(command, input: [], limit: Self.restartLimit)
                 if run.status != 0 {
-                    Self.log.error("Restart host of \(name, privacy: .private): \(run.errors, privacy: .private)")
+                    Self.log.error("Restart host of a server failed", detail: "\(name): \(run.errors)")
                 }
             } catch {
                 Self.log.error(
-                    "Restart host of \(name, privacy: .private): \(MachineWords.of(error), privacy: .private)"
+                    "Restart host of a server failed",
+                    detail: "\(name): \(MachineWords.of(error))"
                 )
             }
             // Re-check after await: the server may have been removed.
@@ -142,13 +143,13 @@ extension ServerMachines {
     private func stopHost(_ name: String, remote: RemoteHostClient) async -> HostStopFailure? {
         let wait = Self.removeOnlineWait
         guard await isOnline(remote, within: wait) else {
-            Self.log.error("Remove: \(name, privacy: .private) did not come online; its host keeps running")
+            Self.log.error("Remove: the server did not come online; its host keeps running", detail: name)
             return .stayedOffline(seconds: Int(wait.components.seconds))
         }
         do {
             _ = try await remote.client.call(.shutdown, HostShutdownParams(endingSessions: true))
         } catch {
-            Self.log.error("Remove: the host of \(name, privacy: .private) did not stop: \(error, privacy: .private)")
+            Self.log.error("Remove: the host of a server did not stop", error: error, context: name)
             return Self.stopFailure(error)
         }
         await remote.stop(keepingLink: true)
@@ -187,11 +188,12 @@ extension ServerMachines {
             let lines = run.output.split(whereSeparator: \.isNewline)
             if !lines.contains(where: { $0 == HostCommands.removedLine }) {
                 let why = lines.contains { $0 == HostCommands.busyLine } ? "the host still runs" : run.errors
-                Self.log.error("Remove: ~/.drakkar-host of \(name, privacy: .private) stays: \(why, privacy: .private)")
+                Self.log.error("Remove: ~/.drakkar-host of a server stays", detail: "\(name): \(why)")
             }
         } catch {
             Self.log.error(
-                "Remove: ~/.drakkar-host of \(name, privacy: .private) stays: \(MachineWords.of(error), privacy: .private)"
+                "Remove: ~/.drakkar-host of a server stays",
+                detail: "\(name): \(MachineWords.of(error))"
             )
         }
     }
@@ -206,7 +208,7 @@ extension ServerMachines {
             do {
                 status = try await HostGitAccess(client: remote.client).status()
             } catch {
-                Self.log.error("Git access of \(name, privacy: .private) not read: \(error, privacy: .public)")
+                Self.log.error("Git access of a server not read: \(error)", detail: name)
                 status = nil
             }
             // Re-check after await: the server may have gone, or been renamed.
@@ -271,7 +273,7 @@ extension ServerMachines {
             guard let name = currentName(of: remote) else { return }
             claudeUpdates[name] = nil
             if let failure {
-                Self.log.error("Claude Code of a server not brought up: \(MachineWords.of(failure), privacy: .private)")
+                Self.log.error("Claude Code of a server not brought up", detail: MachineWords.of(failure))
             }
             refresh()
             lookAtClaudeVersion(name)

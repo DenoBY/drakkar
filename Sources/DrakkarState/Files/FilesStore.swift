@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// The files of one project: the tree of the Files panel, the file tabs of the strip, Open file and Find in files.
 ///
@@ -126,7 +125,7 @@ package final class FilesStore {
     /// Ends the wait of a rename for its language servers early, as Revoke does.
     @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "files")
+    static let log = DrakkarLog(.editor)
     /// Wait after the last change on disk before listing again: a checkout touches many files.
     static let refreshDelay = Duration.milliseconds(250)
 
@@ -413,7 +412,7 @@ package final class FilesStore {
         } catch {
             // A newer refresh cancelled this one; it is no failure.
             guard !Task.isCancelled else { return }
-            Self.log.error("Listing \(copy.lastPathComponent) failed: \(String(describing: error))")
+            Self.log.error("Listing a copy failed", error: error, context: copy.lastPathComponent)
             if listings[copy]?.isLoaded != true { listings[copy, default: Listing()].isLoaded = true }
         }
         await reading.value
@@ -523,7 +522,7 @@ package final class FilesStore {
             )
         } catch {
             if !Task.isCancelled {
-                Self.log.error("Status of \(copy.lastPathComponent) failed: \(String(describing: error))")
+                Self.log.error("Status of a copy failed", error: error, context: copy.lastPathComponent)
             }
             return nil
         }
@@ -535,7 +534,7 @@ package final class FilesStore {
         do {
             return try await services.git.operationInProgress(in: copy, status: status)
         } catch {
-            Self.log.error("Stop in \(copy.lastPathComponent) unreadable: \(String(describing: error))")
+            Self.log.error("Stop in a copy unreadable", error: error, context: copy.lastPathComponent)
             return nil
         }
     }

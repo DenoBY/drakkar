@@ -5,7 +5,6 @@ import DrakkarRemote
 import DrakkarState
 import DrakkarUI
 import Foundation
-import os
 
 /// What the machine list takes from the app: how it reaches servers and what it shows on this Mac.
 package struct ServerKit {
@@ -240,7 +239,7 @@ package final class ServerMachines {
         }
     }
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    static let log = DrakkarLog(.machines)
 
     /// Creates the machine list over `store`; nothing connects until the store starts.
     ///
@@ -310,7 +309,7 @@ package final class ServerMachines {
                 await self?.answer(prompt, of: route) ?? .cancel
             }
         } catch {
-            Self.log.error("A saved server makes no ssh target: \(String(describing: error), privacy: .private)")
+            Self.log.error("A saved server makes no ssh target", error: error)
             return UnreachableServer(name: saved.name)
         }
         promptRoutes[saved.name] = route
@@ -713,7 +712,7 @@ package final class ServerMachines {
             do throws(AutomationStoreError) {
                 try await HostAutomations(client: remote.client).setTimeZone(zone)
             } catch {
-                Self.log.error("A server did not take this Mac's time zone: \(String(describing: error))")
+                Self.log.error("A server did not take this Mac's time zone", error: error)
             }
         }
     }

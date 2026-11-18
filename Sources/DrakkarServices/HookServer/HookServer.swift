@@ -2,7 +2,6 @@ import DrakkarModel
 import Foundation
 import Network
 import Synchronization
-import os
 
 /// Waits for reports of the workspaces the agent in the pane `agentID` created and returns the answer that
 /// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
@@ -155,7 +154,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// to wait for or the wait ends. It may wait for hours, so it takes a slot of a pool of its own, apart from
 /// the flow checks' and the status hooks'; a hook that goes away ends its wait.
 package actor LocalHookServer: HookServer {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
+    private static let log = DrakkarLog(.hooks)
 
     private let receiver: any HookReceiver
     package nonisolated let outages: AsyncStream<Void>
@@ -264,7 +263,7 @@ package actor LocalHookServer: HookServer {
         let endpoint = HookEndpoint(url: url, token: token)
         self.listener = listener
         self.endpoint = endpoint
-        Self.log.info("Hook server listening on port \(port, privacy: .public)")
+        Self.log.info("Hook server listening on port \(port)")
         return endpoint
     }
 
@@ -370,7 +369,7 @@ package actor LocalHookServer: HookServer {
     /// `start()` binds a new port, and says so through `outages`.
     func listenerFailed(_ id: ObjectIdentifier, reason: String) async {
         guard let listener, ObjectIdentifier(listener) == id, let endpoint else { return }
-        Self.log.fault("Hook server stopped listening: \(reason, privacy: .public)")
+        Self.log.fault("Hook server stopped listening: \(reason)")
         listener.cancel()
         self.listener = nil
         if let number = endpoint.url.port.flatMap(UInt16.init(exactly:)), let port = NWEndpoint.Port(rawValue: number) {
@@ -385,7 +384,7 @@ package actor LocalHookServer: HookServer {
                 }
                 watch(again)
                 self.listener = again
-                Self.log.info("Hook server listening again on port \(number, privacy: .public)")
+                Self.log.info("Hook server listening again on port \(number)")
                 return
             }
         }
@@ -484,7 +483,7 @@ struct LongPools: Sendable {
 
 /// Checks a request and turns it into a hook event or an MCP message.
 struct RequestHandler: Sendable {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
+    private static let log = DrakkarLog(.hooks)
 
     let token: String
     /// Reads the hooks and status lines in the order they were queued.
@@ -545,12 +544,10 @@ struct RequestHandler: Sendable {
         let product = head.agentKind.productName
         guard route == .mcp else {
             // The hooks lost their headers too; that costs statuses, not tools, and has no notice.
-            Self.log.error(
-                "Hook request with an unexpanded token: \(product, privacy: .public) did not fill in the headers"
-            )
+            Self.log.error("Hook request with an unexpanded token: \(product) did not fill in the headers")
             return
         }
-        Self.log.error("MCP request with an unexpanded token: \(product, privacy: .public) did not fill in the headers")
+        Self.log.error("MCP request with an unexpanded token: \(product) did not fill in the headers")
         unexpandedMCPHeaders.yield(head.agentKind)
     }
 

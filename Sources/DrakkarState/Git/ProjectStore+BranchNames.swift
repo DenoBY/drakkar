@@ -171,7 +171,7 @@ extension ProjectStore {
             }
             return .free
         } catch {
-            Self.log.error("Checking a branch name failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Checking a branch name failed", error: error)
             return .free
         }
     }
@@ -230,7 +230,7 @@ extension ProjectStore {
                 do {
                     try await member.store.renameBranch(of: member.worktree, from: name, to: current)
                 } catch {
-                    Self.log.error("Renaming a branch back failed: \(String(describing: error), privacy: .private)")
+                    Self.log.error("Renaming a branch back failed", error: error)
                 }
             }
             throw error

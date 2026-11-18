@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// The backlog of one project root: its tasks, kept between launches.
 ///
@@ -34,7 +33,7 @@ package final class BacklogStore {
     /// How long the read may take before the screen says it is loading.
     @ObservationIgnored private let loadingDelay: Duration
     @ObservationIgnored private var loadingShown: Task<Void, Never>?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "backlog")
+    private static let log = DrakkarLog(.storage)
 
     /// Creates the store of the project at the normalized `root`; `storage` `nil` keeps it only while
     /// Drakkar runs.

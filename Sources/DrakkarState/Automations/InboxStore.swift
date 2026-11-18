@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// How the `Continue in terminal` session of an item is getting on.
 package enum InboxSessionState: Sendable, Hashable {
@@ -237,7 +236,7 @@ package final class InboxStore {
     /// Events of workspaces that came before the items were read.
     @ObservationIgnored var waitingEvents: [BacklogEvent] = []
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "inbox")
+    static let log = DrakkarLog(.automations)
 
     /// Creates the store; nothing is read until ``start()``.
     init(
@@ -663,7 +662,7 @@ package final class InboxStore {
             do throws(AutomationStoreError) {
                 try await inbox.update(id, edit)
             } catch {
-                Self.log.error("An Inbox item was not saved: \(String(describing: error), privacy: .private)")
+                Self.log.error("An Inbox item was not saved", error: error)
             }
         }
     }
@@ -740,7 +739,7 @@ package final class InboxStore {
             do throws(AutomationStoreError) {
                 try await inbox.write(item)
             } catch {
-                Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+                Self.log.error("An Inbox item was not written", error: error)
             }
         }
     }

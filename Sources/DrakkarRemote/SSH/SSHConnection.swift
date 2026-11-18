@@ -1,7 +1,7 @@
 import Darwin
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// The way to a machine that `RemoteHostClient` keeps open: a fresh transport on each connect.
 package protocol RemoteLink: Sendable {
@@ -66,7 +66,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     /// The sign-ins waiting their turn, in order; each is resumed with whether it got it.
     private var signInQueue: [(id: UInt64, turn: CheckedContinuation<Bool, Never>)] = []
     private var nextSignIn: UInt64 = 0
-    private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
+    private static let log = DrakkarLog(.remote)
 
     /// Creates the link; nothing runs until `open()`.
     ///
@@ -293,7 +293,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
             if exit?.status != 0 {
                 // Its socket goes below: a master that did not exit would stay signed in where no one finds it. Its
                 // parent is launchd, looked at a moment ago, so the pid is still its.
-                Self.log.error("ssh control connection \(pid, privacy: .public) left behind did not exit; stopping it")
+                Self.log.error("ssh control connection \(pid) left behind did not exit; stopping it")
                 kill(pid, SIGTERM)
             }
         }
@@ -307,7 +307,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         ownControl = control
         ownWatcher = Self.watcher(of: ownPath, ssh: options.executable)
         controlPath = ownPath
-        Self.log.info("ssh control connection \(control.processIdentifier, privacy: .public) is up")
+        Self.log.info("ssh control connection \(control.processIdentifier) is up")
         return ownPath
     }
 
@@ -410,7 +410,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
                 stdio: true
             )
         } catch {
-            log.error("No watcher for the ssh control connection: \(error, privacy: .public)")
+            log.error("No watcher for the ssh control connection: \(error)")
             return nil
         }
     }

@@ -159,7 +159,7 @@ extension ReviewStore {
             oneOf: app.agentTokens
         )
         if !running.isEmpty {
-            Self.log.error("\(running.count, privacy: .public) processes left behind did not stop before Delete")
+            Self.log.error("\(running.count) processes left behind did not stop before Delete")
         }
         let label = { (process: (pid: Int32, name: String)) in "\(process.name) (pid \(process.pid))" }
         return (

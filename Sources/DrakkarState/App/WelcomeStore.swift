@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// A tab listed under a project on Welcome: live from an open project, or saved from a closed one.
 package struct WelcomeTab: Sendable, Hashable {
@@ -95,7 +94,7 @@ package final class WelcomeStore {
     private var activity: [String: Date] = [:]
     private var scanned: [FoundProject] = []
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     /// The first run lists this many folders the agent worked in.
     package static let foundLimit = 5
     /// Number of tile colours the UI has.

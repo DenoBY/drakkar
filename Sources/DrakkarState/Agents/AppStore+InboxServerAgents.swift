@@ -2,9 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
-private nonisolated let inboxServerLog = Logger(subsystem: "dev.drakkar", category: "agents")
+private nonisolated let inboxServerLog = DrakkarLog(.agents)
 
 /// `Continue in terminal` of a server's Inbox item: the server's host checks the item and starts its run's session
 /// there with what the run had (`agent.run`, ``AgentRunProfile/automationSession(item:)``), and the pane's surface
@@ -58,7 +57,7 @@ extension AppStore {
             guard case .session(let id) = try await client.call(.agentRun, params) else { throw HostError.internal }
             opened = id
         } catch {
-            inboxServerLog.error("The server did not start an Inbox session: \(String(describing: error))")
+            inboxServerLog.error("The server did not start an Inbox session", error: error)
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
             }

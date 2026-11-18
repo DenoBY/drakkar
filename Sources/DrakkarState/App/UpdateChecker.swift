@@ -1,7 +1,7 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// A newer release the app can point to: its version and a page on `https://github.com`.
 package struct AvailableUpdate: Sendable, Hashable {
@@ -69,7 +69,7 @@ package final class UpdateChecker {
     @ObservationIgnored private var schedule: Task<Void, Never>?
     @ObservationIgnored private var announced: Set<String> = []
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "updates")
+    private static let log = DrakkarLog(.system)
     private static let interval = Duration.seconds(24 * 60 * 60)
     /// `Scripts/package_app.sh` stamps this when no `VERSION` is given: a local build.
     private static let unstamped = "0.0.0"
@@ -120,7 +120,7 @@ package final class UpdateChecker {
         do {
             release = try await feed.latest()
         } catch {
-            Self.log.error("Update check failed: \(String(describing: error), privacy: .public)")
+            Self.log.error("Update check failed: \(String(describing: error))")
             state = .failed
             return
         }

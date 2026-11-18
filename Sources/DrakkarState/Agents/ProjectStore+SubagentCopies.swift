@@ -674,7 +674,7 @@ extension ProjectStore {
                 return nil
             }
         } catch {
-            Self.log.error("Checking a subagent's copy failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Checking a subagent's copy failed", error: error)
             // Git may fail for a moment: the next refresh tries again.
             copy.removalCheckedAt = nil
             return nil
@@ -703,12 +703,12 @@ extension ProjectStore {
         do {
             try await services.git.removeWorktree(at: copy.path, force: .none, in: project.root)
         } catch {
-            Self.log.error("Removing a subagent's copy failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Removing a subagent's copy failed", error: error)
             // Git may fail for a moment: the next refresh tries again.
             copy.removalCheckedAt = nil
             return false
         }
-        Self.log.info("Removed a subagent's clean copy \(copy.path.path(percentEncoded: false), privacy: .private)")
+        Self.log.info("Removed a subagent's clean copy", detail: copy.path.path(percentEncoded: false))
         noteWorkspaceRemoved()
         await deleteBranch(of: clean.marker, removedAt: clean.head, parentRef: clean.parentRef)
         scheduleRefresh()
@@ -764,9 +764,7 @@ extension ProjectStore {
             workspaceGeneration += 1
             try await services.worktrees.renameMarkerBranch(marker.branch, to: branch, of: copy.path)
         } catch {
-            Self.log.error(
-                "Taking a subagent copy's renamed branch failed: \(String(describing: error), privacy: .private)"
-            )
+            Self.log.error("Taking a subagent copy's renamed branch failed", error: error)
             return
         }
         Self.log.info("A subagent's copy took its renamed branch as its own")
@@ -808,9 +806,7 @@ extension ProjectStore {
             }
             try await git.deleteBranch(marker.branch, force: true, in: root)
         } catch {
-            Self.log.info(
-                "Kept the branch of a removed subagent's copy: \(String(describing: error), privacy: .private)"
-            )
+            Self.log.info("Kept the branch of a removed subagent's copy", error: error)
         }
     }
 }

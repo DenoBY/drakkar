@@ -1,6 +1,6 @@
 import AppKit
+import DrakkarModel
 import GhosttyKit
-import os
 
 /// An NSView hosting one libghostty surface: a live terminal.
 ///
@@ -70,7 +70,7 @@ package final class TerminalView: NSView {
     var lastPerformKeyEvent: TimeInterval?
     var leadSurrogate: UTF16.CodeUnit?
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    static let log = DrakkarLog(.terminal)
 
     /// Creates a terminal for `launch`; nothing runs until the view is on screen.
     package init(app: TerminalApp, launch: TerminalLaunch = TerminalLaunch()) {
@@ -208,7 +208,7 @@ package final class TerminalView: NSView {
     func performBinding(_ action: String) -> Bool {
         guard let surface else { return false }
         let done = action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
-        if !done { Self.log.warning("Terminal action failed: \(action, privacy: .public)") }
+        if !done { Self.log.error("Terminal action failed: \(action)") }
         return done
     }
 

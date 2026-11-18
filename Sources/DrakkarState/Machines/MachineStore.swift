@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// A machine Drakkar works on, and the client of its host.
 package struct Machine: Identifiable, Sendable {
@@ -62,7 +61,7 @@ package final class MachineStore {
     @ObservationIgnored private var firstAttemptConnected: Bool?
     @ObservationIgnored private var firstAttemptWaiters: [CheckedContinuation<Bool, Never>] = []
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
     private static let firstRetryDelay = Duration.milliseconds(100)
     private static let longestRetryDelay = Duration.seconds(5)
 
@@ -258,7 +257,7 @@ package final class MachineStore {
             do throws(PersistenceError) {
                 try await list.save(snapshot)
             } catch {
-                Self.log.error("machines.json not saved: \(String(describing: error), privacy: .private)")
+                Self.log.error("machines.json not saved", error: error)
             }
         }
     }
@@ -293,7 +292,7 @@ package final class MachineStore {
             } catch {
                 // A handshake cut short by `stop()` is the app quitting, not a failure.
                 if !Task.isCancelled {
-                    Self.log.error("This Mac's host did not connect: \(error.kind, privacy: .public)")
+                    Self.log.error("This Mac's host did not connect: \(error.kind)")
                 }
             }
             self?.attemptEnded(connected: connected)

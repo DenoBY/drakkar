@@ -1,7 +1,7 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import UserNotifications
-import os
 
 /// A macOS notification of any category: an agent in a tab, the hook server, an update.
 package struct BannerNotification: Sendable, Hashable {
@@ -101,7 +101,7 @@ package protocol Notifier: Sendable {
 
 /// `Notifier` on the UserNotifications framework.
 package actor UserNotifier: Notifier {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "notifications")
+    private static let log = DrakkarLog(.system)
 
     package nonisolated let activations: AsyncStream<BannerNotification.Activation>
     private let delegate: NotificationDelegate
@@ -188,9 +188,7 @@ package actor UserNotifier: Notifier {
         do {
             return try await center.requestAuthorization(options: [.alert, .sound, .badge])
         } catch {
-            Self.log.error(
-                "Notification permission request failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            Self.log.error("Notification permission request failed: ", error: error)
             return false
         }
     }
@@ -211,9 +209,7 @@ package actor UserNotifier: Notifier {
         do {
             try await center().add(request)
         } catch {
-            Self.log.error(
-                "Posting a notification failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            Self.log.error("Posting a notification failed: ", error: error)
             return
         }
         // Re-check after await: the user may have looked at the tab meanwhile.

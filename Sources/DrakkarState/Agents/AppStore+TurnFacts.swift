@@ -1,8 +1,7 @@
 import DrakkarModel
 import Foundation
-import os
 
-private let log = Logger(subsystem: "dev.drakkar", category: "hooks")
+private let log = DrakkarLog(.hooks)
 
 extension AppStore {
     /// Takes a fact this Mac's host found about the turn of the agent in the pane `agentID`, or that another client

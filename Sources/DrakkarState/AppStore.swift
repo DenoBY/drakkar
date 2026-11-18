@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// A window frame in screen points, origin at the bottom left as AppKit has it.
 package struct WindowGeometry: Sendable, Hashable {
@@ -303,7 +302,7 @@ package final class AppStore {
     /// and an agent without updates of its own, such as the Scratch one, goes by it.
     @ObservationIgnored var lastLimits: AgentUsage?
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     private static let saveDelay = Duration.seconds(1)
 
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
@@ -318,9 +317,9 @@ package final class AppStore {
         let machines = MachineStore(thisMac: thisMac)
         self.machines = machines
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
-        let groupLog = Logger(subsystem: "dev.drakkar", category: "storage")
+        let groupLog = DrakkarLog(.storage)
         groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
-            groupLog.error("\(method, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+            groupLog.error("\(method) failed: \(String(describing: error))")
         }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)
@@ -528,9 +527,7 @@ package final class AppStore {
             }
             return AgentLaunchers(token: endpoint.token, byAgent: launchers)
         } catch {
-            log.error(
-                "Hook server failed to start: \(String(describing: type(of: error)), privacy: .public) \(String(describing: error), privacy: .private)"
-            )
+            log.error("Hook server failed to start", error: error)
             return nil
         }
     }
@@ -544,7 +541,7 @@ package final class AppStore {
                 return
             }
         } catch {
-            Self.log.error("Launch folder check failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Launch folder check failed", error: error)
             return
         }
         await open(directory)
@@ -855,7 +852,7 @@ package final class AppStore {
         do {
             try await services.settings.save(updated)
         } catch {
-            Self.log.error("Saving settings failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Saving settings failed", error: error)
         }
     }
 
@@ -921,11 +918,11 @@ package final class AppStore {
                 }
             }
         case .snapshot(let records): adoptAgentRecords(records)
-        case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
+        case .trouble(let trouble): Self.hookLog.error("An agent's hooks are in trouble", detail: "\(trouble)")
         }
     }
 
-    private static let hookLog = Logger(subsystem: "dev.drakkar", category: "hooks")
+    private static let hookLog = DrakkarLog(.hooks)
 
     /// Takes what a host told of one of its agents; a fact the window's own connection `own` told, its pane has
     /// already.
@@ -1371,7 +1368,7 @@ package final class AppStore {
                 do {
                     outcome = try await fetcher.fetch(root, unlessFetchedWithin: Self.activationFetchAge)
                 } catch {
-                    Self.log.error("Activation fetch failed: \(String(describing: error), privacy: .private)")
+                    Self.log.error("Activation fetch failed", error: error)
                     continue
                 }
                 for store in self?.stores(at: root) ?? [] {
@@ -1600,7 +1597,7 @@ package final class AppStore {
             do {
                 try await services.appState.save(state)
             } catch {
-                Self.log.error("Saving the app state failed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Saving the app state failed", error: error)
             }
         }
         stateWrite = write
@@ -1614,7 +1611,7 @@ package final class AppStore {
         do {
             state = try await services.appState.load()
         } catch {
-            Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading the app state failed", error: error)
             state = nil
         }
         preferences = await services.preferences?.load() ?? []

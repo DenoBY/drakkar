@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
-import os
 
 /// Add <project> to <server> as the window shows it: the sheet over the hosts of this Mac and the server, the place
 /// kept with the project once the server has it.
@@ -23,7 +22,7 @@ package final class PlaceSheets {
     /// The window the user works in, as the notices name it: Settings or Welcome in front, `nil` for a project's.
     package var frontNoticeWindow: () -> NoticeWindow? = { nil }
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    static let log = DrakkarLog(.machines)
 
     package init(app: AppStore) {
         self.app = app
@@ -100,7 +99,7 @@ package final class PlaceSheets {
     /// Shows Add <project> to <server> for the project the setup offered as `name`.
     private func addTo(offered name: String, on server: String) {
         guard let root = offered[name] else {
-            Self.log.error("Add to: the setup offered no project \(name, privacy: .private)")
+            Self.log.error("Add to: the setup offered no project", detail: name)
             return
         }
         addTo(projectAt: root, on: server)
@@ -115,9 +114,7 @@ package final class PlaceSheets {
                 app?.addPlace(place, toProjectAt: root)
             }
             guard let self, let (model, adder) = sheet else {
-                Self.log.error(
-                    "Add to: this Mac's host did not read \(root.path(percentEncoded: false), privacy: .private)"
-                )
+                Self.log.error("Add to: this Mac's host did not read", detail: root.path(percentEncoded: false))
                 return
             }
             adder.actions = actions(ofProjectAt: root, on: target.server)
@@ -136,7 +133,7 @@ package final class PlaceSheets {
     /// The project at `root` and the server named `server`; `nil` while the server has not answered once.
     private func target(_ root: URL, on server: String, in app: AppStore) -> PlaceAdder.Target? {
         guard let link = app.machines.link(of: server), let hostId = app.machines.server(named: server)?.hostId else {
-            Self.log.error("Add to: \(server, privacy: .private) has not answered yet")
+            Self.log.error("Add to: the server has not answered yet", detail: server)
             return nil
         }
         return PlaceAdder.Target(

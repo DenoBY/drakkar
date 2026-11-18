@@ -1,11 +1,10 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// Reads Drakkar's marker (`drakkar.json`) in the gitdir of a worktree; the machine's host writes it
 /// (``WorkspaceMaker/changeMarker(of:_:)``), one change at a time.
 package struct WorktreeMarkerStore: Sendable {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+    private static let log = DrakkarLog(.workspaces)
 
     private let git: any GitClient
 
@@ -40,9 +39,7 @@ package struct WorktreeMarkerStore: Sendable {
         }
         guard let marker = DrakkarWorktreeMarker.decode(data) else {
             // A corrupt marker only costs the workspace its kind; the list must still load.
-            log.error(
-                "Ignoring an unreadable worktree marker at \(file.path(percentEncoded: false), privacy: .private)"
-            )
+            log.error("Ignoring an unreadable worktree marker", detail: file.path(percentEncoded: false))
             return nil
         }
         return marker

@@ -10,11 +10,10 @@ import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
-import os
 
 /// Composition root: creates services and stores, opens windows.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private let log = DrakkarLog(.app)
     private var store: AppStore?
     private var coordinator: WindowCoordinator?
     private var badge: ObservationLoop?
@@ -133,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             terminalApp.drawsCoveredWindows = drawsCoveredWindows
             return terminalApp
         } catch {
-            log.fault("Terminal failed to start: \(String(describing: error), privacy: .public)")
+            log.fault("Terminal failed to start: \(String(describing: error))")
             TerminalStartAlert.showAndQuit(.engine(error))
             return nil
         }
@@ -279,8 +278,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let window = NSApp.keyWindow ?? settings ?? front ?? NSApp.mainWindow else { return }
             if NSApp.keyWindow == nil {
                 let kind = window.windowController.map { "\(type(of: $0))" } ?? "\(type(of: window))"
-                Logger(subsystem: "dev.drakkar", category: "machines")
-                    .notice("A card of the machines goes over \(kind, privacy: .public): the app is behind")
+                DrakkarLog(.machines)
+                    .notice("A card of the machines goes over \(kind): the app is behind")
             }
             card.show(in: window)
         }
@@ -548,7 +547,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             claim = try InstanceLock.claim(folder)
         } catch {
             // Better a second Drakkar than none at all.
-            log.error("Data folder not held: \(String(describing: error), privacy: .private)")
+            log.error("Data folder not held", error: error)
             return true
         }
         switch claim {
@@ -567,7 +566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handOver(to pid: pid_t?, folder: AppSupportFolder) {
-        log.notice("Data folder held by pid \(pid ?? 0, privacy: .public); handing this launch over")
+        log.notice("Data folder held by pid \(pid ?? 0); handing this launch over")
         let running = pid.flatMap { NSRunningApplication(processIdentifier: $0) }
         handingOver = running
         // macOS brings an app forward only when the active one gives way to it.
@@ -578,7 +577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             do {
                 try await InstanceChannel.send(request, to: folder, waitingUpTo: .seconds(5))
             } catch {
-                log.error("Launch not handed over: \(String(describing: error), privacy: .private)")
+                log.error("Launch not handed over", error: error)
                 // A holder that was quitting has let the folder go by now: this launch carries on.
                 if case .owner(let lock)? = try? InstanceLock.claim(folder) { claimed = lock }
             }
@@ -620,7 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             _ = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
         } catch {
-            log.error("Running Drakkar not brought forward: \(String(describing: error), privacy: .private)")
+            log.error("Running Drakkar not brought forward", error: error)
         }
     }
 
@@ -629,7 +628,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         do {
             channel = try InstanceChannel.listen(in: folder, holding: lock)
         } catch {
-            log.error("Later launches not heard: \(String(describing: error), privacy: .private)")
+            log.error("Later launches not heard", error: error)
             return
         }
         self.channel = channel
@@ -687,7 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         filesProvider = provider
     }
 
-    private nonisolated static let shellLog = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private nonisolated static let shellLog = DrakkarLog(.terminal)
 
     private static func makeServices(
         environment: LaunchEnvironment,
@@ -712,7 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             integrationReady = true
         } catch {
             integrationReady = false
-            shellLog.error("Shell integration files not written: \(String(describing: error), privacy: .private)")
+            shellLog.error("Shell integration files not written", error: error)
         }
         let play = environment.playSound { sounds.play($0) }
         let playSound: @Sendable (NotificationSound) -> Void = { sound in

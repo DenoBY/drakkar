@@ -10,7 +10,6 @@ import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
 import Foundation
-import os
 
 /// The project window on a real throwaway repository with workspaces, in the Review mode.
 ///
@@ -62,7 +61,7 @@ final class ReviewHarness {
     private let state: String
     private let root: URL
     private let runner = SystemProcessRunner()
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -155,7 +154,7 @@ final class ReviewHarness {
         do {
             try await makeRepository()
         } catch {
-            Self.log.error("Review harness repository failed: \(String(describing: error), privacy: .public)")
+            Self.log.error("Review harness repository failed: \(String(describing: error))")
             return
         }
         await store.start(launchDirectory: nil)
@@ -768,7 +767,7 @@ final class ReviewHarness {
         )
         let result = try await runner.run(request)
         if result.status != 0 {
-            Self.log.error("Demo script: \(String(bytes: result.stderr, encoding: .utf8) ?? "", privacy: .public)")
+            Self.log.error("Demo script: \(String(bytes: result.stderr, encoding: .utf8) ?? "")")
         }
     }
 

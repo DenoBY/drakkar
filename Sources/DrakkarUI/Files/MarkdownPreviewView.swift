@@ -1,9 +1,9 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 import UniformTypeIdentifiers
 import WebKit
-import os
 
 /// What a Markdown preview asks of the editor it belongs to.
 @MainActor
@@ -52,7 +52,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     /// The page's scroller: a page draws its own by WebKit's rules, which take width and cannot fade.
     private let scroller = ChromeScroller(frame: NSRect(x: 0, y: 0, width: 10, height: 100))
     private let navigation = NavigationGuard()
-    private static let log = Logger(subsystem: "dev.drakkar", category: "markdown")
+    private static let log = DrakkarLog(.editor)
 
     /// Creates the preview of a file of a copy.
     ///
@@ -380,7 +380,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
                 contentWorld: .defaultClient
             )
         } catch {
-            Self.log.error("Preview script failed: \(String(describing: error), privacy: .public)")
+            Self.log.error("Preview script failed: \(String(describing: error))")
             return nil
         }
     }

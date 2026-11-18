@@ -36,7 +36,7 @@ extension ProjectStore {
             do {
                 taken.formUnion(try await services.git.refs(in: root).filter { $0.kind == .local }.map(\.name))
             } catch {
-                Self.log.error("Branch list failed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Branch list failed", error: error)
                 return nil
             }
         }

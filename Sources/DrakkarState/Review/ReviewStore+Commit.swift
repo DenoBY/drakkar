@@ -98,7 +98,7 @@ extension ReviewStore {
             commitRead = commit.hash
         } catch {
             guard !Task.isCancelled, target === workspace, comparison.commit == commit else { return }
-            Self.log.error("Review failed to read a commit: \(String(describing: error), privacy: .private)")
+            Self.log.error("Review failed to read a commit", error: error)
             loadError = ProjectStore.message(of: error)
             isLoading = false
         }
@@ -118,7 +118,7 @@ extension ReviewStore {
             )
             return GitFileText(data: data).lines
         } catch {
-            Self.log.error("Review failed to read a file of a commit: \(String(describing: error), privacy: .private)")
+            Self.log.error("Review failed to read a file of a commit", error: error)
             return nil
         }
     }

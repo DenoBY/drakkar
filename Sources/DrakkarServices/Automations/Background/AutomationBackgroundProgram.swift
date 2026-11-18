@@ -1,9 +1,8 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
-private let programLog = Logger(subsystem: "dev.drakkar", category: "automations")
+private let programLog = DrakkarLog(.automations)
 
 /// The background program as launchd or the app starts it, `schedule:run`: one copy per data folder, which runs the
 /// host's scheduler of automations until nothing runs.
@@ -26,7 +25,7 @@ package enum AutomationBackgroundProgram {
         do throws(InstanceError) {
             lock = try AutomationBackgroundLock.claim(folder)
         } catch {
-            programLog.error("The background lock failed: \(String(describing: error), privacy: .private)")
+            programLog.error("The background lock failed", error: error)
             return 1
         }
         guard let lock else { return 0 }

@@ -2,7 +2,6 @@ import CryptoKit
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// Imported plugins under `<AppSupport>/flow-plugins/claude/imported/<slug>@<version>/`, their sources
 /// and copies in `flow-plugins/claude/imported.json`, Allows in `<AppSupport>/flow-plugin-approvals.json`.
@@ -18,7 +17,7 @@ import os
 /// or an Update; reading never writes.
 /// Nothing in `~/.claude` is written.
 package actor FlowPluginImporter: FlowPluginImports {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     /// The folder of imported plugins inside `flow-plugins/claude/`.
     package static let folderName = "imported"
@@ -108,7 +107,8 @@ package actor FlowPluginImporter: FlowPluginImports {
                 problem = .copyMissing(FlowPluginSource.shown(current.path(percentEncoded: false), home: Self.home))
             }
             Self.log.error(
-                "Imported plugin \(slug, privacy: .private) unreadable: \(String(describing: problem), privacy: .private)"
+                "Imported plugin unreadable",
+                detail: "\(slug): \(String(describing: problem))"
             )
             found.unreadable.append(UnreadableFlowPlugin(slug: slug, source: record.source, problem: problem))
         }
@@ -343,7 +343,8 @@ package actor FlowPluginImporter: FlowPluginImports {
             try write(updated)
         } catch {
             Self.log.error(
-                "Forgetting an imported plugin failed: \(error.message(dialect: ClaudeFlowDialect()), privacy: .private)"
+                "Forgetting an imported plugin failed",
+                detail: String(describing: error.message(dialect: ClaudeFlowDialect()))
             )
         }
         removeUnusedCopies(of: slug)
@@ -369,7 +370,9 @@ package actor FlowPluginImporter: FlowPluginImports {
             keepsCopies = true
             let broken = JSONFile.setAside(sourcesFile)
             Self.log.error(
-                "Unreadable list of imported plugins, moved to \(broken?.path(percentEncoded: false) ?? "nowhere", privacy: .private): \(String(describing: error), privacy: .private)"
+                "Unreadable list of imported plugins, moved aside",
+                error: error,
+                context: broken?.path(percentEncoded: false) ?? "nowhere"
             )
         }
         records = read

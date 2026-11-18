@@ -147,7 +147,13 @@ custom_rules:
   no_print:
     included: "Sources/.*\\.swift"
     regex: "^\\s*(print|debugPrint|NSLog)\\("
-    message: "ERR-2: use Logger"
+    message: "ERR-2: use DrakkarLog"
+    severity: error
+  one_log:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(DrakkarHostDarwin/DarwinLogBackend|DrakkarHostLinux/LinuxPlatform|DrakkarHostLinux/Log/JSONLinesLogHandler)\\.swift"
+    regex: "(\\bLogger\\(|^\\s*import\\s+Logging\\b)"
+    message: "ERR-2: log through DrakkarLog; os.Logger and swift-log are its backends only"
     severity: error
   no_block_comments:
     regex: "/\\*"

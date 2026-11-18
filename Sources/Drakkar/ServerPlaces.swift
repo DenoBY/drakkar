@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import Foundation
-import os
 
 /// What the stores of servers' places are built over: the server's host for their git, workspaces, files and
 /// sessions, and the attach broker for their terminals.

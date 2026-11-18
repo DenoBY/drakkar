@@ -2,7 +2,6 @@ import AppKit
 import DrakkarCore
 import DrakkarModel
 import DrakkarState
-import os
 
 /// Shows the dialogs of Settings › Connections over the Settings window, one at a time.
 ///
@@ -33,7 +32,7 @@ final class ConnectionsDialogs {
         var requiresCommand = true
     }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let log = DrakkarLog(.automations)
 
     private let model: SettingsModel
     private weak var window: NSWindow?
@@ -645,7 +644,7 @@ final class ConnectionsDialogs {
                     try await store.add(connection)
                     added.append(connection.connection.name)
                 } catch {
-                    Self.log.error("Import failed: \(error.description, privacy: .private)")
+                    Self.log.error("Import failed", detail: error.description)
                     state.changeProblems[connection.connection.name] = error.description
                 }
             }

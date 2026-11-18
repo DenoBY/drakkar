@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// Looks for every configured language server, for Settings › Languages.
 package protocol LanguageServerScanning: Sendable {
@@ -19,7 +18,7 @@ package protocol LanguageServerScanning: Sendable {
 package struct SystemLanguageServerScanner: LanguageServerScanning {
     private let locator: LanguageServerLocator
     private let machine: any LanguageServerMachine
-    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
+    private static let log = DrakkarLog(.editor)
     /// What a new `lsp.json` holds: no overrides.
     private static let emptyConfig = Data("{\n  \"servers\": {}\n}\n".utf8)
 
@@ -76,7 +75,7 @@ package struct SystemLanguageServerScanner: LanguageServerScanning {
         do {
             return try LanguageServerConfigFile(data: data)
         } catch {
-            Self.log.error("ignoring \(path, privacy: .private): \(String(describing: error), privacy: .public)")
+            Self.log.error("ignoring an lsp.json", error: error, context: path)
             return nil
         }
     }

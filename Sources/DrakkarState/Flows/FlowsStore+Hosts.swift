@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Observation
-import os
 
 /// A host the flows go to: this Mac's, or a server's of the machine list.
 enum FlowsHost: Hashable {
@@ -132,7 +131,7 @@ extension FlowsStore {
             // Re-check after await: the host may have been replaced, or connected again meanwhile.
             if hosts[host]?.client === client { hosts[host]?.sent = copy.version }
         } catch {
-            Self.hostsLog.info("The flows did not reach a host: \(String(describing: error), privacy: .public)")
+            Self.hostsLog.info("The flows did not reach a host: \(String(describing: error))")
             // An offline host, or one of another build, gets the flows when it connects again (``follow(_:client:)``);
             // one that refused them, a moment later.
             guard error != .offline, error != .versionMismatch, hosts[host]?.client === client,
@@ -150,5 +149,5 @@ extension FlowsStore {
     /// How long the store waits to send the flows again to a host that refused them.
     static let retryDelay = Duration.seconds(1)
 
-    static let hostsLog = Logger(subsystem: "dev.drakkar", category: "flows")
+    static let hostsLog = DrakkarLog(.flows)
 }

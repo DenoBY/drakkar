@@ -1,14 +1,14 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarServices
 import DrakkarUI
 import Foundation
-import os
 
 /// What Settings › Machines says of this Mac, as its host and the user's shell tell it: what it is, its system, this
 /// Drakkar's build and the user's own claude.
 enum ThisMacFacts {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     /// The row of this Mac in the machine list: `MacBook Pro · always on`; `Mac` while its host has not told.
     static func listLine(model: String?) -> String {
@@ -27,7 +27,7 @@ enum ThisMacFacts {
         do {
             machine = try await host.call(.hostCheck, Empty()).machine
         } catch {
-            log.error("This Mac's host did not tell its system: \(String(describing: error), privacy: .private)")
+            log.error("This Mac's host did not tell its system", error: error)
         }
         detail.system = machine?.system
         detail.architecture = architecture

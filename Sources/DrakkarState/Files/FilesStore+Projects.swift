@@ -144,7 +144,7 @@ extension FilesStore {
             }
         } catch {
             if !Task.isCancelled {
-                Self.log.error("Status of a project failed: \(String(describing: error))")
+                Self.log.error("Status of a project failed", error: error)
             }
             return nil
         }

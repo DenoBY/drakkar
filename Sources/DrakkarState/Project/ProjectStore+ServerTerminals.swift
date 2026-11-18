@@ -1,9 +1,8 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
-private nonisolated let serverTerminalLog = Logger(subsystem: "dev.drakkar", category: "terminal")
+private nonisolated let serverTerminalLog = DrakkarLog(.terminal)
 
 /// The terminals of a server's place: the shell runs in a session of the server's host, and the pane's surface
 /// runs the helper that attaches to it.
@@ -32,7 +31,7 @@ extension ProjectStore {
                 guard case .session(let opened) = try await client.call(.terminalOpen, params) else { return }
                 session = opened
             } catch {
-                serverTerminalLog.error("The server did not open a shell: \(String(describing: error))")
+                serverTerminalLog.error("The server did not open a shell", error: error)
                 return
             }
             // Re-check after await: the pane may have closed, or started another process, meanwhile.
@@ -83,7 +82,7 @@ extension ProjectStore {
             do {
                 _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
             } catch {
-                serverTerminalLog.error("The server did not end a session: \(String(describing: error))")
+                serverTerminalLog.error("The server did not end a session", error: error)
             }
         }
     }

@@ -4,7 +4,6 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 import Observation
-import os
 
 /// Runs the Move of one workspace for its sheet: stops its agent and closes its tabs, clones the project to the
 /// machine first when it has no place there, moves the workspace with ``WorkspaceMove``, opens the tabs on the
@@ -54,7 +53,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The move under way as the corner of the status bar shows it.
     private var activity: ActivityHandle?
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
     /// How long a move retries the first step while the agent it stopped is still on its way out.
     private static let agentExitWait: Duration = .seconds(10)
     /// How long the project's new place takes to show in the window after the clone.
@@ -146,7 +145,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
                 signedIn = try await claude.isSignedIn()
             } catch {
                 // The move checks the sign-in itself; the sheet goes without the blocker.
-                Self.log.error("A move's sign-in check failed: \(MachineWords.of(error), privacy: .private)")
+                Self.log.error("A move's sign-in check failed", detail: MachineWords.of(error))
                 return
             }
             // Re-check after await: the move may have started, the sheet gone, or a Retry asked again.
@@ -184,7 +183,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             )
         } catch {
             // The move checks the room itself once it packed; the sheet goes without the line.
-            Self.log.error("A move's estimate failed: \(MachineWords.of(error), privacy: .private)")
+            Self.log.error("A move's estimate failed", detail: MachineWords.of(error))
             return
         }
         let needed = WorkspaceMove.room(for: estimate)

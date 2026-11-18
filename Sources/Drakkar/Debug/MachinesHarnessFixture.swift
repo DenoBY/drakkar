@@ -4,7 +4,6 @@ import DrakkarModel
 import DrakkarState
 import DrakkarUI
 import Foundation
-import os
 
 /// Sample machines for the harness states of the machine screens: this Mac, `dev-1` online, `home-server`
 /// offline since 14:02, `dev-2` with its sign-in expired, `dev-3` updating; Connect a server to `dev-4` and its
@@ -53,7 +52,7 @@ enum MachinesHarnessFixture {
         var servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
         if state == "settings-machines-dev4" { servers.insert(dev4, at: 1) }
         let model = MachinesModel(thisMac: thisMac, servers: servers, details: details(for: state)) { action in
-            Self.logger.info("machine action: \(String(describing: action), privacy: .public)")
+            Self.logger.info("machine action: \(String(describing: action))")
         }
         if !servers.isEmpty {
             let folder = { (name: String) in projects.appending(path: name, directoryHint: .isDirectory) }
@@ -94,7 +93,7 @@ enum MachinesHarnessFixture {
         }
     }
 
-    private static let logger = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let logger = DrakkarLog(.app)
 
     /// The details of `state`: `settings-machines-left` has dev-1 with its setup card not ended, without a key or a
     /// project and its host restarting, for Setup not finished, No key yet and `restarting…` on the host's line.
@@ -498,7 +497,7 @@ enum MachinesHarnessFixture {
             addable: ["dev-4"],
             originBranches: ["main", "feature/login"]
         ) { action in
-            logger.info("new workspace action: \(String(describing: action), privacy: .public)")
+            logger.info("new workspace action: \(String(describing: action))")
         }
         return machines
     }

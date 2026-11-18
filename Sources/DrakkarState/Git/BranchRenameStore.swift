@@ -120,7 +120,7 @@ package final class BranchRenameStore {
             facts = try await log.originFacts(of: target)
         } catch {
             facts = []
-            gitLog.error("Origin of a branch to rename unread: \(error.message, privacy: .private)")
+            gitLog.error("Origin of a branch to rename unread", detail: error.message)
         }
         self.target = target
         workspaceName =

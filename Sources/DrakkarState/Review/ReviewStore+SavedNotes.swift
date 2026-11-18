@@ -163,7 +163,7 @@ extension ReviewStore {
             guard let data = try await services.readFile(file) else { return .lines([]) }
             return await Self.decodeNoted(data)
         } catch {
-            Self.log.error("Review failed to read a noted file: \(String(describing: error), privacy: .private)")
+            Self.log.error("Review failed to read a noted file", error: error)
             return nil
         }
     }

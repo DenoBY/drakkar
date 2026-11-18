@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// The environment of the user's login and interactive shell, applied to the app's own process.
 ///
@@ -9,7 +8,7 @@ import os
 /// the shell once at startup and sets the result in its process, so every terminal, `claude`, git and
 /// language server it starts inherits it.
 package enum ShellEnvironment {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "environment")
+    private static let log = DrakkarLog(.system)
 
     /// Set for the resolving shell, so an rc file can skip slow or interactive parts.
     package static let resolvingVariable = AppProcessVariables.resolving
@@ -80,12 +79,12 @@ package enum ShellEnvironment {
         do {
             let result = try await runner.run(request)
             guard let variables = parse(result.stdout, marker: marker) else {
-                log.error("Shell printed no environment, status \(result.status, privacy: .public)")
+                log.error("Shell printed no environment, status \(result.status)")
                 return nil
             }
             return variables
         } catch {
-            log.error("Shell environment failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)")
+            log.error("Shell environment failed: ", error: error)
             return nil
         }
     }
@@ -103,7 +102,7 @@ package enum ShellEnvironment {
         guard let variables = await resolve(runner: runner, shell: shell) else { return }
         apply(merged(app: SessionEnvironment.cleaned(ProcessInfo.processInfo.environment), shell: variables))
         // Values are secrets (tokens, passwords); only the count is logged.
-        log.info("Shell environment applied: \(variables.count, privacy: .public) variables")
+        log.info("Shell environment applied: \(variables.count) variables")
     }
 
     /// Sets the variables of `environment` that differ in this process.

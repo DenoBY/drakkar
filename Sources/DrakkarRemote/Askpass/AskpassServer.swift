@@ -1,6 +1,6 @@
 import Darwin
+import DrakkarModel
 import Foundation
-import os
 
 /// Where ssh's prompts reach Drakkar: a Unix socket in the private folder and the helper ssh runs
 /// as `SSH_ASKPASS`.
@@ -45,7 +45,7 @@ package final class AskpassServer: Sendable {
     private let registrations = Shared<[String: Registration]>([:])
     private let reading = Shared(0)
     private let closed: Shared<Closing>
-    private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
+    private static let log = DrakkarLog(.remote)
 
     /// Writes the helper and starts listening in `directory`.
     ///

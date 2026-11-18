@@ -80,7 +80,10 @@ extension FilesStore {
         switch Self.version(of: snapshot, name: document.name) {
         case .text(let text, var format):
             if settings.asksForOtherCharset {
-                Self.log.warning("\(document.name) is asked to be \(settings.charset ?? ""), but is kept in UTF-8")
+                Self.log.notice(
+                    "A document is asked to be in another charset, but is kept in UTF-8",
+                    detail: "\(document.name): \(settings.charset ?? "")"
+                )
             }
             format.indentUnit = settings.indentUnit(guessed: format.indentUnit)
             document.editorConfig = settings
@@ -394,7 +397,7 @@ extension FilesStore {
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: TextFormat.maximumBytes)
         } catch {
-            Self.log.error("Reading \(document.name) after a change failed: \(String(describing: error))")
+            Self.log.error("Reading a document after a change failed", error: error, context: document.name)
             return
         }
         // The app's own write, or a write that changed nothing.
@@ -425,7 +428,7 @@ extension FilesStore {
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: PictureKind.largestRead)
         } catch {
-            Self.log.error("Reading \(document.name) after a change failed: \(String(describing: error))")
+            Self.log.error("Reading a document after a change failed", error: error, context: document.name)
             return
         }
         if snapshot == document.savedSnapshot { return }

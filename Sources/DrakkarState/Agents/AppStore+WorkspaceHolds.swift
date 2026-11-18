@@ -92,7 +92,7 @@ extension ProjectStore {
             do {
                 try await services.worktrees.setRequester(paneID: pane, sessionID: session, of: workspace.path)
             } catch {
-                Self.log.error("Writing a marker's requester failed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Writing a marker's requester failed", error: error)
             }
             // A list read during the write holds the old marker.
             workspaceGeneration += 1

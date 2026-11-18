@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Observation
-import os
 
 /// A machine a project lives on, whose copy of the shared lines Drakkar keeps the same as the others'.
 package struct SharedFilesMachine {
@@ -118,7 +117,7 @@ package final class SharedFilesRunner {
         var isWanted = false
     }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "shared-files")
+    private static let log = DrakkarLog(.workspaces)
 
     /// - Parameters:
     ///   - debounce: How long a change waits for the next before its pass starts.
@@ -553,7 +552,7 @@ package final class SharedFilesRunner {
             } catch ProjectFilesError.notFound {
                 continue
             } catch {
-                log.error("Shared files not read on \(machine.name, privacy: .private): \(error, privacy: .private)")
+                log.error("Shared files not read on a machine", error: error, context: machine.name)
                 return nil
             }
         }
@@ -612,7 +611,7 @@ package final class SharedFilesRunner {
             try await FileSend(from: fromClient, at: source.store.project.root, to: toClient, at: root).run(plan)
             return true
         } catch {
-            log.error("Shared files not sent to \(target.name, privacy: .private): \(error, privacy: .private)")
+            log.error("Shared files not sent to a machine", error: error, context: target.name)
             return false
         }
     }

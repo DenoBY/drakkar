@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// The one way to a server's preferences of its places: every place there reads, changes and follows them through
 /// the same storage, so a read sends first what any place of the server changed, and nothing waits in another's.
@@ -85,7 +84,7 @@ extension AppStore {
             // Re-check after await: a change made meanwhile went out after the read began.
             guard placePreferences[id] == before else { continue }
             guard let read else {
-                return Logger(subsystem: "dev.drakkar", category: "app")
+                return DrakkarLog(.app)
                     .error("Reading a server's preferences failed; they stay as they are")
             }
             placePreferences[id] = read

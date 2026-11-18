@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarServices
 import Foundation
-import os
 
 /// A subagent's copy that ``ProjectStore/cleanForRemoval(_:)`` found clean, with what its removal needs.
 struct CleanCopy {
@@ -16,7 +15,7 @@ struct CleanCopy {
 /// The subagents' copies of a workspace of a folder of several repositories: one folder with a copy of each
 /// project, each listed by its project's store, which goes as one.
 extension AppStore {
-    private static let groupCopyLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+    private static let groupCopyLog = DrakkarLog(.workspaces)
 
     /// Removes the subagent's copy of a workspace of several repositories that `copy`, one project's copy, is
     /// in, when nothing uses it and the copy of every project holds nothing its parent lacks: the projects'
@@ -83,7 +82,7 @@ extension AppStore {
         do {
             _ = try await services.worktrees.removeGroupCopyFolderIfOnlyLinks(folder)
         } catch {
-            Self.groupCopyLog.error("Removing a copy's folder failed: \(String(describing: error), privacy: .private)")
+            Self.groupCopyLog.error("Removing a copy's folder failed", error: error)
         }
     }
 

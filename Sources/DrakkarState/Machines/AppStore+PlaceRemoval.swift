@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// A project's place taken from a server: its folder waits in that server's Trash, which Undo puts back until it is
 /// purged.
@@ -37,7 +36,7 @@ package struct PlaceToRemove: Sendable {
     package var facts: PlaceFacts
 }
 
-private nonisolated let placeRemovalLog = Logger(subsystem: "dev.drakkar", category: "machines")
+private nonisolated let placeRemovalLog = DrakkarLog(.machines)
 
 /// Remove <project> from <machine>: the server's host takes the place to its Trash (`places.remove`), the project
 /// forgets it at once, Undo (`places.restore`) brings it back within ``TrashKeeper/undoWindow``, and the place is
@@ -109,7 +108,7 @@ extension AppStore {
         do {
             try await HostPlaces(client: client).purge(id)
         } catch {
-            placeRemovalLog.error("A removed place was not purged: \(String(describing: error))")
+            placeRemovalLog.error("A removed place was not purged", error: error)
         }
     }
 
@@ -137,7 +136,7 @@ extension AppStore {
         do {
             try await undoPlaceRemoval(removed)
         } catch {
-            placeRemovalLog.error("A removed place was not put back: \(String(describing: error))")
+            placeRemovalLog.error("A removed place was not put back", error: error)
             let why =
                 error == .place(.unknown)
                 ? "Undo lasts 2 minutes; the folder is erased for good." : "\(removed.machine): \(error.words)"
@@ -163,7 +162,7 @@ extension AppStore {
             let facts = try await HostPlaces(client: link.client).info(place.path.path(percentEncoded: false))
             return PlaceToRemove(place: place, client: link.client, facts: facts)
         } catch {
-            placeRemovalLog.error("The server did not tell what its place holds: \(String(describing: error))")
+            placeRemovalLog.error("The server did not tell what its place holds", error: error)
             return nil
         }
     }

@@ -168,7 +168,7 @@ extension ReviewStore {
         do {
             defaultBranch = try await project.services.git.defaultBranch(remote: Self.remote, in: place.root)
         } catch {
-            Self.log.error("Reading origin/HEAD failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading origin/HEAD failed", error: error)
             defaultBranch = nil
         }
         let lookup = ReviewBaseLookup(
@@ -220,7 +220,7 @@ extension ReviewStore {
             apply(found, lines: lines, facts: nil, keptForNotes: Set(keptForNotes.map(\.change.path)))
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
-            Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
+            Self.log.error("Review failed to read changes", error: error)
             loadError = ProjectStore.message(of: error)
             isLoading = false
         }

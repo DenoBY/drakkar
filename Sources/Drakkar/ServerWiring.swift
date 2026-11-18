@@ -7,7 +7,6 @@ import DrakkarRemote
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
-import os
 
 /// The servers of the machine list as the app builds them: the system ssh with the app's private folder and
 /// askpass, the `drakkar-host` binaries in the app, and this Mac's side of a setup.
@@ -26,7 +25,7 @@ struct ServerWiring {
     /// The machine of the Scratch window.
     let scratch: ScratchMachines
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     /// Builds the machine list over the machines of `store`.
     ///
@@ -52,12 +51,12 @@ struct ServerWiring {
             directory = try PrivateDirectory.prepare(privateFolder(of: folder))
             askpass = try AskpassServer.start(in: directory)
         } catch {
-            log.error("No servers this run: ssh has no private folder: \(String(describing: error), privacy: .private)")
+            log.error("No servers this run: ssh has no private folder", error: error)
             return nil
         }
         let options = sshOptions()
         guard let command = try? RemoteCommand.hostProxy(build: build) else {
-            log.error("No servers this run: the build \(build, privacy: .public) names no host folder")
+            log.error("No servers this run: the build \(build) names no host folder")
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)

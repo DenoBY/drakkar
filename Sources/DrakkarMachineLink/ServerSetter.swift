@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarRemote
 import DrakkarUI
 import Foundation
-import os
 
 /// What the setup of a server takes from this Mac.
 package struct MacSide: Sendable {
@@ -76,7 +75,7 @@ package final class ServerSetter: MachineSetting {
     private var login: (id: UUID, task: Task<Void, Never>)?
     /// How long the host may take to answer after the install: it may install itself too.
     static let onlineLimit: Duration = .seconds(180)
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     /// Creates the setup of a server Connect a server reached.
     ///
@@ -160,7 +159,7 @@ package final class ServerSetter: MachineSetting {
                 server.check = check
                 model?.requirements = ServerRequirements(check).lines
             } catch {
-                Self.log.error("check again failed: \(MachineWords.of(error), privacy: .private)")
+                Self.log.error("check again failed", detail: MachineWords.of(error))
             }
         }
     }
@@ -206,7 +205,7 @@ package final class ServerSetter: MachineSetting {
         do {
             try await syncSettings()
         } catch {
-            Self.log.error("settings.json to a server: \(MachineWords.of(error), privacy: .private)")
+            Self.log.error("settings.json to a server", detail: MachineWords.of(error))
         }
         guard await installClaude() else { return }
         onClaudeInstalled?()
@@ -363,7 +362,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 try await syncInstructions()
             } catch {
-                Self.log.error("instructions to a server: \(MachineWords.of(error), privacy: .private)")
+                Self.log.error("instructions to a server", detail: MachineWords.of(error))
             }
         }
     }
@@ -410,7 +409,7 @@ package final class ServerSetter: MachineSetting {
             if let name = status.identity.name { model?.commitName = name }
             if let email = status.identity.email { model?.commitEmail = email }
         } catch {
-            Self.log.error("git access of a server: \(MachineWords.of(error), privacy: .private)")
+            Self.log.error("git access of a server", detail: MachineWords.of(error))
         }
     }
 
@@ -451,7 +450,7 @@ package final class ServerSetter: MachineSetting {
                 let identity = try await git.setIdentity(name: name, email: email, replacing: replacing)
                 onIdentitySet?(identity)
             } catch {
-                Self.log.error("commit identity of a server: \(MachineWords.of(error), privacy: .private)")
+                Self.log.error("commit identity of a server", detail: MachineWords.of(error))
             }
         }
     }

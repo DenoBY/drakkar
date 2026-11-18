@@ -2,7 +2,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import SwiftUI
-import os
 
 /// Sizes of Settings › Connections.
 ///
@@ -804,7 +803,7 @@ private struct ConnectionsEmptyPane: View {
 }
 
 extension SettingsModel {
-    private static let connectionsLog = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let connectionsLog = DrakkarLog(.automations)
 
     /// Where `entry` stands, from its last check and the values Keychain has.
     func standing(of entry: ConnectionEntry) -> ConnectionStanding {
@@ -887,7 +886,7 @@ extension SettingsModel {
                 // Re-check after await: the user may have picked another connection.
                 if state.selected == name { state.select(nil) }
             } catch {
-                Self.connectionsLog.error("Delete failed: \(error.description, privacy: .private)")
+                Self.connectionsLog.error("Delete failed", detail: error.description)
                 state.changeProblems[name] = error.description
             }
         }

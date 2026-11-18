@@ -1,10 +1,9 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 extension GitWorktreeManager {
-    private static let groupLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+    private static let groupLog = DrakkarLog(.workspaces)
 
     package func groupLayout(for root: URL, isRepository: Bool, settings: Settings) async throws -> WorktreeLayout {
         try await maker.layout(
@@ -78,7 +77,7 @@ extension GitWorktreeManager {
             }
         } catch {
             // Only costs untracked folders in the root's status; the workspace is still made.
-            Self.groupLog.error("Excluding the projects failed: \(String(describing: error), privacy: .private)")
+            Self.groupLog.error("Excluding the projects failed", error: error)
         }
     }
 }

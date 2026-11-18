@@ -2,7 +2,6 @@ import AppKit
 import DrakkarModel
 import DrakkarState
 import Observation
-import os
 
 /// A menu opened at the pointer by a right click on the tree.
 struct FlowContextMenu: Equatable {
@@ -46,7 +45,7 @@ final class FlowsPageUI {
 
     @ObservationIgnored let model: SettingsModel
     @ObservationIgnored private let saves = FlowSaveQueue()
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     init(model: SettingsModel) {
         self.model = model
@@ -333,7 +332,7 @@ final class FlowsPageUI {
             try await work()
             if state.problem?.line == id { state.problem = nil }
         } catch {
-            Self.log.error("Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Flow \(action) failed", error: error)
             state.problem = FlowsPage.problem(error, action: action, line: id, flowsFolder: model.flowsFolder)
         }
     }

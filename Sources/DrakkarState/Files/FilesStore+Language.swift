@@ -245,7 +245,7 @@ extension FilesStore {
             do {
                 try await server.session.synchronize(path: Self.serverPath(of: document), text: document.buffer)
             } catch {
-                Self.log.error("Sync with \(server.name, privacy: .public) failed: \(String(describing: error))")
+                Self.log.error("Sync with \(server.name) failed", error: error)
                 return
             }
             await self.refreshSemanticTokens(of: document, on: server)
@@ -267,7 +267,7 @@ extension FilesStore {
         } catch is CancellationError {
             return
         } catch {
-            Self.log.error("Colours from \(server.name, privacy: .public) failed: \(String(describing: error))")
+            Self.log.error("Colours from \(server.name) failed", error: error)
             return
         }
         // Re-check after await: a newer request or another server may have come; typing meanwhile
@@ -399,7 +399,7 @@ extension FilesStore {
             try await server.session.synchronize(path: path, text: document.buffer)
             return try await server.session.completion(path: path, at: position, trigger: trigger, character: character)
         } catch {
-            Self.log.debug("Completion failed: \(String(describing: error))")
+            Self.log.debug("Completion failed", detail: String(describing: error))
             return nil
         }
     }
@@ -588,7 +588,7 @@ extension FilesStore {
             for document in documents { document.languageStatus = .crashedRepeatedly(name, reason: line) }
             return
         }
-        Self.log.notice("\(key.language, privacy: .public) server crashed; starting it again")
+        Self.log.notice("\(key.language) server crashed; starting it again")
         for document in documents { document.languageStatus = .starting(name) }
         serverRestarts[key]?.cancel()
         let wait = filesServices.waitBeforeRestart

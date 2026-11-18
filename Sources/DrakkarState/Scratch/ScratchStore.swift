@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// Why the Scratch agent did not start.
 package enum ScratchStartFailure: Sendable, Hashable {
@@ -131,7 +130,7 @@ package final class ScratchStore {
     /// How long a start on a server waits for it to answer, as at a launch, before it says it is not connected.
     @ObservationIgnored var serverWait = Duration.seconds(15)
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+    private static let log = DrakkarLog(.sessions)
 
     init(services: StoreServices) {
         self.services = services
@@ -599,7 +598,7 @@ package final class ScratchStore {
             try services.createFolder(folder)
             return true
         } catch {
-            Self.log.error("Scratch folder not made: \(String(describing: error), privacy: .private)")
+            Self.log.error("Scratch folder not made", error: error)
             return false
         }
     }

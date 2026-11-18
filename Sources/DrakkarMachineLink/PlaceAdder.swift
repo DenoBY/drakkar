@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
-import os
 
 /// Add <project> to <server> over the hosts' `places.*`: a partial clone of origin on the server, a bundle from this
 /// Mac, or a folder already there checked to be the project's; the project keeps the place once the server has it.
@@ -77,7 +76,7 @@ package final class PlaceAdder: PlaceAdding {
     /// The add under way as the corner of the status bar shows it.
     private var activity: ActivityHandle?
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     /// - Parameters:
     ///   - target: The project and the server.
@@ -323,7 +322,7 @@ package final class PlaceAdder: PlaceAdding {
                 )
             )
         default:
-            Self.log.error("Add to \(self.target.server, privacy: .private) failed: \(MachineWords.of(error))")
+            Self.log.error("Add to a server failed", detail: "\(self.target.server): \(MachineWords.of(error))")
             model.failed(.failed(MachineWords.of(error)))
         }
     }

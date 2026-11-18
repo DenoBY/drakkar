@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// The Review mode of a project: the changes of one working copy, notes on its lines, and the ways a
 /// workspace ends (merge, push, delete); changed files are rolled back, added to git or
@@ -148,7 +147,7 @@ package final class ReviewStore {
     /// resolved, and Resolve… opens it again; the synced files' choices live only here.
     @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "git")
+    static let log = DrakkarLog(.git)
     /// The remote whose default branch and branch copies are the found bases.
     static let remote = "origin"
 
@@ -569,7 +568,7 @@ package final class ReviewStore {
                 isLoading = false
                 return
             }
-            Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
+            Self.log.error("Review failed to read changes", error: error)
             loadError = ProjectStore.message(of: error)
             isLoading = false
         }
@@ -627,7 +626,7 @@ package final class ReviewStore {
             }
             data = try await services?.readFile(file)
         } catch {
-            Self.log.error("Reading a new file failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading a new file failed", error: error)
             data = nil
         }
         // Gone or unreadable since git listed it: no lines, and no reason to give.
@@ -724,7 +723,7 @@ package final class ReviewStore {
             guard let data = try await services?.readFile(folder.appending(path: path)) else { return nil }
             return await Self.utf8Lines(of: data)
         } catch {
-            Self.log.error("Review failed to read a file: \(String(describing: error), privacy: .private)")
+            Self.log.error("Review failed to read a file", error: error)
             return nil
         }
     }

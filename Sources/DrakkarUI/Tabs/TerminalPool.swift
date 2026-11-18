@@ -1,7 +1,7 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
-import os
 
 /// Owns the terminal views of every pane, so a terminal outlives the views that show it.
 ///
@@ -21,7 +21,7 @@ package final class TerminalPool {
     private var serverForegrounds: [UUID: PaneForeground] = [:]
     private lazy var serverPastes = ServerPastes(store: store)
     private var pruning: ObservationLoop?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private static let log = DrakkarLog(.terminal)
     /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
     /// the keyboard a moment later, and text that comes sooner is echoed once more above the prompt.
     private static let promptSettle = Duration.milliseconds(300)
@@ -320,7 +320,7 @@ package final class TerminalPool {
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }
-            Self.log.debug("Terminal event: \(kind, privacy: .public)")
+            Self.log.debug("Terminal event: \(kind)")
         }
     }
 }

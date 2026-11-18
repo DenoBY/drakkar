@@ -213,7 +213,7 @@ extension ProjectStore {
         do {
             try await services.worktrees.renameMarkerBranch(current, to: branch, of: copy.path)
         } catch {
-            Self.log.error("Renaming a marker's branch failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Renaming a marker's branch failed", error: error)
         }
         // Re-check after await: a list read during the write holds the old marker.
         workspaceGeneration += 1
@@ -426,7 +426,7 @@ extension ProjectStore {
             stats = try await services.git.numstat(.sinceMergeBase(base: base), paths: [], in: copy.path)
         } catch {
             // One broken worktree must not hide the counts of the others.
-            Self.log.error("Worktree counts failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Worktree counts failed", error: error)
             return false
         }
         // Re-check after await: the copy may have been removed meanwhile.
@@ -462,7 +462,7 @@ extension ProjectStore {
         do {
             return try await services.git.operationInProgress(in: copy.path, status: status)
         } catch {
-            Self.log.error("Reading a workspace's stop failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading a workspace's stop failed", error: error)
             return copy.stoppedOperation
         }
     }
@@ -690,7 +690,7 @@ extension ProjectStore {
                 agentFileEdits = await uncarriedAgentFiles(of: copy)
             }
         } catch {
-            Self.log.error("Reading a copy's work failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Reading a copy's work failed", error: error)
             return nil
         }
         let work = CopyWork(

@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// Finds `claude`: asks the user's login shell, then checks the usual install folders.
 ///
@@ -8,7 +7,7 @@ import os
 /// `PATH` from `.zprofile`. The native installer adds `~/.local/bin` in `.zshrc`, which a
 /// non-interactive login shell does not read, hence the known folders after it.
 package actor LoginShellClaudeLocator: AgentLocator {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
+    private static let log = DrakkarLog(.agents)
     private static let lookupTimeout = Duration.seconds(10)
     private static let versionTimeout = Duration.seconds(5)
     /// What the login shell runs to find `claude`.
@@ -85,9 +84,7 @@ package actor LoginShellClaudeLocator: AgentLocator {
             guard result.succeeded else { return nil }
             return ClaudeHeadlessProgram.version(in: result.stdoutText)
         } catch {
-            Self.log.error(
-                "claude --version failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            Self.log.error("claude --version failed: ", error: error)
             return nil
         }
     }
@@ -113,9 +110,7 @@ package actor LoginShellClaudeLocator: AgentLocator {
             }
             return lines.last { $0.hasPrefix("/") && isExecutable($0) }
         } catch {
-            Self.log.error(
-                "Login shell lookup of claude failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            Self.log.error("Login shell lookup of claude failed: ", error: error)
             return nil
         }
     }

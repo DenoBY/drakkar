@@ -3,7 +3,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// The flows as the app sees them, and the one place that changes them.
 ///
@@ -61,7 +60,7 @@ package final class FlowsStore {
     /// The proposals of the hosts' agents applied this run, so one a host tells again is not applied twice.
     @ObservationIgnored var takenProposals: Set<UUID> = []
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let log = DrakkarLog(.flows)
 
     /// Creates the store; nothing is read until ``start()``.
     ///
@@ -516,9 +515,7 @@ package final class FlowsStore {
                 // Re-check after await: a later change sets `needsSync` and the loop goes again.
                 linkedRoots = Set(keys.filter { (folders[$0] ?? nil) != nil })
             } catch {
-                Self.log.error(
-                    "This Mac's host did not link the plugins: \(String(describing: error), privacy: .public)"
-                )
+                Self.log.error("This Mac's host did not link the plugins: \(String(describing: error))")
                 linkedRoots = []
             }
         }

@@ -3,7 +3,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 import Observation
-import os
 
 /// A page of the Settings window.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
@@ -133,7 +132,7 @@ package final class SettingsModel {
     /// What Settings › Automations shows: the selection, the section, the files read.
     package let automationsPage = AutomationsPageState()
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
+    private static let log = DrakkarLog(.editor)
     private static let knownShells = [
         "/bin/zsh", "/bin/bash", "/opt/homebrew/bin/bash", "/opt/homebrew/bin/fish", "/usr/local/bin/fish",
         "/opt/homebrew/bin/nu",
@@ -336,7 +335,7 @@ package final class SettingsModel {
             do {
                 url = try await languages.prepareUserConfig()
             } catch {
-                Self.log.error("lsp.json not created: \(String(describing: error), privacy: .private)")
+                Self.log.error("lsp.json not created", error: error)
                 return
             }
             if !NSWorkspace.shared.open(url) { NSWorkspace.shared.activateFileViewerSelecting([url]) }

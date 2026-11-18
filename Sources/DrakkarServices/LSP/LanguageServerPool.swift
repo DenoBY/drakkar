@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// Language servers of one repository, for the editor and go-to-definition.
 package protocol LanguageServerProvider: Sendable {
@@ -60,7 +59,7 @@ package actor LanguageServerPool: LanguageServerProvider {
     private var generation = 0
     /// Servers started so far: the serial of the last one.
     private var serials = 0
-    private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
+    private static let log = DrakkarLog(.editor)
 
     /// Makes an empty pool for a repository.
     ///
@@ -267,12 +266,13 @@ package actor LanguageServerPool: LanguageServerProvider {
                 if !restricted.ignored.isEmpty {
                     let fields = restricted.ignored.joined(separator: ", ")
                     Self.log.notice(
-                        "ignored \(fields, privacy: .public) in \(path, privacy: .private): only the user's lsp.json may set them"
+                        "ignored \(fields) in a project's lsp.json: only the user's lsp.json may set them",
+                        detail: path
                     )
                 }
             }
         } catch {
-            Self.log.error("ignoring \(path, privacy: .private): \(String(describing: error), privacy: .public)")
+            Self.log.error("ignoring an lsp.json", error: error, context: path)
         }
         configCache[path] = (modified, file)
         return file

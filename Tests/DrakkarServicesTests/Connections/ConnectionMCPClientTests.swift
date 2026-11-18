@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
@@ -312,6 +313,8 @@ struct ConnectionMCPClientTests {
 
     @Test func aSecretReachesNeitherAFileNorALogNorAPrintout() async throws {
         let started = Date.now
+        // What the app logs reaches the system log through the backend its composition root installs.
+        LogBackends.install(DarwinLogBackend())
         let fixture = try Fixture()
         let server = try await FakeHTTPServer { request in
             request.method == "initialize" ? answering(request) : FakeHTTPServer.Response(status: 401)
@@ -362,7 +365,7 @@ struct ConnectionMCPClientTests {
         let store = try OSLogStore(scope: .currentProcessIdentifier)
         let entries = try store.getEntries(at: store.position(date: started))
         let messages = entries.compactMap { $0 as? OSLogEntryLog }.filter { $0.subsystem == "dev.drakkar" }
-        #expect(messages.contains { $0.category == "connections" })
+        #expect(messages.contains { $0.category == "automations" })
         #expect(!messages.contains { $0.composedMessage.contains(secretValue) })
     }
 

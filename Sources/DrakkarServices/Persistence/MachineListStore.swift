@@ -1,6 +1,6 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
-import os
 
 /// Where this Mac keeps its machine list.
 package protocol MachineListStore: Sendable {
@@ -23,7 +23,7 @@ package actor FileMachineList: MachineListStore {
     private let url: URL
     /// The file on disk is of another layout: this run must not replace it.
     private var keepsFile = false
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     /// Creates the store; nothing is read until asked.
     ///
@@ -61,7 +61,7 @@ package actor FileMachineList: MachineListStore {
         do throws(PersistenceError) {
             try write(list, to: url)
         } catch {
-            log.error("machines.json not written: \(String(describing: error), privacy: .private)")
+            log.error("machines.json not written", error: error)
         }
         return list.client
     }
@@ -79,14 +79,14 @@ package actor FileMachineList: MachineListStore {
             guard let data = try JSONFile.read(url) else { return nil }
             let header = try JSONDecoder().decode(Header.self, from: data)
             guard header.version == MachineList.currentVersion else {
-                log.error("machines.json is of layout \(header.version ?? 1, privacy: .public); left as it is")
+                log.error("machines.json is of layout \(header.version ?? 1); left as it is")
                 return .otherLayout(client: header.client)
             }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return .list(try decoder.decode(MachineList.self, from: data))
         } catch {
-            log.error("machines.json does not read: \(String(describing: error), privacy: .private)")
+            log.error("machines.json does not read", error: error)
             // Kept for a fix by hand: the next save would erase it.
             _ = JSONFile.setAside(url)
             return nil

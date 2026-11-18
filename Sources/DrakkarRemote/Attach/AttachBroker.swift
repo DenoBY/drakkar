@@ -1,7 +1,7 @@
 import Darwin
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// The app's end of the terminals of its servers: `drakkar-remote attach`, run by a surface, dials its socket
 /// and names its pane; the broker attaches it to the pane's session over the machine's one connection.
@@ -51,7 +51,7 @@ package actor AttachBroker {
     /// connection dropped.
     private var endedWithMachine: [String: Date] = [:]
     private var listener: DispatchSourceRead?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private static let log = DrakkarLog(.terminal)
 
     /// - Parameters:
     ///   - socketPath: The socket's path in a private folder of this user's, short enough for `sun_path`.
@@ -305,7 +305,7 @@ package actor AttachBroker {
     /// itself meanwhile leaves the same run.
     private func noteRefused(_ pane: String, _ error: HostError, run: UUID?, dropped: (date: Date, run: UUID)?) {
         guard error == .notFound else {
-            Self.log.error("A pane's attach failed: \(String(describing: error))")
+            Self.log.error("A pane's attach failed", error: error)
             return
         }
         if let dropped, run != dropped.run { endedWithMachine[pane] = dropped.date }

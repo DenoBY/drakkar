@@ -10,7 +10,6 @@ import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
 import Foundation
-import os
 
 /// Welcome, the first run and Settings in their states, listed below, for comparing screenshots.
 ///
@@ -49,7 +48,7 @@ import os
 /// Settings with servers (``RemoteSettingsHarness``).
 @MainActor
 final class AppScreensHarness {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
+    private static let log = DrakkarLog(.app)
     private let state: String
     private let folder: AppSupportFolder
     private let homes: SandboxHomes
@@ -265,7 +264,7 @@ final class AppScreensHarness {
         do {
             try await AutomationsHarnessFixture.write(state: state, services: automations)
         } catch {
-            Self.log.error("Automations fixture: \(String(describing: error), privacy: .public)")
+            Self.log.error("Automations fixture: \(String(describing: error))")
         }
     }
 
@@ -401,10 +400,10 @@ final class AppScreensHarness {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let result = try await SystemProcessRunner().run(request)
             if result.status != 0 {
-                log.error("Demo repository: \(String(bytes: result.stderr, encoding: .utf8) ?? "", privacy: .public)")
+                log.error("Demo repository: \(String(bytes: result.stderr, encoding: .utf8) ?? "")")
             }
         } catch {
-            log.error("Demo repository: \(String(describing: error), privacy: .public)")
+            log.error("Demo repository: \(String(describing: error))")
         }
     }
 

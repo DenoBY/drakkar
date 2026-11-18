@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import Observation
-import os
 
 /// This Mac's host keeping the Mac awake while the Mac's own agents and automation runs work: the user's setting goes
 /// to the host (`power.keepAwake`), and what the host tells of it (`power.status`) comes back for the line under the
@@ -24,7 +23,7 @@ package final class ThisMacAwake {
     /// True once the app quits: nothing is followed or sent any more.
     @ObservationIgnored private(set) var isStopped = false
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "power")
+    private static let log = DrakkarLog(.system)
 
     /// - Parameter client: This Mac's host.
     init(client: HostClient) {
@@ -38,7 +37,7 @@ package final class ThisMacAwake {
                 do {
                     _ = try await power.keepAwake(enabled)
                 } catch {
-                    Self.log.error("This Mac's host did not take Keep awake: \(String(describing: error))")
+                    Self.log.error("This Mac's host did not take Keep awake", error: error)
                     self?.notTaken(enabled)
                 }
             }

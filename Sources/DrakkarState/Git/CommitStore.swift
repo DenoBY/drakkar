@@ -2,10 +2,9 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
-/// Logger of the Git screens' stores.
-let gitLog = Logger(subsystem: "dev.drakkar", category: "git")
+/// The log of the Git screens' stores.
+let gitLog = DrakkarLog(.git)
 
 /// The Commit window: one copy's changes, the diff of one file, the message and Amend.
 @Observable
@@ -293,7 +292,7 @@ package final class CommitStore {
                 read.lastCommitMessage = try await services.details.commitMessage(of: head, in: root)
             } catch {
                 // Amending with the subject alone would drop the body, so Amend is not offered.
-                gitLog.error("Last commit message unreadable: \(String(describing: error), privacy: .private)")
+                gitLog.error("Last commit message unreadable", error: error)
                 read.lastCommit = nil
             }
         }
@@ -407,7 +406,7 @@ package final class CommitStore {
                 .first { $0.change.path == path }
             } catch {
                 // The list still works; the panel shows the file without lines.
-                gitLog.error("Diff of a changed file failed: \(String(describing: error), privacy: .private)")
+                gitLog.error("Diff of a changed file failed", error: error)
                 diff = nil
             }
         }

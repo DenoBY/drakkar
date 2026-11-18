@@ -167,7 +167,7 @@ let appTargets: [Target] = [
     .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
     .target(
         name: "DrakkarTerminal",
-        dependencies: ["DrakkarCore", "GhosttyKit"],
+        dependencies: ["DrakkarCore", "DrakkarModel", "GhosttyKit"],
         swiftSettings: mainActor,
         linkerSettings: [
             .linkedLibrary("c++"),

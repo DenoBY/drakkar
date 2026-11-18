@@ -2,9 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Observation
-import os
 
-private nonisolated let hostLogLog = Logger(subsystem: "dev.drakkar", category: "machines")
+private nonisolated let hostLogLog = DrakkarLog(.machines)
 
 /// Panes of a server in no tab and no project, one per server: Logs of Settings › Machines, or a shell.
 ///
@@ -130,7 +129,7 @@ package final class HostLogPanes {
                 guard case .session(let opened) = try await client.call(.terminalOpen, params) else { return }
                 session = opened
             } catch {
-                hostLogLog.error("The server did not open the session of a log or shell: \(String(describing: error))")
+                hostLogLog.error("The server did not open the session of a log or shell", error: error)
                 // Re-check after await: the window may have closed meanwhile.
                 guard let self, let pane, self.panes[server] === pane else { return }
                 let words = (error as? HostError)?.words ?? String(describing: error)

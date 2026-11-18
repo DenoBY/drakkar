@@ -655,7 +655,7 @@ extension ReviewStore {
             }
             return files
         } catch {
-            Self.log.error("Counting conflicts failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Counting conflicts failed", error: error)
             return paths.map { ConflictFile(path: $0, conflicts: nil) }
         }
     }

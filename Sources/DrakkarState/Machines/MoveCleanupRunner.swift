@@ -1,7 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 
 /// Ends the moves of workspaces the machines' journals keep from a window that is gone or a link that stayed away
 /// (``MoveCleanup``): at the start and whenever a server answers anew, over every machine that answers.
@@ -28,7 +27,7 @@ package final class MoveCleanupRunner {
     /// The servers that answered when last told: one that answers anew is listed again.
     private var reached: Set<String> = []
 
-    nonisolated private static let logger = Logger(subsystem: "dev.drakkar", category: "machines")
+    nonisolated private static let logger = DrakkarLog(.machines)
 
     package init(machines: MachineStore) {
         self.machines = machines
@@ -81,7 +80,7 @@ package final class MoveCleanupRunner {
             do {
                 lists[id] = try await HostWorkspaceMove(client: client).list()
             } catch {
-                Self.logger.error("A machine did not list its moves: \(String(describing: error), privacy: .private)")
+                Self.logger.error("A machine did not list its moves", error: error)
             }
         }
         // A machine that did not list may hold the other half of a move.
@@ -121,13 +120,9 @@ package final class MoveCleanupRunner {
         for (id, outcome) in outcomes {
             switch outcome {
             case .finished, .takenBack, .waiting:
-                logger.notice(
-                    "A move left in the journals: \(id, privacy: .public) \(String(describing: outcome), privacy: .public)"
-                )
+                logger.notice("A move left in the journals: \(id) \(String(describing: outcome))")
             case .notReleased(let error), .failed(let error):
-                logger.error(
-                    "A move left in the journals did not end: \(id, privacy: .public) \(String(describing: error), privacy: .private)"
-                )
+                logger.error("A move left in the journals did not end: \(id)", error: error)
             }
         }
     }

@@ -4,7 +4,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// Why a sync did not bring a machine's copy of the connections up to date.
 package enum ConnectionsSyncFailure: Error, Hashable, Sendable {
@@ -74,7 +73,7 @@ package final class ConnectionsSyncRunner {
         var asking = false
     }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let log = DrakkarLog(.automations)
 
     /// - Parameters:
     ///   - machines: The servers, their consent and their clients.
@@ -247,7 +246,7 @@ package final class ConnectionsSyncRunner {
                 return
             } catch {
                 note(.failed(.source(error), at: now()), of: name)
-                Self.log.error("Connections not read for a sync: \(String(describing: error), privacy: .public)")
+                Self.log.error("Connections not read for a sync: \(String(describing: error))")
                 return
             }
         } else {
@@ -269,17 +268,18 @@ package final class ConnectionsSyncRunner {
             if !report.isEmpty {
                 Self.log.notice(
                     """
-                    Synced connections to \(name, privacy: .private): \(report.put.count, privacy: .public) put, \
-                    \(report.removed.count, privacy: .public) removed, \(report.secretsPut.count, privacy: .public) \
-                    values put, \(report.secretsRemoved.count, privacy: .public) values removed
-                    """
+                    Synced connections to a server: \(report.put.count) put, \(report.removed.count) removed, \
+                    \(report.secretsPut.count) values put, \(report.secretsRemoved.count) values removed
+                    """,
+                    detail: name
                 )
             }
         } catch {
             guard !Task.isCancelled else { return }
             note(.failed(.host(error), at: now()), of: name)
             Self.log.error(
-                "Connections not synced to \(name, privacy: .private): \(error.kind, privacy: .public)"
+                "Connections not synced to a server: \(error.kind)",
+                detail: name
             )
         }
     }

@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// The connections as the app sees them, and the one place that changes them.
 ///
@@ -56,7 +55,7 @@ package final class ConnectionsStore {
         var forget: Task<Void, Never>
     }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let log = DrakkarLog(.automations)
 
     /// Creates the store; nothing is read until ``start()``.
     init(
@@ -100,7 +99,7 @@ package final class ConnectionsStore {
                     environment[variable] = value
                 }
             } catch {
-                Self.log.error("A secret stays out of an agent: \(error.description, privacy: .private)")
+                Self.log.error("A secret stays out of an agent", detail: error.description)
             }
         }
         return environment
@@ -120,7 +119,7 @@ package final class ConnectionsStore {
                     environment[variable] = value
                 }
             } catch {
-                Self.log.error("A secret stays out of a session: \(error.description, privacy: .private)")
+                Self.log.error("A secret stays out of a session", detail: error.description)
             }
         }
         return environment
@@ -287,7 +286,7 @@ package final class ConnectionsStore {
         do throws(ConnectionsConfigError) {
             return try await config.moveFoldersIntoNames()
         } catch {
-            Self.log.error("Folders stayed out of connections' names: \(String(describing: error), privacy: .private)")
+            Self.log.error("Folders stayed out of connections' names", error: error)
             return nil
         }
     }
@@ -347,9 +346,9 @@ package final class ConnectionsStore {
         Task {
             do throws(ConnectionsConfigError) {
                 let count = try await config.removeLeftValues()
-                if count > 0 { Self.log.notice("Removed \(count, privacy: .public) values of deleted connections") }
+                if count > 0 { Self.log.notice("Removed \(count) values of deleted connections") }
             } catch {
-                Self.log.error("Values of deleted connections stayed: \(String(describing: error), privacy: .private)")
+                Self.log.error("Values of deleted connections stayed", error: error)
             }
         }
     }
@@ -543,7 +542,7 @@ package final class ConnectionsStore {
                 }
             }
             if let failure {
-                Self.log.error("Who saved a change was not noted: \(String(describing: failure), privacy: .private)")
+                Self.log.error("Who saved a change was not noted", error: failure)
             }
         }
         await refresh()
@@ -618,7 +617,7 @@ package final class ConnectionsStore {
             do throws(ConnectionSecretError) {
                 try await config.secrets.removeAll(of: name)
             } catch {
-                Self.log.error("A deleted connection's values stayed: \(String(describing: error), privacy: .private)")
+                Self.log.error("A deleted connection's values stayed", error: error)
             }
         }
     }
@@ -715,7 +714,7 @@ package final class ConnectionsStore {
             }
         }
         if let failure {
-            Self.log.error("A renamed change lost who saved it: \(String(describing: failure), privacy: .private)")
+            Self.log.error("A renamed change lost who saved it", error: failure)
         }
     }
 
@@ -743,7 +742,7 @@ package final class ConnectionsStore {
                 try await automations.edit(entry.slug, shown: entry.hash, edits: [.settings(automation)])
             } catch {
                 isFollowed = false
-                Self.log.error("An automation kept a renamed connection's old name: \(error, privacy: .private)")
+                Self.log.error("An automation kept a renamed connection's old name", error: error)
             }
         }
         return isFollowed

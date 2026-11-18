@@ -2,9 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
-private nonisolated let scratchServerLog = Logger(subsystem: "dev.drakkar", category: "agents")
+private nonisolated let scratchServerLog = DrakkarLog(.agents)
 
 /// The Scratch agent on a server: the server's host launches it with its own Claude Code and the clean profile of
 /// Scratch (`agent.run`, ``AgentRunProfile/clean(permissionMode:)``) in its Scratch folder, the pane's surface attaches
@@ -55,7 +54,7 @@ extension AppStore {
             guard case .session(let id) = try await client.call(.agentRun, params) else { throw HostError.internal }
             opened = id
         } catch {
-            scratchServerLog.error("The server did not start the Scratch agent: \(String(describing: error))")
+            scratchServerLog.error("The server did not start the Scratch agent", error: error)
             if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
                 cannotLaunchAgent(in: pane, start: start)
                 scratch.serverRefused(pane, (error as? HostError)?.words ?? String(describing: error))

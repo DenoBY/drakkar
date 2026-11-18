@@ -2,9 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Observation
-import os
 
-private nonisolated let startedAgentsLog = Logger(subsystem: "dev.drakkar", category: "agents")
+private nonisolated let startedAgentsLog = DrakkarLog(.agents)
 
 /// The state of a server's `agentStarts` topic.
 struct AgentStartsSnapshot: Codable, Hashable {
@@ -158,7 +157,7 @@ extension AppStore {
         do {
             _ = try await client.call(.agentSetupStop, AgentSetupStopParams(workspace: PathKey.normalized(folder)))
         } catch {
-            startedAgentsLog.error("The server did not stop its setup: \(String(describing: error))")
+            startedAgentsLog.error("The server did not stop its setup", error: error)
         }
     }
 

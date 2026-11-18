@@ -1,8 +1,8 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
 import Foundation
-import os
 
 /// The terminals of servers' sessions in panes: each pane's surface runs `drakkar-remote attach`, which the broker
 /// attaches to the session over the server's one connection.
@@ -14,7 +14,7 @@ package actor AttachedTerminals: ServerTerminals {
     /// The folder a surface starts in on this Mac: the session's own folder is on the server.
     private let directory: URL
     private var broker: AttachBroker?
-    private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private static let log = DrakkarLog(.terminal)
 
     /// - Parameters:
     ///   - helper: The helper in the app's bundle.
@@ -36,7 +36,7 @@ package actor AttachedTerminals: ServerTerminals {
             try await broker.start()
             self.broker = broker
         } catch {
-            Self.log.error("No terminals on servers this run: \(String(describing: error), privacy: .private)")
+            Self.log.error("No terminals on servers this run", error: error)
         }
     }
 

@@ -75,9 +75,7 @@ extension ProjectStore {
             }
         } catch {
             // The scripts then show as untracked in Review, which loses nothing.
-            Self.log.error(
-                "Keeping .drakkar/workspace out of git failed: \(String(describing: error), privacy: .private)"
-            )
+            Self.log.error("Keeping .drakkar/workspace out of git failed", error: error)
         }
         return folder
     }
@@ -554,7 +552,7 @@ extension ProjectStore {
         do {
             return try await services.git.gitPath("info/exclude", in: project.root)
         } catch {
-            Self.log.error("No git folder: \(String(describing: error), privacy: .private)")
+            Self.log.error("No git folder", error: error)
             return nil
         }
     }

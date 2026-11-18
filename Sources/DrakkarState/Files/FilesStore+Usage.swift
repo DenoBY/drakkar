@@ -104,7 +104,7 @@ extension FilesStore {
         } catch is CancellationError {
             return
         } catch {
-            Self.log.debug("Uses from \(server.name, privacy: .public) failed: \(String(describing: error))")
+            Self.log.debug("Uses from \(server.name) failed", detail: String(describing: error))
         }
     }
 

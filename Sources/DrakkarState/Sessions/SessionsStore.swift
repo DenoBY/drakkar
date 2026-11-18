@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
-import os
 
 /// The Sessions mode of one project: the list with its filters, and the session being read.
 ///
@@ -69,7 +68,7 @@ package final class SessionsStore {
     /// Changes on every resume and pause, so observations of an earlier round stop.
     @ObservationIgnored private var followGeneration = 0
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+    private static let log = DrakkarLog(.sessions)
 
     /// Creates the store of `project` with its saved favourites; nothing is read until ``resume()``.
     package init(project: ProjectStore, loadingDelay: Duration = .milliseconds(300)) {
@@ -468,7 +467,7 @@ package final class SessionsStore {
         do {
             try await store(ofSession: id).services.sessions.rename(session, to: trimmed)
         } catch {
-            Self.log.error("Rename failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Rename failed", error: error)
             project.notice = .failure(title: "Session not renamed", detail: error.message)
             return
         }
@@ -534,7 +533,7 @@ package final class SessionViewer {
     @ObservationIgnored private let sessions: any SessionStore
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+    private static let log = DrakkarLog(.sessions)
 
     init(summary: SessionSummary, sessions: any SessionStore) {
         self.summary = summary
@@ -569,7 +568,7 @@ package final class SessionViewer {
             } catch is CancellationError {
                 return
             } catch {
-                Self.log.error("Transcript not read: \(String(describing: error), privacy: .private)")
+                Self.log.error("Transcript not read", error: error)
                 self?.failure = "The transcript could not be read."
                 self?.isLoaded = true
             }

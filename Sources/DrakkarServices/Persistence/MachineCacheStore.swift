@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// What this Mac last knew of a machine, for while it does not answer: the places of its projects with their
 /// workspaces, as the sidebar listed them, the Review notes written meanwhile, its Inbox, its automations, and how far
@@ -191,7 +190,7 @@ package actor FileMachineCache: MachineCacheStoring {
     private let folder: URL
     /// Servers whose cache is of another layout: this run must not write over the notes it may hold.
     private var keptFiles: Set<HostID> = []
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let log = DrakkarLog(.machines)
 
     /// - Parameter folder: Drakkar's data folder.
     package init(folder: AppSupportFolder) {
@@ -203,14 +202,14 @@ package actor FileMachineCache: MachineCacheStoring {
         do {
             let cache = try JSONDecoder().decode(MachineCache.self, from: data)
             guard cache.version == MachineCache.currentVersion else {
-                Self.log.error("A server's cache is of layout \(cache.version, privacy: .public); left as it is")
+                Self.log.error("A server's cache is of layout \(cache.version); left as it is")
                 keptFiles.insert(host)
                 return nil
             }
             return cache
         } catch {
             // Only a copy: the server's answer makes a new one.
-            Self.log.error("A server's cache does not read: \(String(describing: error), privacy: .private)")
+            Self.log.error("A server's cache does not read", error: error)
             return nil
         }
     }
@@ -227,7 +226,7 @@ package actor FileMachineCache: MachineCacheStoring {
             )
             try data.write(to: url, options: .atomic)
         } catch {
-            Self.log.error("A server's cache not written: \(String(describing: error), privacy: .private)")
+            Self.log.error("A server's cache not written", error: error)
         }
     }
 

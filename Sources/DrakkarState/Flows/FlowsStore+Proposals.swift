@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
 // The changes of the flows the agents of a host asked for (`flows.proposals`): the host keeps them until the Mac takes
 // them, and the Mac applies each as a change its own agent made through the flow tools: nothing that runs is allowed
@@ -29,7 +28,7 @@ extension FlowsStore {
             // Re-check after await: the host may have been replaced meanwhile.
             if hosts[host]?.client === followed.client { hosts[host]?.untold.subtract(ids) }
         } catch {
-            Self.proposalLog.error("Proposals not taken on their host: \(String(describing: error), privacy: .public)")
+            Self.proposalLog.error("Proposals not taken on their host: \(String(describing: error))")
         }
     }
 
@@ -45,7 +44,7 @@ extension FlowsStore {
             case .renameFlow(let slug, let name): try await renameFlow(slug, to: name, proposal, from: host)
             }
         } catch {
-            Self.proposalLog.error("A proposal of a flow change was refused: \(error.reason, privacy: .private)")
+            Self.proposalLog.error("A proposal of a flow change was refused", detail: error.reason)
         }
     }
 
@@ -213,7 +212,7 @@ extension FlowsStore {
         show(notice, from: source)
     }
 
-    private static let proposalLog = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let proposalLog = DrakkarLog(.flows)
 }
 
 /// Why the Mac did not apply a proposal: what it would change is gone, or the flow tools refuse it.

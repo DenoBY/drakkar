@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
-import os
 
 /// What Move to Trash… or Delete on <server>… shows before the user agrees: what goes and what would be lost.
 package struct ProjectTrashFacts: Sendable, Hashable {
@@ -72,7 +71,7 @@ private enum PurgeOutcome {
     case notReached
 }
 
-private nonisolated let projectTrashLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+private nonisolated let projectTrashLog = DrakkarLog(.workspaces)
 
 /// Move to Trash… and Delete on <server>…: the row leaves the list at once and the record waits for the end of Undo;
 /// nothing on disk changes before. The purge then deletes each workspace and agent's copy, teardown first, moves the
@@ -315,7 +314,7 @@ extension AppStore {
         do {
             try await HostProjectFiles(client: machines.thisMac.client).trash(root)
         } catch {
-            projectTrashLog.error("A project's folder did not go to the Trash: \(String(describing: error))")
+            projectTrashLog.error("A project's folder did not go to the Trash", error: error)
             return .over
         }
         eraseData(of: record, services: services)
@@ -342,7 +341,7 @@ extension AppStore {
         } catch .offline {
             return .notReached
         } catch {
-            projectTrashLog.error("A project's folder on a server was not erased: \(String(describing: error))")
+            projectTrashLog.error("A project's folder on a server was not erased", error: error)
             return .over
         }
         eraseData(of: record, services: services)
@@ -440,7 +439,7 @@ extension AppStore {
         } catch .offline {
             return .notReached
         } catch {
-            projectTrashLog.error("A workspace of a purged project was not deleted: \(String(describing: error))")
+            projectTrashLog.error("A workspace of a purged project was not deleted", error: error)
             return .over
         }
     }

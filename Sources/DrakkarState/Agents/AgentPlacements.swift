@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Synchronization
-import os
 
 /// Keeps this Mac's host told where the agent of each pane works: the host's registry answers which workspace an
 /// agent's hooks and tools come from, so the window never works that out for it.
@@ -42,7 +41,7 @@ final class AgentPlacements {
     private let calls: AsyncStream<Call>.Continuation
     private var sender: Task<Void, Never>?
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "agents")
+    private static let log = DrakkarLog(.agents)
 
     /// The setups the window last gave.
     private struct Latest {
@@ -81,7 +80,7 @@ final class AgentPlacements {
                 do {
                     try await Self.send(call, to: client)
                 } catch {
-                    Self.log.error("The host did not take what a pane told: \(String(describing: error))")
+                    Self.log.error("The host did not take what a pane told", error: error)
                     self?.untell(call)
                 }
             }

@@ -24,7 +24,7 @@ extension ProjectStore {
             workspace.markMerged(tip: nil)
             noteMergeUndoneInBacklog(workspace)
         } catch {
-            Self.log.error("Checking a merged workspace failed: \(String(describing: error), privacy: .private)")
+            Self.log.error("Checking a merged workspace failed", error: error)
         }
     }
 }

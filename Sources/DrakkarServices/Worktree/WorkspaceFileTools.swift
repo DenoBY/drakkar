@@ -1,6 +1,5 @@
 import DrakkarModel
 import Foundation
-import os
 
 /// Looks at the files a project's workspaces get, for the Workspace settings sheet, the first-workspace
 /// question and the agent's tool.
@@ -61,7 +60,7 @@ package protocol WorkspaceFileTools: Sendable {
 
 /// ``WorkspaceFileTools`` with the project's git and its machine's files of workspace settings.
 package struct LocalWorkspaceFileTools: WorkspaceFileTools {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+    private static let log = DrakkarLog(.workspaces)
 
     private let copier: WorkspaceCopier
     private let git: any GitClient
@@ -81,7 +80,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         do {
             return try await copier.ignored(paths.sorted(), in: project)
         } catch {
-            Self.log.error("Cannot tell which paths git ignores: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot tell which paths git ignores", error: error)
             return []
         }
     }
@@ -90,7 +89,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         do {
             return try await settings.visibleToGit(paths, in: project)
         } catch {
-            Self.log.error("Cannot ask what git sees: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot ask what git sees", error: error)
             return []
         }
     }
@@ -104,9 +103,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             guard !copied.isEmpty else { return [:] }
             return try await copier.visibleUntracked(lines, among: copied, in: project)
         } catch {
-            Self.log.error(
-                "Cannot tell what git sees of the copy list: \(String(describing: error), privacy: .private)"
-            )
+            Self.log.error("Cannot tell what git sees of the copy list", error: error)
             return nil
         }
     }
@@ -118,7 +115,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             let tracked = try await trackedFiles(in: paths.sorted(), of: project)
             return paths.filter { path in tracked.contains { $0 == path || $0.hasPrefix(path + "/") } }
         } catch {
-            Self.log.error("Cannot tell what git tracks: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot tell what git tracks", error: error)
             return nil
         }
     }
@@ -132,7 +129,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         do {
             return try await settings.notCopied(in: project, copy: copy)
         } catch {
-            Self.log.error("Cannot ask what new workspaces miss: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot ask what new workspaces miss", error: error)
             return []
         }
     }
@@ -142,7 +139,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         do {
             files = try await settings.drakkarFolderFiles(in: project)
         } catch {
-            Self.log.error("Cannot list .drakkar/workspace: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot list .drakkar/workspace", error: error)
             return DrakkarFolderFiles(isTracked: nil)
         }
         let result = await DrakkarFolderFiles.read(files: files) {

@@ -10,7 +10,7 @@ extension ProjectStore {
         do {
             return try await services.git.changesSinceStop(operation, in: copy.path).count
         } catch {
-            Self.log.error("Changes since a stop unreadable: \(String(describing: error), privacy: .private)")
+            Self.log.error("Changes since a stop unreadable", error: error)
             return 0
         }
     }

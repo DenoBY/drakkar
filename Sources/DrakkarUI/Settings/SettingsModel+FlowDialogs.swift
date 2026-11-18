@@ -1,14 +1,13 @@
 import DrakkarModel
 import DrakkarState
 import Foundation
-import os
 
 /// What the dialogs of Settings › Flows do once answered.
 ///
 /// Each takes its flow and set from the dialog, never from the page: by the time it is answered the
 /// page may show another flow.
 extension SettingsModel {
-    private static let flowsLog = Logger(subsystem: "dev.drakkar", category: "flows")
+    private static let flowsLog = DrakkarLog(.flows)
 
     /// Whether a dialog of Settings › Flows or Connections is up; search and ⌘F wait for it.
     var isDialogShown: Bool {
@@ -51,7 +50,7 @@ extension SettingsModel {
                 try await flows.deleteSet(ref.set, in: ref.flow, keepLines: false)
                 if state.problem?.line == problemID { state.problem = nil }
             } catch {
-                Self.flowsLog.error("Set delete failed: \(String(describing: error), privacy: .private)")
+                Self.flowsLog.error("Set delete failed", error: error)
                 // Re-check after await: the page may show another flow, with a set of the same id.
                 guard (state.flow ?? flows.defaultFlow?.slug) == ref.flow else { return }
                 if state.openSet != ref.set { state.show(.set(ref.set), in: ref.flow) }
@@ -107,7 +106,7 @@ extension SettingsModel {
                     state.importNote = note
                 }
             } catch {
-                Self.flowsLog.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                Self.flowsLog.error("Flow import failed", error: error)
                 state.importNote = .init(
                     flow: slug,
                     text: FlowsPage.importProblem(error, action: "import", dialect: flows.dialect),
@@ -135,7 +134,7 @@ extension SettingsModel {
                     try await flows.allowPlugin(plugin)
                 }
             } catch {
-                Self.flowsLog.error("Flow import failed: \(String(describing: error), privacy: .private)")
+                Self.flowsLog.error("Flow import failed", error: error)
                 if let stage = question.stage { await flows.discardPlugin(stage) }
                 state.importNote = .init(
                     flow: question.flow,
@@ -158,9 +157,7 @@ extension SettingsModel {
                 try await work()
                 if let note = state.importNote, note.flow == slug, note.isProblem { state.importNote = nil }
             } catch {
-                Self.flowsLog.error(
-                    "Flow \(action, privacy: .public) failed: \(String(describing: error), privacy: .private)"
-                )
+                Self.flowsLog.error("Flow \(action) failed", error: error)
                 guard let slug else { return }
                 state.importNote = .init(
                     flow: slug,

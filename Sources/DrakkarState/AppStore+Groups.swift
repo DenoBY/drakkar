@@ -1,10 +1,9 @@
 import DrakkarModel
 import DrakkarServices
 import Foundation
-import os
 
 extension AppStore {
-    private static let groupLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+    private static let groupLog = DrakkarLog(.workspaces)
 
     /// Returns the workspaces of the folder of several repositories at `root`, in creation order.
     package func workspaceGroups(of root: URL) -> [WorkspaceGroup] {
@@ -81,11 +80,12 @@ extension AppStore {
             )
             for failure in failed {
                 Self.groupLog.error(
-                    "Linking \(failure.path, privacy: .private) failed: \(failure.reason, privacy: .private)"
+                    "Linking a root's file failed",
+                    detail: "\(failure.path): \(failure.reason)"
                 )
             }
         } catch {
-            Self.groupLog.error("Linking the root's files failed: \(String(describing: error), privacy: .private)")
+            Self.groupLog.error("Linking the root's files failed", error: error)
         }
         keepGroup(group)
     }
@@ -104,7 +104,7 @@ extension AppStore {
         do {
             try await services.worktrees.setGroupID(nil, of: worktree)
         } catch {
-            Self.groupLog.error("Clearing a group id failed: \(String(describing: error), privacy: .private)")
+            Self.groupLog.error("Clearing a group id failed", error: error)
         }
     }
 }

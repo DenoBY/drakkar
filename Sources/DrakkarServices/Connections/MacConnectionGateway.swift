@@ -1,7 +1,6 @@
 import DrakkarCore
 import DrakkarModel
 import Foundation
-import os
 
 /// This Mac's gateway of connections (``ConnectionGateway``): the app's serves the agents in panes, a run's own serves
 /// the agent of that automation.
@@ -17,7 +16,7 @@ package actor MacConnectionGateway: ConnectionGateway {
     /// limit Claude Code puts on a silent call; the hook server keeps such a request open that long.
     package static let paneCallLimit = AutomationConnectionLimits.callLimit
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
+    private static let log = DrakkarLog(.automations)
 
     /// A server Drakkar talks to, and the calls that wait for it: one conversation takes one call at a time.
     private struct Session {

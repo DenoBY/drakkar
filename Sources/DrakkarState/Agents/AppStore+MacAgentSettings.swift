@@ -3,9 +3,8 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Observation
-import os
 
-private nonisolated let settingsLog = Logger(subsystem: "dev.drakkar", category: "agents")
+private nonisolated let settingsLog = DrakkarLog(.agents)
 
 /// What the store keeps of a server it tells the Mac's settings its agents' tools go by.
 struct FollowedSettingsHost {
@@ -72,7 +71,7 @@ extension AppStore {
                 if self.settingsFollowing[host]?.client === client { self.settingsFollowing[host]?.sent = told }
             } catch {
                 // An offline server is told when it connects again.
-                settingsLog.info("A server did not take the settings: \(String(describing: error), privacy: .public)")
+                settingsLog.info("A server did not take the settings: \(String(describing: error))")
             }
         }
     }

@@ -1,7 +1,7 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 import DrakkarTerminal
-import os
 
 /// Carries an image or files pasted or dropped on the pane of a server's session to the session's folder there, and
 /// pastes their paths on the server into the terminal: the program there can read neither this Mac's clipboard nor
@@ -11,7 +11,7 @@ import os
 @MainActor
 final class ServerPastes {
     private let store: AppStore
-    private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
+    private static let log = DrakkarLog(.terminal)
 
     init(store: AppStore) {
         self.store = store
@@ -126,7 +126,7 @@ final class ServerPastes {
     }
 
     private func fail(_ failure: ServerPasteFailure, in view: TerminalView) {
-        Self.log.error("A paste on a server's terminal failed: \(failure.reason, privacy: .private)")
+        Self.log.error("A paste on a server's terminal failed", detail: failure.reason)
         let content = NoticeContent.message(NoticeMessage(.error, title: failure.title, detail: failure.reason))
         if let stack = NoticeStack.of(view.window) {
             stack.post(content, category: nil)
