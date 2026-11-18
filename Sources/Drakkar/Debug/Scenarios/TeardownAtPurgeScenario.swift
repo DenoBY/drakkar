@@ -13,8 +13,8 @@ import Foundation
 /// with Undo; once Undo is over the teardown runs in the trashed folder, under the workspace's own folder
 /// name, and fails. `ws-1 · teardown failed` comes with Run teardown again, Show full output and Erase
 /// anyway, and Workspace settings lists the entry under Teardown failed with the same actions on a right
-/// click. Run teardown again there shows `running teardown` and fails again; Erase anyway on the new notice
-/// erases the folder.
+/// click. Run teardown again there shows in the corner of background tasks and fails again; Erase anyway on
+/// the new notice erases the folder.
 ///
 /// Undo lasts a few seconds here instead of two minutes, so the purge comes within a step.
 enum TeardownAtPurgeScenario {
@@ -41,7 +41,8 @@ enum TeardownAtPurgeScenario {
             "Delete a workspace whose teardown fails: ws-1 deleted with Undo; after Undo the teardown runs in the "
             + "trashed ws-1 and ws-1 · teardown failed comes with Run teardown again, Show full output and Erase "
             + "anyway; Workspace settings lists it under Teardown failed with the same menu; Run teardown again "
-            + "there shows running teardown and fails again; Erase anyway on that notice erases the folder"
+            + "there shows in the corner of background tasks and fails again; Erase anyway on that notice erases "
+            + "the folder"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeRepository("shop")
@@ -190,7 +191,12 @@ enum TeardownAtPurgeScenario {
         try await s.step("Click Run teardown again in the menu") {
             try s.user.press(try s.ui.menuItem("Run teardown again", in: window))
         } expect: {
-            _ = try s.ui.label("\(name) · running teardown", in: window)
+            let told = try s.ui.activityCorner(in: window).accessibilityValue() as? String ?? ""
+            try s.check(
+                told.hasPrefix("Running teardown of \(name)"),
+                "the teardown in the corner of background tasks",
+                got: told
+            )
         }
         await s.shot("running", of: window)
         try await s.step("Close the sheet") {
