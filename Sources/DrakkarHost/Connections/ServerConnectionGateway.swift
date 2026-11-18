@@ -328,21 +328,12 @@ package actor ServerConnectionGateway: ConnectionGateway {
         _ work: @escaping @Sendable () async throws(ConnectionCallRefusal) -> Value
     ) async throws(ConnectionCallRefusal) -> Value {
         let limit = callLimit
-        let result = await withTaskGroup(of: Result<Value, ConnectionCallRefusal>?.self) { group in
-            group.addTask {
-                do throws(ConnectionCallRefusal) {
-                    return .success(try await work())
-                } catch {
-                    return .failure(error)
-                }
+        let result = await TimeLimit.run(within: limit) { () async -> Result<Value, ConnectionCallRefusal> in
+            do throws(ConnectionCallRefusal) {
+                return .success(try await work())
+            } catch {
+                return .failure(error)
             }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
         guard let result else {
             throw ConnectionCallRefusal("The server did not answer within \(limit.components.seconds) seconds.")

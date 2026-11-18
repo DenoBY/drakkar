@@ -575,31 +575,29 @@ final class AutomationToolBroker {
             return entry.name
         }
         guard !names.isEmpty else { return [:] }
-        return await withTaskGroup(of: (String, Result<[MCPTool], ConnectionCallRefusal>).self) { group in
-            for name in names {
-                group.addTask {
-                    do throws(ConnectionCallRefusal) {
-                        return (name, .success(try await gateway.listedTools(of: name)))
-                    } catch {
-                        return (name, .failure(error))
+        // All at once, each against the same limit: the list answers within its request's 120 seconds, and a server
+        // slower to start is named as such.
+        let reads = names.map { name in
+            (
+                name,
+                Task {
+                    await TimeLimit.run(within: Self.listWait) { () async -> Result<[MCPTool], ConnectionCallRefusal> in
+                        do throws(ConnectionCallRefusal) {
+                            return .success(try await gateway.listedTools(of: name))
+                        } catch {
+                            return .failure(error)
+                        }
                     }
                 }
-            }
-            // The list answers within its request's 120 seconds: a server slower to start is named as such.
-            group.addTask {
-                try? await Task.sleep(for: Self.listWait)
-                return ("", .failure(ConnectionCallRefusal("")))
-            }
+            )
+        }
+        return await withTaskCancellationHandler {
             var tools: [String: Result<[MCPTool], ConnectionCallRefusal>] = [:]
-            for await (name, result) in group {
-                guard !name.isEmpty else { break }
-                tools[name] = result
-                if tools.count == names.count { break }
-            }
-            group.cancelAll()
             let late = ConnectionCallRefusal("Its server did not answer within 60 seconds.")
-            for name in names where tools[name] == nil { tools[name] = .failure(late) }
+            for (name, read) in reads { tools[name] = await read.value ?? .failure(late) }
             return tools
+        } onCancel: {
+            for (_, read) in reads { read.cancel() }
         }
     }
 

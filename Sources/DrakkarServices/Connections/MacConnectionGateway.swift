@@ -300,21 +300,12 @@ package actor MacConnectionGateway: ConnectionGateway {
         _ work: @escaping @Sendable () async throws(MCPClientError) -> Value
     ) async throws(MCPClientError) -> Value {
         let limit = callLimit
-        let result = await withTaskGroup(of: Result<Value, MCPClientError>?.self) { group in
-            group.addTask {
-                do throws(MCPClientError) {
-                    return .success(try await work())
-                } catch {
-                    return .failure(error)
-                }
+        let result = await TimeLimit.run(within: limit) { () async -> Result<Value, MCPClientError> in
+            do throws(MCPClientError) {
+                return .success(try await work())
+            } catch {
+                return .failure(error)
             }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
         guard let result else {
             throw .failed("The server did not answer within \(MCPClient.seconds(limit)) seconds.")
