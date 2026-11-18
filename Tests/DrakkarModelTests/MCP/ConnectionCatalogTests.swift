@@ -25,6 +25,27 @@ struct ConnectionCatalogTests {
         #expect(ConnectionCatalog.lines(of: [], of: .project).isEmpty)
     }
 
+    @Test("A row says its environment after its kind; one production connection adds the line on production")
+    func environments() {
+        let entries = [
+            ConnectionCatalog.Entry(name: "prod-server1", kind: .ssh, environment: .production),
+            ConnectionCatalog.Entry(name: "stage-api", kind: .ssh, environment: .staging),
+            ConnectionCatalog.Entry(name: "landing", kind: .ssh),
+        ]
+        #expect(
+            Array(ConnectionCatalog.lines(of: entries, of: .project).dropFirst()) == [
+                "- prod-server1 (SSH, production)",
+                "- stage-api (SSH, staging)",
+                "- landing (SSH)",
+                "",
+                "Production connections: read and inspect only; change anything there only when the user asks for it.",
+            ]
+        )
+        let safe = ConnectionCatalog.lines(of: Array(entries.dropFirst()), of: .project)
+        #expect(!safe.contains(ConnectionCatalog.productionLine))
+        #expect(ConnectionCatalog.Entry(name: "T", kind: .secret, environment: .production).environment == nil)
+    }
+
     @Test("A connection a server keeps reads as its kind, a secret by its variable, and no address")
     func synced() {
         let ssh = SyncedConnection(

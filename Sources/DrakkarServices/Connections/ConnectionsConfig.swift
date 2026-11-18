@@ -242,9 +242,11 @@ package actor ConnectionsConfig {
             try checkNaming(of: connection, live: live, allowed: allowed)
         }
         var proposed = connection
+        let kept = [live.named(connection.name), allowed.named(connection.name)].compactMap(\.self).first
+        // The environment is the user's mark alone: an agent's version keeps the one the connection has.
+        proposed.environment = kept?.environment
         // The servers' key paths are the user's alone: an agent's version keeps those the connection has.
         if case .ssh(var server) = proposed.kind {
-            let kept = [live.named(connection.name), allowed.named(connection.name)].compactMap(\.self).first
             if case .ssh(let current)? = kept?.kind {
                 server.machineKeys = current.machineKeys
             } else {

@@ -538,6 +538,8 @@ struct SettingsSelect: View {
     var opensAbove = false
     /// False shows the field in `text-disabled` and keeps its list shut.
     var isEnabled = true
+    /// The closed field's label in `text-muted`, for a choice of nothing, such as an environment's `None`.
+    var mutesLabel = false
     @Binding var isOpen: Bool
     /// Opens a menu of the caller's under the field, the view it hangs from given, in place of the list: a menu with a
     /// filter, such as ``ProjectChoiceMenu``. `isOpen` then only lights the field.
@@ -580,8 +582,12 @@ struct SettingsSelect: View {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let icon = current?.icon { optionIcon(icon, isEnabled: isEnabled) }
                 Text(current?.label ?? "")
-                    .font(labelFont)
-                    .foregroundStyle((isEnabled ? Theme.Color.textPrimary : Theme.Color.textDisabled).color)
+                    .font(mutesLabel ? (compact ? fonts.field : fonts.body) : labelFont)
+                    .foregroundStyle(
+                        (isEnabled
+                            ? mutesLabel ? Theme.Color.textMuted : Theme.Color.textPrimary : Theme.Color.textDisabled)
+                            .color
+                    )
                     .lineLimit(1)
                     .truncationMode(hugsLabel ? .middle : .tail)
                 if let fieldNote {

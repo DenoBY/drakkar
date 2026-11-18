@@ -9,7 +9,8 @@ enum ConnectionDialogMetrics {
     static let formWidth = Scale.length(520)
     static let listWidth = Scale.length(480)
     static let inset = Scale.length(16)
-    static let labelWidth = Scale.length(76)
+    /// Room for the longest label, `Environment`.
+    static let labelWidth = Scale.length(84)
     static let columnGap = Scale.length(12)
     static let rowGap = Scale.length(10)
     static let segmentsTop = Scale.length(12)

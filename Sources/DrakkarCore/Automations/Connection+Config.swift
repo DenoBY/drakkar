@@ -283,7 +283,7 @@ extension Connection {
 
 extension Connection: Codable {
     private enum CodingKeys: String, CodingKey {
-        case name, kind, server, host, port, user
+        case name, kind, server, host, port, user, environment
         case keyFile = "key_file"
         case machineKeys = "machine_keys"
     }
@@ -296,6 +296,7 @@ extension Connection: Codable {
             case "mcp":
                 let server = try container.decode(JSONValue.self, forKey: .server)
                 self = Connection(name: name, kind: try Self.serverKind(named: name, server))
+                self.environment = Self.environment(in: container)
             case "ssh":
                 let keyFile = try container.decodeIfPresent(String.self, forKey: .keyFile)
                 let checked = try Self.ssh(
@@ -307,6 +308,7 @@ extension Connection: Codable {
                     machineKeys: try container.decodeIfPresent([String: String].self, forKey: .machineKeys) ?? [:]
                 )
                 self = Connection(name: name, kind: checked.kind)
+                self.environment = Self.environment(in: container)
             case "secret":
                 self = try Self.secret(name: name)
             default:
@@ -321,9 +323,15 @@ extension Connection: Codable {
         }
     }
 
+    /// The environment a file gives, none when it gives none or one this Drakkar does not know.
+    private static func environment(in container: KeyedDecodingContainer<CodingKeys>) -> ServerEnvironment? {
+        ServerEnvironment(word: try? container.decodeIfPresent(String.self, forKey: .environment))
+    }
+
     package func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(environment?.rawValue, forKey: .environment)
         switch kind {
         case .mcpStdio, .mcpHTTP:
             try container.encode("mcp", forKey: .kind)

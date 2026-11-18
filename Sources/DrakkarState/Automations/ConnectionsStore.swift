@@ -835,6 +835,23 @@ package final class ConnectionsStore {
         try await save(changed, replacing: shown)
     }
 
+    /// Marks the environment of an MCP or SSH connection's server; a plain secret has none.
+    ///
+    /// - Parameters:
+    ///   - environment: The environment, `nil` for none.
+    ///   - name: The connection.
+    /// - Throws: `AutomationActionError`.
+    package func setEnvironment(_ environment: ServerEnvironment?, of name: String) async throws(AutomationActionError)
+    {
+        guard let shown = entry(named: name)?.current, shown.kind != .secret else {
+            throw .refused(reason: "\(name) is a plain secret: it has no environment.")
+        }
+        var changed = shown
+        changed.environment = environment
+        guard changed != shown else { return }
+        try await save(changed, replacing: shown)
+    }
+
     /// Saves what an agent proposes: only the file, so it waits for Allow and the last allowed config goes on working.
     ///
     /// - Parameters:

@@ -221,6 +221,15 @@ private struct ConnectionServerBody: View {
 
     var body: some View {
         ConnectionBoundRow(model: model, target: .connection(entry.name))
+        HStack(spacing: ConnectionsMetrics.propsColumnGap) {
+            Text("Environment")
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .frame(width: ConnectionsMetrics.propsLabelWidth, alignment: .leading)
+            ConnectionEnvironmentRow(model: model, entry: entry)
+        }
+        .padding(.horizontal, ConnectionsMetrics.sideInset)
+        .padding(.bottom, ConnectionsMetrics.propsBottom)
         ConnectionSectionLabel(title: "Config") {
             Text(isWaiting ? "Read-only here until you allow it." : "A change reconnects when you leave the editor.")
                 .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
@@ -289,13 +298,15 @@ private struct ConnectionServerBody: View {
     private func save(_ text: String) {
         let name = entry.name
         let shown = entry.current
-        let parsed: Connection
+        var parsed: Connection
         do throws(ConnectionConfigError) {
             parsed = try Connection.parseMCPServer(name: name, text)
         } catch {
             state.keep(draft: text, of: name, problem: error)
             return
         }
+        // The JSON holds the server only; its environment is the card's.
+        parsed.environment = shown?.environment
         state.dropDraft(of: name)
         guard parsed != shown else { return }
         // What a test found was about the config before.
@@ -331,6 +342,10 @@ private struct ConnectionSSHBody: View {
             horizontalSpacing: ConnectionsMetrics.propsColumnGap,
             verticalSpacing: ConnectionsMetrics.propsRowGap
         ) {
+            GridRow {
+                label("Environment")
+                ConnectionEnvironmentRow(model: model, entry: entry)
+            }
             GridRow {
                 label("Host")
                 HStack(spacing: ConnectionsMetrics.pairGap) {
@@ -474,6 +489,7 @@ private struct ConnectionSSHBody: View {
                 machineKeys: edited.machineKeys
             )
             connection.name = name
+            connection.environment = current.environment
             let replacing = current
             Task {
                 do throws(AutomationActionError) {

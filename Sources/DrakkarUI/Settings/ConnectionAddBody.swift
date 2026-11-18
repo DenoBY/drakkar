@@ -17,6 +17,8 @@ struct ConnectionFormInput {
     var keyText: String
     var passphrase: String
     var value: String
+    /// The environment of the new connection's server, `nil` for none.
+    var environment: ServerEnvironment?
 }
 
 /// The form of Add connection, its segments on top, and of Change key, without them.
@@ -64,6 +66,12 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let value: FieldBox
     private let passphrase: FieldBox
     private let keySelect = FormSelect(font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size))
+    private let environmentLabel = ConnectionAddBody.label("Environment")
+    private let environmentSelect = FormSelect(
+        font: DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
+    )
+    /// The environment of the new connection's server, `nil` for none.
+    private var environment: ServerEnvironment?
     private let keyText: ConnectionTextArea
     private let valueHint = ConnectionAddBody.hint(
         "Stored in Keychain. A script you pick in an automation gets it as env under this name."
@@ -154,6 +162,9 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         if let connection { note.stringValue = "\(connection) reconnects when you save." }
         keySelect.setAccessibilityLabel("Key")
         keySelect.onPress = { [weak self] in self?.openKeyMenu() }
+        environmentSelect.setAccessibilityLabel("Environment")
+        environmentSelect.mutedFont = Typography.row
+        environmentSelect.onPress = { [weak self] in self?.openEnvironmentMenu() }
         segments.onChange = { [weak self] index in
             guard let self, let picked = ConnectionAddMode(rawValue: index) else { return }
             self.mode = picked
@@ -174,10 +185,11 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         [
             segments, intro, config, problem, nameLabel, hostLabel, portLabel, userLabel, keyLabel, valueLabel,
             passphraseLabel, serverName, secretName, host, port, user, value, passphrase, keySelect, keyText, valueHint,
-            keyHint, passphraseHint, note, testRow,
+            keyHint, passphraseHint, note, testRow, environmentLabel, environmentSelect,
         ]
         .forEach(addSubview)
         refreshKeySelect()
+        refreshEnvironmentSelect()
         refresh()
     }
 
@@ -261,7 +273,8 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             key: key,
             keyText: keyText.text,
             passphrase: passphrase.field.stringValue,
-            value: value.field.stringValue
+            value: value.field.stringValue,
+            environment: showsEnvironment ? environment : nil
         )
     }
 
@@ -338,6 +351,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         [intro, config].forEach { $0.isHidden = !isMCP }
         [nameLabel, serverName, hostLabel, host, portLabel, port, userLabel, user].forEach { $0.isHidden = !isSSH }
         [keyLabel, keySelect].forEach { $0.isHidden = !showsKeyFields }
+        [environmentLabel, environmentSelect].forEach { $0.isHidden = !showsEnvironment }
         [keyText, keyHint].forEach { $0.isHidden = !(showsKeyFields && key == .pasted) }
         [passphraseLabel, passphrase, passphraseHint].forEach { $0.isHidden = !showsPassphrase }
         [secretName, value, valueLabel, valueHint].forEach { $0.isHidden = !isSecret }
@@ -417,6 +431,29 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let anchor = keySelect.convert(keySelect.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in
             self?.keySelect.isOpen = false
+        }
+    }
+
+    /// Whether the form has Environment: an MCP server's or an SSH host's; a secret is no server.
+    private var showsEnvironment: Bool {
+        !isChangingKey && mode != .secret
+    }
+
+    private func refreshEnvironmentSelect() {
+        environmentSelect.show(name: ConnectionEnvironmentWords.label(of: environment), muted: environment == nil)
+    }
+
+    private func openEnvironmentMenu() {
+        guard let window else { return }
+        let entries = ConnectionEnvironmentWords.menu(current: environment) { [weak self] picked in
+            self?.environment = picked
+            self?.refreshEnvironmentSelect()
+        }
+        environmentSelect.isOpen = true
+        let menu = PopupMenu(entries, width: ConnectionEnvironmentWords.menuWidth)
+        let anchor = environmentSelect.convert(environmentSelect.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in
+            self?.environmentSelect.isOpen = false
         }
     }
 
@@ -659,6 +696,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             for (index, row) in foundRows.enumerated() {
                 put(row, top: index == 0 ? Dims.foundTop : Dims.foundGap, height: Dims.foundRowHeight)
             }
+            // The JSON names the server: its environment comes under what it found.
+            labelled(environmentLabel, top: Dims.rowGap) { x, _ in
+                place(environmentSelect, x: x, width: ConnectionEnvironmentWords.fieldWidth)
+            }
             for row in secretRows { put(row, top: Dims.secretTop, height: control) }
         case (false, .secret):
             labelled(nameLabel, top: Dims.formTop) { x, room in place(secretName, x: x, width: room) }
@@ -667,6 +708,9 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             hint(valueHint, x: x, width: width - Dims.inset - x)
         case (false, .ssh):
             labelled(nameLabel, top: Dims.formTop) { x, room in place(serverName, x: x, width: room) }
+            labelled(environmentLabel, top: Dims.rowGap) { x, _ in
+                place(environmentSelect, x: x, width: ConnectionEnvironmentWords.fieldWidth)
+            }
             labelled(hostLabel, top: Dims.rowGap) { x, room in
                 let label = portLabel.fittingWidth
                 let hostWidth = room - Dims.portWidth - label - Dims.pairGap * 2

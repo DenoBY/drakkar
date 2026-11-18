@@ -102,8 +102,13 @@ final class FormSelect: Surface {
         icon?.icon = newIcon
     }
 
+    /// The font of a muted value, such as an environment's `None` in the system font; `nil` keeps the value's.
+    var mutedFont: NSFont?
+    private lazy var valueFont = name.font
+
     /// Shows the chosen value; a muted value reads as "nothing chosen".
     func show(name: String, extra: String = "", muted: Bool = false) {
+        if let mutedFont { self.name.font = muted ? mutedFont : valueFont }
         self.name.stringValue = name
         self.extra.stringValue = extra
         isMuted = muted

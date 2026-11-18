@@ -13,7 +13,11 @@ extension ConnectionsStore {
                 case .mcpStdio, .mcpHTTP: .mcp
                 case .secret: .secret
                 }
-            return ConnectionCatalog.Entry(name: ConnectionCatalog.name(entry.name, kind: kind), kind: kind)
+            return ConnectionCatalog.Entry(
+                name: ConnectionCatalog.name(entry.name, kind: kind),
+                kind: kind,
+                environment: connection.environment
+            )
         }
     }
 

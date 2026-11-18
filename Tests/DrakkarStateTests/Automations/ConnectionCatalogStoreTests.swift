@@ -45,4 +45,25 @@ struct ConnectionCatalogStoreTests {
         #expect(!scratch.contains("10.0.0.1"))
         store.stop()
     }
+
+    @Test("The environment the user marks is saved, shows in the catalog, and an agent's version keeps it")
+    func environment() async throws {
+        let fixture = try AutomationsFixture()
+        let store = fixture.connections
+        try await store.save(ssh("prod"), replacing: nil)
+        try await store.bind(connection: "prod", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
+
+        try await store.setEnvironment(.production, of: "prod")
+
+        #expect(store.entry(named: "prod")?.allowed?.environment == .production)
+        #expect(store.catalog(ofProjectAt: Self.shop).first?.environment == .production)
+        var proposed = ssh("prod")
+        proposed.kind = .ssh(SSHServer(host: "10.0.0.2", user: "deploy", key: .file("~/.ssh/id_ed25519")))
+        _ = try await store.propose(proposed, by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()))
+        #expect(store.entry(named: "prod")?.current?.environment == .production)
+
+        try await store.save(Connection(name: "TOKEN", kind: .secret), replacing: nil)
+        await #expect(throws: AutomationActionError.self) { try await store.setEnvironment(.production, of: "TOKEN") }
+        store.stop()
+    }
 }

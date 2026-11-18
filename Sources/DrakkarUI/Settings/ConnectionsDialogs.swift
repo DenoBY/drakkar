@@ -295,10 +295,11 @@ final class ConnectionsDialogs {
 
     /// Adds what the form holds, in `folder` when one is given; the folder opens to show it.
     private func add(_ input: ConnectionFormInput, in folder: String?) async throws(AutomationActionError) {
-        // `connection` under its full name in the folder.
+        // `connection` under its full name in the folder, of the environment chosen.
         func filed(_ connection: Connection) -> Connection {
             var connection = connection
             connection.name = ConnectionName.full(connection.name, in: folder)
+            connection.environment = input.environment
             return connection
         }
         if let folder { state.collapsedFolders.remove(folder) }
@@ -357,7 +358,8 @@ final class ConnectionsDialogs {
         var changed = server
         changed.key = Self.serverKey(key)
         try await store.setSSHKey(key == .pasted ? input.keyText : nil, passphrase: input.passphrase, in: connection)
-        try await store.save(Connection(name: connection, kind: .ssh(changed)), replacing: shown)
+        let saved = Connection(name: connection, kind: .ssh(changed), environment: shown?.environment)
+        try await store.save(saved, replacing: shown)
         // What a test found was about the key before.
         store.forgetTest(connection)
     }

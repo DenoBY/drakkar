@@ -13,10 +13,13 @@ package enum ConnectionCatalog {
         /// The name `connection_call` takes; for a plain secret, the variable it is in.
         package var name: String
         package var kind: Kind
+        /// The environment of its server, `nil` for none.
+        package var environment: ServerEnvironment?
 
-        package init(name: String, kind: Kind) {
+        package init(name: String, kind: Kind, environment: ServerEnvironment? = nil) {
             self.name = name
             self.kind = kind
+            self.environment = kind == .secret ? nil : environment
         }
     }
 
@@ -33,7 +36,12 @@ package enum ConnectionCatalog {
         case scratch
     }
 
-    /// The lines of the catalog: a head and a row each; none for no connections.
+    /// The line under a catalog that lists a production connection.
+    package static let productionLine =
+        "Production connections: read and inspect only; change anything there only when the user asks for it."
+
+    /// The lines of the catalog: a head and a row each, `name (SSH, production)`, then the line on production when
+    /// one is there; none for no connections.
     ///
     /// - Parameters:
     ///   - entries: The connections, in the order of the user's list.
@@ -45,7 +53,12 @@ package enum ConnectionCatalog {
         let head =
             "Connections of \(whose). Reach them only with \(AutomationMCPTools.connectionCall); you have no keys for "
             + "direct ssh. The list may be outdated: \(AutomationMCPTools.connectionList) has the current one."
-        return [head] + entries.map { "- \($0.name) (\(words(of: $0.kind)))" }
+        let rows = entries.map { entry in
+            let facts = [words(of: entry.kind)] + (entry.environment.map { [$0.rawValue] } ?? [])
+            return "- \(entry.name) (\(facts.joined(separator: ", ")))"
+        }
+        let production = entries.contains { $0.environment == .production } ? ["", productionLine] : []
+        return [head] + rows + production
     }
 
     private static func words(of kind: Kind) -> String {
@@ -59,7 +72,8 @@ package enum ConnectionCatalog {
     /// The catalog's entry of a connection a machine keeps; `nil` for a definition of no kind it knows.
     package static func entry(of connection: SyncedConnection) -> Entry? {
         guard let kind = connection.definition["kind"]?.stringValue.flatMap(Kind.init(rawValue:)) else { return nil }
-        return Entry(name: name(connection.name, kind: kind), kind: kind)
+        let environment = ServerEnvironment(word: connection.definition["environment"]?.stringValue)
+        return Entry(name: name(connection.name, kind: kind), kind: kind, environment: environment)
     }
 
     /// The name the agent uses: a plain secret by its variable, anything else by the name `connection_call` takes.

@@ -622,18 +622,25 @@ private struct ConnectionRow: View {
     var body: some View {
         HStack(spacing: ConnectionsMetrics.rowGap) {
             VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
-                Text(ConnectionName.short(of: entry.name))
-                    .font(fonts.body)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                // The tag keeps its width in a narrow list; the name gives way.
+                HStack(spacing: ConnectionEnvironmentTagMetrics.gap) {
+                    Text(ConnectionName.short(of: entry.name))
+                        .font(fonts.body)
+                        .foregroundStyle(Theme.Color.textPrimary.color)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if let environment = ConnectionsPage.version(of: entry)?.environment {
+                        Spacer(minLength: 0)
+                        ConnectionEnvironmentTag(environment: environment).layoutPriority(1)
+                    }
+                }
                 Text(model.rowLine(of: entry) + (bindingLabel.map { " · \($0)" } ?? ""))
                     .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.rowSubSize))
                     .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(ConnectionsMetrics.rowInsets)
         .padding(.leading, folder == nil ? 0 : SidebarGridMetrics.levelStep)

@@ -52,10 +52,15 @@ package struct Connection: Sendable, Hashable {
     /// its folder is its env name there.
     package var name: String
     package var kind: ConnectionKind
+    /// The environment of its server, `nil` for none; a plain secret never has one.
+    package var environment: ServerEnvironment? {
+        didSet { if kind == .secret { environment = nil } }
+    }
 
-    package init(name: String, kind: ConnectionKind) {
+    package init(name: String, kind: ConnectionKind, environment: ServerEnvironment? = nil) {
         self.name = name
         self.kind = kind
+        self.environment = kind == .secret ? nil : environment
     }
 
     /// The folder it is in, `nil` for the top level.

@@ -57,6 +57,8 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsConnectionDrag.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionTest.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionEnvironment.swift",
+            "Sources/DrakkarModel/Automations/ServerEnvironment.swift",
             "Sources/DrakkarModel/MCP/ConnectionFailure.swift",
             "Sources/DrakkarUI/Notices/NoticePresenter.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
@@ -511,6 +513,30 @@ enum ConnectionsSettingsScenario {
         }
         await s.shot("card-test-ok", of: settings)
         try await lastCallFailed(s, settings: settings, connections: connections)
+        try await markProduction(s, settings: settings, connections: connections)
+    }
+
+    /// Environment in the card: its menu ticks None, production picked saves at once and tags the row.
+    private static func markProduction(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        try await s.step("Open Environment in the card of prod-logs") {
+            try s.user.press(try s.ui.accessibleButton("Environment", in: settings))
+        } expect: {
+            _ = try s.ui.menuItem("production", in: settings)
+            _ = try s.ui.menuItem("None", in: settings)
+        }
+        await s.shot("environment-menu", of: settings)
+        try await s.step("Choose production") {
+            try s.user.press(try s.ui.menuItem("production", in: settings))
+        } expect: {
+            let marked = connections.entry(named: "prod-logs")?.allowed?.environment
+            try s.check(marked == .production, "prod-logs in production", got: "\(String(describing: marked))")
+            try s.check(s.ui.showsText("production", in: settings), "the tag and the field", got: "not shown")
+        }
+        await s.shot("environment-production", of: settings)
     }
 
     /// A call that did not get through shows in the card until one does, and a notice opens the card.
