@@ -84,7 +84,7 @@ enum ServerPlaceDialogsScenario {
     ) async throws {
         let store = s.app.store
         let repo = project.project.root
-        let there = try s.found(project.project.places.first?.path, "sundial's place on \(server.name)")
+        let there = try s.found(store.knownProject(at: repo)?.places.first?.path, "sundial's place on \(server.name)")
         let path = there.path(percentEncoded: false)
         try await s.prepare("Undo lasts 3 s") { store.trashUndoWindow = .seconds(3) }
         try await s.step("Click + (Open a project)") {

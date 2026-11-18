@@ -328,11 +328,19 @@ extension AppStore {
         client: HostClient
     ) async -> PurgeOutcome? {
         let root = record.project.root
+        let deletes = HostWorkspaceDeletes(client: client)
+        // Workspaces deleted before, whose Undo still runs, go first: their teardown needs the repository in place,
+        // and the repository still counts them among its worktrees.
+        let waiting = await services.worktrees.trashedWorktrees(settings: settings, projects: [root])
+        if !waiting.isEmpty {
+            let purged = await deletes.purge(waiting, teardown: .run(limit: TrashKeeper.teardownLimit))
+            notePurge(purged)
+            guard Self.erased(waiting, by: purged) else { return .over }
+        }
         guard let (layout, entries) = await worktrees(of: root, services: services) else { return nil }
         let going = entries.filter(\.kind.isWorkspace) + entries.filter(Self.isCopy)
         guard !going.isEmpty else { return nil }
         let preferences = await loadPreferences(of: root, on: record.machine, services: services)
-        let deletes = HostWorkspaceDeletes(client: client)
         let choice = RemovalChoice(
             confirmedLosingWork: true,
             confirmedBusy: true,
@@ -385,7 +393,7 @@ extension AppStore {
                 guard !result.trashed.isEmpty else { continue }
                 let purged = await deletes.purge(result.trashed, teardown: .run(limit: TrashKeeper.teardownLimit))
                 notePurge(purged)
-                guard purged.failures.isEmpty else { return .over }
+                guard Self.erased(result.trashed, by: purged) else { return .over }
             } catch .offline {
                 return .notReached
             } catch {
@@ -435,6 +443,12 @@ extension AppStore {
             let parts = serverServices(for: ProjectPlace(hostId: machine, path: root)), parts.isReached
         else { return nil }
         return (parts.services, link.client)
+    }
+
+    /// Whether the purge erased the folder of every one of `trashed`: a branch it kept for new commits stops nothing.
+    private static func erased(_ trashed: [TrashedWorktree], by purge: PurgeResult) -> Bool {
+        let gone = Set(purge.erased.map(\.recordFile))
+        return trashed.allSatisfy { gone.contains($0.recordFile) }
     }
 
     /// The project's settings on its machine: this Mac keeps them for its projects, a server for the projects that live
