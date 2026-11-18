@@ -120,7 +120,14 @@ struct AppScreensTests {
 
     @Test("Quit Drakkar? counts the background tasks after the agents, and alone says quitting stops them")
     func quitSummaryWithTasks() {
-        let place = BusyPlace(project: "shop", name: "main", kind: .yourBranch, agent: .claude, agents: 2, status: .working)
+        let place = BusyPlace(
+            project: "shop",
+            name: "main",
+            kind: .yourBranch,
+            agent: .claude,
+            agents: 2,
+            status: .working
+        )
         #expect(
             BusyAgentsDialog.summary(
                 [place],

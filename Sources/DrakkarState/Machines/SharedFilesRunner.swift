@@ -372,7 +372,8 @@ package final class SharedFilesRunner {
         var reached: [String] = []
         for (target, theirs) in targets {
             let plan = FileSendPlan(sending: from.read.files, over: theirs.files)
-            let changed = plan.added.count + plan.replaced.count
+            let changed =
+                plan.added.count + plan.replaced.count
                 + SharedFilesSync.leftOver(on: theirs.version, by: from.read.version).count
             let activity = app?.activities.begin(
                 "Syncing \(line.title) to \(target.isThisMac ? "this Mac" : target.name)",

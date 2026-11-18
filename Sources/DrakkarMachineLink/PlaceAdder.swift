@@ -134,7 +134,11 @@ package final class PlaceAdder: PlaceAdding {
             place: target.name,
             by: .user,
             afterQuit: .startsOver,
-            cancel: ActivityCancel(title: "Add to \(server) cancelled", detail: "Nothing was left on \(server).", run: stop)
+            cancel: ActivityCancel(
+                title: "Add to \(server) cancelled",
+                detail: "Nothing was left on \(server).",
+                run: stop
+            )
         )
         self.activity = activity
         run = Task { [weak self] in

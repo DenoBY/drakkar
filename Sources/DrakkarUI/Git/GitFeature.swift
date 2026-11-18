@@ -442,7 +442,11 @@ package final class GitFeature {
 
     /// Shows git's work for `project` in the corner of the status bar while it runs.
     ///
-    /// - Parameter isShownElsewhere: True while a window of its own shows it, such as Push.
+    /// - Parameters:
+    ///   - title: `Pushing main`.
+    ///   - project: The project the work is on.
+    ///   - detail: The activity's detail line.
+    ///   - isShownElsewhere: True while a window of its own shows it, such as Push.
     /// - Returns: The activity; `nil` once the project is closed.
     private static func begin(
         _ title: String,

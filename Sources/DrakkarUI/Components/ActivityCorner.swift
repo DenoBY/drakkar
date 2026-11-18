@@ -56,8 +56,11 @@ final class ActivityCorner: PressControl {
     /// The content's width: the bar, and the count with its gap.
     var contentWidth: CGFloat {
         guard isUp else { return 0 }
-        let label = count.isHidden ? 0 : ActivityCornerMetrics.countGap + count.fittingWidth
-            - ActivityCornerMetrics.labelInset * 2
+        let label =
+            count.isHidden
+            ? 0
+            : ActivityCornerMetrics.countGap + count.fittingWidth
+                - ActivityCornerMetrics.labelInset * 2
         return Metrics.activityBarWidth + label
     }
 
@@ -70,8 +73,12 @@ final class ActivityCorner: PressControl {
         let inset = ActivityCornerMetrics.inset
         let content = contentWidth
         let side = ActivityCornerMetrics.height
-        frame = NSRect(x: right - content - inset, y: ((height - side) / 2).rounded(), width: content + inset * 2,
-            height: side)
+        frame = NSRect(
+            x: right - content - inset,
+            y: ((height - side) / 2).rounded(),
+            width: content + inset * 2,
+            height: side
+        )
         return right - content
     }
 

@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 extension AppStore {
-    /// The machine of `store`'s copy, as the corner's list groups an activity of it.
+    /// The machine of the copy of `store`, as the corner's list groups an activity of it.
     package func activityMachine(of store: ProjectStore) -> ActivityMachine {
         guard let host = store.services.server?.id else { return .thisMac }
         return .server(machines.serverName(of: host) ?? store.project.name)

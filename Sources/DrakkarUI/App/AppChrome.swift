@@ -133,7 +133,8 @@ package final class AppStatusBar: Surface {
         let barRight = bounds.width - inset
         let tasksStart = tasks.map { $0.place(atRight: barRight, height: height + 1) } ?? barRight
         // A label's frame reaches half its inset past its text.
-        let rightEdge = tasksStart < barRight ? tasksStart - AppChromeMetrics.statusGap + DesignTokens.Space.s2 : barRight
+        let rightEdge =
+            tasksStart < barRight ? tasksStart - AppChromeMetrics.statusGap + DesignTokens.Space.s2 : barRight
         let rightWidth = right.fittingWidth
         place(right, x: rightEdge - rightWidth, top: 1, height: height - 1, width: rightWidth)
         var x = inset

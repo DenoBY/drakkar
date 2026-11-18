@@ -272,7 +272,10 @@ private final class ActivityRow: FlippedView {
         let font = DesignTokens.Text.small.nsFont
         if let place = activity.place, !place.isEmpty {
             words.append(
-                NSAttributedString(string: place, attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor])
+                NSAttributedString(
+                    string: place,
+                    attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]
+                )
             )
             if !activity.detail.isEmpty { words.append(muted(" · ", font: font)) }
         }

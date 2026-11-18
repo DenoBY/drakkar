@@ -58,7 +58,7 @@ package enum ActivityStarter: Sendable, Hashable {
     case automatic
 }
 
-/// What quitting Drakkar does to a background activity, as Quit Drakkar? tells it beside the activity.
+/// What quitting Drakkar does to a background activity, as the quit confirmation tells it beside the activity.
 package enum ActivityAfterQuit: Sendable, Hashable {
     /// It stops, and the user starts it again.
     case startsOver
@@ -83,7 +83,7 @@ package enum ActivityAfterQuit: Sendable, Hashable {
 package struct ActivityCancel {
     /// The reply's title: `Add to HardBox cancelled`.
     package var title: String
-    /// The reply's text: `Nothing was left on HardBox.`
+    /// The reply's text, such as `Nothing was left on HardBox`.
     package var detail: String?
     /// Stops the activity; it ends itself once stopped.
     package var run: () -> Void
@@ -131,7 +131,7 @@ package struct Activity: Identifiable {
     }
 }
 
-/// The background activities of the app, which the corner of every status bar shows and Quit Drakkar? lists.
+/// The background activities of the app, which the corner of every status bar shows and the quit confirmation lists.
 ///
 /// A source begins one as its work starts and ends it on every way out, in a `defer` where it can.
 /// One that ends within ``threshold`` never shows; one its own window shows stays out of the corner meanwhile.

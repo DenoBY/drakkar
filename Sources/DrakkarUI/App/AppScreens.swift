@@ -216,7 +216,8 @@ package final class AppScreens {
         let alert = NSAlert()
         alert.messageText = "Quit Drakkar?"
         let lines = tasks.map { "\($0.summary) — \($0.afterQuit.words)" }
-        alert.informativeText = ([BusyAgentsDialog.summary(places, consequence: consequence, note: note, tasks: tasks.count)]
+        alert.informativeText =
+            ([BusyAgentsDialog.summary(places, consequence: consequence, note: note, tasks: tasks.count)]
             + lines).joined(separator: "\n")
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
