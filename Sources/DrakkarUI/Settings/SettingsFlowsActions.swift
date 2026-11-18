@@ -38,8 +38,6 @@ final class FlowsPageUI {
     var contextMenu: FlowContextMenu?
     /// The tree row whose name Rename puts the focus in, on the right.
     var renaming: FlowSelection?
-    /// The set + Add puts a new line in when opened from the set's menu.
-    var addTarget: String?
     /// Earlier versions of a file of a skill, for History.
     var fileHistory: [FlowFileHistoryEntry] = []
 

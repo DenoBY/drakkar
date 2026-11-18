@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarModel
 import DrakkarServices
+import DrakkarState
 import Testing
 
 @testable import DrakkarUI
@@ -102,10 +103,38 @@ struct FlowRowMenuTests {
         let plugin = ClaudeFlowDialect().pluginKind
         #expect(
             labels(.set("swift")) == [
-                "Rename", "Add to Swift…", "Export as \(plugin)…", "Delete set", "Delete set and its lines…",
+                "Rename", "Add to Swift", "Export as \(plugin)…", "Delete set", "Delete set and its lines…",
             ]
         )
-        #expect(labels(.set("blank"))[1] == "Add to the set…")
+        #expect(labels(.set("blank"))[1] == "Add to the set")
+    }
+
+    private func addToSet() throws -> [SettingsMenuItem] {
+        let items = SettingsFlowsPage.contextItems(.set("swift"), in: Self.flow, dialect: ClaudeFlowDialect())
+        return try #require(items.first { $0.label == "Add to Swift" }?.submenu)
+    }
+
+    @Test("Add to of a set's menu holds the kinds of + Add, Hook among them, but Set, as sets hold no sets")
+    func addToSetItems() throws {
+        let add = FlowAddMenu.items(header: "Add to F", product: "Claude Code", withSet: true)
+        let kinds = add.filter { !$0.isHeader && $0.label != "Set" }
+        #expect(try addToSet().map(\.label) == kinds.map(\.label))
+        #expect(try addToSet().map(\.label).last == "Hook")
+        #expect(try addToSet().allSatisfy { !$0.isHeader })
+    }
+
+    @Test("A line picked in Add to of a set's menu goes into that set, whatever is selected")
+    func addToSetLands() throws {
+        for item in try addToSet() {
+            let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames)
+            state.select(.line("rule"))
+            let row = SettingsFlowsPage.addInSet(item.id, "swift", of: "f", state: state)
+            #expect(row == .line(FlowsPage.draftID), "\(item.label)")
+            #expect(state.draft?.line.set == "swift", "\(item.label)")
+        }
+        let state = FlowsPageState(reservedNames: [])
+        #expect(SettingsFlowsPage.addInSet("rename", "swift", of: "f", state: state) == nil)
+        #expect(state.draft == nil)
     }
 
     @Test("The fields are as tall as they are, or as dragged, keeping the least on both sides of the border")

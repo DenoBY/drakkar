@@ -125,7 +125,6 @@ struct FlowTreeView: View {
             highlighted: model.isHighlighted(.flowLines)
         ) {
             ui.endEditing()
-            ui.addTarget = nil
             model.openMenu = model.openMenu == FlowMenu.add ? nil : FlowMenu.add
         } label: {
             HStack(spacing: DesignTokens.Space.s6) {
@@ -151,10 +150,8 @@ struct FlowTreeView: View {
         .id(SettingsKey.flowLines.rawValue)
     }
 
-    /// The set a new line goes into: the one + Add was opened from, else the selected set or the
-    /// selected line's.
+    /// The set a new line goes into: the selected set or the selected line's.
     private var targetSet: String? {
-        if let set = ui.addTarget { return flow.set(set) == nil ? nil : set }
         switch state.selection {
         case .set(let id): return flow.set(id) == nil ? nil : id
         case .line(let id), .file(let id, _):
@@ -165,42 +162,66 @@ struct FlowTreeView: View {
         }
     }
 
-    private static let hookItem = "hook"
-    private static let setItem = "set"
-
     private var addItems: [SettingsMenuItem] {
         let into =
             targetSet.flatMap(flow.set).map { "Add to \($0.name.isEmpty ? $0.id : $0.name)" } ?? "Add to the flow"
-        let kinds = FlowAddition.allCases.enumerated().filter { $0.element != .rawHook }.map { index, addition in
-            SettingsMenuItem(id: "\(index)", label: addition.label, icon: FlowIcon.of(addition))
-        }
-        return [SettingsMenuItem(id: "head", label: into, isHeader: true)] + kinds + [
-            SettingsMenuItem(
-                id: Self.hookItem,
-                label: FlowAddition.rawHook.label,
-                note: "any \(model.app.flows.dialect.product) event",
-                startsSection: true,
-                icon: FlowIcon.hook
-            ),
-            SettingsMenuItem(id: Self.setItem, label: "Set", startsSection: true, icon: Icon.folder.pathData),
-        ]
+        return FlowAddMenu.items(header: into, product: model.app.flows.dialect.product, withSet: true)
     }
 
     private func add(_ id: String) {
         model.openMenu = nil
-        let into = targetSet
-        ui.addTarget = nil
+        if let row = FlowAddMenu.add(id, into: targetSet, of: flow.slug, state: state) { ui.renaming = row }
+    }
+}
+
+/// The items of + Add and of Add to in a set's menu, and what picking one of them adds.
+enum FlowAddMenu {
+    private static let hookItem = "hook"
+    private static let setItem = "set"
+
+    /// The items of the menu: a line of each kind, Hook apart, then Set.
+    ///
+    /// - Parameters:
+    ///   - header: The caps heading over the items; `nil` for none.
+    ///   - product: The agent's program, whose events Hook takes.
+    ///   - withSet: Whether Set ends the menu; a set's menu leaves it out, as sets hold no sets.
+    /// - Returns: The items, top to bottom.
+    static func items(header: String?, product: String, withSet: Bool) -> [SettingsMenuItem] {
+        let head = header.map { [SettingsMenuItem(id: "head", label: $0, isHeader: true)] } ?? []
+        let kinds = FlowAddition.allCases.enumerated().filter { $0.element != .rawHook }.map { index, addition in
+            SettingsMenuItem(id: "\(index)", label: addition.label, icon: FlowIcon.of(addition))
+        }
+        let hook = SettingsMenuItem(
+            id: hookItem,
+            label: FlowAddition.rawHook.label,
+            note: "any \(product) event",
+            startsSection: true,
+            icon: FlowIcon.hook
+        )
+        let set = SettingsMenuItem(id: setItem, label: "Set", startsSection: true, icon: Icon.folder.pathData)
+        return head + kinds + [hook] + (withSet ? [set] : [])
+    }
+
+    /// Adds what item `id` of the menu names to a flow: a new line, or a new set at the top level.
+    ///
+    /// - Parameters:
+    ///   - id: The item picked.
+    ///   - set: The set a new line goes into; `nil` for the top level.
+    ///   - flow: The slug of the flow.
+    ///   - state: The page, which keeps the new line or set until it is named.
+    /// - Returns: The new row, whose name takes the keyboard; `nil` for an item that adds nothing.
+    static func add(_ id: String, into set: String?, of flow: String, state: FlowsPageState) -> FlowSelection? {
         switch id {
-        case Self.setItem:
-            state.addSet(to: flow.slug)
-            ui.renaming = .set(FlowsPage.draftID)
-        case Self.hookItem:
-            state.add(.rawHook, to: flow.slug, set: into)
-            ui.renaming = .line(FlowsPage.draftID)
+        case setItem:
+            state.addSet(to: flow)
+            return .set(FlowsPage.draftID)
+        case hookItem:
+            state.add(.rawHook, to: flow, set: set)
+            return .line(FlowsPage.draftID)
         default:
-            guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return }
-            state.add(FlowAddition.allCases[index], to: flow.slug, set: into)
-            ui.renaming = .line(FlowsPage.draftID)
+            guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return nil }
+            state.add(FlowAddition.allCases[index], to: flow, set: set)
+            return .line(FlowsPage.draftID)
         }
     }
 }

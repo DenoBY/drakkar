@@ -27,6 +27,8 @@ struct SettingsMenuItem: Identifiable {
     var star = false
     /// A caps heading over the items after it, not an item.
     var isHeader = false
+    /// The items of the submenu it opens beside the menu, a › on the right; `nil` for an item that acts.
+    var submenu: [SettingsMenuItem]?
 }
 
 /// A menu of actions or choices that opens under its button, like the list of ``SettingsSelect``.
@@ -37,10 +39,16 @@ struct SettingsMenu: View {
     var footnote: String?
     /// Every one-line item has a 16-point slot before its label for its icon or ✓.
     var leadingSlot = false
+    /// The width of its submenus; `nil` for the menu's own.
+    var submenuWidth: CGFloat?
     var pick: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
     /// The item under the pointer, lit as the app's own menus light theirs.
     @State private var hovered: String?
+    /// The item whose submenu is open.
+    @State private var openSubmenu: String?
+    /// The top of each item with a submenu, from the menu's top, where its submenu opens.
+    @State private var submenuTops: [String: CGFloat] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -59,6 +67,17 @@ struct SettingsMenu: View {
         }
         .padding(DesignTokens.Space.s6)
         .settingsMenuChrome(width: width)
+        .coordinateSpace(.named(SettingsMenuMetrics.space))
+        // Over the menu's right edge, as the app's submenus stand; outside the chrome, which would cut it.
+        .overlay(alignment: .topLeading) {
+            if let id = openSubmenu, let items = items.first(where: { $0.id == id })?.submenu,
+                let top = submenuTops[id]
+            {
+                SettingsMenu(items: items, width: submenuWidth ?? width, leadingSlot: leadingSlot, pick: pick)
+                    .fixedSize()
+                    .offset(x: width - DesignTokens.Space.s4, y: top - DesignTokens.Space.s6)
+            }
+        }
     }
 
     @ViewBuilder private func row(_ item: SettingsMenuItem) -> some View {
@@ -105,7 +124,11 @@ struct SettingsMenu: View {
 
     private func oneLineRow(_ item: SettingsMenuItem) -> some View {
         Button {
-            pick(item.id)
+            if item.submenu != nil {
+                openSubmenu = openSubmenu == item.id ? nil : item.id
+            } else {
+                pick(item.id)
+            }
         } label: {
             HStack(spacing: DesignTokens.Space.s8) {
                 if let ticked = item.isTicked {
@@ -128,7 +151,14 @@ struct SettingsMenu: View {
                     }
                 }
                 Spacer(minLength: DesignTokens.Space.s10)
-                if let key = item.key {
+                if item.submenu != nil {
+                    SettingsIcon(data: Icon.chevronRight.pathData)
+                        .icon(
+                            size: SettingsMenuMetrics.submenuChevron,
+                            color: noteColor(item).color,
+                            lineWidth: Icon.chevronRight.strokeWidth
+                        )
+                } else if let key = item.key {
                     Text(key)
                         .font(fonts.monoSmall)
                         .foregroundStyle(noteColor(item).color)
@@ -151,17 +181,25 @@ struct SettingsMenu: View {
         .help(item.help ?? "")
         .accessibilityAddTraits(item.isTicked == true || item.isCurrent ? .isSelected : [])
         .onHover { hover(item, $0) }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named(SettingsMenuMetrics.space)).minY
+        } action: { top in
+            if item.submenu != nil { submenuTops[item.id] = top }
+        }
     }
 
-    /// The background of a row: lit under the pointer, as long as it can be picked.
+    /// The background of a row: lit under the pointer or while its submenu is open, as long as it can be picked.
     private func light(_ item: SettingsMenuItem) -> some View {
-        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-            .fill(hovered == item.id && item.isEnabled ? Theme.Color.surfaceSelected.color : Color.clear)
+        let isLit = hovered == item.id || openSubmenu == item.id
+        return RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+            .fill(isLit && item.isEnabled ? Theme.Color.surfaceSelected.color : Color.clear)
     }
 
     private func hover(_ item: SettingsMenuItem, _ isInside: Bool) {
         if isInside {
             hovered = item.id
+            // The pointer on another item closes the open submenu, and on one with a submenu opens it.
+            openSubmenu = item.submenu != nil && item.isEnabled ? item.id : nil
         } else if hovered == item.id {
             hovered = nil
         }
@@ -210,6 +248,10 @@ private enum SettingsMenuMetrics {
     static let twoLineInset = Scale.length(5)
     static let noteGap = Scale.length(1)
     static let noteSize = Scale.font(11.5)
+    /// The › of an item with a submenu.
+    static let submenuChevron: CGFloat = 10
+    /// The menu's coordinate space, where its items' submenus open.
+    nonisolated static let space = "settings.menu"
 }
 
 extension View {

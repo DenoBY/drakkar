@@ -120,7 +120,12 @@ struct SettingsFlowsPage: View {
         if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == contextMenuID(menu.target) {
             GeometryReader { page in
                 let width = contextWidth(menu.target)
-                SettingsMenu(items: contextItems(of: menu.target, in: flow), width: width, leadingSlot: true) { id in
+                SettingsMenu(
+                    items: contextItems(of: menu.target, in: flow),
+                    width: width,
+                    leadingSlot: true,
+                    submenuWidth: FlowsSettingsMetrics.addMenuWidth
+                ) { id in
                     pickContext(id, menu, in: flow)
                 }
                 .fixedSize()
@@ -211,8 +216,13 @@ struct SettingsFlowsPage: View {
                 SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData),
                 SettingsMenuItem(
                     id: "add",
-                    label: "Add to \(name.isEmpty ? "the set" : name)…",
-                    icon: Icon.plus.pathData
+                    label: "Add to \(name.isEmpty ? "the set" : name)",
+                    icon: Icon.plus.pathData,
+                    submenu: FlowAddMenu.items(header: nil, product: dialect.product, withSet: false).map { item in
+                        var item = item
+                        item.id = addInSetPrefix + item.id
+                        return item
+                    }
                 ),
                 SettingsMenuItem(
                     id: "export",
@@ -300,12 +310,29 @@ struct SettingsFlowsPage: View {
         }
     }
 
+    /// The start of the id of an item of Add to in a set's menu; the rest is the id of the item of + Add.
+    private static let addInSetPrefix = "add:"
+
+    /// Adds what item `id` of Add to in a set's menu names into that set.
+    ///
+    /// - Parameters:
+    ///   - id: The item picked in the set's menu.
+    ///   - set: The set the menu is of.
+    ///   - flow: The slug of the flow.
+    ///   - state: The page, which keeps the new line until it is named.
+    /// - Returns: The new row, whose name takes the keyboard; `nil` for an item not of Add to.
+    static func addInSet(_ id: String, _ set: String, of flow: String, state: FlowsPageState) -> FlowSelection? {
+        guard id.hasPrefix(addInSetPrefix) else { return nil }
+        return FlowAddMenu.add(String(id.dropFirst(addInSetPrefix.count)), into: set, of: flow, state: state)
+    }
+
     private func pickSet(_ id: String, _ set: String, in flow: Flow) {
+        if let row = Self.addInSet(id, set, of: flow.slug, state: state) {
+            ui.renaming = row
+            return
+        }
         switch id {
         case "rename": ui.renaming = .set(set)
-        case "add":
-            ui.addTarget = set
-            model.openMenu = FlowMenu.add
         case "export": FlowsPageHead.exportSet(set, model: model, flow: flow)
         case "delete": ui.delete(.set(set), in: flow.slug)
         case "deleteAll": state.deletingSet = FlowSetRef(flow: flow.slug, set: set)

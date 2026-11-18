@@ -12,7 +12,8 @@ import Foundation
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
-/// Markdown modes, no switch on a check; New flow, with no dialog.
+/// Markdown modes, no switch on a check; Add to of a set's menu, a submenu without Set, puts a rule into the set; New
+/// flow, with no dialog.
 ///
 /// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
 /// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
@@ -80,7 +81,8 @@ enum FlowSetsScenario {
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
-            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; New flow"
+            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Add to of a set's menu adds into the set; "
+            + "New flow"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
@@ -178,7 +180,7 @@ enum FlowSetsScenario {
         try await s.step("Right-click \(setName) in the tree") {
             try s.user.showMenu(of: try rowMenu("Menu for \(setName)", in: settings, s: s))
         } expect: {
-            _ = try s.ui.accessibleButton("Add to \(setName)…", in: settings)
+            _ = try s.ui.accessibleButton("Add to \(setName)", in: settings)
             _ = try s.ui.accessibleButton("Delete set", in: settings)
             _ = try s.ui.accessibleButton("Delete set and its lines…", in: settings)
         }
@@ -231,6 +233,7 @@ enum FlowSetsScenario {
         try await bringBackVersion(s, settings: settings, folder: folder)
         try await dragBorder(s, settings: settings)
         try await previewRule(s, settings: settings)
+        try await addIntoSet(s, settings: settings)
         try await newFlow(s, settings: settings)
     }
 
@@ -696,6 +699,40 @@ enum FlowSetsScenario {
             try s.requireNoMarkdownSwitch(in: settings)
         }
         await s.shot("check-no-switch", of: settings)
+    }
+
+    /// Add to of a set's menu opens the kinds of + Add beside it, without Set; the rule picked there goes into the set.
+    private static func addIntoSet(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Right-click \(setName) in the tree") {
+            try s.user.showMenu(of: try rowMenu("Menu for \(setName)", in: settings, s: s))
+        } expect: {
+            _ = try s.ui.accessibleButton("Add to \(setName)", in: settings)
+        }
+
+        var setsBefore = 0
+        try await s.step("Choose Add to \(setName)") {
+            setsBefore = s.ui.accessibleButtons("Set", in: settings).count
+            try s.user.press(try s.ui.accessibleButton("Add to \(setName)", in: settings))
+        } expect: {
+            for item in ["Rule", "Rule when it fits", "Skill", "Role", "Hook"] {
+                _ = try s.ui.accessibleButton(item, in: settings)
+            }
+            // Sets hold no sets: no Set besides the line's field.
+            try ScenarioCheckFailure.requireEqual(
+                s.ui.accessibleButtons("Set", in: settings).count,
+                setsBefore,
+                "the buttons Set"
+            )
+        }
+        await s.shot("set-add-submenu", of: settings)
+
+        try await s.step("Choose Rule") {
+            try s.user.press(try s.ui.accessibleButton("Rule", in: settings))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("Hook", in: settings).isEmpty, "the menu closed", got: "still open")
+            let field = try s.ui.accessibleButton("Set", in: settings)
+            try s.check(field.value == setName, "the new rule's Set: \(setName)", got: field.value ?? "")
+        }
     }
 
     /// New flow in the flow menu: no dialog, the flow is there and shown.
