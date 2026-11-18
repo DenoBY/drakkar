@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+
+@testable import DrakkarModel
+
+private let session = "5c0d1e2f-3a4b-4c5d-8e6f-708192a3b4c5"
+
+/// Hook inputs as Claude Code writes them, through the translator into one agent's turn, as the engine follows it.
+private struct Session {
+    private var translator = ClaudeHookTranslator()
+    var turn = AgentTurn()
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    mutating func post(_ json: String) throws {
+        let hook = try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")
+        guard let event = translator.translate(hook) else { return }
+        turn.apply(event, ask: nil, limitResetsAt: nil, now: now)
+    }
+
+    /// The agent's program starts again on its session, as Drakkar relaunches it with `--resume` after a restart.
+    mutating func relaunch() {
+        turn.take(.launched(withPrompt: false, session: session), now: now)
+    }
+
+    mutating func take(_ fact: AgentTurnFact) {
+        turn.take(fact, now: now)
+    }
+}
+
+/// Hook inputs as Claude Code 2.1.310 writes them.
+private enum Hook {
+    private static let common = #""session_id":"\#(session)","transcript_path":"/tmp/s.jsonl","cwd":"/tmp/repo""#
+
+    static func sessionStart(_ source: String) -> String {
+        #"{"hook_event_name":"SessionStart",\#(common),"source":"\#(source)"}"#
+    }
+
+    static func prompt(_ text: String = "Refactor the logging") -> String {
+        #"{"hook_event_name":"UserPromptSubmit",\#(common),"prompt":"\#(text)"}"#
+    }
+
+    /// The prompt Claude Code wakes the agent with when background agent `id` ended its turn.
+    static func wakeUp(_ id: String, waitsOnItsOwnWork: Bool) -> String {
+        let summary = waitsOnItsOwnWork ? "is waiting on its own background work" : "completed"
+        return prompt(
+            #"<task-notification>\n<task-id>\#(id)</task-id>\n<status>completed</status>\n"#
+                + #"<summary>Agent \"Task \#(id)\" \#(summary)</summary>\n</task-notification>"#
+        )
+    }
+
+    /// The agent's `PostToolUse` of the `Agent` call that sent subagent `id` to the background.
+    static func launched(_ id: String) -> String {
+        #"{"hook_event_name":"PostToolUse",\#(common),"tool_name":"Agent","tool_input":{"prompt":"Fix it"},"#
+            + #""tool_response":{"status":"async_launched","agentId":"\#(id)"}}"#
+    }
+
+    static func subagentStart(_ id: String) -> String {
+        #"{"hook_event_name":"SubagentStart",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose"}"#
+    }
+
+    /// The `PostToolUse` of a `Bash` call that runs `command` in the background as task `id`, by subagent `agent` or
+    /// the agent.
+    static func backgroundShell(_ id: String, by agent: String? = nil, command: String) -> String {
+        let owner = agent.map { #""agent_id":"\#($0)","agent_type":"general-purpose","# } ?? ""
+        return #"{"hook_event_name":"PostToolUse",\#(common),\#(owner)"tool_name":"Bash","#
+            + #""tool_input":{"command":"\#(command)","run_in_background":true},"#
+            + #""tool_response":{"stdout":"","stderr":"","backgroundTaskId":"\#(id)"}}"#
+    }
+
+    static func subagent(_ id: String) -> String {
+        #"{"id":"\#(id)","type":"subagent","status":"running","description":"Task \#(id)","agent_type":"general-purpose"}"#
+    }
+
+    static func shell(_ id: String, _ command: String) -> String {
+        #"{"id":"\#(id)","type":"shell","status":"running","description":"Task \#(id)","command":"\#(command)"}"#
+    }
+
+    /// The agent's `Stop` whose `background_tasks` is `tasks`; `nil` for one with no list.
+    static func stop(_ tasks: [String]?) -> String {
+        let list = tasks.map { #","background_tasks":[\#($0.joined(separator: ","))]"# } ?? ""
+        return #"{"hook_event_name":"Stop",\#(common),"last_assistant_message":"Waiting."\#(list)}"#
+    }
+
+    static func subagentStop(_ id: String, tasks: [String]) -> String {
+        #"{"hook_event_name":"SubagentStop",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
+            + #""background_tasks":[\#(tasks.joined(separator: ","))]}"#
+    }
+}
+
+@Suite("Background work holds an agent's turn")
+struct BackgroundWorkTurnTests {
+    @Test("A Stop while a background agent runs waits for it: busy, not done")
+    func runningAgentAtStop() throws {
+        var agent = Session()
+        try agent.post(Hook.sessionStart("startup"))
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.launched("a1"))
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.stop([Hook.subagent("a1")]))
+        #expect(agent.turn.status == .waiting(agents: 1))
+        #expect(agent.turn.displayStatus.isBusy)
+    }
+
+    @Test("The background agent's end wakes the agent; its Stop with nothing listed is done")
+    func agentCompletes() throws {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.stop([Hook.subagent("a1")]))
+        try agent.post(Hook.subagentStop("a1", tasks: [Hook.subagent("a1")]))
+        #expect(agent.turn.status == .waiting(agents: 0))
+        try agent.post(Hook.wakeUp("a1", waitsOnItsOwnWork: false))
+        #expect(agent.turn.status == .working)
+        try agent.post(Hook.stop([]))
+        #expect(agent.turn.status == .done)
+    }
+
+    @Test("A Stop while a background shell of the agent's own runs waits for it: waiting · 1 shell")
+    func ownShell() throws {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.backgroundShell("b1", command: "swift test"))
+        try agent.post(Hook.stop([Hook.shell("b1", "swift test")]))
+        #expect(agent.turn.status == .waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)))
+        #expect(agent.turn.displayStatus.isBusy)
+    }
+
+    @Test("A background agent waiting on its own shell holds the agent, though that shell listens like a server")
+    func subagentShellThatListens() throws {
+        var agent = Session()
+        let shell = Hook.shell("b1", "Scripts/scenarios.sh agent-status")
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.launched("a1"))
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.backgroundShell("b1", by: "a1", command: "Scripts/scenarios.sh agent-status"))
+        try agent.post(Hook.subagentStop("a1", tasks: [Hook.subagent("a1"), shell]))
+        try agent.post(Hook.wakeUp("a1", waitsOnItsOwnWork: true))
+        // Claude Code leaves the subagent out of the list while it waits for its shell.
+        try agent.post(Hook.stop([shell]))
+        #expect(agent.turn.status == .waiting(agents: 1))
+        #expect(agent.turn.background.shellsToProbe(at: .now, within: .seconds(60)).isEmpty)
+
+        // A check found a process under the shell listening quietly, as the scenarios' stand-in dev server does.
+        agent.take(.serversFound(["b1"]))
+        #expect(agent.turn.status == .waiting(agents: 1))
+
+        // The shell ends: Claude Code starts the subagent again, it reports, and the agent ends its turn.
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.subagentStop("a1", tasks: [Hook.subagent("a1")]))
+        try agent.post(Hook.wakeUp("a1", waitsOnItsOwnWork: false))
+        try agent.post(Hook.stop([]))
+        #expect(agent.turn.status == .done)
+    }
+
+    @Test("Background work from before a resume does not hold the resumed session: its process ended with Drakkar")
+    func resumedSession() throws {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.backgroundShell("b1", command: "swift test"))
+        try agent.post(Hook.stop([Hook.subagent("a1"), Hook.shell("b1", "swift test")]))
+        #expect(agent.turn.status == .waiting(agents: 1, tasks: BackgroundTaskCounts(shells: 1)))
+
+        // Drakkar restarted: the old process and its background work are gone, and `claude --resume` runs anew.
+        agent.relaunch()
+        try agent.post(Hook.sessionStart("resume"))
+        #expect(agent.turn.background.workingAgents.isEmpty)
+        #expect(!agent.turn.background.hasWork)
+        try agent.post(Hook.prompt("Go on"))
+        // A Stop with no list has nothing of the old process to keep waiting for.
+        try agent.post(Hook.stop(nil))
+        #expect(agent.turn.status == .done)
+
+        // The old subagent's late end, if one ever came, changes nothing.
+        try agent.post(Hook.subagentStop("a1", tasks: []))
+        #expect(agent.turn.status == .done)
+    }
+}

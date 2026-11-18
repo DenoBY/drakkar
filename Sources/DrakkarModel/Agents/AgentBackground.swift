@@ -18,8 +18,9 @@
 /// over once it passes, even when nothing wakes.
 ///
 /// A subagent that waits for a shell or monitor it started (``RunningTask/owner``) counts as a running
-/// agent, and its task is not counted on its own. A server it started is found like the agent's own and
-/// holds neither.
+/// agent, and its task is not counted on its own, even one that listens on a port: Claude Code gives the
+/// subagent's result only once that task ends, and a run of tests or scenarios that listens a while would
+/// pass for a server. Only the agent's own shells are checked for servers.
 ///
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
 /// waited for once found. A server binds within seconds of its start, so a shell that has not bound within
@@ -166,9 +167,9 @@ package struct AgentBackground: Sendable, Hashable {
         return serving
     }
 
-    /// Notes that the shells `ids` serve.
+    /// Notes that the shells `ids` serve; a subagent's task is waited for whatever it does.
     package mutating func noteServers(_ ids: Set<String>) {
-        servers.formUnion(ids.intersection(tasks.keys))
+        servers.formUnion(ids.intersection(tasks.keys).filter { taskOwners[$0] == nil })
     }
 
     /// The background work as the user's prompt leaves it: nothing runs until the next list says so, but
@@ -184,9 +185,9 @@ package struct AgentBackground: Sendable, Hashable {
         return fresh
     }
 
-    /// Subagents that run or wait for a running task they started that does not serve.
+    /// Subagents that run or wait for a running task they started.
     package var workingAgents: Set<String> {
-        running.union(tasks.keys.filter { !servers.contains($0) }.compactMap { taskOwners[$0] })
+        running.union(tasks.keys.compactMap { taskOwners[$0] })
     }
 
     /// True while background subagents or other tasks of the agent run that it waits for.
@@ -207,11 +208,11 @@ package struct AgentBackground: Sendable, Hashable {
         !servers.contains(id) && taskOwners[id] == nil
     }
 
-    /// The commands of the running shells to check for servers at `now`, by id: not found to serve, and
-    /// first checked less than `window` ago, not yet, or found to listen; a subagent's shells are among them.
+    /// The commands of the agent's own running shells to check for servers at `now`, by id: not found to
+    /// serve, and first checked less than `window` ago, not yet, or found to listen.
     package func shellsToProbe(at now: ContinuousClock.Instant, within window: Duration) -> [String: String] {
         commands.filter { id, _ in
-            tasks[id] == .shell && !servers.contains(id)
+            tasks[id] == .shell && taskOwners[id] == nil && !servers.contains(id)
                 && (probeStarts[id].map { now - $0 < window } ?? true || listeningSince[id] != nil)
         }
     }

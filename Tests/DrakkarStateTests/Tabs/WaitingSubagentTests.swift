@@ -59,9 +59,6 @@ struct WaitingSubagentTests {
     @Test("A subagent waiting for its own shell is a working agent at the Stop that lists only the shell")
     func subagentAwaitsItsShell() async throws {
         let agent = try await agent()
-        // Its shell is checked like the agent's own, and runs tests, not a server.
-        agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
-        #expect(await agent.listProcess(4242))
         let shell = Hook.shell("b1", "Scripts/check.sh")
         try agent.post(Hook.prompt())
         try agent.post(Hook.subagentStart("a1"))
@@ -79,10 +76,6 @@ struct WaitingSubagentTests {
         try await Task.sleep(for: .milliseconds(150))
         #expect(agent.pane.statusWord == "waiting · 1 agent")
         #expect(agent.posted.isEmpty)
-        // The check runs in a task of its own, late under load.
-        #expect(await eventually { agent.harness.serverProbe.asked.withLock { $0.contains(4242) } })
-        #expect(agent.pane.statusWord == "waiting · 1 agent")
-        #expect(agent.pane.subagents.servers.isEmpty)
 
         // The shell is done: Claude Code starts the subagent again, it reports, the agent ends its turn.
         try agent.post(Hook.subagentStart("a1"))
@@ -93,26 +86,32 @@ struct WaitingSubagentTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
-    @Test("A server a subagent left running holds neither it nor the agent: done with one Finished")
-    func subagentServerHoldsNothing() async throws {
+    @Test("A subagent waiting for its own shell that listens like a server holds the agent; the shell is not checked")
+    func subagentServerHolds() async throws {
         let agent = try await agent()
-        agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
+        agent.harness.serverProbe.serving.withLock { $0 = ["Scripts/scenarios.sh"] }
         #expect(await agent.listProcess(4242))
-        let server = Hook.shell("b1", "npm run dev")
+        let shell = Hook.shell("b1", "Scripts/scenarios.sh")
         try agent.post(Hook.prompt())
         try agent.post(Hook.subagentStart("a1"))
-        try agent.post(Hook.backgroundShell(by: "a1", id: "b1", command: "npm run dev"))
-        try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(server)]"))
+        try agent.post(Hook.backgroundShell(by: "a1", id: "b1", command: "Scripts/scenarios.sh"))
+        try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1")),\(shell)]"))
         try agent.post(Hook.wakeUp("a1"))
-        try agent.post(Hook.stop("[\(server)]"))
-        #expect(await eventually { agent.pane.status == .done })
-        #expect(agent.pane.subagents.servers == ["b1"])
-        #expect(await eventually { agent.posted == ["Finished"] })
+        try agent.post(Hook.stop("[\(shell)]"))
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(agent.pane.statusWord == "waiting · 1 agent")
+        #expect(agent.harness.serverProbe.asked.withLock { $0.isEmpty })
+        #expect(agent.pane.subagents.servers.isEmpty)
+        #expect(agent.posted.isEmpty)
 
-        // The server still runs at the next turn's end: nothing waits for it.
-        try agent.post(Hook.prompt("And the docs"))
-        try agent.post(Hook.stop("[\(server)]"))
+        // The shell ends: Claude Code starts the subagent again, it reports, the agent ends its turn.
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.subagentStop("a1", tasks: "[\(Hook.subagent("a1"))]"))
+        try agent.post(Hook.wakeUp("a1"))
+        try agent.post(Hook.stop("[]"))
         #expect(agent.pane.status == .done)
+        #expect(await eventually { agent.posted == ["Finished"] })
     }
 
     @Test("A subagent waiting for a monitor it started is a working agent; the monitor is not checked for a server")
