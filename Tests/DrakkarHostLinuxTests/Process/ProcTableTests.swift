@@ -21,6 +21,12 @@ struct ProcTableTests {
         defer { child.terminate() }
         let pid = child.processIdentifier
         let table = ProcTable()
+        // `run()` returns once the child's new program replaced the test's, as `vfork` lets its parent go on, before
+        // the kernel lays out the program's arguments and environment: until then `cmdline` and `environ` read empty.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while table.arguments(of: pid) == nil, ContinuousClock.now < deadline {
+            Thread.sleep(forTimeInterval: 0.01)
+        }
 
         let process = try #require(table.snapshot().processes.first { $0.pid == pid })
         // No trailing slash: a working folder reads as `/proc/<pid>/cwd` gives it.
