@@ -181,6 +181,9 @@ struct AgentFilesEndToEndTests {
 
     /// Shows `workspace` in Review and waits for its changes, agent files among them.
     private func review(_ workspace: WorkspaceModel, in fixture: Fixture) async -> ReviewStore {
+        // Review lists SYNCED FILES only once the project's check found the workspace syncing them; under a parallel
+        // run that check could still be on its way.
+        await refresh(fixture.project)
         let review = fixture.disk.center.store(for: fixture.project)
         review.pick(workspace)
         _ = await eventually { review.target === workspace && !review.isLoading }
