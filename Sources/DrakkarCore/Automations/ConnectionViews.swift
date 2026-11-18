@@ -317,6 +317,34 @@ package struct SSHKeyFile: Sendable, Hashable {
     }
 }
 
+/// Where the user's test of a connection stands, while its card or Add connection shows it.
+package enum ConnectionTestState: Sendable, Hashable {
+    case running
+    case passed(ConnectionTestPass)
+    case failed(ConnectionFailure)
+}
+
+/// What a test that went through found.
+package enum ConnectionTestPass: Sendable, Hashable {
+    /// An SSH host let the key in, in this many seconds.
+    case connected(seconds: Double)
+    /// MCP servers started and listed this many tools.
+    case started(tools: Int)
+
+    /// The line beside the link: `Connected · 0.4 s`, `Started · 14 tools`.
+    package var words: String {
+        switch self {
+        case .connected(let seconds): "Connected · \(Self.seconds(seconds)) s"
+        case .started(let tools): "Started · \(tools) tool\(tools == 1 ? "" : "s")"
+        }
+    }
+
+    /// `0.4`: seconds to a tenth.
+    package static func seconds(_ seconds: Double) -> String {
+        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), max(seconds, 0.1))
+    }
+}
+
 /// How talking to a connection's MCP server went.
 package enum MCPServerStatus: Sendable, Hashable {
     case connecting

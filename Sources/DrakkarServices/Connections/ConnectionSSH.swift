@@ -372,9 +372,50 @@ package struct SSHConnectionRunner: Sendable {
         } catch {
             throw .refused(error)
         }
-        let keyFile = try writeKey(of: resolved, server: server)
+        var pasted: String?
+        if case .stored = server.key {
+            guard let key = resolved.sshPrivateKey else {
+                throw .refused(.secretMissing(connection: connection, secret: ConnectionSecrets.sshKeyName))
+            }
+            pasted = key
+        }
+        return try await run(server, pastedKey: pasted, passphrase: passphrase, command: command, timeout: timeout)
+    }
+
+    /// Runs `command` on a host nobody saved yet, as Add connection tests it: its key and passphrase as typed.
+    ///
+    /// - Parameters:
+    ///   - server: The host, its user and its key.
+    ///   - pastedKey: The private key pasted in the form, `nil` for a key in a file.
+    ///   - passphrase: The key's passphrase; `nil` or empty when it has none.
+    ///   - command: The command.
+    ///   - timeout: The time it may take.
+    /// - Returns: What it printed and its status.
+    /// - Throws: `SSHExecError.hostNotConfirmed` for a host nobody trusted yet, `SSHExecError.failed`.
+    package func exec(
+        draft server: SSHServer,
+        pastedKey: String?,
+        passphrase: String?,
+        command: String,
+        timeout: Duration
+    ) async throws(SSHExecError) -> ProcessResult {
+        guard knownHosts.isConfirmed(server) else {
+            throw .hostNotConfirmed(connection: server.host, host: server.host)
+        }
+        let phrase = passphrase.flatMap { $0.isEmpty ? nil : $0 }
+        return try await run(server, pastedKey: pastedKey, passphrase: phrase, command: command, timeout: timeout)
+    }
+
+    private func run(
+        _ server: SSHServer,
+        pastedKey: String?,
+        passphrase: String?,
+        command: String,
+        timeout: Duration
+    ) async throws(SSHExecError) -> ProcessResult {
+        let keyFile = try writeKey(of: server, pasted: pastedKey)
         defer {
-            if case .stored = server.key { try? FileManager.default.removeItem(at: keyFile) }
+            if pastedKey != nil { try? FileManager.default.removeItem(at: keyFile) }
         }
         let askpass = try writeAskpass(passphrase)
         defer { askpass?.remove() }
@@ -396,16 +437,23 @@ package struct SSHConnectionRunner: Sendable {
         }
     }
 
-    private func writeKey(of resolved: ResolvedConnection, server: SSHServer) throws(SSHExecError) -> URL {
-        switch server.key {
-        case .file(let path):
-            return URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .notDirectory)
-        case .stored:
-            guard var key = resolved.sshPrivateKey else {
-                throw .refused(
-                    .secretMissing(connection: resolved.connection.name, secret: ConnectionSecrets.sshKeyName)
-                )
+    /// Where `server` signs in, as a failure names it.
+    package static func place(of server: SSHServer) -> ConnectionFailure.SSHPlace {
+        let key =
+            switch server.key {
+            case .file(let path): path
+            case .stored: "the pasted key"
             }
+        return ConnectionFailure.SSHPlace(user: server.user, host: server.host, port: server.port, key: key)
+    }
+
+    /// The file of the call's key: the key's own file, or a file of this call for a pasted key.
+    private func writeKey(of server: SSHServer, pasted: String?) throws(SSHExecError) -> URL {
+        switch (server.key, pasted) {
+        case (.file(let path), nil):
+            return URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .notDirectory)
+        case (_, let pasted?):
+            var key = pasted
             if !key.hasSuffix("\n") { key += "\n" }
             let folder = Self.keysFolder(in: places)
             let file = folder.appending(path: UUID().uuidString, directoryHint: .notDirectory)
@@ -416,6 +464,8 @@ package struct SSHConnectionRunner: Sendable {
                 throw .failed("The key could not be written for this call.")
             }
             return file
+        case (.stored, nil):
+            throw .failed("There is no key for this call.")
         }
     }
 

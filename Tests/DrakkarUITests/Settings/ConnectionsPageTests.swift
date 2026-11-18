@@ -19,65 +19,44 @@ struct ConnectionsPageTests {
         ConnectionEntry(name: connection.name, current: connection, allowed: allowed ?? connection)
     }
 
-    private func standing(
-        _ entry: ConnectionEntry,
-        _ status: MCPServerStatus?,
-        missing: String? = nil,
-        newKey: Bool = false
-    ) -> ConnectionStanding {
-        ConnectionsPage.standing(of: entry, status: status, missing: missing, asksToTrustNewKey: newKey)
-    }
-
-    @Test("A server whose key nobody trusted offers to trust it, and says so in words that fit no answer yet")
-    func trustServer() {
-        let status = MCPServerStatus.failed(reason: ConnectionsStore.notTrusted)
-        guard case .failed(let reason, let fix, .trustServer) = standing(entry(Self.open), status) else {
-            Issue.record("No button to trust the server")
-            return
-        }
-        #expect(reason == "Not connected: this server's key is not trusted yet.")
-        #expect(fix == "Check its fingerprint and trust it to connect.")
-    }
-
-    @Test("A server that wants a login asks for a key; one with a key says the key is wrong")
-    func signIn() {
-        #expect(standing(entry(Self.open), .needsSignIn) == .needsSignIn)
-        guard case .failed(let reason, _, .changeSecret("CHATS_KEY")) = standing(entry(Self.keyed), .needsSignIn) else {
-            Issue.record("no Change secret")
-            return
-        }
-        #expect(reason == "The server answered 401.")
-    }
-
-    @Test("What waits for Allow says so before any check; a missing value before the check's result")
-    func priorities() {
+    @Test("Rows read what the connection is, with no status: SSH · host; an MCP server says what waits for the user")
+    func rowLines() {
+        let ssh = Connection(
+            name: "prod",
+            kind: .ssh(SSHServer(host: "198.51.100.2", user: "deploy", key: .file("~/.ssh/id_ed25519")))
+        )
+        #expect(ConnectionsPage.rowLine(of: entry(ssh), needsSignIn: false) == "SSH · 198.51.100.2")
+        #expect(ConnectionsPage.rowLine(of: entry(ssh), needsSignIn: true) == "SSH · 198.51.100.2")
+        #expect(ConnectionsPage.rowLine(of: entry(Self.open), needsSignIn: false) == "MCP · URL")
+        #expect(ConnectionsPage.rowLine(of: entry(Self.open), needsSignIn: true) == "needs sign-in")
         let waiting = entry(Self.keyed, allowed: Self.open)
-        #expect(standing(waiting, .connected(tools: [])) == .waitsForAllow)
-        guard
-            case .failed(let reason, _, nil) = standing(entry(Self.keyed), .connected(tools: []), missing: "CHATS_KEY")
-        else {
-            Issue.record("no reason")
-            return
-        }
-        #expect(reason == "CHATS_KEY has no value yet.")
-        #expect(standing(entry(Connection(name: "S", kind: .secret)), nil) == .plainSecret)
+        #expect(ConnectionsPage.rowLine(of: waiting, needsSignIn: true) == "waits for Allow")
+        let secret = entry(Connection(name: "S", kind: .secret))
+        #expect(ConnectionsPage.rowLine(of: secret, needsSignIn: false) == "secret")
     }
 
-    @Test("A failure splits into what happened and what to do; one sentence gets the kind's advice")
-    func failures() {
-        guard case .failed(let reason, let fix, _) = standing(entry(Self.open), .failed(reason: "One. Two. Three."))
-        else {
-            Issue.record("not failed")
-            return
+    @Test("The test row reads Connecting…, what the test found, or the last call that failed and how long ago")
+    func testLines() {
+        let now = Date()
+        func line(_ shown: ConnectionTestShown) -> String? {
+            ConnectionsPage.testLine(shown, passed: \.words, now: now)
         }
-        #expect(reason == "One.")
-        #expect(fix == "Two. Three.")
-        guard case .failed(_, let advice, _) = standing(entry(Self.open), .failed(reason: "The server fell over."))
-        else {
-            Issue.record("not failed")
-            return
-        }
-        #expect(advice == "Check \"url\" in the config, or that the server is running.")
+        #expect(line(.none) == nil)
+        #expect(line(.test(.running)) == "Connecting…")
+        #expect(line(.test(.passed(.connected(seconds: 0.42)))) == "Connected · 0.4 s")
+        #expect(line(.test(.passed(.started(tools: 14)))) == "Started · 14 tools")
+        #expect(line(.test(.failed(.keyChanged))) == "Server key changed")
+        let place = ConnectionFailure.SSHPlace(user: "j.novak", host: "192.0.2.10", port: 2222, key: "~/.ssh/id_rsa")
+        let record = ConnectionCallRecord(
+            at: now.addingTimeInterval(-300),
+            failure: .timedOut(place, seconds: 15),
+            caller: "claude in radar-reports"
+        )
+        #expect(line(.lastCall(record)) == "Last call failed · 5 min ago — Timed out after 15 s")
+        let box = ConnectionsPage.lastCallBox(record)
+        #expect(box.title.hasPrefix("claude in radar-reports called it at "))
+        #expect(box.title.hasSuffix("Timed out: 192.0.2.10:2222 did not answer in 15 s."))
+        #expect(box.fix.hasSuffix("The box stays until a call or a test gets through."))
     }
 
     @Test("The Allow box's head names the agent that saved it, and says outside Drakkar for anything else")

@@ -24,15 +24,17 @@ actor MCPStdioChannel: MCPChannel {
     /// Reads the server's output; cancelled, it stops the server.
     private let reading: Task<Void, Never>
     private var ended = false
+    /// The code the server exited with, once it did.
+    private var exitCode: Int32?
     private var errors = CommandOutputTail()
     private var buffer = Data()
 
     /// Starts the server.
     ///
-    /// - Throws: `MCPClientError.failed` when its program can't be found.
+    /// - Throws: `MCPClientError.notFound` when its program can't be found.
     init(server: MCPStdioServer, environment: [String: String], directory: URL) throws(MCPClientError) {
         guard let program = SystemProcessRunner.resolve(server.command, searchPath: environment["PATH"]) else {
-            throw .failed("\(server.command) was not found. Check the command, or install it.")
+            throw .notFound(program: server.command)
         }
         command = server.command
         let input = ProcessInput()
@@ -131,9 +133,9 @@ actor MCPStdioChannel: MCPChannel {
 
     /// Takes the server's next output: stdout into the buffer, stderr into what explains its end.
     ///
-    /// - Throws: `MCPClientError.failed` once the server ended, could not start, or the channel was closed.
+    /// - Throws: `MCPClientError.exited` once the server ended, could not start, or the channel was closed.
     private func read() async throws(MCPClientError) {
-        guard !ended else { throw .failed(stoppedReason) }
+        guard !ended else { throw stopped }
         var reader = output
         let next = await reader.next(isolation: self)
         output = reader
@@ -143,17 +145,22 @@ actor MCPStdioChannel: MCPChannel {
         case .some(nil):
             ended = true
             Self.log.error("An MCP server could not start", detail: command)
-            throw .failed("\(command) could not start.")
-        case .some(.some(.exited)), nil:
+            throw .couldNotStart(program: command)
+        case .some(.some(.exited(let code))):
+            ended = true
+            exitCode = code
+            Self.log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
+            throw stopped
+        case nil:
             ended = true
             Self.log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
-            throw .failed(stoppedReason)
+            throw stopped
         }
     }
 
-    private var stoppedReason: String {
-        let lastLines = stderrTail(lines: Self.stderrLines)
-        return lastLines.isEmpty ? "The server stopped before answering." : "The server stopped: \(lastLines)"
+    /// Why the conversation is over: the server's code, when it exited, and its last words.
+    private var stopped: MCPClientError {
+        .exited(code: exitCode, output: stderrTail(lines: Self.stderrLines))
     }
 
     /// The last `lines` lines the server wrote to stderr.

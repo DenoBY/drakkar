@@ -64,7 +64,8 @@ package struct AutomationServices: Sendable {
             ?? MacConnectionGateway(
                 config: connections,
                 client: client,
-                ssh: SSHConnectionRunner(folder: folder, connections: connections, processes: processes)
+                ssh: SSHConnectionRunner(folder: folder, connections: connections, processes: processes),
+                journal: ConnectionCallJournal(folder: folder)
             )
         self.processes = processes
         self.home = home

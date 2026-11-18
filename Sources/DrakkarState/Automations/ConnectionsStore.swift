@@ -15,16 +15,22 @@ package final class ConnectionsStore {
 
     /// Every connection of the file or of what was last allowed, by name, with why the file can't be read.
     package private(set) var snapshot = ConnectionsSnapshot()
-    /// How talking to each server last went, by connection; `.connecting` while a check runs.
+    /// How listing each MCP server's tools last went, for an automation's Tools tab; `.connecting` while it runs.
     package private(set) var statuses: [String: MCPServerStatus] = [:]
-    /// The tools each server last listed; they stay while a later check fails.
+    /// The tools each server last listed, to a test or to Tools; they stay while a later one fails.
     package private(set) var tools: [String: [MCPTool]] = [:]
     /// What the user is asked about SSH hosts, by connection.
     package private(set) var hostQuestions: [String: SSHHostQuestion] = [:]
+    /// The user's tests, by connection, while a card shows them: only Test connection starts one.
+    package private(set) var tests: [String: ConnectionTestState] = [:]
+    /// The last call of each connection that did not reach it, by connection, until a call or a test does.
+    package private(set) var failedCalls: [String: ConnectionCallRecord] = [:]
     /// The agent that saved what the file holds, by connection, for those that saved it through Drakkar's tools.
     private(set) var authors: [String: AgentChangeAuthor] = [:]
     /// True while another part of the app asks to show Settings › Connections.
     package private(set) var isPageToShow = false
+    /// The connection whose card the page opens on, as a notice's Open asks; `nil` for the page as it was.
+    package private(set) var connectionToShow: String?
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let services: AutomationServices?
@@ -33,8 +39,14 @@ package final class ConnectionsStore {
     @ObservationIgnored private let watcher: any FileWatcher
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var checks: [String: Task<Void, Never>] = [:]
-    /// The connections a check was started for since the app started, which ``checkOnce(_:)`` leaves alone.
-    @ObservationIgnored private var checked: Set<String> = []
+    @ObservationIgnored private var testRuns: [String: Task<Void, Never>] = [:]
+    /// The MCP servers whose tools were listed since the app started, which ``listToolsOnce()`` leaves alone.
+    @ObservationIgnored private var listed: Set<String> = []
+    /// The start of the run of failed calls of each connection a notice told of: one notice until a call gets through.
+    @ObservationIgnored private var toldCalls: [String: Date] = [:]
+    /// True once the journal of calls was read: failures from before then are shown, not told.
+    @ObservationIgnored private var callsRead = false
+    @ObservationIgnored private var callReads = 0
     /// Connections deleted whose Undo still works, by name.
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
     /// The one look for values a delete left in Keychain, which never holds up the start.
@@ -262,21 +274,26 @@ package final class ConnectionsStore {
 
     // MARK: - Start and stop
 
-    /// Reads the files and starts following them; a server is only talked to when asked (``check(_:)``).
+    /// Reads the files and starts following them; a server is only talked to when the user tests it (``test(_:)``)
+    /// or an automation's Tools lists what it offers.
     func start() async {
         guard let services, watching == nil else { return }
         await services.connections.recoverMoves()
         let migration = await moveFoldersIntoNames(services.connections)
         await refresh()
+        await refreshCalls()
         await follow(migration, in: services.folder)
         // A test's or a harness's folder shares the service in Keychain with the user's connections, and names none.
         if services.usesStandardFolder { leftValues = removeLeftValues(services.connections) }
-        // The data folder holds much else: only the one file an agent or an editor changes counts.
+        // The data folder holds much else: only the file an agent or an editor changes and the journal of calls,
+        // which the runs of automations write too, count.
         let suffix = "/\(ConnectionsConfig.fileName)"
+        let calls = "/\(ConnectionCallJournal.fileName)"
         let events = watcher.changes(under: services.folder.url, latency: .seconds(1))
         watching = Task { [weak self] in
-            for await batch in events where batch.contains(where: { $0.path.hasSuffix(suffix) }) {
-                await self?.refresh()
+            for await batch in events {
+                if batch.contains(where: { $0.path.hasSuffix(suffix) }) { await self?.refresh() }
+                if batch.contains(where: { $0.path.hasSuffix(calls) }) { await self?.refreshCalls() }
             }
         }
     }
@@ -333,13 +350,17 @@ package final class ConnectionsStore {
     }
 
     /// Asks the app to show Settings › Connections, as a notice's link does.
-    package func showPage() {
+    ///
+    /// - Parameter connection: The connection whose card it opens on; `nil` for the page as it was.
+    package func showPage(_ connection: String? = nil) {
+        connectionToShow = connection
         isPageToShow = true
     }
 
     /// The UI opened Settings › Connections as ``isPageToShow`` asked.
     package func pageShown() {
         isPageToShow = false
+        connectionToShow = nil
     }
 
     private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
@@ -353,12 +374,14 @@ package final class ConnectionsStore {
         }
     }
 
-    /// Stops following the files and every check.
+    /// Stops following the files, every listing and every test.
     func stop() {
         watching?.cancel()
         watching = nil
         checks.values.forEach { $0.cancel() }
         checks = [:]
+        testRuns.values.forEach { $0.cancel() }
+        testRuns = [:]
     }
 
     /// Reads the files again.
@@ -395,38 +418,28 @@ package final class ConnectionsStore {
         }
     }
 
-    // MARK: - Checks
+    // MARK: - Tools of MCP servers
 
-    /// Talks to a server through its last allowed config: `connecting…`, then the result.
+    /// Lists once every MCP server's tools, which are what an automation's Tools can turn on.
     ///
-    /// A plain secret has no server to talk to. A check running for the same connection stops first, and from here on
-    /// ``checkOnce(_:)`` leaves the connection alone.
-    ///
-    /// - Parameters:
-    ///   - name: The connection.
-    ///   - asksToTrust: Whether an SSH host nobody trusted yet puts its key to the user, as after Add; without it
-    ///     the check only says so, as when a row is first shown.
-    package func check(_ name: String, asksToTrust: Bool = false) {
-        guard let services, let kind = (entry(named: name)?.allowed ?? entry(named: name)?.current)?.kind else {
-            return
-        }
-        // Not before the guard: a value set ahead of a new connection's save checks nothing, and the save still has to.
-        checked.insert(name)
-        checks[name]?.cancel()
-        switch kind {
-        case .secret:
-            return
-        case .ssh(let server):
-            guard entry(named: name)?.allowed != nil else { return }
-            checkHost(name, server: server, asksToTrust: asksToTrust, services: services)
-        case .mcpStdio, .mcpHTTP:
+    /// SSH offers its tool unasked. It is no test: a card shows only what the user's own test found.
+    package func listToolsOnce() {
+        guard let services else { return }
+        for entry in snapshot.entries where !listed.contains(entry.name) && checks[entry.name] == nil {
+            switch entry.allowed?.kind {
+            case .mcpStdio, .mcpHTTP: break
+            case .ssh, .secret, nil: continue
+            }
+            let name = entry.name
+            listed.insert(name)
             let updates = services.connections.statuses(ofConnectionNamed: name, client: services.client)
             checks[name] = Task { [weak self] in
                 for await status in updates {
-                    // A cancelled check may still get what was on its way.
+                    // A cancelled listing may still get what was on its way.
                     guard !Task.isCancelled else { return }
                     self?.note(status, of: name)
                 }
+                self?.checks[name] = nil
             }
         }
     }
@@ -436,38 +449,349 @@ package final class ConnectionsStore {
         if case .connected(let listed) = status { tools[name] = listed }
     }
 
-    /// Shows `status` as if a check had ended, for a screen of a state no server can be asked for.
+    /// Shows `status` as if a listing had ended, for a screen of a state no server can be asked for.
     package func show(_ status: MCPServerStatus, of name: String) {
         note(status, of: name)
     }
 
-    /// Shows the question about an SSH host as if a check had asked it, for a screen with no host to ask.
+    /// Shows the question about an SSH host as if a test had asked it, for a screen with no host to ask.
     package func show(_ question: SSHHostQuestion, of name: String) {
         hostQuestions[name] = question
     }
 
-    /// Checks a connection unless that already happened since the app started; for what merely came into view.
-    ///
-    /// It never stops a check under way, which may be the one that asks to trust an SSH host, as after Add, and it
-    /// asks nothing itself.
-    package func checkOnce(_ name: String) {
-        guard !checked.contains(name) else { return }
-        check(name)
+    /// Shows `test` as if the user's test had come to it, for a screen with no server to test.
+    package func show(_ test: ConnectionTestState, of name: String) {
+        testRuns.removeValue(forKey: name)?.cancel()
+        tests[name] = test
     }
 
-    /// Checks once every MCP server, whose answers are what an automation can turn on; SSH offers its tool unasked.
-    package func checkServersOnce() {
-        for entry in snapshot.entries {
-            switch (entry.allowed ?? entry.current)?.kind {
-            case .mcpStdio, .mcpHTTP: checkOnce(entry.name)
-            case .ssh, .secret, nil: break
+    /// Shows a failed last call as if the journal held it, for a screen with no agent to call.
+    package func show(_ call: ConnectionCallRecord, of name: String) {
+        failedCalls[name] = call
+        toldCalls[name] = call.failingSince
+    }
+
+    // MARK: - Tests
+
+    /// Tests a connection as the user asked: `running`, then what it found, which its card shows.
+    ///
+    /// It tests what runs, the last allowed config; a test of the same connection under way stops first. An SSH host
+    /// nobody trusted yet puts its key to the user before the test goes on. A test that gets through ends a failed
+    /// last call.
+    ///
+    /// - Parameter name: The connection.
+    package func test(_ name: String) {
+        guard let services, let entry = entry(named: name) else { return }
+        testRuns.removeValue(forKey: name)?.cancel()
+        guard let connection = entry.allowed else {
+            tests[name] = .failed(Self.waitsForAllow)
+            return
+        }
+        switch connection.kind {
+        case .secret:
+            tests[name] = nil
+        case .ssh(let server):
+            tests[name] = .running
+            if hostQuestions[name]?.was == nil { hostQuestions[name] = nil }
+            testRuns[name] = Task { [weak self] in await self?.testHost(name, server: server, services: services) }
+        case .mcpStdio, .mcpHTTP:
+            tests[name] = .running
+            testRuns[name] = Task { [weak self] in
+                await self?.testServer(name, connection: connection, services: services)
             }
         }
     }
 
+    /// Forgets the test of `name`, as its card goes or a field it tests changes; one under way stops.
+    package func forgetTest(_ name: String) {
+        testRuns.removeValue(forKey: name)?.cancel()
+        tests[name] = nil
+        // The question of a first connection goes with its test; a changed key stays for Trust the new key….
+        if hostQuestions[name]?.was == nil { hostQuestions[name] = nil }
+    }
+
+    /// Why a connection added outside Drakkar is not tested before the user allows it.
+    static let waitsForAllow = ConnectionFailure(
+        .other("Waits for Allow"),
+        detail: "Nothing of this config runs before you allow it.",
+        fix: "Look at what it runs above, and allow it to test it."
+    )
+
+    private func testHost(_ name: String, server: SSHServer, services: AutomationServices) async {
+        let place = SSHConnectionRunner.place(of: server)
+        let state = await SSHKnownHosts(folder: services.folder, processes: services.processes).state(of: server)
+        // Re-check after await: a newer test of this connection, or the card's going, took over.
+        guard !Task.isCancelled else { return }
+        switch state {
+        case .unreachable:
+            await finish(name, .failed(Self.unreachable(place)))
+        case .timedOut:
+            await finish(name, .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds)))
+        case .unconfirmed(let key):
+            // The test goes on as the user answers: Trust tests again, Cancel ends it (``declineHost(of:)``).
+            hostQuestions[name] = SSHHostQuestion(server: server, key: key)
+        case .changed(let key, let was):
+            hostQuestions[name] = SSHHostQuestion(server: server, key: key, was: was)
+            await finish(name, .failed(.keyChanged))
+        case .confirmed:
+            let runner = SSHConnectionRunner(
+                folder: services.folder,
+                connections: services.connections,
+                processes: services.processes
+            )
+            let outcome = await Self.signIn(place: place) { () throws(SSHExecError) in
+                try await runner.exec(connection: name, command: "true", timeout: Self.signInLimit)
+            }
+            guard !Task.isCancelled else { return }
+            await finish(name, outcome)
+        }
+    }
+
+    private func testServer(_ name: String, connection: Connection, services: AutomationServices) async {
+        let resolved: ResolvedConnection
+        do throws(ConnectionRefusal) {
+            resolved = try await services.connections.resolved(named: name)
+        } catch {
+            guard !Task.isCancelled else { return }
+            await finish(name, .failed(Self.refusal(error.description)))
+            return
+        }
+        let result = await services.client.test(resolved)
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let listed):
+            note(.connected(tools: listed), of: name)
+            await finish(name, .passed(.started(tools: listed.count)))
+        case .failure(let failure):
+            await finish(name, .failed(Self.keyFailure(failure, of: connection)))
+        }
+    }
+
+    /// Shows what a test found; one that got through ends the failed last call, and the next failure is told again.
+    private func finish(_ name: String, _ outcome: ConnectionTestState) async {
+        tests[name] = outcome
+        testRuns[name] = nil
+        guard case .passed = outcome, let services else { return }
+        let journal = ConnectionCallJournal(folder: services.folder)
+        let caller = Self.testCaller
+        await readingFiles { journal.note(name, failure: nil, caller: caller) }
+        await refreshCalls()
+    }
+
+    /// Who a test is, in the journal of calls.
+    private static let testCaller = "a test"
+
+    /// The time a test's sign-in may take: past `ConnectTimeout`, which ends it first.
+    static let signInLimit = Duration.seconds(SSHKnownHosts.answerSeconds + 5)
+
+    /// Signs in with `exec` running `true`, which shows that the key is on the server, and says how long it took.
+    static func signIn(
+        place: ConnectionFailure.SSHPlace,
+        _ exec: () async throws(SSHExecError) -> ProcessResult
+    ) async -> ConnectionTestState {
+        let clock = ContinuousClock()
+        let start = clock.now
+        do throws(SSHExecError) {
+            let result = try await exec()
+            guard result.succeeded else {
+                return .failed(
+                    .ssh(stderr: result.stderrText, place: place, answerSeconds: SSHKnownHosts.answerSeconds)
+                )
+            }
+            let took = clock.now - start
+            let seconds = Double(took.components.seconds) + Double(took.components.attoseconds) / 1e18
+            return .passed(.connected(seconds: seconds))
+        } catch {
+            switch error {
+            case .hostNotConfirmed: return .failed(.notTrusted)
+            case .failed(let reason) where reason.hasPrefix("The command took longer"):
+                return .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds))
+            case .failed(let reason): return .failed(ConnectionFailure(.other("Couldn't run ssh"), detail: reason))
+            case .refused, .notSSH: return .failed(refusal(error.description))
+            }
+        }
+    }
+
+    private static func unreachable(_ place: ConnectionFailure.SSHPlace) -> ConnectionFailure {
+        ConnectionFailure(
+            .other("Couldn't reach the server"),
+            detail: "\(place.host):\(place.port) showed no host key.",
+            fix: "Check Host and Port, and that the server runs sshd."
+        )
+    }
+
+    /// A reason Drakkar itself gave, such as a value missing in Keychain: its first sentence is the short one.
+    private static func refusal(_ text: String) -> ConnectionFailure {
+        var words = text.split(separator: "\n").first.map(String.init) ?? text
+        if let stop = words.firstRange(of: ". ") { words = String(words[..<stop.lowerBound]) }
+        if words.hasSuffix(".") { words.removeLast() }
+        return ConnectionFailure(.other(words), detail: text)
+    }
+
+    /// A 401 of a server that sends a key says the key was refused; one that sends none asks for a sign-in.
+    static func keyFailure(_ failure: ConnectionFailure, of connection: Connection) -> ConnectionFailure {
+        guard failure.cause == .needsSignIn, !connection.secretNames.isEmpty else { return failure }
+        return ConnectionFailure(
+            .keyNotAccepted,
+            detail: "The server answered 401: it did not take the key.",
+            fix: "The key may be wrong or expired: set a new one."
+        )
+    }
+
+    // MARK: - Testing a form
+
+    /// What Add connection tests, nothing of it saved yet.
+    package enum Draft: Sendable {
+        /// An SSH host, with the key pasted in the form, `nil` for one in a file, and the passphrase typed.
+        case ssh(SSHServer, pastedKey: String?, passphrase: String)
+        /// MCP servers from the JSON, with the values typed for their secrets.
+        case mcp([Connection], values: [String: String])
+    }
+
+    /// What a test of a form found, with the host key to trust when that is what stands in the way.
+    package struct DraftResult: Sendable, Hashable {
+        package var state: ConnectionTestState
+        /// The key the host shows when nobody trusted it yet or it changed: the form offers to trust it.
+        package var hostKey: SSHHostKey?
+
+        package init(state: ConnectionTestState, hostKey: SSHHostKey? = nil) {
+            self.state = state
+            self.hostKey = hostKey
+        }
+    }
+
+    /// Tests what Add connection holds before anything is saved.
+    ///
+    /// - Parameter draft: The host or the servers, as typed.
+    /// - Returns: What the test found.
+    package func test(_ draft: Draft) async -> DraftResult {
+        guard let services else { return DraftResult(state: .failed(Self.refusal("Drakkar is closing."))) }
+        switch draft {
+        case .ssh(let server, let pastedKey, let passphrase):
+            return await testDraftHost(server, pastedKey: pastedKey, passphrase: passphrase, services: services)
+        case .mcp(let servers, let values):
+            var count = 0
+            for server in servers {
+                let resolved: ResolvedConnection
+                do throws(ConnectionConfigError) {
+                    let filled = try server.resolving(secrets: values.filter { !$0.value.isEmpty })
+                    resolved = ResolvedConnection(connection: filled, secrets: ConnectionSecretSet(values: values))
+                } catch {
+                    let missing = server.secretNames.first { (values[$0] ?? "").isEmpty } ?? server.name
+                    return DraftResult(
+                        state: .failed(
+                            ConnectionFailure(
+                                .other("\(missing) has no value"),
+                                detail: "\(missing) has no value yet.",
+                                fix: "Type its value under the config."
+                            )
+                        )
+                    )
+                }
+                switch await services.client.test(resolved) {
+                case .success(let tools):
+                    count += tools.count
+                case .failure(let failure):
+                    var shown = Self.keyFailure(failure, of: server)
+                    if servers.count > 1 { shown.detail = "\(server.name): \(shown.detail)" }
+                    return DraftResult(state: .failed(shown))
+                }
+            }
+            return DraftResult(state: .passed(.started(tools: count)))
+        }
+    }
+
+    private func testDraftHost(
+        _ server: SSHServer,
+        pastedKey: String?,
+        passphrase: String,
+        services: AutomationServices
+    ) async -> DraftResult {
+        let place = SSHConnectionRunner.place(of: server)
+        let state = await SSHKnownHosts(folder: services.folder, processes: services.processes).state(of: server)
+        switch state {
+        case .unreachable:
+            return DraftResult(state: .failed(Self.unreachable(place)))
+        case .timedOut:
+            return DraftResult(state: .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds)))
+        case .unconfirmed(let key):
+            let failure = ConnectionFailure(
+                .notTrusted,
+                detail: "First connection to \(place.user)@\(place.host):\(place.port). Check that this is the "
+                    + "server's fingerprint: \(key.typeName) \(key.fingerprint)",
+                fix: "Trust it to test the connection."
+            )
+            return DraftResult(state: .failed(failure), hostKey: key)
+        case .changed(let key, let was):
+            var failure = ConnectionFailure.keyChanged
+            failure.detail += " Was \(was), now \(key.typeName) \(key.fingerprint)."
+            return DraftResult(state: .failed(failure), hostKey: key)
+        case .confirmed:
+            let runner = SSHConnectionRunner(
+                folder: services.folder,
+                connections: services.connections,
+                processes: services.processes
+            )
+            let outcome = await Self.signIn(place: place) { () throws(SSHExecError) in
+                try await runner.exec(
+                    draft: server,
+                    pastedKey: pastedKey,
+                    passphrase: passphrase,
+                    command: "true",
+                    timeout: Self.signInLimit
+                )
+            }
+            return DraftResult(state: outcome)
+        }
+    }
+
+    /// Trusts the key a form's test showed for `server`, and only it.
+    ///
+    /// - Throws: `AutomationActionError.refused` when the file can't be written.
+    package func trust(_ key: SSHHostKey, of server: SSHServer) throws(AutomationActionError) {
+        do throws(PersistenceError) {
+            try knownHosts?.replaceKeys(of: server, with: key)
+        } catch {
+            throw .refused(reason: "Couldn't save: \(error)")
+        }
+    }
+
+    // MARK: - Calls
+
+    /// Reads again how the last call of each connection went: a failure the user was not told of yet gets its notice,
+    /// once until a call or a test gets through.
+    ///
+    /// Failures from before the first read are shown in their cards, not told: the app may have been closed for days.
+    package func refreshCalls() async {
+        guard let services else { return }
+        callReads += 1
+        let current = callReads
+        let journal = ConnectionCallJournal(folder: services.folder)
+        let records = await readingFiles { journal.records() }
+        // Re-check after await: a newer read holds what was written since.
+        guard current == callReads else { return }
+        let failing = records.filter { $0.value.failure != nil && entry(named: $0.key) != nil }
+        let tells = callsRead
+        callsRead = true
+        for (name, record) in failing.sorted(by: { $0.key < $1.key }) where toldCalls[name] != record.failingSince {
+            toldCalls[name] = record.failingSince
+            if tells, let failure = record.failure { tell(name, failure) }
+        }
+        for name in toldCalls.keys where failing[name] == nil { toldCalls[name] = nil }
+        if failing != failedCalls { failedCalls = failing }
+    }
+
+    private func tell(_ name: String, _ failure: ConnectionFailure) {
+        app?.noticeCenter.post(
+            .automation(.callFailed(connection: name, reason: failure.short)),
+            category: .app,
+            in: app?.isSettingsInFront == true ? .settings : app?.appNoticeWindow
+        )
+    }
+
     // MARK: - Changing
 
-    /// Saves what the user wrote in the form; a server that runs from now on is talked to at once.
+    /// Saves what the user wrote in the form; nothing is tested until the user asks.
     ///
     /// - Parameters:
     ///   - connection: The settings, under the name they are saved as.
@@ -488,7 +812,6 @@ package final class ConnectionsStore {
         }
         if shown == nil { keepValues(of: connection.name) }
         await refresh()
-        if result == .allowed { check(connection.name) }
         return result
     }
 
@@ -564,8 +887,6 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         await refresh()
-        // The user is here and just said yes: a new SSH host asks now, not on a later try.
-        check(name, asksToTrust: true)
     }
 
     /// Deletes a connection, offering Undo; its values stay in Keychain for as long as that works.
@@ -590,13 +911,20 @@ package final class ConnectionsStore {
             binding: snapshot.bindings.own(name),
             forget: forgetValues(of: name, config: config)
         )
-        // A check under way would write the status of a name that is gone.
+        // A listing or a test under way would write the status of a name that is gone.
         checks[name]?.cancel()
         checks[name] = nil
+        forgetTest(name)
         statuses[name] = nil
         tools[name] = nil
         hostQuestions[name] = nil
-        checked.remove(name)
+        listed.remove(name)
+        if let folder = services?.folder {
+            let journal = ConnectionCallJournal(folder: folder)
+            await readingFiles { journal.forget(name) }
+        }
+        failedCalls[name] = nil
+        toldCalls[name] = nil
         await refresh()
         let until = (app?.noticeCenter.now ?? .now) + Self.undoWindow
         app?.noticeCenter.post(
@@ -641,7 +969,6 @@ package final class ConnectionsStore {
             throw .refused(reason: error.description)
         }
         await refresh()
-        check(name)
     }
 
     /// Renames a connection with its values, keeping whether it was allowed.
@@ -687,16 +1014,22 @@ package final class ConnectionsStore {
             keepValues(of: newName)
             checks[name]?.cancel()
             checks[name] = nil
-            checked.remove(name)
-            // A check that ended carries over. One stopped here will never report, so the new name is still to be
-            // checked.
+            listed.remove(name)
+            forgetTest(name)
+            // A listing that ended carries over. One stopped here will never report, so the new name is still to be
+            // listed.
             if let status = statuses.removeValue(forKey: name), status != .connecting {
                 statuses[newName] = status
-                checked.insert(newName)
+                listed.insert(newName)
             }
-            if let listed = tools.removeValue(forKey: name) { tools[newName] = listed }
+            if let offered = tools.removeValue(forKey: name) { tools[newName] = offered }
             hostQuestions[newName] = hostQuestions.removeValue(forKey: name)
+            failedCalls[newName] = failedCalls.removeValue(forKey: name)
+            toldCalls[newName] = toldCalls.removeValue(forKey: name)
         }
+        let journal = ConnectionCallJournal(folder: services.folder)
+        let moves = renames.map { (from: $0.from, to: $0.to) }
+        await readingFiles { journal.rename(moves) }
         await refresh()
         whenRenamed()
         await followRenames(renames)
@@ -969,7 +1302,7 @@ package final class ConnectionsStore {
 
     // MARK: - Secrets
 
-    /// Keeps a value the user typed, in Keychain; the connection is talked to again.
+    /// Keeps a value the user typed, in Keychain.
     ///
     /// - Parameters:
     ///   - value: The value, which goes nowhere else.
@@ -986,7 +1319,6 @@ package final class ConnectionsStore {
         } catch {
             throw .refused(reason: error.description)
         }
-        check(connection)
         app?.connectionsSync?.connectionsChanged()
     }
 
@@ -1060,7 +1392,6 @@ package final class ConnectionsStore {
         }
         keepValues(of: imported.connection.name)
         await refresh()
-        check(imported.connection.name)
     }
 
     // MARK: - SSH
@@ -1091,7 +1422,7 @@ package final class ConnectionsStore {
         }
     }
 
-    /// Trusts the key the user was asked about, and only it, then connects.
+    /// Trusts the key the user was asked about, and only it, then tests the connection again.
     ///
     /// - Parameter name: The connection.
     /// - Throws: `AutomationActionError.refused` when the file can't be written.
@@ -1103,100 +1434,21 @@ package final class ConnectionsStore {
             throw .refused(reason: "Couldn't save: \(error)")
         }
         hostQuestions[name] = nil
-        check(name)
+        test(name)
     }
 
-    /// Takes the user's no to the question about a host: a first connection ends here, a changed key keeps asking.
+    /// Takes the user's no to the question about a host: the test of a first connection ends here, a changed key
+    /// keeps asking.
     package func declineHost(of name: String) {
         guard let question = hostQuestions[name], question.was == nil else { return }
         hostQuestions[name] = nil
-        statuses[name] = .failed(reason: Self.notTrusted)
+        testRuns.removeValue(forKey: name)?.cancel()
+        tests[name] = .failed(.notTrusted)
     }
 
     /// The private keys in `~/.ssh`, for choosing one.
     package func keyFiles() async -> [SSHKeyFile] {
         guard let services else { return [] }
         return await SSHKeyFiles.list(home: services.home)
-    }
-
-    /// Why an SSH connection does not connect while nobody trusted its server's key; the panel offers to.
-    package static let notTrusted =
-        "Not connected: this server's key is not trusted yet. Check its fingerprint and trust it to connect."
-    private static let keyChanged =
-        "This server's key changed: it is not the one you trusted. If the server was reinstalled, trust the new key. "
-        + "If not, someone may be in the way: do not connect, and ask whoever runs the server."
-
-    private func checkHost(_ name: String, server: SSHServer, asksToTrust: Bool, services: AutomationServices) {
-        hostQuestions[name] = nil
-        statuses[name] = .connecting
-        let hosts = SSHKnownHosts(folder: services.folder, processes: services.processes)
-        checks[name] = Task { [weak self] in
-            let state = await hosts.state(of: server)
-            // Re-check after await: a newer check of this connection took over.
-            guard !Task.isCancelled, let self else { return }
-            switch state {
-            case .unreachable:
-                statuses[name] = .failed(reason: Self.unreachable(server, why: "it showed no host key"))
-            case .timedOut:
-                statuses[name] = .failed(reason: Self.unreachable(server, why: Self.noAnswer))
-            case .unconfirmed(let key):
-                if asksToTrust {
-                    hostQuestions[name] = SSHHostQuestion(server: server, key: key)
-                } else {
-                    statuses[name] = .failed(reason: Self.notTrusted)
-                }
-            case .changed(let key, let was):
-                hostQuestions[name] = SSHHostQuestion(server: server, key: key, was: was)
-                statuses[name] = .failed(reason: Self.keyChanged)
-            case .confirmed:
-                await signIn(name, server: server, services: services)
-            }
-        }
-    }
-
-    /// Runs a command that does nothing, which shows that the key is on the server.
-    private func signIn(_ name: String, server: SSHServer, services: AutomationServices) async {
-        let runner = SSHConnectionRunner(
-            folder: services.folder,
-            connections: services.connections,
-            processes: services.processes
-        )
-        let status: MCPServerStatus
-        do throws(SSHExecError) {
-            let result = try await runner.exec(connection: name, command: "true")
-            status =
-                result.succeeded
-                ? .connected(tools: [Self.execTool])
-                : .failed(reason: Self.unreachable(server, why: Self.lastLine(of: result.stderrText)))
-        } catch {
-            status = .failed(reason: error.description)
-        }
-        guard !Task.isCancelled else { return }
-        note(status, of: name)
-    }
-
-    private static let execTool = MCPTool(
-        name: "exec",
-        description: "Run a command on this server",
-        inputSchema: [:]
-    )
-
-    private static func unreachable(_ server: SSHServer, why: String) -> String {
-        let port = server.port == 22 ? "" : ":\(server.port)"
-        return "Could not reach \(server.user)@\(server.host)\(port): \(why). "
-            + "Check Host, User and Port, and that this key is on the server."
-    }
-
-    /// Why a server that never answered failed: a slow one may answer on Retry.
-    static let noAnswer = "the server did not answer within \(SSHKnownHosts.answerSeconds) seconds"
-
-    /// The last line ssh wrote, as the middle of a sentence: without the `\r\n` it ends lines with, its `ssh: `
-    /// and its full stop; a timeout says how long it waited.
-    static func lastLine(of text: String) -> String {
-        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard var line = lines.last(where: { !$0.isEmpty }) else { return "the server refused" }
-        if line.hasPrefix("ssh: ") { line.removeFirst("ssh: ".count) }
-        if line.hasSuffix(".") { line.removeLast() }
-        return line.localizedCaseInsensitiveContains("timed out") ? "\(line): \(noAnswer)" : line
     }
 }

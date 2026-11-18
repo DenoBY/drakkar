@@ -103,6 +103,7 @@ package struct MacAutomationConnections: AutomationConnectionSource {
                 processes: processes,
                 runLabel: run.uuidString.lowercased()
             ),
+            journal: ConnectionCallJournal(folder: folder),
             callLimit: AutomationConnectionLimits.callLimit
         )
     }

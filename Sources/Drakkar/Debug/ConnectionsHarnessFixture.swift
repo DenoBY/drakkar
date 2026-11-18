@@ -9,15 +9,15 @@ import Foundation
 
 /// Settings › Connections for its screenshots: `DRAKKAR_HARNESS_STATE=settings-connections` with the panel of chats
 /// open, and `-add`, `-addjson`, `-addbad`, `-addsecret`, `-plain`, `-signin`, `-failed`, `-editfail`, `-jsonbad`,
-/// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshchanged`, `-rowmenu`,
-/// `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits
-/// for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own
-/// name typed for a folder), `-foldersrenamed` (the notice of folders renamed once),
-/// `-folderbound` (primrose bound to the project Primrose, with its notice), `-folderbind` (the question before it) and
-/// `-foldermenu` (the bound folder's menu).
+/// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshok` (its test passed),
+/// `-sshchanged`, `-lastcall` (its last call failed, with the notice), `-rowmenu`, `-rename`, `-renamedup`,
+/// `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits for Allow), `-folderenv`
+/// (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own name typed for a folder),
+/// `-foldersrenamed` (the notice of folders renamed once), `-folderbound` (primrose bound to the project Primrose,
+/// with its notice), `-folderbind` (the question before it) and `-foldermenu` (the bound folder's menu).
 ///
-/// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a check
-/// would say is set directly.
+/// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a test
+/// would find is set directly.
 @MainActor
 final class ConnectionsHarnessFixture {
     /// The services the harness's store runs on.
@@ -92,7 +92,6 @@ final class ConnectionsHarnessFixture {
 
     /// Writes the connections of the state with their values, the automations that use them and the keys in `.ssh`.
     func settle(_ store: AppStore, page: ConnectionsPageState) async {
-        page.checksShownRow = false
         writeKeys()
         writeImportFile()
         guard variant != "empty" else {
@@ -105,6 +104,14 @@ final class ConnectionsHarnessFixture {
         await store.automations.refresh()
         showStatuses(of: store.connections)
         applyState(to: store.connections, page: page)
+        if variant == "lastcall" {
+            store.noticeCenter.post(
+                .automation(.callFailed(connection: "prod-logs", reason: "Timed out after 15 s")),
+                category: nil,
+                in: .settings
+            )
+            store.noticeCenter.hold(.settings)
+        }
         if variant == "folderbound" {
             let change = ConnectionBindingChange(
                 target: .folder("primrose"),
@@ -299,15 +306,34 @@ final class ConnectionsHarnessFixture {
         for seed in seeds() where store.entry(named: seed.connection.name) != nil {
             store.show(seed.status, of: seed.connection.name)
         }
-        if variant == "signin" { store.show(.needsSignIn, of: "chats") }
+        if variant == "signin" {
+            store.show(.needsSignIn, of: "chats")
+            store.show(.failed(ConnectionFailure(.needsSignIn, detail: "The server asks you to sign in.")), of: "chats")
+        }
+        if variant == "failed" {
+            store.show(
+                .failed(
+                    ConnectionFailure(
+                        .keyNotAccepted,
+                        detail: "The server answered 401: it did not take the key.",
+                        fix: "The key may be wrong or expired: set a new one."
+                    )
+                ),
+                of: "tracker"
+            )
+        }
         if variant == "editfail" {
-            store.show(.failed(reason: "The server did not answer at this URL."), of: "metrics")
+            store.show(
+                .failed(ConnectionFailure(.notMCP, detail: "The server answered with HTTP 404.")),
+                of: "metrics"
+            )
         }
     }
 
     private static let selections = [
         "failed": "tracker", "changesecret": "tracker", "editfail": "metrics", "jsonbad": "metrics",
-        "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshchanged": "prod-logs", "allow": "logs", "import": "logs",
+        "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshok": "prod-logs", "sshchanged": "prod-logs",
+        "lastcall": "prod-logs", "allow": "logs", "import": "logs",
         "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
         "foldername": "prod",
         "foldersrenamed": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
@@ -342,19 +368,19 @@ final class ConnectionsHarnessFixture {
                 )
             )
         case "trust":
-            store.show(.connecting, of: "prod-logs")
+            store.show(.running, of: "prod-logs")
             page.select("prod-logs")
             store.show(SSHHostQuestion(server: server, key: key), of: "prod-logs")
+        case "sshok":
+            store.show(.passed(.connected(seconds: 0.4)), of: "prod-logs")
         case "sshchanged":
-            store.show(
-                .failed(
-                    reason: "This server's key changed: it is not the one you trusted. If the server was reinstalled, "
-                        + "trust the new key. If not, someone may be in the way: do not connect, and ask whoever runs "
-                        + "the server."
-                ),
-                of: "prod-logs"
-            )
+            store.show(.failed(.keyChanged), of: "prod-logs")
             store.show(SSHHostQuestion(server: server, key: key, was: Self.oldFingerprint), of: "prod-logs")
+        case "lastcall":
+            let failure = ConnectionFailure.timedOut(SSHConnectionRunner.place(of: server), seconds: 15)
+            let at = Date(timeIntervalSinceNow: -300)
+            let record = ConnectionCallRecord(at: at, failure: failure, failingSince: at, caller: "claude in Drakkar")
+            store.show(record, of: "prod-logs")
         default:
             break
         }

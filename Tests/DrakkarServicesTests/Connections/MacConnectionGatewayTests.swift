@@ -30,6 +30,7 @@ private struct GatewayFixture {
             config: config,
             client: client,
             ssh: SSHConnectionRunner(folder: support, connections: config, processes: SystemProcessRunner()),
+            journal: ConnectionCallJournal(folder: support),
             callLimit: .seconds(600),
             idleLimit: idleLimit
         )
@@ -77,6 +78,30 @@ struct MacConnectionGatewayTests {
         #expect(shop.isError)
         let scratch = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.scratch))
         #expect(scratch.isError)
+        await fixture.gateway.stopAll()
+    }
+
+    @Test("Each call that reaches its server or fails to is kept with who called; a refused one is not")
+    func callsAreKept() async throws {
+        let fixture = try GatewayFixture()
+        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
+        try await fixture.saveServer()
+        let shop = ConnectionCaller.agent(.project(GatewayFixture.shop))
+        _ = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: shop)
+        #expect(journal.records().isEmpty)
+
+        try await fixture.config.bind(connection: "srv", to: ConnectionBinding(projects: [GatewayFixture.shop]))
+        _ = await fixture.gateway.call("srv", tool: "echo", arguments: ["text": "hi"], for: shop)
+        #expect(journal.records()["srv"]?.failure == nil)
+        #expect(journal.records()["srv"]?.caller == "claude in shop")
+
+        let dead = MCPStdioServer(command: "no-such-program-here")
+        let before = try #require(await fixture.config.snapshot().entry(named: "srv")?.current)
+        _ = try await fixture.config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(dead)), replacing: before)
+        _ = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: shop)
+        let failed = try #require(journal.records()["srv"])
+        #expect(failed.failure?.short == "Didn't start: no-such-program-here not found")
+        #expect(failed.failingSince == failed.at)
         await fixture.gateway.stopAll()
     }
 

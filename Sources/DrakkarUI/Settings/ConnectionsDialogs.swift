@@ -5,7 +5,7 @@ import DrakkarState
 
 /// Shows the dialogs of Settings › Connections over the Settings window, one at a time.
 ///
-/// A host's question comes by itself after a check found a host nobody trusted yet.
+/// A host's question comes by itself after the user's test found a host nobody trusted yet.
 final class ConnectionsDialogs {
     private struct Shown {
         var dialog: ConnectionsDialog
@@ -94,6 +94,15 @@ final class ConnectionsDialogs {
         let folder = draft.folder
         let body = ConnectionAddBody(draft: draft) { [store] in
             ConnectionNaming(snapshot: store.snapshot, folder: folder)
+        }
+        body.onTest = { [store] draft in await store.test(draft) }
+        body.onTrust = { [store] key, server in
+            do throws(AutomationActionError) {
+                try store.trust(key, of: server)
+                return nil
+            } catch {
+                return error.description
+            }
         }
         presentForm(
             dialog,
@@ -335,7 +344,6 @@ final class ConnectionsDialogs {
             try await store.save(server, replacing: nil)
             state.select(server.name)
             tell("\(server.name) added", detail: ConnectionsPage.noticeOfTools)
-            store.check(server.name, asksToTrust: true)
         }
     }
 
@@ -350,7 +358,8 @@ final class ConnectionsDialogs {
         changed.key = Self.serverKey(key)
         try await store.setSSHKey(key == .pasted ? input.keyText : nil, passphrase: input.passphrase, in: connection)
         try await store.save(Connection(name: connection, kind: .ssh(changed)), replacing: shown)
-        store.check(connection, asksToTrust: true)
+        // What a test found was about the key before.
+        store.forgetTest(connection)
     }
 
     private static func serverKey(_ choice: ConnectionKeyChoice) -> SSHServer.Key {

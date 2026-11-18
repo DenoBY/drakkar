@@ -287,6 +287,51 @@ struct ConnectionMCPClientTests {
         #expect(server.requests.map(\.path) == ["/mcp"])
     }
 
+    /// What the user's test of `srv` says in a few words.
+    private func testWords(_ fixture: Fixture, timeout: Duration = Fixture.answerLimit) async throws -> String {
+        let resolved = try await fixture.config.resolved(named: "srv")
+        switch await fixture.client(timeout: timeout).test(resolved) {
+        case .success(let tools): return "Started · \(tools.count)"
+        case .failure(let failure): return failure.short
+        }
+    }
+
+    @Test func aTestSaysWhatTheServerDidInAFewWords() async throws {
+        let silent = try Fixture()
+        _ = try await silent.saveStdio(.silent)
+        #expect(try await testWords(silent, timeout: .seconds(1)) == "No answer in 1 s")
+
+        let missing = try Fixture()
+        let server = MCPStdioServer(command: "no-such-program-here")
+        _ = try await missing.config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(server)), replacing: nil)
+        #expect(try await testWords(missing) == "Didn't start: no-such-program-here not found")
+
+        // Each server is kept for as long as its test: one let go stops listening.
+        let signIn = try Fixture()
+        let asks = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 401) }
+        try await signIn.saveHTTP(asks)
+        #expect(try await testWords(signIn) == "Needs sign-in")
+
+        let notMCP = try Fixture()
+        let page = try await FakeHTTPServer { _ in FakeHTTPServer.Response(status: 404) }
+        try await notMCP.saveHTTP(page)
+        #expect(try await testWords(notMCP) == "Not an MCP server")
+
+        let refuses = try Fixture()
+        _ = try await refuses.saveStdio(.refusesInitialize(message: "no such method"))
+        #expect(try await testWords(refuses) == "Not an MCP server")
+
+        let dies = try Fixture()
+        _ = try await dies.saveStdio(.dies(stderr: "npx: command not found"))
+        #expect(try await testWords(dies) == "Exited with code 3")
+
+        let answers = try Fixture()
+        let listing = try await FakeHTTPServer(handler: answering)
+        try await answers.saveHTTP(listing)
+        #expect(try await testWords(answers) == "Started · 1")
+        withExtendedLifetime((asks, page, listing)) {}
+    }
+
     @Test func anHTTPServerThatNeverAnswersTimesOut() async throws {
         let fixture = try Fixture()
         let server = try await FakeHTTPServer { _ in nil }

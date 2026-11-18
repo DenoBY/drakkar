@@ -114,7 +114,7 @@ struct AutomationToolsTab: View {
 
     var body: some View {
         // On the tab, not where `section` is set: that happens in several places, such as an Inbox item's button.
-        content.task { connections.checkServersOnce() }
+        content.task { connections.listToolsOnce() }
     }
 
     @ViewBuilder private var content: some View {

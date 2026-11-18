@@ -1065,16 +1065,19 @@ struct AutomationsConnectionsTests {
         fixture.connections.stop()
     }
 
-    @Test("A check says connecting, then what the server did")
+    @Test("A save tests nothing; the user's test says running, then what the server did")
     func check() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         let missing = Connection(name: "broken", kind: .mcpStdio(MCPStdioServer(command: "/nonexistent/drakkar-test")))
         try await store.save(missing, replacing: nil)
+        #expect(store.tests["broken"] == nil)
+        store.test("broken")
+        #expect(store.tests["broken"] == .running)
         #expect(
             await eventually {
-                if case .failed = store.statuses["broken"] { return true }
+                if case .failed = store.tests["broken"] { return true }
                 return false
             }
         )

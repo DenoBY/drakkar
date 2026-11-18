@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
+import DrakkarState
 
 /// What Add connection or Change key holds when its action runs; values go nowhere but Keychain.
 struct ConnectionFormInput {
@@ -27,6 +29,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     var onCancel: (() -> Void)?
     /// Runs on Return in a field.
     var onReturn: (() -> Void)?
+    /// Tests what the form holds; nothing is saved.
+    var onTest: ((ConnectionsStore.Draft) async -> ConnectionsStore.DraftResult)?
+    /// Trusts the key a test showed for a host; returns why it could not.
+    var onTrust: ((SSHHostKey, SSHServer) -> String?)?
 
     private(set) var mode: ConnectionAddMode
     private let isChangingKey: Bool
@@ -65,6 +71,13 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private let keyHint = ConnectionAddBody.hint("Stored in Keychain.")
     private let passphraseHint = ConnectionAddBody.hint("Stored in Keychain.")
     private let note = TextLabel("", font: Typography.row, color: Theme.Color.textMuted).wraps()
+    /// The test row under the last field, which Change key and a secret have not.
+    let testRow = ConnectionTestRowView()
+    /// What the last test found, until a field changes.
+    private var test: ConnectionsStore.DraftResult?
+    /// The host and the words of the test shown, for its Trust and its line.
+    private var tested: (server: SSHServer?, passed: String)?
+    private var testing: Task<Void, Never>?
 
     /// The example the empty config shows, the shape people paste.
     private static let configExample = """
@@ -145,20 +158,23 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             guard let self, let picked = ConnectionAddMode(rawValue: index) else { return }
             self.mode = picked
             self.saveProblem = nil
+            self.forgetTest()
             self.refresh()
         }
         for box in fields { box.field.delegate = self }
         for area in [config, keyText] {
             area.onChange = { [weak self] in
                 self?.saveProblem = nil
+                self?.forgetTest()
                 self?.refresh()
             }
             area.onCancel = { [weak self] in self?.onCancel?() }
         }
+        testRow.onTest = { [weak self] in self?.startTest() }
         [
             segments, intro, config, problem, nameLabel, hostLabel, portLabel, userLabel, keyLabel, valueLabel,
             passphraseLabel, serverName, secretName, host, port, user, value, passphrase, keySelect, keyText, valueHint,
-            keyHint, passphraseHint, note,
+            keyHint, passphraseHint, note, testRow,
         ]
         .forEach(addSubview)
         refreshKeySelect()
@@ -336,6 +352,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         )
         refreshReading(isMCP: isMCP)
         refreshProblem(isMCP: isMCP)
+        refreshTest()
         updateKeyLoop()
     }
 
@@ -406,8 +423,113 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     private func pick(_ choice: ConnectionKeyChoice) {
         key = choice
         saveProblem = nil
+        forgetTest()
         refreshKeySelect()
         refresh()
+    }
+
+    // MARK: - Test
+
+    /// Whether the form has the test row: Add connection of an MCP server or an SSH host; a secret has nothing to
+    /// test.
+    private var showsTestRow: Bool {
+        !isChangingKey && mode != .secret
+    }
+
+    /// What the test tries, `nil` until Host, User and Key are there, or JSON that reads as servers.
+    private var draft: ConnectionsStore.Draft? {
+        switch mode {
+        case .mcp:
+            guard case .servers(let servers, _) = reading else { return nil }
+            let values = Dictionary(uniqueKeysWithValues: secretRows.map { ($0.secret, $0.box.field.stringValue) })
+            return .mcp(servers, values: values)
+        case .ssh:
+            let hostName = host.typedText.trimmed
+            let userName = user.typedText.trimmed
+            guard !hostName.isEmpty, !userName.isEmpty, let number = Int(port.typedText.trimmed), let key,
+                key != .pasted || !keyText.text.trimmed.isEmpty
+            else { return nil }
+            let server = SSHServer(host: hostName, port: number, user: userName, key: Self.serverKey(key))
+            return .ssh(
+                server,
+                pastedKey: key == .pasted ? keyText.text : nil,
+                passphrase: passphrase.field.stringValue
+            )
+        case .secret:
+            return nil
+        }
+    }
+
+    private static func serverKey(_ choice: ConnectionKeyChoice) -> SSHServer.Key {
+        switch choice {
+        case .file(let path): .file(path)
+        case .pasted: .stored
+        }
+    }
+
+    /// Tests what the form holds; a change of a field while it runs drops what it finds.
+    private func startTest() {
+        guard let draft, let onTest else { return }
+        testing?.cancel()
+        var server: SSHServer?
+        var passed = ""
+        if case .ssh(let host, _, _) = draft {
+            server = host
+            passed = "Connected to \(ConnectionsPage.address(of: host, withPort: true))"
+        }
+        tested = (server, passed)
+        test = ConnectionsStore.DraftResult(state: .running)
+        refresh()
+        testing = Task { [weak self] in
+            let result = await onTest(draft)
+            guard !Task.isCancelled, let self else { return }
+            test = result
+            refresh()
+        }
+    }
+
+    /// Drops what a test found, as a field it tests changes.
+    private func forgetTest() {
+        testing?.cancel()
+        testing = nil
+        test = nil
+    }
+
+    private func refreshTest() {
+        testRow.isHidden = !showsTestRow
+        testRow.isReady = draft != nil
+        guard let test else {
+            testRow.show(nil)
+            return
+        }
+        var action: ChromeButton?
+        if let key = test.hostKey, let server = tested?.server {
+            let trust = ChromeButton("Trust", style: .secondary)
+            trust.onPress = { [weak self] in
+                guard let self else { return }
+                if let refused = onTrust?(key, server) {
+                    self.test = ConnectionsStore.DraftResult(
+                        state: .failed(ConnectionFailure(.other("Not trusted"), detail: refused))
+                    )
+                    refresh()
+                    return
+                }
+                startTest()
+            }
+            action = trust
+        }
+        testRow.show(test.state, passed: passedWords(test.state), action: action)
+    }
+
+    /// `Connected to deploy@example.com:22 · 0.4 s`, `Started · 14 tools`.
+    private func passedWords(_ state: ConnectionTestState) -> String {
+        guard case .passed(let pass) = state else { return "" }
+        switch pass {
+        case .connected(let seconds):
+            return "\(tested?.passed ?? "Connected") · \(ConnectionTestPass.seconds(seconds)) s"
+        case .started:
+            return pass.words
+        }
     }
 
     /// Tab goes through what shows, top to bottom.
@@ -436,6 +558,8 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     package func controlTextDidChange(_ notification: Notification) {
         saveProblem = nil
+        // The name is not what a test tries; every other field is.
+        if (notification.object as? NSTextField) !== serverName.field { forgetTest() }
         refresh()
     }
 
@@ -562,6 +686,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             labelled(keyLabel, top: Dims.formTop) { x, room in place(keySelect, x: x, width: room) }
             keyExtras()
             put(note, top: Dims.textTop, height: note.fittingHeight(width: inner))
+        }
+        // Under the last field, on the labels' left edge: 8 above it, as between the rows of fields.
+        if showsTestRow {
+            put(testRow, top: Dims.testTop, height: testRow.height(forWidth: inner))
         }
         if !problem.isHidden {
             put(problem, top: Dims.problemTop, height: problem.height(forWidth: inner))

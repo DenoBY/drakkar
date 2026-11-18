@@ -7,9 +7,11 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Settings › Connections: of servers in the files from an earlier launch only the row shown is asked, the first as
-/// the page opens, then the one chosen; Add connection takes a pasted JSON, gives the reason when it doesn't parse and
-/// waits for the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
+/// Settings › Connections: servers in the files from an earlier launch are asked nothing, the list has no status, a
+/// card tests on Test connection and its result goes with the card; Add connection takes a pasted JSON, gives the reason
+/// when it doesn't parse, tests what it holds and waits for the value of each `${NAME}`, which goes to Keychain and never
+/// to the file; Add saves without a test; a failed last call shows in its card and its notice opens it; a change from
+/// outside waits for Allow
 /// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
 /// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
 /// a folder made from Add takes a kebab-case name, a connection from its row's menu into its name and collapses, a
@@ -54,6 +56,9 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Components/ProjectChoiceMenu.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionDrag.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionTest.swift",
+            "Sources/DrakkarModel/MCP/ConnectionFailure.swift",
+            "Sources/DrakkarUI/Notices/NoticePresenter.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarState/App/AllowRow.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
@@ -66,9 +71,10 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarState/Automations/AutomationNotice.swift"
         ),
         summary:
-            "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
-            + "JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; Secret, SSH with Retry, delete in use with Undo, Import; a new "
+            "Settings › Connections: nothing is tested until Test connection, in the card and in Add; the list has no "
+            + "status; a failed last call shows in its card with a notice that opens it; JSON with ${NAME} waits for "
+            + "its value; invalid JSON gives the reason; a change "
+            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; a new "
             + "folder's name takes the keyboard from Search settings; Add connection… of a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
@@ -82,7 +88,7 @@ enum ConnectionsSettingsScenario {
         let connections = s.app.store.connections
         let settings = try await openPage(s)
 
-        try await checkOnlyShown(s, settings: settings, connections: connections)
+        try await testOnlyAsked(s, settings: settings, connections: connections)
         try await addJSON(s, settings: settings, connections: connections, live: live)
         try await outsideChange(s, settings: settings, connections: connections, live: live, allowed: allowed)
         try await invalidInPanel(s, settings: settings, live: live)
@@ -146,8 +152,11 @@ enum ConnectionsSettingsScenario {
         return ConnectionsConfig(folder: AppSupportFolder(url: support), keychain: ThrowawayKeychain())
     }
 
-    /// The page asks the row it shows and no other, and they go again so the rest starts from the empty page.
-    private static func checkOnlyShown(
+    /// Tests nothing until the user asks.
+    ///
+    /// The list has no status, the card tests on Test connection, and its result goes with the card. The servers go
+    /// again so the rest starts from the empty page.
+    private static func testOnlyAsked(
         _ s: ScenarioContext,
         settings: NSWindow,
         connections: ConnectionsStore
@@ -168,17 +177,39 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try s.ui.accessibleButton("Connections", in: settings))
         } expect: {
             try s.ui.requireSettingsPage("Connections", in: settings)
-            try requireStatuses(failed: ["alpha"], none: ["bravo", "charlie"], connections: connections, s: s)
-            try s.check(s.ui.showsText("failed", in: settings), "failed on the first", got: "not shown")
+            _ = try s.ui.accessibleButton("Test connection", in: settings)
+            try s.check(s.ui.showsText("MCP · URL", in: settings), "what each row is", got: "not shown")
         }
-        await s.shot("first-checked", of: settings)
+        try await s.step("Wait as long as a test of the port would take: nothing is tested") {
+            try await Task.sleep(for: .seconds(1))
+        } expect: {
+            try requireUntested(connections, s: s)
+            try s.check(!s.ui.showsText("failed", in: settings), "no status in the list", got: "failed shown")
+        }
+        await s.shot("list-no-dots", of: settings)
 
-        try await s.step("Click bravo") {
+        try await s.step("Click Test connection in the card of alpha") {
+            try s.user.press(try s.ui.accessibleButton("Test connection", in: settings))
+        } expect: {
+            guard case .failed(let failure)? = connections.tests["alpha"] else {
+                throw ScenarioCheckFailure(
+                    expected: "alpha's test failed, the port refusing",
+                    actual: "\(String(describing: connections.tests["alpha"]))"
+                )
+            }
+            try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
+            try s.check(s.ui.showsText(failure.detail, in: settings), "the reason in the box", got: "not shown")
+            _ = try s.ui.accessibleButton("Test again", in: settings)
+            try s.check(connections.tests["bravo"] == nil, "bravo not tested", got: "tested")
+        }
+        await s.shot("card-test-failed", of: settings)
+
+        try await s.step("Click bravo: alpha's result goes with its card") {
             try s.user.press(try s.ui.accessibleButton("bravo", in: settings))
         } expect: {
-            try requireStatuses(failed: ["alpha", "bravo"], none: ["charlie"], connections: connections, s: s)
+            try requireUntested(connections, s: s)
+            _ = try s.ui.accessibleButton("Test connection", in: settings)
         }
-        await s.shot("second-checked", of: settings)
 
         try await s.prepare("They leave the files") {
             let config = connectionsFiles(s)
@@ -191,24 +222,10 @@ enum ConnectionsSettingsScenario {
         }
     }
 
-    /// Fails unless the checks of `failed` ended with the port refusing and no name of `none` has a status.
-    private static func requireStatuses(
-        failed: [String],
-        none: [String],
-        connections: ConnectionsStore,
-        s: ScenarioContext
-    ) throws {
-        for name in failed {
-            guard case .failed = connections.statuses[name] else {
-                throw ScenarioCheckFailure(
-                    expected: "\(name) failed, the port refusing",
-                    actual: "\(String(describing: connections.statuses[name]))"
-                )
-            }
-        }
-        for name in none {
-            try s.check(connections.statuses[name] == nil, "no status on \(name)", got: "\(connections.statuses)")
-        }
+    /// Fails when a server was asked or a test shows: only the user's Test connection asks one.
+    private static func requireUntested(_ connections: ConnectionsStore, s: ScenarioContext) throws {
+        try s.check(connections.tests.isEmpty, "no test", got: "\(connections.tests)")
+        try s.check(connections.statuses.isEmpty, "no server asked", got: "\(connections.statuses)")
     }
 
     // MARK: - Add: JSON
@@ -252,7 +269,19 @@ enum ConnectionsSettingsScenario {
             s.user.type(typedValue, in: settings)
         } expect: {
             try requireAdd(s, enabled: true, in: settings)
+            try s.check(try s.ui.button("Test connection", in: settings).isEnabled, "the test link", got: "grey")
         }
+
+        try await s.step("Click Test connection in the dialog: nothing listens on that port") {
+            try s.user.press(try s.ui.button("Test connection", in: settings))
+        } expect: {
+            let text = dialogTexts(s, in: settings)
+            try s.check(text.contains("Couldn't reach the server"), "the reason beside the link", got: "\(text)")
+            _ = try s.ui.button("Test again", in: settings)
+            try s.check(s.ui.dialog("Add connection", in: settings) != nil, "the dialog stays", got: "closed")
+            try s.check(connections.entry(named: "tracker") == nil, "nothing added", got: "added")
+        }
+        await s.shot("add-test-failed", of: settings)
 
         try await s.step("Click Add") {
             try s.user.press(try s.ui.button("Add", in: settings))
@@ -263,17 +292,10 @@ enum ConnectionsSettingsScenario {
             try s.check(!file.contains(typedValue), "the value not in the file", got: "it is")
             let hasValue = try await connections.hasValue("TRACKER_KEY", in: "tracker")
             try s.check(hasValue, "the value in Keychain", got: "none")
-            guard case .failed = connections.statuses["tracker"] else {
-                throw ScenarioCheckFailure(
-                    expected: "the check ended with the port refusing",
-                    actual: "\(String(describing: connections.statuses["tracker"]))"
-                )
-            }
-            try s.check(
-                s.ui.showsText("failed", in: settings),
-                "failed in the panel",
-                got: s.ui.buttonSummary(in: settings)
-            )
+            // Add saves without a test: the card offers one.
+            try requireUntested(connections, s: s)
+            _ = try s.ui.accessibleButton("Test connection", in: settings)
+            try s.check(s.ui.showsText("Tools appear after a test", in: settings), "no tools yet", got: "not said")
         }
         await s.shot("added", of: settings)
     }
@@ -454,50 +476,91 @@ enum ConnectionsSettingsScenario {
             try requireAdd(s, enabled: true, in: settings)
         }
         await s.shot("add-ssh", of: settings)
-        try await s.step("Click Add: nothing answers on that port") {
+        try await s.step("Click Add: it saves without a test") {
             try s.user.press(try s.ui.button("Add", in: settings))
         } expect: {
             try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
             _ = try s.notice("prod-logs added", in: settings)
-            guard case .failed(let reason)? = connections.statuses["prod-logs"], reason.contains("Could not reach")
-            else {
+            try s.check(s.ui.showsText("Host", in: settings), "the fields of the panel", got: "not shown")
+            _ = try s.ui.accessibleButton("Test connection", in: settings)
+            try s.check(connections.tests.isEmpty, "no test", got: "\(connections.tests)")
+            try s.check(s.ui.showsText("SSH · 127.0.0.1", in: settings), "the row's line", got: "not shown")
+        }
+        await s.shot("card-before-test", of: settings)
+        try await s.step("Click Test connection: nothing answers on that port") {
+            try s.user.press(try s.ui.accessibleButton("Test connection", in: settings))
+        } expect: {
+            guard case .failed(let failure)? = connections.tests["prod-logs"] else {
                 throw ScenarioCheckFailure(
-                    expected: "failed with the host named",
-                    actual: "\(String(describing: connections.statuses["prod-logs"]))"
+                    expected: "the test failed, the port refusing",
+                    actual: "\(String(describing: connections.tests["prod-logs"]))"
                 )
             }
-            try s.check(s.ui.showsText("Host", in: settings), "the fields of the panel", got: "not shown")
-            let words = "Could not reach j.novak@127.0.0.1:1: "
-            try s.check(s.ui.showsText(startingWith: words, in: settings), "“\(words)…”", got: "not said")
-            try s.check(!reason.contains("\n") && !reason.contains(": ssh: "), "ssh's line as it is", got: reason)
-            _ = try s.ui.accessibleButton("Retry", in: settings)
+            try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
+            try s.check(s.ui.showsText(failure.detail, in: settings), "the box under it", got: "not shown")
+            try s.check(failure.detail.contains("127.0.0.1:1"), "the host and port named", got: failure.detail)
+            _ = try s.ui.accessibleButton("Test again", in: settings)
         }
-        await s.shot("ssh", of: settings)
-        try await retry(s, settings: settings, connections: connections)
+        await s.shot("card-test-failed-ssh", of: settings)
+        try await s.prepare("A host that lets the key in: its test went through") {
+            connections.show(.passed(.connected(seconds: 0.4)), of: "prod-logs")
+        }
+        try await s.step("Look at the test row") {
+        } expect: {
+            try s.check(s.ui.showsText("Connected · 0.4 s", in: settings), "Connected · 0.4 s", got: "not shown")
+        }
+        await s.shot("card-test-ok", of: settings)
+        try await lastCallFailed(s, settings: settings, connections: connections)
     }
 
-    /// Retry in the red box checks the connection again, as Add did; the box gives way to the check meanwhile.
-    private static func retry(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
-        try await s.prepare("An earlier check of prod-logs failed for another reason") {
-            connections.show(.failed(reason: "Earlier failure."), of: "prod-logs")
+    /// A call that did not get through shows in the card until one does, and a notice opens the card.
+    private static func lastCallFailed(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        let place = ConnectionFailure.SSHPlace(user: "j.novak", host: "127.0.0.1", port: 1, key: "the pasted key")
+        try await s.prepare("An agent's call of prod-logs timed out, as its gateway notes it") {
+            s.app.store.isSettingsInFront = true
+            let support = AppSupportFolder(url: s.root.url.appending(path: "support", directoryHint: .isDirectory))
+            ConnectionCallJournal(folder: support).note(
+                "prod-logs",
+                failure: .timedOut(place, seconds: 15),
+                caller: "claude in shop",
+                at: Date(timeIntervalSinceNow: -300)
+            )
+            await connections.refreshCalls()
         }
-        try await s.step("Look at the red box") {
+        var told: NoticeView?
+        try await s.step("Look at the notice") {
         } expect: {
-            try s.check(s.ui.showsText("Earlier failure.", in: settings), "the earlier reason", got: "not shown")
-            _ = try s.ui.accessibleButton("Retry", in: settings)
+            told = try s.notice("prod-logs: last call failed", saying: "Timed out after 15 s", in: settings)
         }
-        await s.shot("ssh-retry", of: settings)
-        try await s.step("Click Retry") {
-            try s.user.press(try s.ui.accessibleButton("Retry", in: settings))
+        await s.shot("last-call-notice", of: settings)
+        try await s.prepare("The pointer rests on the notice, which keeps it") {
+            s.app.store.noticeCenter.hold(.settings)
+        }
+        try await s.step("Click tracker") {
+            try s.user.press(try s.ui.accessibleButton("tracker", in: settings))
         } expect: {
-            guard case .failed(let reason)? = connections.statuses["prod-logs"], reason.contains("Could not reach")
-            else {
-                throw ScenarioCheckFailure(
-                    expected: "checked again: failed with the host named",
-                    actual: "\(String(describing: connections.statuses["prod-logs"]))"
-                )
-            }
-            try s.check(!s.ui.showsText("Earlier failure.", in: settings), "the earlier reason gone", got: "shown")
+            try s.check(connections.tests["prod-logs"] == nil, "the test gone with its card", got: "kept")
+        }
+        try await s.step("Click Open in the notice") {
+            let notice = try s.found(told, "the notice")
+            try s.user.press(try s.ui.button("Open", in: settings, inside: notice))
+        } expect: {
+            let line = "Last call failed · 5 min ago — Timed out after 15 s"
+            try s.check(s.ui.showsText(line, in: settings), "“\(line)”", got: "not shown")
+            try s.check(
+                s.ui.showsText(startingWith: "claude in shop called it at ", in: settings),
+                "who called, in the box",
+                got: "not shown"
+            )
+            _ = try s.ui.accessibleButton("Test again", in: settings)
+        }
+        await s.shot("last-call-failed", of: settings)
+        try await s.prepare("The pointer leaves the notices") {
+            s.app.store.noticeCenter.release(.settings)
         }
     }
 
@@ -556,7 +619,7 @@ enum ConnectionsSettingsScenario {
     ) async throws {
         let server = SSHServer(host: "127.0.0.1", port: 1, user: "j.novak", key: .stored)
         let key = SSHHostKey(line: "[127.0.0.1]:1 ssh-ed25519 AAAAexample", fingerprint: "SHA256:example")
-        try await s.prepare("A check finds a host nobody trusted yet") {
+        try await s.prepare("A test finds a host nobody trusted yet") {
             connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
         }
         try await s.step("Look at the question") {
@@ -568,15 +631,15 @@ enum ConnectionsSettingsScenario {
             try s.user.press(try s.ui.button("Cancel", in: settings))
         } expect: {
             try s.check(s.ui.dialog("Trust this server?", in: settings) == nil, "the question gone", got: "still up")
-            guard case .failed(let reason)? = connections.statuses["edge-logs"], reason.hasPrefix("Not connected")
-            else {
+            guard case .failed(let failure)? = connections.tests["edge-logs"], failure.cause == .notTrusted else {
                 throw ScenarioCheckFailure(
-                    expected: "failed: not connected",
-                    actual: "\(String(describing: connections.statuses["edge-logs"]))"
+                    expected: "the test ended: Server not trusted",
+                    actual: "\(String(describing: connections.tests["edge-logs"]))"
                 )
             }
+            _ = try s.ui.accessibleButton("Trust this server…", in: settings)
         }
-        try await s.prepare("A later check asks again") {
+        try await s.prepare("A later test asks again") {
             connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")
         }
         try await s.step("Click Trust") {

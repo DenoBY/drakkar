@@ -1,0 +1,111 @@
+import DrakkarModel
+import Foundation
+
+/// How the last call of each connection went, kept in the data folder: the app's gateway and the gateway of each
+/// automation run, a process of its own, write it, and Settings › Connections reads it.
+///
+/// A write holds a `flock` on a file beside it, so two processes that note calls at once do not drop one another's.
+package struct ConnectionCallJournal: Sendable {
+    /// The name of the file in the data folder.
+    package static let fileName = "connection-calls.json"
+    private static let lockName = "connection-calls.lock"
+    private static let log = DrakkarLog(.automations)
+
+    /// The file.
+    package let file: URL
+    private let lock: URL
+
+    /// Takes the journal of the data folder `folder`.
+    package init(folder: AppSupportFolder) {
+        file = folder.url.appending(path: Self.fileName, directoryHint: .notDirectory)
+        lock = folder.url.appending(path: Self.lockName, directoryHint: .notDirectory)
+    }
+
+    /// The last call of each connection, by name; empty when the file is missing or unreadable.
+    package func records() -> [String: ConnectionCallRecord] {
+        guard let data = try? JSONFile.read(file) else { return [:] }
+        do {
+            return try Self.decoder.decode([String: ConnectionCallRecord].self, from: data)
+        } catch {
+            Self.log.error("The journal of connection calls can't be read", error: error)
+            return [:]
+        }
+    }
+
+    /// Notes how a call of `connection` went.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's full name.
+    ///   - failure: Why it did not reach it, `nil` when it did.
+    ///   - caller: Who called, such as `claude in radar-reports`.
+    ///   - at: When it ended.
+    package func note(_ connection: String, failure: ConnectionFailure?, caller: String?, at: Date = Date()) {
+        change { records in
+            records[connection] = ConnectionCallRecord.after(
+                records[connection],
+                at: at,
+                failure: failure,
+                caller: caller
+            )
+        }
+    }
+
+    /// Forgets the calls of `connection`, as it is deleted.
+    package func forget(_ connection: String) {
+        change { records in records[connection] = nil }
+    }
+
+    /// Keeps the calls of renamed connections under their new names.
+    package func rename(_ renames: [(from: String, to: String)]) {
+        change { records in
+            for rename in renames {
+                records[rename.to] = records.removeValue(forKey: rename.from)
+            }
+        }
+    }
+
+    private func change(_ edit: (inout [String: ConnectionCallRecord]) -> Void) {
+        let path = lock.path(percentEncoded: false)
+        try? FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            Self.log.error("The journal of connection calls can't be locked", detail: String(cString: strerror(errno)))
+            return
+        }
+        defer { close(descriptor) }
+        flock(descriptor, LOCK_EX)
+        defer { flock(descriptor, LOCK_UN) }
+        var records = self.records()
+        let before = records
+        edit(&records)
+        guard records != before else { return }
+        let data: Data
+        do {
+            data = try Self.encoder().encode(records)
+        } catch {
+            Self.log.error("The journal of connection calls can't be written", error: error)
+            return
+        }
+        do throws(PersistenceError) {
+            try JSONFile.write(data, to: file, permissions: 0o600)
+        } catch {
+            Self.log.error("The journal of connection calls can't be written", error: error)
+        }
+    }
+
+    private static func encoder() -> JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return encoder
+    }
+
+    private static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
+    }
+}

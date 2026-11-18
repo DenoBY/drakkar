@@ -26,13 +26,14 @@ enum ConnectionsMetrics {
         trailing: Scale.length(8)
     )
     static let rowGap = Scale.length(10)
-    /// Where a row's name starts from its left edge: past the dot and the gap after it.
-    static let nameX = rowInsets.leading + Metrics.dotLarge + rowGap
-    /// A folder's header: `size-control` tall, its chevron centred under the rows' dots and its name at their
-    /// names' column.
+    /// Where a folder's header has its name, from the list's left edge: the column of the names of its rows, a level
+    /// in.
+    static let headerNameX = rowInsets.leading + SidebarGridMetrics.levelStep
+    /// A folder's header: `size-control` tall, its chevron at the rows' left edge and its name at the column of the
+    /// names of the rows in it.
     static let headerHeight = DesignTokens.Size.control
-    static let headerChevronLeading = rowInsets.leading + (Metrics.dotLarge - FlowsSettingsMetrics.chevron) / 2
-    static let headerChevronGap = nameX - headerChevronLeading - FlowsSettingsMetrics.chevron
+    static let headerChevronLeading = rowInsets.leading
+    static let headerChevronGap = headerNameX - headerChevronLeading - FlowsSettingsMetrics.chevron
     static let rowLineGap = Scale.length(1)
     static let rowSubSize = Scale.font(11.5)
     static let headDescriptionWidth = Scale.length(560)
@@ -152,9 +153,6 @@ struct SettingsConnectionsPage: View {
         .coordinateSpace(.named(Self.space))
         .background(MenuAnchor(box: pageAnchor))
         .background(Theme.Color.surfaceChrome.color)
-        .onChange(of: shownEntry?.name, initial: true) { _, shown in
-            if state.checksShownRow, let shown { store.checkOnce(shown) }
-        }
         // A drag the page leaves mid-way, as ⌘W with the button down, gets no release: it ends here.
         .onDisappear { state.endDrag() }
     }
@@ -347,7 +345,7 @@ struct SettingsConnectionsPage: View {
             dragging: item,
             rows: dragRows,
             list: state.listFrame,
-            nameX: rowLeft + ConnectionsMetrics.nameX
+            nameX: rowLeft + ConnectionsMetrics.headerNameX
         )
     }
 
@@ -418,9 +416,6 @@ struct SettingsConnectionsPage: View {
     @ViewBuilder private func ghostLabel(of item: ConnectionListItem) -> some View {
         switch item {
         case .connection(let name):
-            if let entry = store.entry(named: name) {
-                ConnectionDot(standing: model.standing(of: entry))
-            }
             Text(ConnectionName.short(of: name)).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
                 .lineLimit(1)
         case .folder(let name):
@@ -596,7 +591,9 @@ struct SettingsConnectionsPage: View {
             state.renameRequest = nil
             Task { state.renameRequest = entry.name }
         case "test":
-            store.check(entry.name, asksToTrust: true)
+            // The row's card is open already, as the menu selected it: the test shows in its row.
+            state.select(entry.name)
+            store.test(entry.name)
         case "delete":
             model.deleteConnection(entry.name)
         default:
@@ -605,7 +602,7 @@ struct SettingsConnectionsPage: View {
     }
 }
 
-/// A row of the list: the status dot, the name, and how the connection works or stands.
+/// A row of the list: the name, and what the connection is; an MCP server that waits for the user says so instead.
 private struct ConnectionRow: View {
     var model: SettingsModel
     var entry: ConnectionEntry
@@ -623,18 +620,16 @@ private struct ConnectionRow: View {
     }
 
     var body: some View {
-        let standing = model.standing(of: entry)
         HStack(spacing: ConnectionsMetrics.rowGap) {
-            ConnectionDot(standing: standing)
             VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
                 Text(ConnectionName.short(of: entry.name))
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Text(line(standing) + (bindingLabel.map { " · \($0)" } ?? ""))
+                Text(model.rowLine(of: entry) + (bindingLabel.map { " · \($0)" } ?? ""))
                     .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.rowSubSize))
-                    .foregroundStyle(lineColor(standing).color)
+                    .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -668,30 +663,12 @@ private struct ConnectionRow: View {
         return isHovered ? Theme.Color.surfaceSelectedInactive.color : .clear
     }
 
-    private func line(_ standing: ConnectionStanding) -> String {
-        switch standing {
-        case .connected, .plainSecret, .unchecked:
-            ConnectionsPage.kindLine(of: ConnectionsPage.version(of: entry))
-        default:
-            ConnectionStatusWords.word(of: standing)
-        }
-    }
-
     /// Who it goes to beside its folder's: outside folders its own, in a folder those beyond the folder's.
     private var bindingLabel: String? {
         let store = model.app.connections
         let given = Set(store.bindingNames(of: folder.map(store.snapshot.bindings.folder) ?? .none))
         let names = store.bindingNames(of: store.snapshot.binding(of: entry.name)).filter { !given.contains($0) }
         return ConnectionBindingWords.rowLabel(own: names, inFolder: folder != nil)
-    }
-
-    /// Muted, as the dot says the rest; the selected row's is brighter, and what waits for the user stays yellow.
-    private func lineColor(_ standing: ConnectionStanding) -> RGBA {
-        guard isSelected else { return Theme.Color.textMuted }
-        switch standing {
-        case .waitsForAllow, .needsSignIn: return Theme.Color.statusWaiting
-        default: return Theme.Color.textBody
-        }
     }
 
     private func select() {
@@ -703,66 +680,6 @@ private struct ConnectionRow: View {
         model.connectionsPage.select(entry.name)
         model.connectionsPage.contextMenu = ConnectionContextMenu(target: .connection(entry.name), point: point)
         model.openMenu = ConnectionMenu.row
-    }
-}
-
-/// The words and colours of a connection's status.
-enum ConnectionStatusWords {
-    static func word(of standing: ConnectionStanding) -> String {
-        switch standing {
-        case .unchecked: "not checked"
-        case .connecting: "connecting…"
-        case .connected: "connected"
-        case .failed: "failed"
-        case .needsSignIn: "needs sign-in"
-        case .waitsForAllow: "waits for Allow"
-        case .plainSecret: "in Keychain"
-        }
-    }
-
-    static func color(of standing: ConnectionStanding) -> RGBA {
-        switch standing {
-        case .failed: Theme.Color.statusError
-        case .needsSignIn, .waitsForAllow: Theme.Color.statusWaiting
-        case .connecting: Theme.Color.statusWorking
-        case .unchecked, .connected, .plainSecret: Theme.Color.textMuted
-        }
-    }
-}
-
-/// The status dot of a connection: 8 points, the live one with a halo, a ring where nothing connects.
-struct ConnectionDot: View {
-    var standing: ConnectionStanding
-
-    private var style: DotStyle {
-        switch standing {
-        case .connected: .done
-        case .failed: .error
-        case .needsSignIn, .waitsForAllow: .waiting
-        case .connecting: .working
-        case .plainSecret, .unchecked: .idle
-        }
-    }
-
-    var body: some View {
-        Group {
-            if let fill = style.fill {
-                Circle().fill(fill.color)
-            } else {
-                Circle().strokeBorder(Theme.Color.statusIdle.color, lineWidth: Metrics.idleRingWidth)
-            }
-        }
-        .frame(width: Metrics.dotLarge, height: Metrics.dotLarge)
-        .background {
-            if standing == .connecting {
-                Circle()
-                    .fill(Theme.Color.statusWorkingHalo.color)
-                    .frame(
-                        width: Metrics.dotLarge + Metrics.haloWidth * 2,
-                        height: Metrics.dotLarge + Metrics.haloWidth * 2
-                    )
-            }
-        }
     }
 }
 
@@ -805,19 +722,13 @@ private struct ConnectionsEmptyPane: View {
 extension SettingsModel {
     private static let connectionsLog = DrakkarLog(.automations)
 
-    /// Where `entry` stands, from its last check and the values Keychain has.
-    func standing(of entry: ConnectionEntry) -> ConnectionStanding {
+    /// Returns the second line of the row of `entry`: what it is, or for an MCP server what it waits for from the user.
+    func rowLine(of entry: ConnectionEntry) -> String {
         let store = app.connections
-        let secrets = ConnectionsPage.version(of: entry)?.secretNames ?? []
-        // Unknown values claim nothing: a row is not red just because Keychain was not asked yet.
-        let known = connectionsPage.values[entry.name]
-        let missing = known.flatMap { known in secrets.first { !known.contains($0) } }
-        return ConnectionsPage.standing(
-            of: entry,
-            status: store.statuses[entry.name],
-            missing: entry.current?.kind == .secret ? nil : missing,
-            asksToTrustNewKey: store.hostQuestions[entry.name]?.was != nil
-        )
+        var signIn = store.statuses[entry.name] == .needsSignIn
+        if store.failedCalls[entry.name]?.failure?.cause == .needsSignIn { signIn = true }
+        if case .failed(let failure) = store.tests[entry.name], failure.cause == .needsSignIn { signIn = true }
+        return ConnectionsPage.rowLine(of: entry, needsSignIn: signIn)
     }
 
     /// Opens Add connection, from this page or an automation's Tools tab; what it adds goes into `folder`, `nil` for

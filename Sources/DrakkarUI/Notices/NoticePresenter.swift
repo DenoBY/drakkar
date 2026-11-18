@@ -137,6 +137,8 @@ package final class NoticePresenter {
             action = open("Show", of: notice) { [store] in store.show(told) }
         case .foldersRenamed:
             action = open("Open Connections", of: notice) { [store] in store.show(told) }
+        case .callFailed:
+            action = open("Open", of: notice) { [store] in store.show(told) }
         case .archived(let item, _, let clearsAnswer):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
@@ -182,6 +184,7 @@ package final class NoticePresenter {
     private static func tone(of told: AutomationNotice) -> NoticeMessage.Tone {
         switch told {
         case .changed: .waiting
+        case .callFailed: .error
         case .inboxItem(_, _, _, let tone): tone
         case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .bound,
             .movedIntoBound:

@@ -70,7 +70,11 @@ package final class AppScreens {
         // Not during the pass that reads it: opening the window reads and changes more.
         Task { [weak self] in
             guard let self, store.connections.isPageToShow else { return }
+            let connection = store.connections.connectionToShow
             store.connections.pageShown()
+            if let connection, store.connections.entry(named: connection) != nil {
+                settingsModel.connectionsPage.select(connection)
+            }
             openSettings(page: SettingsPage.connections.rawValue)
         }
     }

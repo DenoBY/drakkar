@@ -27,6 +27,9 @@ package enum AutomationNotice: Sendable, Hashable {
     case bound(ConnectionBindingChange)
     /// A connection moved into a folder bound to a project, which stopped automations of others; `Undo` moves it back.
     case movedIntoBound(ConnectionBoundMove)
+    /// A call of an agent or an automation did not reach a connection, the first since one did; `Open` shows its
+    /// card.
+    case callFailed(connection: String, reason: String)
 
     /// The notice's two lines.
     package var words: (title: String, detail: String?) {
@@ -58,13 +61,15 @@ package enum AutomationNotice: Sendable, Hashable {
                 "Moved \(ConnectionName.short(of: move.connection)) to \(move.folder)",
                 "\(move.stopped.joined(separator: ", ")) stopped."
             )
+        case .callFailed(let connection, let reason):
+            ("\(ConnectionName.shown(connection)): last call failed", reason)
         }
     }
 
     /// Whether leaving unanswered counts as missed: a change waits for the user, a reply to their own action does not.
     var awaitsReaction: Bool {
         switch self {
-        case .changed, .inboxItem: true
+        case .changed, .inboxItem, .callFailed: true
         case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .bound,
             .movedIntoBound:
             false

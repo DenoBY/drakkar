@@ -23,6 +23,7 @@ enum ConnectionDialogMetrics {
     static let secretNameWidth = Scale.length(170)
     static let secretGap = Scale.length(8)
     static let problemTop = Scale.length(12)
+    static let testTop = Scale.length(8)
     static let hintGap = Scale.length(4)
     static let hintHeight = Scale.length(16)
     static let hintSize = Scale.font(11.5)
@@ -211,10 +212,17 @@ final class ConnectionTextView: NSTextView {
     }
 }
 
-/// A reason in a dialog: red on the error fill, what to do under it in body text.
+/// A reason in a dialog: red on the error fill, what to do under it in body text, then what a server wrote and the
+/// button that helps, when there are.
 final class ConnectionProblemBox: Surface {
     private let message = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
     private let fix = TextLabel("", font: Typography.row, color: Theme.Color.textBody).wraps()
+    private let output = TextLabel(
+        "",
+        font: DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize),
+        color: Theme.Color.textBody
+    ).wraps()
+    private var action: ChromeButton?
 
     init() {
         super.init(
@@ -224,6 +232,7 @@ final class ConnectionProblemBox: Surface {
         )
         addSubview(message)
         addSubview(fix)
+        addSubview(output)
     }
 
     @available(*, unavailable)
@@ -231,31 +240,155 @@ final class ConnectionProblemBox: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the reason and what to do.
-    func show(message: String, fix: String) {
+    /// Shows the reason and what to do; a server's last words and a button under them when given.
+    func show(message: String, fix: String, output: String = "", action: ChromeButton? = nil) {
         self.message.stringValue = message
         self.fix.stringValue = fix
+        self.output.stringValue = output
+        self.output.isHidden = output.isEmpty
+        self.fix.isHidden = fix.isEmpty
+        if self.action !== action {
+            self.action?.removeFromSuperview()
+            self.action = action
+            if let action { addSubview(action) }
+        }
         needsLayout = true
     }
 
     func height(forWidth width: CGFloat) -> CGFloat {
-        let insets = ConnectionDialogMetrics.problemInsets
-        let inner = width - insets.left - insets.right
-        return message.fittingHeight(width: inner) + fix.fittingHeight(width: inner) + insets.top + insets.bottom
+        arrange(width: width, apply: false)
     }
 
     override package func layout() {
         super.layout()
+        arrange(width: bounds.width, apply: true)
+    }
+
+    @discardableResult
+    private func arrange(width: CGFloat, apply: Bool) -> CGFloat {
         let insets = ConnectionDialogMetrics.problemInsets
-        let inner = bounds.width - insets.left - insets.right
-        let top = message.fittingHeight(width: inner)
-        message.frame = NSRect(x: insets.left, y: insets.top, width: inner, height: top)
-        fix.frame = NSRect(
-            x: insets.left,
-            y: insets.top + top,
-            width: inner,
-            height: fix.fittingHeight(width: inner)
-        )
+        let inner = width - insets.left - insets.right
+        var y = insets.top
+        for label in [message, fix, output] where !label.isHidden {
+            if label !== message { y += label === output ? DesignTokens.Space.s4 : 0 }
+            let height = label.fittingHeight(width: inner)
+            if apply { label.frame = NSRect(x: insets.left, y: y, width: inner, height: height) }
+            y += height
+        }
+        if let action {
+            y += DesignTokens.Space.s8
+            let size = action.intrinsicContentSize
+            if apply {
+                action.frame = NSRect(x: insets.left, y: y, width: size.width, height: DesignTokens.Size.control)
+            }
+            y += DesignTokens.Size.control
+        }
+        return y + insets.bottom
+    }
+}
+
+/// The test row of Add connection: `Test connection` on the labels' left edge, what the test found beside it, a dot
+/// and a caption, and a failure's box under it.
+final class ConnectionTestRowView: FlippedView {
+    /// Runs on `Test connection`.
+    var onTest: (() -> Void)?
+    private let link = ChromeButton("Test connection", style: .link)
+    private let dot = StatusDotView(.hidden, diameter: Metrics.dotLarge)
+    private let words = TextLabel("", font: DesignTokens.Text.caption.nsFont, color: Theme.Color.textBody)
+    private let box = ConnectionProblemBox()
+    /// Whether what is typed is enough to test: the link is grey until it is.
+    var isReady = false {
+        didSet { updateLink() }
+    }
+    private var isRunning = false
+
+    init() {
+        super.init(frame: .zero)
+        link.onPress = { [weak self] in self?.onTest?() }
+        link.setAccessibilityLabel("Test connection")
+        words.setAccessibilityIdentifier("connection.test.result")
+        box.isHidden = true
+        [link, dot, words, box].forEach(addSubview)
+        updateLink()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows what the test found, `nil` before any test.
+    ///
+    /// - Parameters:
+    ///   - state: The test's state.
+    ///   - passed: The words of a test that got through.
+    ///   - action: The button of the failure's box, such as Trust.
+    func show(_ state: ConnectionTestState?, passed: String = "", action: ChromeButton? = nil) {
+        isRunning = state == .running
+        link.title = state == nil ? "Test connection" : "Test again"
+        link.setAccessibilityLabel(link.title)
+        dot.pulses = isRunning
+        switch state {
+        case nil:
+            dot.style = .hidden
+            words.stringValue = ""
+        case .running:
+            dot.style = .working
+            words.stringValue = "Connecting…"
+            words.textColor = Theme.Color.textBody.nsColor
+        case .passed:
+            dot.style = .done
+            words.stringValue = passed
+            words.textColor = Theme.Color.textBody.nsColor
+        case .failed(let failure):
+            dot.style = .error
+            words.stringValue = failure.short
+            words.textColor = Theme.Color.statusError.nsColor
+        }
+        words.toolTip = words.stringValue.isEmpty ? nil : words.stringValue
+        if case .failed(let failure) = state {
+            box.show(message: failure.detail, fix: failure.fix, output: failure.output, action: action)
+            box.isHidden = false
+        } else {
+            box.isHidden = true
+        }
+        updateLink()
+        needsLayout = true
+    }
+
+    /// The words beside the link, for tests.
+    var result: String { words.stringValue }
+
+    private func updateLink() {
+        link.isEnabled = isReady && !isRunning
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        arrange(width: width, apply: false)
+    }
+
+    override package func layout() {
+        super.layout()
+        arrange(width: bounds.width, apply: true)
+    }
+
+    @discardableResult
+    private func arrange(width: CGFloat, apply: Bool) -> CGFloat {
+        let control = DesignTokens.Size.control
+        if apply {
+            let linkWidth = ceil(link.intrinsicContentSize.width)
+            link.frame = NSRect(x: 0, y: 0, width: linkWidth, height: control)
+            var x = linkWidth + DesignTokens.Space.s8
+            let side = Metrics.dotLarge
+            dot.frame = NSRect(x: x, y: (control - side) / 2, width: side, height: side)
+            x += side + DesignTokens.Space.s6
+            let height = words.fittingSize.height
+            words.frame = NSRect(x: x, y: (control - height) / 2, width: max(0, width - x), height: height)
+        }
+        guard !box.isHidden else { return control }
+        let height = box.height(forWidth: width)
+        if apply { box.frame = NSRect(x: 0, y: control + DesignTokens.Space.s8, width: width, height: height) }
+        return control + DesignTokens.Space.s8 + height
     }
 }
 

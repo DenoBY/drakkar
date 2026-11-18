@@ -223,8 +223,6 @@ package final class ConnectionsPageState {
     /// True from an Esc during a drag until the button goes up: the drag stays cancelled until then.
     @ObservationIgnored var isDragCancelled = false
     @ObservationIgnored let dragEscape = ConnectionDragEscape()
-    /// False for a screen that sets the statuses itself: the page then asks no server about the row it shows.
-    package var checksShownRow = true
 
     package init() {}
 

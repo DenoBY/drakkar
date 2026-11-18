@@ -653,12 +653,15 @@ final class AutomationToolBroker {
         case .failure(let refusal):
             return .error(refusal.description)
         case .success(let request):
-            return await gateway.call(
+            let result = await gateway.call(
                 request.connection,
                 tool: request.tool,
                 arguments: request.arguments,
                 for: .agent(caller.agent)
             )
+            // The gateway noted how it went; Settings › Connections and the notice need not wait for the watcher.
+            await app?.connections.refreshCalls()
+            return result
         }
     }
 

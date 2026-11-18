@@ -76,7 +76,7 @@ actor MCPHTTPChannel: MCPChannel {
             request.httpBody = try JSONEncoder().encode(message.json)
             let (bytes, response) = try await session.bytes(for: request)
             guard let response = response as? HTTPURLResponse else {
-                throw MCPClientError.failed("This address did not answer as an HTTP server.")
+                throw MCPClientError.notMCP("This address did not answer as an HTTP server.")
             }
             return (bytes, response)
         } catch let error as MCPClientError {
@@ -94,6 +94,9 @@ actor MCPHTTPChannel: MCPChannel {
             throw .needsSignIn
         case 300...399:
             throw .failed("The server redirects somewhere else (\(response.statusCode)). Use the final address.")
+        case 404, 405, 406, 415:
+            // The address answers, but no MCP endpoint is there.
+            throw .notMCP("The server answered with HTTP \(response.statusCode).")
         default:
             throw .failed("The server answered with HTTP \(response.statusCode).")
         }
@@ -115,7 +118,7 @@ actor MCPHTTPChannel: MCPChannel {
             throw .failed("The server's answer broke off: \(error.localizedDescription)")
         }
         guard let answer = Self.answer(in: body, wanted: wanted) else {
-            throw .failed("The server's answer can't be read.")
+            throw .notMCP("The server's answer can't be read.")
         }
         return answer
     }
@@ -153,7 +156,7 @@ actor MCPHTTPChannel: MCPChannel {
         } catch {
             throw .failed("The server's answer broke off: \(error.localizedDescription)")
         }
-        throw .failed("The server closed the stream without answering.")
+        throw .notMCP("The server closed the stream without answering.")
     }
 
     private static func answer(in text: Data, wanted: RPCRequestID) -> Result<JSONValue, RPCResponseError>? {

@@ -3,7 +3,9 @@ import DrakkarModel
 import DrakkarState
 import SwiftUI
 
-/// The right side of Settings › Connections: the name edited in place, the status, what the connection is, Delete.
+/// The right side of Settings › Connections: the name edited in place, who uses it, what the connection is, Delete.
+///
+/// What its test found shows while it is open: the next connection's card, or Settings opened again, starts without.
 struct ConnectionPane: View {
     var model: SettingsModel
     var entry: ConnectionEntry
@@ -12,7 +14,6 @@ struct ConnectionPane: View {
     private var store: ConnectionsStore { model.app.connections }
     private var state: ConnectionsPageState { model.connectionsPage }
     private var connection: Connection? { ConnectionsPage.version(of: entry) }
-    private var standing: ConnectionStanding { model.standing(of: entry) }
     private var isWaiting: Bool { entry.change != nil }
 
     var body: some View {
@@ -22,11 +23,11 @@ struct ConnectionPane: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch connection?.kind {
                     case .ssh(let server):
-                        ConnectionSSHBody(model: model, entry: entry, server: server, standing: standing)
+                        ConnectionSSHBody(model: model, entry: entry, server: server)
                     case .secret:
                         ConnectionSecretBody(model: model, entry: entry)
                     case .mcpStdio, .mcpHTTP:
-                        ConnectionServerBody(model: model, entry: entry, standing: standing)
+                        ConnectionServerBody(model: model, entry: entry)
                     case nil:
                         EmptyView()
                     }
@@ -42,6 +43,7 @@ struct ConnectionPane: View {
         .task(id: valuesKey) {
             await state.refreshValues(of: entry.name, secrets: connection?.secretNames ?? [], store: store)
         }
+        .onDisappear { [store, name = entry.name] in store.forgetTest(name) }
     }
 
     private var valuesKey: [String] {
@@ -111,14 +113,10 @@ struct ConnectionPane: View {
         state.renameProblem?.connection == entry.name ? state.renameProblem : nil
     }
 
+    /// Who uses it and who calls it: `Not used yet · radar-reports`; how it connects is in its test row.
     private var statusLine: some View {
         HStack(spacing: DesignTokens.Space.s6) {
-            ConnectionDot(standing: standing)
-            Text(ConnectionStatusWords.word(of: standing))
-                .foregroundStyle(ConnectionStatusWords.color(of: standing).color)
-            if case .mcpStdio = connection?.kind { toolCount }
-            if case .mcpHTTP = connection?.kind { toolCount }
-            ConnectionUsers(model: model, connection: entry.name, empty: "· Not used yet", lead: "· Used by ")
+            ConnectionUsers(model: model, connection: entry.name, empty: "Not used yet", lead: "Used by ")
             // Who calls it, seen here when the row is far up the list.
             if !boundNames.isEmpty {
                 Text("· \(ConnectionsStore.chip(boundNames))")
@@ -134,10 +132,6 @@ struct ConnectionPane: View {
     /// The names of the projects and of Scratch whose agents get it, its folder's with its own.
     private var boundNames: [String] {
         store.bindingNames(of: store.snapshot.binding(of: entry.name))
-    }
-
-    private var toolCount: some View {
-        Text("· \(ConnectionsPage.toolCount(store.tools[entry.name]?.count ?? 0))")
     }
 
     private var allowBox: some View {
@@ -213,11 +207,11 @@ struct ConnectionPane: View {
     }
 }
 
-/// The body of a panel for an MCP server: why it failed, its JSON, a row per secret and its tools.
+/// The body of a panel for an MCP server: its JSON and the test row under it, a row per secret, and its tools once a
+/// test listed them.
 private struct ConnectionServerBody: View {
     var model: SettingsModel
     var entry: ConnectionEntry
-    var standing: ConnectionStanding
     @Environment(\.settingsFonts) private var fonts
 
     private var store: ConnectionsStore { model.app.connections }
@@ -226,8 +220,6 @@ private struct ConnectionServerBody: View {
     private var isWaiting: Bool { entry.change != nil }
 
     var body: some View {
-        ConnectionReasonBox(model: model, entry: entry, standing: standing)
-        if standing == .needsSignIn { ConnectionSignInBox() }
         ConnectionBoundRow(model: model, target: .connection(entry.name))
         ConnectionSectionLabel(title: "Config") {
             Text(isWaiting ? "Read-only here until you allow it." : "A change reconnects when you leave the editor.")
@@ -238,21 +230,33 @@ private struct ConnectionServerBody: View {
         if let problem = state.configProblems[entry.name], !isWaiting {
             ConnectionConfigProblem(problem: problem)
         }
+        ConnectionTestRow(model: model, entry: entry)
+            .padding(.bottom, ConnectionsMetrics.propsBottom)
         ForEach(connection?.secretNames ?? [], id: \.self) { secret in
             ConnectionSecretRow(model: model, connection: entry.name, secret: secret)
         }
-        let tools = store.tools[entry.name] ?? []
+        let tools = store.tools[entry.name]
         ConnectionSectionLabel(title: "Tools") {
-            Text("\(tools.count)")
-                .font(fonts.monoSmall)
-                .foregroundStyle(Theme.Color.textMuted.color)
-        }
-        VStack(spacing: 0) {
-            ForEach(tools, id: \.name) { tool in
-                ConnectionToolRow(name: "\(entry.name).\(tool.name)", about: tool.description)
+            if let tools {
+                Text("\(tools.count)")
+                    .font(fonts.monoSmall)
+                    .foregroundStyle(Theme.Color.textMuted.color)
             }
         }
-        .padding(.bottom, ConnectionsMetrics.toolsBottom)
+        if let tools {
+            VStack(spacing: 0) {
+                ForEach(tools, id: \.name) { tool in
+                    ConnectionToolRow(name: "\(entry.name).\(tool.name)", about: tool.description)
+                }
+            }
+            .padding(.bottom, ConnectionsMetrics.toolsBottom)
+        } else {
+            Text("Tools appear after a test")
+                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .padding(.horizontal, ConnectionsMetrics.sideInset)
+                .padding(.bottom, ConnectionsMetrics.propsBottom)
+        }
     }
 
     private var shownJSON: String {
@@ -294,6 +298,8 @@ private struct ConnectionServerBody: View {
         }
         state.dropDraft(of: name)
         guard parsed != shown else { return }
+        // What a test found was about the config before.
+        store.forgetTest(name)
         Task {
             do throws(AutomationActionError) {
                 try await store.save(parsed, replacing: shown)
@@ -306,19 +312,18 @@ private struct ConnectionServerBody: View {
     }
 }
 
-/// The body of a panel for an SSH connection: the fields edited in place, the key, and what the agent gets.
+/// The body of a panel for an SSH connection: the fields edited in place, the key, the test row under them, and what
+/// the agent gets.
 private struct ConnectionSSHBody: View {
     var model: SettingsModel
     var entry: ConnectionEntry
     var server: SSHServer
-    var standing: ConnectionStanding
     @Environment(\.settingsFonts) private var fonts
 
     private var store: ConnectionsStore { model.app.connections }
     private var state: ConnectionsPageState { model.connectionsPage }
 
     var body: some View {
-        ConnectionReasonBox(model: model, entry: entry, standing: standing)
         ConnectionBoundRow(model: model, target: .connection(entry.name))
             .padding(.bottom, ConnectionsMetrics.propsRowGap)
         Grid(
@@ -329,7 +334,7 @@ private struct ConnectionSSHBody: View {
             GridRow {
                 label("Host")
                 HStack(spacing: ConnectionsMetrics.pairGap) {
-                    field(server.host, label: "Host", marksBad: marksHost) { update(host: $0) }
+                    field(server.host, label: "Host") { update(host: $0) }
                     pairLabel("Port")
                     field("\(server.port)", label: "Port") { update(port: $0) }
                         .frame(width: ConnectionsMetrics.portWidth)
@@ -347,7 +352,8 @@ private struct ConnectionSSHBody: View {
             }
         }
         .padding(.horizontal, ConnectionsMetrics.sideInset)
-        .padding(.bottom, ConnectionsMetrics.propsBottom)
+        ConnectionTestRow(model: model, entry: entry)
+            .padding(.bottom, ConnectionsMetrics.propsBottom)
         if let targets = model.connectionsSync?.targets, !targets.isEmpty { serverKeys(targets) }
         ConnectionHintLine(text: ConnectionsPage.sshHint)
     }
@@ -404,12 +410,6 @@ private struct ConnectionSSHBody: View {
         }
     }
 
-    /// A host that could not be reached shows in the field; a key question has no fault in the fields.
-    private var marksHost: Bool {
-        guard case .failed(let reason, _, _) = standing else { return false }
-        return reason.hasPrefix("Could not reach")
-    }
-
     private func label(_ text: String) -> some View {
         Text(text)
             .font(fonts.field)
@@ -421,19 +421,8 @@ private struct ConnectionSSHBody: View {
         Text(text).font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
     }
 
-    private func field(
-        _ value: String,
-        label: String,
-        marksBad: Bool = false,
-        commit: @escaping (String) -> Void
-    ) -> some View {
+    private func field(_ value: String, label: String, commit: @escaping (String) -> Void) -> some View {
         SettingsTextField(value: value, placeholder: "", width: nil, commit: commit)
-            .overlay {
-                if marksBad {
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
-                        .strokeBorder(Theme.Color.statusError.color)
-                }
-            }
             .disabled(entry.change != nil)
             .accessibilityLabel(label)
     }
@@ -473,6 +462,8 @@ private struct ConnectionSSHBody: View {
         }
         guard edited != shown else { return }
         let name = entry.name
+        // What a test found was about the fields before.
+        store.forgetTest(name)
         do throws(ConnectionConfigError) {
             var connection = try Connection.ssh(
                 name: name,
@@ -488,7 +479,6 @@ private struct ConnectionSSHBody: View {
                 do throws(AutomationActionError) {
                     try await store.save(connection, replacing: replacing)
                     state.changeProblems[name] = nil
-                    store.check(name, asksToTrust: true)
                 } catch {
                     state.changeProblems[name] = error.description
                 }
@@ -738,115 +728,5 @@ private struct ConnectionConfigProblem: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.statusErrorFill.color)
         .background(alignment: .top) { Theme.Color.statusError.color.frame(height: 1) }
-    }
-}
-
-/// The red box of a connection that failed: the reason, what to do, and the button that does it.
-private struct ConnectionReasonBox: View {
-    var model: SettingsModel
-    var entry: ConnectionEntry
-    var standing: ConnectionStanding
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        if case .failed(let reason, let fix, let action) = standing {
-            VStack(alignment: .leading, spacing: ConnectionsMetrics.reasonGap) {
-                Text(reason)
-                    .font(fonts.body)
-                    .fontWeight(.medium)
-                    .foregroundStyle(Theme.Color.statusError.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(fix)
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: DesignTokens.Space.s12) {
-                    button(action)
-                    // Trust this server… checks again itself.
-                    if action != .trustServer {
-                        SettingsLink(title: "Retry", font: fonts.field, hovers: true) { retry() }
-                    }
-                }
-            }
-            .modifier(ConnectionBox(fill: Theme.Color.statusErrorFill, border: Theme.Color.statusError))
-        }
-    }
-
-    @ViewBuilder private func button(_ action: ConnectionFix?) -> some View {
-        switch action {
-        case .changeSecret(let secret):
-            AllowButton(title: "Change secret", padding: ConnectionsMetrics.actionButtonPadding) {
-                model.connectionsPage.dialog = .secret(connection: entry.name, name: secret, isSet: false)
-            }
-        case .trustNewKey:
-            FlowBorderedButton {
-                model.connectionsPage.dialog = .trust(connection: entry.name)
-            } label: {
-                Text("Trust the new key…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            }
-            .accessibilityLabel("Trust the new key…")
-        case .trustServer:
-            FlowBorderedButton {
-                retry()
-            } label: {
-                Text("Trust this server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            }
-            .accessibilityLabel("Trust this server…")
-        case nil:
-            EmptyView()
-        }
-    }
-
-    /// Checks the connection again, as Add does; the box gives way to `connecting…` until the answer.
-    private func retry() {
-        model.app.connections.check(entry.name, asksToTrust: true)
-    }
-}
-
-/// The yellow box of a server that asks for a login: there is no Sign in, so it says how to set a key.
-private struct ConnectionSignInBox: View {
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: ConnectionsMetrics.reasonGap) {
-            Text(ConnectionsPage.signInReason)
-                .font(fonts.body)
-                .fontWeight(.medium)
-                .foregroundStyle(Theme.Color.statusWaiting.color)
-            Text(fix)
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textBody.color)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .modifier(ConnectionBox(fill: Theme.Color.promptFill, border: Theme.Color.promptBorder))
-    }
-
-    private var fix: AttributedString {
-        var text = AttributedString("Drakkar cannot sign in yet. Set a key instead: put it in the config as ")
-        var name = AttributedString("${NAME}")
-        name.font = fonts.mono
-        var example = AttributedString("\"headers\": { \"Authorization\": \"Bearer ${CHATS_KEY}\" }")
-        example.font = fonts.mono
-        text += name
-        text += AttributedString(", for example ")
-        text += example
-        text += AttributedString(". Drakkar then asks for the value and keeps it in Keychain.")
-        return text
-    }
-}
-
-/// The box of a reason in a panel: `margin: 0 20px 12px`, `padding: 10px 12px`, 8-point corners.
-private struct ConnectionBox: ViewModifier {
-    var fill: RGBA
-    var border: RGBA
-
-    func body(content: Content) -> some View {
-        content
-            .padding(ConnectionsMetrics.reasonInsets)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(fill.color))
-            .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(border.color))
-            .padding(.horizontal, ConnectionsMetrics.sideInset)
-            .padding(.bottom, ConnectionsMetrics.reasonBottom)
     }
 }

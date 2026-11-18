@@ -3,28 +3,6 @@ import DrakkarModel
 import DrakkarState
 import Foundation
 
-/// Where a connection stands, as its row and its panel say it.
-enum ConnectionStanding: Equatable {
-    /// Nobody asked the server yet.
-    case unchecked
-    case connecting
-    case connected
-    /// The reason, what to do about it, and the action that does it.
-    case failed(reason: String, fix: String, action: ConnectionFix?)
-    case needsSignIn
-    case waitsForAllow
-    /// A plain secret: there is nothing to connect to.
-    case plainSecret
-}
-
-/// The button of a panel's reason box.
-enum ConnectionFix: Equatable {
-    case changeSecret(String)
-    case trustNewKey
-    /// Nobody trusted the server's key yet: the button asks for it.
-    case trustServer
-}
-
 /// The words of Settings › Connections, worked out from what the store knows.
 package enum ConnectionsPage {
     static let noticeOfTools = "Turn on the tools you want in an automation’s Tools tab."
@@ -48,11 +26,6 @@ package enum ConnectionsPage {
         "Drakkar runs the command with its key, so the agent never sees the key. What the agent may do is limited by "
         + "that server user, for example no sudo and access to logs only."
     package static let renamedTaken = "Couldn’t save: there is already a connection named "
-    static let signInReason = "The server asks you to sign in."
-    static let signInFix =
-        "Drakkar cannot sign in yet. Set a key instead: put it in the config as ${NAME}, for example "
-        + "\"headers\": { \"Authorization\": \"Bearer ${CHATS_KEY}\" }. Drakkar then asks for the value and keeps it "
-        + "in Keychain."
 
     /// The rows of the list in the user's order, connections and folders mixed, each folder with what it holds
     /// unless it is collapsed; the name field of a new folder last.
@@ -125,64 +98,66 @@ package enum ConnectionsPage {
         }
     }
 
-    /// Where a connection stands.
+    /// Returns the second line of a row: what the connection is, `SSH · 198.51.100.2`.
+    ///
+    /// An MCP server that waits for the user says what for instead, `waits for Allow` or `needs sign-in`. No test or
+    /// call colours a row.
     ///
     /// - Parameters:
     ///   - entry: The connection.
-    ///   - status: How the last check went.
-    ///   - missing: The first of its secrets known to have no value.
-    ///   - asksToTrustNewKey: Whether its SSH host showed a key other than the one the user trusted.
-    /// - Returns: The standing.
-    static func standing(
-        of entry: ConnectionEntry,
-        status: MCPServerStatus?,
-        missing: String?,
-        asksToTrustNewKey: Bool
-    ) -> ConnectionStanding {
-        if entry.change != nil { return .waitsForAllow }
-        guard let connection = version(of: entry) else { return .unchecked }
-        if connection.kind == .secret { return .plainSecret }
-        if let missing {
-            return .failed(
-                reason: "\(missing) has no value yet.",
-                fix: "Set it in its row under the config.",
-                action: nil
-            )
+    ///   - needsSignIn: Whether its server asked for a sign-in the last time anyone talked to it.
+    /// - Returns: The words.
+    static func rowLine(of entry: ConnectionEntry, needsSignIn: Bool) -> String {
+        let connection = version(of: entry)
+        switch connection?.kind {
+        case .mcpStdio, .mcpHTTP:
+            if entry.change != nil { return "waits for Allow" }
+            if needsSignIn { return "needs sign-in" }
+        case .ssh, .secret, nil:
+            break
         }
-        switch status {
-        case nil: return .unchecked
-        case .connecting: return .connecting
-        case .connected: return .connected
-        case .needsSignIn:
-            guard let secret = connection.secretNames.first else { return .needsSignIn }
-            return .failed(
-                reason: "The server answered 401.",
-                fix: "The key may be wrong or expired: set a new one.",
-                action: .changeSecret(secret)
-            )
-        case .failed(let text):
-            let (reason, fix) = split(text)
-            return .failed(
-                reason: reason,
-                fix: fix ?? defaultFix(for: connection),
-                action: asksToTrustNewKey ? .trustNewKey : text == ConnectionsStore.notTrusted ? .trustServer : nil
-            )
+        return kindLine(of: connection)
+    }
+
+    /// The line beside the test link: what the test found, or the call that failed last.
+    ///
+    /// - Parameters:
+    ///   - shown: What the row shows.
+    ///   - passed: The words of a test that got through, as the card or the form puts them.
+    ///   - now: The current moment, for how long ago the call was.
+    /// - Returns: The words, `nil` before any test.
+    static func testLine(_ shown: ConnectionTestShown, passed: (ConnectionTestPass) -> String, now: Date) -> String? {
+        switch shown {
+        case .none: nil
+        case .test(.running): "Connecting…"
+        case .test(.passed(let pass)): passed(pass)
+        case .test(.failed(let failure)): failure.short
+        case .lastCall(let record):
+            "Last call failed · \(ago(record.at, now: now)) — \(record.failure?.short ?? "")"
         }
     }
 
-    /// Splits a failure into what happened and what to do: its first sentence and the rest.
-    static func split(_ text: String) -> (reason: String, fix: String?) {
-        guard let end = text.range(of: ". ") else { return (text, nil) }
-        return (String(text[..<text.index(after: end.lowerBound)]), String(text[end.upperBound...]))
+    /// `just now`, `5 min ago`, `today 14:02`: when something was, in the middle of a line.
+    static func ago(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return "just now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
+        let day = GitFormat.date(date, now: now, calendar: calendar)
+        return day.prefix(1).lowercased() + day.dropFirst()
     }
 
-    private static func defaultFix(for connection: Connection) -> String {
-        switch connection.kind {
-        case .mcpHTTP: "Check \"url\" in the config, or that the server is running."
-        case .mcpStdio: "Install the server, or check \"command\" in the config."
-        case .ssh: "Check Host, User and Port, and that this key is on the server."
-        case .secret: ""
-        }
+    /// The red box of a failed call: who called and when, what happened; what to do, and that it stays.
+    static func lastCallBox(_ record: ConnectionCallRecord, calendar: Calendar = .current) -> (
+        title: String, fix: String
+    ) {
+        let parts = calendar.dateComponents([.hour, .minute], from: record.at)
+        let time = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        // As the caller is named, `claude in radar-reports`: the agent's name is written small.
+        let who = record.caller ?? "a call"
+        let failure = record.failure
+        let stays = "The box stays until a call or a test gets through."
+        let fix = failure.map { $0.fix.isEmpty ? stays : "\($0.fix) \(stays)" } ?? stays
+        return ("\(who) called it at \(time). \(failure?.detail ?? "")", fix)
     }
 
     /// `2 tools`.
@@ -190,9 +165,9 @@ package enum ConnectionsPage {
         "\(count) tool\(count == 1 ? "" : "s")"
     }
 
-    /// `user@host`, with the port unless it is SSH's own.
-    static func address(of server: SSHServer) -> String {
-        "\(server.user)@\(server.host)\(server.port == 22 ? "" : ":\(server.port)")"
+    /// `user@host`, with the port unless it is SSH's own or `withPort` asks for it.
+    static func address(of server: SSHServer, withPort: Bool = false) -> String {
+        "\(server.user)@\(server.host)\(server.port == 22 && !withPort ? "" : ":\(server.port)")"
     }
 
     /// `command npx logs-mcp` and the like: all a connection runs and sends, for the Allow box.
