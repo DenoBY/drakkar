@@ -4,18 +4,15 @@ import DrakkarServices
 import Foundation
 import Observation
 
-/// The lines around a match that Find in files previews.
+/// The file of a match that Find in files previews.
 package nonisolated struct SearchPreview: Sendable, Equatable {
-    /// One-based number of the first line.
+    /// One-based number of the first line: 1 for the whole file, the match's line when only that line is known.
     package var first: Int
     package var lines: [String]
-    /// The colours of each line, worked out with the file above it; `nil` when the file was not read.
-    package var tokens: [[SyntaxToken]]?
 
-    package init(first: Int, lines: [String], tokens: [[SyntaxToken]]? = nil) {
+    package init(first: Int, lines: [String]) {
         self.first = first
         self.lines = lines
-        self.tokens = tokens
     }
 }
 
@@ -237,46 +234,89 @@ package final class FileSearch {
         isTruncated = false
     }
 
-    /// Lines around a hit for the preview: the open tab's text if the file is open, else the disk.
+    /// The file of a hit for the preview: the open tab's text if the file is open, else the disk.
     ///
-    /// - Returns: The lines, with the colours of each worked out with the file above them.
-    package func preview(of hit: SearchHit, around count: Int) async -> SearchPreview {
+    /// - Returns: Every line of the file, uncoloured; the hit's own line alone, numbered as in the file, when the
+    ///   file is larger than the editor opens, cannot be read, or no longer reaches the hit's line.
+    package func preview(of hit: SearchHit) async -> SearchPreview {
         guard let copy, let store else { return SearchPreview(first: hit.line, lines: [hit.text]) }
         if let open = store.tabs.first(where: { $0.copy == copy && $0.path == hit.path }), open.content == .text {
-            return await Self.lines(around: hit, count: count, in: open.buffer)
+            return await Self.file(of: hit, in: open.buffer)
         }
         // A hit in a dump larger than the editor opens shows its own line, without reading the dump.
         let snapshot = try? await files.snapshot(copy.appending(path: hit.path), readingAtMost: TextFormat.maximumBytes)
         guard case .bytes(let data) = snapshot else { return SearchPreview(first: hit.line, lines: [hit.text]) }
-        return await Self.lines(around: hit, count: count, in: data)
+        return await Self.file(of: hit, in: data)
     }
 
-    /// Decodes a file and takes the lines around a hit, off the main actor: a long file would
-    /// hold up typing.
+    /// Decodes a file and splits it into lines, off the main actor: a long file would hold up typing.
     @concurrent
-    nonisolated static func lines(around hit: SearchHit, count: Int, in data: Data) async -> SearchPreview {
+    nonisolated static func file(of hit: SearchHit, in data: Data) async -> SearchPreview {
         guard let decoded = try? TextFormat.decode(data) else {
             return SearchPreview(first: hit.line, lines: [hit.text])
         }
-        return window(around: hit, count: count, in: decoded.text)
+        return lines(of: hit, in: decoded.text)
     }
 
-    /// Takes the lines around a hit in an open tab's text, off the main actor.
+    /// Splits an open tab's text into lines, off the main actor.
     @concurrent
-    nonisolated static func lines(around hit: SearchHit, count: Int, in text: String) async -> SearchPreview {
-        window(around: hit, count: count, in: text)
+    nonisolated static func file(of hit: SearchHit, in text: String) async -> SearchPreview {
+        lines(of: hit, in: text)
     }
 
-    private nonisolated static func window(around hit: SearchHit, count: Int, in text: String) -> SearchPreview {
-        let all = FilesStore.lines(text)
-        let start = max(1, min(hit.line - 3, all.count - count + 1))
-        let end = min(all.count, start + count - 1)
-        guard start <= end else { return SearchPreview(first: hit.line, lines: [hit.text]) }
-        // Coloured with the whole file above: a line alone loses PHP's opening tag and a doc comment's start.
-        let tokens = SyntaxLanguage.forPath(hit.path).map {
-            SyntaxHighlighter.tokens(ofLines: all[..<end], from: start, language: $0)
+    private nonisolated static func lines(of hit: SearchHit, in text: String) -> SearchPreview {
+        var all = FilesStore.lines(text)
+        // The line break that ends the file starts no line of its own.
+        if all.count > 1, all.last?.isEmpty == true { all.removeLast() }
+        guard all.indices.contains(hit.line - 1) else { return SearchPreview(first: hit.line, lines: [hit.text]) }
+        return SearchPreview(first: 1, lines: all)
+    }
+
+    /// Colours the lines `range` (one-based) of a preview's whole file, each worked out with the file above it,
+    /// off the main actor: a line alone loses PHP's opening tag and a doc comment's start.
+    ///
+    /// - Returns: The colours by line number; none when the preview holds one line, not the file, its language has
+    ///   no colours, or the file up to the last line is longer than the highlighter reads.
+    @concurrent
+    package nonisolated static func colours(
+        of preview: SearchPreview,
+        lines range: ClosedRange<Int>,
+        path: String
+    ) async -> [Int: [SyntaxToken]] {
+        guard preview.first == 1, let language = SyntaxLanguage.forPath(path) else { return [:] }
+        let start = max(1, range.lowerBound)
+        let end = min(preview.lines.count, range.upperBound)
+        guard start <= end else { return [:] }
+        // Past the highlighter's limit it colours nothing: the lines keep the colours they have.
+        let length = preview.lines[..<end].reduce(end - 1) { $0 + ($1 as NSString).length }
+        guard length <= SyntaxHighlighter.maximumLength else { return [:] }
+        let tokens = SyntaxHighlighter.tokens(ofLines: preview.lines[..<end], from: start, language: language)
+        return Dictionary(uniqueKeysWithValues: zip(start...end, tokens))
+    }
+
+    /// The query's matches in the lines `range` (one-based) of a preview, off the main actor and within one time
+    /// limit for all of them; lines past the limit get none.
+    @concurrent
+    package nonisolated static func matches(
+        in preview: SearchPreview,
+        lines range: ClosedRange<Int>,
+        query: TextQuery
+    ) async -> [Int: [NSRange]] {
+        let deadline = ContinuousClock.now + TextQuery.timeLimit
+        guard let expression = query.expression else { return [:] }
+        var found: [Int: [NSRange]] = [:]
+        let last = preview.first + preview.lines.count - 1
+        guard max(range.lowerBound, preview.first) <= min(range.upperBound, last) else { return [:] }
+        for number in max(range.lowerBound, preview.first)...min(range.upperBound, last) {
+            guard case .found(let ranges) = TextQuery.search(
+                in: preview.lines[number - preview.first],
+                with: expression,
+                watchingProgress: query.isRegex,
+                until: deadline
+            ) else { break }
+            if !ranges.isEmpty { found[number] = ranges }
         }
-        return SearchPreview(first: start, lines: Array(all[(start - 1)..<end]), tokens: tokens)
+        return found
     }
 
     /// Opens a hit in the editor: ↵ in its tab or in place of the active one, ⌘↵ in a new tab.

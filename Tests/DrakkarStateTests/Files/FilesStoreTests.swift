@@ -940,7 +940,7 @@ struct FilesStoreTests {
         #expect(store.renamedIn[copy] == nil)
     }
 
-    @Test("The preview of a hit reads the lines around it, but not from a file too large to open")
+    @Test("The preview of a hit reads its whole file, but not a file too large to open")
     func previewSkipsLargeFiles() async throws {
         let (store, project) = await makeStore()
         files.put(url(project, "a.py"), "one\norder\nthree\n")
@@ -957,13 +957,31 @@ struct FilesStoreTests {
         await search.run()
         let small = try #require(search.hits.first { $0.path == "a.py" })
         let large = try #require(search.hits.first { $0.path == "dump.log" })
-        #expect(await search.preview(of: small, around: 3).lines == ["one", "order", "three"])
+        #expect(await search.preview(of: small) == SearchPreview(first: 1, lines: ["one", "order", "three"]))
         let before = files.bytesRead.withLock { $0 }
-        let preview = await search.preview(of: large, around: 3)
-        #expect(preview.first == 1)
-        #expect(preview.lines == ["order"])
-        #expect(preview.tokens == nil)
+        let preview = await search.preview(of: large)
+        #expect(preview == SearchPreview(first: 1, lines: ["order"]))
         #expect(files.bytesRead.withLock { $0 } == before)
+    }
+
+    @Test("A preview colours and lights the lines asked for, each with the file above it")
+    func previewColoursLinesAsked() async {
+        let preview = SearchPreview(first: 1, lines: ["<?php", "/**", " * order", " */", "$order = 1;", "echo $order;"])
+        let colours = await FileSearch.colours(of: preview, lines: 3...4, path: "a.php")
+        #expect(colours.keys.sorted() == [3, 4])
+        // The doc comment began two lines up: its middle is coloured as a comment, not as code.
+        #expect(colours[3]?.isEmpty == false)
+        let all = await FileSearch.colours(of: preview, lines: 1...99, path: "a.php")
+        #expect(all.keys.sorted() == Array(1...6))
+        #expect(all[3] == colours[3])
+        let matches = await FileSearch.matches(in: preview, lines: 1...6, query: TextQuery("order"))
+        #expect(matches == [
+            3: [NSRange(location: 3, length: 5)], 5: [NSRange(location: 1, length: 5)],
+            6: [NSRange(location: 6, length: 5)],
+        ])
+        let line = SearchPreview(first: 7, lines: ["order"])
+        #expect(await FileSearch.colours(of: line, lines: 7...7, path: "a.php").isEmpty)
+        #expect(await FileSearch.matches(in: line, lines: 1...99, query: TextQuery("order")) == [7: [NSRange(location: 0, length: 5)]])
     }
 
     @Test("Shutdown stops watching without writing: a Don't save answer is kept")

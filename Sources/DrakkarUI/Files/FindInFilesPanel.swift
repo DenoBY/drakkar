@@ -445,21 +445,21 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         let query = search.query
         previewTask = Task { [weak self] in
             guard let self else { return }
-            let lines = await self.search.preview(of: hit, around: FilesMetrics.findPreviewLines)
-            let others = await Self.matches(in: lines.lines, query: query)
+            let file = await self.search.preview(of: hit)
+            // The lines in sight first, as the file above them colours them; the rest of the file after it shows,
+            // for scrolling.
+            let reach = FilesMetrics.findPreviewLines
+            let near = max(1, hit.line - reach)...(hit.line + reach)
+            let colours = await FileSearch.colours(of: file, lines: near, path: hit.path)
+            let matches = await FileSearch.matches(in: file, lines: near, query: query)
             guard !Task.isCancelled else { return }
-            self.preview.show(hit, lines, query: query, others: others)
-        }
-    }
-
-    /// The query's matches in each preview line, off the main actor and within one time limit
-    /// for all of them; lines past the limit get none.
-    @concurrent
-    private nonisolated static func matches(in lines: [String], query: TextQuery) async -> [[NSRange]] {
-        let deadline = ContinuousClock.now + TextQuery.timeLimit
-        return lines.map { line in
-            if case .found(let ranges) = query.search(in: line, until: deadline) { return ranges }
-            return []
+            self.preview.show(hit, file, colours: colours, matches: matches)
+            let whole = file.first...(file.first + file.lines.count - 1)
+            guard whole != near.clamped(to: whole) else { return }
+            let allColours = await FileSearch.colours(of: file, lines: whole, path: hit.path)
+            let allMatches = await FileSearch.matches(in: file, lines: whole, query: query)
+            guard !Task.isCancelled else { return }
+            self.preview.colour(allColours, matches: allMatches)
         }
     }
 
@@ -856,126 +856,6 @@ enum HitText {
             result.addAttribute(.backgroundColor, value: fill.nsColor, range: match)
         }
         return result
-    }
-}
-
-/// The selected match in its file: a header with the path and a few lines around it.
-private final class HitPreview: FlippedView {
-    private let header = Surface(background: Theme.Color.surfaceSidebar)
-    private let icon = FileIconView(outlineSize: FilesMetrics.tabIcon)
-    private let title = TextLabel("", font: FilesFonts.pathCaption, color: Theme.Color.textMuted)
-    private var hit: SearchHit?
-    private var first = 1
-    private var lines: [String] = []
-    private var query = TextQuery()
-    private var rendered: [NSAttributedString] = []
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
-        header.dividers = [.bottom]
-        [icon, title].forEach(header.addSubview)
-        addSubview(header)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ hit: SearchHit, _ preview: SearchPreview, query: TextQuery, others: [[NSRange]]) {
-        self.hit = hit
-        first = preview.first
-        lines = preview.lines
-        self.query = query
-        icon.content = FileIconContent(fileName: hit.path)
-        // Colours and matches are worked out here, once per hit; drawing only paints.
-        let language = SyntaxLanguage.forPath(hit.path)
-        rendered = lines.enumerated().map { offset, line in
-            HitText.attributed(
-                line,
-                match: preview.first + offset == hit.line ? hit.range : nil,
-                current: true,
-                language: language,
-                tokens: preview.tokens.flatMap { $0.indices.contains(offset) ? $0[offset] : nil },
-                trimLeading: false,
-                others: others.indices.contains(offset) ? others[offset] : []
-            )
-        }
-        let folder = (hit.path as NSString).deletingLastPathComponent
-        let font = title.font ?? FilesFonts.monoSmall
-        let text = NSMutableAttributedString(
-            string: folder.isEmpty ? "" : folder + "/",
-            attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-        )
-        text.append(
-            NSAttributedString(
-                string: (hit.path as NSString).lastPathComponent,
-                attributes: [.font: font, .foregroundColor: Theme.Color.textPrimary.nsColor]
-            )
-        )
-        text.append(
-            NSAttributedString(
-                string: ":\(hit.line)",
-                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-            )
-        )
-        title.attributedStringValue = text
-        needsLayout = true
-        needsDisplay = true
-    }
-
-    override package func layout() {
-        super.layout()
-        let height = FilesMetrics.findPreviewHeader
-        header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: height)
-        let x = FilesMetrics.panelInset
-        icon.frame = NSRect(x: x, y: (height - FileIcon.slot) / 2, width: FileIcon.slot, height: FileIcon.slot)
-        place(title, x: x + FileIcon.slot + DesignTokens.Space.s8, height: height, width: bounds.width - x * 2)
-    }
-
-    override package func draw(_ dirtyRect: NSRect) {
-        Theme.Color.surfaceTerminal.nsColor.setFill()
-        bounds.intersection(dirtyRect).fill()
-        guard let hit else { return }
-        let font = FilesFonts.codeSmall
-        let lineHeight = DesignTokens.Text.code.lineHeight
-        var y = FilesMetrics.findPreviewHeader + DesignTokens.Space.Base.s4
-        for offset in lines.indices {
-            let number = first + offset
-            let here = number == hit.line
-            if here {
-                Theme.Color.surfaceChrome.nsColor.setFill()
-                NSRect(x: 0, y: y, width: bounds.width, height: lineHeight).fill()
-            }
-            let numberText = NSAttributedString(
-                string: "\(number)",
-                attributes: [
-                    .font: font, .foregroundColor: (here ? Theme.Color.textBody : Theme.Color.textFaint).nsColor,
-                ]
-            )
-            let numberSize = numberText.size()
-            numberText.draw(
-                at: NSPoint(
-                    x: FilesMetrics.previewNumberColumn - FilesMetrics.previewNumberPadding - numberSize.width,
-                    y: y + (lineHeight - numberSize.height) / 2
-                )
-            )
-            guard rendered.indices.contains(offset) else { break }
-            let text = rendered[offset]
-            let size = text.size()
-            text.draw(
-                with: NSRect(
-                    x: FilesMetrics.previewNumberColumn,
-                    y: y + (lineHeight - size.height) / 2,
-                    width: bounds.width - FilesMetrics.previewNumberColumn,
-                    height: size.height
-                ),
-                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
-            )
-            y += lineHeight
-        }
     }
 }
 
