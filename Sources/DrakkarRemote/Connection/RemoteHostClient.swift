@@ -248,6 +248,7 @@ package actor RemoteHostClient {
                 guard await disconnected(&changes) else { return }
                 let reason = await link.ended(transport)
                 guard !Task.isCancelled else { return }
+                logDrop(reason)
                 if let reason, !reason.retriesOnItsOwn {
                     await needsUser(.ssh(reason), &state)
                 } else {
@@ -443,7 +444,66 @@ package actor RemoteHostClient {
     private func publish(_ status: Status) {
         guard status != self.status else { return }
         self.status = status
+        logChange(to: status)
         statusContinuation.yield(status)
         for observer in observers.values { observer.yield(status) }
+    }
+
+    // MARK: - Log
+
+    private static let log = DrakkarLog(.remote)
+
+    /// The machine as the log names it: the start of its host id, which holds no user data, unlike its name and
+    /// address; `new` before its first install.
+    private var machine: String {
+        expectedHost.map { "host \($0.rawValue.prefix(8))" } ?? "new host"
+    }
+
+    /// Writes a change of where the machine is: each one once, as `publish` drops a status that did not change.
+    private func logChange(to status: Status) {
+        switch status {
+        case .stopped: Self.log.info("Server \(machine): stopped")
+        case .connecting: Self.log.info("Server \(machine): connecting")
+        case .online(let result): Self.log.notice("Server \(machine): online, build \(result.build)")
+        case .reconnecting: Self.log.notice("Server \(machine): reconnecting")
+        case .offline: Self.log.notice("Server \(machine): offline")
+        case .updating: Self.log.notice("Server \(machine): installing this build's host")
+        case .needsAttention(let problem):
+            Self.log.error(
+                "Server \(machine): needs the user, \(Self.kind(of: problem))",
+                detail: Self.words(of: problem)
+            )
+        }
+    }
+
+    /// Writes why a connection that was online dropped.
+    ///
+    /// - Parameter reason: What ssh told, its last lines in the detail; `nil` when the host stopped answering.
+    private func logDrop(_ reason: SSHFailure?) {
+        guard let reason else {
+            Self.log.notice("Server \(machine): the connection dropped, the host stopped answering")
+            return
+        }
+        Self.log.notice("Server \(machine): the connection dropped, \(LogErrorKind.of(reason))", detail: "\(reason)")
+    }
+
+    /// The problem's kind, logged in the clear.
+    private static func kind(of problem: Problem) -> String {
+        switch problem {
+        case .ssh(let failure): "ssh \(LogErrorKind.of(failure))"
+        case .refused(let error): "refused \(LogErrorKind.of(error))"
+        case .wrongHost: "another host answered"
+        case .install(let failure): "install \(LogErrorKind.of(failure))"
+        }
+    }
+
+    /// What the problem carries, such as ssh's last lines.
+    private static func words(of problem: Problem) -> String {
+        switch problem {
+        case .ssh(let failure): "\(failure)"
+        case .refused(let error): "\(error)"
+        case .wrongHost(let host): "host \(host.rawValue.prefix(8))"
+        case .install(let failure): "\(failure)"
+        }
     }
 }

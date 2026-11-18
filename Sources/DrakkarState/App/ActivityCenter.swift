@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Observation
 
@@ -207,6 +208,7 @@ package final class ActivityCenter {
             startedAt: .now
         )
         let id = activity.id
+        Self.log.info("An activity began \(Self.words(activity))", detail: title)
         if threshold <= .zero {
             activity.isDue = true
         } else {
@@ -229,7 +231,16 @@ package final class ActivityCenter {
 
     /// Ends the activity `id`; nothing for one ended already.
     package func end(_ id: UUID) {
+        guard let activity = activities.first(where: { $0.id == id }) else { return }
         activities.removeAll { $0.id == id }
+        let seconds = (ContinuousClock.now - activity.startedAt).components.seconds
+        Self.log.info("An activity ended after \(seconds) s \(Self.words(activity))", detail: activity.title)
+    }
+
+    /// Writes that the activity `id` failed with `error`; it ends as ever.
+    package func failed(_ id: UUID, with error: any Error) {
+        guard let activity = activities.first(where: { $0.id == id }) else { return }
+        Self.log.error("An activity failed \(Self.words(activity))", error: error, context: activity.title)
     }
 
     /// Cancel: stops the activity `id` and takes it out of the corner at once.
@@ -237,10 +248,19 @@ package final class ActivityCenter {
     /// - Returns: The reply that tells it stopped; `nil` when it cannot be stopped or has ended.
     @discardableResult
     package func cancel(_ id: UUID) -> ActivityCancel? {
-        guard let cancel = activities.first(where: { $0.id == id })?.cancel else { return nil }
+        guard let activity = activities.first(where: { $0.id == id }), let cancel = activity.cancel else { return nil }
+        Self.log.notice("An activity was cancelled \(Self.words(activity))", detail: activity.title)
         end(id)
         cancel.run()
         return cancel
+    }
+
+    private static let log = DrakkarLog(.app)
+
+    /// Where the activity runs and who started it, without the names of its title, which are user data.
+    private static func words(_ activity: Activity) -> String {
+        let machine = activity.machine == .thisMac ? "on this Mac" : "on a server"
+        return "\(machine), started by \(activity.starter == .user ? "the user" : "Drakkar")"
     }
 }
 
@@ -259,5 +279,10 @@ package struct ActivityHandle {
     /// Ends the activity.
     package func end() {
         center?.end(id)
+    }
+
+    /// Writes that the activity failed with `error`; end it as ever.
+    package func failed(with error: any Error) {
+        center?.failed(id, with: error)
     }
 }

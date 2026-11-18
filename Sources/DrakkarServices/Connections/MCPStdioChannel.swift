@@ -10,6 +10,9 @@ actor MCPStdioChannel: MCPChannel {
     /// The longest line read: a server that never ends one must not grow this without limit.
     private static let lineLimit = 16 * 1024 * 1024
     private static let stderrLines = 3
+    /// The lines of stderr the log keeps of a server that stopped, as private detail.
+    private static let loggedStderrLines = 10
+    private static let log = DrakkarLog(.automations)
     /// How long a server may ignore SIGTERM after close before SIGKILL.
     private static let stopGrace: Duration = .seconds(5)
 
@@ -139,16 +142,23 @@ actor MCPStdioChannel: MCPChannel {
         case .some(.some(.stderr(let data))): errors.append(data)
         case .some(nil):
             ended = true
+            Self.log.error("An MCP server could not start", detail: command)
             throw .failed("\(command) could not start.")
         case .some(.some(.exited)), nil:
             ended = true
+            Self.log.error("An MCP server stopped", detail: "\(command): \(stderrTail(lines: Self.loggedStderrLines))")
             throw .failed(stoppedReason)
         }
     }
 
     private var stoppedReason: String {
-        let tail = (String(bytes: errors.kept, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let lastLines = tail.split(separator: "\n").suffix(Self.stderrLines).joined(separator: "\n")
+        let lastLines = stderrTail(lines: Self.stderrLines)
         return lastLines.isEmpty ? "The server stopped before answering." : "The server stopped: \(lastLines)"
+    }
+
+    /// The last `lines` lines the server wrote to stderr.
+    private func stderrTail(lines: Int) -> String {
+        let tail = (String(bytes: errors.kept, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return tail.split(separator: "\n").suffix(lines).joined(separator: "\n")
     }
 }

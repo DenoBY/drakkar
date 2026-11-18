@@ -43,6 +43,7 @@ final class ServerPastes {
             do throws(ServerPasteFailure) {
                 outcome = .success(try await Self.upload(transfer, to: session, subject: subject))
             } catch {
+                activity.failed(with: error)
                 outcome = .failure(error)
             }
             // Re-check after await: the pane may have closed, or shows another session now.

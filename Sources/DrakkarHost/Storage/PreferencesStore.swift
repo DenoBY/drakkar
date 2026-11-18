@@ -114,6 +114,7 @@ package actor PreferencesFile: PreferencesBacking {
 /// per project: a change records the shared settings it names; another machine's changes go to the replica, then
 /// to the entry. A replica's first use takes in what the entry set before replicas, and nothing it did not set.
 actor PreferencesStore {
+    private static let log = DrakkarLog(.storage)
     private let backing: any PreferencesBacking
     private let folderName: @Sendable (String) -> String
     private let replicas: ProjectFileStore<PreferencesReplicaFile>
@@ -221,7 +222,7 @@ actor PreferencesStore {
     /// - Returns: How far the replica goes after, and whether the entry changed; `nil` for a replica its file does not
     ///   keep, which takes nothing.
     func applyReplica(_ changes: ReplicaChanges, of root: URL) async -> (position: ReplicaPosition, changed: Bool)? {
-        await inTurn { store in
+        await inTurn { store -> (position: ReplicaPosition, changed: Bool)? in
             let project = store.key(of: root)
             guard await store.syncedReplica(of: root) != nil else { return nil }
             let file = await store.replicas.change(project) { file in
@@ -231,7 +232,15 @@ actor PreferencesStore {
             }
             let entry = await store.entry(of: project) ?? ProjectPreferences(root: root)
             guard let change = file.replica.change(of: entry) else { return (file.replica.position, false) }
-            if (try? await store.save(change)) != nil { return (file.replica.position, true) }
+            do {
+                try await store.save(change)
+                return (file.replica.position, true)
+            } catch {
+                Self.log.error(
+                    "A replica's change of a project's preferences was not saved; its settings go one by one",
+                    error: error
+                )
+            }
             var parts = change.values.sorted { $0.key < $1.key }.map { key, value in
                 ProjectPreferencesChange(root: change.root, values: [key: value], removed: [])
             }
@@ -239,7 +248,14 @@ actor PreferencesStore {
                 parts.append(ProjectPreferencesChange(root: change.root, values: [:], removed: change.removed))
             }
             var changed = false
-            for part in parts where (try? await store.save(part)) != nil { changed = true }
+            for part in parts {
+                do {
+                    try await store.save(part)
+                    changed = true
+                } catch {
+                    Self.log.error("A shared setting of a project's preferences was not saved", error: error)
+                }
+            }
             return (file.replica.position, changed)
         }
     }
