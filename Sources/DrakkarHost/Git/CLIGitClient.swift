@@ -70,7 +70,8 @@ package struct CLIGitClient: GitClient {
                 message: Self.tail(stderr.isEmpty ? stdout : stderr),
                 output: Self.tail(result.stderrText)
             )
-            log.error("git \(command) failed with exit status \(result.status)", detail: Self.tail(result.stderrText))
+            // Many runs fail by design, as probes do: a caller that needs the command logs its failure itself.
+            log.info("git \(command) failed with exit status \(result.status)", detail: Self.tail(result.stderrText))
             throw error
         }
         return result

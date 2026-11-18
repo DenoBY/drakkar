@@ -263,7 +263,7 @@ package actor LocalHookServer: HookServer {
         let endpoint = HookEndpoint(url: url, token: token)
         self.listener = listener
         self.endpoint = endpoint
-        Self.log.info("Hook server listening on port \(port)")
+        Self.log.notice("Hook server listening on port \(port)")
         return endpoint
     }
 
@@ -384,7 +384,7 @@ package actor LocalHookServer: HookServer {
                 }
                 watch(again)
                 self.listener = again
-                Self.log.info("Hook server listening again on port \(number)")
+                Self.log.notice("Hook server listening again on port \(number)")
                 return
             }
         }
@@ -833,6 +833,8 @@ private final class HookConnection: Sendable {
     private let answerClaimed = Mutex(false)
     /// The work of a long answer, cancelled when the connection ends before it is done.
     private let work = Mutex<Task<Void, Never>?>(nil)
+    /// Set once the connection is cancelled.
+    private let closed = Mutex(false)
 
     init(connection: NWConnection, handler: RequestHandler, slot: HeldSlot, pools: LongPools) {
         self.connection = connection
@@ -854,7 +856,7 @@ private final class HookConnection: Sendable {
         connection.stateUpdateHandler = { [weak self] state in
             switch state {
             case .failed, .waiting:
-                self?.connection.cancel()
+                self?.close()
             case .cancelled:
                 // Delivered once per connection, whatever ended it.
                 slot.release()
@@ -866,9 +868,20 @@ private final class HookConnection: Sendable {
         connection.start(queue: queue)
         queue.asyncAfter(deadline: .now() + Self.dispatchInterval(handler.timing.requestTimeout)) { [weak self] in
             guard let self, !self.answeringLong.withLock({ $0 }) else { return }
-            self.connection.cancel()
+            self.close()
         }
         receive(on: queue)
+    }
+
+    /// Cancels the connection once, whichever way out comes first: the answer sent, a deadline, the caller gone.
+    ///
+    /// Each cancel of an `NWConnection` writes lines of its own to the system log.
+    private func close() {
+        let first = closed.withLock { closed in
+            defer { closed = true }
+            return !closed
+        }
+        if first { connection.cancel() }
     }
 
     private static func dispatchInterval(_ duration: Duration) -> DispatchTimeInterval {
@@ -892,7 +905,7 @@ private final class HookConnection: Sendable {
                 }
             }
             if isComplete || error != nil {
-                self.connection.cancel()
+                self.close()
             } else {
                 self.receive(on: queue)
             }
@@ -929,7 +942,7 @@ private final class HookConnection: Sendable {
             }
             let limit = isConnectionCall ? Self.connectionCallTimeout : Self.toolTimeout
             queue.asyncAfter(deadline: .now() + limit) { [weak self] in
-                self?.connection.cancel()
+                self?.close()
             }
             let responder = handler.mcp
             let answer = Task {
@@ -962,7 +975,7 @@ private final class HookConnection: Sendable {
     private func watchHangUp() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: Self.readSize) { _, _, isComplete, error in
             if isComplete || error != nil {
-                self.connection.cancel()
+                self.close()
             } else {
                 // Bytes after the request mean nothing; the end of the stream does.
                 self.watchHangUp()
@@ -998,7 +1011,7 @@ private final class HookConnection: Sendable {
             if let atDeadline, self.claimAnswer() {
                 self.respond(atDeadline)
             } else {
-                self.connection.cancel()
+                self.close()
             }
         }
     }
@@ -1021,7 +1034,7 @@ private final class HookConnection: Sendable {
             isComplete: true,
             completion: .contentProcessed { error in
                 settle?(error == nil)
-                self.connection.cancel()
+                self.close()
             }
         )
     }
