@@ -79,7 +79,16 @@ package struct AutomationRequestFolder: Sendable {
     /// - Returns: False when it was gone: another look took it first.
     @discardableResult
     func remove(_ request: AutomationRequest) -> Bool {
-        unlink(file(of: request.id).path(percentEncoded: false)) == 0
+        // Moved aside first, under a dot name no pass reads, and only then unlinked: of two unlinks of one file at once
+        // macOS lets both succeed, while only one rename of it does.
+        let file = file(of: request.id)
+        let taken = url.appending(
+            path: ".\(file.lastPathComponent).\(UUID().uuidString).taken",
+            directoryHint: .notDirectory
+        )
+        guard rename(file.path(percentEncoded: false), taken.path(percentEncoded: false)) == 0 else { return false }
+        unlink(taken.path(percentEncoded: false))
+        return true
     }
 
     private func read(name: String) -> AutomationRequest? {
