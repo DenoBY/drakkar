@@ -12,8 +12,8 @@ import Foundation
 /// skill and delete it with Undo; New file from a skill's menu, whose name stays in the tree with the reason on a taken
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
-/// Markdown modes, no switch on a check; Add to of a set's menu, a submenu without Set, puts a rule into the set; New
-/// flow, with no dialog.
+/// Markdown modes, no switch on a check; Add to of a set's menu, a submenu without Set, puts a rule into the set, and
+/// the Add button, with the set selected, at the top level; New flow, with no dialog.
 ///
 /// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
 /// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
@@ -81,8 +81,8 @@ enum FlowSetsScenario {
         summary: "Settings › Flows: Allow a check, move it into the set Review, delete the set and Undo; "
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
-            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Add to of a set's menu adds into the set; "
-            + "New flow"
+            + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Add to of a set's menu adds into the set, "
+            + "+ Add at the top level with the set selected; New flow"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
@@ -234,6 +234,7 @@ enum FlowSetsScenario {
         try await dragBorder(s, settings: settings)
         try await previewRule(s, settings: settings)
         try await addIntoSet(s, settings: settings)
+        try await addAtTop(s, settings: settings)
         try await newFlow(s, settings: settings)
     }
 
@@ -732,6 +733,33 @@ enum FlowSetsScenario {
             try s.check(s.ui.accessibleButtons("Hook", in: settings).isEmpty, "the menu closed", got: "still open")
             let field = try s.ui.accessibleButton("Set", in: settings)
             try s.check(field.value == setName, "the new rule's Set: \(setName)", got: field.value ?? "")
+        }
+    }
+
+    /// + Add with a set selected adds at the top level of the flow, as its head says.
+    private static func addAtTop(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Click \(setName) in the tree") {
+            try s.user.press(try s.ui.accessibleButton(setName, in: settings))
+        } expect: {
+            try s.requireRow(setName, isLit: true, in: settings)
+        }
+
+        try await s.step("Click Add") {
+            try s.user.press(try s.ui.accessibleButton("Add", in: settings))
+        } expect: {
+            let head = "ADD TO \(flowName.uppercased())"
+            try s.check(s.ui.showsText(head, in: settings), "the head \(head)", got: "not there")
+            _ = try s.ui.accessibleButton("Rule", in: settings)
+            try s.check(s.ui.accessibleButtons("Set", in: settings).count == 1, "Set in the menu", got: "not there")
+        }
+        await s.shot("add-menu-set-selected", of: settings)
+
+        try await s.step("Choose Rule") {
+            try s.user.press(try s.ui.accessibleButton("Rule", in: settings))
+        } expect: {
+            try s.check(s.ui.accessibleButtons("Hook", in: settings).isEmpty, "the menu closed", got: "still open")
+            let field = try s.ui.accessibleButton("Set", in: settings)
+            try s.check(field.value == "None", "the new rule's Set: None", got: field.value ?? "")
         }
     }
 

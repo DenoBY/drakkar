@@ -137,6 +137,25 @@ struct FlowRowMenuTests {
         #expect(state.draft == nil)
     }
 
+    @Test("A line picked in + Add goes to the top level of the flow, with a set or a line of a set selected")
+    func addButtonLands() {
+        let items = FlowAddMenu.items(header: "Add to F", product: "Claude Code", withSet: true)
+        for selection in [FlowSelection.set("swift"), .line("rule")] {
+            for item in items where !item.isHeader && item.label != "Set" {
+                let state = FlowsPageState(reservedNames: ClaudeFlowDialect().reservedNames)
+                state.select(selection)
+                #expect(FlowTreeView.add(item.id, to: "f", state: state) == .line(FlowsPage.draftID), "\(item.label)")
+                #expect(state.draft != nil, "\(item.label)")
+                #expect(state.draft?.line.set == nil, "\(item.label)")
+            }
+        }
+        let state = FlowsPageState(reservedNames: [])
+        state.select(.set("swift"))
+        let set = items.first { $0.label == "Set" }?.id ?? ""
+        #expect(FlowTreeView.add(set, to: "f", state: state) == .set(FlowsPage.draftID))
+        #expect(state.setDraft?.flow == "f")
+    }
+
     @Test("The fields are as tall as they are, or as dragged, keeping the least on both sides of the border")
     func fieldsHeight() {
         let limits = FlowFieldsLimits(fields: 36, part: 124)

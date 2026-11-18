@@ -150,27 +150,26 @@ struct FlowTreeView: View {
         .id(SettingsKey.flowLines.rawValue)
     }
 
-    /// The set a new line goes into: the selected set or the selected line's.
-    private var targetSet: String? {
-        switch state.selection {
-        case .set(let id): return flow.set(id) == nil ? nil : id
-        case .line(let id), .file(let id, _):
-            guard let line = ui.line(id, in: flow) else { return nil }
-            if case .roleDone = line.kind { return nil }
-            return line.set.flatMap { flow.set($0) == nil ? nil : $0 }
-        default: return nil
-        }
-    }
-
     private var addItems: [SettingsMenuItem] {
-        let into =
-            targetSet.flatMap(flow.set).map { "Add to \($0.name.isEmpty ? $0.id : $0.name)" } ?? "Add to the flow"
-        return FlowAddMenu.items(header: into, product: model.app.flows.dialect.product, withSet: true)
+        let name = flow.name.isEmpty ? flow.slug : flow.name
+        return FlowAddMenu.items(header: "Add to \(name)", product: model.app.flows.dialect.product, withSet: true)
     }
 
     private func add(_ id: String) {
         model.openMenu = nil
-        if let row = FlowAddMenu.add(id, into: targetSet, of: flow.slug, state: state) { ui.renaming = row }
+        if let row = Self.add(id, to: flow.slug, state: state) { ui.renaming = row }
+    }
+
+    /// Adds what item `id` of + Add names at the top level of a flow, whatever the tree has selected: a set's own
+    /// menu adds into the set.
+    ///
+    /// - Parameters:
+    ///   - id: The item picked.
+    ///   - flow: The slug of the flow.
+    ///   - state: The page, which keeps the new line or set until it is named.
+    /// - Returns: The new row, whose name takes the keyboard; `nil` for an item that adds nothing.
+    static func add(_ id: String, to flow: String, state: FlowsPageState) -> FlowSelection? {
+        FlowAddMenu.add(id, into: nil, of: flow, state: state)
     }
 }
 
