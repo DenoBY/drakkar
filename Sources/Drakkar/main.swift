@@ -1,6 +1,4 @@
 import AppKit
-import DrakkarHostDarwin
-import DrakkarModel
 import DrakkarTerminal
 
 #if DEBUG
@@ -11,7 +9,7 @@ import DrakkarTerminal
     }
 #endif
 // Before anything logs: the background program and the MCP servers write to the same log.
-LogBackends.install(DarwinLogBackend())
+AppLog.install(arguments: CommandLine.arguments)
 // The background program and the MCP servers share this binary, for Keychain and the bundle id of banners.
 BackgroundCommands.answerIfAsked()
 

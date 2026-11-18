@@ -30,6 +30,15 @@ package final class TerminalApp {
     package private(set) var loadedConfig: String
     private static let log = DrakkarLog(.terminal)
 
+    /// libghostty's version as its build named it, such as `1.3.0-main+291fd050b`: static data, readable before
+    /// libghostty starts.
+    package nonisolated static var engineVersion: String {
+        let info = ghostty_info()
+        guard let version = info.version, info.version_len > 0 else { return "unknown" }
+        let bytes = UnsafeRawBufferPointer(start: version, count: Int(info.version_len))
+        return String(bytes: bytes, encoding: .utf8) ?? "unknown"
+    }
+
     /// Starts libghostty with a configuration built by Drakkar.
     ///
     /// - Parameters:

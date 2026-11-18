@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var review: ReviewCoordinator?
     /// This Drakkar's hold on its data folder, kept until it quits.
     private var instance: InstanceLock?
+    /// The mark of this run, ended at a clean quit (``AppLog/beginRun(of:)``).
+    private var runMarker: RunMarker?
     private var channel: InstanceChannel?
     /// Folders asked for before the windows were restored: the command line, Finder, a later launch.
     private var requestedFolders: [URL] = []
@@ -57,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var quitFinished: (@MainActor () -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AppLog.launched()
         // Before libghostty spawns anything: terminals inherit this process environment.
         SessionEnvironment.scrubProcess()
         let folder = Self.supportFolder()
@@ -158,6 +161,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 hooks.activateApp = {}
                 ScenarioWindowLevels.keepBehind()
             }
+            // The scenario's own log file, beside its data: the user's stays the user's.
+            AppLog.install(folder: run.environment.folder)
             hold(lock, folder: run.environment.folder)
             // Before the shell environment is read: the resolving shell and every pane inherit it.
             for (name, value) in run.environment.processVariables { setenv(name, value, 1) }
@@ -452,6 +457,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store?.isActive = false
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        log.notice("Drakkar quits")
+        runMarker?.end()
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard store != nil else { return .terminateNow }
         let decision =
@@ -475,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates, channel, servers, serverTerminals, quitFinished] in
+        Task { [store, filesProvider, updates, channel, servers, serverTerminals, quitFinished, runMarker] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 sender.reply(toApplicationShouldTerminate: false)
@@ -492,6 +502,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await serverTerminals?.stop()
             await servers?.leave()
             if let quitFinished {
+                // Saved and stopped as at a quit: the run ended cleanly, though the process goes on.
+                runMarker?.end()
                 quitFinished()
                 return
             }
@@ -562,6 +574,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func hold(_ lock: InstanceLock, folder: AppSupportFolder) {
         instance = lock
+        // Only the Drakkar that holds the folder marks its run: a launch that hands over would find the holder's.
+        runMarker = AppLog.beginRun(of: folder)
         listenForLaunches(in: folder, holding: lock)
     }
 

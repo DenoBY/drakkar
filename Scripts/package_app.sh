@@ -119,6 +119,8 @@ if [ "$HOST_BINARIES" != none ]; then
     done
 fi
 
+# The Ghostty commit GhosttyKit was built from, which the app writes in its log at each launch.
+GHOSTTYKIT_COMMIT=$(cut -d" " -f1 Vendor/GhosttyKit.commit)
 cat > "$STAGE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -134,6 +136,8 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <!-- The build the app and its drakkar-host share (HostBuildName.app). -->
   <key>DrakkarBuild</key><string>$BUILD</string>
+  <!-- GhosttyKit's Ghostty commit (AppLog.ghosttyKitKey). -->
+  <key>DrakkarGhosttyKit</key><string>$GHOSTTYKIT_COMMIT</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>

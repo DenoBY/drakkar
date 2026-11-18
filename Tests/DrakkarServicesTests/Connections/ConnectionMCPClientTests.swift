@@ -314,7 +314,7 @@ struct ConnectionMCPClientTests {
     @Test func aSecretReachesNeitherAFileNorALogNorAPrintout() async throws {
         let started = Date.now
         // What the app logs reaches the system log through the backend its composition root installs.
-        LogBackends.install(DarwinLogBackend())
+        LogBackends.install(DarwinLogBackend(file: nil))
         let fixture = try Fixture()
         let server = try await FakeHTTPServer { request in
             request.method == "initialize" ? answering(request) : FakeHTTPServer.Response(status: 401)
