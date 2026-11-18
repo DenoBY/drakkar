@@ -78,7 +78,7 @@ final class GitHarness {
                 sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
                 appState: appState,
-                notifier: UserNotifier(),
+                notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: ThisMacHost.fileProbe(of: thisMac.client),

@@ -28,6 +28,29 @@ struct NotifierTests {
         #expect(content.userInfo[BannerNotification.badgeKey] != nil)
     }
 
+    @Test("Only a process inside an .app bundle with an identifier uses the notification center")
+    func canPostOnlyFromApp() {
+        let app = URL(filePath: "/Applications/Drakkar.app", directoryHint: .isDirectory)
+        let bare = URL(filePath: "/Users/me/drakkar/.build/debug", directoryHint: .isDirectory)
+        #expect(UserNotifier.canPost(bundleURL: app, bundleIdentifier: "dev.drakkar"))
+        #expect(!UserNotifier.canPost(bundleURL: bare, bundleIdentifier: nil))
+        #expect(!UserNotifier.canPost(bundleURL: bare, bundleIdentifier: "dev.drakkar"))
+        #expect(!UserNotifier.canPost(bundleURL: app, bundleIdentifier: nil))
+    }
+
+    @Test("A launch posts through the notification center only from an .app that posts notifications")
+    func launchNotifier() {
+        let app = URL(filePath: "/Applications/Drakkar.app", directoryHint: .isDirectory)
+        let bare = URL(filePath: "/Users/me/drakkar/.build/debug", directoryHint: .isDirectory)
+        func notifier(posts: Bool, _ bundle: URL, _ identifier: String?) -> any Notifier {
+            UserNotifier.forLaunch(posts: posts, bundleURL: bundle, bundleIdentifier: identifier) { _ in }
+        }
+        #expect(notifier(posts: true, app, "dev.drakkar") is UserNotifier)
+        #expect(notifier(posts: true, bare, nil) is SilentNotifier)
+        #expect(notifier(posts: false, app, "dev.drakkar") is SilentNotifier)
+        #expect(UserNotifier.forLaunch(posts: true) { _ in } is SilentNotifier, "the test process is a bare binary")
+    }
+
     @Test("A notification without a tab is grouped by its category and does not count in the badge")
     func categoryThread() {
         let notification = BannerNotification(category: .app, title: "Drakkar lost touch with claude", body: "")

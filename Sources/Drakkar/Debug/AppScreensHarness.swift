@@ -707,13 +707,4 @@ private struct MissingClaude: AgentLocator {
     func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}
 }
-
-private struct SilentNotifier: Notifier {
-    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
-    func requestAuthorization() async -> Bool { false }
-    func post(_ notification: BannerNotification) async {}
-    func clear(tabID: String) async {}
-    func refreshPending() async {}
-    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
-}
 #endif

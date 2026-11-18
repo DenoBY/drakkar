@@ -139,6 +139,41 @@ package actor UserNotifier: Notifier {
         UNUserNotificationCenter.current().delegate = delegate
     }
 
+    /// Whether a process can use the notification center: only one inside an `.app` bundle with an identifier, as
+    /// `UNUserNotificationCenter.current()` traps in any other, such as the bare binary of `swift build`.
+    ///
+    /// - Parameters:
+    ///   - bundleURL: The process's main bundle, the binary's folder when it has none.
+    ///   - bundleIdentifier: The main bundle's identifier; `nil` without an `Info.plist`.
+    /// - Returns: True when a ``UserNotifier`` can run in it.
+    package static func canPost(bundleURL: URL, bundleIdentifier: String?) -> Bool {
+        bundleIdentifier != nil && bundleURL.pathExtension == "app"
+    }
+
+    /// Whether this process can use the notification center, by its main bundle.
+    package static var canPost: Bool {
+        canPost(bundleURL: Bundle.main.bundleURL, bundleIdentifier: Bundle.main.bundleIdentifier)
+    }
+
+    /// The notifier of a launch: a ``UserNotifier`` when the launch posts notifications and the process can, else a
+    /// ``SilentNotifier``.
+    ///
+    /// - Parameters:
+    ///   - posts: Whether the launch posts notifications at all.
+    ///   - bundleURL: The process's main bundle, the binary's folder when it has none.
+    ///   - bundleIdentifier: The main bundle's identifier; `nil` without an `Info.plist`.
+    ///   - playSound: Plays a notification's sound.
+    /// - Returns: The notifier, whose clicks are not handled yet.
+    package static func forLaunch(
+        posts: Bool,
+        bundleURL: URL = Bundle.main.bundleURL,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        playSound: @escaping @Sendable (NotificationSound) -> Void
+    ) -> any Notifier {
+        guard posts, canPost(bundleURL: bundleURL, bundleIdentifier: bundleIdentifier) else { return SilentNotifier() }
+        return UserNotifier(playSound: playSound)
+    }
+
     /// The notification center with our delegate set, so no post precedes it.
     private func center() -> UNUserNotificationCenter {
         let center = UNUserNotificationCenter.current()
@@ -314,6 +349,19 @@ package actor UserNotifier: Notifier {
         content.userInfo = userInfo
         return content
     }
+}
+
+/// `Notifier` that posts nothing and is never clicked: for a launch that keeps its notices inside the app, and for a
+/// process where ``UserNotifier`` cannot run (``UserNotifier/canPost``).
+package struct SilentNotifier: Notifier {
+    package init() {}
+
+    package var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
+    package func requestAuthorization() async -> Bool { false }
+    package func post(_ notification: BannerNotification) async {}
+    package func clear(tabID: String) async {}
+    package func refreshPending() async {}
+    package func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
 }
 
 /// Receives clicks on notifications and shows them while Drakkar is in front.

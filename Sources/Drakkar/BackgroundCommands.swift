@@ -177,7 +177,7 @@ enum BackgroundCommands {
         _ processes: SystemProcessRunner,
         _ environment: [String: String]
     ) -> any AutomationBanners {
-        guard isFromApp, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
+        guard UserNotifier.canPost, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
         let notifier = UserNotifier(playSound: playToTheEnd)
         Task {
             // A click that comes here while this copy lives: the app shows the item.

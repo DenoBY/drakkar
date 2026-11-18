@@ -64,7 +64,7 @@ final class AgentWorkspacesHarness {
             sessions: HarnessSessions(),
             settings: HarnessSettings(settings),
             appState: HarnessAppState(),
-            notifier: HarnessNotifier(),
+            notifier: SilentNotifier(),
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),

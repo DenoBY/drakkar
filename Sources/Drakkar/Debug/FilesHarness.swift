@@ -77,7 +77,7 @@ final class FilesHarness {
             sessions: HostSessionStore(client: thisMac.client),
             settings: FileSettingsStore(folder: support),
             appState: appState,
-            notifier: UserNotifier(),
+            notifier: SilentNotifier(),
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),

@@ -142,12 +142,11 @@ struct LaunchEnvironment {
     }
 
     /// Posts macOS notifications; `playSound` plays their sounds inside the app.
+    ///
+    /// A launch of the bare binary, outside an `.app`, posts none: the notification center would trap in it.
     func notifier(playSound: @escaping @Sendable (NotificationSound) -> Void) -> any Notifier {
-        #if DEBUG
-            guard postsNotifications else { return HarnessNotifier() }
-        #endif
-        let notifier = UserNotifier(playSound: playSound)
-        notifier.handleClicks()
+        let notifier = UserNotifier.forLaunch(posts: postsNotifications, playSound: playSound)
+        (notifier as? UserNotifier)?.handleClicks()
         return notifier
     }
 

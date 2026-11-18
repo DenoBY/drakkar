@@ -99,7 +99,7 @@ final class ReviewHarness {
             sessions: HarnessSessions(),
             settings: HarnessSettings(state == "final" ? Self.finalSettings : Settings()),
             appState: HarnessAppState(),
-            notifier: HarnessNotifier(),
+            notifier: SilentNotifier(),
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
@@ -992,14 +992,5 @@ actor HarnessSettings: SettingsStore {
 struct HarnessAppState: AppStateStore {
     func load() async throws(PersistenceError) -> AppState? { nil }
     func save(_ state: AppState) async throws(PersistenceError) {}
-}
-
-struct HarnessNotifier: Notifier {
-    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
-    func requestAuthorization() async -> Bool { false }
-    func post(_ notification: BannerNotification) async {}
-    func clear(tabID: String) async {}
-    func refreshPending() async {}
-    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
 }
 #endif
