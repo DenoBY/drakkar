@@ -5,18 +5,34 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Find in files on a Laravel-like project: the preview holds the whole file of the selected match, opens on its
-/// line and scrolls by itself, the list staying where it is.
+/// Find in files on a Laravel-like project: the matches come by the kind of file, generated ones under "Other
+/// files"; the preview holds the whole file of the selected match, opens on its line and scrolls by itself, the list
+/// staying where it is.
 enum FindInFilesScenario {
     static let query = "exportRows"
     /// A service of 80 lines whose match is on line 40, far from both ends.
     static let service = "app/Services/ExportService.php"
     static let serviceLine = 40
     static let action = "app/Actions/AccountExportButton.php"
+    static let test = "tests/Feature/ExportTest.php"
+    static let config = "config/export.yaml"
+    static let lock = "composer.lock"
 
     static let files: [String: String] = [
         service: serviceText,
         action: "<?php\n\nnamespace App\\Actions;\n\nclass AccountExportButton\n{\n    // exportRows\n}\n",
+        test: "<?php\n\n// exportRows of an account\n",
+        config: "export:\n  method: exportRows\n",
+        lock: "{\n    \"hash\": \"exportRows\"\n}\n",
+    ]
+
+    /// The matches top to bottom: code, then tests, then configuration, the lock file last.
+    static let ranked = [
+        "\(action):7 · // exportRows",
+        "\(service):\(serviceLine) · public function exportRows(array $rows): array",
+        "\(test):3 · // exportRows of an account",
+        "\(config):2 · method: exportRows",
+        "\(lock):2 · \"hash\": \"exportRows\"",
     ]
 
     static var serviceText: String {
@@ -34,10 +50,12 @@ enum FindInFilesScenario {
             "Sources/DrakkarUI/Files/FindInFilesPanel.swift",
             "Sources/DrakkarUI/Files/HitPreview.swift",
             "Sources/DrakkarState/Files/FileSearch.swift",
+            "Sources/DrakkarModel/Files/SearchFileKind.swift",
         ).adding(Scenarios.hostFiles),
-        summary: "⇧⌘F: the preview holds the whole file, opens on the match and scrolls without moving the list"
+        summary: "⇧⌘F: matches by kind of file, generated under Other files; the preview holds the whole file, "
+            + "opens on the match and scrolls without moving the list"
     ) { s in
-        let repo = try await s.prepare("Make shop: a Laravel-like project with an 80-line service") {
+        let repo = try await s.prepare("Make shop: a Laravel-like project with an 80-line service, a test, config, a lock") {
             let repo = try await s.disk.makeGitRepository("shop")
             try await s.disk.commit("Add the shop", writing: files, in: repo)
             return repo
@@ -55,8 +73,11 @@ enum FindInFilesScenario {
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
             let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
-            try s.check(names.count == 2, "two matches", got: names.joined(separator: " | "))
+            try ScenarioCheckFailure.requireEqual(names, ranked, "the matches by kind of file")
+            try requireHeading(before: 4, in: window, inside: panel, s: s)
+            _ = try s.ui.label("5 matches in 5 files", in: window)
         }
+        await s.shot("ranked", of: window)
 
         let serviceHit = "\(service):\(serviceLine) · public function exportRows(array $rows): array"
         try await s.step("Click the match in \(service)") {
@@ -105,6 +126,18 @@ enum FindInFilesScenario {
             let lines = try previewLines(in: window, s: s)
             try requireCentred(7, of: 8, in: lines, s: s)
         }
+    }
+
+    /// The list reads "Other files" as text right before the match `index`, and nowhere else.
+    static func requireHeading(before index: Int, in window: NSWindow, inside panel: NSView, s: ScenarioContext) throws {
+        let list = s.ui.views(in: window).first {
+            $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Matches" && $0.isDescendant(of: panel)
+        }
+        let children = (list?.accessibilityChildren() ?? []).compactMap { $0 as? NSAccessibilityElement }
+        let headings = children.indices.filter { children[$0].accessibilityRole() == .staticText }
+        let labels = headings.map { children[$0].accessibilityLabel() ?? "" }
+        try ScenarioCheckFailure.requireEqual(labels, ["Other files"], "the list's headings")
+        try ScenarioCheckFailure.requireEqual(headings, [index], "the heading's place among the rows")
     }
 
     static func previewLines(in window: NSWindow, s: ScenarioContext) throws -> HitPreviewLines {

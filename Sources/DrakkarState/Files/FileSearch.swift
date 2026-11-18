@@ -53,6 +53,9 @@ package final class FileSearch {
     package internal(set) var fileCount = 0
     /// Number of those files git ignores.
     package internal(set) var ignoredFileCount = 0
+    /// The index of the first hit in a generated or service file, after which the list says "Other files"; `nil`
+    /// when there is none, or no hit before it.
+    package internal(set) var otherFilesStart: Int?
     package internal(set) var isSearching = false
     /// Git's error, such as a folder it cannot read.
     package internal(set) var error: String?
@@ -146,7 +149,9 @@ package final class FileSearch {
             return
         }
         let ignored = store.tree(of: copy)?.ignored ?? IgnoredPaths([])
-        let found = await Self.hits(in: lines, query: query, ignored: ignored, within: timeLimit)
+        // The file in the editor, whose neighbours come first in each kind of file.
+        let near = store.active.flatMap { $0.copy == copy ? $0.path : nil }
+        let found = await Self.hits(in: lines, query: query, ignored: ignored, near: near, within: timeLimit)
         // Re-check after await: a newer search may have started, for other text, scope, mask or copy.
         guard !Task.isCancelled, current == runs else { return }
         guard let found else {
@@ -159,6 +164,7 @@ package final class FileSearch {
         error = nil
         problem = nil
         hits = found.hits
+        otherFilesStart = Self.otherFilesStart(in: found.hits)
         isTruncated = lines.count >= Self.lineLimit || !found.isComplete
         fileCount = Set(found.hits.map(\.path)).count
         ignoredFileCount = Set(found.hits.filter(\.isIgnored).map(\.path)).count
@@ -174,11 +180,13 @@ package final class FileSearch {
         return NoisePaths.isExcluded(folder + "/", roots: roots)
     }
 
-    /// One hit per match: git finds the lines, the query finds the matches in each; hits in ignored files
-    /// come after the others.
+    /// One hit per match: git finds the lines, the query finds the matches in each. The hits come by the kind of
+    /// their file (``SearchFileKind``), in each kind those in ignored files after the others, then the files nearer
+    /// to `near` first, then by path; a file's own in their order.
     ///
     /// Runs off the main actor; the query gives up at `deadline`, by default `limit` after the work starts.
     ///
+    /// - Parameter near: The file open in the editor, relative to the searched copy; `nil` for none.
     /// - Returns: The hits, incomplete when plain text ran past `deadline` on very long lines; `nil` when a
     ///   regular expression did, as the expression is to blame.
     @concurrent
@@ -186,6 +194,7 @@ package final class FileSearch {
         in lines: [GrepLine],
         query: TextQuery,
         ignored: IgnoredPaths,
+        near: String? = nil,
         until deadline: ContinuousClock.Instant? = nil,
         within limit: Duration = TextQuery.timeLimit
     ) async -> (hits: [SearchHit], isComplete: Bool)? {
@@ -194,8 +203,8 @@ package final class FileSearch {
         // Made once for all the lines: made for each, it cost more than the matching.
         guard !query.text.isEmpty, let expression = query.expression else { return ([], true) }
         var hits: [SearchHit] = []
-        var ignoredHits: [SearchHit] = []
-        for line in lines {
+        var isComplete = true
+        lines: for line in lines {
             switch TextQuery.search(
                 in: line.text,
                 with: expression,
@@ -204,21 +213,58 @@ package final class FileSearch {
             ) {
             case .found(let ranges):
                 let isIgnored = ignored.contains(line.path)
-                let found = ranges.map {
+                hits += ranges.map {
                     SearchHit(path: line.path, line: line.line, text: line.text, range: $0, isIgnored: isIgnored)
-                }
-                if isIgnored {
-                    ignoredHits += found
-                } else {
-                    hits += found
                 }
             case .broken:
                 return ([], true)
             case .tooSlow:
-                return query.isRegex ? nil : (hits + ignoredHits, false)
+                guard !query.isRegex else { return nil }
+                isComplete = false
+                break lines
             }
         }
-        return (hits + ignoredHits, true)
+        return (ranked(hits, near: near), isComplete)
+    }
+
+    /// Orders hits by the kind of their file, ignored files after the others in each, the files nearer to `near`
+    /// first, then by path; a file's hits keep their order.
+    nonisolated static func ranked(_ hits: [SearchHit], near: String?) -> [SearchHit] {
+        struct Rank: Comparable {
+            var kind: SearchFileKind
+            var isIgnored: Bool
+            var distance: Int
+            var path: String
+
+            static func < (lhs: Rank, rhs: Rank) -> Bool {
+                if lhs.kind != rhs.kind { return lhs.kind < rhs.kind }
+                if lhs.isIgnored != rhs.isIgnored { return !lhs.isIgnored }
+                if lhs.distance != rhs.distance { return lhs.distance < rhs.distance }
+                return lhs.path < rhs.path
+            }
+        }
+        var ranks: [String: Rank] = [:]
+        for hit in hits where ranks[hit.path] == nil {
+            ranks[hit.path] = Rank(
+                kind: SearchFileKind.of(hit.path),
+                isIgnored: hit.isIgnored,
+                distance: near.map { SearchDistance.between($0, hit.path) } ?? 0,
+                path: hit.path
+            )
+        }
+        return hits.enumerated().sorted { lhs, rhs in
+            let left = ranks[lhs.element.path]!
+            let right = ranks[rhs.element.path]!
+            return left == right ? lhs.offset < rhs.offset : left < right
+        }.map(\.element)
+    }
+
+    /// The index of the first hit in a generated or service file, if a hit of another kind comes before it.
+    nonisolated static func otherFilesStart(in hits: [SearchHit]) -> Int? {
+        guard let first = hits.firstIndex(where: { SearchFileKind.of($0.path) == .generated }), first > 0 else {
+            return nil
+        }
+        return first
     }
 
     private func clear(_ copy: URL, for query: TextQuery) {
@@ -227,6 +273,7 @@ package final class FileSearch {
         // Only the newest search clears: an older one still running would leave the flag set.
         isSearching = false
         hits = []
+        otherFilesStart = nil
         fileCount = 0
         ignoredFileCount = 0
         error = nil

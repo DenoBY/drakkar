@@ -256,7 +256,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         let searchesExcluded = search.searchesExcluded
         if includeExcluded.isOn != searchesExcluded { includeExcluded.isOn = searchesExcluded }
         selected = min(selected, max(0, hits.count - 1))
-        results.show(hits, selected: selected, query: search.query)
+        results.show(hits, selected: selected, query: search.query, otherFilesStart: search.otherFilesStart)
         let typed = search.query
         // An emptied field shows the placeholder at once, not the last hits until the search clears them.
         let hasHits = !hits.isEmpty && !typed.text.isEmpty
@@ -431,7 +431,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     private func select(_ index: Int) {
         guard search.hits.indices.contains(index) else { return }
         selected = index
-        results.show(search.hits, selected: selected, query: search.query)
+        results.show(search.hits, selected: selected, query: search.query, otherFilesStart: search.otherFilesStart)
         results.scrollToVisible(results.rowRect(index))
         updatePreview()
     }
@@ -624,21 +624,30 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     }
 }
 
-/// One row per match: the line with the match lit, the file and line number on the right.
+/// One row per match: the line with the match lit, the file and line number on the right; before the matches in
+/// generated and service files, a heading "Other files".
 ///
 /// The rows are drawn, not views: to VoiceOver each is a ``DrawnRowElement``, which a press selects as
-/// a click does, Return then opens it.
+/// a click does, Return then opens it; the heading is text, which a click passes by.
 final class HitList: FlippedView {
     var onPick: ((Int, Bool) -> Void)?
     private var hits: [SearchHit] = []
     private var selected = 0
     private var query = TextQuery()
+    /// The index of the first hit under the heading; `nil` for no heading.
+    private var otherFilesStart: Int?
 
-    var contentHeight: CGFloat { CGFloat(hits.count) * FilesMetrics.panelRow }
+    static let otherFiles = "Other files"
+    private static var headingHeight: CGFloat { Metrics.menuHeaderHeight }
 
-    func show(_ hits: [SearchHit], selected: Int, query: TextQuery) {
-        if hits != self.hits {
+    var contentHeight: CGFloat {
+        CGFloat(hits.count) * FilesMetrics.panelRow + (otherFilesStart == nil ? 0 : Self.headingHeight)
+    }
+
+    func show(_ hits: [SearchHit], selected: Int, query: TextQuery, otherFilesStart: Int? = nil) {
+        if hits != self.hits || otherFilesStart != self.otherFilesStart {
             self.hits = hits
+            self.otherFilesStart = otherFilesStart
             // Elements of the old hits would name and press other rows now: VoiceOver reads the list again.
             rowElements = nil
             NSAccessibility.post(element: self, notification: .layoutChanged)
@@ -701,7 +710,29 @@ final class HitList: FlippedView {
     }
 
     func rowRect(_ index: Int) -> NSRect {
-        NSRect(x: 0, y: CGFloat(index) * FilesMetrics.panelRow, width: bounds.width, height: FilesMetrics.panelRow)
+        let below = otherFilesStart.map { index >= $0 } ?? false
+        return NSRect(
+            x: 0,
+            y: CGFloat(index) * FilesMetrics.panelRow + (below ? Self.headingHeight : 0),
+            width: bounds.width,
+            height: FilesMetrics.panelRow
+        )
+    }
+
+    /// The rect of the heading "Other files"; `nil` without one.
+    private var headingRect: NSRect? {
+        otherFilesStart.map {
+            NSRect(x: 0, y: CGFloat($0) * FilesMetrics.panelRow, width: bounds.width, height: Self.headingHeight)
+        }
+    }
+
+    /// The row at `y`; over the heading, the first row under it when `nearest`, else `nil`.
+    private func index(at y: CGFloat, nearest: Bool) -> Int? {
+        let row = FilesMetrics.panelRow
+        guard let start = otherFilesStart, y >= CGFloat(start) * row else { return Int(max(0, y) / row) }
+        let below = y - CGFloat(start) * row - Self.headingHeight
+        guard below >= 0 else { return nearest ? start : nil }
+        return start + Int(below / row)
     }
 
     private func row(_ index: Int) -> (line: NSAttributedString, file: NSAttributedString) {
@@ -714,8 +745,9 @@ final class HitList: FlippedView {
     override package func draw(_ dirtyRect: NSRect) {
         let row = FilesMetrics.panelRow
         guard !hits.isEmpty else { return }
-        let first = max(0, Int(dirtyRect.minY / row))
-        let last = min(hits.count - 1, Int(dirtyRect.maxY / row))
+        if let heading = headingRect, heading.intersects(dirtyRect) { drawHeading(in: heading) }
+        let first = max(0, index(at: dirtyRect.minY, nearest: true) ?? 0)
+        let last = min(hits.count - 1, index(at: dirtyRect.maxY, nearest: true) ?? 0)
         guard first <= last else { return }
         for index in first...last {
             let rect = rowRect(index)
@@ -747,14 +779,26 @@ final class HitList: FlippedView {
         }
     }
 
+    /// The heading in the style of a menu's: caps, muted.
+    private func drawHeading(in rect: NSRect) {
+        let style = DesignTokens.Text.labelCaps
+        let text = NSAttributedString(
+            string: Self.otherFiles.uppercased(),
+            attributes: [.font: style.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor, .kern: style.kern]
+        )
+        let size = text.size()
+        text.draw(at: NSPoint(x: rect.minX + DesignTokens.Space.s8, y: rect.midY - size.height / 2))
+    }
+
     override package func resetCursorRects() {
         addPointingHand(over: NSRect(x: 0, y: 0, width: bounds.width, height: contentHeight))
     }
 
     override package func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let index = Int(point.y / FilesMetrics.panelRow)
-        if hits.indices.contains(index) { onPick?(index, event.clickCount > 1) }
+        if let index = index(at: point.y, nearest: false), hits.indices.contains(index) {
+            onPick?(index, event.clickCount > 1)
+        }
     }
 
     override package func isAccessibilityElement() -> Bool { true }
@@ -764,7 +808,7 @@ final class HitList: FlippedView {
     override package func accessibilityLabel() -> String? { "Matches" }
 
     override package func accessibilityChildren() -> [Any]? {
-        if let rowElements { return rowElements }
+        if let rowElements { return withHeading(rowElements) }
         // Made once per list of hits, when VoiceOver first asks: a broad search finds thousands.
         let made = hits.indices.map { index in
             let id = hits[index].id
@@ -776,7 +820,20 @@ final class HitList: FlippedView {
             ) { [weak self] in self?.pick(id) ?? false }
         }
         rowElements = made
-        return made
+        return withHeading(made)
+    }
+
+    /// The rows with the heading "Other files" as text before the first row under it.
+    private func withHeading(_ rows: [DrawnRowElement]) -> [Any] {
+        guard let start = otherFilesStart, let rect = headingRect, start <= rows.count else { return rows }
+        let heading = NSAccessibilityElement()
+        heading.setAccessibilityRole(.staticText)
+        heading.setAccessibilityLabel(Self.otherFiles)
+        heading.setAccessibilityParent(self)
+        heading.setAccessibilityFrameInParentSpace(rect)
+        var children: [Any] = rows
+        children.insert(heading, at: start)
+        return children
     }
 
     override package func setFrameSize(_ newSize: NSSize) {

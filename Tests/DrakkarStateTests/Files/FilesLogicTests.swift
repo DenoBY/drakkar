@@ -480,6 +480,37 @@ struct TextQueryTests {
         #expect(hits?.hits.map(\.path) == ["daemon/conn.py", ".venv/lib/connection.py"])
         #expect(hits?.hits.map(\.isIgnored) == [false, true])
     }
+
+    @Test("Hits come by the kind of file, ignored after the others in each, nearer the open file first, then by path")
+    func rankedHits() async {
+        let paths = [
+            "composer.lock", "README.md", "app/Models/User.php", "app/Actions/Export.php", "public/js/app.min.js",
+            "resources/views/user.blade.php", "tests/Feature/ExportTest.php", "vendor/acme/src/Export.php",
+            "app/Actions/Account/Button.php", "app/Actions/Export.php",
+        ]
+        let lines = paths.enumerated().map { GrepLine(path: $1, line: $0 + 1, text: "export") }
+        let found = await FileSearch.hits(
+            in: lines,
+            query: TextQuery("export"),
+            ignored: IgnoredPaths(["vendor/"]),
+            near: "app/Actions/Import.php",
+            within: unhurried
+        )
+        let hits = found?.hits ?? []
+        #expect(
+            hits.map(\.path) == [
+                "app/Actions/Export.php", "app/Actions/Export.php", "app/Actions/Account/Button.php",
+                "app/Models/User.php", "vendor/acme/src/Export.php", "tests/Feature/ExportTest.php",
+                "resources/views/user.blade.php", "README.md", "composer.lock", "public/js/app.min.js",
+            ]
+        )
+        // A file's own hits keep their order.
+        #expect(hits.prefix(2).map(\.line) == [4, 10])
+        #expect(FileSearch.otherFilesStart(in: hits) == 8)
+        #expect(FileSearch.otherFilesStart(in: Array(hits.suffix(2))) == nil)
+        let byPath = FileSearch.ranked(hits, near: nil).map(\.path)
+        #expect(byPath.prefix(3) == ["app/Actions/Account/Button.php", "app/Actions/Export.php", "app/Actions/Export.php"])
+    }
 }
 
 @Suite("Open file")
