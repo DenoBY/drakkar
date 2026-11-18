@@ -63,6 +63,24 @@ package struct ProjectPurgeProgress: Sendable, Hashable {
     package var step: Step
 }
 
+/// What a purge left of a project moved to the Trash, for its notice: what stayed and where.
+package struct ProjectPurgeLeftover: Sendable, Hashable {
+    /// The title, such as `Primrose not moved to the Trash`.
+    package var title: String
+    /// What stayed and where, such as `Its workspace login-form stayed at ~/…, and its folder with it.`.
+    package var detail: String
+    /// What Show in Finder shows; `nil` for what stayed on a server.
+    package var folder: URL?
+}
+
+/// What a purge left that its notice tells of.
+private enum PurgeLeftoverPart {
+    /// The project's folder.
+    case folder
+    /// A workspace, and with it the project's folder.
+    case workspace
+}
+
 /// How a purge ended.
 private enum PurgeOutcome {
     /// It went, stopped for good on something the user sees, such as a failed teardown, or left the project the user
@@ -317,6 +335,7 @@ extension AppStore {
             try await HostProjectFiles(client: machines.thisMac.client).trash(root)
         } catch {
             projectTrashLog.error("A project's folder did not go to the Trash", error: error)
+            tell(.folder, at: root, of: record)
             return .over
         }
         eraseData(of: record, services: services)
@@ -346,6 +365,7 @@ extension AppStore {
             return .notReached
         } catch {
             projectTrashLog.error("A project's folder on a server was not erased", error: error)
+            tell(.folder, at: root, of: record)
             return .over
         }
         eraseData(of: record, services: services)
@@ -356,7 +376,8 @@ extension AppStore {
     /// teardown, then the folder; workspaces first, as each takes the copies inside it.
     ///
     /// - Returns: `nil` when all went; else how the purge ends, the folder kept: a teardown that failed shows its
-    ///   notice, and the workspace waits in the trash; a project opened again meanwhile keeps the rest.
+    ///   notice, and the workspace waits in the trash; a workspace that stayed for another reason shows one of its
+    ///   own; a project opened again meanwhile keeps the rest.
     private func eraseWorkspaces(
         of record: TrashedProjectRecord,
         services: StoreServices,
@@ -423,6 +444,7 @@ extension AppStore {
         do {
             guard case .facts(let facts) = try await deletes.facts(request) else {
                 projectTrashLog.error("A workspace of a purged project was refused its Delete")
+                tell(.workspace, at: request.workspace, of: record)
                 return .over
             }
             // Re-check after await: opened again meanwhile, the project keeps this workspace.
@@ -442,16 +464,25 @@ extension AppStore {
             )
             guard done.approval == nil, case .removed(let result, _) = done.outcome else {
                 projectTrashLog.error("A workspace of a purged project stayed")
+                tell(.workspace, at: request.workspace, of: record)
                 return .over
             }
             guard !result.trashed.isEmpty else { return nil }
             let purged = await deletes.purge(result.trashed, teardown: .run(limit: TrashKeeper.teardownLimit))
             notePurge(purged)
-            return Self.erased(result.trashed, by: purged) ? nil : .over
+            guard Self.erased(result.trashed, by: purged) else {
+                // A failed teardown has a notice of its own.
+                if !purged.failures.contains(where: { $0.record.failedTeardown != nil }) {
+                    tell(.workspace, at: request.workspace, of: record)
+                }
+                return .over
+            }
+            return nil
         } catch .offline {
             return .notReached
         } catch {
             projectTrashLog.error("A workspace of a purged project was not deleted", error: error)
+            tell(.workspace, at: request.workspace, of: record)
             return .over
         }
     }
@@ -523,6 +554,37 @@ extension AppStore {
             in: window ?? appNoticeWindow ?? .welcome
         )
         return true
+    }
+
+    // MARK: - Leftovers
+
+    /// Tells the user what the purge of the project of `record` left at `path`.
+    private func tell(_ part: PurgeLeftoverPart, at path: URL, of record: TrashedProjectRecord) {
+        let name = record.project.name
+        var shown = path.path(percentEncoded: false)
+        let title: String
+        if let machine = record.machine {
+            let server = machines.serverName(of: machine) ?? "its server"
+            title = "\(name) not deleted on \(server)"
+            if shown.count > 1, shown.hasSuffix("/") { shown.removeLast() }
+            shown += " on \(server)"
+        } else {
+            title = "\(name) not moved to the Trash"
+            shown = (shown as NSString).abbreviatingWithTildeInPath
+        }
+        let detail =
+            switch part {
+            case .folder: "Its folder stayed at \(shown)."
+            case .workspace: "Its workspace \(path.lastPathComponent) stayed at \(shown), and its folder with it."
+            }
+        noticeCenter.post(
+            .purgeLeftover(
+                ProjectPurgeLeftover(title: title, detail: detail, folder: record.machine == nil ? path : nil)
+            ),
+            category: .app,
+            from: NoticeSource(projectName: name),
+            in: appNoticeWindow ?? .welcome
+        )
     }
 
     // MARK: - Machines

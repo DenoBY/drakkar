@@ -56,6 +56,7 @@ extension NoticeContent {
         case .flowDeleted(let deletion): (deletion.title, deletion.detail)
         case .placeRemoved(let removed): (removed.title, nil)
         case .projectRemoved(let removed): (removed.title, removed.detail.isEmpty ? nil : removed.detail)
+        case .purgeLeftover(let leftover): (leftover.title, leftover.detail)
         case .tasksDeleted(let items):
             (
                 items.count == 1 ? "Task deleted" : "Tasks deleted: \(items.count)",

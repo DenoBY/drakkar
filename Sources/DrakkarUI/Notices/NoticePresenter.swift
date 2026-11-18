@@ -217,7 +217,7 @@ package final class NoticePresenter {
             }
             face.links = links([undo], of: notice, inHistory)
             return face
-        case .placeRemoved, .projectRemoved:
+        case .placeRemoved, .projectRemoved, .purgeLeftover:
             return removalFace(of: notice, inHistory: inHistory)
         case .tasksDeleted(let items):
             return deletedTasksFace(items, of: notice, inHistory: inHistory)
@@ -232,7 +232,8 @@ package final class NoticePresenter {
         }
     }
 
-    /// A place taken from a server, or a project's row taken off the list: Undo puts it back.
+    /// A place taken from a server, or a project's row taken off the list, with Undo that puts it back; what the
+    /// purge of a project left, with Show in Finder on this Mac.
     private func removalFace(of notice: Notice, inHistory: Bool) -> NoticeFace {
         switch notice.content {
         case .placeRemoved(let removed):
@@ -250,6 +251,15 @@ package final class NoticePresenter {
             )
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoProjectRemoval(removed) }
             face.links = links([undo], of: notice, inHistory)
+            return face
+        case .purgeLeftover(let leftover):
+            var face = NoticeFace(mark: .dot(.error), title: leftover.title, text: leftover.detail)
+            if let folder = leftover.folder {
+                let show = open("Show in Finder", of: notice) {
+                    NSWorkspace.shared.activateFileViewerSelecting([FinderPaths.nearestItem(to: folder)])
+                }
+                face.links = links([show], of: notice, inHistory)
+            }
             return face
         default:
             return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)

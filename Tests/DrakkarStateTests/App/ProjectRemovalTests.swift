@@ -151,6 +151,8 @@ struct ProjectRemovalTests {
         #expect(workspaces.filter { disk.exists($0.path) }.count == 1)
         #expect(disk.exists(repo))
         #expect(app.knownProject(at: repo) != nil)
+        // The folder never went for the Trash, which this Mac's host here refuses.
+        #expect(leftovers(in: app).isEmpty)
     }
 
     @Test("A project does not open while its purge runs: a notice says it is being moved to the Trash")
@@ -176,8 +178,40 @@ struct ProjectRemovalTests {
         #expect(await store.open(harness.root) != nil)
     }
 
+    @Test("A purge whose folder did not go to the Trash says what stayed and where, with Show in Finder")
+    func purgeLeftover() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        store.trashedProjects = [
+            TrashedProjectRecord(
+                project: Project(root: harness.root, name: "Primrose"),
+                index: 0,
+                purgeAt: Date(timeIntervalSince1970: 0)
+            )
+        ]
+        store.schedulePurges()
+        #expect(await eventually { store.trashedProjects.isEmpty })
+        let path = String(harness.root.path(percentEncoded: false).dropLast())
+        #expect(
+            leftovers(in: store) == [
+                ProjectPurgeLeftover(
+                    title: "Primrose not moved to the Trash",
+                    detail: "Its folder stayed at \(path).",
+                    folder: harness.root
+                )
+            ]
+        )
+    }
+
     /// The notices of every stack and of the history.
     private func notices(in store: AppStore) -> [Notice] {
         store.noticeCenter.stacks.values.flatMap(\.self) + store.noticeCenter.history
+    }
+
+    private func leftovers(in store: AppStore) -> [ProjectPurgeLeftover] {
+        notices(in: store).compactMap { notice -> ProjectPurgeLeftover? in
+            if case .purgeLeftover(let leftover) = notice.content { leftover } else { nil }
+        }
     }
 }

@@ -147,6 +147,9 @@ package enum NoticeContent: Sendable, Hashable {
     case placeRemoved(RemovedPlace)
     /// A project's row taken off the list, by Remove from list or for the Trash; Undo puts it back.
     case projectRemoved(RemovedProject)
+    /// The purge of a project moved to the Trash stopped on something that stayed: what and where, with Show in Finder
+    /// on this Mac.
+    case purgeLeftover(ProjectPurgeLeftover)
     /// The user deleted tasks in Backlog, one after another in the order of the items; Undo puts them back in the
     /// reverse order, as each index counts the tasks left by the deletes before it.
     case tasksDeleted([BacklogNotice.Item])
@@ -165,7 +168,7 @@ package enum NoticeContent: Sendable, Hashable {
     package var awaitsReaction: Bool {
         switch self {
         case .agent, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted, .placeRemoved,
-            .projectRemoved, .tasksDeleted, .burst, .update, .sharedFiles:
+            .projectRemoved, .purgeLeftover, .tasksDeleted, .burst, .update, .sharedFiles:
             true
         case .teardown(let notice):
             switch notice.kind {
