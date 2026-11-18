@@ -80,7 +80,7 @@ enum ConnectionsSettingsScenario {
             + "folder's name takes the keyboard from Search settings; Add connection… of a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
-            + "Undo; a "
+            + "Undo, a row naming no binding; a "
             + "move into a bound folder asks the same and has Undo; BOUND TO under Change offers a closed project of "
             + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes"
     ) { s in
@@ -1061,6 +1061,28 @@ enum ConnectionsSettingsScenario {
             try s.check(s.ui.showsText("\(name) (folder)", in: settings), "Bound to from the folder", got: "not said")
         }
         await s.shot("pane-bound", of: settings)
+        try await s.prepare("prod.edge-logs is bound to Scratch too, beside its folder's \(name)") {
+            _ = try await connections.bind(
+                connection: "prod.edge-logs",
+                to: ConnectionBinding(scratch: true),
+                notifying: false
+            )
+        }
+        try await s.step("Look at the row of edge-logs") {
+        } expect: {
+            // Who it is bound to is in its panel, not on its row.
+            // The row's name, its environment's tag, then its second line.
+            let texts = s.ui.texts(after: "edge-logs", count: 3, in: settings)
+            let line = texts.first { $0.hasPrefix("SSH · ") } ?? texts.joined(separator: " | ")
+            try s.check(line.hasPrefix("SSH · "), "how it is reached", got: line)
+            let scratch = ConnectionsStore.scratchName
+            try s.check(!line.contains(scratch) && !line.contains("+"), "no binding on the row", got: line)
+            try s.check(s.ui.showsText("· \(name), \(scratch)", in: settings), "the panel's line", got: line)
+        }
+        await s.shot("row-no-binding", of: settings)
+        try await s.prepare("prod.edge-logs is bound to its folder's alone again") {
+            _ = try await connections.bind(connection: "prod.edge-logs", to: .none, notifying: false)
+        }
         try await s.step("Click Undo") {
             let notice = try s.found(undo, "the notice")
             try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))

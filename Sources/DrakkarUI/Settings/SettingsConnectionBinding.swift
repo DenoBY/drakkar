@@ -55,13 +55,6 @@ package enum ConnectionBindingWords {
         )
     }
 
-    /// The second line of a row, after how it stands: its own projects outside folders, those beyond its folder's in
-    /// one; `nil` for none.
-    static func rowLabel(own: [String], inFolder: Bool) -> String? {
-        guard !own.isEmpty else { return nil }
-        return inFolder ? "+ \(ConnectionsStore.chip(own))" : ConnectionsStore.chip(own)
-    }
-
     /// The key words of an MCP server's settings: its secret, `its keys` for several, `nil` for none.
     static func key(of connection: Connection) -> String? {
         switch connection.kind {

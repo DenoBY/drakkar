@@ -634,7 +634,7 @@ private struct ConnectionRow: View {
                         ConnectionEnvironmentTag(environment: environment).layoutPriority(1)
                     }
                 }
-                Text(model.rowLine(of: entry) + (bindingLabel.map { " · \($0)" } ?? ""))
+                Text(model.rowLine(of: entry))
                     .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.rowSubSize))
                     .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
@@ -668,14 +668,6 @@ private struct ConnectionRow: View {
     private var fill: Color {
         if isSelected { return Theme.Color.surfaceSelected.color }
         return isHovered ? Theme.Color.surfaceSelectedInactive.color : .clear
-    }
-
-    /// Who it goes to beside its folder's: outside folders its own, in a folder those beyond the folder's.
-    private var bindingLabel: String? {
-        let store = model.app.connections
-        let given = Set(store.bindingNames(of: folder.map(store.snapshot.bindings.folder) ?? .none))
-        let names = store.bindingNames(of: store.snapshot.binding(of: entry.name)).filter { !given.contains($0) }
-        return ConnectionBindingWords.rowLabel(own: names, inFolder: folder != nil)
     }
 
     private func select() {
