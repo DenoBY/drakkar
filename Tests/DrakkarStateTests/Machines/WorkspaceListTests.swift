@@ -46,7 +46,9 @@ struct WorkspaceListTests {
     func hostOutOfReach() async throws {
         let harness = Harness()
         _ = await harness.open()
-        harness.appState.saved.withLock { $0 = harness.store.snapshot() }
+        // Quits as the app does: a save of this run still under way would land after the state the relaunch reads.
+        await harness.store.shutdown()
+        #expect(harness.appState.saved.withLock { $0 }?.windows.isEmpty == false)
         let outOfReach = LocalHost(hostId: HostID(rawValue: UUID().uuidString), build: "test") {
             let (client, host) = InMemoryTransport.pair()
             host.close()

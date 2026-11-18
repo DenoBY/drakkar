@@ -308,9 +308,10 @@ struct WelcomeStoreTests {
         project.newTab(.shell)
         let window = try #require(harness.store.windows.first)
         harness.store.closeWindow(window)
-        let saved = harness.store.snapshot()
+        // Quits as the app does: a save of this run still under way would land after the state the relaunch reads.
+        await harness.store.shutdown()
+        let saved = try #require(harness.appState.saved.withLock { $0 })
         #expect(saved.closedProjects.count == 1)
-        harness.appState.saved.withLock { $0 = saved }
         harness.settings.current.withLock { $0.onStart = .welcome }
         let relaunched = AppStore(services: harness.store.services, thisMac: .inProcess())
         await relaunched.start(launchDirectory: nil)
