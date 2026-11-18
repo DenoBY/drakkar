@@ -7,7 +7,7 @@ import os
 /// pastes their paths on the server into the terminal: the program there can read neither this Mac's clipboard nor
 /// its paths.
 ///
-/// A paste that takes a while tells so in a notice; one that fails tells why, and pastes nothing.
+/// A paste that takes a while shows in the corner of the status bar; one that fails tells why, and pastes nothing.
 @MainActor
 final class ServerPastes {
     private let store: AppStore
@@ -26,41 +26,38 @@ final class ServerPastes {
         }
         guard let session = pane.serverSession else {
             let reason = "The terminal’s session has ended."
-            fail(ServerPasteFailure(title: ServerPaste.failureTitle(subject), reason: reason), running: nil, in: view)
+            fail(ServerPasteFailure(title: ServerPaste.failureTitle(subject), reason: reason), in: view)
             return
         }
+        let place = place(of: pane)
+        let activity = store.activities.begin(
+            ServerPaste.uploadingTitle(subject),
+            on: place.map(store.activityMachine(of:)) ?? .thisMac,
+            place: place?.project.name,
+            by: .user,
+            afterQuit: .startsOver
+        )
         Task { [weak self, weak view, weak pane] in
-            guard let self else { return }
-            let shown = Task { () -> UUID? in
-                guard (try? await Task.sleep(for: ServerPaste.quietTime)) != nil, let view else { return nil }
-                let working = NoticeMessage(.working, title: ServerPaste.uploadingTitle(subject))
-                return self.post(.message(working), lifetime: .whileRunning, in: view)
-            }
+            defer { activity.end() }
             let outcome: Result<[String], ServerPasteFailure>
             do throws(ServerPasteFailure) {
                 outcome = .success(try await Self.upload(transfer, to: session, subject: subject))
             } catch {
                 outcome = .failure(error)
             }
-            shown.cancel()
-            let running = await shown.value
             // Re-check after await: the pane may have closed, or shows another session now.
-            guard let view, let pane, pane.serverSession?.id == session.id else {
-                if let running { self.store.noticeCenter.dismiss(running, reason: .replaced) }
-                return
+            guard let self, let view, let pane, pane.serverSession?.id == session.id else { return }
+            switch outcome {
+            case .success(let paths): view.pastePaths(paths)
+            case .failure(let failure): self.fail(failure, in: view)
             }
-            self.finish(outcome, running: running, in: view)
         }
     }
 
-    /// Pastes the paths that went up into `view`, or tells why they did not, in place of the notice `running`.
-    private func finish(_ outcome: Result<[String], ServerPasteFailure>, running: UUID?, in view: TerminalView) {
-        switch outcome {
-        case .success(let paths):
-            if let running { store.noticeCenter.dismiss(running, reason: .replaced) }
-            view.pastePaths(paths)
-        case .failure(let failure):
-            fail(failure, running: running, in: view)
+    /// The server's place whose tab holds `pane`.
+    private func place(of pane: PaneModel) -> ProjectStore? {
+        (store.placeStores + store.projects).first { place in
+            place.tabs.contains { tab in tab.orderedPanes.contains { $0 === pane } }
         }
     }
 
@@ -128,22 +125,13 @@ final class ServerPastes {
         ServerPasteFailure(title: ServerPaste.failureTitle(subject), reason: "\(name) can’t be read on this Mac.")
     }
 
-    private func fail(_ failure: ServerPasteFailure, running: UUID?, in view: TerminalView) {
+    private func fail(_ failure: ServerPasteFailure, in view: TerminalView) {
         Self.log.error("A paste on a server's terminal failed: \(failure.reason, privacy: .private)")
         let content = NoticeContent.message(NoticeMessage(.error, title: failure.title, detail: failure.reason))
-        if let running {
-            store.noticeCenter.finish(running, with: content)
-        } else {
-            post(content, in: view)
-        }
-    }
-
-    /// Posts a notice of the user's own paste in the window of `view`, else where Drakkar's own notices go.
-    @discardableResult
-    private func post(_ content: NoticeContent, lifetime: NoticeLifetime? = nil, in view: TerminalView) -> UUID {
         if let stack = NoticeStack.of(view.window) {
-            return stack.post(content, category: nil, lifetime: lifetime)
+            stack.post(content, category: nil)
+        } else {
+            store.noticeCenter.post(content, category: nil, in: store.appNoticeWindow)
         }
-        return store.noticeCenter.post(content, category: nil, in: store.appNoticeWindow, lifetime: lifetime)
     }
 }

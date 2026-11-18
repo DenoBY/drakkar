@@ -244,6 +244,7 @@ package final class NoticePresenter {
         case .error: .dot(.error)
         case .working: .pulsingDot(.working)
         case .limit: .dot(.limit)
+        case .stopped: .dot(.quiet)
         }
     }
 
@@ -464,19 +465,14 @@ package final class NoticePresenter {
         return face
     }
 
-    /// `ws-3 · teardown failed` with Run teardown again, Show full output and Erase anyway; `ws-3 · running
-    /// teardown` or `ws-3 · erasing` while it runs; `ws-3 erased` once it is gone.
+    /// `ws-3 · teardown failed` with Run teardown again, Show full output and Erase anyway; `ws-3 erased` once it is
+    /// gone.
     private func teardownFace(_ shown: TeardownNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         var face: NoticeFace
         switch shown.kind {
         case .failed:
             face = NoticeFace(mark: .dot(.waiting), title: shown.title, text: shown.detail)
             face.links = links(teardownLinks(shown.entry, of: notice), of: notice, inHistory)
-        case .running:
-            face = NoticeFace(mark: .pulsingDot(.working), title: shown.title, text: shown.detail)
-            face.textIsCode = true
-        case .erasing:
-            face = NoticeFace(mark: .pulsingDot(.working), title: shown.title, text: shown.detail)
         case .erased:
             face = NoticeFace(mark: .dot(.done), title: shown.title, text: shown.detail)
         case .leftover:

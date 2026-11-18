@@ -69,6 +69,8 @@ package struct NoticeMessage: Sendable, Hashable {
         case working
         /// An agent's turn ended at the usage limit: grey.
         case limit
+        /// Work the user stopped, such as Cancel of a background activity: grey.
+        case stopped
     }
 
     package var tone: Tone
@@ -166,7 +168,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .teardown(let notice):
             switch notice.kind {
             case .failed: true
-            case .running, .erasing, .erased, .leftover: false
+            case .erased, .leftover: false
             }
         case .hookServer(let kind): kind.isLost
         case .project(let notice):

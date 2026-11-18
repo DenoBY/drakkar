@@ -31,9 +31,6 @@ package nonisolated struct ServerPasteFailure: Error, Sendable, Hashable {
 package nonisolated enum ServerPaste {
     /// The largest file a paste takes, as the server's host does.
     package static let limit = TerminalPaste.limit
-    /// How long a paste goes up before its notice tells it is under way: a quick one tells nothing.
-    package static let quietTime = Duration.milliseconds(500)
-
     /// The name a pasted image goes up with: `paste-20261115-142530.png`.
     package static func imageName(at date: Date, in timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)
@@ -53,9 +50,9 @@ package nonisolated enum ServerPaste {
         return files.count == 1 ? files[0] : "\(files.count) files"
     }
 
-    /// The title of the notice of a paste under way: `Uploading the image…`.
+    /// The title of a paste under way in the corner of the status bar: `Uploading the image`.
     package static func uploadingTitle(_ subject: String) -> String {
-        "Uploading \(subject)…"
+        "Uploading \(subject)"
     }
 
     /// The title of the notice of a paste that failed: `Couldn’t paste the image`.

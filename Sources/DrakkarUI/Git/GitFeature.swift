@@ -301,17 +301,34 @@ package final class GitFeature {
         // Made once the commits are read: shown before, it would grow as they came in.
         await DialogOpening.wait(for: Task { await store.load() })
         weak var shown: DialogView?
+        // The push as the corner of the status bar shows it once the window closes before its end.
+        var pushing: ActivityHandle?
         let close = { [weak self, weak project] in
             store.stopReadingSpans()
             shown?.close()
             if let project { self?.dismissed(project) }
+            pushing?.update { $0.isShownElsewhere = false }
             onEnd?()
         }
         let (dialog, focus) = PushDialogs.push(
             store: store,
             onPush: { [weak self, weak project] in
                 Task {
-                    guard let self, let project else { return }
+                    guard let self, let project, store.canPush, !state.isPushing else { return }
+                    // Another Push of the project must wait for this one, its window closed or not.
+                    state.isPushing = true
+                    let activity = Self.begin(
+                        "Pushing \(store.branch ?? "HEAD")",
+                        of: project,
+                        detail: store.target.map { "to \($0)" } ?? "",
+                        isShownElsewhere: true
+                    )
+                    pushing = activity
+                    defer {
+                        state.isPushing = false
+                        activity?.end()
+                        pushing = nil
+                    }
                     if let report = await store.push() {
                         close()
                         self.report(report, for: project)
@@ -394,17 +411,17 @@ package final class GitFeature {
         return store
     }
 
-    /// Runs the update of a closed Update project under a working notice that becomes its outcome; the caller
+    /// Runs the update of a closed Update project in the corner of the status bar, then tells its outcome; the caller
     /// set `isUpdating`, and this clears it.
     private func update(_ project: ProjectStore, with store: UpdateStore) async {
         let state = state(of: project)
         defer { state.isUpdating = false }
-        let message = NoticeMessage(
-            .working,
-            title: "Updating \(store.branch ?? "HEAD")…",
-            detail: store.upstream.map { store.mode == .merge ? "Merging \($0)" : "Rebasing onto \($0)" }
+        let activity = Self.begin(
+            "Updating \(store.branch ?? "HEAD")",
+            of: project,
+            detail: store.upstream.map { store.mode == .merge ? "merging \($0)" : "rebasing onto \($0)" } ?? ""
         )
-        let running = post(.message(message), category: .gitReview, for: project, lifetime: .whileRunning)
+        defer { activity?.end() }
         let outcome: NoticeContent =
             if let report = await store.update() {
                 .gitAction(report)
@@ -419,12 +436,30 @@ package final class GitFeature {
                     )
                 )
             }
-        if let running {
-            running.stack.store.noticeCenter.finish(running.id, with: outcome)
-        } else {
-            post(outcome, category: .gitReview, for: project)
-        }
+        post(outcome, category: .gitReview, for: project)
         await state.log.reload()
+    }
+
+    /// Shows git's work for `project` in the corner of the status bar while it runs.
+    ///
+    /// - Parameter isShownElsewhere: True while a window of its own shows it, such as Push.
+    /// - Returns: The activity; `nil` once the project is closed.
+    private static func begin(
+        _ title: String,
+        of project: ProjectStore,
+        detail: String,
+        isShownElsewhere: Bool = false
+    ) -> ActivityHandle? {
+        guard let app = project.app else { return nil }
+        return app.activities.begin(
+            title,
+            on: app.activityMachine(of: project),
+            place: project.project.name,
+            detail: detail,
+            by: .user,
+            afterQuit: .startsOver,
+            isShownElsewhere: isShownElsewhere
+        )
     }
 
     /// Opens New branch…, starting from `base` when given.
@@ -500,26 +535,22 @@ package final class GitFeature {
 
     // MARK: - All projects of a folder of several
 
-    /// Update all projects ⌥⌘T: Update project in each repository with the last Update choice, a notice
-    /// while it runs, then one with a line per project.
+    /// Update all projects ⌥⌘T: Update project in each repository with the last Update choice, in the corner of the
+    /// status bar while it runs, then a notice with a line per project.
     package func updateAllProjects(_ root: ProjectStore) async {
         let git = state(of: root)
         guard root.repository.isMultiRepo, !git.isUpdatingAll, !git.isBusy else { return }
         git.isUpdatingAll = true
         defer { git.isUpdatingAll = false }
         let repositories = root.rootRepositories
-        let message = NoticeMessage(
-            .working,
-            title: "Updating \(GitText.count(repositories.count, "project"))…",
+        let activity = Self.begin(
+            "Updating \(GitText.count(repositories.count, "project"))",
+            of: root,
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
-        let running = post(.message(message), category: .gitReview, for: root, lifetime: .whileRunning)
         let report = await ProjectsUpdate.run(repositories, details: services(for: root).details, mode: git.updateMode)
-        if let running {
-            running.stack.store.noticeCenter.finish(running.id, with: .projectsReport(report))
-        } else {
-            post(.projectsReport(report), category: .gitReview, for: root)
-        }
+        activity?.end()
+        post(.projectsReport(report), category: .gitReview, for: root)
         await git.log.reload()
     }
 
@@ -755,9 +786,11 @@ private final class ProjectGit {
     var isUpdatingAll = false
     /// True while the update of a closed Update project runs.
     var isUpdating = false
-    /// True while a Git dialog is open or an update runs: another Git action would race it for the branch and
-    /// git's index lock.
-    var isBusy: Bool { isPresenting || isUpdating }
+    /// True while a push runs, its window closed or not.
+    var isPushing = false
+    /// True while a Git dialog is open, an update or a push runs: another Git action would race it for the branch
+    /// and git's index lock.
+    var isBusy: Bool { isPresenting || isUpdating || isPushing }
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project

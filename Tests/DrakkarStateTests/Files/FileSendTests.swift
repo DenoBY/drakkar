@@ -133,6 +133,8 @@ struct FileSendTests {
                 )
         )
         #expect(try folders.read("setup.sh", in: folders.server) == "echo setup\n")
+        // The send showed in the corner while it went, and ended with it.
+        #expect(setup.harness.store.activities.activities.isEmpty)
         #expect(folders.isExecutable("setup.sh", in: folders.server))
         #expect(!folders.isExecutable("workspace.json", in: folders.server))
 
@@ -303,6 +305,7 @@ struct FileSendTests {
                 )
         )
         #expect(setup.macFiles.sendRequest == nil)
+        #expect(setup.harness.store.activities.activities.isEmpty)
     }
 }
 

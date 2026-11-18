@@ -39,6 +39,8 @@ package struct ServerKit {
     package var tell: (MachineNotice) -> Void = { _ in }
     /// How long the summaries of servers that come back together wait for each other.
     package var awayGathering: Duration = .seconds(3)
+    /// Shows each update of a server's host while it runs.
+    package weak var activities: ActivityCenter?
     /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
     package var macClaudeVersion: () async -> ClaudeVersion? = { nil }
     /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
@@ -104,6 +106,8 @@ package final class ServerMachines {
     private var powerWatches: [String: Task<Void, Never>] = [:]
     /// The build each server's host ran before the update under way, by name.
     private var updatingFrom: [String: String] = [:]
+    /// The activity of each server's host update under way, by name.
+    private var hostUpdates: [String: ActivityHandle] = [:]
     /// When each server's notice of its Claude Code signed out was posted, by name.
     private var signedOutAt: [String: Date] = [:]
     /// The servers that answered this run, by name: a link lost is told only of one that was there.
@@ -475,6 +479,7 @@ package final class ServerMachines {
         connectedAt[name] = nil
         working[name] = nil
         updatingFrom[name] = nil
+        hostUpdates.removeValue(forKey: name)?.end()
         signedOutAt[name] = nil
         answered.remove(name)
         lostTold.remove(name)
@@ -521,6 +526,13 @@ package final class ServerMachines {
         move(&working)
         move(&powerWatches)
         move(&updatingFrom)
+        if let update = hostUpdates.removeValue(forKey: name) {
+            update.update { activity in
+                activity.title = "Updating Drakkar on \(new)"
+                activity.machine = .server(new)
+            }
+            hostUpdates[new] = update
+        }
         move(&signedOutAt)
         move(&deniedOrigins)
         move(&claudeUpdates)
@@ -557,6 +569,7 @@ package final class ServerMachines {
         let before = statuses[name]
         statuses[name] = status
         tellLink(of: name, from: before, to: status)
+        showUpdate(of: name, status: status)
         if case .online(let result) = status {
             await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
             // Re-check after await: the server may have been removed, renamed or gone again.
@@ -608,6 +621,25 @@ package final class ServerMachines {
         case .connecting, .reconnecting, .updating, .needsAttention:
             break
         }
+    }
+
+    /// Shows the update of the host of the server named `name` in the corner of the status bar while its status says
+    /// it runs.
+    private func showUpdate(of name: String, status: RemoteHostClient.Status) {
+        guard case .updating = status else {
+            hostUpdates.removeValue(forKey: name)?.end()
+            return
+        }
+        guard hostUpdates[name] == nil, let activities = kit.activities else { return }
+        let from = updatingFrom[name] ?? facts[name]?.hostVersion.map(Self.version(ofBuild:))
+        let to = Self.version(ofBuild: kit.build)
+        hostUpdates[name] = activities.begin(
+            "Updating Drakkar on \(name)",
+            on: .server(name),
+            detail: (from.map { "\($0) → \(to)" } ?? to) + " · agents keep running",
+            by: .automatic,
+            afterQuit: .resumesOnLaunch
+        )
     }
 
     /// `0.1.0` of the build `0.1.0 (1842)`, as the update's banner names it.

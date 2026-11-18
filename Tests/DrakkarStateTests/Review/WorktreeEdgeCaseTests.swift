@@ -162,15 +162,16 @@ struct WorktreeEdgeCaseTests {
         #expect(disk.exists(failed.trashedFolder))
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
 
-        // While the folder goes the notice says so and the entry's actions wait.
+        // While the folder goes an activity says so and the entry's actions wait.
         let app = disk.app
-        let (seen, saw) = AsyncStream<TeardownNotice.Kind?>.makeStream()
+        let (seen, saw) = AsyncStream<[String]>.makeStream()
         disk.removals.beforePurge.withLock { hook in
-            hook = { saw.yield(await MainActor.run { app.teardownNotices.first?.kind }) }
+            hook = { saw.yield(await MainActor.run { app.activities.activities.map(\.title) }) }
         }
         let erased = try #require(await disk.app.eraseWithoutTeardown(failed))
-        var kinds = seen.makeAsyncIterator()
-        #expect(await kinds.next() == .erasing)
+        var titles = seen.makeAsyncIterator()
+        #expect(await titles.next() == ["Erasing \(workspace.name)"])
+        #expect(disk.app.activities.activities.isEmpty)
         #expect(!disk.app.isRunningTeardown(failed))
         #expect(erased.failures.isEmpty && erased.erased.map(\.recordFile) == [failed.recordFile])
         #expect(!disk.exists(failed.trashedFolder))
@@ -181,10 +182,10 @@ struct WorktreeEdgeCaseTests {
         #expect(gone.title == "\(workspace.name) erased")
         #expect(gone.detail == "Teardown did not finish; what it cleans up is still there.")
 
-        // The same entry again: the purge finds it gone and erases nothing, so nothing says erased.
+        // The same entry again: the purge finds it gone and erases nothing, so nothing new says erased.
         let none = try #require(await disk.app.eraseWithoutTeardown(failed))
         #expect(none.erased.isEmpty && none.failures.isEmpty)
-        #expect(disk.app.teardownNotices.isEmpty)
+        #expect(disk.app.teardownNotices.map(\.id) == [gone.id])
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
         #expect(try await disk.git("branch", "--list", workspace.folderName, in: repo).isEmpty)
     }

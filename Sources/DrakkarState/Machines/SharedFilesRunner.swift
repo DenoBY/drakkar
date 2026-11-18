@@ -322,7 +322,7 @@ package final class SharedFilesRunner {
             let ends = targets.compactMap { id in
                 machines.first { $0.id == id }.flatMap { target in current[id].map { (target, $0) } }
             }
-            let reached = await Self.send(line, from: (from, read), to: ends, replacing: chosenOne != nil)
+            let reached = await send(line, of: tab, from: (from, read), to: ends, replacing: chosenOne != nil)
             for id in reached + [source] where baselines[id]?.version != read.version {
                 baselines[id] = SharedFilesBaseline(version: read.version, at: stamp)
             }
@@ -358,18 +358,33 @@ package final class SharedFilesRunner {
         return SharedLineStatus(state: shown, offline: offline.map(\.name))
     }
 
-    /// Sends what `from` holds of `line` to each of `targets`, one after another.
+    /// Sends what `from` holds of `line` to each of `targets`, one after another, each shown as a background activity
+    /// while it goes.
     ///
     /// - Returns: The machines it reached, by ``SharedFilesMachine/id``.
-    private static func send(
+    private func send(
         _ line: SharedLine,
+        of tab: ProjectStore,
         from: (machine: SharedFilesMachine, read: Read),
         to targets: [(SharedFilesMachine, Read)],
         replacing: Bool
     ) async -> [String] {
         var reached: [String] = []
-        for (target, theirs) in targets where await send(line, from: from, to: (target, theirs), replacing: replacing) {
-            reached.append(target.id)
+        for (target, theirs) in targets {
+            let plan = FileSendPlan(sending: from.read.files, over: theirs.files)
+            let changed = plan.added.count + plan.replaced.count
+                + SharedFilesSync.leftOver(on: theirs.version, by: from.read.version).count
+            let activity = app?.activities.begin(
+                "Syncing \(line.title) to \(target.isThisMac ? "this Mac" : target.name)",
+                on: target.isThisMac ? .thisMac : .server(target.name),
+                place: tab.project.name,
+                detail: "\(changed) file\(changed == 1 ? "" : "s") changed on \(from.machine.inSentence)",
+                by: .automatic,
+                afterQuit: .catchesUpOnLaunch
+            )
+            let went = await Self.send(line, from: from, to: (target, theirs), replacing: replacing)
+            activity?.end()
+            if went { reached.append(target.id) }
         }
         return reached
     }

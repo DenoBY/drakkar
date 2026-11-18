@@ -191,42 +191,6 @@ struct NoticeCenterTests {
         #expect(center.missedCount == 1)
     }
 
-    @Test("Work that goes on is never pushed out nor runs out, and its outcome takes its place")
-    func whileRunningStaysUntilFinished() {
-        let running = post(.message(NoticeMessage(.working, title: "Updating 3 projects…")), lifetime: .whileRunning)
-        post(message("a"))
-        post(message("b"))
-        post(message("c"))
-        #expect(titles(stack) == ["Updating 3 projects…", "b", "c"])
-        advance(60)
-        #expect(titles(stack) == ["Updating 3 projects…"])
-        #expect(!center.history.contains { $0.id == running })
-        center.finish(running, with: message("Updated 3 projects"))
-        #expect(titles(stack) == ["Updated 3 projects"])
-        #expect(stack.first?.id == running)
-        advance(8.1)
-        #expect(stack.isEmpty)
-        #expect(titles(center.history.filter { $0.id == running }) == ["Updated 3 projects"])
-    }
-
-    @Test("Work that goes on closed with × still brings its outcome to the stack")
-    func finishAfterClose() {
-        let running = post(.message(NoticeMessage(.working, title: "Running teardown")), lifetime: .whileRunning)
-        center.dismiss(running, reason: .closed)
-        #expect(center.history.isEmpty)
-        center.finish(running, with: message("ws-3 erased"))
-        #expect(titles(stack) == ["ws-3 erased"])
-    }
-
-    @Test("Work that goes on in a window that closes brings its outcome to the history, not to the closed stack")
-    func finishAfterWindowClosed() {
-        let running = post(.message(NoticeMessage(.working, title: "Running teardown")), lifetime: .whileRunning)
-        center.windowClosed(window)
-        center.finish(running, with: message("ws-3 erased"))
-        #expect(stack.isEmpty)
-        #expect(titles(center.history.filter { $0.id == running }) == ["ws-3 erased"])
-    }
-
     // MARK: - Joining
 
     @Test("A repeat joins the notice on screen as ×N and starts its timer again")

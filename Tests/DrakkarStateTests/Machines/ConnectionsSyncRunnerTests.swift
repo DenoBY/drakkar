@@ -338,6 +338,34 @@ struct ConnectionsSyncRunnerTests {
         #expect(source.reads == [false, true])
     }
 
+    @Test func aSyncShowsAsABackgroundActivityThatEndsWhetherItWentOrFailed() async throws {
+        source.allowed = AllowedConnections(connections: [Self.logs])
+        let server = try await SyncServer(adding: machines)
+        let activities = ActivityCenter(threshold: .zero)
+        let runner = runner()
+        runner.activities = activities
+        source.hold.holdNext()
+        runner.start()
+        server.answer(machines)
+        #expect(await eventually { source.hold.isHolding })
+        let shown = try #require(activities.shown.first)
+        #expect(shown.title == "Syncing connections to dev-1" && shown.machine == .server("dev-1"))
+        #expect(shown.starter == .automatic && shown.cancel == nil && shown.afterQuit == .catchesUpOnLaunch)
+        source.hold.release()
+        #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
+        #expect(await eventually { activities.activities.isEmpty })
+
+        source.failure = .keychain(.refusedByUser)
+        runner.retry(server.name)
+        #expect(
+            await eventually {
+                if case .failed(.source, _)? = runner.outcomes[server.name] { return true }
+                return false
+            }
+        )
+        #expect(await eventually { activities.activities.isEmpty })
+    }
+
     @Test func aServerThatDroppedFailsWithItsHostsError() async throws {
         source.allowed = AllowedConnections(connections: [Self.logs])
         let server = try await SyncServer(adding: machines)

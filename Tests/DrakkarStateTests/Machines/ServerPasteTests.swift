@@ -25,7 +25,7 @@ struct ServerPasteTests {
         #expect(ServerPaste.subject(files: nil) == "the image")
         #expect(ServerPaste.subject(files: ["notes.txt"]) == "notes.txt")
         #expect(ServerPaste.subject(files: ["a.png", "b.png", "c.png"]) == "3 files")
-        #expect(ServerPaste.uploadingTitle("the image") == "Uploading the image…")
+        #expect(ServerPaste.uploadingTitle("the image") == "Uploading the image")
         #expect(ServerPaste.failureTitle("3 files") == "Couldn’t paste 3 files")
     }
 

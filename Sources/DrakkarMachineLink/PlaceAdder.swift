@@ -72,6 +72,10 @@ package final class PlaceAdder: PlaceAdding {
     private var packed: String?
     /// When the bytes began to go, for the speed of the send.
     private var sendingSince: ContinuousClock.Instant?
+    /// Shows the add while it runs, with the sheet closed too.
+    var activities: ActivityCenter?
+    /// The add under way as the corner of the status bar shows it.
+    private var activity: ActivityHandle?
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -118,7 +122,23 @@ package final class PlaceAdder: PlaceAdding {
 
     package func add(_ way: AddWay, at path: String) {
         run?.cancel()
+        activity?.end()
+        let server = target.server
+        let stop = { [weak self] in
+            guard let self else { return }
+            if let model { model.cancel() } else { cancel() }
+        }
+        let activity = activities?.begin(
+            "Adding \(target.name) to \(server)",
+            on: .server(server),
+            place: target.name,
+            by: .user,
+            afterQuit: .startsOver,
+            cancel: ActivityCancel(title: "Add to \(server) cancelled", detail: "Nothing was left on \(server).", run: stop)
+        )
+        self.activity = activity
         run = Task { [weak self] in
+            defer { activity?.end() }
             guard let self else { return }
             switch way {
             case .clone: await clone(at: path)
@@ -200,8 +220,12 @@ package final class PlaceAdder: PlaceAdding {
             let place = try await places.clone(target.project, origin: origin, at: path) { share, line in
                 Task { @MainActor [weak self] in
                     // A line that comes after the end is no news.
-                    guard let model = self?.model, case .cloning = model.stage else { return }
+                    guard let self, let model, case .cloning = model.stage else { return }
                     model.cloned(share, line)
+                    activity?.update { activity in
+                        activity.progress = .share(share)
+                        activity.detail = line
+                    }
                 }
             }
             await done(place, at: path)
@@ -238,7 +262,9 @@ package final class PlaceAdder: PlaceAdding {
     private func show(_ stage: PlaceSendStage) {
         guard let model, case .sending = model.stage else { return }
         switch stage {
-        case .packing: model.sent(packed: nil, share: nil)
+        case .packing:
+            model.sent(packed: nil, share: nil)
+            activity?.update { $0.detail = "packing" }
         case .sending(let sent, let total):
             let share = total == 0 ? 1 : Double(sent) / Double(total)
             packed = Self.size(Int64(clamping: total))
@@ -247,8 +273,18 @@ package final class PlaceAdder: PlaceAdding {
             let elapsed = (ContinuousClock.now - since).components
             let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
             let rate = seconds > 0.5 ? Int64(Double(sent) / seconds) : nil
-            model.sent(packed: packed, share: share, line: Self.sendLine(sent: sent, total: total, perSecond: rate))
-        case .cloning: model.sent(packed: packed ?? "", share: 1)
+            let line = Self.sendLine(sent: sent, total: total, perSecond: rate)
+            model.sent(packed: packed, share: share, line: line)
+            activity?.update { activity in
+                activity.progress = .share(share)
+                activity.detail = line
+            }
+        case .cloning:
+            model.sent(packed: packed ?? "", share: 1)
+            activity?.update { activity in
+                activity.progress = nil
+                activity.detail = "cloning from the bundle"
+            }
         }
     }
 

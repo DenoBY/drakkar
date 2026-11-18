@@ -73,16 +73,12 @@ package enum NoticeLifetime: Sendable, Hashable {
     case standard
     /// Three seconds: a reply to the user's own action, such as Copied.
     case reply
-    /// Until ``NoticeCenter/finish(_:with:)`` replaces it with the outcome: work that goes on, such as
-    /// `Updating 3 projects…`. Overflow never pushes it out, and the history gets only the outcome.
-    case whileRunning
 
-    /// The time on the timer; `nil` for no timer.
-    var duration: Duration? {
+    /// The time on the timer.
+    var duration: Duration {
         switch self {
         case .standard: .seconds(8)
         case .reply: .seconds(3)
-        case .whileRunning: nil
         }
     }
 }

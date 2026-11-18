@@ -102,6 +102,7 @@ struct ServerWiring {
         kit.tell = { [weak store] notice in store?.post(notice) }
         kit.macClaudeVersion = { await facts.claudeVersion() }
         kit.placedOrigins = { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
+        kit.activities = store.activities
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine(model: nil), kind: .thisMac),

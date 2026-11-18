@@ -40,17 +40,10 @@ package final class NoticeCenter {
         case paused(left: Duration)
     }
 
-    /// A ``NoticeLifetime/whileRunning`` notice, kept until its outcome comes even when it is not shown.
-    private struct Running {
-        var notice: Notice
-        var window: NoticeWindow?
-    }
-
     /// The time the timers go by; tests set a clock they move by hand.
     @ObservationIgnored var clock: NoticeClock
     @ObservationIgnored private var timers: [UUID: Countdown] = [:]
     @ObservationIgnored private var held: Set<NoticeWindow> = []
-    @ObservationIgnored private var running: [UUID: Running] = [:]
     @ObservationIgnored private var wake: Task<Void, Never>?
     /// When the terminal bell last played its sound.
     @ObservationIgnored private var lastBell: ContinuousClock.Instant?
@@ -175,15 +168,12 @@ package final class NoticeCenter {
     private func take(_ notice: Notice, in window: NoticeWindow?, seen: Bool, at now: ContinuousClock.Instant) -> UUID {
         if let line = notice.content.flowLine { withdrawAllow(of: line) }
         let shown = settings(of: notice.category)
-        if notice.lifetime == .whileRunning { running[notice.id] = Running(notice: notice, window: window) }
         if isAppActive, shown.inWindow, !seen, let window {
             let placed = place(notice, in: window, at: now)
             if placed.isNew, shown.sound != .none { onEffect?(.sound(shown.sound)) }
             reschedule()
             return placed.id
         }
-        // Work that goes on shows nowhere else: its outcome comes with `finish`.
-        guard notice.lifetime != .whileRunning else { return notice.id }
         // A program that notifies in a loop gets one banner and one sound, not one each time.
         if let index = recentRow(repeating: notice, at: now) {
             return joinRow(at: index, with: notice, unanswered: !seen, at: now)
@@ -209,46 +199,6 @@ package final class NoticeCenter {
         category.map { settings[$0] } ?? NoticeCategorySettings(inWindow: true, macOS: false, sound: .none)
     }
 
-    /// Changes what a ``NoticeLifetime/whileRunning`` notice tells while its work goes on.
-    package func update(_ id: UUID, with content: NoticeContent) {
-        running[id]?.notice.content = content
-        guard let (window, index) = locate(id) else { return }
-        stacks[window]?[index].content = content
-    }
-
-    /// Replaces a ``NoticeLifetime/whileRunning`` notice with the outcome of its work, which lasts its own
-    /// lifetime and goes to the history; shown anew when the running one is no longer on screen.
-    ///
-    /// - Parameters:
-    ///   - id: The running notice.
-    ///   - content: The outcome.
-    ///   - domainDeadline: When the thing the outcome's actions act on goes.
-    package func finish(
-        _ id: UUID,
-        with content: NoticeContent,
-        actionsLastUntil domainDeadline: ContinuousClock.Instant? = nil
-    ) {
-        guard let started = running.removeValue(forKey: id) else { return }
-        let now = clock.now()
-        guard let (window, index) = locate(id) else {
-            var outcome = started.notice
-            outcome.content = content
-            outcome.count = content.weight
-            outcome.updatedAt = now
-            outcome.lifetime = content.defaultLifetime
-            outcome.domainDeadline = domainDeadline
-            _ = take(outcome, in: started.window, seen: false, at: now)
-            return
-        }
-        stacks[window]?[index].content = content
-        stacks[window]?[index].count = content.weight
-        stacks[window]?[index].updatedAt = now
-        stacks[window]?[index].lifetime = content.defaultLifetime
-        stacks[window]?[index].domainDeadline = domainDeadline
-        startTimer(of: stack(in: window)[index], in: window, at: now)
-        reschedule()
-    }
-
     // MARK: - The stack
 
     /// Puts `notice` in the stack of `window`: in place of the one it replaces, joined to one of the same
@@ -262,9 +212,7 @@ package final class NoticeCenter {
         let content = notice.content
         let ownKey = notice.source.key
         var stack = stack(in: window)
-        let joinable = { (other: Notice) in
-            other.source.key == ownKey && other.lifetime != .whileRunning && notice.lifetime != .whileRunning
-        }
+        let joinable = { (other: Notice) in other.source.key == ownKey }
         if let kind = content.joinKind,
             let index = stack.firstIndex(where: { joinable($0) && $0.content.joinKind == kind })
         {
@@ -354,25 +302,18 @@ package final class NoticeCenter {
         for other in replaced { dismiss(other.id, reason: .replaced) }
     }
 
-    /// Sends the oldest notices of `window` beyond ``maxPerWindow`` to the history; work that goes on stays.
+    /// Sends the oldest notices of `window` beyond ``maxPerWindow`` to the history.
     private func overflow(_ window: NoticeWindow, at now: ContinuousClock.Instant) {
-        while stack(in: window).count > Self.maxPerWindow,
-            let oldest = stack(in: window).first(where: { $0.lifetime != .whileRunning })
-        {
+        while stack(in: window).count > Self.maxPerWindow, let oldest = stack(in: window).first {
             dismiss(oldest.id, reason: .overflowed)
         }
     }
 
     /// Takes a notice off its stack; one that leaves without a reaction while it waited for one is missed.
-    ///
-    /// Work that goes on leaves no row: the history gets its outcome.
     package func dismiss(_ id: UUID, reason: NoticeDismissal) {
         guard let (window, index) = locate(id), let notice = stacks[window]?.remove(at: index) else { return }
         timers[id] = nil
-        if notice.lifetime == .whileRunning, reason == .replaced { running[id] = nil }
-        if notice.lifetime != .whileRunning {
-            file(notice, unanswered: [.expired, .overflowed].contains(reason), at: clock.now())
-        }
+        file(notice, unanswered: [.expired, .overflowed].contains(reason), at: clock.now())
         reschedule()
         if [.closed, .acted, .seen].contains(reason) { answered(notice) }
     }
@@ -430,11 +371,9 @@ package final class NoticeCenter {
         }
     }
 
-    /// Sends the notices of a closed window to the history, unanswered; so does the outcome of its work
-    /// that goes on.
+    /// Sends the notices of a closed window to the history, unanswered.
     package func windowClosed(_ window: NoticeWindow) {
         for notice in stack(in: window) { dismiss(notice.id, reason: .expired) }
-        for (id, work) in running where work.window == window { running[id]?.window = nil }
         stacks[window] = nil
         held.remove(window)
     }
@@ -561,12 +500,9 @@ package final class NoticeCenter {
         return nil
     }
 
-    /// Starts the full timer of `notice`; paused while its window is held, none for work that goes on.
+    /// Starts the full timer of `notice`; paused while its window is held.
     private func startTimer(of notice: Notice, in window: NoticeWindow, at now: ContinuousClock.Instant) {
-        guard let duration = notice.lifetime.duration else {
-            timers[notice.id] = nil
-            return
-        }
+        let duration = notice.lifetime.duration
         timers[notice.id] = held.contains(window) ? .paused(left: duration) : .running(until: now + duration)
     }
 

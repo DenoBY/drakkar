@@ -23,13 +23,18 @@ package final class MachineSheets {
 
     /// Shows the move sheet of `model` over `window`; Cancel and Close take it down.
     package static func present(_ model: MoveWorkspaceModel, over window: NSWindow) {
+        card(of: model).show(in: window)
+    }
+
+    /// The card of the move sheet of `model`, up once shown: Cancel and Close take it down.
+    package static func card(of model: MoveWorkspaceModel) -> MachineCard {
         let card = MachineCard.move(model)
         model.onClose = { [weak card, weak model] in
             model?.isShown = false
             card?.close()
         }
         model.isShown = true
-        card.show(in: window)
+        return card
     }
 
     /// Shows Add to <machine> of `model` over `window`.

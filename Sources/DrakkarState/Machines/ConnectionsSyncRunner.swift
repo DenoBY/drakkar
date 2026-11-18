@@ -52,6 +52,8 @@ package final class ConnectionsSyncRunner {
     @ObservationIgnored private let source: any ConnectionsSourceReading
     /// The root on a machine of the place of the project at a root on this Mac; `nil` without one, the default.
     @ObservationIgnored package var placeRoot: (_ macRoot: String, _ machine: HostID) -> String? = { _, _ in nil }
+    /// Shows each sync while it runs.
+    @ObservationIgnored package weak var activities: ActivityCenter?
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private let wait: @Sendable (Duration) async -> Void
     @ObservationIgnored private let now: () -> Date
@@ -204,8 +206,15 @@ package final class ConnectionsSyncRunner {
         lane.asking = false
         lane.waiting = nil
         lane.run = run
+        let activity = activities?.begin(
+            "Syncing connections to \(name)",
+            on: .server(name),
+            by: asking ? .user : .automatic,
+            afterQuit: .catchesUpOnLaunch
+        )
         lane.running = Task { [weak self] in
             await self?.sync(name, asking: asking)
+            activity?.end()
             self?.ended(name, run: run)
         }
         lanes[name] = lane

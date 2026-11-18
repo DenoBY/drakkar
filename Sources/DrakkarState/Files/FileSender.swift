@@ -155,6 +155,8 @@ package final class FileSender {
         let root =
             held.placePrefix.isEmpty
             ? place.project.root : place.project.root.appending(path: held.placePrefix, directoryHint: .isDirectory)
+        let activity = begin(request.item, to: request.target, plan: request.plan, on: store)
+        defer { activity?.end() }
         do {
             try await FileSend(from: from, at: held.sourceRoot, to: to, at: root).run(request.plan)
         } catch {
@@ -191,6 +193,8 @@ package final class FileSender {
         to target: FileSendEnd,
         notifying store: ProjectStore
     ) async -> Bool {
+        let activity = begin(source.item, to: target.machine, plan: plan, on: store)
+        defer { activity?.end() }
         do {
             try await send.run(plan)
             return true
@@ -198,6 +202,22 @@ package final class FileSender {
             tell(failed: source.item, to: target.machine, Self.reason(error, from: source, to: target), on: store)
             return false
         }
+    }
+
+    /// Shows the send of `item` to `target` in the corner of the status bar while it goes.
+    ///
+    /// - Returns: The activity; `nil` once the project is closed.
+    private func begin(_ item: FileSendItem, to target: FileSendTarget, plan: FileSendPlan, on store: ProjectStore)
+        -> ActivityHandle?
+    {
+        store.app?.activities.begin(
+            "Sending \(item.shown) to \(target.name)",
+            on: target.isThisMac ? .thisMac : .server(target.name),
+            place: store.project.name,
+            detail: FileSendWords.files(plan.added.count + plan.replaced.count),
+            by: .user,
+            afterQuit: .startsOver
+        )
     }
 
     /// What a notice of a send that went names and shows.

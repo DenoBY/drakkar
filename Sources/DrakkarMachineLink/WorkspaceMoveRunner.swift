@@ -51,6 +51,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
     var ended: () -> Void = {}
+    /// The move under way as the corner of the status bar shows it.
+    private var activity: ActivityHandle?
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
     /// How long a move retries the first step while the agent it stopped is still on its way out.
@@ -235,11 +237,54 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         guard run == nil else { return }
         cancelled = false
         waitsForMachine = false
+        let activity = beginActivity()
+        self.activity = activity
         run = Task { [weak self] in
+            defer { activity?.end() }
             await self?.perform(stopAgent: stopAgent)
             self?.run = nil
         }
         mark(share: nil)
+    }
+
+    /// Shows the move in the corner of the status bar while it runs: Cancel there takes it back until Switch, and a
+    /// click on its row opens the sheet again.
+    private func beginActivity() -> ActivityHandle? {
+        let workspace = route.workspace.name
+        let to = route.to
+        let stop = { [weak self] in
+            guard let self else { return }
+            if let model { model.press(.cancel) } else { cancel() }
+        }
+        return places?.app?.activities.begin(
+            "Moving \(workspace) to \(to)",
+            on: route.targetIsServer ? .server(to) : .thisMac,
+            place: route.tab.project.name,
+            by: .user,
+            afterQuit: .resumesOnRetry,
+            cancel: ActivityCancel(
+                title: "Move of \(workspace) cancelled",
+                detail: "\(workspace) stays on \(route.from).",
+                run: stop
+            ),
+            reopen: { [weak self] in
+                guard let self, let model, !model.isShown else { return }
+                places?.machines?.kit.show(MachineSheets.card(of: model))
+            }
+        )
+    }
+
+    /// The words of a step of the move, as the corner's row tells it.
+    private static func detail(of progress: MoveProgress) -> String {
+        switch progress {
+        case .checking: "checking"
+        case .updatingClaude: "updating Claude Code"
+        case .packing: "packing"
+        case .sending: "sending"
+        case .verifying: "verifying"
+        case .switching: "switching"
+        case .cleaningUp: "cleaning up"
+        }
     }
 
     private func perform(stopAgent: Bool) async {
@@ -372,8 +417,16 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private func report(_ progress: MoveProgress) {
         guard !cancelled else { return }
         relay?.report(progress)
+        var share: Double?
         if case .sending(.workspace, let sent, let total) = progress {
-            mark(share: total > 0 ? Double(sent) / Double(total) : 1)
+            share = total > 0 ? Double(sent) / Double(total) : 1
+            mark(share: share)
+        }
+        activity?.update { activity in
+            activity.detail = Self.detail(of: progress)
+            activity.progress = share.map(ActivityProgress.share)
+            // From Switch on the workspace is on the target: nothing is taken back any more.
+            if case .switching = progress { activity.cancel = nil }
         }
     }
 

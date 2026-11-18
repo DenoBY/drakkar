@@ -151,6 +151,10 @@ package final class AppStore {
     package internal(set) var postponedLanguageServers: Set<String> = []
     /// Every notification: the windows' stacks, the history behind the bell, the missed count.
     package let noticeCenter = NoticeCenter()
+    /// The long work under way in the background, which the corner of every status bar shows.
+    package let activities = ActivityCenter()
+    /// The activity of each setup under way, by its store, workspace and kind (``followSetupActivities()``).
+    @ObservationIgnored var setupActivities: [String: ActivityHandle] = [:]
     /// The notices of every machine's host: its agents' in the window, what a server did while this Mac was away.
     package let hostNotices = HostNoticeRelay()
     /// The flows, which project follows which, and the plugins built from them.
@@ -346,6 +350,7 @@ package final class AppStore {
         automations.app = self
         connections.app = self
         connectionsSync?.placeRoot = { [weak self] root, hostId in self?.placeRoot(ofProjectAt: root, on: hostId) }
+        connectionsSync?.activities = activities
         replicas.projects = { [weak self] in self?.replicatedProjects() ?? [] }
         sharedFiles.app = self
         replicas.flush = { [weak self] data in await self?.flushReplicated(data) }
@@ -437,6 +442,7 @@ package final class AppStore {
         flows.scheduleSync()
         restartFetch()
         tellWorkspaceWork()
+        followSetupActivities()
         trash.startSweeping { [weak self] in
             self?.allStores.map { ($0.project.root, $0.worktreeLayout?.root) } ?? []
         }
