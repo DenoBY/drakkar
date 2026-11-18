@@ -421,6 +421,31 @@ enum FakeClaude {
     static let commandOK = "Command ok: "
     /// What `-p` with `FAKE_CLAUDE_COMMANDS` reports before a command that failed, as one its sandbox refused does.
     static let commandRefused = "Command refused: "
+
+    /// Writes a program at `file` that runs fake claude with `variables` in its environment, for the agent path in
+    /// Settings.
+    ///
+    /// The app's own environment stays as it was at launch: libghostty keeps reading the block it found then, and a
+    /// `setenv` that outgrows it frees it under libghostty.
+    ///
+    /// - Parameters:
+    ///   - file: Where the program goes.
+    ///   - variables: `FAKE_CLAUDE_*` variables and their values.
+    /// - Returns: The program's path.
+    /// - Throws: When the program cannot be written.
+    static func program(at file: URL, variables: [String: String]) throws -> String {
+        let fakeClaude = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? ""
+        let assignments = variables.sorted { $0.key < $1.key }.map { "\($0.key)=\(quoted($0.value))" }
+        let script = "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(quoted(fakeClaude)) \"$@\"\n"
+        try Data(script.utf8).write(to: file)
+        let path = file.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+
+    private static func quoted(_ word: String) -> String {
+        "'" + word.replacing("'", with: "'\\''") + "'"
+    }
 }
 
 extension ScenarioContext {

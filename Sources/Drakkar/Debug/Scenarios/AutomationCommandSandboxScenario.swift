@@ -66,12 +66,16 @@ enum AutomationCommandSandboxScenario {
             let file = s.root.url.appending(path: "commands.txt")
             try Data(commands.map { $0 + "\n" }.joined().utf8).write(to: file)
             try FileManager.default.createDirectory(at: record, withIntermediateDirectories: true)
+            let program = try FakeClaude.program(
+                at: s.root.url.appending(path: "commanding-claude"),
+                variables: [
+                    "FAKE_CLAUDE_COMMANDS": FilePaths.plainPath(of: file),
+                    "FAKE_CLAUDE_RECORD": FilePaths.plainPath(of: record),
+                ]
+            )
             var settings = s.app.store.settings
-            settings.agentPaths[.claude] = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"]
+            settings.agentPaths[.claude] = program
             await s.app.store.saveSettings(settings)
-            // The background program starts with Run now and takes the app's environment.
-            setenv("FAKE_CLAUDE_COMMANDS", FilePaths.plainPath(of: file), 1)
-            setenv("FAKE_CLAUDE_RECORD", FilePaths.plainPath(of: record), 1)
         }
         try await s.prepare("The user's Claude Code settings name a proxy in env") {
             let file = s.root.url.appending(path: "home/.claude/settings.json")
@@ -130,8 +134,6 @@ enum AutomationCommandSandboxScenario {
             let shown = try s.found(automations.entry(slug: entry.slug), "the automation")
             try s.check(shown.isRunnable, "still allowed", got: "\(shown.status)")
         }
-        unsetenv("FAKE_CLAUDE_COMMANDS")
-        unsetenv("FAKE_CLAUDE_RECORD")
     }
 
     private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {

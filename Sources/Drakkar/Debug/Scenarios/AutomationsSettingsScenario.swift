@@ -87,10 +87,10 @@ enum AutomationsSettingsScenario {
         let folder = support.appending(path: "automations/\(slug)", directoryHint: .isDirectory)
         let automations = s.app.store.automations
         try await s.prepare("The fake agent is the agent of the runs, and it hangs until it is stopped") {
+            let hanging = s.root.url.appending(path: "hanging-claude")
             var settings = s.app.store.settings
-            settings.agentPaths[.claude] = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"]
+            settings.agentPaths[.claude] = try FakeClaude.program(at: hanging, variables: ["FAKE_CLAUDE_HANG": "1"])
             await s.app.store.saveSettings(settings)
-            setenv("FAKE_CLAUDE_HANG", "1", 1)
         }
         let settings = try await openPage(s)
 
@@ -421,7 +421,11 @@ enum AutomationsSettingsScenario {
     /// Run now with the agent answering: the run ends, its record opens.
     private static func runToTheEnd(_ s: ScenarioContext, settings: NSWindow) async throws {
         let automations = s.app.store.automations
-        unsetenv("FAKE_CLAUDE_HANG")
+        try await s.prepare("The fake agent answers and ends") {
+            var settings = s.app.store.settings
+            settings.agentPaths[.claude] = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"]
+            await s.app.store.saveSettings(settings)
+        }
         try await s.step("Click Run now", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Run now", in: settings))
         } expect: {

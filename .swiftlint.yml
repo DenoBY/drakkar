@@ -129,6 +129,16 @@ custom_rules:
     regex: "\\bghostty_[a-z_]+\\s*\\("
     message: "ARCH-4: ghostty_* is called only in DrakkarTerminal, libghostty-vt only in DrakkarHostLinux/Terminal"
     severity: error
+  process_environment:
+    included: "Sources/.*\\.swift"
+    excluded: "Sources/(Drakkar/AppDelegate|DrakkarServices/Process/(ShellEnvironment|SessionEnvironment)|DrakkarTerminal/TerminalApp|DrakkarHostLinux/Log/LogFollower)\\.swift"
+    regex: "\\b(setenv|unsetenv|putenv)\\s*\\("
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "TERM-6: the process environment changes only at launch, before libghostty starts: it keeps reading the block it found, which setenv frees; give a child its variables through its own environment"
+    severity: error
   todo_needs_issue:
     regex: "\\b(TODO|FIXME)\\b(?!\\(#\\d+\\))"
     match_kinds: comment
