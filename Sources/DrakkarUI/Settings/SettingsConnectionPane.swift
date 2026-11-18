@@ -113,10 +113,10 @@ struct ConnectionPane: View {
         state.renameProblem?.connection == entry.name ? state.renameProblem : nil
     }
 
-    /// Who uses it and who calls it: `Not used yet · radar-reports`; how it connects is in its test row.
+    /// Which automations use it and who calls it: `No automation uses it · radar-reports`; how it connects is in its test row.
     private var statusLine: some View {
         HStack(spacing: DesignTokens.Space.s6) {
-            ConnectionUsers(model: model, connection: entry.name, empty: "Not used yet", lead: "Used by ")
+            ConnectionUsers(model: model, connection: entry.name, empty: "No automation uses it", lead: "Used by ")
             // Who calls it, seen here when the row is far up the list.
             if !boundNames.isEmpty {
                 Text("· \(ConnectionsStore.chip(boundNames))")
