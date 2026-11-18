@@ -67,12 +67,19 @@ package struct SSHKnownHosts: Sendable {
         await keys(in: keyscan(server))
     }
 
-    /// Runs `ssh-keyscan` on `server`; `nil` when it could not run or ran past its limit.
-    private func keyscan(_ server: SSHServer) async -> ProcessResult? {
+    /// Runs `ssh-keyscan` on `server`.
+    ///
+    /// - Parameters:
+    ///   - server: The host.
+    ///   - types: Only these key types, as `ssh-keyscan -t` names them; all of them when empty.
+    /// - Returns: What it printed; `nil` when it could not run or ran past its limit.
+    private func keyscan(_ server: SSHServer, types: [String] = []) async -> ProcessResult? {
+        // Its own limit is 5 s, which a slow server misses.
+        var arguments = ["-T", "\(Self.answerSeconds)", "-p", "\(server.port)"]
+        if !types.isEmpty { arguments += ["-t", types.joined(separator: ",")] }
         var request = ProcessRequest(
             executable: "/usr/bin/ssh-keyscan",
-            // Its own limit is 5 s, which a slow server misses.
-            arguments: ["-T", "\(Self.answerSeconds)", "-p", "\(server.port)", server.host],
+            arguments: arguments + [server.host],
             timeout: Self.scanTimeout
         )
         request.inheritsEnvironment = false
@@ -117,7 +124,30 @@ package struct SSHKnownHosts: Sendable {
         let trusted = confirmedLines(of: server)
         guard let first = trusted.first else { return .unconfirmed(key: offered) }
         if keys.contains(where: { trusted.contains($0.line) }) { return .confirmed }
-        return .changed(key: offered, was: await fingerprint(of: first) ?? "")
+        // A slow server answers some key types and not others: only a key of a trusted type that differs is a change.
+        let types = Set(trusted.map { SSHHostKey(line: $0, fingerprint: "").typeName })
+        var sameType = keys.filter { types.contains($0.typeName) }
+        if sameType.isEmpty {
+            sameType = await self.keys(in: keyscan(server, types: Self.scanTypes(of: trusted)))
+            if sameType.contains(where: { trusted.contains($0.line) }) { return .confirmed }
+        }
+        // Still no key of a trusted type: ssh checks the key itself against known_hosts as it signs in.
+        guard let changed = Self.strongest(sameType) else { return .confirmed }
+        return .changed(key: changed, was: await fingerprint(of: first) ?? "")
+    }
+
+    /// The `ssh-keyscan -t` names of the key types in `lines` of `known_hosts`.
+    private static func scanTypes(of lines: [String]) -> [String] {
+        let names = lines.compactMap { line -> String? in
+            let words = line.split(separator: " ")
+            guard words.count > 1 else { return nil }
+            let type = words[1]
+            if type.hasPrefix("ecdsa") { return "ecdsa" }
+            if type == "ssh-ed25519" { return "ed25519" }
+            if type == "ssh-rsa" { return "rsa" }
+            return nil
+        }
+        return Array(Set(names)).sorted()
     }
 
     private static func strongest(_ keys: [SSHHostKey]) -> SSHHostKey? {

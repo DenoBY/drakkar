@@ -10,6 +10,8 @@ import Testing
 /// `ssh-keyscan` and `ssh-keygen` that answer what the test says.
 private final class HostProcesses: ProcessRunner {
     private let lines: Mutex<[String]>
+    /// What a scan of only some key types (`-t`) shows; `nil` shows `lines`.
+    private let typedLines = Mutex<[String]?>(nil)
     private let errors: String
     let scans = Mutex<[[String]]>([])
 
@@ -18,14 +20,16 @@ private final class HostProcesses: ProcessRunner {
         self.errors = errors
     }
 
-    func show(_ shown: [String]) {
+    func show(_ shown: [String], whenTyped typed: [String]? = nil) {
         lines.withLock { $0 = shown }
+        typedLines.withLock { $0 = typed }
     }
 
     func run(_ request: ProcessRequest) async throws -> ProcessResult {
         if request.executable.hasSuffix("ssh-keyscan") {
             scans.withLock { $0.append(request.arguments) }
-            let text = lines.withLock { $0.joined(separator: "\n") }
+            let typed = request.arguments.contains("-t") ? typedLines.withLock { $0 } : nil
+            let text = typed?.joined(separator: "\n") ?? lines.withLock { $0.joined(separator: "\n") }
             return ProcessResult(status: text.isEmpty ? 1 : 0, stdout: Data(text.utf8), stderr: Data(errors.utf8))
         }
         let line = String(bytes: request.input ?? Data(), encoding: .utf8) ?? ""
@@ -76,6 +80,32 @@ struct ConnectionSSHHostTests {
         #expect(await known.state(of: Self.server) == .confirmed)
         let file = try String(contentsOf: known.file, encoding: .utf8)
         #expect(!file.contains("firstkey"))
+    }
+
+    @Test("A slow host that shows only other key types is asked for the trusted type, and is no changed key")
+    func partialScan() async throws {
+        let processes = HostProcesses(lines: [Self.first])
+        let (known, temp) = try hosts(processes)
+        defer { withExtendedLifetime(temp) {} }
+        guard case .unconfirmed(let key) = await known.state(of: Self.server) else {
+            Issue.record("the first key is not asked about")
+            return
+        }
+        try known.replaceKeys(of: Self.server, with: key)
+
+        processes.show([Self.rsa], whenTyped: [Self.first])
+        #expect(await known.state(of: Self.server) == .confirmed)
+        #expect(processes.scans.withLock { $0.last?.contains("ed25519") } == true)
+
+        processes.show([Self.rsa], whenTyped: [])
+        #expect(await known.state(of: Self.server) == .confirmed)
+
+        processes.show([Self.rsa], whenTyped: [Self.second])
+        guard case .changed(let new, _) = await known.state(of: Self.server) else {
+            Issue.record("a changed key of the trusted type is not noticed")
+            return
+        }
+        #expect(new.line == Self.second)
     }
 
     @Test("A host that refuses is unreachable; one that stays silent past the limit timed out")
