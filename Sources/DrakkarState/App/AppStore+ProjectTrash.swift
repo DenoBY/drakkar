@@ -341,12 +341,6 @@ extension AppStore {
         let going = entries.filter(\.kind.isWorkspace) + entries.filter(Self.isCopy)
         guard !going.isEmpty else { return nil }
         let preferences = await loadPreferences(of: root, on: record.machine, services: services)
-        let choice = RemovalChoice(
-            confirmedLosingWork: true,
-            confirmedBusy: true,
-            deleteBranch: .keep,
-            copyBranches: .keep
-        )
         for (index, entry) in going.enumerated() {
             let step = ProjectPurgeProgress.Step.teardown(index: index + 1, count: going.count)
             onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: step))
@@ -368,40 +362,55 @@ extension AppStore {
                     agentTokens: agentTokens.sorted()
                 )
             )
-            do {
-                guard case .facts(let facts) = try await deletes.facts(request) else {
-                    projectTrashLog.error("A workspace of a purged project was refused its Delete")
-                    return .over
-                }
-                let confirmed = DeleteConfirmation(
-                    key: facts.key,
-                    snapshot: facts.snapshot,
-                    lostAgentFiles: facts.lostAgentFiles,
-                    choice: choice
-                )
-                // The host keeps the batch its usual time; the purge right below takes it first.
-                let done = try await deletes.deleteNow(
-                    request,
-                    id: UUID(),
-                    undo: TrashKeeper.undoWindow,
-                    confirmed: confirmed
-                )
-                guard done.approval == nil, case .removed(let result, _) = done.outcome else {
-                    projectTrashLog.error("A workspace of a purged project stayed")
-                    return .over
-                }
-                guard !result.trashed.isEmpty else { continue }
-                let purged = await deletes.purge(result.trashed, teardown: .run(limit: TrashKeeper.teardownLimit))
-                notePurge(purged)
-                guard Self.erased(result.trashed, by: purged) else { return .over }
-            } catch .offline {
-                return .notReached
-            } catch {
-                projectTrashLog.error("A workspace of a purged project was not deleted: \(String(describing: error))")
-                return .over
-            }
+            if let stopped = await deleteNow(request, through: deletes) { return stopped }
         }
         return nil
+    }
+
+    /// Deletes one workspace as the user agreed to lose its work, and purges it at once.
+    ///
+    /// - Returns: `nil` when it went; else how the project's purge ends.
+    private func deleteNow(_ request: WorkspaceDeleteRequest, through deletes: HostWorkspaceDeletes) async
+        -> PurgeOutcome?
+    {
+        let choice = RemovalChoice(
+            confirmedLosingWork: true,
+            confirmedBusy: true,
+            deleteBranch: .keep,
+            copyBranches: .keep
+        )
+        do {
+            guard case .facts(let facts) = try await deletes.facts(request) else {
+                projectTrashLog.error("A workspace of a purged project was refused its Delete")
+                return .over
+            }
+            let confirmed = DeleteConfirmation(
+                key: facts.key,
+                snapshot: facts.snapshot,
+                lostAgentFiles: facts.lostAgentFiles,
+                choice: choice
+            )
+            // The host keeps the batch its usual time; the purge right below takes it first.
+            let done = try await deletes.deleteNow(
+                request,
+                id: UUID(),
+                undo: TrashKeeper.undoWindow,
+                confirmed: confirmed
+            )
+            guard done.approval == nil, case .removed(let result, _) = done.outcome else {
+                projectTrashLog.error("A workspace of a purged project stayed")
+                return .over
+            }
+            guard !result.trashed.isEmpty else { return nil }
+            let purged = await deletes.purge(result.trashed, teardown: .run(limit: TrashKeeper.teardownLimit))
+            notePurge(purged)
+            return Self.erased(result.trashed, by: purged) ? nil : .over
+        } catch .offline {
+            return .notReached
+        } catch {
+            projectTrashLog.error("A workspace of a purged project was not deleted: \(String(describing: error))")
+            return .over
+        }
     }
 
     /// Erases what Drakkar keeps of the project of `record`: its saved tabs and review notes, and, unless its place on

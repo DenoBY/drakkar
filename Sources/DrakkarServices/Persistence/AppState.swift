@@ -78,6 +78,21 @@ package struct AppState: Sendable, Hashable, Codable {
         scratch = (try? container.decodeIfPresent(ScratchState.self, forKey: .scratch)) ?? nil
         trashedProjects = try container.decodeEachIfPresent(TrashedProjectRecord.self, forKey: .trashedProjects) ?? []
     }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(projects, forKey: .projects)
+        try container.encode(groups, forKey: .groups)
+        try container.encode(windows, forKey: .windows)
+        try container.encode(projectPreferences, forKey: .projectPreferences)
+        try container.encode(closedProjects, forKey: .closedProjects)
+        try container.encode(panels, forKey: .panels)
+        try container.encode(workspaceGroups, forKey: .workspaceGroups)
+        try container.encodeIfPresent(scratch, forKey: .scratch)
+        // Written only while a purge waits: the file reads as before the Trash otherwise.
+        if !trashedProjects.isEmpty { try container.encode(trashedProjects, forKey: .trashedProjects) }
+    }
 }
 
 /// The sessions of the Scratch agent, which outlive the window and Drakkar.
