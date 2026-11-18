@@ -106,6 +106,58 @@ struct ServerConnectionGatewayTests {
         #expect(await gateway.running.isEmpty)
     }
 
+    @Test("A call that reaches its server or fails to goes in the machine's journal, values hidden; a refusal not")
+    func journal() async throws {
+        let temp = try TempFolder()
+        let (_, store) = try await Self.gateway(in: temp.url)
+        // A server that writes its key to stderr and exits with 3 before it answers.
+        let script = temp.url.appending(path: "broken.sh")
+        try Data("#!/bin/sh\necho \"no luck with $KEY\" >&2\nexit 3\n".utf8).write(to: script)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: script.path(percentEncoded: false)
+        )
+        try await store.put(
+            SyncedConnection(
+                name: "broken",
+                definition: [
+                    "name": "broken", "kind": "mcp",
+                    "server": ["command": .string(script.path(percentEncoded: false)), "env": ["KEY": "${KEY}"]],
+                ],
+                binding: ConnectionBinding(projects: [Self.site])
+            )
+        )
+        try await store.putSecret(SecretKey(connection: "broken", name: "KEY"), value: "b-secret", stamp: "1")
+        let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
+        let gateway = ServerConnectionGateway(
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent),
+            processes: TestProcesses(),
+            environment: ["PATH": "/usr/bin:/bin"],
+            folder: temp.url,
+            home: temp.url.path(percentEncoded: false),
+            journal: journal,
+            callLimit: .seconds(600)
+        )
+        let site = ConnectionCaller.agent(.project(Self.site))
+
+        _ = await gateway.call("broken", tool: "echo", arguments: [:], for: .agent(.scratch))
+        #expect(journal.records().isEmpty)
+
+        let failed = await gateway.call("broken", tool: "echo", arguments: [:], for: site)
+        #expect(failed.isError)
+        let record = try #require(journal.records()["broken"])
+        #expect(record.failure?.cause == .exited(code: 3))
+        #expect(record.failure?.output == "no luck with ••••")
+        #expect(record.caller == "\(AgentKind.defaultAgent.name) in site")
+        #expect(record.failingSince == record.at)
+
+        _ = await gateway.call("srv", tool: "echo", arguments: [:], for: .automation(tools: ["srv.echo"]))
+        let reached = try #require(journal.records()["srv"])
+        #expect(reached.failure == nil)
+        #expect(reached.caller == "an automation")
+        await gateway.stopAll()
+    }
+
     @Test("An automation calls only the tools it turned on")
     func automation() async throws {
         let temp = try TempFolder()

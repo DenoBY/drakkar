@@ -23,7 +23,9 @@ extension HostEngine {
             processes: platform.processes,
             environment: ProcessInfo.processInfo.environment,
             folder: FileManager.default.temporaryDirectory,
-            home: SSHKeyPath.home
+            home: SSHKeyPath.home,
+            journal: connectionCalls,
+            log: platform.log.in(.automations)
         )
         heldConnectionGateway = gateway
         return gateway
@@ -89,6 +91,8 @@ extension HostEngine {
                     arguments: request.arguments,
                     for: .agent(target)
                 )
+                // The clients hear of it now, not after the journal's watch: a machine may have none.
+                tellConnectionCalls()
                 return AgentToolAnswer(text: result.text, isError: result.isError)
             }
         }

@@ -50,6 +50,33 @@ package struct ConnectionCallJournal: Sendable {
         }
     }
 
+    /// Notes a call another machine made, unless the journal holds one that ended later: its news may come late.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's full name.
+    ///   - failure: Why it did not reach it, `nil` when it did.
+    ///   - caller: Who called, such as `claude in shop on HardBox`.
+    ///   - at: When it ended.
+    /// - Returns: The record the journal holds of `connection` after it, `nil` when the call was older news.
+    @discardableResult
+    package func merge(
+        _ connection: String,
+        failure: ConnectionFailure?,
+        caller: String?,
+        at: Date
+    ) -> ConnectionCallRecord? {
+        var kept: ConnectionCallRecord?
+        // The file keeps whole seconds: news brought again must compare equal to what it left.
+        let at = Date(timeIntervalSince1970: at.timeIntervalSince1970.rounded(.down))
+        change { records in
+            guard records[connection].map({ $0.at < at }) ?? true else { return }
+            let record = ConnectionCallRecord.after(records[connection], at: at, failure: failure, caller: caller)
+            records[connection] = record
+            kept = record
+        }
+        return kept
+    }
+
     /// Forgets the calls of `connection`, as it is deleted.
     package func forget(_ connection: String) {
         change { records in records[connection] = nil }

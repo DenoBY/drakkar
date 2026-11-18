@@ -18,6 +18,7 @@ extension AppStore {
         machines.onReachChange = { [weak self] in
             self?.syncAllPlaces()
             self?.connectionsSync?.reachChanged()
+            self?.serverCalls.sync()
             self?.replicas.refresh()
             self?.hostNotices.sync()
             self?.syncInboxMachines()

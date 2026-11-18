@@ -27,6 +27,8 @@ actor HostStdioChannel: HostMCPChannel {
     private var output: AsyncStream<ProcessEvent?>.Iterator
     private let reading: Task<Void, Never>
     private var ended = false
+    /// The code the server exited with, once it did.
+    private var exitCode: Int32?
     private var errors = CommandOutputTail()
     private var buffer = Data()
 
@@ -64,7 +66,7 @@ actor HostStdioChannel: HostMCPChannel {
                 switch result {
                 case .success(let value): return value
                 case .failure(let error):
-                    throw ConnectionCallRefusal("The server refused \(method): \(error.message)")
+                    throw HostMCPFailures.refused(method, error, fix: ConnectionFailure.stdioServerFix)
                 }
             case .request(let other, let serverMethod, _):
                 let answer: Result<JSONValue, RPCResponseError> =
@@ -109,14 +111,18 @@ actor HostStdioChannel: HostMCPChannel {
                 continue
             }
             guard buffer.count <= Self.lineLimit else {
-                throw ConnectionCallRefusal("The server wrote more than it should without ending a line.")
+                let words = "The server wrote more than it should without ending a line."
+                throw ConnectionCallRefusal(
+                    words,
+                    failure: ConnectionFailure(.notMCP, detail: words, fix: ConnectionFailure.stdioServerFix)
+                )
             }
             try await read()
         }
     }
 
     private func read() async throws(ConnectionCallRefusal) {
-        guard !ended else { throw ConnectionCallRefusal(stoppedReason) }
+        guard !ended else { throw stopped }
         var reader = output
         let next = await reader.next(isolation: self)
         output = reader
@@ -125,17 +131,64 @@ actor HostStdioChannel: HostMCPChannel {
         case .some(.some(.stderr(let data))): errors.append(data)
         case .some(nil):
             ended = true
-            throw ConnectionCallRefusal("\(command) could not start.")
-        case .some(.some(.exited)), nil:
+            let words = "\(command) could not start."
+            throw ConnectionCallRefusal(
+                words,
+                failure: ConnectionFailure(.other("Didn't start"), detail: words, fix: ConnectionFailure.stdioServerFix)
+            )
+        case .some(.some(.exited(let code))):
             ended = true
-            throw ConnectionCallRefusal(stoppedReason)
+            exitCode = code
+            throw stopped
+        case nil:
+            ended = true
+            throw stopped
         }
     }
 
-    private var stoppedReason: String {
+    /// The code `env` exits with for a program it did not find.
+    private static let notFoundCode: Int32 = 127
+
+    /// The server's end as the agent and the journal of calls read it.
+    private var stopped: ConnectionCallRefusal {
         let tail = errors.kept.lossyUTF8.trimming(.whitespacesAndNewlines)
         let lastLines = tail.split(separator: "\n").suffix(Self.stderrLines).joined(separator: "\n")
-        return lastLines.isEmpty ? "The server stopped before answering." : "The server stopped: \(lastLines)"
+        let words = lastLines.isEmpty ? "The server stopped before answering." : "The server stopped: \(lastLines)"
+        let fix = ConnectionFailure.stdioServerFix
+        let failure: ConnectionFailure
+        switch exitCode {
+        case Self.notFoundCode?:
+            failure = ConnectionFailure(.notFound(program: command), detail: "\(command) was not found.", fix: fix)
+        case let code?:
+            failure = ConnectionFailure(
+                .exited(code: code),
+                detail: "The server exited with code \(code) before it answered.",
+                fix: fix,
+                output: lastLines
+            )
+        case nil:
+            failure = ConnectionFailure(
+                .other("Stopped"),
+                detail: "The server stopped before it answered.",
+                fix: fix,
+                output: lastLines
+            )
+        }
+        return ConnectionCallRefusal(words, failure: failure)
+    }
+}
+
+/// The failures of a server's conversation, as the Mac's client tells them.
+enum HostMCPFailures {
+    /// A JSON-RPC error answer to `method`: a program that does not know `initialize` is no MCP server, a later refusal
+    /// is the server's own.
+    static func refused(_ method: String, _ error: RPCResponseError, fix: String) -> ConnectionCallRefusal {
+        let words = "The server refused \(method): \(error.message)"
+        let failure =
+            method == "initialize"
+            ? ConnectionFailure(.notMCP, detail: words, fix: fix)
+            : ConnectionFailure(.other(ConnectionFailure.firstWords(of: words)), detail: words, fix: fix)
+        return ConnectionCallRefusal(words, failure: failure)
     }
 }
 
@@ -171,9 +224,13 @@ actor HostHTTPChannel: HostMCPChannel {
             if method == "initialize" { protocolVersion = value["protocolVersion"]?.stringValue }
             return value
         case .failure(let error)?:
-            throw ConnectionCallRefusal("The server refused \(method): \(error.message)")
+            throw HostMCPFailures.refused(method, error, fix: ConnectionFailure.httpServerFix)
         case nil:
-            throw ConnectionCallRefusal("The server's answer can't be read.")
+            let words = "The server's answer can't be read."
+            throw ConnectionCallRefusal(
+                words,
+                failure: ConnectionFailure(.notMCP, detail: words, fix: ConnectionFailure.httpServerFix)
+            )
         }
     }
 
@@ -233,17 +290,38 @@ actor HostHTTPChannel: HostMCPChannel {
         do {
             result = try await processes.run(request)
         } catch {
-            throw ConnectionCallRefusal("curl could not run: \(error)")
+            let words = "curl could not run: \(error)"
+            throw ConnectionCallRefusal(
+                words,
+                failure: ConnectionFailure(
+                    .other("Couldn't run curl"),
+                    detail: words,
+                    fix: ConnectionFailure.httpServerFix
+                )
+            )
         }
         let headText = ((try? Data(contentsOf: head)) ?? Data()).lossyUTF8
         if headText.split(separator: "\n").first?.contains(" 401") == true {
             throw ConnectionCallRefusal(
-                "The server asks for a sign-in: ask the user to set its key in Settings › Connections."
+                "The server asks for a sign-in: ask the user to set its key in Settings › Connections.",
+                failure: ConnectionFailure(
+                    .needsSignIn,
+                    detail: "The server asks you to sign in.",
+                    fix: "Drakkar cannot sign in yet. Set a key instead: put it in the config as ${NAME}."
+                )
             )
         }
         guard result.succeeded else {
             let reason = result.stderrText.trimming(.whitespacesAndNewlines)
-            throw ConnectionCallRefusal("Couldn't reach the server: \(reason.isEmpty ? "curl failed" : reason)")
+            let words = "Couldn't reach the server: \(reason.isEmpty ? "curl failed" : reason)"
+            throw ConnectionCallRefusal(
+                words,
+                failure: ConnectionFailure(
+                    .other("Couldn't reach the server"),
+                    detail: words,
+                    fix: ConnectionFailure.httpServerFix
+                )
+            )
         }
         return (headText, result.stdout)
     }

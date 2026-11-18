@@ -13,7 +13,8 @@ import Foundation
 /// backend has a place on the server; tracker, a stdio MCP server whose script lives on the server, and ZABBIX_TOKEN
 /// are bound to backend on this Mac, and Sync connections puts them there, bound to the place. New claude tab of the
 /// place's main starts the agent there: ZABBIX_TOKEN is in its environment, and `connection_call` of tracker answers
-/// with the key Drakkar filled in, as the server gave it.
+/// with the key Drakkar filled in, as the server gave it. Broken there, tracker's next call fails on the server, and
+/// this Mac tells it and shows it in tracker's card as it would its own.
 enum ServerConnectionCallScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -21,11 +22,17 @@ enum ServerConnectionCallScenario {
             "Sources/DrakkarHost/Connections/ServerConnectionGateway.swift",
             "Sources/DrakkarHost/Tools/HostEngine+ConnectionTools.swift",
             "Sources/DrakkarHost/Claude/HostAgentLaunch.swift",
+            "Sources/DrakkarHost/Connections/HostMCPChannels.swift",
+            "Sources/DrakkarHost/Connections/ServerConnectionCalls.swift",
+            "Sources/DrakkarHost/Tools/HostEngine+ConnectionCalls.swift",
+            "Sources/DrakkarProtocol/Connections/ConnectionCallNews.swift",
+            "Sources/DrakkarState/Automations/ServerConnectionCallFeeds.swift",
         ),
         summary:
             "A claude on a Docker server's place of backend starts with ZABBIX_TOKEN bound to backend in its env and "
             + "calls tracker, a stdio MCP server bound to backend, with connection_call through the server's gateway: "
-            + "the answer holds the key Drakkar filled in",
+            + "the answer holds the key Drakkar filled in; tracker broken there, the next call is told once and shows "
+            + "in tracker's card as claude in backend on the server, and a call that gets through ends it",
         launches: 2,
         needsServer: true
     ) { s in
@@ -137,7 +144,112 @@ enum ServerConnectionCallScenario {
             )
         }
         await s.shot("called", of: window)
+        try await failedCall(on: server, pane: pane, window: window, s: s)
     }
+
+    /// tracker stops starting on the server: the agent's next call fails there, the Mac tells it once and shows it in
+    /// tracker's card, named after the server, and a call that gets through there ends it.
+    private static func failedCall(
+        on server: ScenarioServer,
+        pane: PaneModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let connections = s.app.store.connections
+        try await setKey(
+            "tracker-key-43",
+            script: brokenScript,
+            "tracker breaks on \(server.name): its program exits with 3 before it answers; the user sets a new KEY, "
+                + "which starts it anew",
+            on: server,
+            s: s
+        )
+        var told: NoticeView?
+        try await s.step("Have the agent call tracker again", within: .seconds(60)) {
+            s.user.type("call\n", in: window)
+        } expect: {
+            told = try s.notice("tracker: last call failed", saying: "Exited with code 3", in: window)
+            let call = try s.found(connections.failedCalls["tracker"], "tracker's failed call")
+            try s.check(
+                call.caller == "\(AgentKind.defaultAgent.name) in backend on \(server.name)",
+                "the agent and the server as the caller",
+                got: call.caller ?? "none"
+            )
+            try s.check(
+                call.failure?.output == "tracker: no database here",
+                "what the server wrote to stderr",
+                got: call.failure?.output ?? "none"
+            )
+        }
+        var opened: NSWindow?
+        try await s.step("Click Open in the notice") {
+            let notice = try s.found(told, "the notice")
+            try s.user.press(try s.ui.button("Open", in: window, inside: notice))
+        } expect: {
+            let settings = try s.ui.settingsWindow()
+            let line = "Last call failed · just now — Exited with code 3"
+            try s.check(s.ui.showsText(line, in: settings), "“\(line)”", got: "not shown")
+            let who = "\(AgentKind.defaultAgent.name) in backend on \(server.name) called it at "
+            try s.check(s.ui.showsText(startingWith: who, in: settings), "“\(who)…” in the box", got: "not shown")
+            opened = settings
+        }
+        let settings = try s.found(opened, "the Settings window")
+        await s.shot("server-call-failed", of: settings)
+
+        try await setKey(
+            "tracker-key-44",
+            script: trackerScript,
+            "tracker mended on \(server.name), and a new KEY that starts it anew",
+            on: server,
+            s: s
+        )
+        try await s.step("Have the agent call tracker once more", within: .seconds(60)) {
+            s.user.type("call\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("Answer: key tracker-key-44"), "the answer", got: s.tail(screen))
+            try s.check(connections.failedCalls["tracker"] == nil, "the failure ended", got: "still shown")
+            try s.check(!s.ui.showsText(startingWith: "Last call failed", in: settings), "the box gone", got: "shown")
+            let center = s.app.store.noticeCenter
+            let stacks = s.app.store.windows.flatMap { center.stack(in: .project($0.id)) }
+            let told = (center.history + center.stack(in: .settings) + stacks).filter { notice in
+                if case .automation(.callFailed(connection: "tracker", _)) = notice.content { true } else { false }
+            }
+            try s.check(told.count == 1, "one notice of the failure", got: "\(told.count)")
+        }
+    }
+
+    /// Puts `script` in tracker's place on the server and sets its KEY to `key`, then waits for the server to get the
+    /// value: a new value starts tracker anew at the next call.
+    private static func setKey(
+        _ key: String,
+        script: String,
+        _ what: String,
+        on server: ScenarioServer,
+        s: ScenarioContext
+    ) async throws {
+        let file = "\(folder)/secrets/tracker/KEY.json"
+        var before = ""
+        try await s.prepare(what) {
+            before = try await server.run("cat \(file)")
+            let encoded = Data(script.utf8).base64EncodedString()
+            _ = try await server.run("echo '\(encoded)' | base64 -d > \(Self.script) && chmod 755 \(Self.script)")
+            try await s.app.store.connections.setValue(key, for: "KEY", in: "tracker")
+        }
+        try await s.step("Wait for the new KEY on \(server.name)", within: .seconds(60)) {
+        } expect: {
+            let now = try await server.run("cat \(file)")
+            try s.check(now != before, "the new value there", got: "the old one")
+        }
+    }
+
+    /// A tracker that ends at once, saying why.
+    private static let brokenScript = """
+        #!/bin/sh
+        echo "tracker: no database here" >&2
+        exit 3
+
+        """
 
     /// A stdio MCP server that answers each call with the `KEY` it was started with.
     private static let trackerScript = #"""

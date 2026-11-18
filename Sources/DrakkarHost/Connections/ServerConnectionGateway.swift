@@ -21,6 +21,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
 
     private struct Session {
         var reached: ServerAutomationConnections.Reached
+        /// The values filled in, which the words of a failure must not show.
+        var values: [String]
         var channel: any HostMCPChannel
         var tools: [MCPTool]?
         var nextID = 100
@@ -39,6 +41,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
     private var busy: Set<String> = []
     private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
     private var reapers: [String: Task<Void, Never>] = [:]
+    /// Where how each call went is kept for the Mac; `nil` keeps it nowhere.
+    private let journal: ServerConnectionCalls?
+    private let log: DrakkarLog
 
     /// Creates the gateway; nothing starts until a call.
     ///
@@ -48,6 +53,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
     ///   - environment: What a stdio server's environment starts from, cleared of what reads as a secret.
     ///   - folder: Where a stdio server runs and a call's files are written.
     ///   - home: The home folder a key's `~/` names.
+    ///   - journal: Where how each call went is kept.
+    ///   - log: Where a failed call is told.
     ///   - callLimit: How long one call may take.
     ///   - idleLimit: How long a server is kept without a call.
     package init(
@@ -56,6 +63,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
         environment: [String: String],
         folder: URL,
         home: String,
+        journal: ServerConnectionCalls? = nil,
+        log: DrakkarLog = .silent,
         callLimit: Duration = paneCallLimit,
         idleLimit: Duration = idleLimit
     ) {
@@ -64,6 +73,8 @@ package actor ServerConnectionGateway: ConnectionGateway {
         self.environment = environment
         self.folder = folder
         self.home = home
+        self.journal = journal
+        self.log = log
         self.callLimit = callLimit
         self.idleLimit = idleLimit
     }
@@ -93,14 +104,49 @@ package actor ServerConnectionGateway: ConnectionGateway {
         } catch {
             return .error(error.description)
         }
+        let answer: CallAnswer
         switch reached {
         case .ssh:
-            return await exec(connection, tool: tool, arguments: arguments)
+            answer = await exec(connection, tool: tool, arguments: arguments)
         case .stdio, .http:
-            return await callServer(connection, tool: tool, arguments: arguments)
+            answer = await callServer(connection, tool: tool, arguments: arguments)
         case .secret:
             let variable = ConnectionEnv.variable(of: connection)
             return .error("\(connection) is a plain secret, not a server: it is in your environment as $\(variable).")
+        }
+        await note(answer.outcome, of: connection, by: caller)
+        return answer.result
+    }
+
+    /// What a call gave the agent, and whether it reached the connection.
+    private struct CallAnswer {
+        var result: MCPToolResult
+        var outcome: CallOutcome
+    }
+
+    /// Whether a call reached its connection: a tool's own error reached it, a refusal never tried.
+    private enum CallOutcome {
+        case reached
+        case failed(ConnectionFailure)
+        case notTried
+
+        /// The outcome of a call that ended with `refusal`.
+        init(_ refusal: ConnectionCallRefusal) {
+            self = refusal.failure.map { .failed($0) } ?? .notTried
+        }
+    }
+
+    /// Keeps how a call went for the Mac, and writes a failure in the log.
+    private func note(_ outcome: CallOutcome, of connection: String, by caller: ConnectionCaller) async {
+        let label = caller.label(agent: AgentKind.defaultAgent.name)
+        switch outcome {
+        case .reached:
+            await journal?.note(connection, failure: nil, caller: label)
+        case .failed(let failure):
+            log.error("A connection call failed", error: failure, context: connection)
+            await journal?.note(connection, failure: failure, caller: label)
+        case .notTried:
+            break
         }
     }
 
@@ -163,13 +209,14 @@ package actor ServerConnectionGateway: ConnectionGateway {
 
     // MARK: - SSH
 
-    private func exec(_ connection: String, tool: String, arguments: [String: JSONValue]) async -> MCPToolResult {
+    private func exec(_ connection: String, tool: String, arguments: [String: JSONValue]) async -> CallAnswer {
         guard tool == SSHExecTool.toolName else {
-            return .error("\(connection) has one tool, \(SSHExecTool.toolName).")
+            let refusal = "\(connection) has one tool, \(SSHExecTool.toolName)."
+            return CallAnswer(result: .error(refusal), outcome: .notTried)
         }
         switch SSHExecTool.command(in: arguments, most: callLimit) {
         case .failure(let refusal):
-            return .error(refusal.description)
+            return CallAnswer(result: .error(refusal.description), outcome: .notTried)
         case .success(let asked):
             let result = await connections.exec(
                 connection,
@@ -179,8 +226,24 @@ package actor ServerConnectionGateway: ConnectionGateway {
                 home: home
             )
             switch result {
-            case .success(let result): return SSHExecTool.answer(to: result)
-            case .failure(let failure): return .error(failure.description)
+            case .success(let result):
+                var outcome = CallOutcome.reached
+                if let place = await connections.sshPlace(of: connection),
+                    let failure = ConnectionFailure.sshCall(
+                        status: result.status,
+                        stderr: result.stderrText,
+                        place: place,
+                        answerSeconds: SSHTarget.answerSeconds
+                    )
+                {
+                    outcome = .failed(failure)
+                }
+                return CallAnswer(result: SSHExecTool.answer(to: result), outcome: outcome)
+            case .failure(let failure):
+                return CallAnswer(
+                    result: .error(failure.description),
+                    outcome: failure.failure.map { .failed($0) } ?? .notTried
+                )
             }
         }
     }
@@ -231,21 +294,21 @@ package actor ServerConnectionGateway: ConnectionGateway {
         )
     }
 
-    private func callServer(_ connection: String, tool: String, arguments: [String: JSONValue]) async -> MCPToolResult {
+    private func callServer(_ connection: String, tool: String, arguments: [String: JSONValue]) async -> CallAnswer {
         await take(connection)
         defer { give(connection) }
         var session: Session
         do throws(ConnectionCallRefusal) {
             session = try await self.session(of: connection)
         } catch {
-            return .error(error.description)
+            return CallAnswer(result: .error(error.description), outcome: CallOutcome(error))
         }
         let id = session.nextID
         session.nextID += 1
         sessions[connection] = session
         let channel = session.channel
         do throws(ConnectionCallRefusal) {
-            let result = try await withLimit { () throws(ConnectionCallRefusal) in
+            let result = try await withLimit(fix: Self.fix(of: session.reached)) { () throws(ConnectionCallRefusal) in
                 try await channel.request(
                     id: id,
                     method: "tools/call",
@@ -253,11 +316,35 @@ package actor ServerConnectionGateway: ConnectionGateway {
                 )
             }
             note(connection)
-            return ConnectionCallTool.result(of: result)
+            return CallAnswer(result: ConnectionCallTool.result(of: result), outcome: .reached)
         } catch {
             await stop(connection)
-            return .error(error.description)
+            let failed = Self.hiding(error, session.values)
+            return CallAnswer(result: .error(error.description), outcome: CallOutcome(failed))
         }
+    }
+
+    /// What to do about a server of `kind` that was not reached.
+    private static func fix(of kind: ServerAutomationConnections.Reached) -> String {
+        switch kind {
+        case .http: ConnectionFailure.httpServerFix
+        case .stdio: ConnectionFailure.stdioServerFix
+        case .ssh, .secret: ""
+        }
+    }
+
+    /// `refusal` with `values` hidden in the words its failure keeps; a 401 of a server sent a key says the key was
+    /// refused.
+    private static func hiding(_ refusal: ConnectionCallRefusal, _ values: [String]) -> ConnectionCallRefusal {
+        guard var failure = refusal.failure?.hiding(values) else { return refusal }
+        if failure.cause == .needsSignIn, !values.isEmpty {
+            failure = ConnectionFailure(
+                .keyNotAccepted,
+                detail: "The server answered 401: it did not take the key.",
+                fix: "The key may be wrong or expired: set a new one."
+            )
+        }
+        return ConnectionCallRefusal(refusal.description, failure: failure)
     }
 
     /// The running server of `connection`, started when there is none or it was started with other settings.
@@ -277,7 +364,7 @@ package actor ServerConnectionGateway: ConnectionGateway {
             throw ConnectionCallRefusal("\(connection) is not an MCP server.")
         }
         do throws(ConnectionCallRefusal) {
-            _ = try await withLimit { () throws(ConnectionCallRefusal) in
+            _ = try await withLimit(fix: Self.fix(of: reached.kind)) { () throws(ConnectionCallRefusal) in
                 try await channel.request(
                     id: 1,
                     method: "initialize",
@@ -291,9 +378,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
             try await channel.notify(method: "notifications/initialized")
         } catch {
             await channel.close()
-            throw ConnectionCallRefusal(error.description)
+            throw Self.hiding(error, reached.values)
         }
-        let session = Session(reached: reached.kind, channel: channel, lastCall: clock.now)
+        let session = Session(reached: reached.kind, values: reached.values, channel: channel, lastCall: clock.now)
         sessions[connection] = session
         note(connection)
         return session
@@ -324,7 +411,15 @@ package actor ServerConnectionGateway: ConnectionGateway {
         await session.channel.close()
     }
 
+    /// Runs `work`, failing it after ``callLimit``.
+    ///
+    /// - Parameters:
+    ///   - fix: What to do about a server that did not answer in time.
+    ///   - work: The work.
+    /// - Returns: What `work` gave.
+    /// - Throws: ``ConnectionCallRefusal``: `work`'s, or one of a server that did not answer in time.
     private func withLimit<Value: Sendable>(
+        fix: String = "",
         _ work: @escaping @Sendable () async throws(ConnectionCallRefusal) -> Value
     ) async throws(ConnectionCallRefusal) -> Value {
         let limit = callLimit
@@ -336,7 +431,15 @@ package actor ServerConnectionGateway: ConnectionGateway {
             }
         }
         guard let result else {
-            throw ConnectionCallRefusal("The server did not answer within \(limit.components.seconds) seconds.")
+            let seconds = Int(limit.components.seconds)
+            throw ConnectionCallRefusal(
+                "The server did not answer within \(seconds) seconds.",
+                failure: ConnectionFailure(
+                    .noAnswer(seconds: seconds),
+                    detail: "The server did not answer within \(seconds) s.",
+                    fix: fix
+                )
+            )
         }
         return try result.get()
     }

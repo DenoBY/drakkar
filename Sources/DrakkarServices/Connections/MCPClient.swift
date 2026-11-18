@@ -85,26 +85,17 @@ enum MCPClientError: Error, Sendable, Hashable {
             return ConnectionFailure(.notMCP, detail: secrets.hiding(in: words), fix: fix)
         case .failed(let words):
             let hidden = secrets.hiding(in: words)
-            return ConnectionFailure(.other(Self.firstWords(of: hidden)), detail: hidden, fix: fix)
+            return ConnectionFailure(.other(ConnectionFailure.firstWords(of: hidden)), detail: hidden, fix: fix)
         }
     }
 
     private static func fix(for kind: ConnectionKind) -> String {
         switch kind {
-        case .mcpHTTP: "Check \"url\" in the config, or that the server is running."
-        case .mcpStdio: "Install the server, or check \"command\" in the config."
+        case .mcpHTTP: ConnectionFailure.httpServerFix
+        case .mcpStdio: ConnectionFailure.stdioServerFix
         case .ssh: "Check Host, User and Port, and that this key is on the server."
         case .secret: ""
         }
-    }
-
-    /// The first sentence of `text`, or what comes before its colon, without the full stop: a few words for a line.
-    static func firstWords(of text: String) -> String {
-        var words = text.split(separator: "\n").first.map(String.init) ?? text
-        if let colon = words.firstRange(of: ": ") { words = String(words[..<colon.lowerBound]) }
-        if let stop = words.firstRange(of: ". ") { words = String(words[..<stop.lowerBound]) }
-        if words.hasSuffix(".") { words.removeLast() }
-        return words
     }
 }
 

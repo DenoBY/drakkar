@@ -47,6 +47,8 @@ package final class ConnectionsStore {
     /// True once the journal of calls was read: failures from before then are shown, not told.
     @ObservationIgnored private var callsRead = false
     @ObservationIgnored private var callReads = 0
+    /// When the store was made: a server's call that ended before it is shown, not told.
+    @ObservationIgnored private let madeAt = Date()
     /// Connections deleted whose Undo still works, by name.
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
     /// The one look for values a delete left in Keychain, which never holds up the start.
@@ -779,6 +781,35 @@ package final class ConnectionsStore {
         }
         for name in toldCalls.keys where failing[name] == nil { toldCalls[name] = nil }
         if failing != failedCalls { failedCalls = failing }
+    }
+
+    /// Notes the calls a server's host told of in this Mac's journal of calls, as if made here, the server named after
+    /// the caller: its card and its notice follow them as they follow this Mac's, and a call that gets through
+    /// anywhere ends the failure.
+    ///
+    /// A call older than the one the journal holds is older news; a failure that ended before the app started is
+    /// shown, not told, as one this Mac's runs made while the app was closed.
+    ///
+    /// - Parameters:
+    ///   - calls: The last call of each connection the host told of.
+    ///   - server: The server's name.
+    package func noteServerCalls(_ calls: [String: ConnectionCallRecord], on server: String) async {
+        guard let services else { return }
+        let known = calls.filter { entry(named: $0.key) != nil }
+        guard !known.isEmpty else { return }
+        let journal = ConnectionCallJournal(folder: services.folder)
+        let kept = await readingFiles {
+            var kept: [String: ConnectionCallRecord] = [:]
+            for (name, call) in known {
+                let caller = "\(call.caller ?? "a call") on \(server)"
+                kept[name] = journal.merge(name, failure: call.failure, caller: caller, at: call.at)
+            }
+            return kept
+        }
+        for (name, record) in kept where record.failure != nil && record.at < madeAt {
+            toldCalls[name] = record.failingSince
+        }
+        await refreshCalls()
     }
 
     private func tell(_ name: String, _ failure: ConnectionFailure) {

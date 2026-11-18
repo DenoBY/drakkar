@@ -35,6 +35,8 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let git = EventTopic(rawValue: "git")
     /// Machine health, the Claude login, disk space.
     package static let machine = EventTopic(rawValue: "machine")
+    /// How the last call of each connection on the machine went (``ConnectionCallNews``).
+    package static let connections = EventTopic(rawValue: "connections")
 }
 
 /// One entry of a host's event journal.

@@ -240,7 +240,8 @@ enum DrakkarHostCommand {
                 store: connections,
                 program: program,
                 log: platform.log,
-                processes: processes
+                processes: processes,
+                calls: ServerConnectionCalls(inMachineFolder: folder, log: platform.log.in(.automations))
             ),
             processes: processes,
             loading: ClaudeLoadCommands(),

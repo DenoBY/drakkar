@@ -187,6 +187,31 @@ extension ConnectionFailure {
         detail: "Not connected: this server's key is not trusted yet.",
         fix: "Check its fingerprint and trust it to connect."
     )
+
+    /// What to do about an MCP server over HTTP that was not reached.
+    package static let httpServerFix = "Check \"url\" in the config, or that the server is running."
+    /// What to do about a stdio MCP server that was not reached.
+    package static let stdioServerFix = "Install the server, or check \"command\" in the config."
+
+    /// The first sentence of `text`, or what comes before its colon, without the full stop: a few words for a line.
+    package static func firstWords(of text: String) -> String {
+        var words = text.split(separator: "\n").first.map(String.init) ?? text
+        if let colon = words.firstRange(of: ": ") { words = String(words[..<colon.lowerBound]) }
+        if let stop = words.firstRange(of: ". ") { words = String(words[..<stop.lowerBound]) }
+        if words.hasSuffix(".") { words.removeLast() }
+        return words
+    }
+
+    /// The failure with each of `values` hidden in its words, for words that come from outside, such as a server's
+    /// stderr.
+    package func hiding(_ values: [String]) -> ConnectionFailure {
+        let secrets = AutomationScriptSecrets(hidden: values)
+        var hidden = self
+        if case .other(let words) = cause { hidden.cause = .other(secrets.hiding(in: words)) }
+        hidden.detail = secrets.hiding(in: detail)
+        hidden.output = secrets.hiding(in: output)
+        return hidden
+    }
 }
 
 extension ConnectionCaller {

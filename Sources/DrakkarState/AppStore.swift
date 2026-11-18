@@ -178,6 +178,8 @@ package final class AppStore {
     package let machines: MachineStore
     /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
     package let connectionsSync: ConnectionsSyncRunner?
+    /// Brings the calls of connections on the servers into this Mac's journal of calls.
+    let serverCalls = ServerConnectionCallFeeds()
     /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
     package let replicas: ReplicaRunner
     /// Keeps the files every machine of a project shares the same on each.
@@ -368,6 +370,7 @@ package final class AppStore {
         hostLogs.app = self
         hostShells.app = self
         hostNotices.app = self
+        serverCalls.app = self
         moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
         moveCleanup.listedEveryMachine = { [weak self] listed in self?.forgetEndedStayed(keeping: listed) }
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
@@ -469,6 +472,7 @@ package final class AppStore {
         await connections.start()
         // After the connections took their folders into their names: the servers get the names that stay.
         connectionsSync?.start()
+        serverCalls.start()
         await automations.startProgram()
         await inbox.start()
     }
@@ -487,6 +491,7 @@ package final class AppStore {
         automations.stop()
         connections.stop()
         connectionsSync?.stop()
+        serverCalls.stop()
         replicas.stop()
         inbox.stop()
         inboxPanes.endAll()

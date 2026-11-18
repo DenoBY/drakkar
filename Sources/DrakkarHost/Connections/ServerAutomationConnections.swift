@@ -26,6 +26,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     private let log: DrakkarLog
     /// Runs what a run's gateway starts; `nil` where nothing calls connections, which refuses every call.
     private let processes: (any ProcessRunner)?
+    /// Where the gateway of a run keeps how each call went; `nil` keeps it nowhere.
+    private let calls: ServerConnectionCalls?
 
     /// Creates the source.
     ///
@@ -34,11 +36,19 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     ///   - program: The path of `drakkar-host`, which a run's servers start from.
     ///   - log: Where a store that does not read is told.
     ///   - processes: Runs what the gateway of a run starts.
-    package init(store: ConnectionStore, program: String, log: DrakkarLog, processes: (any ProcessRunner)? = nil) {
+    ///   - calls: Where the gateway of a run keeps how each call went.
+    package init(
+        store: ConnectionStore,
+        program: String,
+        log: DrakkarLog,
+        processes: (any ProcessRunner)? = nil,
+        calls: ServerConnectionCalls? = nil
+    ) {
         self.processes = processes
         self.store = store
         self.program = program
         self.log = log
+        self.calls = calls
     }
 
     /// Why a run is refused when the server's connections do not read.
@@ -230,6 +240,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             environment: ProcessInfo.processInfo.environment,
             folder: FileManager.default.temporaryDirectory,
             home: SSHKeyPath.home,
+            journal: calls,
+            log: log,
             callLimit: AutomationConnectionLimits.callLimit
         )
     }
@@ -304,7 +316,12 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             return .failure(SSHExecFailure(Self.noKey(name, target).description))
         }
         guard !target.knownHosts.isEmpty else {
-            return .failure(SSHExecFailure("\(name)'s host key isn't trusted yet. Check it in Settings > Connections."))
+            return .failure(
+                SSHExecFailure(
+                    "\(name)'s host key isn't trusted yet. Check it in Settings > Connections.",
+                    failure: .notTrusted
+                )
+            )
         }
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-ssh-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
@@ -317,7 +334,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             )
             try StoredFile.write(Data(target.knownHosts.joined(separator: "\n").utf8 + [0x0A]), to: hosts, mode: 0o600)
         } catch {
-            return .failure(SSHExecFailure("The host's key could not be written for this call."))
+            return .failure(Self.notRun("The host's key could not be written for this call."))
         }
         defer { try? FileManager.default.removeItem(at: folder) }
         let request = target.request(
@@ -329,10 +346,27 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         do {
             return .success(try await processes.run(request))
         } catch ProcessError.timedOut {
-            return .failure(SSHExecFailure("The command took longer than \(timeout.components.seconds) seconds."))
+            return .failure(Self.notRun("The command took longer than \(timeout.components.seconds) seconds."))
         } catch {
-            return .failure(SSHExecFailure("ssh could not run: \(error)"))
+            return .failure(Self.notRun("ssh could not run: \(error)"))
         }
+    }
+
+    /// A command that did not run to its end, as the Mac's gateway tells it.
+    private static func notRun(_ reason: String) -> SSHExecFailure {
+        SSHExecFailure(reason, failure: ConnectionFailure(.other("Couldn't run ssh"), detail: reason))
+    }
+
+    /// Where the SSH connection `name` signs in from here, as its failures name it; `nil` for none.
+    func sshPlace(of name: String) async -> ConnectionFailure.SSHPlace? {
+        guard case .ssh(let target) = (try? await kept())?[name]?.kind else { return nil }
+        return ConnectionFailure.SSHPlace(
+            user: target.user,
+            host: target.host,
+            port: target.port,
+            key: target.keyPath ?? "no key",
+            machine: target.machine ?? "this server"
+        )
     }
 
     package func removeLeftovers(olderThan moment: Date) {}

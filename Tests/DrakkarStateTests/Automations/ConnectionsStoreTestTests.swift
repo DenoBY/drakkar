@@ -326,6 +326,61 @@ struct ConnectionsStoreTestTests {
         store.stop()
     }
 
+    @Test("A server's failed call shows as this Mac's, named after the server, told once; a success here ends it")
+    func serverCallToldOnce() async throws {
+        let fixture = try fixture()
+        let store = fixture.connections
+        try await seed([Self.host], in: fixture)
+        let journal = ConnectionCallJournal(folder: fixture.support)
+        await store.refreshCalls()
+        // The journal keeps whole seconds.
+        let start = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.up))
+        func call(_ failure: ConnectionFailure?, after seconds: TimeInterval) -> [String: ConnectionCallRecord] {
+            ["prod-logs": ConnectionCallRecord(at: start + seconds, failure: failure, caller: "claude in shop")]
+        }
+
+        await store.noteServerCalls(call(.keyChanged, after: 1), on: "HardBox")
+        #expect(store.failedCalls["prod-logs"]?.failure == .keyChanged)
+        #expect(store.failedCalls["prod-logs"]?.caller == "claude in shop on HardBox")
+        #expect(toldCalls(fixture) == ["prod-logs"])
+
+        // The same call again, as a snapshot after a reconnect brings it, and the next failure: no second notice.
+        await store.noteServerCalls(call(.keyChanged, after: 1), on: "HardBox")
+        await store.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
+        #expect(toldCalls(fixture) == ["prod-logs"])
+        #expect(store.failedCalls["prod-logs"]?.failingSince == start + 1)
+
+        // A call that gets through on this Mac ends it, and older news of the server does not bring it back.
+        journal.note("prod-logs", failure: nil, caller: "claude in shop", at: start + 3)
+        await store.refreshCalls()
+        await store.noteServerCalls(call(.keyChanged, after: 2), on: "HardBox")
+        #expect(store.failedCalls["prod-logs"] == nil)
+
+        // The next failure there is told again; one that gets through there ends it.
+        await store.noteServerCalls(call(.keyChanged, after: 4), on: "HardBox")
+        #expect(toldCalls(fixture) == ["prod-logs", "prod-logs"])
+        await store.noteServerCalls(call(nil, after: 5), on: "HardBox")
+        #expect(store.failedCalls["prod-logs"] == nil)
+        #expect(journal.records()["prod-logs"]?.caller == "claude in shop on HardBox")
+        store.stop()
+    }
+
+    @Test("A server's failure from before the app started shows in its card, with no notice")
+    func earlierServerFailureIsNotTold() async throws {
+        let fixture = try fixture()
+        let store = fixture.connections
+        try await seed([Self.host], in: fixture)
+        await store.refreshCalls()
+        let call = ConnectionCallRecord(at: Date() - 3600, failure: .keyChanged, caller: "an automation")
+
+        await store.noteServerCalls(["prod-logs": call, "gone": call], on: "HardBox")
+
+        #expect(store.failedCalls["prod-logs"]?.caller == "an automation on HardBox")
+        #expect(store.failedCalls["gone"] == nil)
+        #expect(toldCalls(fixture).isEmpty)
+        store.stop()
+    }
+
     @Test("A failure from before the first read shows in its card, with no notice")
     func earlierFailureIsNotTold() async throws {
         let fixture = try fixture()

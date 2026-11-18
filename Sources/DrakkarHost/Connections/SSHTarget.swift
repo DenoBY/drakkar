@@ -19,6 +19,9 @@ struct SSHTarget: Sendable, Hashable {
     /// The lines of `known_hosts` the user confirmed on the Mac.
     var knownHosts: [String]
 
+    /// How long the host has to answer before `ssh` gives up.
+    static let answerSeconds = 15
+
     /// The `ssh` that runs `command` on the host: the user's config and agent stay out, so only this key and these
     /// hosts count, and nothing asks, as no one is there to answer.
     ///
@@ -41,7 +44,7 @@ struct SSHTarget: Sendable, Hashable {
                 // Quoted: `ssh` splits an option's value on spaces.
                 "-o", "UserKnownHostsFile=\"\(knownHosts)\"",
                 "-o", "GlobalKnownHostsFile=/dev/null",
-                "-o", "ConnectTimeout=15",
+                "-o", "ConnectTimeout=\(Self.answerSeconds)",
                 "-p", "\(port)",
                 "-l", user,
                 "--", host, command,

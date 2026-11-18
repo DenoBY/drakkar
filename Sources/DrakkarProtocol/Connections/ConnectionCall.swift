@@ -101,7 +101,7 @@ package enum SecretStamp {
 
 /// The copy of the Mac's connections on one machine, through `connection.*`.
 package struct HostConnections: Sendable {
-    private let client: HostClient
+    let client: HostClient
 
     package init(client: HostClient) {
         self.client = client

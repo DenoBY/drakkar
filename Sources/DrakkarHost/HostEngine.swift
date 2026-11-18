@@ -118,6 +118,8 @@ package actor HostEngine {
     let connectionStore: ConnectionStore?
     /// The gateway its agents call connections through, made at the first call.
     var heldConnectionGateway: ServerConnectionGateway?
+    /// The last call of each connection as the clients were last told it.
+    var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
     /// The panes of the agents of Scratch this host launched: no project, the connections bound to Scratch.
     var scratchAgents: Set<String> = []
     /// What the agents' session registry tells of their processes, each time it changes.
@@ -405,6 +407,7 @@ package actor HostEngine {
         }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
         if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
+        followConnectionCalls(watcher: platform.watcher)
         Task { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
@@ -1082,6 +1085,7 @@ package actor HostEngine {
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awake.status)) ?? .null])
         case .flows: flowsSnapshot()
         case .agentStarts: agentStartsSnapshot()
+        case .connections: connectionCallsSnapshot()
         default: .null
         }
     }
