@@ -515,7 +515,7 @@ package final class FlowsStore {
                 // Re-check after await: a later change sets `needsSync` and the loop goes again.
                 linkedRoots = Set(keys.filter { (folders[$0] ?? nil) != nil })
             } catch {
-                Self.log.error("This Mac's host did not link the plugins: \(String(describing: error))")
+                Self.log.error("This Mac's host did not link the plugins", error: error)
                 linkedRoots = []
             }
         }

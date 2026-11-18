@@ -135,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             terminalApp.drawsCoveredWindows = drawsCoveredWindows
             return terminalApp
         } catch {
-            log.fault("Terminal failed to start: \(String(describing: error))")
+            log.fault("Terminal failed to start", error: error)
             TerminalStartAlert.showAndQuit(.engine(error))
             return nil
         }

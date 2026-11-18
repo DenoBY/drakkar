@@ -135,7 +135,7 @@ enum DaemonLauncher {
             if status != 0 { log?.error("\(arguments.joined(separator: " ")) exited \(status)") }
             return status == 0
         } catch {
-            log?.error("\(arguments[0]) cannot be started: \(error)")
+            log?.error("A program cannot be started", error: error, context: arguments[0])
             return false
         }
     }

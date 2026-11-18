@@ -73,7 +73,7 @@ final class TrashKeeper {
                 try await host.keep(records, batch: batch, undo: undo)
             } catch {
                 // Not kept there: the host's sweep purges the entries later.
-                Self.log.error("The host did not keep a Delete's trash: \(String(describing: error))")
+                Self.log.error("The host did not keep a Delete's trash", error: error)
             }
         }
     }
@@ -248,7 +248,7 @@ final class TrashKeeper {
             try await host.sweep(root: root, projects: projects)
         } catch {
             // The next sweep asks again.
-            Self.log.error("The host did not sweep the trash: \(String(describing: error))")
+            Self.log.error("The host did not sweep the trash", error: error)
         }
     }
 

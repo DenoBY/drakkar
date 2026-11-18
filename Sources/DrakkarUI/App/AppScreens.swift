@@ -111,7 +111,7 @@ package final class AppScreens {
             do {
                 try terminalApp.update(configuration: configuration)
             } catch {
-                Self.log.error("Terminal settings not applied: \(String(describing: error))")
+                Self.log.error("Terminal settings not applied", error: error)
             }
         }
         if settings.keymap != appliedKeymap {

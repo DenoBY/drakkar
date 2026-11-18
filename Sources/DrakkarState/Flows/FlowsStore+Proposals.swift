@@ -28,7 +28,7 @@ extension FlowsStore {
             // Re-check after await: the host may have been replaced meanwhile.
             if hosts[host]?.client === followed.client { hosts[host]?.untold.subtract(ids) }
         } catch {
-            Self.proposalLog.error("Proposals not taken on their host: \(String(describing: error))")
+            Self.proposalLog.error("Proposals not taken on their host", error: error)
         }
     }
 

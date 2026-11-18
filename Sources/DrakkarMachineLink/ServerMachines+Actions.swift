@@ -49,7 +49,7 @@ extension ServerMachines {
         switch action {
         case .rename(let name, let typed):
             if let problem = rename(name, to: typed) {
-                Self.log.notice("Rename of a server refused: \(problem)", detail: name)
+                Self.log.notice("Rename of a server refused", detail: "\(name): \(problem)")
             }
         case .remove(let name, let choice):
             Task { await remove(name, choice) }
@@ -208,7 +208,7 @@ extension ServerMachines {
             do {
                 status = try await HostGitAccess(client: remote.client).status()
             } catch {
-                Self.log.error("Git access of a server not read: \(error)", detail: name)
+                Self.log.error("Git access of a server not read", error: error, context: name)
                 status = nil
             }
             // Re-check after await: the server may have gone, or been renamed.

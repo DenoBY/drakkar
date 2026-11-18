@@ -155,6 +155,11 @@ custom_rules:
     regex: "(\\bLogger\\(|^\\s*import\\s+Logging\\b)"
     message: "ERR-2: log through DrakkarLog; os.Logger and swift-log are its backends only"
     severity: error
+  error_in_log_message:
+    included: "Sources/.*\\.swift"
+    regex: "[lL]og\\??\\.(debug|info|notice|error|fault)\\(\\s*\"[^\"\\n]*\\\\\\((String\\(describing: )?(error|failure)(\\.localizedDescription)?\\)"
+    message: "ERR-2: the message is public and reaches the log file unredacted; log an error with error(_:error:context:)"
+    severity: error
   no_block_comments:
     regex: "/\\*"
     match_kinds: comment

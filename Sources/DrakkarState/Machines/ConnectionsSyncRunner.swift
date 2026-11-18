@@ -246,7 +246,7 @@ package final class ConnectionsSyncRunner {
                 return
             } catch {
                 note(.failed(.source(error), at: now()), of: name)
-                Self.log.error("Connections not read for a sync: \(String(describing: error))")
+                Self.log.error("Connections not read for a sync", error: error)
                 return
             }
         } else {

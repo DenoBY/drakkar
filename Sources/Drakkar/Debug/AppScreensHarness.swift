@@ -264,7 +264,7 @@ final class AppScreensHarness {
         do {
             try await AutomationsHarnessFixture.write(state: state, services: automations)
         } catch {
-            Self.log.error("Automations fixture: \(String(describing: error))")
+            Self.log.error("Automations fixture not written", error: error)
         }
     }
 
@@ -400,10 +400,10 @@ final class AppScreensHarness {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let result = try await SystemProcessRunner().run(request)
             if result.status != 0 {
-                log.error("Demo repository: \(String(bytes: result.stderr, encoding: .utf8) ?? "")")
+                log.error("Demo repository not made", detail: String(bytes: result.stderr, encoding: .utf8))
             }
         } catch {
-            log.error("Demo repository: \(String(describing: error))")
+            log.error("Demo repository not made", error: error)
         }
     }
 

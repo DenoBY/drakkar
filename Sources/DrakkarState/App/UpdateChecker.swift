@@ -120,7 +120,7 @@ package final class UpdateChecker {
         do {
             release = try await feed.latest()
         } catch {
-            Self.log.error("Update check failed: \(String(describing: error))")
+            Self.log.error("Update check failed", error: error)
             state = .failed
             return
         }

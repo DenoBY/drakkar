@@ -71,7 +71,7 @@ extension AppStore {
                 if self.settingsFollowing[host]?.client === client { self.settingsFollowing[host]?.sent = told }
             } catch {
                 // An offline server is told when it connects again.
-                settingsLog.info("A server did not take the settings: \(String(describing: error))")
+                settingsLog.info("A server did not take the settings", error: error)
             }
         }
     }

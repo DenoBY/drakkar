@@ -154,7 +154,7 @@ final class ReviewHarness {
         do {
             try await makeRepository()
         } catch {
-            Self.log.error("Review harness repository failed: \(String(describing: error))")
+            Self.log.error("Review harness repository failed", error: error)
             return
         }
         await store.start(launchDirectory: nil)

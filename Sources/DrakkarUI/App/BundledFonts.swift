@@ -22,16 +22,19 @@ package enum BundledFonts {
             files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
                 .filter { extensions.contains($0.pathExtension.lowercased()) }
         } catch {
-            log.error("Reading the fonts folder failed: \(String(describing: error))")
+            log.error("Reading the fonts folder failed", error: error)
             return
         }
         for file in files {
             var error: Unmanaged<CFError>?
             guard !CTFontManagerRegisterFontsForURL(file as CFURL, .process, &error) else { continue }
-            let failure = error?.takeRetainedValue()
+            guard let failure = error?.takeRetainedValue() else {
+                log.error("A bundled font not registered", detail: file.lastPathComponent)
+                continue
+            }
             // The user may have the same font installed; theirs is used and nothing is lost.
-            if let failure, CFErrorGetCode(failure) == CTFontManagerError.alreadyRegistered.rawValue { continue }
-            log.error("Font \(file.lastPathComponent) not registered: \(String(describing: failure))")
+            if CFErrorGetCode(failure) == CTFontManagerError.alreadyRegistered.rawValue { continue }
+            log.error("A bundled font not registered", error: failure, context: file.lastPathComponent)
         }
     }
 

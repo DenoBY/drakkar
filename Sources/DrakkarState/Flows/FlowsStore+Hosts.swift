@@ -131,7 +131,7 @@ extension FlowsStore {
             // Re-check after await: the host may have been replaced, or connected again meanwhile.
             if hosts[host]?.client === client { hosts[host]?.sent = copy.version }
         } catch {
-            Self.hostsLog.info("The flows did not reach a host: \(String(describing: error))")
+            Self.hostsLog.info("The flows did not reach a host", error: error)
             // An offline host, or one of another build, gets the flows when it connects again (``follow(_:client:)``);
             // one that refused them, a moment later.
             guard error != .offline, error != .versionMismatch, hosts[host]?.client === client,

@@ -105,7 +105,7 @@ final class AgentWorkspacesHarness {
         do {
             try await run(Self.script)
         } catch {
-            Self.log.error("Agents harness repositories failed: \(String(describing: error))")
+            Self.log.error("Agents harness repositories failed", error: error)
             return
         }
         await store.start(launchDirectory: nil)

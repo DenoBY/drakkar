@@ -380,7 +380,7 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
                 contentWorld: .defaultClient
             )
         } catch {
-            Self.log.error("Preview script failed: \(String(describing: error))")
+            Self.log.error("Preview script failed", error: error)
             return nil
         }
     }

@@ -319,7 +319,7 @@ package final class AppStore {
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
         let groupLog = DrakkarLog(.storage)
         groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
-            groupLog.error("\(method) failed: \(String(describing: error))")
+            groupLog.error("A call of the workspace groups failed", error: error, context: method)
         }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         thisMacAwake = ThisMacAwake(client: machines.thisMac.client)

@@ -410,7 +410,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
                 stdio: true
             )
         } catch {
-            log.error("No watcher for the ssh control connection: \(error)")
+            log.error("No watcher for the ssh control connection", error: error)
             return nil
         }
     }
