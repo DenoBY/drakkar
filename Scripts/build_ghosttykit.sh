@@ -15,7 +15,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # GHOSTTY_COMMIT, ZIG_VERSION and ZIG_SHA256.
 # shellcheck source=Scripts/pins.env
 . "$ROOT/Scripts/pins.env"
-ZIG_BUILD_FLAGS="-Demit-xcframework=true -Demit-macos-app=false -Doptimize=ReleaseFast"
+# Without Sentry: its crash handler caught the app's crashes and exited, so macOS kept no crash report.
+ZIG_BUILD_FLAGS="-Demit-xcframework=true -Demit-macos-app=false -Doptimize=ReleaseFast -Dsentry=false"
 # native for local builds, universal for releases.
 XCFRAMEWORK_TARGET=${XCFRAMEWORK_TARGET:-native}
 
