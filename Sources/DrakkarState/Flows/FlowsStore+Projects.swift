@@ -17,8 +17,8 @@ extension FlowsStore {
     /// The projects the Projects… list of `slug` offers: open and recent ones, and every project
     /// that names it.
     ///
-    /// A tick means the project is on the flow; in the default flow's list, every project without
-    /// a flow of its own is ticked.
+    /// A tick means the project adds the flow to the default flow; in the default flow's list, every
+    /// project without a flow of its own is ticked.
     package func projectChoices(for slug: String) -> [FlowProjectChoice] {
         var seen: Set<String> = []
         var roots: [URL] = []
@@ -32,10 +32,10 @@ extension FlowsStore {
         return roots.map { root in
             let own = ownFlow(forProject: root)
             let ticked = isDefault ? own == nil : own?.slug == slug
-            // The default flow's list says "uses Default" on its ticked rows too.
-            let note =
-                ticked && !isDefault
-                ? "" : own.map { "own: \($0.name)" } ?? "uses \(defaultFlow?.name ?? Flow.firstName)"
+            // Every project runs the default flow, its own flow added: the default flow's list says "Default only" on
+            // its ticked rows too.
+            let base = defaultFlow?.name ?? Flow.firstName
+            let note = ticked && !isDefault ? "" : own.map { "\(base) + \($0.name)" } ?? "\(base) only"
             return FlowProjectChoice(
                 root: root,
                 name: projectName(root),
@@ -48,7 +48,7 @@ extension FlowsStore {
 
     /// Ticks or unticks the project at `root` in the Projects… list of `slug`.
     ///
-    /// A ticked project follows `slug`, an unticked one the default flow again. In the default
+    /// A ticked project adds `slug` to the default flow, an unticked one runs the default alone again. In the default
     /// flow's list a tick takes the project back to the default without naming it, so it follows
     /// whichever flow is the default later; a ticked project there stays.
     package func toggleProject(_ root: URL, in slug: String) {

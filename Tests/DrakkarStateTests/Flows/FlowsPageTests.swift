@@ -203,10 +203,8 @@ struct FlowsPageTests {
         let empty = Flow(slug: "a", name: "A")
         let full = Flow(slug: "b", name: "B", lines: [FlowLine(id: "r", title: "R", kind: .rule(text: ""))])
         #expect(FlowsPage.listNote(of: empty, isDefault: true, projects: ["x"]) == "all projects")
-        #expect(
-            FlowsPage.listNote(of: empty, isDefault: true, projects: [], elsewhere: ["drakkar", "familiar"])
-                == "all projects except drakkar, familiar"
-        )
+        // A project's own flow adds to the default: the default reaches them all.
+        #expect(FlowsPage.listNote(of: empty, isDefault: true, projects: []) == "all projects")
         #expect(FlowsPage.listNote(of: empty, isDefault: false, projects: []) == "empty")
         #expect(FlowsPage.listNote(of: full, isDefault: false, projects: []) == "not used")
         #expect(FlowsPage.listNote(of: full, isDefault: false, projects: ["x", "y"]) == "x, y")
@@ -228,7 +226,7 @@ struct FlowsPageTests {
 
         var choice = store.projectChoices(for: "work").first { $0.root == root }
         #expect(choice?.isTicked == false)
-        #expect(choice?.note == "uses Default")
+        #expect(choice?.note == "Default only")
 
         store.toggleProject(root, in: "work")
         #expect(store.assignedFlow(forProject: root) == "work")
@@ -238,7 +236,7 @@ struct FlowsPageTests {
         #expect(choice?.note == "")
         let inDefault = store.projectChoices(for: "default").first { $0.root == root }
         #expect(inDefault?.isTicked == false)
-        #expect(inDefault?.note == "own: Work")
+        #expect(inDefault?.note == "Default + Work")
 
         store.toggleProject(root, in: "work")
         #expect(store.assignedFlow(forProject: root) == nil)
@@ -255,7 +253,7 @@ struct FlowsPageTests {
 
         var choice = store.projectChoices(for: "default").first { $0.root == root }
         #expect(choice?.isTicked == true)
-        #expect(choice?.note == "uses Default")
+        #expect(choice?.note == "Default only")
         #expect(choice?.canToggle == false)
         store.toggleProject(root, in: "default")
         #expect(store.assignedFlow(forProject: root) == nil)
@@ -270,7 +268,7 @@ struct FlowsPageTests {
         // A project that names the default by its slug is on it, as one that names none.
         store.setFlow("default", forProject: root)
         #expect(store.projectChoices(for: "default").first { $0.root == root }?.isTicked == true)
-        #expect(store.projectChoices(for: "work").first { $0.root == root }?.note == "uses Default")
+        #expect(store.projectChoices(for: "work").first { $0.root == root }?.note == "Default only")
         #expect(FlowsPage.projectsFootnote(isDefault: true).hasPrefix("Default reaches every project"))
     }
 

@@ -65,11 +65,11 @@ package struct FlowFileHistoryEntry: Sendable, Hashable {
 package struct FlowProjectChoice: Sendable, Hashable, Identifiable {
     package var root: URL
     package var name: String
-    /// True when the project is on this flow.
+    /// True when the project adds this flow to the default, or runs the default alone in its list.
     package var isTicked: Bool
-    /// Empty when ticked; otherwise what the project is on: `uses Default` or `own: Fast`.
+    /// Empty when ticked; otherwise what the project runs: `Default only` or `Default + Fast`.
     package var note: String
-    /// False for a project ticked in the default flow's list: it leaves the default only by
+    /// False for a project ticked in the default flow's list: it adds to the default only by
     /// getting a flow of its own.
     package var canToggle: Bool
 
@@ -399,14 +399,11 @@ package enum FlowsPage {
 
     /// The note under a flow's name in the list.
     ///
-    /// The default flow covers every project but the ones with a flow of their own (`elsewhere`);
-    /// the ★ already marks it, so the note says who it reaches. Other flows: their projects,
-    /// `not used`, or `empty` when no line does anything.
-    package static func listNote(of flow: Flow, isDefault: Bool, projects: [String], elsewhere: [String] = []) -> String
-    {
-        if isDefault {
-            return elsewhere.isEmpty ? "all projects" : "all projects except " + elsewhere.joined(separator: ", ")
-        }
+    /// The default flow reaches every project, a flow of its own adding to it; the ★ already marks
+    /// it, so the note says who it reaches. Other flows: the projects that add them, `not used`, or
+    /// `empty` when no line does anything.
+    package static func listNote(of flow: Flow, isDefault: Bool, projects: [String]) -> String {
+        if isDefault { return "all projects" }
         if !projects.isEmpty { return projects.joined(separator: ", ") }
         return flow.lines.contains(where: flow.isActive) ? "not used" : "empty"
     }
@@ -442,8 +439,8 @@ package enum FlowsPage {
     /// The footnote under the Projects… list of the default flow or of another one.
     package static func projectsFootnote(isDefault: Bool) -> String {
         isDefault
-            ? "Default reaches every project without its own flow. A tick here takes a project back from its own flow."
-            : "A project has one flow. Ticked — it uses this one; unticked — back to the default."
+            ? "Default reaches every project. A tick here takes a project's own flow away from it."
+            : "A project adds one flow to Default. Ticked — it adds this one; unticked — Default only."
     }
 
     /// The broken files shown under the head of `flow`: its own and those of no flow at all.

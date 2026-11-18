@@ -13,7 +13,8 @@ import Foundation
 /// one, and from a folder's; a folder collapses with its file still shown; the arrows and ↵ in the tree; an earlier version from a file's History;
 /// the border above a line's text, its height the same for every line until a double click; ⌥⌘P through a rule's
 /// Markdown modes, no switch on a check; Add to of a set's menu, a submenu without Set, puts a rule into the set, and
-/// the Add button, with the set selected, at the top level; New flow, with no dialog.
+/// the Add button, with the set selected, at the top level; New flow, with no dialog, whose Projects… says a project
+/// adds it to Default.
 ///
 /// A set's lines live in `flows/<flow>/<set>/`, the others at the root of the flow's folder; the
 /// approval is kept in `flow-approvals.json`, apart from the files, so moving a line between
@@ -82,7 +83,7 @@ enum FlowSetsScenario {
             + "a skill's form and its files; edit a file, delete it and Undo; files move, the Allow stays; New file "
             + "with a taken name and in a folder; a folder collapses; the arrows and ↵; a file's History; the border above a line's "
             + "text; ⌥⌘P through a rule's Markdown modes, no switch on a check; Add to of a set's menu adds into the set, "
-            + "+ Add at the top level with the set selected; New flow"
+            + "+ Add at the top level with the set selected; New flow, adding to Default"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "flows/\(slug)", directoryHint: .isDirectory)
@@ -781,6 +782,25 @@ enum FlowSetsScenario {
             try s.check(s.ui.accessibleButtons("Cancel", in: settings).isEmpty, "no dialog", got: "a dialog")
         }
         await s.shot("new-flow", of: settings)
+
+        try await s.step("Click the flow select") {
+            try s.user.press(try s.ui.accessibleButton("Flow", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Projects…", in: settings)
+        }
+        try await s.step("Choose Projects…") {
+            try s.user.press(try s.ui.accessibleButton("Projects…", in: settings))
+        } expect: {
+            // A project's own flow adds to the default, never takes its place.
+            let footnote = FlowsPage.projectsFootnote(isDefault: false)
+            try s.check(footnote.hasPrefix("A project adds one flow to Default"), "the words", got: footnote)
+            try s.check(
+                s.ui.showsText(footnote, in: settings),
+                "“\(footnote)”",
+                got: s.ui.accessibilityDump(of: settings)
+            )
+        }
+        await s.shot("projects-adds-to-default", of: settings)
     }
 
     private static let nameField = "New file name"

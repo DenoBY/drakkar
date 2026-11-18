@@ -109,8 +109,9 @@ extension HostEngine {
 
     // MARK: - Rules and checks
 
-    /// The Always rules of the flow of `project` for a session of `agent` starting there, from the engine's copy of the
-    /// flows; `nil` without a copy, for a flow with no line that runs, and for an agent that runs no flows.
+    /// The Always rules of `project`, its own flow's added to the default flow's, for a session of `agent` starting
+    /// there, from the engine's copy of the flows; `nil` without a copy, when no line runs there, and for an agent that
+    /// runs no flows.
     func flowRules(ofProject project: URL, agent: AgentKind) async -> String? {
         guard let limit = FlowChecks.dialects[agent]?.rulesLimit, flows.copy != nil else { return nil }
         let assigned = await preferences.entry(for: project).flow
@@ -146,16 +147,20 @@ extension HostEngine {
         }
     }
 
-    /// The line `call` asks the check of and where it runs, as the engine has them now: the pane's workspace, its
-    /// project's flow in the copy, the line only while it runs and reads as its hook was written.
+    /// The line `call` asks the check of and where it runs, as the engine has them now: the pane's workspace, what its
+    /// project runs in the copy (``FlowsCopy/running(assigned:)``), the line only while it runs and reads as its hook
+    /// was written.
     private func flowCheckTarget(ofAgent agentID: String?, _ call: FlowCheckCall) async -> FlowCheckTarget? {
         guard let agentID, let check = call.check, let place = places.workspace(of: agentID), flows.copy != nil else {
             return nil
         }
         let assigned = await preferences.entry(for: URL(filePath: place.project, directoryHint: .isDirectory)).flow
         // Re-read after await: the copy may have changed meanwhile.
-        guard let copy = flows.copy, let flow = copy.flow(assigned: assigned),
-            let line = copy.runnableLine(call.line, inFlow: flow.slug), line.checkFingerprint == check
+        // Both flows of the project may have a check of one id: the fingerprint tells which the hook was written for.
+        guard
+            let line = flows.copy?.running(assigned: assigned)?.lines.first(where: {
+                $0.id == call.line && $0.enabled && $0.checkFingerprint == check
+            })
         else { return nil }
         let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
         let added = (place.addedFolders ?? []).map { URL(filePath: $0, directoryHint: .isDirectory) }

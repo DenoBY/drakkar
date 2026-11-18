@@ -493,6 +493,52 @@ struct FlowsStoreTests {
         #expect(shell?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == folder)
     }
 
+    @Test("A project's plugin is the default flow with its own flow added: a skill of one name is the project's")
+    func pluginAddsTheOwnFlow() async throws {
+        let skill = { (id: String, name: String, body: String) in
+            FlowLine(id: id, title: name, kind: .skill(FlowSkill(name: name, when: "Always", body: body)))
+        }
+        let flows = [
+            Flow(
+                slug: "default",
+                name: "Default",
+                lines: [skill("lint", "lint", "Default lints."), skill("release", "release", "Default releases.")]
+            ),
+            Flow(
+                slug: "work",
+                name: "Work",
+                lines: [skill("ship", "release", "Work releases."), skill("deploy", "deploy", "Work deploys.")]
+            ),
+        ]
+        let plugins = TestFlowPlugins()
+        let harness = Harness(flowStore: FakeFlowStore(flows), flowPlugins: plugins, hostPreferences: true)
+        let project = await harness.open()
+        let pane = project.newTab(.claude).orderedPanes.first
+        #expect(await eventually { pane?.command != nil })
+        harness.store.flows.setFlow("work", forProject: harness.root)
+        #expect(await eventually { plugins.flow(of: harness.root) == "work" })
+
+        let skills = plugins.projectFolder(forProject: URL(filePath: PathKey.normalized(harness.root)))
+            .appending(path: "drakkar/skills", directoryHint: .isDirectory)
+        let read = { (name: String) in
+            (try? String(contentsOf: skills.appending(path: "\(name)/SKILL.md"), encoding: .utf8)) ?? ""
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: skills.path(percentEncoded: false))
+        #expect(Set(names) == ["lint", "release", "deploy"])
+        #expect(read("lint").contains("Default lints."))
+        #expect(read("release").contains("Work releases."))
+        #expect(!read("release").contains("Default releases."))
+        #expect(read("deploy").contains("Work deploys."))
+        // The default flow's own plugin stays the default alone.
+        let manifest = try String(
+            contentsOf: plugins.builtFolder(of: "work").appending(path: ".claude-plugin/plugin.json"),
+            encoding: .utf8
+        )
+        #expect(manifest.contains("Default + Work"))
+        let ownSkill = plugins.builtFolder(of: "default").appending(path: "skills/deploy")
+        #expect(!FileManager.default.fileExists(atPath: ownSkill.path(percentEncoded: false)))
+    }
+
     @Test("A claude in a linked project starts without asking the host to link it again")
     func linkedStartsAtOnce() async throws {
         let log = HostCallLog()
@@ -577,12 +623,12 @@ struct FlowsStoreTests {
         #expect(await hooks.sessionStartContext(ofAgent: workspace.agentID, session: "s", reason: nil) == rules)
         #expect(await hooks.context(answering: Self.subagentStart, ofAgent: workspace.agentID) == nil)
 
-        // A flow without Always rules still tells the session where its flow lives.
+        // A project's own flow adds to the default: its session keeps the default's rules.
         harness.store.flows.setFlow("work", forProject: harness.root)
+        let added = rules.replacing("flow \"Default\"", with: "flow \"Default + Work\"")
         #expect(
             await eventually {
-                await hooks.sessionStartContext(ofAgent: main.agentID, session: "s", reason: nil)
-                    == FlowRulesContext.toolsLine
+                await hooks.sessionStartContext(ofAgent: main.agentID, session: "s", reason: nil) == added
             }
         )
     }

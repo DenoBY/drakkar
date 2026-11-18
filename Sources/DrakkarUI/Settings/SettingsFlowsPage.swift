@@ -490,13 +490,10 @@ private struct FlowsPageHead: View {
     }
 
     private func listNote(of flow: Flow) -> String {
-        let isDefault = flow.slug == flows.defaultFlow?.slug
-        return FlowsPage.listNote(
+        FlowsPage.listNote(
             of: flow,
-            isDefault: isDefault,
-            projects: flows.projectNames(following: flow.slug),
-            elsewhere: isDefault
-                ? flows.flows.filter { $0.slug != flow.slug }.flatMap { flows.projectNames(following: $0.slug) } : []
+            isDefault: flow.slug == flows.defaultFlow?.slug,
+            projects: flows.projectNames(following: flow.slug)
         )
     }
 
@@ -593,7 +590,7 @@ private struct FlowsPageHead: View {
                 id: choice.id,
                 label: choice.name,
                 note: choice.note.isEmpty ? nil : choice.note,
-                help: choice.canToggle ? nil : "Give it a flow of its own to take it off the default",
+                help: choice.canToggle ? nil : "Give it a flow of its own to add to the default",
                 isTicked: choice.isTicked
             )
         }

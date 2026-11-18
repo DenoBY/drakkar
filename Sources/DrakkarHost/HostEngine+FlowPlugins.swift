@@ -91,14 +91,15 @@ extension HostEngine {
         // Re-read after await: the copy sent meanwhile is the one built.
         guard let copy = flows.copy else { return [] }
         let projects = roots.map { key, root in
-            let flow = copy.flow(assigned: assigned[key])
-            return FlowPluginProject(
+            FlowPluginProject(
                 root: root,
-                flow: flow?.slug,
-                plugins: flow.map { copy.pluginLinks(ofFlow: $0.slug) } ?? []
+                flow: copy.running(assigned: assigned[key])?.slug,
+                plugins: copy.runningPluginLinks(assigned: assigned[key])
             )
         }
-        let linked = await builder.sync(flows: copy.flows.map(copy.runnable), projects: projects)
+        // One plugin a flow, as its projects run it: the default flow alone, every other added to it.
+        let built = copy.flows.compactMap { copy.running(assigned: $0.slug) }
+        let linked = await builder.sync(flows: built, projects: projects)
         return Set(linked.map(Self.pluginKey))
     }
 

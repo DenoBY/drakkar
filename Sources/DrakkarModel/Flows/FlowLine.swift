@@ -95,6 +95,18 @@ package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
         return fields.map { "\($0.utf8.count):\($0)" }.joined(separator: "\n")
     }
 
+    /// The name the line reaches the agent's session under, `skill:<name>` for a skill or a "when the task fits" rule
+    /// (both skills the agent calls by name) and `role:<id>` for a role; `nil` for a rule, a check or a hook, which
+    /// have no name there.
+    package var sessionName: String? {
+        switch kind {
+        case .skill(let skill): "skill:\(skill.name)"
+        case .ruleWhenFits: "skill:\(id)"
+        case .role: "role:\(id)"
+        case .rule, .roleDone, .messageCommand, .toolCheck, .finishCheck, .rawHook, .plugin: nil
+        }
+    }
+
     private static func parts(of action: FlowCheckAction) -> [String] {
         switch action {
         case .command(let command): ["command", command]

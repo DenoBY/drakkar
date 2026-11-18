@@ -58,6 +58,30 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
         assigned.flatMap(flow(_:)) ?? defaultFlow.flatMap(flow(_:)) ?? flow(Flow.firstSlug) ?? flows.first
     }
 
+    /// The own flow of a project that names `assigned`, which adds its lines to the default flow; `nil` for a project
+    /// with none, or one that names the default flow.
+    package func ownFlow(assigned: String?) -> Flow? {
+        guard let own = assigned.flatMap(flow(_:)), own.slug != flow(assigned: nil)?.slug else { return nil }
+        return own
+    }
+
+    /// What an agent runs in a project that names `assigned`: the default flow with the project's own flow added to it
+    /// (``Flow/adding(_:)``), every line that does not run now turned off; `nil` without flows.
+    ///
+    /// Its slug is the own flow's, else the default flow's: the projects of one flow share one plugin.
+    package func running(assigned: String?) -> Flow? {
+        guard let base = flow(assigned: nil) else { return nil }
+        guard let own = ownFlow(assigned: assigned) else { return runnable(base) }
+        return runnable(base).adding(runnable(own))
+    }
+
+    /// The imported plugins an agent loads in a project that names `assigned`: its own flow's first, so a name both
+    /// flows link goes to the project's, then the default flow's.
+    package func runningPluginLinks(assigned: String?) -> [FlowPluginLink] {
+        let base = flow(assigned: nil).map { pluginLinks(ofFlow: $0.slug) } ?? []
+        return (ownFlow(assigned: assigned).map { pluginLinks(ofFlow: $0.slug) } ?? []) + base
+    }
+
     /// `flow` with every line that does not run now turned off: lines waiting for Allow, and lines that do nothing
     /// (``Flow/runnable``).
     package func runnable(_ flow: Flow) -> Flow {
@@ -85,10 +109,10 @@ package struct FlowsCopy: Sendable, Hashable, Codable {
         return line
     }
 
-    /// The Always rules of the flow of a project that names `assigned`, for a starting session that takes `limit`
-    /// characters; `nil` when the flow has no line that runs.
+    /// The Always rules an agent gets in a project that names `assigned` (``running(assigned:)``), for a starting
+    /// session that takes `limit` characters; `nil` when no line runs there.
     package func rulesContext(assigned: String?, limit: Int) -> FlowRulesContext? {
-        flow(assigned: assigned).flatMap { FlowRulesContext(flow: runnable($0), limit: limit) }
+        running(assigned: assigned).flatMap { FlowRulesContext(flow: $0, limit: limit) }
     }
 
     /// The SHA-256 of the copy's JSON without its version, keys sorted.

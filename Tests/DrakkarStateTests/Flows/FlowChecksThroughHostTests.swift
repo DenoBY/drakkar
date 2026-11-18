@@ -239,22 +239,24 @@ struct FlowChecksThroughHostTests {
         #expect(setup.runner.requests.withLock { $0.map(\.script) } == ["swift test"])
     }
 
-    @Test("After its project moves to another flow, a running session's hooks run only the lines that read the same")
-    func projectSwitchesFlow() async throws {
+    @Test("A project that adds a flow runs the default's checks too; two checks of one id each run by their own text")
+    func projectAddsFlow() async throws {
         let setup = try await setup([
             Self.flow, Flow(slug: "other", name: "Other", lines: [Self.otherCommit, Self.lint]),
         ])
         setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
         let bash: [String: Any] = ["hook_event_name": "PreToolUse", "tool_name": "Bash"]
-        setup.runner.script(.exit(1, "lint failed"), .exit(1, "denied"))
-        // Hooks written for the old flow: its own version of no-commit is silent, the same lint goes on.
-        #expect(try await setup.reply("no-commit", bash, written: Self.commit) == nil)
+        setup.runner.script(.exit(1, "tests failed"), .exit(1, "lint failed"), .exit(1, "denied"))
+        // The default's no-commit stays beside the added flow's: each hook names its own by its text.
+        let own = try await setup.reply("no-commit", bash, written: Self.commit)
+        #expect(Self.reason(own)?.contains("tests failed") == true)
         let lint = try await setup.reply("lint", ["hook_event_name": "PostToolUse", "tool_name": "Edit"])
         #expect(lint?["decision"] as? String == "block")
-        // Hooks written for the new flow, once claude restarts.
         let output = try await setup.reply("no-commit", bash)
         #expect(Self.reason(output)?.contains("denied") == true)
-        #expect(setup.runner.requests.withLock { $0.map(\.script) } == ["lint \"$FILE\"", "other check"])
+        #expect(
+            setup.runner.requests.withLock { $0.map(\.script) } == ["swift test", "lint \"$FILE\"", "other check"]
+        )
     }
 
     @Test("A project moving to a flow whose line of the same id runs another command gives no decision mid-command")

@@ -251,6 +251,25 @@ package struct FlowSnapshot: Sendable, Hashable {
 }
 
 extension Flow {
+    /// This flow, the default one, with `own`, a project's own flow, added after it: what an agent runs in the project.
+    ///
+    /// Both flows' lines apply, rules, checks and hooks of each stacking. Only lines that reach the agent's session
+    /// under the same name clash (``FlowLine/sessionName``), a skill or a role: there the project's line, while it
+    /// works, takes the place of this flow's. The lines come out of their sets, each working as its own flow made it.
+    ///
+    /// - Parameter own: The project's flow; both flows' lines that may not run should be off already (``runnable``).
+    /// - Returns: The flow, named `<this> + <own>`, with `own`'s slug.
+    package func adding(_ own: Flow) -> Flow {
+        let taken = Set(own.lines.filter(\.enabled).compactMap(\.sessionName))
+        let kept = lines.filter { line in line.sessionName.map { !taken.contains($0) } ?? true }
+        let stacked = (kept + own.lines).map { line in
+            var free = line
+            free.set = nil
+            return free
+        }
+        return Flow(slug: own.slug, name: "\(name) + \(own.name)", lines: stacked)
+    }
+
     /// The flow a set exports as: the lines of set `id` (``setOf(_:)``), out of any set, as their
     /// own switches say whether the set is on or off; named after the set, with its id as the slug.
     ///

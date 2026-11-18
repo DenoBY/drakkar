@@ -64,6 +64,133 @@ struct FlowsCopyTests {
         #expect(copy.flow("work")?.line("no-commit")?.enabled == true)
     }
 
+    static func skill(_ name: String, body: String, id: String? = nil) -> FlowLine {
+        FlowLine(id: id ?? name, title: name, kind: .skill(FlowSkill(name: name, when: "Always", body: body)))
+    }
+
+    static func command(_ id: String, _ text: String) -> FlowLine {
+        FlowLine(id: id, title: id, kind: .messageCommand(FlowCommand(command: text)))
+    }
+
+    @Test("A project runs the default flow with its own flow added; on the default alone it runs only that")
+    func runningAddsTheOwnFlow() {
+        let base = Flow(slug: "default", name: "Default", lines: [Self.rule, Self.skill("lint", body: "Lint.")])
+        let own = Flow(
+            slug: "backend",
+            name: "Backend",
+            lines: [FlowLine(id: "small-commits", title: "Small", kind: .rule(text: "Commit small.")), Self.planned],
+            sets: [FlowSet(id: "planning", name: "Planning", enabled: true)]
+        )
+        let copy = FlowsCopy(flows: [base, own], awaiting: [], defaultFlow: nil)
+
+        let running = copy.running(assigned: "backend")
+        #expect(running?.slug == "backend")
+        #expect(running?.name == "Default + Backend")
+        #expect(running?.lines.map(\.id) == ["tests-first", "lint", "small-commits", "plan"])
+        // Out of its set, a line works as its own flow made it.
+        #expect(running?.line("plan")?.enabled == true)
+        #expect(running?.line("plan")?.set == nil)
+        #expect(running.map { $0.runnable } == running)
+        #expect(copy.ownFlow(assigned: "backend")?.slug == "backend")
+
+        for assigned in [nil, "default", "gone"] {
+            #expect(copy.ownFlow(assigned: assigned) == nil)
+            #expect(copy.running(assigned: assigned) == copy.runnable(base))
+        }
+        #expect(FlowsCopy.empty.running(assigned: nil) == nil)
+    }
+
+    @Test("Two rules of one id both apply, and the session's rules hold both, Default's first")
+    func rulesStack() throws {
+        let base = Flow(slug: "default", name: "Default", lines: [Self.rule])
+        let theirs = FlowLine(id: "tests-first", title: "Tests first", kind: .rule(text: "Run the tests first."))
+        let copy = FlowsCopy(
+            flows: [base, Flow(slug: "backend", name: "Backend", lines: [theirs])],
+            awaiting: [],
+            defaultFlow: nil
+        )
+        #expect(copy.running(assigned: "backend")?.lines == [Self.rule, theirs])
+        let text = try #require(copy.rulesContext(assigned: "backend", limit: 10_000)?.text)
+        #expect(text.hasPrefix("Rules of the Drakkar flow \"Default + Backend\" for this project"))
+        let first = try #require(text.firstRange(of: "Write the test first."))
+        let second = try #require(text.firstRange(of: "Run the tests first."))
+        #expect(first.lowerBound < second.lowerBound)
+    }
+
+    @Test("A skill of one name: the project's takes the place of the default's, while it works")
+    func sameSkillGoesToTheProject() {
+        let base = Flow(slug: "default", name: "Default", lines: [Self.skill("release", body: "Default's.")])
+        // Another id, the same name: both would be skills/release.
+        let theirs = Self.skill("release", body: "The project's.", id: "ship")
+        var copy = FlowsCopy(
+            flows: [base, Flow(slug: "backend", name: "Backend", lines: [theirs])],
+            awaiting: [],
+            defaultFlow: nil
+        )
+        #expect(copy.running(assigned: "backend")?.lines == [theirs])
+
+        // Waiting for Allow, it reaches no session: the default's stays.
+        copy = FlowsCopy(
+            flows: copy.flows,
+            awaiting: [FlowLineRef(flow: "backend", line: "ship")],
+            defaultFlow: nil
+        )
+        let running = copy.running(assigned: "backend")
+        #expect(running?.lines.filter(\.enabled).map(\.id) == ["release"])
+    }
+
+    @Test("A skill the agent calls by a command's name: the project's \"when the task fits\" rule takes its place")
+    func sameCommandGoesToTheProject() {
+        let base = Flow(slug: "default", name: "Default", lines: [Self.skill("deploy", body: "Deploy.")])
+        let theirs = FlowLine(id: "deploy", title: "Deploy", kind: .ruleWhenFits(when: "Deploying", text: "Ask first."))
+        let role = FlowLine(id: "reviewer", title: "R", kind: .role(FlowRole(callItFor: "Review", instructions: "A")))
+        var ownRole = role
+        ownRole.kind = .role(FlowRole(callItFor: "Review", instructions: "B"))
+        let copy = FlowsCopy(
+            flows: [
+                Flow(slug: "default", name: "Default", lines: base.lines + [role]),
+                Flow(slug: "backend", name: "Backend", lines: [theirs, ownRole]),
+            ],
+            awaiting: [],
+            defaultFlow: nil
+        )
+        #expect(copy.running(assigned: "backend")?.lines == [theirs, ownRole])
+    }
+
+    @Test("Checks of one id stack: each is found by the fingerprint its hook was written with")
+    func checksStack() {
+        let mine = Self.command("status", "git status")
+        let theirs = Self.command("status", "swift build")
+        let copy = FlowsCopy(
+            flows: [
+                Flow(slug: "default", name: "Default", lines: [mine]),
+                Flow(slug: "backend", name: "Backend", lines: [theirs]),
+            ],
+            awaiting: [],
+            defaultFlow: nil
+        )
+        let lines = copy.running(assigned: "backend")?.lines ?? []
+        #expect(lines == [mine, theirs])
+        #expect(mine.checkFingerprint != theirs.checkFingerprint)
+        for line in [mine, theirs] {
+            #expect(lines.filter { $0.id == "status" && $0.checkFingerprint == line.checkFingerprint } == [line])
+        }
+    }
+
+    @Test("Imported plugins: the project's flow's first, so a name both link goes to the project's")
+    func pluginLinks() {
+        let mine = FlowPluginLink(name: "tools", folder: URL(filePath: "/imported/tools@a"))
+        let theirs = FlowPluginLink(name: "tools", folder: URL(filePath: "/imported/tools@b"))
+        let copy = FlowsCopy(
+            flows: [Flow(slug: "default", name: "Default"), Flow(slug: "backend", name: "Backend")],
+            awaiting: [],
+            defaultFlow: nil,
+            plugins: ["default": [mine], "backend": [theirs]]
+        )
+        #expect(copy.runningPluginLinks(assigned: "backend") == [theirs, mine])
+        #expect(copy.runningPluginLinks(assigned: nil) == [mine])
+    }
+
     @Test("The version is the same for the same flows, whatever order the waiting lines come in, and new for others")
     func version() throws {
         let waiting: Set = [FlowLineRef(flow: "work", line: "no-commit"), FlowLineRef(flow: "work", line: "plan")]
