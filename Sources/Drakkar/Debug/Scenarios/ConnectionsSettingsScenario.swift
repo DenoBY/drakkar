@@ -418,7 +418,7 @@ enum ConnectionsSettingsScenario {
             try requireAdd(s, enabled: false, in: settings)
         }
         try await s.step("Fill the form and open the Key menu") {
-            for (label, text) in [("Name", "prod-logs"), ("Host", "127.0.0.1"), ("User", "deploy")] {
+            for (label, text) in [("Name", "prod-logs"), ("Host", "127.0.0.1"), ("User", "j.novak")] {
                 try s.user.focus(try field(label, s, in: settings).field)
                 s.user.type(text, in: settings)
             }
@@ -522,7 +522,7 @@ enum ConnectionsSettingsScenario {
         settings: NSWindow,
         connections: ConnectionsStore
     ) async throws {
-        let server = SSHServer(host: "127.0.0.1", port: 1, user: "deploy", key: .stored)
+        let server = SSHServer(host: "127.0.0.1", port: 1, user: "j.novak", key: .stored)
         let key = SSHHostKey(line: "[127.0.0.1]:1 ssh-ed25519 AAAAexample", fingerprint: "SHA256:example")
         try await s.prepare("A check finds a host nobody trusted yet") {
             connections.show(SSHHostQuestion(server: server, key: key), of: "edge-logs")

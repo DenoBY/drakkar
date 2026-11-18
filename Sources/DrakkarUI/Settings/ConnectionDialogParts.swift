@@ -49,7 +49,8 @@ enum ConnectionDialogMetrics {
 }
 
 extension FieldBox {
-    /// A field of a Connections form: mono for what is typed exactly, hidden for a value.
+    /// A field of a Connections form: mono for what is typed exactly, hidden for a value; macOS changes nothing
+    /// typed in it.
     static func connectionField(
         text: String = "",
         placeholder: String,
@@ -62,7 +63,8 @@ extension FieldBox {
             placeholder: placeholder,
             font: mono ? DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size) : Typography.row,
             padding: DesignTokens.Space.s8,
-            isSecure: isSecure
+            isSecure: isSecure,
+            isLiteral: true
         )
         box.field.setAccessibilityLabel(label)
         return box

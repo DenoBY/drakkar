@@ -144,6 +144,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
         segments.onChange = { [weak self] index in
             guard let self, let picked = ConnectionAddMode(rawValue: index) else { return }
             self.mode = picked
+            self.saveProblem = nil
             self.refresh()
         }
         for box in fields { box.field.delegate = self }
@@ -218,11 +219,11 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             guard case .servers(_, let secrets) = reading else { return false }
             return secrets.allSatisfy { !secretValue(of: $0).isEmpty }
         case .ssh:
-            return !serverName.field.stringValue.trimmed.isEmpty && !host.field.stringValue.trimmed.isEmpty
-                && !user.field.stringValue.trimmed.isEmpty && Int(port.field.stringValue.trimmed) != nil
+            return !serverName.typedText.trimmed.isEmpty && !host.typedText.trimmed.isEmpty
+                && !user.typedText.trimmed.isEmpty && Int(port.typedText.trimmed) != nil
                 && nameProblem == nil && isKeyReady
         case .secret:
-            return !secretName.field.stringValue.trimmed.isEmpty && nameProblem == nil
+            return !secretName.typedText.trimmed.isEmpty && nameProblem == nil
                 && !value.field.stringValue.trimmed.isEmpty
         }
     }
@@ -237,10 +238,10 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             secretValues: Dictionary(
                 uniqueKeysWithValues: secretRows.map { ($0.secret, $0.box.field.stringValue) }
             ),
-            name: mode == .secret ? secretName.field.stringValue.trimmed : serverName.field.stringValue.trimmed,
-            host: host.field.stringValue.trimmed,
-            port: Int(port.field.stringValue.trimmed) ?? 22,
-            user: user.field.stringValue.trimmed,
+            name: mode == .secret ? secretName.typedText.trimmed : serverName.typedText.trimmed,
+            host: host.typedText.trimmed,
+            port: Int(port.typedText.trimmed) ?? 22,
+            user: user.typedText.trimmed,
             key: key,
             keyText: keyText.text,
             passphrase: passphrase.field.stringValue,
@@ -275,8 +276,8 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private var nameProblem: ConnectionConfigError? {
         switch mode {
-        case .ssh: ConnectionForm.serverNameProblem(serverName.field.stringValue, naming: naming())
-        case .secret: ConnectionForm.secretNameProblem(secretName.field.stringValue, naming: naming())
+        case .ssh: ConnectionForm.serverNameProblem(serverName.typedText, naming: naming())
+        case .secret: ConnectionForm.secretNameProblem(secretName.typedText, naming: naming())
         case .mcp: nil
         }
     }
@@ -404,6 +405,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private func pick(_ choice: ConnectionKeyChoice) {
         key = choice
+        saveProblem = nil
         refreshKeySelect()
         refresh()
     }

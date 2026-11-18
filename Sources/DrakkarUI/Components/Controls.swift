@@ -49,15 +49,25 @@ package final class FieldBox: FieldSurface {
     ///   - font: Text font; mono for names and commands.
     ///   - padding: Inner left and right padding.
     ///   - isSecure: Shows dots for a value that must stay hidden.
+    ///   - isLiteral: Takes the text exactly as typed, for a name, host or user: no predictions, completions,
+    ///     corrections or replacements.
     package init(
         text: String = "",
         placeholder: String = "",
         font: NSFont = Typography.monoRow,
         padding: CGFloat = DesignTokens.Space.s10,
-        isSecure: Bool = false
+        isSecure: Bool = false,
+        isLiteral: Bool = false
     ) {
         horizontalPadding = padding
         field = isSecure ? NSSecureTextField() : NSTextField()
+        if isLiteral, !isSecure {
+            field.cell = LiteralFieldCell(textCell: "")
+            field.isEditable = true
+            field.isSelectable = true
+            // The field turns completion on in any editor it gets.
+            field.isAutomaticTextCompletionEnabled = false
+        }
         super.init()
         input = field
         field.stringValue = text
@@ -92,6 +102,36 @@ package final class FieldBox: FieldSurface {
 
     override package func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(field)
+    }
+
+    /// The text typed, without what the field editor shows but the user did not type yet: an inline prediction
+    /// stands in the field's text as marked text until it is taken or dropped.
+    package var typedText: String {
+        guard let editor = field.currentEditor() as? NSTextView, editor.hasMarkedText() else {
+            return field.stringValue
+        }
+        let text = editor.string as NSString
+        return text.replacingCharacters(in: editor.markedRange(), with: "")
+    }
+}
+
+/// The cell of a literal ``FieldBox``: its own field editor, which predicts, completes, corrects and replaces
+/// nothing, so the window's shared editor keeps its settings for the other fields.
+private final class LiteralFieldCell: NSTextFieldCell {
+    private lazy var editor: NSTextView = {
+        let editor = NSTextView()
+        editor.isFieldEditor = true
+        editor.inlinePredictionType = .no
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isContinuousSpellCheckingEnabled = false
+        return editor
+    }()
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+        editor
     }
 }
 
