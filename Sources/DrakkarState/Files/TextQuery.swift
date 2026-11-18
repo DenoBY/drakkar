@@ -57,10 +57,25 @@ package nonisolated struct TextQuery: Sendable, Hashable {
     package func search(in string: String, until deadline: ContinuousClock.Instant) -> Outcome {
         guard !text.isEmpty else { return .found([]) }
         guard let expression else { return .broken }
+        return Self.search(in: string, with: expression, watchingProgress: true, until: deadline)
+    }
+
+    /// Finds every non-empty match of an expression made once for many texts, as ``search(in:until:)`` does.
+    ///
+    /// - Parameter watchingProgress: Checks the deadline and the cancel inside a match as well as after each. Plain
+    ///   text in lines of a few megabytes at most matches in one quick pass without: there, on a minified line, the
+    ///   checks took ten times longer than the matching.
+    package static func search(
+        in string: String,
+        with expression: NSRegularExpression,
+        watchingProgress: Bool,
+        until deadline: ContinuousClock.Instant
+    ) -> Outcome {
         var ranges: [NSRange] = []
         var timedOut = false
         let whole = NSRange(location: 0, length: (string as NSString).length)
-        expression.enumerateMatches(in: string, options: [.reportProgress], range: whole) { match, _, stop in
+        let options: NSRegularExpression.MatchingOptions = watchingProgress ? [.reportProgress] : []
+        expression.enumerateMatches(in: string, options: options, range: whole) { match, _, stop in
             if Task.isCancelled || ContinuousClock.now > deadline {
                 timedOut = true
                 stop.pointee = true

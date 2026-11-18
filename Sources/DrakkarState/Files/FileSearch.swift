@@ -184,10 +184,17 @@ package final class FileSearch {
     ) async -> (hits: [SearchHit], isComplete: Bool)? {
         // The clock starts here, not at the call site: the hop to this executor must not eat the budget.
         let deadline = deadline ?? .now + limit
+        // Made once for all the lines: made for each, it cost more than the matching.
+        guard !query.text.isEmpty, let expression = query.expression else { return ([], true) }
         var hits: [SearchHit] = []
         var ignoredHits: [SearchHit] = []
         for line in lines {
-            switch query.search(in: line.text, until: deadline) {
+            switch TextQuery.search(
+                in: line.text,
+                with: expression,
+                watchingProgress: query.isRegex,
+                until: deadline
+            ) {
             case .found(let ranges):
                 let isIgnored = ignored.contains(line.path)
                 let found = ranges.map {
