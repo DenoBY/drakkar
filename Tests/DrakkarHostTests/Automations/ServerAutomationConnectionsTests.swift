@@ -16,7 +16,7 @@ struct ServerAutomationConnectionsTests {
     /// A server's copy of the Mac's connections: a stdio server and an HTTP one with secrets, an SSH connection, a
     /// plain secret in a folder, and a folder bound to another project.
     private static func connections() async throws -> (ServerAutomationConnections, ConnectionStore) {
-        let store = ConnectionStore(folder: nil, log: SilentLog())
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         let kept: [SyncedConnection] = [
             SyncedConnection(
                 name: "logs",
@@ -57,7 +57,7 @@ struct ServerAutomationConnectionsTests {
         try await store.putSecret(SecretKey(connection: "logs", name: "TOKEN"), value: "s3cret", stamp: "1")
         try await store.putSecret(SecretKey(connection: "docs", name: "TOKEN"), value: "d0cs", stamp: "1")
         try await store.putSecret(SecretKey(connection: "billing.API_KEY", name: "API_KEY"), value: "k3y", stamp: "1")
-        return (ServerAutomationConnections(store: store, program: program, log: SilentLog()), store)
+        return (ServerAutomationConnections(store: store, program: program, log: DrakkarLog.silent), store)
     }
 
     private static func automation(tools: [String] = []) -> Automation {

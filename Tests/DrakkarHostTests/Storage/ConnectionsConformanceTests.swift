@@ -17,7 +17,10 @@ extension HostSuites.HostConformanceTests {
             let data = try LocalDisk().makeFolder(named: "drakkar-connections")
             defer { try? FileManager.default.removeItem(at: data) }
             let folder = data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory)
-            try await body(InProcessHost(connections: ConnectionStore(folder: folder, log: SilentLog())), folder.path)
+            try await body(
+                InProcessHost(connections: ConnectionStore(folder: folder, log: DrakkarLog.silent)),
+                folder.path
+            )
         case .linuxStdio:
             try await kind.withFreshHost { host, _ in
                 let fresh = try #require(host as? FreshLinuxHost)

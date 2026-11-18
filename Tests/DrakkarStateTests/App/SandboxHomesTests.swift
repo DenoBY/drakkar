@@ -21,7 +21,7 @@ struct SandboxHomesTests {
         )
         let manager = homes.worktrees(
             git: FakeGit(root: project),
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             maker: LayoutMaker(),
             scripts: disk,
             remover: disk

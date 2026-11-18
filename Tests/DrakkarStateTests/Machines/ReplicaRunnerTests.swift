@@ -27,7 +27,7 @@ struct ReplicaMachine {
     /// A machine with a data folder of its own.
     init() async throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "replica-\(UUID().uuidString)")
-        host = LocalHost.inProcess(storage: .inFolder(folder, log: SilentLog()))
+        host = LocalHost.inProcess(storage: .inFolder(folder, log: DrakkarLog.silent))
         // The client the app has: this Mac's store calls its own machine through it.
         hostId = try await host.client.connect(over: await host.connect()).hostId
     }

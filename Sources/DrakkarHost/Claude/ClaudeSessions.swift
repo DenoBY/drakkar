@@ -32,7 +32,7 @@ package actor ClaudeSessions: SessionStore {
     private let home: ClaudeFolders
     private let watcher: any FolderWatcher
     private let follower: any FileFollower
-    private let log: any HostLog
+    private let log: DrakkarLog
     private let isRunning: @Sendable (LiveSession) -> Bool
     private let willRead: @Sendable (URL) async -> Void
     /// True on a server, whose agents keep a moved workspace's sessions in a folder named after its id.
@@ -70,7 +70,7 @@ package actor ClaudeSessions: SessionStore {
         home: ClaudeFolders,
         watcher: any FolderWatcher,
         follower: any FileFollower,
-        log: any HostLog = SilentLog(),
+        log: DrakkarLog = .silent,
         index: SessionIndexFile? = nil,
         byWorkspaceID: Bool = false,
         isRunning: @escaping @Sendable (LiveSession) -> Bool = { ClaudeSessions.isRunning($0) { _ in .unknown } },
@@ -480,7 +480,7 @@ package actor ClaudeSessions: SessionStore {
     @concurrent
     private static func read(
         _ stale: [(FileStamp, SessionIndexEntry?)],
-        log: any HostLog,
+        log: DrakkarLog,
         willRead: @escaping @Sendable (URL) async -> Void
     ) async -> [(URL, SessionIndexEntry)] {
         await withTaskGroup(of: (URL, SessionIndexEntry)?.self) { group in
@@ -511,7 +511,7 @@ package actor ClaudeSessions: SessionStore {
     private static func readEntry(
         _ stamp: FileStamp,
         previous: SessionIndexEntry?,
-        log: any HostLog
+        log: DrakkarLog
     ) -> (URL, SessionIndexEntry)? {
         do {
             let file = try TranscriptFile(stamp.url)

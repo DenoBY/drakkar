@@ -10,7 +10,11 @@ nonisolated extension ProjectWorkspaceSettings {
         preferences: ProjectPreferences,
         agents: AgentRegistry = AgentAdapters.registry
     ) -> ProjectWorkspaceSettings {
-        let files = WorkspaceSettingsDisk.files(of: project, copyListFiles: agents.copyListFiles, log: SilentLog())
+        let files = WorkspaceSettingsDisk.files(
+            of: project,
+            copyListFiles: agents.copyListFiles,
+            log: DrakkarLog.silent
+        )
         return read(files, preferences: preferences, agents: agents)
     }
 
@@ -20,7 +24,11 @@ nonisolated extension ProjectWorkspaceSettings {
         preferences: ProjectPreferences,
         agents: AgentRegistry = AgentAdapters.registry
     ) -> Bool {
-        let files = WorkspaceSettingsDisk.files(of: project, copyListFiles: agents.copyListFiles, log: SilentLog())
+        let files = WorkspaceSettingsDisk.files(
+            of: project,
+            copyListFiles: agents.copyListFiles,
+            log: DrakkarLog.silent
+        )
         return isSetUp(files, preferences: preferences)
     }
 }

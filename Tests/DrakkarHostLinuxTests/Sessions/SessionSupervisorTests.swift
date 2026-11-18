@@ -1,7 +1,7 @@
 import DrakkarHost
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
-import Logging
 import Synchronization
 import Testing
 
@@ -30,14 +30,14 @@ struct SessionSupervisorTests {
         }
 
         func supervisor(keepsFiles: Bool = true) -> SessionSupervisor {
-            SessionSupervisor(folder: sessions, files: keepsFiles ? files : nil, logger: SessionSupervisorTests.quiet)
+            SessionSupervisor(folder: sessions, files: keepsFiles ? files : nil, log: SessionSupervisorTests.quiet)
         }
 
         func terminals(_ supervisor: SessionSupervisor) -> SessionTerminals {
             SessionTerminals(
                 folder: HostFolder(home: temp.url.path),
                 sessions: supervisor,
-                logger: SessionSupervisorTests.quiet
+                log: SessionSupervisorTests.quiet
             )
         }
 
@@ -46,7 +46,7 @@ struct SessionSupervisorTests {
         }
     }
 
-    private static let quiet = Logger(label: "test") { _ in SwiftLogNoOpLogHandler() }
+    private static let quiet = DrakkarLog.silent
 
     @Test func aSessionIsMetByItsSocketAndForgottenWithItsFilesWhenItEnds() async throws {
         let folders = try Folders()

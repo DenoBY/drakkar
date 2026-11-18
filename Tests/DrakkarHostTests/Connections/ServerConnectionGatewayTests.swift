@@ -38,7 +38,7 @@ struct ServerConnectionGatewayTests {
             [.posixPermissions: 0o755],
             ofItemAtPath: script.path(percentEncoded: false)
         )
-        let store = ConnectionStore(folder: nil, log: SilentLog())
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(
             SyncedConnection(
                 name: "srv",
@@ -74,7 +74,7 @@ struct ServerConnectionGatewayTests {
         try await store.putSecret(SecretKey(connection: "TOKEN", name: "TOKEN"), value: "t", stamp: "1")
         try await store.putSecret(SecretKey(connection: "ops.TOKEN", name: "TOKEN"), value: "o", stamp: "1")
         try await store.putSecret(SecretKey(connection: "ops.DB", name: "DB"), value: "db", stamp: "1")
-        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: SilentLog())
+        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
         let gateway = ServerConnectionGateway(
             connections: connections,
             processes: TestProcesses(),
@@ -121,7 +121,7 @@ struct ServerConnectionGatewayTests {
     func environment() async throws {
         let temp = try TempFolder()
         let (_, store) = try await Self.gateway(in: temp.url)
-        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: SilentLog())
+        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
         #expect(await connections.agentEnvironment(for: .scratch) == ["TOKEN": "t"])
         #expect(await connections.agentEnvironment(for: .project(Self.site)) == ["DB": "db"])
         #expect(await connections.agentEnvironment(for: .project("/srv/other")).isEmpty)

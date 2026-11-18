@@ -15,9 +15,9 @@ actor WorktreeMarkers {
     /// What Drakkar last copied into a workspace's `.drakkar/workspace/`, in its gitdir: SHA-256 by path.
     static let copiedFolderFile = "drakkar-folder.json"
 
-    private let log: any HostLog
+    private let log: DrakkarLog
 
-    init(log: any HostLog) {
+    init(log: DrakkarLog) {
         self.log = log
     }
 
@@ -51,7 +51,7 @@ actor WorktreeMarkers {
     }
 
     /// Returns the marker in `file`; `nil` when there is none or it does not decode.
-    static func read(at file: URL, log: any HostLog) -> DrakkarWorktreeMarker? {
+    static func read(at file: URL, log: DrakkarLog) -> DrakkarWorktreeMarker? {
         guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
         guard let marker = DrakkarWorktreeMarker.decode(data) else {
             // A corrupt marker only costs the workspace its kind; the list must still load.
@@ -62,12 +62,12 @@ actor WorktreeMarkers {
     }
 
     /// Returns the marker in a gitdir already located, such as one listed under the common dir.
-    static func read(gitdir: URL, log: any HostLog) -> DrakkarWorktreeMarker? {
+    static func read(gitdir: URL, log: DrakkarLog) -> DrakkarWorktreeMarker? {
         read(at: gitdir.appending(path: DrakkarWorktreeMarker.fileName), log: log)
     }
 
     /// Returns what Drakkar noted it copied into a workspace's `.drakkar/workspace/`; `nil` without a note that reads.
-    static func copiedFolder(at file: URL, log: any HostLog) -> [String: String]? {
+    static func copiedFolder(at file: URL, log: DrakkarLog) -> [String: String]? {
         guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else { return nil }
         do {
             return try JSONDecoder().decode([String: String].self, from: data)

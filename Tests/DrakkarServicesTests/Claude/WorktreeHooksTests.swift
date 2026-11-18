@@ -311,7 +311,7 @@ struct WorktreeHooksTests {
         let setup = try await Setup()
         let manager = GitWorktreeManager(
             git: CLIGitClient(runner: setup.runner),
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: setup.runner,
             shell: "/bin/sh"
         )
@@ -725,8 +725,8 @@ struct WorktreeHooksTests {
             platform: DarwinPlatform(processes: shell ?? runner),
             agents: AgentAdapters.registry,
             preferences: PreferencesStore(
-                backing: PreferencesFile(folder: nil, log: SilentLog()),
-                replicas: ProjectFileStore(folder: nil, log: SilentLog())
+                backing: PreferencesFile(folder: nil, log: DrakkarLog.silent),
+                replicas: ProjectFileStore(folder: nil, log: DrakkarLog.silent)
             )
         )
     }

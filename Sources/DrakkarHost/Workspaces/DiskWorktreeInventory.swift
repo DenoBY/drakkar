@@ -16,7 +16,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     private let probes: [AgentKind: any AgentCopyProbe]
     private let home: URL
     private let creationDate: @Sendable (String) -> Date?
-    private let log: any HostLog
+    private let log: DrakkarLog
 
     /// Creates the inventory.
     ///
@@ -33,7 +33,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
         probes: [AgentKind: any AgentCopyProbe],
         home: URL,
         creationDate: @escaping @Sendable (String) -> Date?,
-        log: any HostLog
+        log: DrakkarLog
     ) {
         self.git = git
         self.agents = agents

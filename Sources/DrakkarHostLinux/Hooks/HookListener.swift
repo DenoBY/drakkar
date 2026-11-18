@@ -1,6 +1,5 @@
 import DrakkarHost
 import DrakkarModel
-import Logging
 import NIOCore
 import NIOHTTP1
 import NIOPosix
@@ -96,14 +95,14 @@ package final class HookListener: Sendable {
     ///
     /// - Parameters:
     ///   - file: Where the endpoint is kept.
-    ///   - logger: The daemon's log.
+    ///   - log: The daemon's log.
     ///   - requestTimeout: How long a request may take to arrive whole, from its connection's start.
     ///   - serve: Queues a request with the token on a route the listener serves, at once as it is read whole, and
     ///     gives the wait for its answer: the engine reads the hooks in that order (``HookOrder``).
     /// - Returns: The listener, `nil` when no port could be had or the endpoint cannot be kept.
     package static func start(
         keptIn file: String,
-        logger: Logger,
+        log: DrakkarLog,
         requestTimeout: TimeAmount = requestTimeout,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async -> HookListener? {
@@ -115,19 +114,19 @@ package final class HookListener: Sendable {
             do {
                 channel = try await bind(port: kept.port, settings: settings, serve: serve)
             } catch {
-                logger.error("The hook port \(kept.port) cannot be had again, another one is taken: \(error)")
+                log.error("The hook port \(kept.port) cannot be had again, another one is taken", error: error)
             }
         }
         if channel == nil {
             do {
                 channel = try await bind(port: 0, settings: settings, serve: serve)
             } catch {
-                logger.error("The hook listener cannot listen on 127.0.0.1: \(error)")
+                log.error("The hook listener cannot listen on 127.0.0.1", error: error)
                 return nil
             }
         }
         guard let channel, let port = channel.localAddress?.port else {
-            logger.error("The hook listener has no port.")
+            log.error("The hook listener has no port.")
             return nil
         }
         let endpoint = HookEndpoint(port: port, token: token)
@@ -135,7 +134,7 @@ package final class HookListener: Sendable {
             do {
                 try endpoint.keep(in: file)
             } catch {
-                logger.error("The hook endpoint cannot be kept: \(error)")
+                log.error("The hook endpoint cannot be kept", error: error)
                 try? await channel.close().get()
                 return nil
             }

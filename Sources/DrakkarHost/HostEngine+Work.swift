@@ -164,7 +164,7 @@ extension HostEngine {
     ///
     /// The folder of a workspace of several repositories is no worktree, so it never holds one here: such a child comes
     /// from its group's record, not from a read of a list that can miss it.
-    static func holdsWorkspace(atFolder folder: String, log: any HostLog) -> Bool {
+    static func holdsWorkspace(atFolder folder: String, log: DrakkarLog) -> Bool {
         guard let gitdir = AgentFilesSync.linkedGitdir(of: URL(filePath: folder, directoryHint: .isDirectory)) else {
             return false
         }

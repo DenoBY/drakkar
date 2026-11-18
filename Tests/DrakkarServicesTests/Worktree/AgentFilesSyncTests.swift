@@ -21,7 +21,7 @@ struct AgentFilesSyncTests {
         let repo: TempRepository
         let manager = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
@@ -794,7 +794,7 @@ struct AgentFilesSyncTests {
         try await repo.commitAll("init")
         let manager = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )

@@ -1,4 +1,4 @@
-import Logging
+import DrakkarModel
 
 #if canImport(Musl)
     import Musl
@@ -19,11 +19,11 @@ package enum SessionLauncher {
     /// - Parameters:
     ///   - command: The session's id, folder, size and program; its `detach` is not passed on.
     ///   - environment: The program's environment, `NAME=value`; `nil` for this process's.
-    ///   - logger: Where the way it starts, and why, is told.
+    ///   - log: Where the way it starts, and why, is told.
     /// - Returns: The session's process, this one's child.
     /// - Throws: `SystemError` when no process could be started.
     @discardableResult
-    package static func start(_ command: SessionCommand, environment: [String]? = nil, logger: Logger)
+    package static func start(_ command: SessionCommand, environment: [String]? = nil, log: DrakkarLog)
         async throws(SystemError) -> pid_t
     {
         guard let own = Spawn.ownProgram else {
@@ -41,7 +41,7 @@ package enum SessionLauncher {
                 environment: environment
             )
         case .unavailable(let reason):
-            logger.info("Session \(id) starts without a scope of its own: \(reason).")
+            log.info("Session \(id) starts without a scope of its own: \(reason).")
             started = try Spawn.start(session, environment: environment)
         }
         // The session is the starter's child to its end (systemd-run --scope becomes it): unreaped, it would stay
@@ -55,12 +55,12 @@ package enum SessionLauncher {
     /// - Returns: 0 once it is started, 1 when it could not be.
     package static func detach(_ command: SessionCommand) async -> Int32 {
         let logFile = (try? HostFolder.ofCurrentUser()).flatMap { try? $0.logFile() }
-        let logger = LinuxPlatform(logFile: logFile, process: "session").logger
+        let log = LinuxPlatform(logFile: logFile, process: "session").log
         do {
-            try await start(command, logger: logger)
+            try await start(command, log: log)
             return 0
         } catch {
-            logger.error("Session \(command.id) cannot be started: \(error)")
+            log.error("Session \(command.id) cannot be started", error: error)
             return 1
         }
     }

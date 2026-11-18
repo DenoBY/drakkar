@@ -24,7 +24,7 @@ extension AgentFileLinks {
         copy: URL,
         roots: [String],
         runner: any ProcessRunner,
-        log: any HostLog
+        log: DrakkarLog
     ) async -> [String]? {
         // A glob or a step out of the checkout is no path to link.
         let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)

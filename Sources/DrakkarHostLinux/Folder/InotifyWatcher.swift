@@ -29,10 +29,10 @@ import Synchronization
 /// added before its contents are read, so what is made meanwhile comes as an event.
 package final class InotifyWatcher: FolderWatcher {
     private let state: Mutex<Watches>
-    private let log: any HostLog
+    private let log: DrakkarLog
 
     /// Creates a watcher that writes to `log` when the system's limits keep it from watching.
-    package init(log: any HostLog) {
+    package init(log: DrakkarLog) {
         self.log = log
         state = Mutex(Watches())
     }
@@ -113,7 +113,7 @@ package final class InotifyWatcher: FolderWatcher {
         guard descriptor >= 0 else {
             if !watches.toldOfNoInstance {
                 watches.toldOfNoInstance = true
-                log.error("No inotify instance for watching folders: \(String(cString: strerror(errno)))")
+                log.error("No inotify instance for watching folders", detail: String(cString: strerror(errno)))
             }
             return false
         }
@@ -265,7 +265,7 @@ struct Watches {
         /// How many levels below the root it follows; `nil` for the whole tree.
         let levels: Int?
         let signal: AsyncStream<Void>.Continuation
-        let log: any HostLog
+        let log: DrakkarLog
         /// The folder each of its watches is on.
         var folders: [Int32: String] = [:]
         /// The root's watch, `nil` while the root is missing.
@@ -304,7 +304,7 @@ struct Watches {
         root: String,
         levels: Int? = nil,
         signal: AsyncStream<Void>.Continuation,
-        log: any HostLog
+        log: DrakkarLog
     ) -> (id: Int, walks: [Walk]) {
         let id = nextID
         nextID += 1

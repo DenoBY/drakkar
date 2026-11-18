@@ -10,7 +10,7 @@ import Testing
 struct WorkspaceFileToolsTests {
     private let tools = LocalWorkspaceFileTools(
         git: TempRepository.client,
-        settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
+        settings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: TempRepository.client)
     )
 
     @Test("The paths git ignores are named, nested ones too; a tracked, unignored or folder-only missing one is not")
@@ -58,7 +58,7 @@ struct WorkspaceFileToolsTests {
         let repo = try await TempRepository.withIgnoredFiles()
         let hurried = LocalWorkspaceFileTools(
             git: TempRepository.client,
-            settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client, sizeBudget: .zero)
+            settings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: TempRepository.client, sizeBudget: .zero)
         )
         let missed = await hurried.notCopied(in: repo.url, copy: [])
         #expect(missed.map(\.name) == ["Vendor", "node_modules", ".env"])

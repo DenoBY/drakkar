@@ -15,11 +15,11 @@ actor WorkspaceRunFile {
     static let fileName = "workspace-runs.json"
 
     private let file: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private var runs: WorkspaceRuns?
 
     /// Keeps the log in `folder`, `nil` for memory only.
-    init(folder: URL?, log: any HostLog) {
+    init(folder: URL?, log: DrakkarLog) {
         file = folder?.appending(path: Self.fileName)
         self.log = log
     }

@@ -236,12 +236,12 @@ final class RecordingPlatform: HostPlatform {
     /// gone again at once, as a workspace's worktree added and removed: a poll misses what is gone by its next look.
     /// One for all, as on a Linux host: an instance each would run into the user's limit of inotify instances.
     #if canImport(DrakkarHostLinux)
-        private static let folderWatcher: any FolderWatcher = InotifyWatcher(log: Lines())
+        private static let folderWatcher: any FolderWatcher = InotifyWatcher(log: .silent)
     #else
         private static let folderWatcher: any FolderWatcher = PollingWatcher()
     #endif
 
-    var log: any HostLog { lines }
+    var log: DrakkarLog { DrakkarLog(.host, backend: lines) }
 
     #if canImport(DrakkarHostLinux)
         /// The server probe of a Linux host, which reads this machine's `/proc`.
@@ -264,10 +264,14 @@ final class RecordingPlatform: HostPlatform {
     var removesWhatTrashRefuses: Bool { true }
 }
 
-private final class Lines: HostLog {
+private final class Lines: LogBackend {
     let errors = Mutex<[String]>([])
 
-    func error(_ message: String) {
-        errors.withLock { $0.append(message) }
+    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool {
+        level >= .error
+    }
+
+    func write(_ record: LogRecord) {
+        errors.withLock { $0.append(record.message) }
     }
 }

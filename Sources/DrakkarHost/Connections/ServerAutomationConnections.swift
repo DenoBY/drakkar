@@ -23,7 +23,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     private let store: ConnectionStore
     private let program: String
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// Runs what a run's gateway starts; `nil` where nothing calls connections, which refuses every call.
     private let processes: (any ProcessRunner)?
 
@@ -34,7 +34,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     ///   - program: The path of `drakkar-host`, which a run's servers start from.
     ///   - log: Where a store that does not read is told.
     ///   - processes: Runs what the gateway of a run starts.
-    package init(store: ConnectionStore, program: String, log: any HostLog, processes: (any ProcessRunner)? = nil) {
+    package init(store: ConnectionStore, program: String, log: DrakkarLog, processes: (any ProcessRunner)? = nil) {
         self.processes = processes
         self.store = store
         self.program = program

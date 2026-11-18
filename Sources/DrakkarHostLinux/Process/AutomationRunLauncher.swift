@@ -26,7 +26,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
 
     private let program: String
     private let folder: URL
-    private let log: any HostLog
+    private let log: DrakkarLog
     private let systemd: SystemdLookup
     /// The runs' processes this daemon started, its children until they end.
     private let children = Mutex<[UUID: (pid: pid_t, end: Task<Int32, Never>)]>([:])
@@ -37,7 +37,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
     ///   - program: This binary, which the run's process is.
     ///   - folder: The data folder of the automations.
     ///   - log: Where the way runs start, and why, is told.
-    package init(program: String, dataFolder folder: URL, log: any HostLog) {
+    package init(program: String, dataFolder folder: URL, log: DrakkarLog) {
         self.program = program
         self.folder = folder
         self.log = log
@@ -75,7 +75,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
             guard let descriptor = try HostFolder.tryLock(path) else { return nil }
             return claim(run, descriptor)
         } catch {
-            log.error("A run's lock does not open", detail: String(describing: error))
+            log.error("A run's lock does not open", error: error)
             return .free
         }
     }
@@ -115,7 +115,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
                 kill(pid, AutomationRunCommand.stopSignal)
             }
         } catch {
-            log.error("A run's lock does not open", detail: String(describing: error))
+            log.error("A run's lock does not open", error: error)
         }
     }
 
@@ -190,7 +190,7 @@ package enum AutomationRunCommand {
         do {
             lock = try await HostFolder.lockWithoutBlocking(path)
         } catch {
-            parts.log.error("A run's lock cannot be had", detail: String(describing: error))
+            parts.log.error("A run's lock cannot be had", error: error)
             return 1
         }
         let pid = Array("\(getpid())\n".utf8)
@@ -205,10 +205,10 @@ package enum AutomationRunCommand {
 
 /// Whether the user's systemd answers, asked once.
 private actor SystemdLookup {
-    private let log: any HostLog
+    private let log: DrakkarLog
     private var answer: String??
 
-    init(log: any HostLog) {
+    init(log: DrakkarLog) {
         self.log = log
     }
 

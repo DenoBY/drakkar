@@ -22,7 +22,7 @@ package struct CLIGitClient: GitClient {
     let runner: any ProcessRunner
     /// Where a choice that resolves a conflict moves what it removes from the work tree.
     let trash: Trash
-    let log: any HostLog
+    let log: DrakkarLog
     /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
     let operationCache = OperationCache()
 
@@ -34,7 +34,7 @@ package struct CLIGitClient: GitClient {
 
     /// Creates a client that starts `git` (looked up in `PATH`) through `runner`, moves what a conflict's
     /// choice removes to `trash` and writes what went wrong to `log`.
-    package init(runner: any ProcessRunner, trash: @escaping Trash = noTrash, log: any HostLog = SilentLog()) {
+    package init(runner: any ProcessRunner, trash: @escaping Trash = noTrash, log: DrakkarLog = .silent) {
         self.runner = runner
         self.trash = trash
         self.log = log

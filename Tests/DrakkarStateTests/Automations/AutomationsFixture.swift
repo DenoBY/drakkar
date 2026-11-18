@@ -341,10 +341,10 @@ struct AutomationsFixture {
     // The host's files, by its module's names while Services keeps copies of them for the run's MCP server.
     var places: DrakkarHost.AutomationPlaces { DrakkarHost.AutomationPlaces(folder: support.url) }
     var requests: DrakkarHost.AutomationRequestFolder {
-        DrakkarHost.AutomationRequestFolder(places: places, log: SilentLog())
+        DrakkarHost.AutomationRequestFolder(places: places, log: DrakkarLog.silent)
     }
     var folder: DrakkarHost.InboxFolder { DrakkarHost.InboxFolder(places: places) }
-    var runs: DrakkarHost.AutomationRunStore { DrakkarHost.AutomationRunStore(places: places, log: SilentLog()) }
+    var runs: DrakkarHost.AutomationRunStore { DrakkarHost.AutomationRunStore(places: places, log: DrakkarLog.silent) }
 
     /// The form's new automation.
     @discardableResult

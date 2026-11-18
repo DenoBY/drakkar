@@ -10,7 +10,7 @@ import Testing
 
 /// The projects' workspace settings on the disk, whose reads wait while the test holds them.
 private final class HeldSettingsReads: WorkspaceSettingsStore {
-    private let disk = WorkspaceSettingsDisk(log: SilentLog())
+    private let disk = WorkspaceSettingsDisk(log: DrakkarLog.silent)
     private let state = Mutex<(held: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
 
     /// The reads waiting now.

@@ -49,13 +49,13 @@ package actor PreferencesFile: PreferencesBacking {
     }
 
     private let file: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private var entries: [ProjectPreferences] = []
     /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
     private var keepsFile = false
 
     /// Creates the entries in the data folder `folder`; `nil` keeps them only while the host runs.
-    package init(folder: URL?, log: any HostLog) {
+    package init(folder: URL?, log: DrakkarLog) {
         file = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
     }

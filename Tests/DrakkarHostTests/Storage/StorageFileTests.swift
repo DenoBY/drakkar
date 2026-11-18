@@ -19,7 +19,7 @@ struct StorageFileTests {
         init(folder: URL? = nil) async throws {
             self.folder =
                 folder ?? FileManager.default.temporaryDirectory.appending(path: "host-storage-\(UUID().uuidString)")
-            host = InProcessHost(storage: .inFolder(self.folder, log: SilentLog()))
+            host = InProcessHost(storage: .inFolder(self.folder, log: DrakkarLog.silent))
             client = HostClient(
                 identity: HostClient.Identity(
                     build: host.identity.build,

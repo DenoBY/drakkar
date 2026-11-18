@@ -29,12 +29,12 @@ package actor ConnectionStore {
     package static let folderName = "connections"
 
     private let folder: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private var connections: [String: SyncedConnection]?
     private var memorySecrets: [SecretKey: SecretFile] = [:]
 
     /// Creates the store in `folder`; `nil` keeps everything only while the host runs.
-    package init(folder: URL?, log: any HostLog) {
+    package init(folder: URL?, log: DrakkarLog) {
         self.folder = folder
         self.log = log
     }

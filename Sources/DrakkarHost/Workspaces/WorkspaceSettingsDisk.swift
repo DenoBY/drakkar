@@ -16,7 +16,7 @@ import DrakkarModel
 /// The files of the projects' workspace settings on the host's disk: `.drakkar/workspace/workspace.json`, the
 /// agents' copy-list files and the scripts beside them.
 package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
-    let log: any HostLog
+    let log: DrakkarLog
     /// The machine's git, which tells what the main checkout's files are to it; `nil` tells nothing.
     let git: (any GitClient)?
     /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
@@ -34,7 +34,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     ///   - git: The machine's git, for what the main checkout's files are to it; without one no file is visible to
     ///     git and none missed by new workspaces.
     ///   - sizeBudget: How long counting the sizes of what new workspaces miss may take in all.
-    package init(log: any HostLog, git: (any GitClient)? = nil, sizeBudget: Duration = .seconds(2)) {
+    package init(log: DrakkarLog, git: (any GitClient)? = nil, sizeBudget: Duration = .seconds(2)) {
         self.log = log
         self.git = git
         self.sizeBudget = sizeBudget
@@ -88,7 +88,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
 
     /// Reads the files of a project's workspace settings, as ``files(of:copyListFiles:)`` does, on the caller's
     /// thread.
-    package static func files(of project: URL, copyListFiles: [String], log: any HostLog) -> WorkspaceSettingsFiles {
+    package static func files(of project: URL, copyListFiles: [String], log: DrakkarLog) -> WorkspaceSettingsFiles {
         var files = WorkspaceSettingsFiles(scripts: ScriptsFolder.fingerprints(in: project))
         let config = project.appending(path: WorkspaceConfig.relativePath)
         do {

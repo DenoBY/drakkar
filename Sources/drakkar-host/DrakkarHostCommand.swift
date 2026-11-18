@@ -198,11 +198,11 @@ enum DrakkarHostCommand {
     /// would otherwise both run each automation.
     ///
     /// - Returns: `nil` when it cannot be made, which is logged: the machine then has no automations.
-    private static func automationFolder(log: any HostLog) -> URL? {
+    private static func automationFolder(log: DrakkarLog) -> URL? {
         do {
             return URL(filePath: try HostFolder.ofCurrentUser().machineStateFolder(), directoryHint: .isDirectory)
         } catch {
-            log.error("Automations are off: no state folder of this machine", detail: String(describing: error))
+            log.error("Automations are off: no state folder of this machine", error: error)
             return nil
         }
     }
@@ -399,12 +399,12 @@ enum DrakkarHostCommand {
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.
     ///
     /// - Returns: `nil` when the folder cannot be made, which is logged: the agents then start without plugins.
-    private static func flowPlugins(log: any HostLog) -> FlowPluginSetup? {
+    private static func flowPlugins(log: DrakkarLog) -> FlowPluginSetup? {
         do {
             let support = try HostFolder.ofCurrentUser().machineSupportFolder()
             return FlowPluginSetup(root: ClaudeFlowPlugin.root(in: URL(filePath: support, directoryHint: .isDirectory)))
         } catch {
-            log.error("The flows' plugins are off: no support folder", detail: String(describing: error))
+            log.error("The flows' plugins are off: no support folder", error: error)
             return nil
         }
     }

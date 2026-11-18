@@ -38,7 +38,7 @@ package enum FlowHooks {
     ///   - hookURL: Where the machine's agents' hooks post, `http://127.0.0.1:<port>/hook`.
     ///   - log: Where a hook left out is told.
     /// - Returns: The JSON, `nil` when no line needs a hook.
-    package static func json(for flow: Flow, hookURL: String, log: (any HostLog)? = nil) -> String? {
+    package static func json(for flow: Flow, hookURL: String, log: DrakkarLog? = nil) -> String? {
         var events: [String: [JSONValue]] = [:]
         var snapshotLine: FlowLine?
         for line in flow.lines where line.enabled {
@@ -97,7 +97,7 @@ package enum FlowHooks {
     }
 
     /// The matcher groups of one line, by event.
-    private static func groups(for line: FlowLine, hookURL: String, log: (any HostLog)?) -> [(String, JSONValue)] {
+    private static func groups(for line: FlowLine, hookURL: String, log: DrakkarLog?) -> [(String, JSONValue)] {
         let own = { [handler(line: line, hookURL: hookURL)] }
         switch line.kind {
         case .messageCommand:
@@ -126,7 +126,7 @@ package enum FlowHooks {
     }
 
     /// An other hook's matcher group as written; `nil` when its handler is not a JSON object.
-    private static func rawGroup(_ hook: FlowRawHook, log: (any HostLog)?) -> JSONValue? {
+    private static func rawGroup(_ hook: FlowRawHook, log: DrakkarLog?) -> JSONValue? {
         guard let handler = try? JSONDecoder().decode(JSONValue.self, from: Data(hook.handler.utf8)),
             case .object = handler
         else {

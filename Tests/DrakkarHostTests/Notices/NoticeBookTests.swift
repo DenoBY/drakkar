@@ -26,7 +26,7 @@ struct NoticeBookTests {
 
     @Test("A notice takes the next place and replaces the one of its subject; a page tells what changed after a place")
     func postAndPage() throws {
-        let book = NoticeBook(folder: nil, log: SilentLog())
+        let book = NoticeBook(folder: nil, log: DrakkarLog.silent)
         let first = book.post(notice(.needsYou, "agent:a"))
         guard case .posted(let asked) = try #require(first.first) else {
             Issue.record("Not posted")
@@ -55,7 +55,7 @@ struct NoticeBookTests {
 
     @Test("Dismissing takes a place; a notice already gone is no change")
     func dismiss() {
-        let book = NoticeBook(folder: nil, log: SilentLog())
+        let book = NoticeBook(folder: nil, log: DrakkarLog.silent)
         _ = book.post(notice(.done, "agent:a"))
         let id = book.page(after: nil).notices[0].id
         #expect(book.dismiss([id]) == .dismissed(ids: [id], seq: 2))
@@ -70,7 +70,7 @@ struct NoticeBookTests {
     func outlivesTheHost() throws {
         let folder = try LocalDisk().makeFolder(named: "drakkar-notices")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let book = NoticeBook(folder: folder, log: SilentLog())
+        let book = NoticeBook(folder: folder, log: DrakkarLog.silent)
         _ = book.post(notice(.done, "agent:a"))
         _ = book.post(notice(.machine, HostNotice.subject(of: .claudeLogin)))
         let attributes = try FileManager.default.attributesOfItem(
@@ -78,7 +78,7 @@ struct NoticeBookTests {
         )
         #expect((attributes[.posixPermissions] as? Int) == 0o600)
 
-        let again = NoticeBook(folder: folder, log: SilentLog())
+        let again = NoticeBook(folder: folder, log: DrakkarLog.silent)
         #expect(again.page(after: nil) == book.page(after: nil))
         let next = again.post(notice(.done, "agent:b"))
         #expect(next.last?.seq == 3)
@@ -89,14 +89,14 @@ struct NoticeBookTests {
         let folder = try LocalDisk().makeFolder(named: "drakkar-notices")
         defer { try? FileManager.default.removeItem(at: folder) }
         try Data("{".utf8).write(to: folder.appending(path: NoticeBook.fileName))
-        let book = NoticeBook(folder: folder, log: SilentLog())
+        let book = NoticeBook(folder: folder, log: DrakkarLog.silent)
         #expect(book.page(after: nil).notices.isEmpty)
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "notices.broken.json").path))
     }
 
     @Test("Past its limits the journal drops the oldest notice, and a client from before what it remembers gets all")
     func limits() {
-        let book = NoticeBook(folder: nil, log: SilentLog())
+        let book = NoticeBook(folder: nil, log: DrakkarLog.silent)
         for index in 0...NoticeBook.standingLimit {
             _ = book.post(notice(.done, "agent:\(index)"))
         }
@@ -261,7 +261,7 @@ struct TurnNoticesTests {
         HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
-            storage: .inFolder(folder, log: SilentLog()),
+            storage: .inFolder(folder, log: DrakkarLog.silent),
             claude: InProcessHost.noClaude,
             agents: AgentRegistry([]),
             keepsNotices: keepsNotices

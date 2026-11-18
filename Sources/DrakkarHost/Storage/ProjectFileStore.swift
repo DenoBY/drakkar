@@ -29,7 +29,7 @@ protocol ProjectFileContent: Codable, Sendable {
 /// read, stays as it is and is not written over in this run. A content that tests empty is written as no file at all.
 actor ProjectFileStore<Content: ProjectFileContent> {
     private let folder: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private var contents: [String: Content] = [:]
     /// Projects whose file this run must not replace: unreadable, or of another layout.
     private var keptFiles: Set<String> = []
@@ -37,7 +37,7 @@ actor ProjectFileStore<Content: ProjectFileContent> {
     private var unsaved: Set<String> = []
 
     /// Creates the store on `folder`; `nil` keeps every project only while the host runs.
-    init(folder: URL?, log: any HostLog) {
+    init(folder: URL?, log: DrakkarLog) {
         self.folder = folder
         self.log = log
     }

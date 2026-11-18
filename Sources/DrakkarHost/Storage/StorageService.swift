@@ -29,7 +29,7 @@ package struct HostStorage: Sendable {
 
     /// Keeps everything in `folder`, the preferences and the workspaces of several repositories in files of their
     /// own there.
-    package static func inFolder(_ folder: URL, log: any HostLog) -> HostStorage {
+    package static func inFolder(_ folder: URL, log: DrakkarLog) -> HostStorage {
         HostStorage(
             folder: folder,
             preferences: PreferencesFile(folder: folder, log: log),
@@ -41,8 +41,8 @@ package struct HostStorage: Sendable {
     package static var inMemory: HostStorage {
         HostStorage(
             folder: nil,
-            preferences: PreferencesFile(folder: nil, log: SilentLog()),
-            groups: WorkspaceGroupsFile(folder: nil, log: SilentLog())
+            preferences: PreferencesFile(folder: nil, log: DrakkarLog.silent),
+            groups: WorkspaceGroupsFile(folder: nil, log: DrakkarLog.silent)
         )
     }
 

@@ -80,7 +80,7 @@ struct WorkspaceListsFollowingTests {
             // Tells nothing: only the host's own reading can find a change.
             watcher: SilentWatcher(),
             agents: AgentRegistry([]),
-            log: SilentLog()
+            log: DrakkarLog.silent
         ) { news in
             told.names.withLock { $0.append("\(news.kind) \(news.event.workspace.lastPathComponent)") }
         }
@@ -98,7 +98,7 @@ struct WorkspaceListsFollowingTests {
             probes: [:],
             home: home,
             creationDate: { _ in nil },
-            log: SilentLog()
+            log: DrakkarLog.silent
         )
     }
 

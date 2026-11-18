@@ -19,7 +19,7 @@ struct MoveNoteTests {
         /// A new engine on the machine's folders, as after a restart, behind a connected client.
         func start() async throws -> MoveSide {
             let host = InProcessHost(
-                storage: .inFolder(data, log: SilentLog()),
+                storage: .inFolder(data, log: DrakkarLog.silent),
                 claude: ClaudeFolders(root: claude)
             )
             return try await MoveSide.connect(host, claude: claude, keepsSessionsByID: false)

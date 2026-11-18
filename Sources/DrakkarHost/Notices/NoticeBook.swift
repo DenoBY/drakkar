@@ -25,13 +25,13 @@ final class NoticeBook: Sendable {
     static let pageLimit = 64
 
     private let file: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private let journal: Mutex<NoticeJournalFile>
 
     /// Reads the journal from `folder`, `nil` to keep it only while the host runs.
     ///
     /// A file that does not read is set aside, and the journal starts empty.
-    init(folder: URL?, log: any HostLog) {
+    init(folder: URL?, log: DrakkarLog) {
         file = folder?.appending(path: Self.fileName)
         self.log = log
         journal = Mutex(Self.read(file, log: log))
@@ -118,7 +118,7 @@ final class NoticeBook: Sendable {
         }
     }
 
-    private static func read(_ file: URL?, log: any HostLog) -> NoticeJournalFile {
+    private static func read(_ file: URL?, log: DrakkarLog) -> NoticeJournalFile {
         guard let file else { return NoticeJournalFile() }
         do {
             guard let data = try StoredFile.read(file) else { return NoticeJournalFile() }

@@ -701,7 +701,7 @@ package actor HostEngine {
         return true
     }
 
-    private static func run(_ call: HostCall, on service: any CallService, log: any HostLog) async -> CallOutcome {
+    private static func run(_ call: HostCall, on service: any CallService, log: DrakkarLog) async -> CallOutcome {
         do {
             switch try await service.answer(call) {
             case .value(let value):

@@ -1,6 +1,6 @@
 import DrakkarHost
+import DrakkarModel
 import DrakkarProtocol
-import Logging
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -18,7 +18,7 @@ import Logging
 struct SessionTerminals: HostTerminals {
     let folder: HostFolder
     let sessions: SessionSupervisor
-    let logger: Logger
+    let log: DrakkarLog
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         // A daemon that stops with its sessions starts none: one would outlive it.
@@ -31,9 +31,9 @@ struct SessionTerminals: HostTerminals {
         let environment = TerminalEnvironment.make(adding: params.environment, folder: folder)
         let process: pid_t
         do {
-            process = try await SessionLauncher.start(command, environment: environment, logger: logger)
+            process = try await SessionLauncher.start(command, environment: environment, log: log)
         } catch {
-            logger.error("Session \(id) cannot be started: \(error)")
+            log.error("Session \(id) cannot be started", error: error)
             throw .internal
         }
         // Until the session answers on its socket or its process ends: a machine under load starts it late. The limit
@@ -45,11 +45,11 @@ struct SessionTerminals: HostTerminals {
             await sessions.refresh()
             guard await sessions.link(id) == nil else { break }
             guard running else {
-                logger.error("Session \(id) ended before it answered on its socket.")
+                log.error("Session \(id) ended before it answered on its socket.")
                 throw .internal
             }
             guard clock.now < deadline else {
-                logger.error("Session \(id) did not answer within \(Self.startLimit); stopping it.")
+                log.error("Session \(id) did not answer within \(Self.startLimit); stopping it.")
                 await Self.stop(process)
                 throw .internal
             }
@@ -124,7 +124,7 @@ struct SessionTerminals: HostTerminals {
             try HostFolder.replaceFile(path, with: bytes)
             return path
         } catch {
-            logger.error("A paste into session \(id) cannot be kept: \(error)")
+            log.error("A paste into session \(id) cannot be kept", error: error)
             throw .internal
         }
     }

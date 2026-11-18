@@ -168,7 +168,7 @@ struct EngineChildStarts {
     }
 
     /// Reads what `folder` keeps, leaving out the agents and setups whose workspace is gone; `nil` keeps them in memory.
-    init(folder: URL?, log: any HostLog) {
+    init(folder: URL?, log: DrakkarLog) {
         files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
         guard let file = files.read(File.self, from: Self.fileName) else { return }
         let isThere = { (folder: String) in FileManager.default.fileExists(atPath: folder) }
@@ -183,7 +183,7 @@ struct EngineChildStarts {
 
     /// What `folder` keeps, with the agents started before the engine restarted placed again in `places`: their tools
     /// find their workspace.
-    static func kept(in folder: URL?, placing places: AgentPlaces, log: any HostLog) -> Self {
+    static func kept(in folder: URL?, placing places: AgentPlaces, log: DrakkarLog) -> Self {
         let starts = Self(folder: folder, log: log)
         for started in starts.started.values {
             places.place(AgentPlacement(agentID: started.agentID, workspace: started.workspace))

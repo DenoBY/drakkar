@@ -14,7 +14,7 @@ private struct WatchedPlatform: HostPlatform {
     let watcher: (any FolderWatcher)?
     let follower: any FileFollower
     var system: HostSystem { HostSystem(os: "macos", arch: "aarch64") }
-    var log: any HostLog { SilentLog() }
+    var log: DrakkarLog { DrakkarLog.silent }
     var processes: any ProcessRunner { SystemProcessRunner() }
 
     func trash(_ item: URL) throws {

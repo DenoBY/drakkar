@@ -223,7 +223,7 @@ struct InfoExcludeTests {
             _ = manager.createFile(atPath: project.appending(path: name).path(percentEncoded: false), contents: nil)
         }
         try manager.createDirectory(at: project.appending(path: "node_modules"), withIntermediateDirectories: true)
-        let matches = await WorkspaceSettingsDisk(log: SilentLog()).copyMatches(
+        let matches = await WorkspaceSettingsDisk(log: DrakkarLog.silent).copyMatches(
             [".env*", "node_modules/", "README.md", "CLAUDE.local.md", "!.env.local", "*.log"],
             in: project
         )

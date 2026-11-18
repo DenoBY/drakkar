@@ -60,7 +60,7 @@ struct FlowChecksTests {
         let checks = FlowChecks(
             tree: { try await trees.tree(of: $0) },
             commands: commands,
-            log: SilentLog(),
+            log: DrakkarLog.silent,
             snapshotLimit: FlowLine.snapshotLimit
         )
         trees.trees.withLock { $0["app"] = "t1" }
@@ -82,7 +82,7 @@ struct FlowChecksTests {
         let checks = FlowChecks(
             tree: { try await trees.tree(of: $0) },
             commands: commands,
-            log: SilentLog(),
+            log: DrakkarLog.silent,
             snapshotLimit: .milliseconds(200)
         )
         trees.delay.withLock { $0 = .seconds(3600) }

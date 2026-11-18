@@ -76,7 +76,7 @@ package struct WorktreeTrash: Sendable {
     ///   - record: Where the folder was and where it goes.
     ///   - log: Where a trash file that could not be dropped after a failure is told.
     /// - Throws: `WorktreeTrashError`; nothing stays behind then, the folder is where it was.
-    package func put(_ record: TrashedWorktree, log: any HostLog) throws(WorktreeTrashError) {
+    package func put(_ record: TrashedWorktree, log: DrakkarLog) throws(WorktreeTrashError) {
         do {
             // The trash folder and the entry that holds the moved folder under its own name.
             try FileManager.default.createDirectory(
@@ -122,7 +122,7 @@ package struct WorktreeTrash: Sendable {
     ///
     /// - Throws: `WorktreeTrashError` when the old path is taken, the folder or git's entry is gone, or
     ///   the rename fails; the trash is left as it was then.
-    package func takeBack(_ record: TrashedWorktree, log: any HostLog) throws(WorktreeTrashError) {
+    package func takeBack(_ record: TrashedWorktree, log: DrakkarLog) throws(WorktreeTrashError) {
         let fileManager = FileManager.default
         let original = record.original.path(percentEncoded: false)
         guard !Self.exists(original) else {
@@ -179,7 +179,7 @@ package struct WorktreeTrash: Sendable {
     }
 
     /// Drops the record and the mark, leaving the folder and git's entry as they are.
-    package static func forget(_ record: TrashedWorktree, log: any HostLog) {
+    package static func forget(_ record: TrashedWorktree, log: DrakkarLog) {
         for file in [record.recordFile, markFile(record)] where exists(file.path(percentEncoded: false)) {
             do {
                 try FileManager.default.removeItem(at: file)

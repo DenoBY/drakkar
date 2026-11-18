@@ -1,3 +1,4 @@
+import DrakkarModel
 import Logging
 
 #if canImport(FoundationEssentials)
@@ -48,4 +49,28 @@ private struct LogEntry: Encodable {
     var label: String
     var message: String
     var metadata: [String: String]?
+}
+
+/// Drakkar's log on a server: swift-log, whose handler writes JSON lines to stderr and the host's log file.
+struct LinuxLogBackend: LogBackend {
+    let logger: Logger
+
+    func accepts(_ level: LogLevel, in category: LogCategory) -> Bool {
+        logger.logLevel <= Self.level(of: level)
+    }
+
+    func write(_ record: LogRecord) {
+        logger.log(level: Self.level(of: record.level), "\(record.message)", metadata: ["category": "\(record.category)"])
+    }
+
+    /// swift-log's level of `level`: a fault is critical.
+    static func level(of level: LogLevel) -> Logger.Level {
+        switch level {
+        case .debug: .debug
+        case .info: .info
+        case .notice: .notice
+        case .error: .error
+        case .fault: .critical
+        }
+    }
 }

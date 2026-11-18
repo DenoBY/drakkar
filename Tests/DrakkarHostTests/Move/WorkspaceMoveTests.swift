@@ -29,7 +29,7 @@ struct WorkspaceMoveTests {
             try disk.makeFolders(claude)
             let host = InProcessHost(
                 platform: index == 0 ? platform : InProcessHost.systemPlatform,
-                storage: .inFolder(folder.appending(path: "data", directoryHint: .isDirectory), log: SilentLog()),
+                storage: .inFolder(folder.appending(path: "data", directoryHint: .isDirectory), log: DrakkarLog.silent),
                 claude: ClaudeFolders(root: claude)
             )
             sides.append(try await MoveSide.connect(host, claude: claude, keepsSessionsByID: false))

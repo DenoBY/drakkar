@@ -44,7 +44,7 @@ struct AutomationSessionRefusalTests {
                 finishedAt: running ? nil : Date(timeIntervalSince1970: 1_700_000_060),
                 sessionID: session
             )
-            try AutomationRunStore(places: places, log: SilentLog()).write(run)
+            try AutomationRunStore(places: places, log: DrakkarLog.silent).write(run)
             let item = InboxItem(
                 id: UUID(),
                 automationID: automation.id,
@@ -130,7 +130,7 @@ struct AutomationSessionRefusalTests {
     @Test func anAnswerOnItsWayHoldsTheSession() async throws {
         let machine = try await Machine.start()
         let (_, item) = try await machine.item(session: "s-1")
-        _ = try AutomationRequestFolder(places: machine.places, log: SilentLog())
+        _ = try AutomationRequestFolder(places: machine.places, log: DrakkarLog.silent)
             .submit(.answer(itemID: item.id, label: "Fix it"), now: Date())
         let refusal = await machine.refusal(of: item.id, start: .resume(sessionID: "s-1"))
         #expect(refusal == Self.refused("Your answer is on its way to the agent, so it can't go on in a terminal."))

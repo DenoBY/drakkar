@@ -1169,7 +1169,7 @@ struct Harness {
         terminals: (any HostTerminals)? = nil,
         turns: AgentTurnTimings = .harness(),
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
-        workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: SilentLog()),
+        workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: DrakkarLog.silent),
         servers: ServerParts? = nil,
         connectionsSource: (any ConnectionsSourceReading)? = nil
     ) {
@@ -1233,7 +1233,7 @@ struct Harness {
                 ?? LocalWorkspaceFileTools(
                     git: CLIGitClient(runner: SystemProcessRunner()),
                     settings: WorkspaceSettingsDisk(
-                        log: SilentLog(),
+                        log: DrakkarLog.silent,
                         git: CLIGitClient(runner: SystemProcessRunner())
                     )
                 ),

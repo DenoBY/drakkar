@@ -18,9 +18,8 @@ import Logging
 /// The engine's platform on Linux.
 package struct LinuxPlatform: HostPlatform {
     package let system: HostSystem
-    package let log: any HostLog
-    /// The same log, for what the host's processes tell besides the engine's failures: starts, handovers, stops.
-    package let logger: Logger
+    /// The log of the engine and of the host's processes: starts, handovers, stops, failures.
+    package let log: DrakkarLog
     package let processes: any ProcessRunner = SpawnRunner()
     /// inotify, its instance made on the first watch: a process that watches nothing, such as `proxy`, has none.
     package let watcher: (any FolderWatcher)?
@@ -110,16 +109,21 @@ package struct LinuxPlatform: HostPlatform {
     ///   - logFile: The file the log also goes to, besides stderr; `nil` for stderr alone.
     ///   - process: The command of this process, `proxy`, `daemon` or `session`: every process of the host
     ///     writes to the same file, and each line names its own.
+    ///
+    /// Debug lines are written too when `DRAKKAR_LOG_DEBUG` is `1`.
     package init(logFile: String?, process: String) {
         system = Self.currentSystem
         let sink = LogSink(file: logFile)
         var logger = Logger(label: "drakkar-host") { label in JSONLinesLogHandler(label: label, sink: sink) }
+        if getenv("DRAKKAR_LOG_DEBUG").map({ String(cString: $0) }) == "1" { logger.logLevel = .debug }
         logger[metadataKey: "process"] = "\(process)"
         logger[metadataKey: "pid"] = "\(getpid())"
-        self.logger = logger
-        log = LinuxLog(logger: logger)
+        let backend = LinuxLogBackend(logger: logger)
+        // What logs without a platform at hand writes to the same file.
+        LogBackends.install(backend)
+        log = DrakkarLog(.host, backend: backend)
         watcher = InotifyWatcher(log: log)
-        if let failure = sink.failure { log.error("The log file cannot be written: \(failure)") }
+        if let failure = sink.failure { log.error("The log file cannot be written", error: failure) }
     }
 
     /// The operating system and CPU of this machine.
@@ -162,23 +166,6 @@ private struct NoTerminals: HostTerminals {
         -> String
     {
         throw .notFound
-    }
-}
-
-private struct LinuxLog: HostLog {
-    let logger: Logger
-
-    func error(_ message: String) {
-        logger.error("\(message)")
-    }
-
-    func info(_ message: String) {
-        logger.info("\(message)")
-    }
-
-    /// The note alone: the log file keeps nothing of the user's words.
-    func info(_ message: String, detail: String) {
-        info(message)
     }
 }
 

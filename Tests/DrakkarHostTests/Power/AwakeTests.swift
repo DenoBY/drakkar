@@ -13,7 +13,7 @@ struct HoldingPlatform: HostPlatform {
     let sleepHold: (any SleepHold)?
 
     var system: HostSystem { base.system }
-    var log: any HostLog { base.log }
+    var log: DrakkarLog { base.log }
     var processes: any ProcessRunner { base.processes }
     var watcher: (any FolderWatcher)? { base.watcher }
 

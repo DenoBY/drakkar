@@ -158,7 +158,7 @@ struct BenchProject {
             git: git,
             worktrees: homes.worktrees(
                 git: git,
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 maker: disk,
                 scripts: disk,
                 remover: disk
@@ -183,7 +183,7 @@ struct BenchProject {
             } nestedRepositories: {
                 NestedRepositories.firstLevel(in: $0)
             },
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             agentFiles: AgentFilesSync(
                 platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
                 agents: AgentAdapters.registry
@@ -194,7 +194,7 @@ struct BenchProject {
                 probes: probes,
                 home: homes.home,
                 creationDate: FileCreationDate.of,
-                log: SilentLog()
+                log: DrakkarLog.silent
             ),
             occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),
             commandLines: DarwinProcessTable(),

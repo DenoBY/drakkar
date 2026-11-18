@@ -139,7 +139,7 @@ struct HostAutomationRunnerTests {
                 program: "/usr/bin/false",
                 now: { [clock] in clock.now },
                 timeZone: TimeZone(identifier: "UTC") ?? .current,
-                log: SilentLog()
+                log: DrakkarLog.silent
             )
         }
 
@@ -222,7 +222,7 @@ struct HostAutomationRunnerTests {
         await runner.tick()
         #expect(fixture.agent.requests.count == 1)
 
-        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+        try AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
             .submit(.answer(itemID: question.id, label: "Yes"), now: clock.now)
         await runner.tick()
         await runner.waitForRuns()
@@ -440,7 +440,7 @@ struct HostAutomationRunnerTests {
         // The requests' writes and takes, after the start.
         #expect(await changes.next() != nil)
 
-        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let runs = AutomationRunStore(places: fixture.places, log: DrakkarLog.silent)
         let run = AutomationRun(
             id: UUID(),
             automationID: UUID(),
@@ -527,7 +527,7 @@ struct HostAutomationRunnerTests {
         #expect(waiting.isError && waiting.text.hasPrefix("Nightly waits for the user's Allow"))
         let started = try await Self.tool(AutomationMCPTools.automationRun, ["automation": "Morning logs"], on: host)
         #expect(!started.isError && started.text.contains(#""started":true"#), "\(started.text)")
-        let requests = AutomationRequestFolder(places: fixture.places, log: SilentLog()).pending()
+        let requests = AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent).pending()
         #expect(requests.map(\.action) == [.runNow(automationID: mine.id)])
         let result = try await Self.tool(AutomationMCPTools.automationResult, ["automation": "Morning logs"], on: host)
         #expect(result.text.contains("It has no runs yet"), "\(result.text)")
@@ -551,7 +551,7 @@ struct HostAutomationRunnerTests {
         // Nothing runs and nothing is asked when it starts: a background program would end at once; the request
         // written after that is served only by a scheduler still there.
         let serving = Task { await runner.serve(interval: .milliseconds(50), untilIdle: false) }
-        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+        try AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
             .submit(.runNow(automationID: automation.id), now: fixture.clock.now)
         #expect(await eventually { !fixture.inbox.all().isEmpty })
         #expect(fixture.inbox.all().first?.automationID == automation.id)
@@ -656,7 +656,7 @@ extension HostAutomationRunnerTests {
         let processes = TaskProcesses(parts: fixture.parts, isKilled: isKilled)
         var parts = fixture.parts
         parts.runProcesses = processes
-        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+        try AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
             .submit(.runNow(automationID: automation.id), now: fixture.clock.now)
         return OwnProcesses(parts: parts, processes: processes, automation: automation)
     }
@@ -669,7 +669,7 @@ extension HostAutomationRunnerTests {
         let (parts, automation) = (own.parts, own.automation)
         let first = AutomationRunner(parts: parts, news: fixture.record.news)
         await first.tick()
-        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let runs = AutomationRunStore(places: fixture.places, log: DrakkarLog.silent)
         #expect(await eventually { runs.running().first?.sessionID == "night-session" })
         let run = try #require(runs.running().first)
         // The daemon gives way; the next one finds the run going and follows it.
@@ -700,7 +700,7 @@ extension HostAutomationRunnerTests {
         let (parts, processes) = (own.parts, own.processes)
         let first = AutomationRunner(parts: parts, news: fixture.record.news)
         await first.tick()
-        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let runs = AutomationRunStore(places: fixture.places, log: DrakkarLog.silent)
         #expect(await eventually { runs.running().first?.sessionID == "night-session" })
         let run = try #require(runs.running().first)
         await first.retire()
@@ -729,10 +729,10 @@ extension HostAutomationRunnerTests {
         let parts = try await ownProcesses(fixture, opened: opened).parts
         let runner = AutomationRunner(parts: parts, news: fixture.record.news)
         await runner.tick()
-        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let runs = AutomationRunStore(places: fixture.places, log: DrakkarLog.silent)
         #expect(await eventually { runs.running().first?.sessionID == "night-session" })
         let run = try #require(runs.running().first)
-        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+        try AutomationRequestFolder(places: fixture.places, log: DrakkarLog.silent)
             .submit(.stop(runID: run.id), now: fixture.clock.now)
         await runner.tick()
         await runner.waitForRuns()
@@ -750,7 +750,7 @@ extension HostAutomationRunnerTests {
         let runner = AutomationRunner(parts: parts, news: fixture.record.news)
         await runner.tick()
         await runner.waitForRuns()
-        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let runs = AutomationRunStore(places: fixture.places, log: DrakkarLog.silent)
         let run = try #require(runs.runs(of: automation.id).first)
         #expect(run.status == .failed && run.reason == AutomationRunner.processEndedReason)
         let item = try #require(fixture.inbox.all().first)
@@ -790,7 +790,7 @@ extension HostAutomationRunnerTests {
     func processEndsAsTheSchedulerLooks() async throws {
         let fixture = try Fixture()
         let automation = try await fixture.make("Night build")
-        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let runs = AutomationRunStore(places: fixture.places, log: DrakkarLog.silent)
         let run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: fixture.clock.now)
         try runs.write(run)
         var parts = fixture.parts

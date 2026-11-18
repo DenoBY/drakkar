@@ -90,7 +90,7 @@ struct WorktreeEdgeServicesTests {
         #expect(steps.first == .dropStaleEntry(gone.worktree.path))
         let manager = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
@@ -116,7 +116,7 @@ struct WorktreeEdgeServicesTests {
         try await second.commitAll("a")
         let manager = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )

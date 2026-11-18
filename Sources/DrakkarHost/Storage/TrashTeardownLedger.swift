@@ -31,17 +31,17 @@ package final class TrashTeardownLedger: Sendable {
     }
 
     private let file: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private let kept = Mutex(Kept())
 
     /// Creates a ledger kept in `file`; `nil` keeps it in memory only.
-    package init(file: URL?, log: any HostLog) {
+    package init(file: URL?, log: DrakkarLog) {
         self.file = file
         self.log = log
     }
 
     /// Creates the ledger of the host's data folder `folder`, `nil` for memory only.
-    package convenience init(folder: URL?, log: any HostLog) {
+    package convenience init(folder: URL?, log: DrakkarLog) {
         self.init(file: folder?.appending(path: Self.fileName), log: log)
     }
 

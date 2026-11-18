@@ -36,7 +36,7 @@ struct WorkspaceDeleter: Sendable {
     let trash: EngineTrash
     /// Links the root's files into the folder of a workspace of several repositories again when it stays.
     let linker: any WorkspaceMaker
-    let log: any HostLog
+    let log: DrakkarLog
 
     /// What the engine knows of the agents of the folders a Delete takes.
     struct Agents: Sendable {

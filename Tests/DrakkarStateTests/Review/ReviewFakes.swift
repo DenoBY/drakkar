@@ -673,7 +673,7 @@ struct ReviewHarness {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: agentFiles ?? AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: worktrees,

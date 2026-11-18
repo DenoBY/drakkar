@@ -38,7 +38,7 @@ struct WorkspaceRunLogTests {
 
     /// The log of a new host keeping its data in ``folder``, as after a relaunch; it starts loading.
     private func open() async throws -> HostWorkspaceRunLog {
-        let host = InProcessHost(storage: .inFolder(folder, log: SilentLog()))
+        let host = InProcessHost(storage: .inFolder(folder, log: DrakkarLog.silent))
         hosts.all.withLock { $0.append(host) }
         let client = HostClient(
             identity: HostClient.Identity(
@@ -198,7 +198,7 @@ struct WorkspaceRunLogTests {
 
     @Test("The host writes workspace-runs.json from the same steps as the app wrote it, and reads what the app wrote")
     func samples() async throws {
-        let log = WorkspaceRunFile(folder: folder, log: SilentLog())
+        let log = WorkspaceRunFile(folder: folder, log: DrakkarLog.silent)
         let changes: [WorkspaceRunChange] = [
             .record(
                 Self.sample(.succeeded, 1, output: "ok\nпривет / é \"quoted\"\n\ttab"),
@@ -228,7 +228,7 @@ struct WorkspaceRunLogTests {
         #expect(try text(of: file) == RunLogSamples.original)
 
         try Data(RunLogSamples.original.utf8).write(to: file)
-        let relaunched = WorkspaceRunFile(folder: folder, log: SilentLog())
+        let relaunched = WorkspaceRunFile(folder: folder, log: DrakkarLog.silent)
         #expect(await relaunched.load().workspaces["/drakkar-sample-gone"] == nil)
         await relaunched.change(
             .record(Self.sample(.failed(status: 3), 9, output: "again"), as: .setup, workspace: "/bin")
@@ -240,7 +240,7 @@ struct WorkspaceRunLogTests {
         #expect(try text(of: file) == RunLogSamples.changed)
 
         try Data("not json".utf8).write(to: file)
-        let fresh = WorkspaceRunFile(folder: folder, log: SilentLog())
+        let fresh = WorkspaceRunFile(folder: folder, log: DrakkarLog.silent)
         await fresh.change(.record(Self.sample(.succeeded, 11, output: "fresh"), as: .fullSetup, workspace: "/tmp"))
         #expect(try text(of: file) == RunLogSamples.afterUnreadable)
     }

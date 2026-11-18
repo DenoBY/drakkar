@@ -213,7 +213,7 @@ struct WorkspaceWorkTests {
         let folder = try temp.folder("ws-1").path(percentEncoded: false)
         let gitdir = try temp.folder("repo/.git/worktrees/ws-1")
         try temp.write("gitdir: \(gitdir.path(percentEncoded: false))\n", to: "ws-1/.git")
-        #expect(!HostEngine.holdsWorkspace(atFolder: folder, log: SilentLog()))
+        #expect(!HostEngine.holdsWorkspace(atFolder: folder, log: DrakkarLog.silent))
         let marker = DrakkarWorktreeMarker(
             id: UUID(),
             projectRoot: temp.url.appending(path: "repo").path(percentEncoded: false),
@@ -223,8 +223,8 @@ struct WorkspaceWorkTests {
             createdBy: .agent
         )
         try marker.encoded().write(to: gitdir.appending(path: DrakkarWorktreeMarker.fileName))
-        #expect(HostEngine.holdsWorkspace(atFolder: folder, log: SilentLog()))
+        #expect(HostEngine.holdsWorkspace(atFolder: folder, log: DrakkarLog.silent))
         try FileManager.default.removeItem(atPath: folder)
-        #expect(!HostEngine.holdsWorkspace(atFolder: folder, log: SilentLog()))
+        #expect(!HostEngine.holdsWorkspace(atFolder: folder, log: DrakkarLog.silent))
     }
 }

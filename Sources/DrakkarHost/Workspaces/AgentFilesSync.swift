@@ -42,7 +42,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     private let copyFile: AgentFileTree.FileCopy
     /// Reads and writes the files, hashing them as the machine hashes.
     private let tree: AgentFileTree
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// One carry or check at a time on this host.
     private let gate = TurnGate()
     private let memory = Memory()

@@ -34,7 +34,7 @@ struct SyncServer {
     /// - Throws: `HostError` when its client does not connect.
     init(adding machines: MachineStore, named name: String = "dev-1", syncs: Bool = true) async throws {
         self.name = name
-        host = LocalHost.inProcess(connections: ConnectionStore(folder: nil, log: SilentLog()))
+        host = LocalHost.inProcess(connections: ConnectionStore(folder: nil, log: DrakkarLog.silent))
         client = HostClient(
             identity: HostClient.Identity(
                 build: "test",

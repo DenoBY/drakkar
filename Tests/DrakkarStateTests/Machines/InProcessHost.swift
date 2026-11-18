@@ -122,7 +122,7 @@ private struct PartsInPlace: HostPlatform {
     let watcher: (any FolderWatcher)?
 
     var system: HostSystem { base.system }
-    var log: any HostLog { base.log }
+    var log: DrakkarLog { base.log }
     var processes: any ProcessRunner { base.processes }
     var shell: String { base.shell }
     var follower: any FileFollower { base.follower }
@@ -264,7 +264,7 @@ extension AutomationRunnerParts {
             appIsRunning: { true },
             schedulerIsAlive: { AutomationBackgroundLock.isHeld(folder) },
             program: "/usr/bin/false",
-            log: SilentLog()
+            log: DrakkarLog.silent
         )
     }
 }

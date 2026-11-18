@@ -68,7 +68,7 @@ private final class DiskRepository {
                 git: client,
                 worktrees: GitWorktreeManager(
                     git: client,
-                    workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                    workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                     runner: runner,
                     shell: "/bin/zsh",
                     home: base
@@ -87,7 +87,7 @@ private final class DiskRepository {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: DiskProbe(),
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),

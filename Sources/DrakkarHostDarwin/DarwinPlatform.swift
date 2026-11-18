@@ -4,7 +4,6 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import IOKit
-import os
 
 /// The engine's platform on macOS.
 package struct DarwinPlatform: HostPlatform {
@@ -12,7 +11,7 @@ package struct DarwinPlatform: HostPlatform {
     package typealias Trash = @Sendable (URL) throws -> Void
 
     package let system: HostSystem
-    package let log: any HostLog
+    package let log: DrakkarLog
     package let processes: any ProcessRunner
     package let watcher: (any FolderWatcher)?
     package let follower: any FileFollower
@@ -121,26 +120,6 @@ extension DarwinPlatform {
         return plain.isEmpty ? nil : plain
     }
 
-    /// The host's log in the system log, for a part of the app built before its platform too.
-    package static let log: any HostLog = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
-}
-
-private struct DarwinLog: HostLog {
-    let logger: Logger
-
-    func error(_ message: String) {
-        logger.error("\(message, privacy: .public)")
-    }
-
-    func error(_ message: String, detail: String) {
-        logger.error("\(message, privacy: .public): \(detail, privacy: .private)")
-    }
-
-    func info(_ message: String) {
-        logger.info("\(message, privacy: .public)")
-    }
-
-    func info(_ message: String, detail: String) {
-        logger.info("\(message, privacy: .public): \(detail, privacy: .private)")
-    }
+    /// The host's log, for a part of the app built before its platform too.
+    package static let log = DrakkarLog(.host)
 }

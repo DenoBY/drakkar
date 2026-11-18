@@ -15,12 +15,12 @@ struct StateFiles {
     /// Version of the files' layout.
     let version: Int
     private let folder: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// A file this run must not write over: unreadable and not set aside, or from a newer Drakkar.
     private var keptAsIs: Set<String> = []
 
     /// Keeps files of `version` in `folder`; `nil` keeps nothing.
-    init(folder: URL?, version: Int, log: any HostLog) {
+    init(folder: URL?, version: Int, log: DrakkarLog) {
         self.folder = folder
         self.version = version
         self.log = log

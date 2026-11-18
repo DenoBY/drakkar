@@ -7,7 +7,7 @@ import Testing
 /// The host writes `workspace.json` byte for byte as the app wrote it from the same file.
 @Suite("Workspace settings samples")
 struct WorkspaceSettingsSampleTests {
-    let disk = WorkspaceSettingsDisk(log: SilentLog())
+    let disk = WorkspaceSettingsDisk(log: DrakkarLog.silent)
 
     private func project(holding config: String?) throws -> URL {
         let root = FileManager.default.temporaryDirectory

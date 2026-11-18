@@ -40,7 +40,7 @@ struct FlowsKeeper {
     private var files: StateFiles
 
     /// Reads what `folder` keeps; `nil` keeps everything in memory.
-    init(folder: URL?, log: any HostLog) {
+    init(folder: URL?, log: DrakkarLog) {
         files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
         copy = files.read(CopyFile.self, from: Self.copyFileName)?.copy
         proposals = files.read(ProposalsFile.self, from: Self.proposalsFileName)?.proposals ?? []

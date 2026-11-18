@@ -8,7 +8,7 @@ import Testing
 /// a time, every key it does not change kept.
 @Suite("Workspace settings on the host's disk")
 struct WorkspaceSettingsDiskTests {
-    let disk = WorkspaceSettingsDisk(log: SilentLog())
+    let disk = WorkspaceSettingsDisk(log: DrakkarLog.silent)
 
     private func folder() throws -> URL {
         let url = FileManager.default.temporaryDirectory

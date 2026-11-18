@@ -113,7 +113,7 @@ struct AutomationFileSamplesTests {
     @Test("a request the app wrote is taken, and one the host writes reads the same way")
     func requests() throws {
         let temp = try TempFolder()
-        let folder = AutomationRequestFolder(places: AutomationPlaces(folder: temp.url), log: SilentLog())
+        let folder = AutomationRequestFolder(places: AutomationPlaces(folder: temp.url), log: DrakkarLog.silent)
         let request = UUID()
         let written = """
             {"id":"\(request.uuidString)","createdAt":"2026-11-10T08:30:00Z",\

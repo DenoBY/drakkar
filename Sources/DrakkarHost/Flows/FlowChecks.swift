@@ -33,7 +33,7 @@ actor FlowChecks {
 
     private let tree: TreeReader
     private let commands: any ProcessRunner
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// Trees of the working copies when the user sent the last message, by session id, then folder.
     private var snapshots: [String: [String: String]] = [:]
     /// Session ids of ``snapshots``, oldest first.
@@ -49,7 +49,7 @@ actor FlowChecks {
     ///   - commands: Runs the lines' commands.
     ///   - log: Where what went wrong goes.
     ///   - snapshotLimit: How long reading the trees of a pane's folders may take.
-    init(tree: @escaping TreeReader, commands: any ProcessRunner, log: any HostLog, snapshotLimit: Duration) {
+    init(tree: @escaping TreeReader, commands: any ProcessRunner, log: DrakkarLog, snapshotLimit: Duration) {
         self.tree = tree
         self.commands = commands
         self.log = log

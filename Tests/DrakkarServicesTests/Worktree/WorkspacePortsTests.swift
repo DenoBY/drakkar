@@ -13,7 +13,7 @@ struct WorkspacePortsTests {
     private func manager() -> GitWorktreeManager {
         GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/bin/sh",
             ports: PortLedger(probe: FreePorts())

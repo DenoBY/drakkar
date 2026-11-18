@@ -101,7 +101,7 @@ enum PortMarkers {
     /// Returns the blocks in the markers of every worktree of the repositories with these common dirs: each
     /// one's own and the whole block of a workspace of several repositories, whose tens of projects not in
     /// it yet are held too.
-    static func blocks(commonDirs: Set<URL>, log: any HostLog) -> [PortBlock] {
+    static func blocks(commonDirs: Set<URL>, log: DrakkarLog) -> [PortBlock] {
         commonDirs.flatMap { commonDir in
             gitdirs(commonDir: commonDir).flatMap { gitdir -> [PortBlock] in
                 guard let marker = WorktreeMarkers.read(gitdir: gitdir, log: log) else { return [] }

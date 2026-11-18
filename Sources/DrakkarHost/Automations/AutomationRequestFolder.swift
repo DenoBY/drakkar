@@ -24,15 +24,15 @@ package struct AutomationRequestFolder: Sendable {
 
     /// The folder, for watching.
     let url: URL
-    let log: any HostLog
+    let log: DrakkarLog
 
     /// The requests of the data folder `folder`, for a part of the machine that is not its host, such as the app's
     /// start.
-    package init(folder: URL, log: any HostLog = SilentLog()) {
+    package init(folder: URL, log: DrakkarLog = .silent) {
         self.init(places: AutomationPlaces(folder: folder), log: log)
     }
 
-    init(places: AutomationPlaces, log: any HostLog) {
+    init(places: AutomationPlaces, log: DrakkarLog) {
         url = places.requests
         self.log = log
     }

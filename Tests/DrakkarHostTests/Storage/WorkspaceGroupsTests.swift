@@ -49,13 +49,13 @@ struct WorkspaceGroupsTests {
     func serverFile() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "groups-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        let file = WorkspaceGroupsFile(folder: folder, log: SilentLog())
+        let file = WorkspaceGroupsFile(folder: folder, log: DrakkarLog.silent)
         let kept = [Self.group("ws-1"), Self.group("ws-2")]
         await file.saveGroups(kept)
         let path = folder.appending(path: WorkspaceGroupsFile.fileName).path(percentEncoded: false)
         let attributes = try FileManager.default.attributesOfItem(atPath: path)
         #expect(attributes[.posixPermissions] as? Int == 0o600)
-        #expect(await WorkspaceGroupsFile(folder: folder, log: SilentLog()).loadGroups() == kept)
+        #expect(await WorkspaceGroupsFile(folder: folder, log: DrakkarLog.silent).loadGroups() == kept)
         await file.saveGroups([])
         #expect(!FileManager.default.fileExists(atPath: path))
     }
@@ -67,11 +67,11 @@ struct WorkspaceGroupsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: WorkspaceGroupsFile.fileName)
         try Data("{ broken".utf8).write(to: file)
-        #expect(await WorkspaceGroupsFile(folder: folder, log: SilentLog()).loadGroups().isEmpty)
+        #expect(await WorkspaceGroupsFile(folder: folder, log: DrakkarLog.silent).loadGroups().isEmpty)
         #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
         let newer = Data(#"{"version": 99, "workspaceGroups": []}"#.utf8)
         try newer.write(to: file)
-        let store = WorkspaceGroupsFile(folder: folder, log: SilentLog())
+        let store = WorkspaceGroupsFile(folder: folder, log: DrakkarLog.silent)
         #expect(await store.loadGroups().isEmpty)
         await store.saveGroups([Self.group("ws-1")])
         #expect(try Data(contentsOf: file) == newer)

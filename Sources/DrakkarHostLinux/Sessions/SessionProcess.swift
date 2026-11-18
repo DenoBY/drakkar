@@ -1,5 +1,5 @@
+import DrakkarModel
 import DrakkarProtocol
-import Logging
 import Synchronization
 
 #if canImport(FoundationEssentials)
@@ -47,24 +47,24 @@ package enum SessionProcess {
             return 1
         }
         let platform = LinuxPlatform(logFile: try? folder.logFile(), process: "session")
-        let logger = platform.logger
+        let log = platform.log
         let socket: String
         do {
             socket = try folder.runFolder() + "/sessions/\(id).sock"
         } catch {
-            logger.error("session \(id): \(error)")
+            log.error("session \(id) failed", error: error)
             return 1
         }
         switch Result(catching: { () throws(UnixSocketError) in try UnixSocket.dial(socket) }) {
         case .success(let (descriptor, _)):
             POSIX.closeDescriptor(descriptor)
-            logger.error("session \(id) already runs.")
+            log.error("session \(id) already runs.")
             return 1
         case .failure(.absent):
             // One a session that ended without removing it left behind.
             unlink(socket)
         case .failure(let error):
-            logger.error("session \(id): \(error)")
+            log.error("session \(id) failed", error: error)
             return 1
         }
         // Before the socket: the program inherits nothing of it.
@@ -79,7 +79,7 @@ package enum SessionProcess {
             options.terminal = pty.terminal
             programPid = try Spawn.start(command.program, environment: nil, options: options)
         } catch {
-            logger.error("session \(id): \(error)")
+            log.error("session \(id) failed", error: error)
             return 1
         }
         // Listening before it has its name, as the daemon's socket does: between bind and listen a daemon that dials
@@ -90,12 +90,12 @@ package enum SessionProcess {
         do {
             server = try await UnixSocketServer.listen(at: draft)
         } catch {
-            logger.error("session \(id): \(error)")
+            log.error("session \(id) failed", error: error)
             kill(-programPid, SIGHUP)
             return 1
         }
         guard rename(draft, socket) == 0 else {
-            logger.error("session \(id): \(SystemError("rename", path: socket))")
+            log.error("session \(id) failed", error: SystemError("rename", path: socket))
             await server.close()
             unlink(draft)
             kill(-programPid, SIGHUP)
@@ -117,7 +117,7 @@ package enum SessionProcess {
         }
         // Closing the session's pane ends its program with SIGHUP, as a terminal's would.
         Signals.handle([SIGHUP, SIGTERM, SIGINT]) { number in _ = kill(-programPid, number) }
-        logger.info("session \(id) runs \(command.program[0]) as \(programPid)")
+        log.info("session \(id) runs \(command.program[0]) as \(programPid)")
         let exited = Flag()
         let reading = Task { await read(pty, into: session, until: exited) }
         Task { await session.writeInput() }
@@ -130,7 +130,7 @@ package enum SessionProcess {
         removeSocket(socket, ifStill: server.identity)
         await answers.close(flushingWithin: flushWait)
         pty.close()
-        logger.info("session \(id) ended: \(status)")
+        log.info("session \(id) ended: \(status)")
         return status
     }
 

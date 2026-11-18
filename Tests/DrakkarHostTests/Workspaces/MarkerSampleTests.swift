@@ -29,7 +29,7 @@ struct MarkerSampleTests {
 
     @Test("Each change of each marker the app wrote, the hook's and plutil's too, writes what the app wrote")
     func changed() async throws {
-        let markers = WorktreeMarkers(log: SilentLog())
+        let markers = WorktreeMarkers(log: DrakkarLog.silent)
         for (name, original) in MarkerSamples.originals {
             for (change, steps) in Self.changes {
                 let file = try file(holding: original)
@@ -45,7 +45,7 @@ struct MarkerSampleTests {
 
     @Test("A block of ports given to each marker the app wrote writes what the app wrote")
     func portsGiven() async throws {
-        let markers = WorktreeMarkers(log: SilentLog())
+        let markers = WorktreeMarkers(log: DrakkarLog.silent)
         for (name, original) in MarkerSamples.originals {
             let file = try file(holding: original)
             defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
@@ -77,7 +77,7 @@ struct MarkerSampleTests {
         marker.cameBackFromTrash = false
         let file = try file(holding: "")
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        try await WorktreeMarkers(log: SilentLog()).write(marker, to: file)
+        try await WorktreeMarkers(log: DrakkarLog.silent).write(marker, to: file)
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == MarkerSamples.written)
     }
 
@@ -85,7 +85,7 @@ struct MarkerSampleTests {
     func notAMarker() async throws {
         let file = try file(holding: #"{"name": "ws-1"}"#)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        #expect(try await WorktreeMarkers(log: SilentLog()).update(at: file) { $0.branch = "x" } == nil)
+        #expect(try await WorktreeMarkers(log: DrakkarLog.silent).update(at: file) { $0.branch = "x" } == nil)
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == #"{"name": "ws-1"}"#)
     }
 
@@ -96,10 +96,10 @@ struct MarkerSampleTests {
         let appWrote = #"{".drakkar\/workspace\/workspace.json":"cd19",".drakkar\/workspace\/setup.sh":"ab08"}"#
         let file = try file(holding: appWrote)
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
-        #expect(WorktreeMarkers.copiedFolder(at: file, log: SilentLog()) == contents)
-        try await WorktreeMarkers(log: SilentLog()).noteCopiedFolder(contents, at: file)
+        #expect(WorktreeMarkers.copiedFolder(at: file, log: DrakkarLog.silent) == contents)
+        try await WorktreeMarkers(log: DrakkarLog.silent).noteCopiedFolder(contents, at: file)
         #expect(try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file)) == contents)
         try Data("not json".utf8).write(to: file)
-        #expect(WorktreeMarkers.copiedFolder(at: file, log: SilentLog()) == nil)
+        #expect(WorktreeMarkers.copiedFolder(at: file, log: DrakkarLog.silent) == nil)
     }
 }

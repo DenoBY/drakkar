@@ -35,11 +35,11 @@ struct FlowsKeeperTests {
     func keptAcrossRuns() throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
-        var keeper = FlowsKeeper(folder: folder, log: SilentLog())
+        var keeper = FlowsKeeper(folder: folder, log: DrakkarLog.silent)
         keeper.keep(Self.copy)
         #expect(keeper.keep(Self.proposal).isEmpty)
 
-        let again = FlowsKeeper(folder: folder, log: SilentLog())
+        let again = FlowsKeeper(folder: folder, log: DrakkarLog.silent)
         #expect(again.copy == Self.copy)
         #expect(again.proposals == [Self.proposal])
         for name in [FlowsKeeper.copyFileName, FlowsKeeper.proposalsFileName] {
@@ -62,7 +62,7 @@ struct FlowsKeeperTests {
         }
         let sample = try encoder.encode(ProposalsFile(version: 1, proposals: [Self.proposal]))
         try sample.write(to: folder.appending(path: FlowsKeeper.proposalsFileName))
-        var keeper = FlowsKeeper(folder: folder, log: SilentLog())
+        var keeper = FlowsKeeper(folder: folder, log: DrakkarLog.silent)
         #expect(keeper.proposals == [Self.proposal])
         #expect(keeper.take([UUID()]).isEmpty)
         _ = keeper.keep(Self.proposal)
@@ -81,7 +81,7 @@ struct FlowsKeeperTests {
         let proposalsFile = folder.appending(path: FlowsKeeper.proposalsFileName)
         try Data("not json".utf8).write(to: proposalsFile)
 
-        var keeper = FlowsKeeper(folder: folder, log: SilentLog())
+        var keeper = FlowsKeeper(folder: folder, log: DrakkarLog.silent)
         #expect(keeper.copy == nil)
         #expect(keeper.proposals.isEmpty)
         keeper.keep(Self.copy)
@@ -90,12 +90,12 @@ struct FlowsKeeperTests {
         let broken = folder.appending(path: "flow-proposals.broken.json")
         #expect(try Data(contentsOf: broken) == Data("not json".utf8))
         _ = keeper.keep(Self.proposal)
-        #expect(FlowsKeeper(folder: folder, log: SilentLog()).proposals == [Self.proposal])
+        #expect(FlowsKeeper(folder: folder, log: DrakkarLog.silent).proposals == [Self.proposal])
     }
 
     @Test("An agent that asks again and again with no Mac keeps the newest proposals")
     func proposalLimit() {
-        var keeper = FlowsKeeper(folder: nil, log: SilentLog())
+        var keeper = FlowsKeeper(folder: nil, log: DrakkarLog.silent)
         var first: FlowProposal?
         for index in 0...FlowsKeeper.proposalLimit {
             var proposal = Self.proposal

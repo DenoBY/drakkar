@@ -34,29 +34,29 @@ package enum Proxy {
             POSIX.writeAll(STDERR_FILENO, Array("drakkar-host: \(error)\n".utf8))
             return 1
         }
-        let logger = LinuxPlatform(logFile: try? folder.logFile(), process: "proxy").logger
+        let log = LinuxPlatform(logFile: try? folder.logFile(), process: "proxy").log
         let socket: String
         do {
             socket = try folder.runFolder() + "/daemon.sock"
         } catch {
-            logger.error("proxy --stdio: \(error)")
+            log.error("proxy --stdio failed", error: error)
             return 1
         }
         if let daemon = await answering(socket, build: build) {
             // The client meets the unit's daemon, not the one that gives way to it and drops the connection.
-            if await DaemonLauncher.moveUnderSystemd(daemon: daemon, build: build, folder: folder, logger: logger),
+            if await DaemonLauncher.moveUnderSystemd(daemon: daemon, build: build, folder: folder, log: log),
                 !(await waitForDaemon(socket, build: build, other: daemon))
             {
-                logger.error("proxy --stdio: the systemd unit's daemon did not take over; going on with \(daemon)")
+                log.error("proxy --stdio: the systemd unit's daemon did not take over; going on with \(daemon)")
             }
         } else {
             guard let program = Spawn.ownProgram else {
-                logger.error("proxy --stdio: /proc/self/exe does not read")
+                log.error("proxy --stdio: /proc/self/exe does not read")
                 return 1
             }
-            await DaemonLauncher.start(program: program, build: build, folder: folder, logger: logger)
+            await DaemonLauncher.start(program: program, build: build, folder: folder, log: log)
             guard await waitForDaemon(socket, build: build) else {
-                logger.error("proxy --stdio: no daemon of build \(build) answers")
+                log.error("proxy --stdio: no daemon of build \(build) answers")
                 return 1
             }
         }
@@ -64,7 +64,7 @@ package enum Proxy {
         do {
             descriptor = try UnixSocket.dial(socket).descriptor
         } catch {
-            logger.error("proxy --stdio: \(error)")
+            log.error("proxy --stdio failed", error: error)
             return 1
         }
         await Relay.run(socket: descriptor)

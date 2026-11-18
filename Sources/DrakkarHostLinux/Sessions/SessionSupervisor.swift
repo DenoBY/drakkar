@@ -1,5 +1,5 @@
+import DrakkarModel
 import DrakkarProtocol
-import Logging
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -24,7 +24,7 @@ actor SessionSupervisor {
     private let folder: String
     /// The folder of what the sessions are given, a folder per session; `nil` when there is none.
     nonisolated let files: String?
-    private let logger: Logger
+    private let log: DrakkarLog
     private var sessions: [SessionID: Session] = [:]
     /// The sessions whose sockets took the connection and did not answer the handshake in time: they run, slow or hung.
     private var unanswered: Set<SessionID> = []
@@ -41,11 +41,11 @@ actor SessionSupervisor {
     ///   - folder: The sessions' folder, `<run folder>/sessions`.
     ///   - files: The folder of what the sessions are given, a folder per session (`HostFolder.sessionFilesFolder`),
     ///     which goes when the session does; `nil` when there is none.
-    ///   - logger: Where the sessions met and ended are told.
-    init(folder: String, files: String?, logger: Logger) {
+    ///   - log: Where the sessions met and ended are told.
+    init(folder: String, files: String?, log: DrakkarLog) {
         self.folder = folder
         self.files = files
-        self.logger = logger
+        self.log = log
     }
 
     /// Whether no session runs, as far as the daemon knows: one that did not answer in time runs too.
@@ -76,7 +76,7 @@ actor SessionSupervisor {
                     continue
                 }
                 sessions[id] = Session(hello: hello, link: link)
-                logger.info("Met session \(id) of build \(hello.build), process \(hello.pid).")
+                log.info("Met session \(id) of build \(hello.build), process \(hello.pid).")
                 Task {
                     _ = await link.connection.ended()
                     await self.forget(id)
@@ -85,7 +85,7 @@ actor SessionSupervisor {
                 removeSocket(path, ifStill: identity)
             case .unanswered:
                 unanswered.insert(id)
-                logger.error("Session \(id) does not answer on its socket.")
+                log.error("Session \(id) does not answer on its socket.")
             }
         }
         removeFilesOfEndedSessions()
@@ -93,7 +93,7 @@ actor SessionSupervisor {
 
     private func forget(_ id: SessionID) async {
         guard let session = sessions.removeValue(forKey: id) else { return }
-        logger.info("Session \(id) ended.")
+        log.info("Session \(id) ended.")
         if isEmpty {
             for watcher in emptyWatchers.values { watcher.yield() }
         }
@@ -118,7 +118,7 @@ actor SessionSupervisor {
         guard let files else { return }
         let path = files + "/" + id.rawValue
         if !POSIX.removeTree(path), errno != ENOENT {
-            logger.error("The files of session \(id) cannot be removed: \(SystemError("rmdir", path: path))")
+            log.error("The files of session \(id) cannot be removed", error: SystemError("rmdir", path: path))
         }
     }
 
@@ -139,7 +139,7 @@ actor SessionSupervisor {
             if await waitUntilEmpty(within: wait) { return true }
         }
         for session in sessions.values {
-            logger.error("Session \(session.hello.id) did not end; killing its process \(session.hello.pid).")
+            log.error("Session \(session.hello.id) did not end; killing its process \(session.hello.pid).")
             kill(session.hello.pid, SIGKILL)
         }
         return await waitUntilEmpty(within: wait)

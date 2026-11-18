@@ -20,7 +20,7 @@ package protocol HostPlatform: Sendable {
     /// The operating system and CPU the host reports in the handshake.
     var system: HostSystem { get }
     /// Where the engine writes what went wrong.
-    var log: any HostLog { get }
+    var log: DrakkarLog { get }
     /// Starts the programs the engine runs: git and the like.
     var processes: any ProcessRunner { get }
     /// Follows folders for `files.watch` and the live streams of `sessions.*`: FSEvents on macOS, inotify on
@@ -218,55 +218,4 @@ package struct HostSystem: Sendable, Hashable {
         self.os = os
         self.arch = arch
     }
-}
-
-/// The log of a host.
-package protocol HostLog: Sendable {
-    /// Writes what went wrong.
-    ///
-    /// - Parameter message: The failure in the engine's terms, with no user data (paths, names, contents):
-    ///   it is logged in the clear.
-    func error(_ message: String)
-
-    /// Writes what went wrong with the words of a program it ran, such as git's stderr.
-    ///
-    /// - Parameters:
-    ///   - message: The failure in the engine's terms, logged in the clear.
-    ///   - detail: The program's words, which may name paths and contents: a log keeps them private.
-    func error(_ message: String, detail: String)
-
-    /// Writes what the engine did that tells later what happened, such as how many files a carry moved.
-    ///
-    /// - Parameter message: What happened in the engine's terms, with no user data: it is logged in the clear.
-    func info(_ message: String)
-
-    /// Writes what the engine did or noted with what it concerns, such as a folder or the background work an
-    /// agent's hook lists.
-    ///
-    /// - Parameters:
-    ///   - message: What happened in the engine's terms, logged in the clear.
-    ///   - detail: What it concerns, which may name paths or hold the user's words: a log keeps it private.
-    func info(_ message: String, detail: String)
-}
-
-extension HostLog {
-    /// Drops `detail`: a log without a private part keeps only the engine's words.
-    package func error(_ message: String, detail: String) {
-        error(message)
-    }
-
-    /// Keeps nothing: a log may keep only what went wrong.
-    package func info(_ message: String) {}
-
-    /// Drops `detail`, as ``error(_:detail:)`` does.
-    package func info(_ message: String, detail: String) {
-        info(message)
-    }
-}
-
-/// A log that drops what it is given: for git run outside a host, as in tests.
-package struct SilentLog: HostLog {
-    package init() {}
-
-    package func error(_ message: String) {}
 }

@@ -13,7 +13,7 @@ import Testing
 struct WorktreeManagerTests {
     let manager = GitWorktreeManager(
         git: TempRepository.client,
-        workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+        workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
         runner: TempRepository.appRunner,
         shell: "/bin/sh"
     )
@@ -1024,7 +1024,7 @@ struct WorktreeManagerTests {
         project.preferences.setupCommand = "true"
         let broken = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/nonexistent/drakkar-shell"
         )
@@ -1075,7 +1075,7 @@ struct WorktreeManagerTests {
         let disk = manager.disk
         let unanswered = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             maker: disk,
             scripts: UnansweredScripts(inner: disk),
             remover: disk
@@ -1136,7 +1136,7 @@ struct WorktreeManagerTests {
         let runner = EndlessSetupRunner(printing: "ready on :3000\n")
         let running = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: runner,
             shell: "/bin/sh"
         )
@@ -1162,7 +1162,7 @@ struct WorktreeManagerTests {
         let printed = (1...3_000).map { "line \($0)\n" }.joined()
         let running = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: EndlessSetupRunner(printing: printed, exit: 1),
             shell: "/bin/sh"
         )

@@ -20,7 +20,7 @@ package actor GitAccess {
     private let variables: @Sendable () -> [String: String]
     /// The host's own environment, whose way to ssh git takes.
     private let hostEnvironment: [String: String]
-    private let log: any HostLog
+    private let log: DrakkarLog
 
     /// How long a check of a remote may take: a network's or a proxy's, not the user's.
     static let checkLimit: Duration = .seconds(60)
@@ -40,7 +40,7 @@ package actor GitAccess {
         runner: any ProcessRunner,
         variables: @escaping @Sendable () -> [String: String] = { [:] },
         hostEnvironment: [String: String],
-        log: any HostLog
+        log: DrakkarLog
     ) {
         self.home = home
         self.keyComment = keyComment

@@ -29,7 +29,7 @@ struct WorktreeTrashTests {
             try await repo.commitAll("init")
             manager = GitWorktreeManager(
                 git: TempRepository.client,
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 runner: TempRepository.appRunner,
                 shell: "/bin/sh",
                 trash: trash
@@ -82,7 +82,7 @@ struct WorktreeTrashTests {
                 probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: repo.sibling("claude")))],
                 home: repo.sibling("home"),
                 creationDate: FileCreationDate.of,
-                log: SilentLog()
+                log: DrakkarLog.silent
             )
             return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
                 .entries.map(\.worktree.path.lastPathComponent)
@@ -360,7 +360,7 @@ struct WorktreeTrashTests {
         // Another Drakkar's data folder knows nothing of it either.
         let other = GitWorktreeManager(
             git: TempRepository.client,
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
             runner: TempRepository.appRunner,
             shell: "/bin/sh"
         )
@@ -508,12 +508,12 @@ struct WorktreeTrashTests {
             let current = try #require(result.trashed.first)
             // As an earlier Drakkar left it: the folder itself named `<id>-<name>`, no teardown.
             try FileManager.default.moveItem(at: current.trashedFolder, to: current.original)
-            WorktreeTrash.forget(current, log: SilentLog())
+            WorktreeTrash.forget(current, log: DrakkarLog.silent)
             try FileManager.default.removeItem(at: current.trashEntry)
             var old = current
             old.version = 1
             old.entry = "0123abcd-\(current.name)"
-            try WorktreeTrash().put(old, log: SilentLog())
+            try WorktreeTrash().put(old, log: DrakkarLog.silent)
             entries.append(old)
         }
         let trash = fixture.root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)

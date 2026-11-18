@@ -134,7 +134,7 @@ struct ClaudeProjectsTests {
 /// The engine's platform for these tests: nothing it runs or watches is used.
 private struct ProjectsPlatform: HostPlatform {
     var system: HostSystem { HostSystem(os: "macos", arch: "aarch64") }
-    var log: any HostLog { SilentLog() }
+    var log: DrakkarLog { DrakkarLog.silent }
     var processes: any ProcessRunner { SystemProcessRunner() }
     var watcher: (any FolderWatcher)? { FakeFileWatcher() }
 

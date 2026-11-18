@@ -44,13 +44,13 @@ package actor WorkspaceGroupsFile: WorkspaceGroupsBacking {
     }
 
     private let file: URL?
-    private let log: any HostLog
+    private let log: DrakkarLog
     private var groups: [WorkspaceGroup] = []
     /// True once the file could not be read and must not be written over.
     private var keepsFile = false
 
     /// Keeps them in `folder`; `nil` keeps them only while the host runs.
-    package init(folder: URL?, log: any HostLog) {
+    package init(folder: URL?, log: DrakkarLog) {
         file = folder?.appending(path: Self.fileName, directoryHint: .notDirectory)
         self.log = log
     }

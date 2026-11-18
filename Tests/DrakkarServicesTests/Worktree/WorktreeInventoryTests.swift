@@ -47,7 +47,7 @@ struct WorktreeFixture {
             probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: claudeHome.root), isAlive: isAlive)],
             home: repo.sibling("home"),
             creationDate: FileCreationDate.of,
-            log: SilentLog()
+            log: DrakkarLog.silent
         )
         return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
     }

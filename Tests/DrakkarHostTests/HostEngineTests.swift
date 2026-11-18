@@ -173,7 +173,7 @@ struct WatchesTests {
 /// A machine whose watcher cannot watch now, as Linux past the user's limit of inotify instances.
 private struct UnwatchingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
-    let log: any HostLog = SilentLog()
+    let log: DrakkarLog = .silent
     let processes: any ProcessRunner = TestProcesses()
     let watcher: (any FolderWatcher)? = NoFolderWatcher()
 
@@ -186,7 +186,7 @@ private struct UnwatchingPlatform: HostPlatform {
 /// the check and the start; the next ones follow the folder.
 private final class RacingWatchPlatform: HostPlatform, FolderWatcher, Sendable {
     let system = HostSystem(os: "linux", arch: "aarch64")
-    let log: any HostLog = SilentLog()
+    let log: DrakkarLog = .silent
     let processes: any ProcessRunner = TestProcesses()
     let opened = Mutex(0)
     var watcher: (any FolderWatcher)? { self }

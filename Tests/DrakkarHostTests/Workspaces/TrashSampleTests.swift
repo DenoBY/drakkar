@@ -26,7 +26,7 @@ struct TrashSampleTests {
         let file = folder.appending(path: TrashTeardownLedger.fileName)
         let record = TrashSamples.record(root: TrashSamples.ledgerRoot)
 
-        let ledger = TrashTeardownLedger(file: file, log: SilentLog())
+        let ledger = TrashTeardownLedger(file: file, log: DrakkarLog.silent)
         ledger.keep(record)
         #expect(String(bytes: try Data(contentsOf: file), encoding: .utf8) == TrashSamples.ledgerKept)
         var mode = stat()
@@ -36,7 +36,7 @@ struct TrashSampleTests {
 
         // The SEC-4 digest is the app's: a teardown it readied runs at the host's purge, and no other.
         try Data(TrashSamples.ledgerKept.utf8).write(to: file)
-        let read = TrashTeardownLedger(file: file, log: SilentLog())
+        let read = TrashTeardownLedger(file: file, log: DrakkarLog.silent)
         #expect(read.holds(record))
         var changed = record
         changed.teardown?.command = "rm -rf ~"
@@ -52,7 +52,7 @@ struct TrashSampleTests {
         try FileManager.default.createDirectory(at: record.gitdir, withIntermediateDirectories: true)
         try Data("x\n".utf8).write(to: record.original.appending(path: "file.txt"))
 
-        try WorktreeTrash().put(record, log: SilentLog())
+        try WorktreeTrash().put(record, log: DrakkarLog.silent)
         let substituted = { (text: String) in text.replacingOccurrences(of: self.root(folder), with: "$ROOT") }
         #expect(substituted(try String(contentsOf: record.recordFile, encoding: .utf8)) == TrashSamples.recordPut)
         let mark = record.gitdir.appending(path: TrashedWorktree.markFileName)

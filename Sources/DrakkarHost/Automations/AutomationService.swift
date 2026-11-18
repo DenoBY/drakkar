@@ -258,11 +258,11 @@ final class TrashedFiles: Sendable {
     static let limit = 200
 
     private let file: AutomationStateFile<AutomationTrashedFiles>
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// Serializes the changes of the file: both groups keep theirs in it.
     private let lock = Mutex<Void>(())
 
-    init(places: AutomationPlaces, log: any HostLog) {
+    init(places: AutomationPlaces, log: DrakkarLog) {
         file = places.trashed
         self.log = log
     }

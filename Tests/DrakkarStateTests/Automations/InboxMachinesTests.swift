@@ -38,7 +38,7 @@ struct InboxMachinesTests {
         var places: DrakkarHost.AutomationPlaces { DrakkarHost.AutomationPlaces(folder: support.url) }
         var folder: DrakkarHost.InboxFolder { DrakkarHost.InboxFolder(places: places) }
         var requests: DrakkarHost.AutomationRequestFolder {
-            DrakkarHost.AutomationRequestFolder(places: places, log: SilentLog())
+            DrakkarHost.AutomationRequestFolder(places: places, log: DrakkarLog.silent)
         }
 
         func client() async throws -> HostClient {
@@ -106,7 +106,7 @@ struct InboxMachinesTests {
         let automation = Automation(id: UUID(), name: "Night logs", tools: [AutomationInboxTools.startTaskName])
         _ = try await HostAutomations(client: client).create(automation, prompt: "Look.")
         let run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: Date())
-        try DrakkarHost.AutomationRunStore(places: server.places, log: SilentLog()).write(run)
+        try DrakkarHost.AutomationRunStore(places: server.places, log: DrakkarLog.silent).write(run)
         let task = AutomationTaskRequest(runID: run.id, title: "Fix the logs", prompt: "Fix them.", project: "nowhere")
         _ = try server.requests.submit(.startTask(task), now: Date())
         // The app syncs the machines of its own once it read their caches: this Mac knows no server, so that comes

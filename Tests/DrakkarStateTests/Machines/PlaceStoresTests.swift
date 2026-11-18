@@ -69,7 +69,7 @@ struct PlaceStoresTests {
                         sessions: sessions,
                         folderWatcher: FakeWatcher(),
                         files: files,
-                        workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                        workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                         agentFiles: AgentFilesSync.onThisMac,
                         inventory: FakeInventory(worktrees: worktrees),
                         occupancy: FakeOccupancy(),

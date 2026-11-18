@@ -189,7 +189,7 @@ struct WorkspaceMakerTests {
         #expect(made.copied.files == 1)
         #expect(repo.read(".env", in: made.workspace.path) == "SECRET=1\n")
         let file = try await TempRepository.client.gitPath(DrakkarWorktreeMarker.fileName, in: made.workspace.path)
-        let marker = try #require(WorktreeMarkers.read(at: file, log: SilentLog()))
+        let marker = try #require(WorktreeMarkers.read(at: file, log: DrakkarLog.silent))
         #expect(marker.name == made.workspace.name)
         #expect(marker.ports == made.ports)
         #expect(marker.task == "Fix it")

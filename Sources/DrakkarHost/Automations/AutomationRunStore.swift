@@ -27,14 +27,14 @@ package struct AutomationRunStore: Sendable {
 
     /// `automation-runs/`, for watching.
     let root: URL
-    let log: any HostLog
+    let log: DrakkarLog
 
     /// The runs of the data folder `folder`, for a part of the machine that is not its host, such as a harness.
-    package init(folder: URL, log: any HostLog = SilentLog()) {
+    package init(folder: URL, log: DrakkarLog = .silent) {
         self.init(places: AutomationPlaces(folder: folder), log: log)
     }
 
-    init(places: AutomationPlaces, log: any HostLog) {
+    init(places: AutomationPlaces, log: DrakkarLog) {
         root = places.runs
         self.log = log
     }

@@ -20,7 +20,7 @@
                 agents: AgentRegistry([ClaudeAgent.profile]),
                 preferences: PreferencesStore(
                     backing: KeptPreferences(preferences),
-                    replicas: ProjectFileStore(folder: nil, log: SilentLog())
+                    replicas: ProjectFileStore(folder: nil, log: DrakkarLog.silent)
                 )
             )
         }

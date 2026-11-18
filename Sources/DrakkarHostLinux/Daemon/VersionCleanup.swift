@@ -1,4 +1,4 @@
-import Logging
+import DrakkarModel
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -27,12 +27,12 @@ enum VersionCleanup {
     static let markLifetime: Duration = .seconds(24 * 60 * 60)
 
     /// Marks the versions this machine runs, so the other machines that share the home keep them.
-    static func mark(in folder: HostFolder, logger: Logger) {
+    static func mark(in folder: HostFolder, log: DrakkarLog) {
         let marks = folder.path + "/marks"
         do {
             try HostFolder.makeDirectory(marks)
         } catch {
-            logger.error("The marks of the versions in use cannot be kept: \(error)")
+            log.error("The marks of the versions in use cannot be kept", error: error)
             return
         }
         let key = folder.machineKey
@@ -40,7 +40,7 @@ enum VersionCleanup {
             let mark = marks + "/" + version + "@" + key
             let descriptor = POSIX.openDescriptor(mark, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
             guard descriptor >= 0 else {
-                logger.error("The mark \(mark) cannot be kept: \(SystemError("open", path: mark))")
+                log.error("A mark of a version in use cannot be kept", error: SystemError("open", path: mark))
                 continue
             }
             // Now, as the mark's time.
@@ -57,7 +57,7 @@ enum VersionCleanup {
     ///
     /// - Returns: The folders removed.
     @discardableResult
-    static func run(in folder: HostFolder, logger: Logger) -> [String] {
+    static func run(in folder: HostFolder, log: DrakkarLog) -> [String] {
         let bin = folder.binFolder
         let inUse = versionsInUse(in: folder)
         let marked = markedElsewhere(in: folder)
@@ -75,10 +75,10 @@ enum VersionCleanup {
                     unlink(folder.path + "/marks/" + mark)
                 }
             } else {
-                logger.error("The host version \(name) cannot be removed.")
+                log.error("The host version \(name) cannot be removed.")
             }
         }
-        if !removed.isEmpty { logger.info("Removed host versions nothing runs: \(removed.joined(separator: ", "))") }
+        if !removed.isEmpty { log.info("Removed host versions nothing runs: \(removed.joined(separator: ", "))") }
         return removed
     }
 

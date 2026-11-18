@@ -413,7 +413,7 @@ final class PlayedSurface: Sendable {
 struct PlayedPlatform: HostPlatform {
     let terminals: any HostTerminals
     let system = HostSystem(os: "macos", arch: "aarch64")
-    let log: any HostLog = SilentLog()
+    let log: DrakkarLog = .silent
     let processes: any ProcessRunner = NoProcesses()
     let watcher: (any FolderWatcher)? = nil
 

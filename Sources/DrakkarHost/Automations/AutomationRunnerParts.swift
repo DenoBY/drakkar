@@ -59,7 +59,7 @@ package struct AutomationRunnerParts: Sendable {
     /// True on a server: its schedules read the clock of the Mac (`automation.setTimeZone`), its own only until a Mac
     /// told it.
     package var readsMacClock = false
-    package var log: any HostLog
+    package var log: DrakkarLog
 
     package init(
         folder: URL,
@@ -84,7 +84,7 @@ package struct AutomationRunnerParts: Sendable {
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = Calendar(identifier: .gregorian),
         timeZone: TimeZone = .current,
-        log: any HostLog
+        log: DrakkarLog
     ) {
         self.folder = folder
         self.agents = agents

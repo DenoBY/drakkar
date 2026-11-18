@@ -3,7 +3,6 @@ import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Glibc
-import Logging
 import NIOPosix
 import Synchronization
 import Testing
@@ -45,7 +44,7 @@ struct HookListenerTests {
             }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, logger: Logger(label: "test"), serve: serve))
+        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
         let endpoint = listener.endpoint
 
         // A large `PostToolUse` whose last bytes are still on their way, and a small hook sent whole after it began.
@@ -78,7 +77,7 @@ struct HookListenerTests {
             return order.enqueue { HookAnswer.empty }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, logger: Logger(label: "test"), serve: serve))
+        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
         let endpoint = listener.endpoint
 
         // A body that never comes whole: the refusal does not wait for it.
@@ -100,7 +99,7 @@ struct HookListenerTests {
         let listener = try #require(
             await HookListener.start(
                 keptIn: folder.appending(path: "hooks.json").path,
-                logger: Logger(label: "test"),
+                log: DrakkarLog.silent,
                 requestTimeout: .seconds(1)
             ) { _ in
                 served.withLock { $0 += 1 }
@@ -135,7 +134,7 @@ struct HookListenerTests {
             }
         }
         let file = folder.appending(path: "hooks.json").path
-        let listener = try #require(await HookListener.start(keptIn: file, logger: Logger(label: "test"), serve: serve))
+        let listener = try #require(await HookListener.start(keptIn: file, log: DrakkarLog.silent, serve: serve))
         let endpoint = listener.endpoint
         let route = HookRequest.Route.mcp.rawValue
 

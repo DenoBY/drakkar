@@ -63,7 +63,7 @@ struct WorkspaceListWatchesTests {
         }
         let platform = LinuxPlatform(logFile: nil, process: "test")
         let client = CLIGitClient(runner: platform.processes)
-        let watcher = InotifyWatcher(log: NoLog())
+        let watcher = InotifyWatcher(log: DrakkarLog.silent)
         let told = Told()
         let lists = WorkspaceLists(
             inventory: DiskWorktreeInventory(
@@ -72,12 +72,12 @@ struct WorkspaceListWatchesTests {
                 probes: [:],
                 home: base,
                 creationDate: { _ in nil },
-                log: NoLog()
+                log: DrakkarLog.silent
             ),
             git: client,
             watcher: watcher,
             agents: AgentRegistry([]),
-            log: NoLog()
+            log: DrakkarLog.silent
         ) { news in
             told.names.withLock { $0.append("\(news.kind) \(news.event.workspace.lastPathComponent)") }
         }
@@ -101,7 +101,7 @@ struct WorkspaceListWatchesTests {
         try await git("commit", "--quiet", "--allow-empty", "-m", "initial", in: repo)
         let platform = LinuxPlatform(logFile: nil, process: "test")
         let client = CLIGitClient(runner: platform.processes)
-        let watcher = InotifyWatcher(log: NoLog())
+        let watcher = InotifyWatcher(log: DrakkarLog.silent)
         let lists = WorkspaceLists(
             inventory: DiskWorktreeInventory(
                 git: client,
@@ -109,12 +109,12 @@ struct WorkspaceListWatchesTests {
                 probes: [:],
                 home: base,
                 creationDate: { _ in nil },
-                log: NoLog()
+                log: DrakkarLog.silent
             ),
             git: client,
             watcher: watcher,
             agents: AgentRegistry([]),
-            log: NoLog()
+            log: DrakkarLog.silent
         ) { _ in }
         await lists.laidOut(repo, as: WorktreeLayout(root: base, repoKey: "workspaces"))
 

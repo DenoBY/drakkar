@@ -269,7 +269,7 @@ final class AutomationRunnerFixture: Sendable {
             program: program,
             now: { [self] in clock.now },
             timeZone: TimeZone(identifier: "UTC") ?? .current,
-            log: SilentLog()
+            log: DrakkarLog.silent
         )
     }
 

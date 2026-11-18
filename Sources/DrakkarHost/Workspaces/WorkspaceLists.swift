@@ -55,7 +55,7 @@ actor WorkspaceLists {
     private let watcher: (any FolderWatcher)?
     private let records: Set<String>
     private let tell: @Sendable (News) -> Void
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// Lets one read change the lists at a time: a read compares with the one before it.
     private let turns = TurnGate()
     private var projects: [String: Project] = [:]
@@ -74,7 +74,7 @@ actor WorkspaceLists {
         git: any GitClient,
         watcher: (any FolderWatcher)?,
         agents: AgentRegistry,
-        log: any HostLog,
+        log: DrakkarLog,
         tell: @escaping @Sendable (News) -> Void
     ) {
         self.inventory = inventory

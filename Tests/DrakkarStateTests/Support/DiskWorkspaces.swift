@@ -267,7 +267,7 @@ final class DiskWorkspaces {
             git: client,
             worktrees: GitWorktreeManager(
                 git: client,
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 runner: runner,
                 shell: "/bin/sh",
                 home: base
@@ -286,7 +286,7 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog(), git: client),
+            workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: client),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             // Through the host, the list is the host's, which tells when a workspace comes or goes past the app.
@@ -318,7 +318,7 @@ final class DiskWorkspaces {
         return RemovalSpy(
             GitWorktreeManager(
                 git: CLIGitClient(runner: runner),
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: WorkspaceSettingsDisk(log: DrakkarLog.silent),
                 maker: disk,
                 scripts: disk,
                 remover: disk,

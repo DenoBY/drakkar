@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -12,7 +13,7 @@ import Testing
 struct VisibleToGitTests {
     private let tools = LocalWorkspaceFileTools(
         git: TempRepository.client,
-        settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
+        settings: WorkspaceSettingsDisk(log: DrakkarLog.silent, git: TempRepository.client)
     )
 
     /// A repository that ignores `CLAUDE.md` and commits `AGENTS.md` and `.claude/settings.json`.

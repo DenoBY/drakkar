@@ -23,7 +23,7 @@ extension DiskWorktreeInventory {
             probes: [.claude: ClaudeCopyProbe.onThisMac(claude: claude)],
             home: home,
             creationDate: FileCreationDate.of,
-            log: SilentLog()
+            log: DrakkarLog.silent
         )
     }
 }

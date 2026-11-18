@@ -115,7 +115,7 @@ extension SessionIndexFile {
     }
 
     /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
-    func load(log: any HostLog) -> SessionIndexContents {
+    func load(log: DrakkarLog) -> SessionIndexContents {
         let data: Data
         do {
             guard let read = try StoredFile.read(url) else { return SessionIndexContents() }
@@ -221,11 +221,11 @@ extension SessionIndexFile {
 /// Writes the index of transcripts off the store's actor, the latest state last.
 actor SessionIndexWriter {
     private let file: SessionIndexFile
-    private let log: any HostLog
+    private let log: DrakkarLog
     /// The snapshot last written; an older one that arrives later is not written over it.
     private var written = 0
 
-    init(file: SessionIndexFile, log: any HostLog) {
+    init(file: SessionIndexFile, log: DrakkarLog) {
         self.file = file
         self.log = log
     }

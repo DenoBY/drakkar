@@ -12,7 +12,7 @@ import Testing
 @Suite(.hangGuard)
 struct InotifyWatcherTests {
     let folder: URL
-    let watcher = InotifyWatcher(log: NoLog())
+    let watcher = InotifyWatcher(log: DrakkarLog.silent)
 
     init() throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "inotify-" + UUID().uuidString)
@@ -173,7 +173,7 @@ struct InotifyWatcherTests {
         var watches = Watches()
         watches.descriptor = descriptor
         let (_, signal) = AsyncStream.makeStream(of: Void.self)
-        let (id, walks) = watches.subscribe(root: folder.path, signal: signal, log: NoLog())
+        let (id, walks) = watches.subscribe(root: folder.path, signal: signal, log: DrakkarLog.silent)
         #expect(walks == [Watches.Walk(stream: id, folder: folder.path, telling: false)])
         let again = watches.handle([InotifyEvent(watch: -1, mask: UInt32(IN_Q_OVERFLOW), name: "")])
         #expect(watches.take(id) == [FileEvent(path: folder.path, flags: .mustRescan)])
@@ -223,8 +223,4 @@ struct InotifyWatcherTests {
             ]
         )
     }
-}
-
-struct NoLog: HostLog {
-    func error(_ message: String) {}
 }

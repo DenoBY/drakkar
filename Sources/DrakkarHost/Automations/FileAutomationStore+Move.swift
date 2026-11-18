@@ -58,7 +58,7 @@ extension FileAutomationStore {
     ///   - log: Where a tick or Allow that could not be put back goes.
     /// - Returns: Where the trash holds the folder.
     /// - Throws: `HostError.automationMove(.changed)` when it changed since, `.running` when a run started.
-    func deleteMoved(_ slug: String, exported key: String, log: any HostLog) throws(HostError) -> AutomationDeletion {
+    func deleteMoved(_ slug: String, exported key: String, log: DrakkarLog) throws(HostError) -> AutomationDeletion {
         let (row, automation) = try movable(slug)
         let id = automation.id
         try refuseWhileBusy(id)
@@ -98,7 +98,7 @@ extension FileAutomationStore {
     /// - Throws: `HostError.automationMove(.exists)` when the name or the id is taken here, `.invalidPackage` for
     ///   what is not a package of this build's format, and for a `projectPath` of an automation of no project or
     ///   that is no absolute path; `HostError.automation` when the disk fails, after taking back what it wrote.
-    func importPackage(_ package: AutomationPackage, projectPath: String? = nil, log: any HostLog) throws(HostError)
+    func importPackage(_ package: AutomationPackage, projectPath: String? = nil, log: DrakkarLog) throws(HostError)
         -> AutomationImport
     {
         let automation = try AutomationPackageCheck.check(package)
@@ -198,7 +198,7 @@ extension FileAutomationStore {
     /// Remembers the Allow and the tick of `id` as they are now.
     ///
     /// - Returns: What puts them back; a failure goes to `log`, as the caller has an error of its own to tell.
-    private func keep(_ id: UUID, log: any HostLog) -> () -> Void {
+    private func keep(_ id: UUID, log: DrakkarLog) -> () -> Void {
         let ticks = places.ticks.read()
         let allowed = places.approvals.read()[id]
         return { [places, now] in
@@ -233,10 +233,10 @@ extension FileAutomationStore {
 
     /// Refuses while a run of `id` goes on or is asked for, or an answer waits to go on with its session.
     private func refuseWhileBusy(_ id: UUID) throws(HostError) {
-        let runs = AutomationRunStore(places: places, log: SilentLog())
+        let runs = AutomationRunStore(places: places, log: DrakkarLog.silent)
         if runs.running().contains(where: { $0.automationID == id }) { throw .automationMove(.running) }
         let inbox = InboxFolder(places: places)
-        let asked = AutomationRequestFolder(places: places, log: SilentLog()).pending().contains { request in
+        let asked = AutomationRequestFolder(places: places, log: DrakkarLog.silent).pending().contains { request in
             switch request.action {
             case .runNow(let automation): automation == id
             case .answer(let item, _): inbox.item(item)?.automationID == id
@@ -276,7 +276,7 @@ extension FileAutomationStore {
     private func scheduleTimes(of id: UUID) -> AutomationScheduleTimes.Times {
         let times = places.schedule.read()[id]
         guard times.lastRun == nil, times.since == nil else { return times }
-        for request in AutomationRequestFolder(places: places, log: SilentLog()).pending() {
+        for request in AutomationRequestFolder(places: places, log: DrakkarLog.silent).pending() {
             if case .adoptSchedule(id, let lastRun, let since) = request.action {
                 return AutomationScheduleTimes.Times(lastRun: lastRun, since: since)
             }
@@ -286,7 +286,7 @@ extension FileAutomationStore {
 
     /// The records of the runs of `id`, newest first; a run's output only while it fits in `budget` with the rest.
     private func runFiles(of id: UUID, budget: Int) -> (runs: [AutomationPackage.Run], bytes: Int) {
-        let store = AutomationRunStore(places: places, log: SilentLog())
+        let store = AutomationRunStore(places: places, log: DrakkarLog.silent)
         var records: [AutomationPackage.Run] = []
         var outputs: [Int: AutomationPackage.File] = [:]
         var bytes = 0

@@ -141,7 +141,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
     /// The file's value; a missing or unreadable file gives the empty one.
     ///
     /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
-    func read(log: any HostLog = SilentLog()) -> Value {
+    func read(log: DrakkarLog = .silent) -> Value {
         readStored(log: log) ?? empty
     }
 
@@ -150,7 +150,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
     /// An unreadable file is set aside first, so it can still be fixed by hand.
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
-    func update(log: any HostLog = SilentLog(), _ change: (inout Value) -> Void) throws(AutomationStoreError) {
+    func update(log: DrakkarLog = .silent, _ change: (inout Value) -> Void) throws(AutomationStoreError) {
         var value = empty
         if let stored = readStored(log: log) {
             value = stored
@@ -171,7 +171,7 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         try AutomationDisk.write(data, to: url, mode: nil)
     }
 
-    private func readStored(log: any HostLog) -> Value? {
+    private func readStored(log: DrakkarLog) -> Value? {
         do {
             guard let data = try StoredFile.read(url) else { return nil }
             let decoder = JSONDecoder()

@@ -65,7 +65,7 @@ extension AutomationRunnerParts {
             appIsRunning: { true },
             schedulerIsAlive: { AutomationBackgroundLock.isHeld(folder) },
             program: "/usr/bin/false",
-            log: SilentLog()
+            log: DrakkarLog.silent
         )
     }
 }

@@ -139,11 +139,11 @@ extension HostSuites.HostConformanceTests {
             defer { try? FileManager.default.removeItem(at: folder) }
             var before: NoticesPage?
             do {
-                let host = InProcessHost(storage: .inFolder(folder, log: SilentLog()))
+                let host = InProcessHost(storage: .inFolder(folder, log: DrakkarLog.silent))
                 try await leaveNotices(on: host)
                 before = try await page(of: host)
             }
-            let again = InProcessHost(storage: .inFolder(folder, log: SilentLog()))
+            let again = InProcessHost(storage: .inFolder(folder, log: DrakkarLog.silent))
             #expect(try await page(of: again) == before)
         case .linuxStdio:
             try await kind.withFreshHost { host, _ in

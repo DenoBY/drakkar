@@ -58,7 +58,7 @@ struct AutomationMoveTests {
                 resolveEnvironment: { [:] },
                 appIsRunning: { false },
                 program: "/usr/bin/false",
-                log: SilentLog()
+                log: DrakkarLog.silent
             )
         }
 
@@ -78,7 +78,7 @@ struct AutomationMoveTests {
                 startedAt: Date(timeIntervalSince1970: 1_700_000_000),
                 finishedAt: status == .running ? nil : Date(timeIntervalSince1970: 1_700_000_060)
             )
-            let store = AutomationRunStore(places: places, log: SilentLog())
+            let store = AutomationRunStore(places: places, log: DrakkarLog.silent)
             try store.write(run)
             store.appendOutput(Data(output.utf8), of: run)
             return run
@@ -200,7 +200,7 @@ struct AutomationMoveTests {
             await Self.refusal { _ = try await source.automations.deleteMoved(entry.slug, exported: fresh.key) }
                 == .automationMove(.running)
         )
-        AutomationRunStore(places: source.places, log: SilentLog()).remove(running)
+        AutomationRunStore(places: source.places, log: DrakkarLog.silent).remove(running)
 
         // A question in the Inbox waits for its answer here.
         let question = InboxItem(
