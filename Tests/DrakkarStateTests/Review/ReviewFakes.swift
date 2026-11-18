@@ -721,7 +721,7 @@ struct ReviewHarness {
     /// Opens the project and returns it with its review.
     func open() async -> (ProjectStore, ReviewStore) {
         await store.start(launchDirectory: nil)
-        let project = await store.open(root)
+        let project = await store.opened(root)
         return (project, center.store(for: project))
     }
 }

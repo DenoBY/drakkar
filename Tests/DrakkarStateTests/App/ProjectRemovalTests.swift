@@ -130,4 +130,54 @@ struct ProjectRemovalTests {
         #expect(await eventually { store.trashedProjects.isEmpty })
         #expect(store.knownProjects == [project])
     }
+
+    @Test("A project listed again while its purge deletes its workspaces keeps the rest, its folder and its data")
+    func reopenedDuringPurge() async throws {
+        let disk = try await DiskWorkspaces()
+        let app = disk.app
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspaces = [try await disk.newWorkspace(in: project), try await disk.newWorkspace(in: project)]
+        app.closeProject(project)
+        let known = try #require(app.knownProject(at: repo))
+        app.knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(repo) }
+        app.trashedProjects = [TrashedProjectRecord(project: known, index: 0, purgeAt: Date(timeIntervalSince1970: 0))]
+        app.onProjectPurge = { progress in
+            // By a way that does not ask for the record, as the second workspace's turn comes.
+            if case .teardown(index: 2, _) = progress.step { app.knownProjects.append(known) }
+        }
+        app.schedulePurges()
+        #expect(await eventually { app.trashedProjects.isEmpty })
+        #expect(workspaces.filter { disk.exists($0.path) }.count == 1)
+        #expect(disk.exists(repo))
+        #expect(app.knownProject(at: repo) != nil)
+    }
+
+    @Test("A project does not open while its purge runs: a notice says it is being moved to the Trash")
+    func noOpenWhilePurging() async {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        let record = TrashedProjectRecord(
+            project: Project(root: harness.root, name: "Primrose"),
+            index: 0,
+            purgeAt: Date(timeIntervalSince1970: 0)
+        )
+        store.trashedProjects = [record]
+        store.purgingProjects = [record.id]
+        #expect(await store.open(harness.root) == nil)
+        #expect(store.project(at: harness.root) == nil)
+        #expect(store.knownProject(at: harness.root) == nil)
+        let told = notices(in: store).compactMap { notice -> String? in
+            if case .message(let message) = notice.content { message.title } else { nil }
+        }
+        #expect(told == ["Primrose is being moved to the Trash"])
+        store.purgingProjects = []
+        #expect(await store.open(harness.root) != nil)
+    }
+
+    /// The notices of every stack and of the history.
+    private func notices(in store: AppStore) -> [Notice] {
+        store.noticeCenter.stacks.values.flatMap(\.self) + store.noticeCenter.history
+    }
 }

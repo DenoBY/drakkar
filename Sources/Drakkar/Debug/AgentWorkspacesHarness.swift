@@ -109,7 +109,9 @@ final class AgentWorkspacesHarness {
             return
         }
         await store.start(launchDirectory: nil)
-        let backend = await store.open(root.appending(path: "backend", directoryHint: .isDirectory))
+        guard let backend = await store.open(root.appending(path: "backend", directoryHint: .isDirectory)) else {
+            return
+        }
         store.select(backend)
         await settle()
         await buildNested(backend)

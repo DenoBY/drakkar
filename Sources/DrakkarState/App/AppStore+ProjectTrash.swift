@@ -65,7 +65,8 @@ package struct ProjectPurgeProgress: Sendable, Hashable {
 
 /// How a purge ended.
 private enum PurgeOutcome {
-    /// It went, or stopped for good on something the user sees, such as a failed teardown: the record goes.
+    /// It went, stopped for good on something the user sees, such as a failed teardown, or left the project the user
+    /// opened again: the record goes.
     case over
     /// The machine did not answer: the record stays, for a later try.
     case notReached
@@ -246,10 +247,9 @@ extension AppStore {
             return
         }
         defer { purgingProjects.remove(id) }
-        let root = record.project.root
         let outcome: PurgeOutcome
-        // Opened again meanwhile with Open folder: the user wants it, and it stays.
-        if knownProject(at: root) != nil || project(at: root) != nil {
+        // Opened again before its Undo ended: the user wants it, and it stays.
+        if isWantedAgain(record) {
             outcome = .over
         } else {
             let server = record.machine.flatMap(machines.serverName(of:))
@@ -310,6 +310,8 @@ extension AppStore {
         if let stayed = await eraseWorkspaces(of: record, services: services, client: machines.thisMac.client) {
             return stayed
         }
+        // Re-check after await: opened again while its workspaces went, the folder stays with what Drakkar keeps.
+        guard !isWantedAgain(record) else { return .over }
         tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
         do {
             try await HostProjectFiles(client: machines.thisMac.client).trash(root)
@@ -325,6 +327,8 @@ extension AppStore {
         let root = record.project.root
         guard let (services, client) = machineParts(of: root, on: machine) else { return .notReached }
         if let stayed = await eraseWorkspaces(of: record, services: services, client: client) { return stayed }
+        // Re-check after await: opened again while its workspaces went, the folder stays with what Drakkar keeps.
+        guard !isWantedAgain(record) else { return .over }
         tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
         let places = HostPlaces(client: client)
         let path = root.path(percentEncoded: false)
@@ -352,7 +356,7 @@ extension AppStore {
     /// teardown, then the folder; workspaces first, as each takes the copies inside it.
     ///
     /// - Returns: `nil` when all went; else how the purge ends, the folder kept: a teardown that failed shows its
-    ///   notice, and the workspace waits in the trash.
+    ///   notice, and the workspace waits in the trash; a project opened again meanwhile keeps the rest.
     private func eraseWorkspaces(
         of record: TrashedProjectRecord,
         services: StoreServices,
@@ -364,6 +368,8 @@ extension AppStore {
         // and the repository still counts them among its worktrees.
         let waiting = await services.worktrees.trashedWorktrees(settings: settings, projects: [root])
         if !waiting.isEmpty {
+            // Re-check after await: opened again meanwhile, they wait for the end of their own Undo.
+            guard !isWantedAgain(record) else { return .over }
             let purged = await deletes.purge(waiting, teardown: .run(limit: TrashKeeper.teardownLimit))
             notePurge(purged)
             guard Self.erased(waiting, by: purged) else { return .over }
@@ -377,6 +383,8 @@ extension AppStore {
             tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: step))
             // A copy inside a workspace went with it.
             guard await services.files.isFolder(entry.worktree.path) == true else { continue }
+            // Re-check after await: opened again meanwhile, the project keeps the workspaces not deleted yet.
+            guard !isWantedAgain(record) else { return .over }
             let name = entry.worktree.path.lastPathComponent
             let request = WorkspaceDeleteRequest(
                 project: root,
@@ -393,17 +401,19 @@ extension AppStore {
                     agentTokens: agentTokens.sorted()
                 )
             )
-            if let stopped = await deleteNow(request, through: deletes) { return stopped }
+            if let stopped = await deleteNow(request, of: record, through: deletes) { return stopped }
         }
         return nil
     }
 
-    /// Deletes one workspace as the user agreed to lose its work, and purges it at once.
+    /// Deletes one workspace of the project of `record` as the user agreed to lose its work, and purges it at once.
     ///
     /// - Returns: `nil` when it went; else how the project's purge ends.
-    private func deleteNow(_ request: WorkspaceDeleteRequest, through deletes: HostWorkspaceDeletes) async
-        -> PurgeOutcome?
-    {
+    private func deleteNow(
+        _ request: WorkspaceDeleteRequest,
+        of record: TrashedProjectRecord,
+        through deletes: HostWorkspaceDeletes
+    ) async -> PurgeOutcome? {
         let choice = RemovalChoice(
             confirmedLosingWork: true,
             confirmedBusy: true,
@@ -415,6 +425,8 @@ extension AppStore {
                 projectTrashLog.error("A workspace of a purged project was refused its Delete")
                 return .over
             }
+            // Re-check after await: opened again meanwhile, the project keeps this workspace.
+            guard !isWantedAgain(record) else { return .over }
             let confirmed = DeleteConfirmation(
                 key: facts.key,
                 snapshot: facts.snapshot,
@@ -471,6 +483,46 @@ extension AppStore {
                 backlog.keep(Backlog(tasks: [], nextNumber: kept.nextNumber), project: key, previous: kept)
             }
         }
+    }
+
+    // MARK: - Opened again
+
+    /// True when the project of `record` is listed or open again: the user opened it while its Undo ran, and it is
+    /// theirs again.
+    private func isWantedAgain(_ record: TrashedProjectRecord) -> Bool {
+        knownProject(at: record.project.root) != nil || project(at: record.project.root) != nil
+    }
+
+    /// Tells why the project at `root` on `machine` does not open: its purge runs, and would delete the workspaces and
+    /// the folder of the project the user works in.
+    ///
+    /// - Parameters:
+    ///   - root: The project's root on its machine.
+    ///   - machine: Its server; `nil` for this Mac.
+    /// - Returns: The refusal; `nil` when it may open.
+    func purgeRefusal(at root: URL, on machine: HostID?) -> ServerFolderRefusal? {
+        let key = PathKey.normalized(root)
+        let purging = trashedProjects.first {
+            purgingProjects.contains($0.id) && $0.machine == machine && PathKey.normalized($0.project.root) == key
+        }
+        guard let purging else { return nil }
+        return .beingErased(project: purging.project.name, server: machine.flatMap(machines.serverName(of:)))
+    }
+
+    /// Refuses to open the project at `root` on this Mac while its purge runs, and says so.
+    ///
+    /// - Parameters:
+    ///   - root: The project's root.
+    ///   - window: Where the notice shows; `nil` for the window in front, else Welcome.
+    /// - Returns: True when its purge runs: the project does not open.
+    func refusesOpeningWhilePurged(_ root: URL, noticeIn window: NoticeWindow?) -> Bool {
+        guard let refusal = purgeRefusal(at: root, on: nil) else { return false }
+        noticeCenter.post(
+            .message(NoticeMessage(.error, title: WelcomeStore.words(of: refusal, root))),
+            category: nil,
+            in: window ?? appNoticeWindow ?? .welcome
+        )
+        return true
     }
 
     // MARK: - Machines

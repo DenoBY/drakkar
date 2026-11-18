@@ -107,12 +107,16 @@ final class GitHarness {
     private func build() async {
         await store.start(launchDirectory: nil)
         if state.hasPrefix("firstcommit") {
-            let notes = await store.open(root.appending(path: "notes", directoryHint: .isDirectory))
+            guard let notes = await store.open(root.appending(path: "notes", directoryHint: .isDirectory)) else {
+                return
+            }
             await settle()
             await firstCommit(notes)
             return
         }
-        let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory))
+        guard let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory)) else {
+            return
+        }
         await settle()
         await apply(state, to: project)
     }

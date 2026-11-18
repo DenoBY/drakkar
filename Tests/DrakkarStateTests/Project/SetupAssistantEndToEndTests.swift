@@ -95,7 +95,7 @@ struct SetupAssistantEndToEndTests {
         #expect(disk.app.knownProject(at: repo) != nil)
 
         // Welcome's Workspace settings opens the project first, then the card asks.
-        let project = await disk.app.open(repo)
+        let project = await disk.app.opened(repo)
         let pane = project.startSetupAssistant(prompt: Self.hostilePrompt)
 
         let tab = try #require(project.tab(of: pane))

@@ -158,7 +158,9 @@ final class ReviewHarness {
             return
         }
         await store.start(launchDirectory: nil)
-        let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory))
+        guard let project = await store.open(root.appending(path: "drakkar", directoryHint: .isDirectory)) else {
+            return
+        }
         await settle()
         if let shell = project.tabs.first { project.split(.sideBySide, kind: .shell, in: shell) }
         if state != "mainnoclaude" { project.newTab(.claude) }

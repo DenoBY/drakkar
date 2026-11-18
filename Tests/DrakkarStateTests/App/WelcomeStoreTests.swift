@@ -140,7 +140,7 @@ struct WelcomeStoreTests {
         }
         #expect(row.tabs.count == 1)
         #expect(row.restoreNote == "Opens with the tabs it had when you closed it")
-        let reopened = await harness.store.open(harness.root)
+        let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
         #expect(harness.store.savedLayout(for: harness.root) == nil)
     }
@@ -181,7 +181,7 @@ struct WelcomeStoreTests {
             return
         }
         #expect(row.tabs.map(\.lastActivity) == [worked])
-        let reopened = await harness.store.open(harness.root)
+        let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.flatMap(\.orderedPanes).map(\.lastActivity) == [worked])
     }
 
@@ -216,7 +216,7 @@ struct WelcomeStoreTests {
         #expect(opened.tabs.isEmpty)
 
         let window = try #require(harness.store.window(of: opened))
-        let other = await harness.store.open(self.project("/p/other"), in: window)
+        let other = await harness.store.opened(self.project("/p/other"), in: window)
         harness.store.closeProject(opened)
         #expect(await welcome.openRecent(harness.root, in: try #require(harness.store.window(of: other))))
         let reopened = try #require(harness.store.project(at: harness.root))
@@ -230,9 +230,9 @@ struct WelcomeStoreTests {
         let first = await harness.open()
         first.newTab(.shell)
         let window = try #require(harness.store.window(of: first))
-        let second = await harness.store.open(project("/p/second"), in: window)
+        let second = await harness.store.opened(project("/p/second"), in: window)
         second.newTab(.shell)
-        let third = await harness.store.open(project("/p/third"), in: window)
+        let third = await harness.store.opened(project("/p/third"), in: window)
         harness.store.select(second)
         harness.store.closeProject(second)
         #expect(window.projects.map(\.id) == [first.id, third.id])
@@ -249,7 +249,7 @@ struct WelcomeStoreTests {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let project = await harness.open()
         let window = try #require(harness.store.window(of: project))
-        let other = await harness.store.open(self.project("/p/other"), in: window)
+        let other = await harness.store.opened(self.project("/p/other"), in: window)
         let tab = project.newTab(.claude)
         #expect(await eventually { tab.agentPane?.command != nil })
         let pane = try #require(tab.agentPane)
@@ -297,7 +297,7 @@ struct WelcomeStoreTests {
         harness.store.closeProject(project)
         #expect(harness.store.windows.isEmpty)
         #expect(project.tabs.isEmpty)
-        let reopened = await harness.store.open(harness.root)
+        let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
     }
 
@@ -317,7 +317,7 @@ struct WelcomeStoreTests {
         #expect(relaunched.windows.isEmpty)
         let layout = try #require(relaunched.savedLayout(for: harness.root))
         #expect(layout.workspaces.flatMap(\.tabs).count == 1)
-        let reopened = await relaunched.open(harness.root)
+        let reopened = await relaunched.opened(harness.root)
         #expect(reopened.tabs.count == 1)
     }
 

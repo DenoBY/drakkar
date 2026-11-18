@@ -178,13 +178,18 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return
         }
-        let project = await app.open(folder)
+        if let refusal = app.purgeRefusal(at: folder, on: nil) {
+            tell(Self.words(of: refusal, folder))
+            return
+        }
+        guard let project = await app.open(folder) else { return }
         app.select(project)
     }
 
     /// The project at `folder` for its Workspace settings: the open one, else opened in a window.
     ///
-    /// - Returns: `nil` when the folder is gone; the notice says so, as for Open.
+    /// - Returns: `nil` when the folder is gone, or its project is being moved to the Trash; the notice says so, as
+    ///   for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
         if let open = app.project(at: folder) { return open }
         if app.serverOnlyHost(ofProjectAt: folder) != nil {
@@ -199,6 +204,10 @@ package final class WelcomeStore {
             tell(Self.goneNotice(folder))
             return nil
         }
+        if let refusal = app.purgeRefusal(at: folder, on: nil) {
+            tell(Self.words(of: refusal, folder))
+            return nil
+        }
         return await app.open(folder)
     }
 
@@ -211,11 +220,13 @@ package final class WelcomeStore {
         "\(folder.lastPathComponent) is not on disk any more"
     }
 
-    /// Why a project that lives only on a server did not open.
+    /// Why a project did not open: one that lives only on a server, or one being moved to the Trash.
     static func words(of refusal: ServerFolderRefusal, _ folder: URL) -> String {
         switch refusal {
         case .taken(let project): "\(folder.path(percentEncoded: false)) is already the folder of \(project)"
         case .notReached(let server): "Can't open \(folder.lastPathComponent): \(server) is offline"
+        case .beingErased(let project, let server?): "\(project) is being deleted on \(server)"
+        case .beingErased(let project, nil): "\(project) is being moved to the Trash"
         }
     }
 

@@ -130,7 +130,12 @@ final class FilesHarness {
 
     private func build() async {
         await store.start(launchDirectory: nil)
-        let project = await store.open(root)
+        guard let project = await store.open(root) else { return }
+        await show(project)
+    }
+
+    /// The project open, in the state the harness shows.
+    private func show(_ project: ProjectStore) async {
         await settle(1.0)
         project.isFilesPanelShown = true
         let files = provider.store(for: project)

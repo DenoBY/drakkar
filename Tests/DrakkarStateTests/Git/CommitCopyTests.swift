@@ -113,7 +113,7 @@ private final class DiskRepository {
     /// Opens the project and finds its workspace.
     func open() async throws -> (ProjectStore, WorkspaceModel) {
         await app.start(launchDirectory: nil)
-        let project = await app.open(root)
+        let project = await app.opened(root)
         await project.refreshGit()
         let workspace = try #require(project.workspaces.first)
         return (project, workspace)

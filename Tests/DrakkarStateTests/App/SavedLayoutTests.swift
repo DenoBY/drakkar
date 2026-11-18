@@ -78,7 +78,7 @@ struct SavedLayoutTests {
                 harness.store.closeProject(project)
             }
         }
-        let project = await harness.store.open(harness.root)
+        let project = await harness.store.opened(harness.root)
         #expect(project.tabs.isEmpty)
         #expect(harness.store.snapshot().closedProjects.first?.workspaces == [saved])
     }
@@ -151,7 +151,7 @@ struct SavedLayoutTests {
         harness.store.closeProject(project)
         harness.store.removeKnownProject(harness.root)
         #expect(harness.store.knownProjects.isEmpty)
-        let reopened = await harness.store.open(harness.root)
+        let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.count == 1)
     }
 
@@ -168,7 +168,7 @@ struct SavedLayoutTests {
         #expect(saved.workspaces.map(\.path) == [agentCopy.path, external.path])
 
         harness.store.closeProject(project)
-        let reopened = await harness.store.open(harness.root)
+        let reopened = await harness.store.opened(harness.root)
         #expect(Set(reopened.tabs.compactMap(\.customTitle)) == ["copy", "external"])
     }
 
@@ -183,7 +183,7 @@ struct SavedLayoutTests {
         #expect(saved.tabs.map(\.inBackground) == [true, nil])
 
         harness.store.closeProject(project)
-        let reopened = await harness.store.open(harness.root)
+        let reopened = await harness.store.opened(harness.root)
         #expect(reopened.tabs.map(\.isOpen) == [false, true])
         #expect(reopened.openTabs.count == 1)
     }

@@ -263,7 +263,8 @@ final class RemoteFolders: RemoteFolderBrowsing {
             guard case .success(let store) = app.openListedOnServer(root) else { return }
             tab = store
         } else {
-            tab = await app.open(root)
+            guard let store = await app.open(root) else { return }
+            tab = store
         }
         app.select(tab)
         if let place = tab.placeStore(on: hostId) { tab.showPlace(place) }
@@ -304,6 +305,8 @@ final class RemoteFolders: RemoteFolderBrowsing {
         switch refusal {
         case .taken(let project): "\(folder) is already the folder of \(project)"
         case .notReached(let server): "\(server) does not answer."
+        case .beingErased(let project, let server?): "\(project) is being deleted on \(server)."
+        case .beingErased(let project, nil): "\(project) is being moved to the Trash."
         }
     }
 

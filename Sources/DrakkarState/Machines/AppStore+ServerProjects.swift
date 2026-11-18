@@ -2,12 +2,16 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// Why a folder of a server does not open as a project of its own.
+/// Why a folder of a server, or of this Mac while its project is being moved to the Trash, does not open as a project of
+/// its own.
 package enum ServerFolderRefusal: Error, Hashable, Sendable {
     /// The folder's path is the root of another project already: two projects never share one.
     case taken(project: String)
     /// The server neither answers nor was read before: there is nothing to show of the folder.
     case notReached(server: String)
+    /// The folder's project is being moved to the Trash, or deleted on `server`: opened, it would lose what its purge
+    /// erases.
+    case beingErased(project: String, server: String?)
 }
 
 /// What the store of a place on a server is made over: the services there and what this Mac kept of the place.
@@ -63,6 +67,7 @@ extension AppStore {
             select(open)
             return .success(open)
         }
+        if let refusal = purgeRefusal(at: path, on: host) { return .failure(refusal) }
         var project = knownProject(at: path) ?? Project(root: path, projectId: id)
         project.rootHost = host
         let layout = takeSavedLayout(for: path)

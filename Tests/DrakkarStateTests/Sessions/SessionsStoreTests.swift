@@ -126,7 +126,7 @@ struct SessionsHarness {
 
     func open() async -> ProjectStore {
         await store.start(launchDirectory: nil)
-        return await store.open(root)
+        return await store.opened(root)
     }
 
     func folder(_ relative: String) -> URL {

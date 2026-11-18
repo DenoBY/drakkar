@@ -552,7 +552,7 @@ package final class AppStore {
     /// They come from `open -a`, the Dock and later launches; what is not a folder is passed over.
     package func openRequested(_ folders: [URL]) async {
         for folder in folders where await folderExists(folder) {
-            select(await open(folder))
+            if let project = await open(folder) { select(project) }
         }
     }
 
@@ -568,9 +568,10 @@ package final class AppStore {
     ///   - window: Where a project not open yet goes; `nil` for the first window, or a new one.
     ///   - focus: False for work of its own, such as a task an automation started: nothing comes forward, and the
     ///     window goes on showing what it shows.
-    /// - Returns: The project's store.
+    /// - Returns: The project's store; `nil` while the project at that root is being moved to the Trash, which a
+    ///   notice tells.
     @discardableResult
-    package func open(_ folder: URL, in window: WindowModel? = nil, focus: Bool = true) async -> ProjectStore {
+    package func open(_ folder: URL, in window: WindowModel? = nil, focus: Bool = true) async -> ProjectStore? {
         let root: URL
         do {
             root = try await services.git.repositoryRoot(containing: folder) ?? folder
@@ -582,6 +583,7 @@ package final class AppStore {
             if focus { select(existing) }
             return existing
         }
+        guard !refusesOpeningWhilePurged(root, noticeIn: window.map { .project($0.id) }) else { return nil }
         let store = ProjectStore(project: Project(root: root), services: services, app: self)
         let target = window ?? windows.first ?? makeWindow(frame: nil)
         target.projects.append(store)

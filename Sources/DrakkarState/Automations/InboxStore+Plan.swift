@@ -147,7 +147,7 @@ extension InboxStore {
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let opened = await app.open(root, focus: false)
+            guard let opened = await app.open(root, focus: false) else { throw Self.beingErased(root, in: app) }
             // Re-check after await: the project may have closed while it loaded.
             guard !opened.isClosed else { return }
             // A server's item has its agent on that server.
@@ -326,7 +326,7 @@ extension InboxStore {
         // `open` would make a project of a folder that isn't there.
         guard await app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let store = await app.open(root, focus: false)
+            guard let store = await app.open(root, focus: false) else { throw Self.beingErased(root, in: app) }
             // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
             await store.untilOpened()
             // Re-check after await: the project may have closed, and the point moved to another session.
@@ -384,6 +384,12 @@ extension InboxStore {
 
     private func folderAway(of name: String, at path: String) -> InboxActionError {
         .refused(reason: "The folder of \(name) isn't there: \(path). If it's on a disk, connect it and try again.")
+    }
+
+    /// Why the project at `root` did not open: it is being moved to the Trash.
+    private static func beingErased(_ root: URL, in app: AppStore) -> InboxActionError {
+        let refusal = app.purgeRefusal(at: root, on: nil) ?? .beingErased(project: root.lastPathComponent, server: nil)
+        return .refused(reason: WelcomeStore.words(of: refusal, root) + ".")
     }
 }
 

@@ -101,7 +101,7 @@ struct SessionFilesBenchmarks {
             )
         )
         await app.start(launchDirectory: nil)
-        let project = await app.open(root)
+        let project = await app.opened(root)
         // The project's own session count reads them first, as on a launch.
         let store = SessionsStore(project: project)
         let shown = await LoadSample.measure {

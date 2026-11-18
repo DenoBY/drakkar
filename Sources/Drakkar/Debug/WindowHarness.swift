@@ -147,12 +147,12 @@ final class WindowHarness {
             try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
         }
         await store.start(launchDirectory: nil)
-        let drakkar = await store.open(path("drakkar"))
+        guard let drakkar = await store.open(path("drakkar")) else { return }
         let window = store.window(of: drakkar)
         await store.open(path("backend"), in: window)
         await store.open(path("familiar"), in: window)
         if state.hasPrefix("nogit") || state == "firstcommit" {
-            let notes = await store.open(path("notes"), in: window)
+            guard let notes = await store.open(path("notes"), in: window) else { return }
             notes.newTab(.claude)
             store.select(notes)
             await settle()
@@ -187,6 +187,17 @@ final class WindowHarness {
 
     // MARK: - Project picker
 
+    /// Opens the recent projects and closes them again, each in its group: Welcome lists them, not open.
+    private func listRecentProjects(in window: WindowModel) async {
+        let more = state == "picker-long" ? Self.moreRecentProjects.map { ($0, String?.none) } : []
+        for (folder, group) in more + Self.recentProjects {
+            try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
+            guard let project = await store.open(path(folder), in: window) else { continue }
+            store.closeProject(project)
+            if let group { store.moveKnownProject(project.project.root, toGroup: group) }
+        }
+    }
+
     /// Projects of the Welcome list that are not open, in their groups, as the project picker lists them.
     private static let recentProjects: [(path: String, group: String?)] = [
         ("ml", nil), (".config/kitty-config", nil), ("clients/landing", "Clients"), ("clients/shop-web", "Clients"),
@@ -199,15 +210,9 @@ final class WindowHarness {
     /// The picker under "+": shop-api open in a second window, recent projects on Welcome.
     private func showPicker(_ drakkar: ProjectStore) async {
         guard let window = store.window(of: drakkar) else { return }
-        let more = state == "picker-long" ? Self.moreRecentProjects.map { ($0, String?.none) } : []
-        for (folder, group) in more + Self.recentProjects {
-            try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
-            let project = await store.open(path(folder), in: window)
-            store.closeProject(project)
-            if let group { store.moveKnownProject(project.project.root, toGroup: group) }
-        }
+        await listRecentProjects(in: window)
         try? FileManager.default.createDirectory(at: path("clients/shop-api"), withIntermediateDirectories: true)
-        let shop = await store.open(path("clients/shop-api"), in: window)
+        guard let shop = await store.open(path("clients/shop-api"), in: window) else { return }
         store.moveKnownProject(shop.project.root, toGroup: "Clients")
         let frame = window.frame.map { WindowGeometry(x: $0.x + 80, y: $0.y - 80, width: $0.width, height: $0.height) }
         store.detach(shop, frame: frame)
@@ -1301,7 +1306,12 @@ final class WindowHarness {
     /// multi-setupfailed (the same workspace with api's setup failed: the Setup failed strip).
     private func multiRepo(in window: WindowModel?) async {
         DemoMultiRepo.makeFolders(in: root)
-        let ivroshe = await store.open(path(DemoMultiRepo.rootName), in: window)
+        guard let ivroshe = await store.open(path(DemoMultiRepo.rootName), in: window) else { return }
+        await showMultiRepo(ivroshe)
+    }
+
+    /// `ivroshe` open, in the state the harness shows.
+    private func showMultiRepo(_ ivroshe: ProjectStore) async {
         store.select(ivroshe)
         await settle()
         await openMultiRepoAgents(ivroshe)

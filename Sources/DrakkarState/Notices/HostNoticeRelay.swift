@@ -237,7 +237,7 @@ package final class HostNoticeRelay {
         guard let app, let root = agent.project else { return true }
         Task { [weak app] in
             guard let app else { return }
-            _ = await app.open(root, focus: true)
+            guard await app.open(root, focus: true) != nil else { return }
             let clock = ContinuousClock()
             let deadline = clock.now + Self.placeWait
             while clock.now < deadline {

@@ -696,7 +696,7 @@ final class DiskWorkspaces {
 
     /// Opens a project and reads its worktrees.
     func open(_ folder: URL) async -> ProjectStore {
-        let project = await app.open(folder)
+        let project = await app.opened(folder)
         await project.refreshGit()
         // This Mac's host lists the repositories as the app's lists them, through it or not: it counts their workspaces
         // that hold their agents.
@@ -723,6 +723,16 @@ final class DiskWorkspaces {
         }
         await project.refreshGit()
         return try #require(project.workspaces.first { !before.contains($0.path) })
+    }
+}
+
+extension AppStore {
+    /// Opens `folder` as ``open(_:in:focus:)`` does, for a test whose project no purge holds: one that does not open
+    /// fails the test, and a store that never opened stands in, so the test goes on to its own checks.
+    func opened(_ folder: URL, in window: WindowModel? = nil, focus: Bool = true) async -> ProjectStore {
+        if let project = await open(folder, in: window, focus: focus) { return project }
+        Issue.record("\(folder.path(percentEncoded: false)) did not open")
+        return ProjectStore(project: Project(root: folder), services: services, app: self)
     }
 }
 

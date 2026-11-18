@@ -261,7 +261,7 @@ struct ReviewSavedNotesTests {
             previous: [:]
         )
         await harness.store.start(launchDirectory: nil)
-        let project = await harness.store.open(harness.root)
+        let project = await harness.store.opened(harness.root)
         project.forgetEarlierWorkspace(at: fixURL)
         let review = harness.center.store(for: project)
         await review.notesReady()
@@ -279,7 +279,7 @@ struct ReviewSavedNotesTests {
         let copies = [root: CopyReviewNotes(notes: [note])]
         kept.keep(copies, project: root, previous: [:])
         await harness.store.start(launchDirectory: nil)
-        _ = await harness.store.open(harness.root)
+        _ = await harness.store.opened(harness.root)
         harness.store.removeKnownProject(harness.root)
         #expect(harness.store.project(at: harness.root) == nil)
         #expect(kept.projects.withLock { $0[root] } == copies)

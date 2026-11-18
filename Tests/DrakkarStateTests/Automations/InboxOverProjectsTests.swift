@@ -14,9 +14,9 @@ struct InboxOverProjectsTests {
     func selecting() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let store = harness.store
-        let first = await store.open(folder("/p/first"))
+        let first = await store.opened(folder("/p/first"))
         let window = try #require(store.window(of: first))
-        let second = await store.open(folder("/p/second"), in: window)
+        let second = await store.opened(folder("/p/second"), in: window)
         store.select(first)
         first.openInbox()
         #expect(first.isInboxOpen)
@@ -39,7 +39,7 @@ struct InboxOverProjectsTests {
         #expect(!first.isInboxOpen)
 
         first.openInbox()
-        let third = await store.open(folder("/p/third"), in: window)
+        let third = await store.opened(folder("/p/third"), in: window)
         #expect(!third.isInboxOpen)
         store.select(first, keepsInbox: true)
         #expect(!first.isInboxOpen)
@@ -49,10 +49,10 @@ struct InboxOverProjectsTests {
     func openingBehind() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let store = harness.store
-        let first = await store.open(folder("/p/first"))
+        let first = await store.opened(folder("/p/first"))
         let window = try #require(store.window(of: first))
         first.openInbox()
-        _ = await store.open(folder("/p/second"), in: window, focus: false)
+        _ = await store.opened(folder("/p/second"), in: window, focus: false)
         #expect(first.isInboxOpen)
     }
 
@@ -60,8 +60,8 @@ struct InboxOverProjectsTests {
     func windows() async throws {
         let harness = Harness(repository: FakeRepository(isGit: false))
         let store = harness.store
-        let first = await store.open(folder("/p/first"))
-        let elsewhere = await store.open(folder("/p/elsewhere"), focus: false)
+        let first = await store.opened(folder("/p/first"))
+        let elsewhere = await store.opened(folder("/p/elsewhere"), focus: false)
         _ = try #require(store.detach(elsewhere, frame: nil))
         first.openInbox()
         #expect(first.isInboxOpen)

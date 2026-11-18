@@ -176,7 +176,7 @@ final class SessionsHarness {
 
     private func build() async {
         await store.start(launchDirectory: nil)
-        let project = await store.open(root)
+        guard let project = await store.open(root) else { return }
         project.show(.sessions)
         try? await Task.sleep(for: .milliseconds(600))
         guard let window = NSApp.windows.first(where: { $0.isVisible }) else { return }

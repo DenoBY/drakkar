@@ -73,7 +73,7 @@ struct SessionsBenchmarks {
             }
         }
         await app.start(launchDirectory: nil)
-        let project = await app.open(root)
+        let project = await app.opened(root)
         let store = SessionsStore(project: project)
         store.resume()
         #expect(await eventually { store.summaries.count == 3000 })

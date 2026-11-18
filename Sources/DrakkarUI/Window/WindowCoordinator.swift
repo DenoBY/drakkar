@@ -169,8 +169,7 @@ package final class WindowCoordinator {
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let project = await self.store.open(url, in: target)
-                self.store.select(project)
+                if let project = await self.store.open(url, in: target) { self.store.select(project) }
             }
         }
     }

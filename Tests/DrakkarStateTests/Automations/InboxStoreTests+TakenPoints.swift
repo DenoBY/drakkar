@@ -562,7 +562,7 @@ extension InboxStoreTests {
         fixture.app.closeProject(agent.project)
         #expect(await agent.arrives(at: .needsYou))
 
-        let project = await fixture.app.open(fixture.harness.root, focus: false)
+        let project = await fixture.app.opened(fixture.harness.root, focus: false)
         let pane = try #require(project.mainTabs.first?.agentPane)
         #expect(pane !== agent.pane)
         #expect(pane.isQuietAfterRestore)
@@ -603,7 +603,7 @@ extension InboxStoreTests {
         await Task.yield()
         #expect(await agent.followedStatus() == .finished)
 
-        let project = await fixture.app.open(fixture.harness.root, focus: false)
+        let project = await fixture.app.opened(fixture.harness.root, focus: false)
         let pane = try #require(project.mainTabs.first?.agentPane)
         #expect(pane.isQuietAfterRestore)
         #expect(await eventually { pane.command != nil })
@@ -639,7 +639,7 @@ extension InboxStoreTests {
                 sighting.hasLooked = true
             }
         }
-        let project = await fixture.app.open(root, focus: false)
+        let project = await fixture.app.opened(root, focus: false)
         #expect(sighting.hasLooked)
         #expect(sighting.tabCount == 0)
         #expect(sighting.taken?.status == .needsYou)
@@ -1101,7 +1101,7 @@ extension InboxStoreTests {
 
         // Drakkar comes back with the project's saved tabs, and points that name no pane or status.
         fixture.app.closeProject(project)
-        let reopened = await fixture.app.open(fixture.harness.root, focus: false)
+        let reopened = await fixture.app.opened(fixture.harness.root, focus: false)
         let pane = try #require(reopened.tabs.first { $0.workspacePath == openFolder }?.agentPane)
         #expect(pane.isQuietAfterRestore)
         func old(_ folder: URL) -> Taken {

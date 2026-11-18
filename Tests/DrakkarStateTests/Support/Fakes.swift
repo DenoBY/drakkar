@@ -1259,7 +1259,7 @@ struct Harness {
         let layout = try? await worktrees.layout(for: root, settings: Settings())
         if let layout, let engine = hooks.engine.withLock({ $0 }) { await engine.layOut(root, as: layout) }
         await store.start(launchDirectory: nil)
-        return await store.open(root)
+        return await store.opened(root)
     }
 
     /// Shows Scratch and returns its pane's id, which its agent calls Drakkar's tools with.

@@ -311,10 +311,22 @@ extension InboxStore {
     }
 
     /// The store of the place at `root` on `server` of a project this Mac knows, its tab opened behind the user's
-    /// work; `nil` when the place does not come up in time, as its server does not answer.
+    /// work; `nil` when the place does not come up in time, as its server does not answer, or the project does not
+    /// open, as it is being moved to the Trash.
     private func openPlace(at root: String, on server: HostID, in app: AppStore) async -> ProjectStore? {
-        guard let projectRoot = app.projectRoot(ofPlaceAt: root, on: server) else { return nil }
-        return await livePlace(of: await app.open(projectRoot, focus: false), on: server)
+        guard let projectRoot = app.projectRoot(ofPlaceAt: root, on: server),
+            let project = await app.open(projectRoot, focus: false)
+        else { return nil }
+        return await livePlace(of: project, on: server)
+    }
+
+    /// Why the project of a task at `root` on `server` did not open: it is being moved to the Trash, else the place on
+    /// its server did not come up.
+    private func whyNotOpened(_ root: String, on server: HostID?, in app: AppStore) -> String {
+        let local =
+            server.map { app.projectRoot(ofPlaceAt: root, on: $0) } ?? URL(filePath: root, directoryHint: .isDirectory)
+        guard let local, let refusal = app.purgeRefusal(at: local, on: nil) else { return Self.offlineBlock.reason }
+        return WelcomeStore.words(of: refusal, local) + "."
     }
 
     /// The store whose list holds the workspace of a task of the machine of `item`.
@@ -362,7 +374,7 @@ extension InboxStore {
             return
         }
         guard let project = opened else {
-            fail(id, title: Self.cantStart(request.title), reason: Self.offlineBlock.reason)
+            fail(id, title: Self.cantStart(request.title), reason: whyNotOpened(root, on: server, in: app))
             return
         }
         if let blocked = project.storeWithSetupNotAllowed() {

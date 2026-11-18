@@ -529,7 +529,10 @@ enum InboxScenario {
         let shop = try await s.prepare("Drakkar also knows shop, a folder of several repositories") {
             let web = try await s.disk.makeGitRepository("shop/web")
             _ = try await s.disk.makeGitRepository("shop/api")
-            return await s.app.store.open(web.deletingLastPathComponent(), focus: false)
+            return try s.found(
+                await s.app.store.open(web.deletingLastPathComponent(), focus: false),
+                "the project shop"
+            )
         }
         let backlog = try s.found(project.rootBacklog, "the backlog of billing")
         let before = backlog.tasks.count
@@ -1170,7 +1173,8 @@ enum InboxScenario {
         let (s, window) = (run.s, run.window)
         let other = try await s.prepare("Another project in the window") {
             let repo = try await s.disk.makeRepository("ledger")
-            return await s.app.store.open(repo, in: s.app.store.window(of: run.project), focus: false)
+            let opened = await s.app.store.open(repo, in: s.app.store.window(of: run.project), focus: false)
+            return try s.found(opened, "the project ledger")
         }
         try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
             try clickProjectTab("ledger", run)

@@ -23,11 +23,11 @@ struct ProjectPickerTests {
         init() async throws {
             let store = harness.store
             await store.start(launchDirectory: nil)
-            let drakkar = await store.open(folder("/Users/me/Projects/drakkar"))
+            let drakkar = await store.opened(folder("/Users/me/Projects/drakkar"))
             let window = try #require(store.window(of: drakkar))
             await store.open(folder("/Users/me/Projects/backend"), in: window)
             await store.open(folder("/Users/me/Projects/familiar"), in: window)
-            let shop = await store.open(folder("/Users/me/Projects/clients/shop-api"), in: window)
+            let shop = await store.opened(folder("/Users/me/Projects/clients/shop-api"), in: window)
             other = try #require(store.detach(shop, frame: nil))
             store.select(drakkar)
             self.window = window

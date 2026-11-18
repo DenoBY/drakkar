@@ -136,8 +136,8 @@ extension WelcomeStore {
             }
         }
         guard await app.folderExists(root) else { return false }
-        let project = await app.open(root, in: window)
-        app.select(project)
+        // Not opened while it is being moved to the Trash: a notice in the window says so.
+        if let project = await app.open(root, in: window) { app.select(project) }
         return true
     }
 

@@ -221,7 +221,7 @@ struct AutomationsTaskTests {
         fixture.harness.git.failsRepositoryCheck.withLock { $0 = true }
         let other = fixture.base.appending(path: "other", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
-        let shown = await fixture.app.open(other)
+        let shown = await fixture.app.opened(other)
         let window = try #require(fixture.app.window(of: shown))
         fixture.app.focusHandled()
 
