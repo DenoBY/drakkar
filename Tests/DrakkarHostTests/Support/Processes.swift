@@ -158,6 +158,10 @@ final class ProcessTransport: HostTransport {
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                // Closed at the output's end, not left to the transport's release: the hundreds of connections of a
+                // run kept theirs open to its end, and too many descriptors crash a start on Linux (ProcessStarts).
+                // From another queue: on Linux `close()` waits for the handle's own queue, which runs this handler.
+                DispatchQueue.global().async { try? handle.close() }
                 continuation.finish()
             } else {
                 continuation.yield([UInt8](data))

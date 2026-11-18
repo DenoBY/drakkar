@@ -7,6 +7,11 @@ import Foundation
 /// child starts. Foundation tells a program ended, and its pipes reach their end, only once every holder let go: a
 /// short program whose pipe went to a git hook that waits, or to a proxy that runs for the whole test, never ends.
 /// Each start makes its descriptors in its turn, and the ends this process keeps are close-on-exec before the next.
+///
+/// Every descriptor a test leaves open counts: past ~1350 open in the test process, Foundation's scan of
+/// `/proc/self/fd` before each start on Linux reads past its buffer and crashes the run (swift-corelibs-foundation
+/// #5472, not in Swift 6.4.2). Linux's Foundation keeps for good a `Process` whose `run()` threw after it made the
+/// socket that tells it of the exit, and both ends of its pipes with it: a start that fails closes them here.
 package enum ProcessStarts {
     private static let turn = NSLock()
 
@@ -17,7 +22,7 @@ package enum ProcessStarts {
     ///   - prepare: Makes the program's stdio and sets it on `process`; returns what the caller keeps, and the ends of
     ///     it this process keeps, which no later program may get.
     /// - Returns: What `prepare` returned.
-    /// - Throws: What `prepare` or `run()` throws.
+    /// - Throws: What `prepare` or `run()` throws; a working folder that is not there, before `run()`.
     package static func run<Kept>(
         _ process: Process,
         prepare: () throws -> (Kept, [FileHandle])
@@ -25,11 +30,37 @@ package enum ProcessStarts {
         turn.lock()
         defer { turn.unlock() }
         let (kept, ends) = try prepare()
-        try process.run()
+        do {
+            try requireFolder(of: process)
+            try process.run()
+        } catch {
+            closePipes(of: process)
+            throw error
+        }
         for end in ends {
             let descriptor = end.fileDescriptor
             _ = fcntl(descriptor, F_SETFD, fcntl(descriptor, F_GETFD) | FD_CLOEXEC)
         }
         return kept
+    }
+
+    /// Fails as the start would, without starting: a working folder that is not there is the failure the tests' starts
+    /// meet, and Foundation finds it only after it made the socket it then keeps.
+    private static func requireFolder(of process: Process) throws {
+        guard let folder = process.currentDirectoryURL else { return }
+        var isFolder: ObjCBool = false
+        let path = folder.path(percentEncoded: false)
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: path])
+        }
+    }
+
+    /// Closes both ends of each pipe of the program's stdio, which a start that failed keeps open.
+    private static func closePipes(of process: Process) {
+        for stdio in [process.standardInput, process.standardOutput, process.standardError] {
+            guard let pipe = stdio as? Pipe else { continue }
+            try? pipe.fileHandleForReading.close()
+            try? pipe.fileHandleForWriting.close()
+        }
     }
 }
