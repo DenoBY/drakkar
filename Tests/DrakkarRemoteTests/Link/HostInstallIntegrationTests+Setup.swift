@@ -92,7 +92,8 @@ extension HostInstallIntegrationTests {
                 }
             }
         }
-        #expect(ended)
+        // Without all three items the lines below would index past them and end the whole test run.
+        try #require(ended)
         #expect(setup.installItems.prefix(2).map(\.progress) == [.done, .done])
         #expect(setup.installItems[0].title == "Install Drakkar on the server")
         // Claude Code downloads with curl, which this server lacks: the line says so, the host is up all the same.
