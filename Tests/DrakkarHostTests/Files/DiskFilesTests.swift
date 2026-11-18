@@ -349,8 +349,9 @@ struct ProjectFilesTests {
     func searchLeavesGeneratedOut() async throws {
         let repository = try await TempRepository()
         let generated = [
-            "composer.lock", "web/yarn.lock", "public/js/app.min.js", "public/js/app.js.map", "storage/logs/laravel.log",
-            "debug.log", "storage/framework/views/a.php", "bootstrap/cache/services.php", "public/build/assets/app.js",
+            "composer.lock", "web/yarn.lock", "public/js/app.min.js", "public/js/app.js.map",
+            "storage/logs/laravel.log", "debug.log", "storage/framework/views/a.php", "bootstrap/cache/services.php",
+            "public/build/assets/app.js",
         ]
         for path in generated + ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"] {
             try repository.write(path, "reconnect\n")
@@ -362,7 +363,8 @@ struct ProjectFilesTests {
         let found = try await files.search(plain, in: repository.url, isRepository: true, limit: 100)
         #expect(Set(found.map(\.path)) == ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"])
         let all = try await files.search(everything, in: repository.url, isRepository: true, limit: 100)
-        #expect(Set(all.map(\.path)) == Set(generated + ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"]))
+        let kept = ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"]
+        #expect(Set(all.map(\.path)) == Set(generated + kept))
     }
 
     @Test("Cancelling a search ends its git at once: a keystroke does not wait for the search of the text before")

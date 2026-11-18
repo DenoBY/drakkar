@@ -72,9 +72,10 @@ package enum SearchFileTable {
     /// Folders of build output: anywhere for `.next`, at the root for the others, as ``NoisePaths`` treats them.
     static let buildAnywhere: Set<String> = [".next", "__snapshots__"]
 
-    /// Returns whether Find in files leaves the file at `path` out unless Include excluded is ticked: a lock file,
-    /// a minified file, a source map, a log, or a file in a folder of ``generatedRootFolders``. The excluded folders
-    /// of ``NoisePaths`` are told apart there.
+    /// Returns whether Find in files leaves the file at `path` out unless Include excluded is ticked.
+    ///
+    /// A lock file, a minified file, a source map, a log, or a file in a folder of ``generatedRootFolders``; the
+    /// excluded folders of ``NoisePaths`` are told apart there.
     package static func isExcluded(_ path: String) -> Bool {
         let name = path.split(separator: "/").last.map(String.init) ?? path
         if lockFiles.contains(name) || isGeneratedName(name.lowercased()) { return true }

@@ -62,9 +62,14 @@ package nonisolated struct TextQuery: Sendable, Hashable {
 
     /// Finds every non-empty match of an expression made once for many texts, as ``search(in:until:)`` does.
     ///
-    /// - Parameter watchingProgress: Checks the deadline and the cancel inside a match as well as after each. Plain
-    ///   text in lines of a few megabytes at most matches in one quick pass without: there, on a minified line, the
-    ///   checks took ten times longer than the matching.
+    /// - Parameters:
+    ///   - string: The text.
+    ///   - expression: The query's expression.
+    ///   - watchingProgress: Checks the deadline and the cancel inside a match as well as after each. Plain text in
+    ///     lines of a few megabytes at most matches in one quick pass without: there, on a minified line, the checks
+    ///     took ten times longer than the matching.
+    ///   - deadline: When the search gives up.
+    /// - Returns: The matches, or ``Outcome/tooSlow`` past the deadline or once the task is cancelled.
     package static func search(
         in string: String,
         with expression: NSRegularExpression,

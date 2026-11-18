@@ -183,13 +183,19 @@ package final class FileSearch {
         }
     }
 
-    /// One hit per match: git finds the lines, the query finds the matches in each. The hits come by the kind of
-    /// their file (``SearchFileKind``), in each kind those in ignored files after the others, then the files nearer
-    /// to `near` first, then by path; a file's own in their order.
+    /// One hit per match: git finds the lines, the query finds the matches in each.
     ///
-    /// Runs off the main actor; the query gives up at `deadline`, by default `limit` after the work starts.
+    /// The hits come by the kind of their file (``SearchFileKind``), in each kind those in ignored files after the
+    /// others, then the files nearer to `near` first, then by path; a file's own in their order. Runs off the main
+    /// actor; the query gives up at `deadline`, by default `limit` after the work starts.
     ///
-    /// - Parameter near: The file open in the editor, relative to the searched copy; `nil` for none.
+    /// - Parameters:
+    ///   - lines: The lines git found.
+    ///   - query: The query.
+    ///   - ignored: The files git ignores.
+    ///   - near: The file open in the editor, relative to the searched copy; `nil` for none.
+    ///   - deadline: When the query gives up; `limit` after the work starts by default.
+    ///   - limit: The time the query may take.
     /// - Returns: The hits, incomplete when plain text ran past `deadline` on very long lines; `nil` when a
     ///   regular expression did, as the expression is to blame.
     @concurrent
@@ -247,20 +253,23 @@ package final class FileSearch {
                 return lhs.path < rhs.path
             }
         }
+        // Worked out once per file: a broad search finds thousands of hits in a few hundred files.
         var ranks: [String: Rank] = [:]
-        for hit in hits where ranks[hit.path] == nil {
-            ranks[hit.path] = Rank(
-                kind: SearchFileKind.of(hit.path),
-                isIgnored: hit.isIgnored,
-                distance: near.map { SearchDistance.between($0, hit.path) } ?? 0,
-                path: hit.path
-            )
+        let ranked = hits.enumerated().map { offset, hit in
+            let rank =
+                ranks[hit.path]
+                ?? Rank(
+                    kind: SearchFileKind.of(hit.path),
+                    isIgnored: hit.isIgnored,
+                    distance: near.map { SearchDistance.between($0, hit.path) } ?? 0,
+                    path: hit.path
+                )
+            ranks[hit.path] = rank
+            return (offset: offset, rank: rank, hit: hit)
         }
-        return hits.enumerated().sorted { lhs, rhs in
-            let left = ranks[lhs.element.path]!
-            let right = ranks[rhs.element.path]!
-            return left == right ? lhs.offset < rhs.offset : left < right
-        }.map(\.element)
+        return ranked.sorted { lhs, rhs in
+            lhs.rank == rhs.rank ? lhs.offset < rhs.offset : lhs.rank < rhs.rank
+        }.map(\.hit)
     }
 
     /// The index of the first hit in a generated or service file, if a hit of another kind comes before it.
@@ -359,12 +368,13 @@ package final class FileSearch {
         let last = preview.first + preview.lines.count - 1
         guard max(range.lowerBound, preview.first) <= min(range.upperBound, last) else { return [:] }
         for number in max(range.lowerBound, preview.first)...min(range.upperBound, last) {
-            guard case .found(let ranges) = TextQuery.search(
+            let outcome = TextQuery.search(
                 in: preview.lines[number - preview.first],
                 with: expression,
                 watchingProgress: query.isRegex,
                 until: deadline
-            ) else { break }
+            )
+            guard case .found(let ranges) = outcome else { break }
             if !ranges.isEmpty { found[number] = ranges }
         }
         return found

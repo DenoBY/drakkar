@@ -981,7 +981,10 @@ struct FilesStoreTests {
 
     @Test("A preview colours and lights the lines asked for, each with the file above it")
     func previewColoursLinesAsked() async {
-        let preview = SearchPreview(first: 1, lines: ["<?php", "/**", " * order", " */", "$order = 1;", "echo $order;"])
+        let preview = SearchPreview(
+            first: 1,
+            lines: ["<?php", "/**", " * order", " */", "$order = 1;", "echo $order;"]
+        )
         let colours = await FileSearch.colours(of: preview, lines: 3...4, path: "a.php")
         #expect(colours.keys.sorted() == [3, 4])
         // The doc comment began two lines up: its middle is coloured as a comment, not as code.
@@ -990,13 +993,15 @@ struct FilesStoreTests {
         #expect(all.keys.sorted() == Array(1...6))
         #expect(all[3] == colours[3])
         let matches = await FileSearch.matches(in: preview, lines: 1...6, query: TextQuery("order"))
-        #expect(matches == [
+        let expected = [
             3: [NSRange(location: 3, length: 5)], 5: [NSRange(location: 1, length: 5)],
             6: [NSRange(location: 6, length: 5)],
-        ])
+        ]
+        #expect(matches == expected)
         let line = SearchPreview(first: 7, lines: ["order"])
         #expect(await FileSearch.colours(of: line, lines: 7...7, path: "a.php").isEmpty)
-        #expect(await FileSearch.matches(in: line, lines: 1...99, query: TextQuery("order")) == [7: [NSRange(location: 0, length: 5)]])
+        let lineMatches = await FileSearch.matches(in: line, lines: 1...99, query: TextQuery("order"))
+        #expect(lineMatches == [7: [NSRange(location: 0, length: 5)]])
     }
 
     @Test("Shutdown stops watching without writing: a Don't save answer is kept")

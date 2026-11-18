@@ -507,11 +507,19 @@ struct TextQueryTests {
         // A file's own hits keep their order.
         #expect(hits.prefix(2).map(\.line) == [4, 10])
         // Files left out by default count as ignored when they are searched.
-        #expect(hits.filter(\.isIgnored).map(\.path) == ["vendor/acme/src/Export.php", "composer.lock", "public/js/app.min.js"])
+        #expect(
+            hits.filter(\.isIgnored).map(\.path) == [
+                "vendor/acme/src/Export.php", "composer.lock", "public/js/app.min.js",
+            ]
+        )
         #expect(FileSearch.otherFilesStart(in: hits) == 8)
         #expect(FileSearch.otherFilesStart(in: Array(hits.suffix(2))) == nil)
         let byPath = FileSearch.ranked(hits, near: nil).map(\.path)
-        #expect(byPath.prefix(3) == ["app/Actions/Account/Button.php", "app/Actions/Export.php", "app/Actions/Export.php"])
+        #expect(
+            byPath.prefix(3) == [
+                "app/Actions/Account/Button.php", "app/Actions/Export.php", "app/Actions/Export.php",
+            ]
+        )
     }
 }
 

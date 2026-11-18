@@ -59,7 +59,7 @@ enum FindInFilesScenario {
         summary: "⇧⌘F: matches by kind of file, generated under Other files; the preview holds the whole file, "
             + "opens on the match and scrolls without moving the list"
     ) { s in
-        let repo = try await s.prepare("Make shop: a Laravel-like project with an 80-line service, a test, config, a lock") {
+        let repo = try await s.prepare("Make shop: an 80-line service, a test, config, a lock and a log") {
             let repo = try await s.disk.makeGitRepository("shop")
             try await s.disk.commit("Add the shop", writing: files, in: repo)
             try s.disk.write("local.ERROR: exportRows failed\n", to: log, in: repo)
@@ -113,7 +113,8 @@ enum FindInFilesScenario {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
             listTop = try resultsClip(in: window, inside: panel, s: s).bounds.minY
             firstInSight = try previewLines(in: window, s: s).linesInSight?.lowerBound ?? 0
-            let scroll = try s.found(try previewLines(in: window, s: s).enclosingScrollView, "the preview's scroll view")
+            let lines = try previewLines(in: window, s: s)
+            let scroll = try s.found(lines.enclosingScrollView, "the preview's scroll view")
             let middle = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
             try s.user.scroll(at: middle, by: NSSize(width: 0, height: 600), in: window)
         } expect: {
@@ -147,7 +148,12 @@ enum FindInFilesScenario {
     }
 
     /// The list reads "Other files" as text right before each match of `indices`, and nowhere else.
-    static func requireHeadings(_ indices: [Int], in window: NSWindow, inside panel: NSView, s: ScenarioContext) throws {
+    static func requireHeadings(
+        _ indices: [Int],
+        in window: NSWindow,
+        inside panel: NSView,
+        s: ScenarioContext
+    ) throws {
         let list = s.ui.views(in: window).first {
             $0.accessibilityRole() == .list && $0.accessibilityLabel() == "Matches" && $0.isDescendant(of: panel)
         }
