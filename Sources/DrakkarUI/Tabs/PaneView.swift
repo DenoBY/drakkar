@@ -330,7 +330,7 @@ package final class PaneView: Surface {
     }
 
     /// `zsh` for `/bin/zsh`; the login shell when Settings has none.
-    static func shellName(_ path: String?) -> String {
+    package static func shellName(_ path: String?) -> String {
         let shell = path ?? ProcessInfo.processInfo.environment["SHELL"] ?? "zsh"
         return (shell as NSString).lastPathComponent
     }

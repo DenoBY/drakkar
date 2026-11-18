@@ -8,9 +8,9 @@ import Foundation
 
 /// The focused claude's usage in the window's status bar, none for a shell; Mine | Off and STATUS BAR in Settings.
 ///
-/// The model, effort, context and limits of the claude of a workspace stand before `N panes` and the shell, the tokens
-/// in the tooltip; a shell in focus leaves the bar as it was. In the smallest window the copy's path is cut first and
-/// the panes give way before the usage folds, its shares whole. Settings › Agents offers Mine | Off for the line under
+/// The model, effort, context and limits of the claude of a workspace stand before the shell, the tokens in the
+/// tooltip; a shell in focus leaves the bar as it was, with no count of panes. In the smallest window the copy's path
+/// is cut first and the shell gives way before the usage folds, its shares whole. Settings › Agents offers Mine | Off for the line under
 /// the prompt, Off by default, and STATUS BAR the parts, Cost not ticked.
 enum StatusBarUsageScenario {
     static let scenario = Scenario(
@@ -60,6 +60,7 @@ enum StatusBarUsageScenario {
         func whole() -> String {
             UsageText.pieces(usage, parts: StatusBarParts()).map(\.text).joined()
         }
+        let shell = PaneView.shellName(s.app.store.settings.shell)
         try await s.step("Look at the status bar") {
         } expect: {
             let start = "Opus 5.5 (Concise) · high · 51% of 1M · 5h 12% → "
@@ -71,8 +72,9 @@ enum StatusBarUsageScenario {
                 "Opus 5.5 (Concise) · 514.8K of 1M tokens · effort high",
                 "the usage's tooltip"
             )
-            let panes = try s.ui.label("1 pane", in: window, inside: try bar(in: window, s: s))
-            try s.check(label.frame.maxX <= panes.frame.minX, "the usage before 1 pane", got: "\(label.frame)")
+            let shellLabel = try s.ui.label(shell, in: window, inside: try bar(in: window, s: s))
+            try s.check(label.frame.maxX <= shellLabel.frame.minX, "the usage before \(shell)", got: "\(label.frame)")
+            try s.check(s.ui.labels("1 pane", in: window).isEmpty, "no count of panes", got: "1 pane")
         }
         await s.shot("agent-in-focus", of: window)
 
@@ -81,7 +83,7 @@ enum StatusBarUsageScenario {
         } expect: {
             try s.check(project.activeTab?.primaryKind == .shell, "a shell tab in front", got: "another tab")
             try s.check((try? usageLabel(in: window, s: s)) == nil, "no usage for a shell", got: "the usage")
-            _ = try s.ui.label("1 pane", in: window, inside: try bar(in: window, s: s))
+            _ = try s.ui.label(shell, in: window, inside: try bar(in: window, s: s))
         }
         try await s.step("Press ⇧⌘[ (Previous Tab)") {
             try s.user.press("{", .command, in: window)
@@ -99,7 +101,7 @@ enum StatusBarUsageScenario {
             for share in ["51%", "5h 12%", "week 29%"] {
                 try s.check(shown.contains(share), "\(share) in the usage", got: shown)
             }
-            // The copy's path is cut first; only then do the panes and the usage give way.
+            // The copy's path is cut first; only then do the shell and the usage give way.
             let path = try s.found(
                 UIProbe.subtree(bar).compactMap { $0 as? NSTextField }.first {
                     !$0.isHidden && $0.stringValue.hasSuffix("ws-1")
@@ -113,9 +115,9 @@ enum StatusBarUsageScenario {
             )
             if shown != whole() {
                 try s.check(
-                    s.ui.labels("1 pane", in: window).isEmpty,
-                    "1 pane given way before the usage folds",
-                    got: "1 pane beside “\(shown)”"
+                    !s.ui.labels(shell, in: window).contains { $0.isDescendant(of: bar) },
+                    "\(shell) given way before the usage folds",
+                    got: "\(shell) beside “\(shown)”"
                 )
             }
             try s.check(

@@ -116,7 +116,7 @@ package final class SidebarView: Surface {
 protocol SidebarPaddedContent: NSView {}
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
-/// bar's, the focused agent's model and limits, panes with the focused one's grid, the shell, and the corner of
+/// bar's, the focused agent's model and limits, the focused pane's grid while it resizes, the shell, and the corner of
 /// background activities.
 ///
 /// In a narrow window the items give way in the order of ``UsageBarFit``; the corner never does.
@@ -127,7 +127,6 @@ package final class StatusBarView: Surface {
     /// Where the copy is, `drakkar/.worktrees/ws-3` or `~/.drakkar/worktrees/drakkar-1a2b3c4d/ws-3`;
     /// layout cuts it in the middle when the bar is short.
     private var locationPath = ""
-    private let panesLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let gridLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let shellLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// Review: the file shown in the diff, relative to the copy, after the branch as a file tab's bar has its path.
@@ -151,7 +150,7 @@ package final class StatusBarView: Surface {
         tasks = project.app.map { ActivityCorner(center: $0.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, branch, usageLabel, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
+        [location, branch, usageLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
         if let tasks { addSubview(tasks) }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -186,12 +185,9 @@ package final class StatusBarView: Surface {
         branch.attributedStringValue =
             project.repository.hasRepositories && workspace.isMain || retired != nil
             ? NSAttributedString() : branchText(project, workspace: workspace)
-        let panes = tab?.orderedPanes.count ?? 0
-        let paneText = panes == 0 ? "no pane" : (panes == 1 ? "1 pane" : "\(panes) panes")
         trackResize(of: tab?.focusedPane)
-        // Panes and the shell belong to terminal tabs, which Review does not show.
+        // The grid and the shell belong to terminal tabs, which Review does not show.
         let inReview = project.mode == .review
-        panesLabel.stringValue = inReview ? "" : paneText
         shellLabel.stringValue = inReview ? "" : PaneView.shellName(project.app?.settings.shell)
         if let grid = tab?.focusedPane?.terminalGrid, showsGrid, !inReview {
             gridLabel.stringValue = "\(grid.columns)×\(grid.rows)"
@@ -303,7 +299,7 @@ package final class StatusBarView: Surface {
         let tasksRoom = tasksStart < barRight ? barRight - tasksStart + Dims.statusGap : 0
         let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
-        let panes = [shellLabel, gridLabel, panesLabel].filter { !$0.stringValue.isEmpty }
+        let shell = [shellLabel, gridLabel].filter { !$0.stringValue.isEmpty }
         // A usage with nothing ticked or reported takes no place; without one nothing gives way to it.
         let usage = self.usage.flatMap { usage in
             UsageText.pieces(usage.report, parts: usage.parts).isEmpty ? nil : usage
@@ -315,16 +311,16 @@ package final class StatusBarView: Surface {
                     left: (locationPath.isEmpty
                         ? 0 : measure(StatusBarFit.shortenings(of: locationPath).last ?? locationPath))
                         + afterWidth,
-                    panes: panes.reduce(0) { $0 + $1.fittingWidth + gap }
+                    shell: shell.reduce(0) { $0 + $1.fittingWidth + gap }
                 ) { fold in
                     measure(UsageText.pieces(usage.report, parts: usage.parts, fold: fold).map(\.text).joined()) + gap
                 }
             } ?? UsageBarFit()
         // A label's frame reaches half its slack past its text.
         var right = tasksRoom > 0 ? tasksStart - Dims.statusGap + Dims.labelSlack / 2 : barRight
-        for label in panes {
-            label.isHidden = !fit.showsPanes
-            guard fit.showsPanes else { continue }
+        for label in shell {
+            label.isHidden = !fit.showsShell
+            guard fit.showsShell else { continue }
             let width = label.fittingWidth
             place(label, x: right - width, height: height, width: width)
             right -= width + gap
