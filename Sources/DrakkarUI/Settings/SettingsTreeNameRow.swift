@@ -71,7 +71,9 @@ struct SettingsTreeNameRow: View {
         .focused($isFocused)
         .frame(height: FlowsSettingsMetrics.treeNameHeight)
         .overlay(alignment: .bottom) { Theme.Color.accent.color.frame(height: 1) }
-        .onAppear { isFocused = true }
+        // Not on appear: SwiftUI calls that before the field's AppKit view is in the window and drops the focus asked
+        // for then, so it stayed where it was, in Search settings.
+        .overlay { WindowArrival { isFocused = true } }
         .onSubmit {
             give()
             isFocused = true
@@ -91,4 +93,33 @@ struct SettingsTreeNameRow: View {
         case (false, false): "File name"
         }
     }
+}
+
+/// Runs `action` as its AppKit view joins a window, over a field laid out before it: the field is in the window then.
+private struct WindowArrival: NSViewRepresentable {
+    var action: () -> Void
+
+    func makeNSView(context: Context) -> WindowArrivalView {
+        let view = WindowArrivalView()
+        view.action = action
+        return view
+    }
+
+    func updateNSView(_ view: WindowArrivalView, context: Context) {
+        view.action = action
+    }
+}
+
+/// The view of ``WindowArrival``; clicks go through it to the field.
+private final class WindowArrivalView: NSView {
+    var action: (() -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { action?() }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func isAccessibilityElement() -> Bool { false }
 }

@@ -110,7 +110,7 @@ struct ConnectionFolderRow: View {
     }
 }
 
-/// A project a folder's menu offers to bind it to.
+/// A project BOUND TO offers to bind a folder or a connection to.
 struct ConnectionFolderProject: Equatable {
     /// The project's folder, as bindings keep it.
     var path: String
@@ -310,18 +310,6 @@ extension SettingsModel {
             bound: Array(binding.projects),
             name: app.connections.projectName(at:)
         )
-    }
-
-    /// The projects a folder's row menu offers under BOUND TO: the open ones in the order of their tabs, then those
-    /// `binding` holds that are closed.
-    func rowMenuBindingProjects(holding binding: ConnectionBinding) -> [ConnectionFolderProject] {
-        var projects = openBindingProjects()
-        let store = app.connections
-        for path in binding.projects.compactMap(ConnectionReach.key).sorted()
-        where !projects.contains(where: { $0.path == path }) {
-            projects.append(ConnectionFolderProject(path: path, name: store.projectName(at: path)))
-        }
-        return projects
     }
 
     /// The projects open in tabs, in their order.

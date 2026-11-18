@@ -157,13 +157,22 @@ struct ConnectionBoundRow: View {
         return parts
     }
 
-    /// Opens BOUND TO under `Change`: every project, the filter on top; a click ticks or unticks one and it stays.
+    /// Opens BOUND TO under `Change`.
     private func open() {
         guard let view = anchor.view, let window = view.window else { return }
+        Self.open(target, model: model, under: view.convert(view.bounds, to: nil), in: window)
+    }
+
+    /// Opens BOUND TO of `target` under `anchor`, in window coordinates: every project, the filter on top; a click
+    /// ticks or unticks one and it stays.
+    static func open(
+        _ target: ConnectionBindingChange.Target,
+        model: SettingsModel,
+        under anchor: NSRect,
+        in window: NSWindow
+    ) {
         model.openMenu = nil
         model.connectionsPage.contextMenu = nil
-        let model = model
-        let target = target
         let menu = ProjectChoiceMenu(
             mode: .multiple(header: "BOUND TO"),
             width: ConnectionsMetrics.boundMenuWidth,
@@ -172,7 +181,9 @@ struct ConnectionBoundRow: View {
                 model.toggleBinding(SettingsConnectionsPage.boundAgent(ofChoice: choice.id), of: target)
             }
         )
-        menu.show(in: window, anchor: view.convert(view.bounds, to: nil), placement: .belowTrailing)
+        let placement: ProjectChoiceMenu.Placement
+        if case .folder = target { placement = .belowLeading } else { placement = .belowTrailing }
+        menu.show(in: window, anchor: anchor, placement: placement)
     }
 }
 
@@ -232,40 +243,6 @@ extension SettingsConnectionsPage {
     /// The agent a row of BOUND TO stands for, by its id: a project's root or Scratch's word.
     static func boundAgent(ofChoice id: String) -> ConnectionTarget {
         id == ConnectionBinding.scratchWord ? .scratch : .project(id)
-    }
-
-    /// The items of BOUND TO in a folder's row menu: the projects, then Scratch, those it is bound to ticked as the
-    /// current items of a menu with a leading slot.
-    ///
-    /// - Parameters:
-    ///   - projects: The projects, in the menu's order.
-    ///   - binding: The folder's binding.
-    /// - Returns: The items.
-    static func boundItems(projects: [ConnectionFolderProject], binding: ConnectionBinding) -> [SettingsMenuItem] {
-        let choices = boundChoices(projects: projects, binding: binding, folder: nil)
-        var items = [SettingsMenuItem(id: "boundHead", label: "Bound to", startsSection: true, isHeader: true)]
-        items += choices.projects.map { choice in
-            SettingsMenuItem(id: boundItemPrefix + choice.id, label: choice.name, isCurrent: choice.isTicked)
-        }
-        let scratch = choices.pinned
-        items.append(
-            SettingsMenuItem(
-                id: boundItemPrefix + scratch.id,
-                label: scratch.name,
-                startsSection: true,
-                isCurrent: scratch.isTicked
-            )
-        )
-        return items
-    }
-
-    /// The start of the id of an item of BOUND TO; the rest is a project's root or Scratch's word.
-    static let boundItemPrefix = "bound:"
-
-    /// The agent an item of BOUND TO stands for, `nil` for another item.
-    static func boundAgent(of id: String) -> ConnectionTarget? {
-        guard id.hasPrefix(boundItemPrefix) else { return nil }
-        return boundAgent(ofChoice: String(id.dropFirst(boundItemPrefix.count)))
     }
 }
 

@@ -92,13 +92,16 @@ final class ConnectionsDialogs {
     }
 
     private func showAdd(_ draft: ConnectionAddDraft, _ dialog: ConnectionsDialog) {
-        let body = ConnectionAddBody(draft: draft, naming: naming)
+        let folder = draft.folder
+        let body = ConnectionAddBody(draft: draft) { [store] in
+            ConnectionNaming(snapshot: store.snapshot, folder: folder)
+        }
         presentForm(
             dialog,
             FormLook(title: "Add connection", width: ConnectionDialogMetrics.addWidth, actionWord: "add"),
             body: body
         ) { [weak self] (input: ConnectionFormInput) async throws(AutomationActionError) in
-            try await self?.add(input)
+            try await self?.add(input, in: folder)
         }
         Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
     }
@@ -282,37 +285,49 @@ final class ConnectionsDialogs {
         view.show(in: window, focus: focus)
     }
 
-    private func add(_ input: ConnectionFormInput) async throws(AutomationActionError) {
+    /// Adds what the form holds, in `folder` when one is given; the folder opens to show it.
+    private func add(_ input: ConnectionFormInput, in folder: String?) async throws(AutomationActionError) {
+        // `connection` under its full name in the folder.
+        func filed(_ connection: Connection) -> Connection {
+            var connection = connection
+            connection.name = ConnectionName.full(connection.name, in: folder)
+            return connection
+        }
+        if let folder { state.collapsedFolders.remove(folder) }
         switch input.mode {
         case .mcp:
-            for server in input.servers {
+            let servers = input.servers.map(filed)
+            for server in servers {
                 for secret in server.secretNames {
                     try await store.setValue(input.secretValues[secret] ?? "", for: secret, in: server.name)
                 }
                 try await store.save(server, replacing: nil)
             }
-            guard let first = input.servers.first else { return }
+            guard let first = servers.first else { return }
             state.select(first.name)
-            let title = input.servers.count > 1 ? "Added \(input.servers.count)" : "\(first.name) added"
+            let title = servers.count > 1 ? "Added \(servers.count)" : "\(first.name) added"
             tell(title, detail: ConnectionsPage.noticeOfTools)
         case .secret:
-            let secret = try Self.checked { () throws(ConnectionConfigError) in try Connection.secret(name: input.name)
-            }
-            try await store.setValue(input.value, for: secret.name, in: secret.name)
+            let made = try Self.checked { () throws(ConnectionConfigError) in try Connection.secret(name: input.name) }
+            let secret = filed(made)
+            // The value goes by the name the scripts see it under, the folder left out.
+            try await store.setValue(input.value, for: made.name, in: secret.name)
             try await store.save(secret, replacing: nil)
             state.select(secret.name)
             tell("\(secret.name) added", detail: "Pick it for a script in an automation.")
         case .ssh:
             let key = input.key ?? .pasted
-            let server = try Self.checked { () throws(ConnectionConfigError) in
-                try Connection.ssh(
-                    name: input.name,
-                    host: input.host,
-                    port: input.port,
-                    user: input.user,
-                    key: Self.serverKey(key)
-                )
-            }
+            let server = filed(
+                try Self.checked { () throws(ConnectionConfigError) in
+                    try Connection.ssh(
+                        name: input.name,
+                        host: input.host,
+                        port: input.port,
+                        user: input.user,
+                        key: Self.serverKey(key)
+                    )
+                }
+            )
             try await store.setSSHKey(
                 key == .pasted ? input.keyText : nil,
                 passphrase: input.passphrase,

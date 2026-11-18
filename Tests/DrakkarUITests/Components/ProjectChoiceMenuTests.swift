@@ -183,6 +183,19 @@ struct ProjectChoiceMenuTests {
         _ = menu.control(try field(of: menu), textView: NSTextView(), doCommandBy: selector)
     }
 
+    @Test("A project's row is as wide as the list, its note inside the menu")
+    func rowsFitTheList() throws {
+        let menu = show(
+            .multiple(header: "BOUND TO"),
+            projects: Self.choices(count: 3),
+            pinned: ProjectChoice(id: "scratch", name: "Scratch")
+        )
+        let scroll = try #require(Self.subtree(menu).compactMap { $0 as? NSScrollView }.first)
+        let rows = Self.rows(of: menu).filter { $0.isDescendant(of: scroll) }
+        #expect(rows.count == 3)
+        #expect(rows.allSatisfy { $0.frame.width == 260 - DesignTokens.Space.s6 * 2 })
+    }
+
     @Test("Ten projects in sight, the rest scroll; the field, BOUND TO and Scratch stay outside the list")
     func tenRowsScroll() throws {
         let menu = show(

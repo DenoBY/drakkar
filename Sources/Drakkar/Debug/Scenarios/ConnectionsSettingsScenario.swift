@@ -68,9 +68,11 @@ enum ConnectionsSettingsScenario {
         summary:
             "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
             + "JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders in "
+            + "from outside waits for Allow, read-only; Secret, SSH with Retry, delete in use with Undo, Import; a new "
+            + "folder's name takes the keyboard from Search settings; Add in a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
-            + "from its menu, asking first while automations of none use it, its chip, the panel's line and Undo; a "
+            + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
+            + "Undo; a "
             + "move into a bound folder asks the same and has Undo; BOUND TO under Change offers a closed project of "
             + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes"
     ) { s in
@@ -714,7 +716,7 @@ enum ConnectionsSettingsScenario {
         connections: ConnectionsStore,
         live: URL
     ) async throws {
-        try await startFolder(s, settings: settings)
+        try await startFolder(s, settings: settings, shot: "new-folder-focus")
         try await s.step("Type Prod and press ↵") {
             s.user.type("Prod\n", in: settings)
         } expect: {
@@ -763,6 +765,7 @@ enum ConnectionsSettingsScenario {
             try s.check(names == ["prod", "empty"], "prod and an empty folder", got: "\(names)")
             _ = try folderRow("empty", s, in: settings)
         }
+        try await addInFolder(s, settings: settings, connections: connections)
 
         try await s.step("Right-click edge-logs") {
             try s.user.showMenu(of: try rowMenu("edge-logs", s, in: settings))
@@ -822,6 +825,64 @@ enum ConnectionsSettingsScenario {
         await s.shot("folder-collapsed", of: settings)
     }
 
+    /// Add in a folder's menu, after Rename, offers what Add under the list does; the connection it adds goes into
+    /// that folder.
+    private static func addInFolder(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        try await s.step("Right-click the folder empty") {
+            try s.user.showMenu(of: try rowMenu("empty", s, in: settings))
+        } expect: {
+            for item in ["Rename", "Bound to…"] { _ = try s.ui.accessibleButton(item, in: settings) }
+            try s.check(menuAdd(s, in: settings) != nil, "Add in the menu", got: "not there")
+            try s.check(!s.ui.showsText("BOUND TO", in: settings), "no list of projects", got: "shown")
+        }
+        await s.shot("folder-menu", of: settings)
+        try await s.step("Choose Add") {
+            try s.user.press(try s.found(menuAdd(s, in: settings), "Add in the menu"))
+        } expect: {
+            for item in ["Add connection", "New Folder"] { _ = try s.ui.accessibleButton(item, in: settings) }
+        }
+        await s.shot("folder-menu-add", of: settings)
+        try await s.step("Choose Add connection") {
+            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog("Add connection", in: settings)
+        }
+        try await s.step("Pick Secret") {
+            try s.user.press(try segment("Secret", s, in: settings))
+        } expect: {
+            _ = try field("Value", s, in: settings)
+        }
+        try await s.step("Type a name and a value") {
+            try s.user.focus(try field("Name", s, in: settings).field)
+            s.user.type("IN_EMPTY", in: settings)
+            try s.user.focus(try field("Value", s, in: settings).field)
+            s.user.type("in-empty-value", in: settings)
+        } expect: {
+            try requireAdd(s, enabled: true, in: settings)
+        }
+        try await s.step("Click Add") {
+            try s.user.press(try s.ui.button("Add", in: settings))
+        } expect: {
+            try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
+            try s.check(connections.entry(named: "empty.IN_EMPTY") != nil, "IN_EMPTY in empty", got: "not there")
+            try s.check(connections.entry(named: "IN_EMPTY") == nil, "none outside folders", got: "there")
+            let hasValue = try await connections.hasValue("IN_EMPTY", in: "empty.IN_EMPTY")
+            try s.check(hasValue, "its value in Keychain", got: "none")
+            _ = try rowMenu("empty.IN_EMPTY", s, in: settings)
+        }
+    }
+
+    /// Add of a folder's menu: the Add under the list reads the same and lies lower.
+    private static func menuAdd(_ s: ScenarioContext, in window: NSWindow) -> AccessibleElement? {
+        let adds = s.ui.accessibleButtons("Add", in: window)
+        guard adds.count > 1 else { return nil }
+        return adds.max { ($0.object.accessibilityFrame?().minY ?? 0) < ($1.object.accessibilityFrame?().minY ?? 0) }
+    }
+
     // MARK: - A folder of one project
 
     /// The folder prod, which the automations of no project use, bound to the open project primrose from its menu:
@@ -849,15 +910,23 @@ enum ConnectionsSettingsScenario {
         try await s.step("Right-click the folder prod") {
             try s.user.showMenu(of: try rowMenu("prod", s, in: settings))
         } expect: {
+            _ = try s.ui.accessibleButton("Bound to…", in: settings)
+        }
+        try await s.step("Choose Bound to…") {
+            try s.user.press(try s.ui.accessibleButton("Bound to…", in: settings))
+        } expect: {
             try s.check(s.ui.showsText("BOUND TO", in: settings), "the Bound to heading", got: "not shown")
-            let scratch = try s.ui.accessibleButton("Scratch", in: settings)
-            try s.check(!scratch.isSelected, "Scratch not ticked", got: "ticked")
-            let item = try s.ui.accessibleButton(name, in: settings)
-            try s.check(!item.isSelected, "\(name) not ticked", got: "ticked")
+            let titles = s.ui.projectChoiceTitles(in: settings)
+            try s.check(titles.first == name, "the open project \(name) first", got: "\(titles)")
+            try s.check(titles.last == ConnectionsStore.scratchName, "Scratch last", got: "\(titles)")
+            let scratch = try s.ui.menuItem(ConnectionsStore.scratchName, in: settings)
+            try s.check(!scratch.isAccessibilitySelected(), "Scratch not ticked", got: "ticked")
+            let item = try s.ui.menuItem(name, in: settings)
+            try s.check(!item.isAccessibilitySelected(), "\(name) not ticked", got: "ticked")
         }
         await s.shot("folder-project-menu", of: settings)
         try await s.step("Choose \(name)") {
-            try s.user.press(try s.ui.accessibleButton(name, in: settings))
+            try s.user.press(try s.ui.menuItem(name, in: settings))
         } expect: {
             _ = try s.ui.requireDialog("Bind prod to \(name)?", in: settings)
             for user in users {
@@ -1189,19 +1258,30 @@ enum ConnectionsSettingsScenario {
     }
 
     /// New Folder in the menu of Add, the name's field taking the focus in the list.
-    private static func startFolder(_ s: ScenarioContext, settings: NSWindow) async throws {
+    private static func startFolder(_ s: ScenarioContext, settings: NSWindow, shot: String? = nil) async throws {
+        try await s.step("Click Search settings") {
+            try s.user.focus(try searchField(s, in: settings))
+        } expect: {
+            let search = try searchField(s, in: settings)
+            try s.check(search.currentEditor() != nil, "the search focused", got: s.ui.focus(in: settings))
+        }
         try await chooseAdd("New Folder", s, settings: settings)
         try await s.step("Look at the name's field") {
         } expect: {
             try s.check(s.ui.showsText("New folder name", in: settings), "the name's field", got: "not there")
             try s.check(s.ui.showsText("↵ create · Esc cancel", in: settings), "the key hint", got: "no hint")
-        }
-        try await s.step("Click the name") {
-            try s.user.focus(try folderNameField(s, in: settings))
-        } expect: {
             let field = try folderNameField(s, in: settings)
             try s.check(field.currentEditor() != nil, "the name focused", got: s.ui.focus(in: settings))
         }
+        if let shot { await s.shot(shot, of: settings) }
+    }
+
+    private static func searchField(_ s: ScenarioContext, in window: NSWindow) throws -> NSTextField {
+        let fields = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+        let field = fields.first {
+            ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "Search settings"
+        }
+        return try s.found(field, "the field Search settings")
     }
 
     /// Opens Add under the list and chooses `item` in its menu.

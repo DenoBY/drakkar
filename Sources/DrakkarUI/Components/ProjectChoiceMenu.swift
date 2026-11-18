@@ -274,6 +274,8 @@ package final class ProjectChoiceMenu: Surface, OverlayMenu {
         pinnedRow?.removeFromSuperview()
         rows = [:]
         let width = menuWidth - DesignTokens.Space.s6 * 2
+        // Wide before the rows go in: widened after, it would widen each row by as much again, past the menu's edge.
+        content.frame.size.width = width
         var y: CGFloat = 0
         let shown = list.shown
         for choice in shown {

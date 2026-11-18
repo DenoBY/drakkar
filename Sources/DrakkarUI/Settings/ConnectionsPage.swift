@@ -361,20 +361,30 @@ enum ConnectionForm {
 struct ConnectionNaming {
     var connections: [Connection] = []
     var folders: [String] = []
+    /// The folder a new connection goes to, `nil` for the top level.
+    var folder: String?
 
     /// The connections and folders `snapshot` shows, the connection `renaming` left out.
-    init(snapshot: ConnectionsSnapshot, renaming: String? = nil) {
+    init(snapshot: ConnectionsSnapshot, renaming: String? = nil, folder: String? = nil) {
         connections = snapshot.shownConnections.filter { $0.name != renaming }
         folders = snapshot.folders.map(\.name)
+        self.folder = folder
     }
 
-    init(connections: [Connection] = [], folders: [String] = []) {
+    init(connections: [Connection] = [], folders: [String] = [], folder: String? = nil) {
         self.connections = connections
         self.folders = folders
+        self.folder = folder
     }
 
-    /// Why `name`, a full name, can't be taken by a connection of `kind`.
+    /// Why `name`, a full name outside a folder and a short one in ``folder``, can't be taken by a connection of
+    /// `kind`.
     func problem(_ name: String, kind: ConnectionKind) -> ConnectionNameProblem? {
-        ConnectionName.problem(naming: name, kind: kind, among: connections, folders: folders)
+        ConnectionName.problem(
+            naming: ConnectionName.full(name, in: folder),
+            kind: kind,
+            among: connections,
+            folders: folders
+        )
     }
 }

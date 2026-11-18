@@ -309,24 +309,24 @@ struct ConnectionFoldersListTests {
         #expect(outside.filter(\.isCurrent).isEmpty)
     }
 
-    @Test("A folder's menu offers BOUND TO, each project then Scratch, its own ticked, between Rename and Delete")
-    func folderProjectItems() {
-        let projects = [
-            ConnectionFolderProject(path: "/p/drakkar", name: "Drakkar"),
-            ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
-        ]
-        let none = SettingsConnectionsPage.folderMenuItems(projects: projects, binding: .none)
-        #expect(none.map(\.label) == ["Rename", "Bound to", "Drakkar", "Primrose", "Scratch", "Delete"])
-        #expect(none.first { $0.label == "Bound to" }?.isHeader == true)
-        #expect(none.filter(\.isCurrent).isEmpty)
-        #expect(none.filter(\.startsSection).map(\.label) == ["Bound to", "Scratch", "Delete"])
+    @Test("A folder's menu: Rename, Add with the items of Add under the list, Bound to…, Delete")
+    func folderMenuItems() {
+        let items = SettingsConnectionsPage.folderMenuItems
+        #expect(items.map(\.label) == ["Rename", "Add", "Bound to…", "Delete"])
+        #expect(items.filter(\.startsSection).map(\.label) == ["Delete"])
+        let add = items.first { $0.label == "Add" }?.submenu ?? []
+        #expect(add.map(\.label) == ["Add connection", "New Folder"])
+        #expect(Set(add.map(\.id)).count == 2 && !add.contains { items.map(\.id).contains($0.id) })
+    }
 
-        let bound = SettingsConnectionsPage.folderMenuItems(
-            projects: projects,
-            binding: ConnectionBinding(projects: ["/p/primrose"], scratch: true)
-        )
-        #expect(bound.filter(\.isCurrent).map(\.label) == ["Primrose", "Scratch"])
-        #expect(bound.allSatisfy { !$0.isCurrent || $0.icon == nil })
+    @Test("A new connection's name in a folder is checked against that folder's names only")
+    func namingInFolder() {
+        let secret = Connection(name: "prod.TOKEN", kind: .secret)
+        let inProd = ConnectionNaming(connections: [secret], folders: ["prod"], folder: "prod")
+        #expect(inProd.problem("TOKEN", kind: .secret) != nil)
+        #expect(inProd.problem("OTHER", kind: .secret) == nil)
+        let outside = ConnectionNaming(connections: [secret], folders: ["prod"])
+        #expect(outside.problem("TOKEN", kind: .secret) == nil)
     }
 
     @Test("BOUND TO of a connection in a folder: the folder's projects ticked, grey and from folder; its own ticked")
@@ -348,7 +348,6 @@ struct ConnectionFoldersListTests {
         #expect(choices.projects.filter(\.isTicked).map(\.name) == ["Primrose", "Shop"])
         #expect(SettingsConnectionsPage.boundAgent(ofChoice: choices.projects[1].id) == .project("/p/shop"))
         #expect(SettingsConnectionsPage.boundAgent(ofChoice: choices.pinned.id) == .scratch)
-        #expect(SettingsConnectionsPage.boundAgent(of: "rename") == nil)
     }
 
     @Test("BOUND TO lists the open projects in tab order, then every other known one and the bound closed ones A–Z")

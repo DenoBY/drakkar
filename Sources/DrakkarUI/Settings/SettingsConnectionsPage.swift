@@ -108,6 +108,8 @@ enum ConnectionMenu {
 struct SettingsConnectionsPage: View {
     var model: SettingsModel
     @State private var menuHeight: CGFloat = 0
+    /// The page's AppKit view, which BOUND TO of a folder's menu hangs from.
+    @State private var pageAnchor = MenuAnchorBox()
     @Environment(\.settingsFonts) private var fonts
 
     private var store: ConnectionsStore { model.app.connections }
@@ -149,6 +151,7 @@ struct SettingsConnectionsPage: View {
         .overlay(alignment: .topLeading) { dragOverlay }
         .overlay(alignment: .topLeading) { contextMenu }
         .coordinateSpace(.named(Self.space))
+        .background(MenuAnchor(box: pageAnchor))
         .background(Theme.Color.surfaceChrome.color)
         .onChange(of: shownEntry?.name, initial: true) { _, shown in
             if state.checksShownRow, let shown { store.checkOnce(shown) }
@@ -301,20 +304,27 @@ struct SettingsConnectionsPage: View {
         ) {
             SettingsMenu(items: Self.addItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
                 model.openMenu = nil
-                switch id {
-                case Self.newFolderItem: model.newConnectionFolder()
-                default: model.openAddConnection()
-                }
+                pickAdd(id, in: nil)
             }
         }
     }
 
     private static let newFolderItem = "newFolder"
+    private static let addConnectionItem = "connection"
 
+    /// The items of Add, under the list and in a folder's menu.
     private static let addItems = [
-        SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
+        SettingsMenuItem(id: addConnectionItem, label: "Add connection", icon: Icon.link.pathData),
         SettingsMenuItem(id: newFolderItem, label: "New Folder", icon: Icon.folder.pathData),
     ]
+
+    /// Does what an item of Add says: a connection goes into `folder`, `nil` for the top level.
+    private func pickAdd(_ id: String, in folder: String?) {
+        switch id {
+        case Self.newFolderItem: model.newConnectionFolder()
+        default: model.openAddConnection(in: folder)
+        }
+    }
 
     // MARK: - Dragging
 
@@ -447,7 +457,7 @@ struct SettingsConnectionsPage: View {
         if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
             GeometryReader { page in
                 SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
-                    pick(id, on: menu.target)
+                    pick(id, on: menu.target, at: menu.point)
                 }
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) {
@@ -479,8 +489,7 @@ struct SettingsConnectionsPage: View {
             )
         case .folder(let name):
             guard folders.contains(where: { $0.name == name }) else { return nil }
-            let binding = store.snapshot.bindings.folder(name)
-            return Self.folderMenuItems(projects: model.rowMenuBindingProjects(holding: binding), binding: binding)
+            return Self.folderMenuItems
         }
     }
 
@@ -532,34 +541,35 @@ struct SettingsConnectionsPage: View {
     private static let moveItemPrefix = "move:"
     private static let unfileItem = "unfile"
 
-    /// The items of a folder's menu: BOUND TO, the projects and Scratch it is bound to ticked; what it holds stays
-    /// when it goes, so it goes without asking.
-    ///
-    /// - Parameters:
-    ///   - projects: The projects the menu offers, in its order.
-    ///   - binding: Who it is bound to.
-    /// - Returns: The items.
-    static func folderMenuItems(projects: [ConnectionFolderProject], binding: ConnectionBinding) -> [SettingsMenuItem] {
-        var items = [SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData)]
-        items += boundItems(projects: projects, binding: binding)
-        items.append(
-            SettingsMenuItem(
-                id: "deleteFolder",
-                label: "Delete",
-                isDanger: true,
-                startsSection: true,
-                icon: Icon.trash.pathData
-            )
-        )
-        return items
-    }
+    /// The items of a folder's menu: Add with Add's own items, whose connection goes into the folder; Bound to…,
+    /// which opens BOUND TO with every project; what it holds stays when it goes, so it goes without asking.
+    static let folderMenuItems = [
+        SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
+        SettingsMenuItem(
+            id: "addInFolder",
+            label: "Add",
+            icon: Icon.plus.pathData,
+            submenu: addItems.map { item in
+                var item = item
+                item.id = addInFolderPrefix + item.id
+                return item
+            }
+        ),
+        SettingsMenuItem(id: boundToItem, label: "Bound to…", icon: Icon.link.pathData),
+        SettingsMenuItem(
+            id: "deleteFolder",
+            label: "Delete",
+            isDanger: true,
+            startsSection: true,
+            icon: Icon.trash.pathData
+        ),
+    ]
 
-    private func pick(_ id: String, on target: ConnectionContextMenu.Target) {
-        // BOUND TO stays open: each click turns one more in or out, Esc or a click elsewhere closes it.
-        if let agent = Self.boundAgent(of: id) {
-            toggle(agent, on: target)
-            return
-        }
+    /// The start of the id of an item of a folder's Add; the rest is the id of Add's item.
+    private static let addInFolderPrefix = "add:"
+    private static let boundToItem = "boundTo"
+
+    private func pick(_ id: String, on target: ConnectionContextMenu.Target, at point: CGPoint) {
         model.openMenu = nil
         state.contextMenu = nil
         switch target {
@@ -567,19 +577,30 @@ struct SettingsConnectionsPage: View {
             guard let entry = store.entry(named: name) else { return }
             pick(id, on: entry)
         case .folder(let name):
+            if id.hasPrefix(Self.addInFolderPrefix) {
+                pickAdd(String(id.dropFirst(Self.addInFolderPrefix.count)), in: name)
+                return
+            }
             switch id {
             case "renameFolder": state.folderNaming = ConnectionFolderNaming(folder: name, name: name)
+            case Self.boundToItem: openBoundTo(of: name, at: point)
             case "deleteFolder": model.deleteConnectionFolder(name)
             default: break
             }
         }
     }
 
-    private func toggle(_ agent: ConnectionTarget, on target: ConnectionContextMenu.Target) {
-        switch target {
-        case .folder(let name): model.toggleBinding(agent, of: .folder(name))
-        case .connection: break
-        }
+    /// Opens BOUND TO of `folder` under its header, as `Change` in its panel does; under `point`, where the menu
+    /// opened, while the header is out of sight.
+    private func openBoundTo(of folder: String, at point: CGPoint) {
+        guard let page = pageAnchor.view, let window = page.window else { return }
+        let header =
+            state.rowFrames[ConnectionListRow.folder(name: folder, count: 0, isExpanded: true).id]
+            ?? CGRect(origin: point, size: .zero)
+        // The page's coordinates run down from its top, the anchor view's may run up.
+        let y = page.isFlipped ? header.minY : page.bounds.height - header.maxY
+        let rect = NSRect(x: header.minX, y: y, width: header.width, height: header.height)
+        ConnectionBoundRow.open(.folder(folder), model: model, under: page.convert(rect, to: nil), in: window)
     }
 
     private func pick(_ id: String, on entry: ConnectionEntry) {
@@ -820,9 +841,12 @@ extension SettingsModel {
         )
     }
 
-    /// Opens Add connection, from this page or an automation's Tools tab.
-    package func openAddConnection() {
-        connectionsPage.dialog = .add(ConnectionAddDraft())
+    /// Opens Add connection, from this page or an automation's Tools tab; what it adds goes into `folder`, `nil` for
+    /// the top level.
+    package func openAddConnection(in folder: String? = nil) {
+        var draft = ConnectionAddDraft()
+        draft.folder = folder
+        connectionsPage.dialog = .add(draft)
     }
 
     /// Opens the menu of a row as a right click near its start does.

@@ -36,6 +36,8 @@ package struct ConnectionAddDraft: Sendable, Hashable {
     package var key: ConnectionKeyChoice?
     package var keyText = ""
     package var value = ""
+    /// The folder the new connection goes to, `nil` for the top level.
+    package var folder: String?
 
     package init(
         mode: ConnectionAddMode = .mcp,
