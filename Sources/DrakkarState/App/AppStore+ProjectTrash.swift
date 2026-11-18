@@ -252,12 +252,22 @@ extension AppStore {
         // Opened again meanwhile with Open folder: the user wants it, and it stays.
         if knownProject(at: root) != nil || project(at: root) != nil {
             outcome = .over
-        } else if let machine = record.machine {
-            outcome = await purgeOnServer(record, machine)
         } else {
-            outcome = await purgeOnThisMac(record)
+            let server = record.machine.flatMap(machines.serverName(of:))
+            purgeActivities[id] = activities.begin(
+                "Erasing \(record.project.name)",
+                on: server.map(ActivityMachine.server) ?? .thisMac,
+                place: record.project.name,
+                by: .automatic,
+                afterQuit: .catchesUpOnLaunch
+            )
+            if let machine = record.machine {
+                outcome = await purgeOnServer(record, machine)
+            } else {
+                outcome = await purgeOnThisMac(record)
+            }
         }
-        onProjectPurge?(ProjectPurgeProgress(id: id, name: record.project.name, step: .ended))
+        tellPurge(ProjectPurgeProgress(id: id, name: record.project.name, step: .ended))
         // Stopped by quitting: the record stays, and the next launch goes on from where it is.
         guard !Task.isCancelled else { return }
         switch outcome {
@@ -270,6 +280,28 @@ extension AppStore {
         }
     }
 
+    /// Tells a step of a purge: ``onProjectPurge`` gets it first, then the corner's activity shows it; the end takes
+    /// the activity out of the corner.
+    private func tellPurge(_ progress: ProjectPurgeProgress) {
+        onProjectPurge?(progress)
+        let activity = purgeActivities[progress.id]
+        switch progress.step {
+        case .teardown(let index, let count):
+            activity?.update {
+                $0.title = "Erasing \(progress.name) · teardown \(index) of \(count)"
+                $0.progress = .steps(index - 1, of: count + 1)
+            }
+        case .folder:
+            activity?.update {
+                $0.title = "Erasing \(progress.name)"
+                $0.detail = "the folder"
+                if case .steps(_, let total)? = $0.progress { $0.progress = .steps(total - 1, of: total) }
+            }
+        case .ended:
+            purgeActivities.removeValue(forKey: progress.id)?.end()
+        }
+    }
+
     private func purgeOnThisMac(_ record: TrashedProjectRecord) async -> PurgeOutcome {
         let root = record.project.root
         guard await folderExists(root) else {
@@ -279,7 +311,7 @@ extension AppStore {
         if let stayed = await eraseWorkspaces(of: record, services: services, client: machines.thisMac.client) {
             return stayed
         }
-        onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
+        tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
         do {
             try await HostProjectFiles(client: machines.thisMac.client).trash(root)
         } catch {
@@ -294,7 +326,7 @@ extension AppStore {
         let root = record.project.root
         guard let (services, client) = machineParts(of: root, on: machine) else { return .notReached }
         if let stayed = await eraseWorkspaces(of: record, services: services, client: client) { return stayed }
-        onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
+        tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: .folder))
         let places = HostPlaces(client: client)
         let path = root.path(percentEncoded: false)
         do {
@@ -343,7 +375,7 @@ extension AppStore {
         let preferences = await loadPreferences(of: root, on: record.machine, services: services)
         for (index, entry) in going.enumerated() {
             let step = ProjectPurgeProgress.Step.teardown(index: index + 1, count: going.count)
-            onProjectPurge?(ProjectPurgeProgress(id: record.id, name: record.project.name, step: step))
+            tellPurge(ProjectPurgeProgress(id: record.id, name: record.project.name, step: step))
             // A copy inside a workspace went with it.
             guard await services.files.isFolder(entry.worktree.path) == true else { continue }
             let name = entry.worktree.path.lastPathComponent

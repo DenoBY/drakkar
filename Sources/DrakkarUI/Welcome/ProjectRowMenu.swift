@@ -127,6 +127,16 @@ final class ProjectRowMenu {
         if let open = app.project(at: root), !open.runningSetups.isEmpty || !open.runningFullSetups.isEmpty {
             return "Its setup is running; try again once it ends"
         }
+        // The user's own work on it that can still be stopped, such as Add to or a Move of its workspace: the purge
+        // would pull the folder from under it.
+        let name = app.knownProject(at: root)?.name
+        if let name,
+            let running = app.activities.activities.first(where: {
+                $0.place == name && $0.starter == .user && $0.cancel != nil
+            })
+        {
+            return "\(running.title) runs; try again once it ends"
+        }
         if app.workspaceGroups.contains(where: { PathKey.normalized($0.root) == PathKey.normalized(root) }) {
             return "Delete its workspaces of several repositories first"
         }

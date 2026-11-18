@@ -214,6 +214,8 @@ package final class AppStore {
     @ObservationIgnored var projectPurges: [UUID: Task<Void, Never>] = [:]
     /// The records of ``trashedProjects`` whose purge runs now: their Undo is over.
     @ObservationIgnored var purgingProjects: Set<UUID> = []
+    /// The corner's activities of the purges that run, by record.
+    @ObservationIgnored var purgeActivities: [UUID: ActivityHandle] = [:]
     /// Gets each step of a project's purge as it goes, and its end.
     @ObservationIgnored package var onProjectPurge: ((ProjectPurgeProgress) -> Void)?
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.

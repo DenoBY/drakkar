@@ -96,6 +96,26 @@ struct ProjectRemovalTests {
         #expect(store.knownProjects == [original])
     }
 
+    @Test("A purge shows in the corner while it runs and leaves it at its end, which the hook hears")
+    func purgeActivity() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        let store = harness.store
+        let gone = Project(root: folder("/nowhere/gone"))
+        var steps: [ProjectPurgeProgress.Step] = []
+        var shown: [String] = []
+        store.onProjectPurge = { progress in
+            steps.append(progress.step)
+            shown += store.activities.activities.map(\.title)
+        }
+        store.trashedProjects = [TrashedProjectRecord(project: gone, index: 0, purgeAt: Date(timeIntervalSince1970: 0))]
+        store.schedulePurges()
+        #expect(await eventually { store.trashedProjects.isEmpty })
+        #expect(steps == [.ended])
+        #expect(shown == ["Erasing gone"])
+        #expect(store.activities.activities.isEmpty)
+    }
+
     @Test("A purge whose project was opened again meanwhile leaves everything and drops its record")
     func purgeOfReopened() async throws {
         let harness = Harness()

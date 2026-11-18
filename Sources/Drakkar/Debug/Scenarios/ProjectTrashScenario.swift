@@ -22,6 +22,7 @@ enum ProjectTrashScenario {
             "Sources/DrakkarUI/Window/ProjectClosing.swift",
             "Sources/DrakkarUI/Window/TitleBarView.swift",
             "Sources/DrakkarHost/Files/DiskFiles+Folders.swift",
+            "Sources/DrakkarState/App/ActivityCenter.swift",
         ).adding(Scenarios.notices, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Two projects in one window, doomed with a workspace and a teardown: its row's menu under \"+\", Move to "
@@ -41,7 +42,7 @@ enum ProjectTrashScenario {
             try s.check(
                 project.saveWorkspaceSettings(
                     setup: nil,
-                    teardown: "touch '\(marker.path(percentEncoded: false))'",
+                    teardown: "sleep 4; touch '\(marker.path(percentEncoded: false))'",
                     copy: shown.copy,
                     shown: shown
                 ),
@@ -104,6 +105,17 @@ enum ProjectTrashScenario {
         }
         try await openTrashDialog(of: "doomed", in: window, s: s)
         try await confirm(in: window, s: s)
+        try await s.step("Wait for the purge to show in the corner", within: .seconds(30)) {
+        } expect: {
+            let corner = try s.ui.activityCorner(in: window)
+            let told = corner.accessibilityValue() as? String ?? ""
+            try s.check(
+                told.hasPrefix("Erasing doomed · teardown 1 of 1"),
+                "the purge's teardown in the corner",
+                got: told
+            )
+        }
+        await s.shot("purge-in-corner", of: window)
         try await s.step("Wait for the purge", within: .seconds(60)) {
         } expect: {
             try s.check(s.app.store.trashedProjects.isEmpty, "the purge over", got: "it waits or runs")
@@ -115,6 +127,7 @@ enum ProjectTrashScenario {
             try s.check(binned.contains { $0.hasSuffix("-doomed") }, "the folder in the Trash", got: "\(binned)")
             try s.check(s.app.store.savedLayout(for: doomed) == nil, "its saved tabs erased", got: "kept")
             try s.check(s.app.store.knownProject(at: doomed) == nil, "doomed off the list", got: "listed")
+            try s.check(s.ui.hasNoActivityCorner(in: window), "the corner empty again", got: "the corner")
         }
     }
 
