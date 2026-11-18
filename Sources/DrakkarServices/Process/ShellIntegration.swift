@@ -65,6 +65,16 @@ package struct ShellIntegration: Sendable, Hashable {
         "BASH_FUNC_\(name)%%"
     }
 
+    /// The name of the function that wraps ssh.
+    static let ssh = "ssh"
+
+    /// The shell function behind `ssh`, which goes out with `xterm-256color` for Ghostty's `TERM`.
+    ///
+    /// A server rarely has terminfo for Ghostty's `TERM`, and its shell then can't erase or move the cursor. Ghostty's own `ssh-env` runs
+    /// `ghostty +ssh`, which libghostty doesn't have.
+    static let sshFunctionBody =
+        #"if [ "${TERM-}" = xterm-ghostty ]; then TERM=xterm-256color command ssh "$@"; else command ssh "$@"; fi"#
+
     /// The shell function behind `name`: its shim while it exists, the plain command otherwise.
     static func functionBody(_ name: String) -> String {
         #"if [ -x "${DRAKKAR_BIN-}/\#(name)" ]; then "$DRAKKAR_BIN/\#(name)" "$@"; else command \#(name) "$@"; fi"#
@@ -102,6 +112,7 @@ package struct ShellIntegration: Sendable, Hashable {
             variables[Self.bashFunction(command.name)] = "() { \(Self.functionBody(command.name)); }"
             for name in command.emptiedVariables { variables[name] = "" }
         }
+        variables[Self.bashFunction(Self.ssh)] = "() { \(Self.sshFunctionBody); }"
         if Self.isZsh(shell ?? inherited["SHELL"]) {
             variables["ZDOTDIR"] = zshDirectory.path(percentEncoded: false).trimmingSuffix("/")
             if let original = inherited["ZDOTDIR"] { variables[Self.ghosttyZdotdir] = original }
@@ -137,7 +148,8 @@ package struct ShellIntegration: Sendable, Hashable {
         try Self.write(zshenv, to: zshDirectory.appending(path: ".zshenv"), permissions: 0o644)
     }
 
-    /// zsh startup file in `ZDOTDIR`: defines a function per command, then goes on as zsh would have.
+    /// zsh startup file in `ZDOTDIR`: defines a function per command and `ssh`, then goes on as zsh would have; the
+    /// user's rc files come later, so an alias or function of theirs of the same name wins.
     ///
     /// libghostty applies the pane's variables after its shell integration, so this `ZDOTDIR`
     /// replaces Ghostty's. The file points `ZDOTDIR` back at Ghostty's folder and sources its
@@ -145,10 +157,12 @@ package struct ShellIntegration: Sendable, Hashable {
     /// `.zshenv`. Without Ghostty's folder it does the same itself.
     var zshenv: String {
         let names = commands.map(\.name).joined(separator: ", ")
-        let functions = commands.map { "  \($0.name)() { \(Self.functionBody($0.name)) }\n" }.joined()
+        let functions =
+            commands.map { "  \($0.name)() { \(Self.functionBody($0.name)) }\n" }.joined()
+            + "  \(Self.ssh)() { \(Self.sshFunctionBody) }\n"
         return """
-            # Written by Drakkar; do not edit. Defines \(names) for Drakkar's hooks, then hands over to
-            # Ghostty's shell integration or to your own .zshenv.
+            # Written by Drakkar; do not edit. Defines \(names) for Drakkar's hooks and ssh with a TERM servers
+            # know, then hands over to Ghostty's shell integration or to your own .zshenv.
             if [[ -o interactive ]]; then
             \(functions)fi
             'builtin' 'typeset' _drakkar_ghostty="${GHOSTTY_RESOURCES_DIR-}/shell-integration/zsh"

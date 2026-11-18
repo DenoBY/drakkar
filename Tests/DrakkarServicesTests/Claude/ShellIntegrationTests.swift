@@ -330,6 +330,54 @@ struct ShellIntegrationTests {
         #expect(run.arguments == ["--settings", setup.settingsFile, "--model", "opus"])
         #expect(run.environment["DRAKKAR_AGENT_ID"] == "pane-7")
     }
+
+    @Test("The startup files define ssh for zsh and bash")
+    func sshInStartupFiles() {
+        let integration = ShellIntegration(folder: folder)
+        #expect(integration.zshenv.contains("  ssh() { \(ShellIntegration.sshFunctionBody) }\n"))
+        let bash = integration.environment(paneID: "pane-1", shell: "/bin/bash", inherited: [:])
+        #expect(bash["BASH_FUNC_ssh%%"] == "() { \(ShellIntegration.sshFunctionBody); }")
+    }
+
+    @Test("ssh typed in a pane goes out with xterm-256color for Ghostty's TERM and with any other TERM as it is")
+    func sshTerm() async throws {
+        let setup = try ShimSetup()
+        try setup.integration.installShellFiles()
+        let bin = try setup.temp.folder("fake ssh")
+        _ = try setup.temp.write("#!/bin/sh\nprintf '%s %s\\n' \"$TERM\" \"$*\"\n", to: "fake ssh/ssh")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: bin.appending(path: "ssh").path(percentEncoded: false)
+        )
+        let path = bin.path(percentEncoded: false) + ":/usr/bin:/bin"
+        func run(_ shell: [String], term: String) async throws -> String {
+            let environment = setup.integration.environment(paneID: "pane-7", shell: shell[0], inherited: [:])
+            let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
+                ProcessRequest(
+                    executable: shell[0],
+                    arguments: Array(shell.dropFirst()),
+                    environment: environment.merging([
+                        "HOME": setup.home.path(percentEncoded: false), "GHOSTTY_RESOURCES_DIR": "", "TERM": term,
+                        "PATH": path,
+                    ]) { $1 },
+                    timeout: .seconds(60)
+                )
+            )
+            return result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let zsh = ["/bin/zsh", "-i", "-c", "ssh me@host -p 2222; print -r -- $TERM"]
+        #expect(try await run(zsh, term: "xterm-ghostty") == "xterm-256color me@host -p 2222\nxterm-ghostty")
+        #expect(try await run(zsh, term: "screen") == "screen me@host -p 2222\nscreen")
+        let bash = ["/bin/bash", "--posix", "-c", "ssh me@host; echo \"$TERM\""]
+        #expect(try await run(bash, term: "xterm-ghostty") == "xterm-256color me@host\nxterm-ghostty")
+
+        // A function of the user's own, in their rc file, wins.
+        _ = try setup.temp.write("ssh() { print -r -- mine \"$@\"; }\n", to: "home/.zshrc")
+        #expect(try await run(["/bin/zsh", "-i", "-c", "ssh x"], term: "xterm-ghostty") == "mine x")
+        // An alias of theirs still goes through the wrapper.
+        _ = try setup.temp.write("alias ssh='ssh -A'\n", to: "home/.zshrc")
+        #expect(try await run(["/bin/zsh", "-i", "-c", "ssh x"], term: "xterm-ghostty") == "xterm-256color -A x")
+    }
 }
 
 /// A shim in a temporary support folder and a fake `claude` that records how it was run.
