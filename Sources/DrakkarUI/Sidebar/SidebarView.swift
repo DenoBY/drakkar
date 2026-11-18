@@ -116,9 +116,10 @@ package final class SidebarView: Surface {
 protocol SidebarPaddedContent: NSView {}
 
 /// The status bar: where the active tab runs (not for this Mac's main checkout), its branch when it is not the title
-/// bar's, the focused agent's model and limits, panes with the focused one's grid, and the shell.
+/// bar's, the focused agent's model and limits, panes with the focused one's grid, the shell, and the corner of
+/// background activities.
 ///
-/// In a narrow window the items give way in the order of ``UsageBarFit``.
+/// In a narrow window the items give way in the order of ``UsageBarFit``; the corner never does.
 package final class StatusBarView: Surface {
     private weak var project: ProjectStore?
     private let location = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -141,13 +142,17 @@ package final class StatusBarView: Surface {
     private var lastGrid: (pane: ObjectIdentifier, grid: TerminalGrid)?
     private var gridHider: Timer?
     private var showsGrid = false
+    /// The background activities, last on the right.
+    private let tasks: ActivityCorner?
 
     /// Creates the bar for `project`.
     package init(project: ProjectStore) {
         self.project = project
+        tasks = project.app.map { ActivityCorner(center: $0.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         [location, branch, usageLabel, panesLabel, gridLabel, shellLabel, fileLabel].forEach(addSubview)
+        if let tasks { addSubview(tasks) }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -292,6 +297,10 @@ package final class StatusBarView: Surface {
         func measure(_ text: String) -> CGFloat {
             ceil((text as NSString).size(withAttributes: [.font: font]).width) + Dims.labelSlack
         }
+        // The corner keeps its place in the narrowest bar; the rest share what is left of it.
+        let barRight = bounds.width - Dims.statusPadding
+        let tasksStart = tasks?.place(atRight: barRight, height: height) ?? barRight
+        let tasksRoom = tasksStart < barRight ? barRight - tasksStart + Dims.statusGap : 0
         let after = [branch].filter { !$0.attributedStringValue.string.isEmpty }
         let afterWidth = after.reduce(0) { $0 + $1.fittingWidth + gap }
         let panes = [shellLabel, gridLabel, panesLabel].filter { !$0.stringValue.isEmpty }
@@ -302,7 +311,7 @@ package final class StatusBarView: Surface {
         let fit =
             usage.map { usage in
                 UsageBarFit.fit(
-                    available: bounds.width - 2 * Dims.statusPadding,
+                    available: bounds.width - 2 * Dims.statusPadding - tasksRoom,
                     left: (locationPath.isEmpty
                         ? 0 : measure(StatusBarFit.shortenings(of: locationPath).last ?? locationPath))
                         + afterWidth,
@@ -311,7 +320,8 @@ package final class StatusBarView: Surface {
                     measure(UsageText.pieces(usage.report, parts: usage.parts, fold: fold).map(\.text).joined()) + gap
                 }
             } ?? UsageBarFit()
-        var right = bounds.width - Dims.statusPadding
+        // A label's frame reaches half its slack past its text.
+        var right = tasksRoom > 0 ? tasksStart - Dims.statusGap + Dims.labelSlack / 2 : barRight
         for label in panes {
             label.isHidden = !fit.showsPanes
             guard fit.showsPanes else { continue }

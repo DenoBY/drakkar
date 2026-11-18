@@ -66,6 +66,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         root.titleBar = titleBar
         root.sidebar = sidebar
         root.statusBar = statusBar
+        statusBar.showActivities(of: welcome.app.activities)
         root.onFind = { [weak self] in self?.list.focusSearch() }
         [firstRun, list, sidebar, statusBar, titleBar].forEach(root.addSubview)
         window.contentView = root

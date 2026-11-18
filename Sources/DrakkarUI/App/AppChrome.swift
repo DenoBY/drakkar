@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 
 /// Sizes shared by the app windows (Welcome, Settings): a 40-point title bar with the title
 /// centred, a 28-point status bar.
@@ -59,11 +60,13 @@ package final class AppTitleBar: Surface {
     }
 }
 
-/// The status bar at the bottom of an app window: mono captions left, one on the right.
+/// The status bar at the bottom of an app window: mono captions left, one on the right, then the corner of background
+/// activities.
 package final class AppStatusBar: Surface {
     private var left: [TextLabel] = []
     private var leading: [NSView] = []
     private let right = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    private var tasks: ActivityCorner?
 
     /// Creates an empty bar.
     package init() {
@@ -75,6 +78,15 @@ package final class AppStatusBar: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Shows the background activities of `center` in the corner, last on the right.
+    package func showActivities(of center: ActivityCenter) {
+        tasks?.removeFromSuperview()
+        let tasks = ActivityCorner(center: center)
+        self.tasks = tasks
+        addSubview(tasks)
+        needsLayout = true
     }
 
     /// Shows `items` on the left and `trailing` on the right.
@@ -118,8 +130,12 @@ package final class AppStatusBar: Surface {
         super.layout()
         let inset = DesignTokens.Space.s16
         let height = bounds.height
+        let barRight = bounds.width - inset
+        let tasksStart = tasks.map { $0.place(atRight: barRight, height: height + 1) } ?? barRight
+        // A label's frame reaches half its inset past its text.
+        let rightEdge = tasksStart < barRight ? tasksStart - AppChromeMetrics.statusGap + DesignTokens.Space.s2 : barRight
         let rightWidth = right.fittingWidth
-        place(right, x: bounds.width - inset - rightWidth, top: 1, height: height - 1, width: rightWidth)
+        place(right, x: rightEdge - rightWidth, top: 1, height: height - 1, width: rightWidth)
         var x = inset
         for view in leading {
             let size = view.fittingSize
@@ -129,7 +145,7 @@ package final class AppStatusBar: Surface {
         }
         if !leading.isEmpty { x += AppChromeMetrics.statusGap }
         for label in left {
-            let width = min(label.fittingWidth, max(0, bounds.width - inset - rightWidth - x))
+            let width = min(label.fittingWidth, max(0, rightEdge - rightWidth - x))
             place(label, x: x, top: 1, height: height - 1, width: width)
             x += width + AppChromeMetrics.statusGap
         }

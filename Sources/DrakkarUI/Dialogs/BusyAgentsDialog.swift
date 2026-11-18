@@ -14,7 +14,7 @@ private enum BusyAgentsMetrics {
 }
 
 /// A confirmation before busy agents stop, as on quit or when a project tab closes: a summary, the
-/// places they work in, Cancel and a destructive action.
+/// places they work in, on quit the background activities under them, Cancel and a destructive action.
 @MainActor
 struct BusyAgentsDialog {
     let dialog: DialogView
@@ -29,6 +29,7 @@ struct BusyAgentsDialog {
     ///   - places: The places with busy agents to list.
     ///   - action: Title of the destructive button.
     ///   - note: What else works, such as "2 agent worktrees still working".
+    ///   - tasks: The background activities quitting stops, listed under the places.
     ///   - extra: Views under the list, such as "Don't ask again".
     init(
         title: String,
@@ -36,17 +37,19 @@ struct BusyAgentsDialog {
         places: [BusyPlace],
         action: String,
         note: String? = nil,
+        tasks: [Activity] = [],
         extra: [NSView] = []
     ) {
         var parts: [NSView] = [
             TextLabel(
-                Self.summary(places, consequence: consequence, note: note),
+                Self.summary(places, consequence: consequence, note: note, tasks: tasks.count),
                 style: DesignTokens.Text.body,
                 color: Theme.Color.textBody
             )
             .wraps()
         ]
         if !places.isEmpty { parts.append(PlaceList(places)) }
+        if !tasks.isEmpty { parts.append(TaskList(tasks)) }
         parts += extra
         cancel = ChromeButton("Cancel", style: .plain)
         confirm = ChromeButton(action, style: .destructive)
@@ -61,8 +64,9 @@ struct BusyAgentsDialog {
 
     /// "4 agents are still working or waiting for you." followed by `consequence`.
     ///
-    /// `note` comes before it: "2 agent worktrees still working."
-    static func summary(_ places: [BusyPlace], consequence: String, note: String? = nil) -> String {
+    /// `note` comes before it: "2 agent worktrees still working.", then the background activities: "3 tasks are still
+    /// running."
+    static func summary(_ places: [BusyPlace], consequence: String, note: String? = nil, tasks: Int = 0) -> String {
         var sentences: [String] = []
         let agents = places.reduce(0) { $0 + $1.agents }
         if agents > 0 {
@@ -70,6 +74,7 @@ struct BusyAgentsDialog {
             sentences.append("\(count) still working or waiting for you.")
         }
         if let note { sentences.append("\(note).") }
+        if tasks > 0 { sentences.append(tasks == 1 ? "A task is still running." : "\(tasks) tasks are still running.") }
         return (sentences + [consequence]).joined(separator: " ")
     }
 
@@ -229,5 +234,72 @@ final class PlaceLine: FlippedView {
             place(note, x: x, height: height, width: note.fittingWidth)
             x += note.fittingWidth
         }
+    }
+}
+
+/// The background activities in the quit confirmation, a line each.
+private final class TaskList: FlippedView {
+    private let lines: [TaskLine]
+
+    init(_ tasks: [Activity]) {
+        lines = tasks.map(TaskLine.init)
+        super.init(frame: .zero)
+        lines.forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var fittingSize: NSSize {
+        NSSize(width: 0, height: CGFloat(lines.count) * DesignTokens.Size.controlSm)
+    }
+
+    override func layout() {
+        super.layout()
+        let height = DesignTokens.Size.controlSm
+        for (index, line) in lines.enumerated() {
+            line.frame = NSRect(x: 0, y: CGFloat(index) * height, width: bounds.width, height: height)
+        }
+    }
+}
+
+/// `● Adding drakkar to HardBox  42%        starts over` in the quit confirmation: what runs, how far, and what quitting
+/// does to it.
+private final class TaskLine: FlippedView {
+    private let dot = StatusDotView(.working, diameter: Metrics.dotMedium)
+    private let name: TextLabel
+    private let share: TextLabel?
+    private let after: TextLabel
+
+    init(_ task: Activity) {
+        name = TextLabel(task.title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+        share = task.progress.map { TextLabel($0.text, style: DesignTokens.Text.small, color: Theme.Color.textMuted) }
+        after = TextLabel(task.afterQuit.words, style: DesignTokens.Text.caption, color: Theme.Color.textMuted)
+        super.init(frame: .zero)
+        [dot, name, share, after].compactMap(\.self).forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layout() {
+        super.layout()
+        let height = bounds.height
+        let gap = DesignTokens.Space.s8
+        let side = Metrics.dotMedium
+        dot.frame = NSRect(x: 0, y: (height - side) / 2, width: side, height: side)
+        let afterWidth = after.fittingWidth
+        place(after, x: bounds.width - afterWidth, height: height, width: afterWidth)
+        // The name gives way first; the share and what quitting does keep their words.
+        let nameX = side + gap - PaneMetrics.headerSlack
+        let shareWidth = share.map { gap + $0.fittingWidth } ?? 0
+        let room = bounds.width - afterWidth - gap - shareWidth - nameX
+        let nameWidth = max(0, min(name.fittingWidth, room))
+        place(name, x: nameX, height: height, width: nameWidth)
+        if let share { place(share, x: nameX + nameWidth + gap, height: height, width: share.fittingWidth) }
     }
 }

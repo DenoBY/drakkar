@@ -133,7 +133,7 @@ package final class AppScreens {
 
     // MARK: - Quit
 
-    /// Asks before quitting while agents work, when Settings says so.
+    /// Asks before quitting while agents work or background activities run, when Settings says so.
     ///
     /// - Parameter answer: Gets true to quit, false to stay, when the question is a dialog in a window.
     /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
@@ -160,16 +160,19 @@ package final class AppScreens {
         guard store.shouldConfirmQuit else { return .quit }
         let places = store.busyPlaces
         let note = store.workingCopiesNote
+        let tasks = store.activities.running
+        let consequence = Self.consequence(agents: !places.isEmpty || note != nil, tasks: tasks.count)
         guard let window = Self.frontWindow else {
-            return Self.askWithAlert(places, note: note) ? .quit : .stay
+            return Self.askWithAlert(places, note: note, tasks: tasks, consequence: consequence) ? .quit : .stay
         }
         let dontAsk = Checkbox("Don't ask again", isOn: false)
         let confirmation = BusyAgentsDialog(
             title: "Quit Drakkar?",
-            consequence: Self.consequence,
+            consequence: consequence,
             places: places,
             action: "Quit",
             note: note,
+            tasks: tasks,
             extra: [dontAsk]
         )
         let dialog = confirmation.dialog
@@ -197,12 +200,24 @@ package final class AppScreens {
         return .asking
     }
 
-    private static let consequence = "Quitting stops them; their sessions can be resumed later."
+    /// What quitting does: to the agents, whose sessions can be resumed, or to the background activities alone, listed
+    /// after it.
+    private static func consequence(agents: Bool, tasks: Int) -> String {
+        if agents { return "Quitting stops them; their sessions can be resumed later." }
+        return tasks == 1 ? "Quitting stops it:" : "Quitting stops them:"
+    }
 
-    private static func askWithAlert(_ places: [BusyPlace], note: String?) -> Bool {
+    private static func askWithAlert(
+        _ places: [BusyPlace],
+        note: String?,
+        tasks: [Activity],
+        consequence: String
+    ) -> Bool {
         let alert = NSAlert()
         alert.messageText = "Quit Drakkar?"
-        alert.informativeText = BusyAgentsDialog.summary(places, consequence: consequence, note: note)
+        let lines = tasks.map { "\($0.summary) — \($0.afterQuit.words)" }
+        alert.informativeText = ([BusyAgentsDialog.summary(places, consequence: consequence, note: note, tasks: tasks.count)]
+            + lines).joined(separator: "\n")
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn

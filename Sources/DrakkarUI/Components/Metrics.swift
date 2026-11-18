@@ -34,6 +34,12 @@ package enum Metrics {
     package static let statusBarHeight = Scale.length(26)
     /// Side padding of the status bar: `padding: 0 14px`.
     package static let statusBarPadding = Scale.length(14)
+    /// Between the groups of the status bar: `gap: 18px`.
+    package static let statusBarGap = Scale.length(18)
+    /// The bar of the main background activity in the corner of the status bar: `.pbar { width: 64px; height: 4px }`;
+    /// only its width follows the interface's size.
+    package static let activityBarWidth = Scale.length(64)
+    package static let activityBarHeight: CGFloat = 4
     /// Distance of the traffic lights from the left edge of the window.
     package static let trafficLightInset: CGFloat = 16
     /// Gap between the traffic lights.

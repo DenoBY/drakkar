@@ -4,9 +4,9 @@ import DrakkarModel
 import DrakkarState
 
 /// The status bar while a file tab is in front: the copy, the file with its changes and save state, then the caret,
-/// language, format and the language server on the right.
+/// language, format, the language server and the corner of background activities on the right.
 ///
-/// In a narrow window the items give way in the order of ``StatusBarFit``.
+/// In a narrow window the items give way in the order of ``StatusBarFit``; the corner never does.
 package final class FilesStatusBar: Surface {
     private let store: FilesStore
     private let project: ProjectStore
@@ -35,11 +35,14 @@ package final class FilesStatusBar: Surface {
     private var loop: ObservationLoop?
     /// The server of the place while it does not answer.
     private let offline: () -> OfflineMachine?
+    /// The background activities, last on the right.
+    private let tasks: ActivityCorner?
 
     init(store: FilesStore, project: ProjectStore, offline: @escaping () -> OfflineMachine? = { nil }) {
         self.store = store
         self.project = project
         self.offline = offline
+        tasks = project.app.map { ActivityCorner(center: $0.activities) }
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
@@ -50,6 +53,7 @@ package final class FilesStatusBar: Surface {
         delimiter.onPress = { [weak self] in self?.showDelimiterMenu() }
         [copy, path, stat, save, caret, language, format, server, info, tableSize, malformed, delimiter]
             .forEach(addSubview)
+        if let tasks { addSubview(tasks) }
         loop = ObservationLoop { [weak self] in self?.render() }
     }
 
@@ -259,8 +263,12 @@ package final class FilesStatusBar: Surface {
         let saves = shows && showsSave
         if !text { caret.isHidden = true }
         save.isHidden = !saves
+        // The corner keeps its place in the narrowest bar; the rest share what is left of it.
+        let barRight = bounds.width - padding
+        let tasksStart = tasks?.place(atRight: barRight, height: height) ?? barRight
+        let tasksRoom = tasksStart < barRight ? barRight - tasksStart + FilesMetrics.statusGap : 0
         let widths = StatusBarWidths(
-            available: bounds.width - start - padding,
+            available: bounds.width - start - padding - tasksRoom,
             gap: gap,
             copy: copy.isHidden ? 0 : copy.fittingWidth,
             copyMinimum: copy.isHidden ? 0 : measure("⎇ …"),
@@ -285,7 +293,8 @@ package final class FilesStatusBar: Surface {
         language.isHidden = !text || !fit.showsLanguage
         language.toolTip = fit.showsFormat ? nil : format.stringValue
 
-        var right = bounds.width - padding
+        // A label's frame reaches half its inset past its text.
+        var right = tasksRoom > 0 ? tasksStart - FilesMetrics.statusGap + DesignTokens.Space.s2 : barRight
         if !server.isHidden {
             let width = server.fittingWidth
             server.frame = NSRect(x: right - width, y: 0, width: width, height: height)

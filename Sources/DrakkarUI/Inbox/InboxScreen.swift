@@ -39,7 +39,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         list = InboxListColumn(store: store)
         list.machines = hooks.machines
         pane = InboxTerminalPane(store: store, pool: pool, hooks: hooks)
-        statusBar = InboxStatusBar()
+        statusBar = InboxStatusBar(activities: store.activities)
         super.init(frame: .zero)
         list.onSelect = { [weak self] id in self?.select(id) }
         list.onMenu = { [weak self] id, event in self?.showRowMenu(of: id, at: event) }
@@ -654,7 +654,7 @@ final class InboxEmptyState: FlippedView {
     }
 }
 
-/// The status bar while the Inbox is open: where it is and its keys.
+/// The status bar while the Inbox is open: where it is, its keys and the corner of background activities.
 final class InboxStatusBar: Surface {
     private let location = TextLabel(
         "This Mac · Inbox",
@@ -662,11 +662,13 @@ final class InboxStatusBar: Surface {
         color: Theme.Color.textMuted
     )
     private let hints = KeyHintLine([KeyHint("↑↓", "select"), KeyHint("Esc", "close")])
+    private let tasks: ActivityCorner
 
-    init() {
+    init(activities: ActivityCenter) {
+        tasks = ActivityCorner(center: activities)
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
-        [location, hints].forEach(addSubview)
+        [location, hints, tasks].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -685,7 +687,10 @@ final class InboxStatusBar: Surface {
         typealias Dims = InboxMetrics
         let height = bounds.height
         place(location, x: Dims.barSide, height: height, width: location.fittingWidth)
+        let barRight = bounds.width - Dims.barSide
+        let tasksStart = tasks.place(atRight: barRight, height: height)
+        let right = tasksStart < barRight ? tasksStart - Metrics.statusBarGap : barRight
         let hintsWidth = hints.fittingWidth
-        hints.frame = NSRect(x: bounds.width - Dims.barSide - hintsWidth, y: 0, width: hintsWidth, height: height)
+        hints.frame = NSRect(x: right - hintsWidth, y: 0, width: hintsWidth, height: height)
     }
 }

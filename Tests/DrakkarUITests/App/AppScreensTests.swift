@@ -118,6 +118,23 @@ struct AppScreensTests {
         #expect(line.frame.height == CGFloat(DesignTokens.Size.controlSm))
     }
 
+    @Test("Quit Drakkar? counts the background tasks after the agents, and alone says quitting stops them")
+    func quitSummaryWithTasks() {
+        let place = BusyPlace(project: "shop", name: "main", kind: .yourBranch, agent: .claude, agents: 2, status: .working)
+        #expect(
+            BusyAgentsDialog.summary(
+                [place],
+                consequence: "Quitting stops them; their sessions can be resumed later.",
+                tasks: 1
+            ) == "2 agents are still working or waiting for you. A task is still running. Quitting stops them; their "
+                + "sessions can be resumed later."
+        )
+        #expect(
+            BusyAgentsDialog.summary([], consequence: "Quitting stops them:", tasks: 3)
+                == "3 tasks are still running. Quitting stops them:"
+        )
+    }
+
     @Test("⇧⌘O opens Open file")
     func openFileShortcut() {
         #expect(Keymap.keys(ofCommand: "openFile", in: [:], fixed: []) == "⇧⌘O")
