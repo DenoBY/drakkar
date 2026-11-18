@@ -800,6 +800,18 @@ final class HitList: FlippedView {
 
 /// Coloured code text with search matches lit.
 enum HitText {
+    /// UTF-16 units of a line drawn at most: a row or a preview line shows far fewer, and a minified line of a
+    /// megabyte took a parse and a layout of its own each time it came into sight.
+    static let drawnLength = 2000
+
+    /// The start of `text` that can be seen, cut between whole characters.
+    static func clipped(_ text: String) -> String {
+        let string = text as NSString
+        guard string.length > drawnLength else { return text }
+        let end = string.rangeOfComposedCharacterSequence(at: drawnLength).location
+        return string.substring(to: end)
+    }
+
     static func attributed(
         _ text: String,
         match: NSRange?,
@@ -819,6 +831,7 @@ enum HitText {
             match = match.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
             others = others.map { NSRange(location: max(0, $0.location - lead), length: $0.length) }
         }
+        text = clipped(text)
         let result = NSMutableAttributedString(
             string: text,
             attributes: [
