@@ -465,8 +465,38 @@ enum ConnectionsSettingsScenario {
                 )
             }
             try s.check(s.ui.showsText("Host", in: settings), "the fields of the panel", got: "not shown")
+            let words = "Could not reach j.novak@127.0.0.1:1: "
+            try s.check(s.ui.showsText(startingWith: words, in: settings), "“\(words)…”", got: "not said")
+            try s.check(!reason.contains("\n") && !reason.contains(": ssh: "), "ssh's line as it is", got: reason)
+            _ = try s.ui.accessibleButton("Retry", in: settings)
         }
         await s.shot("ssh", of: settings)
+        try await retry(s, settings: settings, connections: connections)
+    }
+
+    /// Retry in the red box checks the connection again, as Add did; the box gives way to the check meanwhile.
+    private static func retry(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
+        try await s.prepare("An earlier check of prod-logs failed for another reason") {
+            connections.show(.failed(reason: "Earlier failure."), of: "prod-logs")
+        }
+        try await s.step("Look at the red box") {
+        } expect: {
+            try s.check(s.ui.showsText("Earlier failure.", in: settings), "the earlier reason", got: "not shown")
+            _ = try s.ui.accessibleButton("Retry", in: settings)
+        }
+        await s.shot("ssh-retry", of: settings)
+        try await s.step("Click Retry") {
+            try s.user.press(try s.ui.accessibleButton("Retry", in: settings))
+        } expect: {
+            guard case .failed(let reason)? = connections.statuses["prod-logs"], reason.contains("Could not reach")
+            else {
+                throw ScenarioCheckFailure(
+                    expected: "checked again: failed with the host named",
+                    actual: "\(String(describing: connections.statuses["prod-logs"]))"
+                )
+            }
+            try s.check(!s.ui.showsText("Earlier failure.", in: settings), "the earlier reason gone", got: "shown")
+        }
     }
 
     // MARK: - Rename

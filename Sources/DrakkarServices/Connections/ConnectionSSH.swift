@@ -28,7 +28,10 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
 ///
 /// Connecting uses `StrictHostKeyChecking=yes`, so a host gets in here only after the user confirmed what it showed.
 package struct SSHKnownHosts: Sendable {
-    private static let scanTimeout = Duration.seconds(15)
+    /// Seconds a host has to answer the scan of its keys and a sign-in: a slow server takes several.
+    package static let answerSeconds = 15
+    /// The scan's own limit, past `ssh-keyscan -T`, which ends it first.
+    private static let scanTimeout = Duration.seconds(answerSeconds + 5)
 
     /// The file.
     package let file: URL
@@ -61,13 +64,23 @@ package struct SSHKnownHosts: Sendable {
     /// - Parameter server: The host.
     /// - Returns: The keys it showed; none when it did not answer.
     package func scan(_ server: SSHServer) async -> [SSHHostKey] {
+        await keys(in: keyscan(server))
+    }
+
+    /// Runs `ssh-keyscan` on `server`; `nil` when it could not run or ran past its limit.
+    private func keyscan(_ server: SSHServer) async -> ProcessResult? {
         var request = ProcessRequest(
             executable: "/usr/bin/ssh-keyscan",
-            arguments: ["-p", "\(server.port)", server.host],
+            // Its own limit is 5 s, which a slow server misses.
+            arguments: ["-T", "\(Self.answerSeconds)", "-p", "\(server.port)", server.host],
             timeout: Self.scanTimeout
         )
         request.inheritsEnvironment = false
-        guard let result = try? await processes.run(request), result.succeeded else { return [] }
+        return try? await processes.run(request)
+    }
+
+    private func keys(in scanned: ProcessResult?) async -> [SSHHostKey] {
+        guard let result = scanned, result.succeeded else { return [] }
         var keys: [SSHHostKey] = []
         for line in result.stdoutText.split(separator: "\n") where !line.hasPrefix("#") {
             guard let fingerprint = await fingerprint(of: String(line)) else { continue }
@@ -94,8 +107,13 @@ package struct SSHKnownHosts: Sendable {
     /// - Parameter server: The host.
     /// - Returns: The state; a host with several keys offers the strongest one.
     package func state(of server: SSHServer) async -> SSHHostState {
-        let keys = await scan(server)
-        guard let offered = Self.strongest(keys) else { return .unreachable }
+        let scanned = await keyscan(server)
+        let keys = await keys(in: scanned)
+        guard let offered = Self.strongest(keys) else {
+            // A refused or unknown host makes ssh-keyscan say so; one that never answers leaves it silent.
+            let isSilent = scanned.map { $0.stdoutText.isEmpty && $0.stderrText.isEmpty } ?? true
+            return isSilent ? .timedOut : .unreachable
+        }
         let trusted = confirmedLines(of: server)
         guard let first = trusted.first else { return .unconfirmed(key: offered) }
         if keys.contains(where: { trusted.contains($0.line) }) { return .confirmed }
@@ -435,7 +453,7 @@ package struct SSHConnectionRunner: Sendable {
                     "-o", "StrictHostKeyChecking=yes",
                     "-o", "UserKnownHostsFile=\(hosts)",
                     "-o", "GlobalKnownHostsFile=/dev/null",
-                    "-o", "ConnectTimeout=15",
+                    "-o", "ConnectTimeout=\(SSHKnownHosts.answerSeconds)",
                     "-p", "\(server.port)",
                     "-l", server.user,
                     "--", server.host, command,

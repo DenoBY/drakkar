@@ -1137,7 +1137,9 @@ package final class ConnectionsStore {
             guard !Task.isCancelled, let self else { return }
             switch state {
             case .unreachable:
-                statuses[name] = .failed(reason: Self.unreachable(server, why: "connection timed out"))
+                statuses[name] = .failed(reason: Self.unreachable(server, why: "it showed no host key"))
+            case .timedOut:
+                statuses[name] = .failed(reason: Self.unreachable(server, why: Self.noAnswer))
             case .unconfirmed(let key):
                 if asksToTrust {
                     hostQuestions[name] = SSHHostQuestion(server: server, key: key)
@@ -1186,8 +1188,16 @@ package final class ConnectionsStore {
             + "Check Host, User and Port, and that this key is on the server."
     }
 
-    private static func lastLine(of text: String) -> String {
-        let line = text.split(separator: "\n").last.map(String.init) ?? "the server refused"
-        return line.hasSuffix(".") ? String(line.dropLast()) : line
+    /// Why a server that never answered failed: a slow one may answer on Retry.
+    static let noAnswer = "the server did not answer within \(SSHKnownHosts.answerSeconds) seconds"
+
+    /// The last line ssh wrote, as the middle of a sentence: without the `\r\n` it ends lines with, its `ssh: `
+    /// and its full stop; a timeout says how long it waited.
+    static func lastLine(of text: String) -> String {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard var line = lines.last(where: { !$0.isEmpty }) else { return "the server refused" }
+        if line.hasPrefix("ssh: ") { line.removeFirst("ssh: ".count) }
+        if line.hasSuffix(".") { line.removeLast() }
+        return line.localizedCaseInsensitiveContains("timed out") ? "\(line): \(noAnswer)" : line
     }
 }

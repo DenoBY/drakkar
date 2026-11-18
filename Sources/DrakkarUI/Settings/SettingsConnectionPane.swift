@@ -760,31 +760,46 @@ private struct ConnectionReasonBox: View {
                     .font(fonts.field)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .fixedSize(horizontal: false, vertical: true)
-                switch action {
-                case .changeSecret(let secret):
-                    AllowButton(title: "Change secret", padding: ConnectionsMetrics.actionButtonPadding) {
-                        model.connectionsPage.dialog = .secret(connection: entry.name, name: secret, isSet: false)
+                HStack(spacing: DesignTokens.Space.s12) {
+                    button(action)
+                    // Trust this server… checks again itself.
+                    if action != .trustServer {
+                        SettingsLink(title: "Retry", font: fonts.field, hovers: true) { retry() }
                     }
-                case .trustNewKey:
-                    FlowBorderedButton {
-                        model.connectionsPage.dialog = .trust(connection: entry.name)
-                    } label: {
-                        Text("Trust the new key…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                    .accessibilityLabel("Trust the new key…")
-                case .trustServer:
-                    FlowBorderedButton {
-                        model.app.connections.check(entry.name, asksToTrust: true)
-                    } label: {
-                        Text("Trust this server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    }
-                    .accessibilityLabel("Trust this server…")
-                case nil:
-                    EmptyView()
                 }
             }
             .modifier(ConnectionBox(fill: Theme.Color.statusErrorFill, border: Theme.Color.statusError))
         }
+    }
+
+    @ViewBuilder private func button(_ action: ConnectionFix?) -> some View {
+        switch action {
+        case .changeSecret(let secret):
+            AllowButton(title: "Change secret", padding: ConnectionsMetrics.actionButtonPadding) {
+                model.connectionsPage.dialog = .secret(connection: entry.name, name: secret, isSet: false)
+            }
+        case .trustNewKey:
+            FlowBorderedButton {
+                model.connectionsPage.dialog = .trust(connection: entry.name)
+            } label: {
+                Text("Trust the new key…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            }
+            .accessibilityLabel("Trust the new key…")
+        case .trustServer:
+            FlowBorderedButton {
+                retry()
+            } label: {
+                Text("Trust this server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            }
+            .accessibilityLabel("Trust this server…")
+        case nil:
+            EmptyView()
+        }
+    }
+
+    /// Checks the connection again, as Add does; the box gives way to `connecting…` until the answer.
+    private func retry() {
+        model.app.connections.check(entry.name, asksToTrust: true)
     }
 }
 

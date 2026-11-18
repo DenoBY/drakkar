@@ -279,4 +279,17 @@ struct ConnectionsStoreCheckTests {
         #expect(store.statuses["tracker"] == .needsSignIn)
         store.stop()
     }
+
+    @Test("ssh's last line goes into the sentence without its line end, its ssh: and its full stop")
+    func sshLastLine() {
+        let timedOut = "ssh: connect to host 192.0.2.10 port 2222: Operation timed out\r\n"
+        #expect(
+            ConnectionsStore.lastLine(of: timedOut)
+                == "connect to host 192.0.2.10 port 2222: Operation timed out: the server did not answer within 15 "
+                + "seconds"
+        )
+        let refused = "Warning: added.\nPermission denied (publickey).\n\n"
+        #expect(ConnectionsStore.lastLine(of: refused) == "Permission denied (publickey)")
+        #expect(ConnectionsStore.lastLine(of: " \n") == "the server refused")
+    }
 }

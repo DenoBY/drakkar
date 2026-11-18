@@ -276,6 +276,8 @@ extension SSHHostKey {
 package enum SSHHostState: Sendable, Hashable {
     /// The host showed no key.
     case unreachable
+    /// The host did not answer within the time limit.
+    case timedOut
     /// Nobody trusted a key of this host yet; it shows `key`.
     case unconfirmed(key: SSHHostKey)
     /// The host shows `key`, and the one the user trusted was `was`.

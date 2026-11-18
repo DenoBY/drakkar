@@ -10,9 +10,12 @@ import Testing
 /// `ssh-keyscan` and `ssh-keygen` that answer what the test says.
 private final class HostProcesses: ProcessRunner {
     private let lines: Mutex<[String]>
+    private let errors: String
+    let scans = Mutex<[[String]]>([])
 
-    init(lines: [String]) {
+    init(lines: [String], errors: String = "") {
         self.lines = Mutex(lines)
+        self.errors = errors
     }
 
     func show(_ shown: [String]) {
@@ -21,8 +24,9 @@ private final class HostProcesses: ProcessRunner {
 
     func run(_ request: ProcessRequest) async throws -> ProcessResult {
         if request.executable.hasSuffix("ssh-keyscan") {
+            scans.withLock { $0.append(request.arguments) }
             let text = lines.withLock { $0.joined(separator: "\n") }
-            return ProcessResult(status: 0, stdout: Data(text.utf8))
+            return ProcessResult(status: text.isEmpty ? 1 : 0, stdout: Data(text.utf8), stderr: Data(errors.utf8))
         }
         let line = String(bytes: request.input ?? Data(), encoding: .utf8) ?? ""
         let key = line.split(separator: " ").last.map(String.init) ?? ""
@@ -74,11 +78,18 @@ struct ConnectionSSHHostTests {
         #expect(!file.contains("firstkey"))
     }
 
-    @Test("A host that shows nothing is unreachable")
+    @Test("A host that refuses is unreachable; one that stays silent past the limit timed out")
     func unreachable() async throws {
-        let (known, temp) = try hosts(HostProcesses(lines: []))
+        let refusing = HostProcesses(lines: [], errors: "write (example.com): Broken pipe\n")
+        let (known, temp) = try hosts(refusing)
         defer { withExtendedLifetime(temp) {} }
         #expect(await known.state(of: Self.server) == .unreachable)
+        // ssh-keyscan's own 5 s would cut a slow server off.
+        #expect(refusing.scans.withLock { $0.first.map { Array($0.prefix(2)) } } == ["-T", "15"])
+
+        let (silent, other) = try hosts(HostProcesses(lines: []))
+        defer { withExtendedLifetime(other) {} }
+        #expect(await silent.state(of: Self.server) == .timedOut)
     }
 
     @Test("A key file says whether it asks for a passphrase, other files are no keys")
