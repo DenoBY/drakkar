@@ -38,6 +38,23 @@ struct ProjectFilesTests {
         #expect(try await files.size(of: link) == 12)
     }
 
+    @Test("A folder's size counts what is under it, not what its links lead to; a missing folder has none")
+    func folderSize() async throws {
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("inner/big.txt", String(repeating: "x", count: 64 * 1024))
+        let before = try #require(files.folderSize(of: folder.url))
+        #expect(before >= 64 * 1024)
+        try folder.write("outside/huge.txt", String(repeating: "y", count: 256 * 1024))
+        let measured = folder.url.appending(path: "inner")
+        try FileManager.default.createSymbolicLink(
+            at: measured.appending(path: "link"),
+            withDestinationURL: folder.url.appending(path: "outside")
+        )
+        let inner = try #require(files.folderSize(of: measured))
+        #expect(inner >= 64 * 1024 && inner < 256 * 1024)
+        #expect(files.folderSize(of: folder.url.appending(path: "none")) == nil)
+    }
+
     @Test("The date of a file is its own, its target's through a link; a missing file has none")
     func modificationDate() async throws {
         let folder = try await TempRepository(initialise: false)

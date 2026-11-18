@@ -78,6 +78,12 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         try await perform(.size(file: file), as: Int?.self)
     }
 
+    /// Returns the bytes `folder` and everything under it take on the host's disk, links not followed; `nil` when
+    /// nothing is there.
+    package func folderSize(of folder: URL) async throws -> Int64? {
+        try await perform(.folderSize(folder: folder), as: Int64?.self)
+    }
+
     package func modificationDate(of file: URL) async throws -> Date? {
         try await perform(.modificationDate(file: file), as: Date?.self)
     }

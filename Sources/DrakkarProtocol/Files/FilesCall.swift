@@ -22,6 +22,8 @@ package enum FilesCall: Codable, Hashable, Sendable {
     case read(file: URL)
     case readPrefix(file: URL, limit: Int)
     case size(file: URL)
+    /// The bytes a folder and everything under it take on the disk, links not followed: `null` when nothing is there.
+    case folderSize(folder: URL)
     case modificationDate(file: URL)
     case snapshot(file: URL, limit: Int)
     /// The new bytes come up raw on stream `upload`.
@@ -58,6 +60,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         case .read: "files.read"
         case .readPrefix: "files.readPrefix"
         case .size: "files.size"
+        case .folderSize: "files.folderSize"
         case .modificationDate: "files.modificationDate"
         case .snapshot: "files.snapshot"
         case .write: "files.write"
@@ -76,8 +79,8 @@ package enum FilesCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .write, .createFile, .move, .trash, .receive: true
-        case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .size, .modificationDate, .snapshot,
-            .watch, .unwatch, .nestedRepositories, .kind, .sendList, .sendFacts:
+        case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .size, .folderSize, .modificationDate,
+            .snapshot, .watch, .unwatch, .nestedRepositories, .kind, .sendList, .sendFacts:
             false
         }
     }
@@ -88,7 +91,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .snapshot, .write, .watch,
             .nestedRepositories, .sendList, .sendFacts, .receive:
             true
-        case .size, .modificationDate, .kind, .createFile, .move, .trash, .unwatch: false
+        case .size, .folderSize, .modificationDate, .kind, .createFile, .move, .trash, .unwatch: false
         }
     }
 }

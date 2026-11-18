@@ -82,6 +82,30 @@ extension DiskFiles {
         return false
     }
 
+    /// Returns the bytes `folder` and everything under it take on the disk, links not followed.
+    ///
+    /// What cannot be read counts as nothing; `nil` when nothing is at `folder`.
+    func folderSize(of folder: URL) -> Int64? {
+        var info = stat()
+        let path = folder.path(percentEncoded: false)
+        guard lstat(path, &info) == 0 else { return nil }
+        return Self.diskBytes(at: path, info)
+    }
+
+    private static func diskBytes(at path: String, _ info: stat) -> Int64 {
+        var total = Int64(info.st_blocks) * 512
+        guard info.st_mode & S_IFMT == S_IFDIR, let stream = opendir(path) else { return total }
+        defer { closedir(stream) }
+        let folder = path.hasSuffix("/") ? path : path + "/"
+        while let entry = readdir(stream) {
+            guard let name = entryName(entry), name != ".", name != ".." else { continue }
+            var inner = stat()
+            guard lstat(folder + name, &inner) == 0 else { continue }
+            total += diskBytes(at: folder + name, inner)
+        }
+        return total
+    }
+
     /// The name of a folder entry `readdir` gave; `nil` when it is not UTF-8.
     private static func entryName(_ entry: UnsafeMutablePointer<dirent>) -> String? {
         withUnsafeBytes(of: entry.pointee.d_name) { bytes in

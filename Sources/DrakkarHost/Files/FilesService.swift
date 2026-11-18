@@ -58,6 +58,8 @@ struct FilesService: CallService {
             return .streamed(await files.read(file, limit: limit))
         case .size(let file):
             return .value(try await files.size(of: file))
+        case .folderSize(let folder):
+            return .value(files.folderSize(of: folder))
         case .modificationDate(let file):
             return .value(try await files.modificationDate(of: file))
         case .snapshot(let file, let limit):
