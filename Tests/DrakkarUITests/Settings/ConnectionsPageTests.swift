@@ -309,14 +309,14 @@ struct ConnectionFoldersListTests {
         #expect(outside.filter(\.isCurrent).isEmpty)
     }
 
-    @Test("A folder's menu: Rename, Add with the items of Add under the list, Bound to…, Delete")
+    @Test("A folder's menu: Rename, Add with Add connection only, as folders hold no folders, Bound to…, Delete")
     func folderMenuItems() {
         let items = SettingsConnectionsPage.folderMenuItems
         #expect(items.map(\.label) == ["Rename", "Add", "Bound to…", "Delete"])
         #expect(items.filter(\.startsSection).map(\.label) == ["Delete"])
         let add = items.first { $0.label == "Add" }?.submenu ?? []
-        #expect(add.map(\.label) == ["Add connection", "New Folder"])
-        #expect(Set(add.map(\.id)).count == 2 && !add.contains { items.map(\.id).contains($0.id) })
+        #expect(add.map(\.label) == ["Add connection"])
+        #expect(!add.contains { items.map(\.id).contains($0.id) })
     }
 
     @Test("A new connection's name in a folder is checked against that folder's names only")

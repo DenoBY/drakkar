@@ -541,15 +541,16 @@ struct SettingsConnectionsPage: View {
     private static let moveItemPrefix = "move:"
     private static let unfileItem = "unfile"
 
-    /// The items of a folder's menu: Add with Add's own items, whose connection goes into the folder; Bound to…,
-    /// which opens BOUND TO with every project; what it holds stays when it goes, so it goes without asking.
+    /// The items of a folder's menu: Add with Add's own items but New Folder, as folders hold no folders, whose
+    /// connection goes into the folder; Bound to…, which opens BOUND TO with every project; what it holds stays when it
+    /// goes, so it goes without asking.
     static let folderMenuItems = [
         SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
         SettingsMenuItem(
             id: "addInFolder",
             label: "Add",
             icon: Icon.plus.pathData,
-            submenu: addItems.map { item in
+            submenu: addItems.filter { $0.id != newFolderItem }.map { item in
                 var item = item
                 item.id = addInFolderPrefix + item.id
                 return item

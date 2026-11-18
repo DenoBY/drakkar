@@ -825,8 +825,8 @@ enum ConnectionsSettingsScenario {
         await s.shot("folder-collapsed", of: settings)
     }
 
-    /// Add in a folder's menu, after Rename, offers what Add under the list does; the connection it adds goes into
-    /// that folder.
+    /// Add in a folder's menu, after Rename, offers Add connection as Add under the list does, without New Folder; the
+    /// connection it adds goes into that folder.
     private static func addInFolder(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -843,7 +843,9 @@ enum ConnectionsSettingsScenario {
         try await s.step("Choose Add") {
             try s.user.press(try s.found(menuAdd(s, in: settings), "Add in the menu"))
         } expect: {
-            for item in ["Add connection", "New Folder"] { _ = try s.ui.accessibleButton(item, in: settings) }
+            _ = try s.ui.accessibleButton("Add connection", in: settings)
+            // Folders hold no folders.
+            try s.check(s.ui.accessibleButtons("New Folder", in: settings).isEmpty, "no New Folder", got: "shown")
         }
         await s.shot("folder-menu-add", of: settings)
         try await s.step("Choose Add connection") {
