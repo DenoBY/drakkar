@@ -206,8 +206,13 @@ enum TeardownAtPurgeScenario {
         }
         try await s.step("Wait for the teardown: it fails again", within: .seconds(30)) {
         } expect: {
+            // The notice of the first failure stays while the teardown runs again, and Erase anyway does nothing
+            // until the run is over: the run has to end first.
+            let listed = project.app?.failedTeardowns(of: repo) ?? []
+            let running = listed.contains { project.app?.isRunningTeardown($0) == true }
+            try s.check(!running, "the teardown over", got: "still running")
             try requireFailedNotice(name, in: window, s: s)
-            try s.check(project.app?.failedTeardowns(of: repo).count == 1, "the entry still listed", got: "none")
+            try s.check(listed.count == 1, "the entry still listed", got: "\(listed.count)")
         }
 
         try await s.step("Click Erase anyway", within: .seconds(30)) {
