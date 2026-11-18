@@ -135,7 +135,11 @@ FROM scratch
 COPY --from=build /out /
 EOF
 # The same library stays where it is: another build may have it mounted into its container right now, and would find
-# the folder empty while it is replaced.
+# the folder empty while it is replaced. One run at a time compares and replaces: two runs that both found no library
+# would each put theirs in place, the second inside the first's folder, and every run after them would find that
+# folder different and replace it under the builds that have it mounted. The lock goes when this script ends.
+exec 9>>"$OUT.lock"
+if command -v flock >/dev/null; then flock 9; else lockf -s 9; fi
 if ! diff -r "$PARTIAL" "$OUT" >/dev/null 2>&1; then
   rm -rf "$OUT"
   mv "$PARTIAL" "$OUT"
