@@ -38,7 +38,11 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     func instructions(forAgent agentID: String) async -> String? {
         guard let info = info(forAgent: agentID) else { return nil }
-        return Self.instructions(of: info.workspace, in: info.project, agents: agents).text
+        var facts = Self.instructions(of: info.workspace, in: info.project, agents: agents)
+        // The connections go by the project the user binds them to: a project of a group is its owner's.
+        let owner = (info.project.owner ?? info.project).project.root
+        facts.connections = app?.connections.catalog(ofProjectAt: owner.path(percentEncoded: false)) ?? []
+        return facts.text
     }
 
     /// What the instructions say of `workspace` of `project`.

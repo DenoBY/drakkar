@@ -91,6 +91,8 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
     package var hasAutomationTools = true
     /// True when the agent creates workspaces with Drakkar's tools; without, the line on them is left out.
     package var createsWorkspaces = true
+    /// The connections bound to the project, which the agent calls; none leaves their lines out.
+    package var connections: [ConnectionCatalog.Entry] = []
 
     package init(
         project: String,
@@ -173,16 +175,15 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
             lines.append(Self.guideLine)
             if hasAutomationTools { lines.append(Self.automationGuideLine) }
         }
-        guard createsWorkspaces else { return lines.joined(separator: "\n") }
-        lines.append(
-            "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
-                + "task off, and show how each one gets on. Once your turn ends, each workspace you created reports "
-                + "back by itself as its agent finishes: Drakkar wakes you with that agent's final message, and with "
-                + "its last one the first time it pauses for its own background work; also when the user interrupts "
-                + "it. A workspace the user continues later reports again."
-        )
+        lines += ConnectionCatalog.lines(of: connections, of: .project)
+        if createsWorkspaces { lines.append(Self.workspacesLine) }
         return lines.joined(separator: "\n")
     }
+
+    /// The line on the workspaces the agent creates; the reports that wake it say themselves what follows them.
+    package static let workspacesLine =
+        "Create workspaces only when the user asks to split work or hand it off. Then end your turn: Drakkar wakes you "
+        + "with each workspace agent's final message, and again if the user continues one later."
 
     /// The lines on a workspace of several repositories: its projects at their worktrees, the others at their main
     /// checkouts, and where its agent edits.

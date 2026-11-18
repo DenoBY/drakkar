@@ -247,6 +247,7 @@ extension HostEngine {
         )
         // A host without automations does not send the agent to their guide.
         facts.hasAutomationTools = automationParts != nil
+        facts.connections = await connectionCatalog(for: .project(place.project))
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
             return facts.text

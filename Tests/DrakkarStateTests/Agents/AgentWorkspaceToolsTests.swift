@@ -444,13 +444,11 @@ struct AgentWorkspaceToolsTests {
         #expect(!fixture.project.withoutFolders(instructions).contains("ws-"), "\(instructions)")
         #expect(
             instructions.contains(
-                "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or "
-                    + "hand a task off, and show how each one gets on. Once your turn ends, each workspace you "
-                    + "created reports back by itself as its agent finishes: Drakkar wakes you with that agent's "
-                    + "final message, and with its last one the first time it pauses for its own background work; "
-                    + "also when the user interrupts it. A workspace the user continues later reports again."
+                "Create workspaces only when the user asks to split work or hand it off. Then end your turn: Drakkar "
+                    + "wakes you with each workspace agent's final message, and again if the user continues one later."
             )
         )
+        #expect(!instructions.contains("Connections of this project"), "no connections, no section")
     }
 
     @Test("A child's instructions and workspace_info name it and its parent by name, never by a ws-N")

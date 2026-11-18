@@ -47,15 +47,21 @@ final class DrakkarTools: MCPToolHandler {
         guard case .scratch = app?.toolCaller(ofAgent: agentID) else {
             return await workspaces.instructions(forAgent: agentID)
         }
-        return Self.scratchInstructions(projects: app?.listedProjectsLine ?? "")
+        return Self.scratchInstructions(
+            projects: app?.listedProjectsLine ?? "",
+            connections: app?.connections.catalog(for: .scratch) ?? []
+        )
     }
 
-    /// What the agent of Scratch should know about its place in Drakkar.
-    private static func scratchInstructions(projects: String) -> String {
-        "You are running inside Drakkar, in Scratch: away from any project, so there is no \"this project\" here and "
-            + "Drakkar has no workspaces for you. Drakkar's tools reach all the automations of this Mac, its "
-            + "connections, the flows and the backlog of any project. \(projects)\n"
-            + AgentWorkspaceBroker.automationGuideLine
+    /// What the agent of Scratch should know about its place in Drakkar, with the connections bound to Scratch.
+    static func scratchInstructions(projects: String, connections: [ConnectionCatalog.Entry]) -> String {
+        let lines = [
+            "You are running inside Drakkar, in Scratch: away from any project, so there is no \"this project\" here "
+                + "and Drakkar has no workspaces for you. Drakkar's tools reach all the automations of this Mac, its "
+                + "connections, the flows and the backlog of any project. \(projects)",
+            AgentWorkspaceBroker.automationGuideLine,
+        ]
+        return (lines + ConnectionCatalog.lines(of: connections, of: .scratch)).joined(separator: "\n")
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {

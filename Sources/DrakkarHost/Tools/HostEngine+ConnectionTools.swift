@@ -41,6 +41,14 @@ extension HostEngine {
         return await connections.agentEnvironment(for: target)
     }
 
+    /// The connections of the Mac's this server keeps that are bound to `target`, for its agents' instructions: what
+    /// `connection_list` calls `for_you`, names and kinds only.
+    func connectionCatalog(for target: ConnectionTarget) async -> [ConnectionCatalog.Entry] {
+        guard let connectionStore, let kept = try? await connectionStore.list() else { return [] }
+        return kept.filter { $0.binding.includes(target, by: SyncedConnection.rootKey) }
+            .compactMap(ConnectionCatalog.entry(of:))
+    }
+
     /// The definitions of the tools of the agent of Scratch.
     func scratchToolDefinitions() -> [MCPTool] {
         guard connectionStore != nil else { return [] }
