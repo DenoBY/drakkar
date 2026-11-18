@@ -69,7 +69,7 @@ enum ConnectionsSettingsScenario {
             "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
             + "JSON gives the reason; a change "
             + "from outside waits for Allow, read-only; Secret, SSH with Retry, delete in use with Undo, Import; a new "
-            + "folder's name takes the keyboard from Search settings; Add in a folder's menu adds into it; folders in "
+            + "folder's name takes the keyboard from Search settings; Add connection… of a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
             + "Undo; a "
@@ -825,8 +825,8 @@ enum ConnectionsSettingsScenario {
         await s.shot("folder-collapsed", of: settings)
     }
 
-    /// Add in a folder's menu, after Rename, offers Add connection as Add under the list does, without New Folder; the
-    /// connection it adds goes into that folder.
+    /// Add connection… in a folder's menu, after Rename, opens Add connection; the connection it adds goes into that
+    /// folder.
     private static func addInFolder(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -835,21 +835,16 @@ enum ConnectionsSettingsScenario {
         try await s.step("Right-click the folder empty") {
             try s.user.showMenu(of: try rowMenu("empty", s, in: settings))
         } expect: {
-            for item in ["Rename", "Bound to…"] { _ = try s.ui.accessibleButton(item, in: settings) }
-            try s.check(menuAdd(s, in: settings) != nil, "Add in the menu", got: "not there")
+            for item in ["Rename", "Add connection…", "Bound to…"] {
+                _ = try s.ui.accessibleButton(item, in: settings)
+            }
             try s.check(!s.ui.showsText("BOUND TO", in: settings), "no list of projects", got: "shown")
-        }
-        await s.shot("folder-menu", of: settings)
-        try await s.step("Choose Add") {
-            try s.user.press(try s.found(menuAdd(s, in: settings), "Add in the menu"))
-        } expect: {
-            _ = try s.ui.accessibleButton("Add connection", in: settings)
             // Folders hold no folders.
             try s.check(s.ui.accessibleButtons("New Folder", in: settings).isEmpty, "no New Folder", got: "shown")
         }
-        await s.shot("folder-menu-add", of: settings)
-        try await s.step("Choose Add connection") {
-            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        await s.shot("folder-menu", of: settings)
+        try await s.step("Choose Add connection…") {
+            try s.user.press(try s.ui.accessibleButton("Add connection…", in: settings))
         } expect: {
             _ = try s.ui.requireDialog("Add connection", in: settings)
         }
@@ -876,13 +871,6 @@ enum ConnectionsSettingsScenario {
             try s.check(hasValue, "its value in Keychain", got: "none")
             _ = try rowMenu("empty.IN_EMPTY", s, in: settings)
         }
-    }
-
-    /// Add of a folder's menu: the Add under the list reads the same and lies lower.
-    private static func menuAdd(_ s: ScenarioContext, in window: NSWindow) -> AccessibleElement? {
-        let adds = s.ui.accessibleButtons("Add", in: window)
-        guard adds.count > 1 else { return nil }
-        return adds.max { ($0.object.accessibilityFrame?().minY ?? 0) < ($1.object.accessibilityFrame?().minY ?? 0) }
     }
 
     // MARK: - A folder of one project

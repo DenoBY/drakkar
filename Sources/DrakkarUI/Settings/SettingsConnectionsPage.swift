@@ -304,27 +304,20 @@ struct SettingsConnectionsPage: View {
         ) {
             SettingsMenu(items: Self.addItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
                 model.openMenu = nil
-                pickAdd(id, in: nil)
+                switch id {
+                case Self.newFolderItem: model.newConnectionFolder()
+                default: model.openAddConnection()
+                }
             }
         }
     }
 
     private static let newFolderItem = "newFolder"
-    private static let addConnectionItem = "connection"
 
-    /// The items of Add, under the list and in a folder's menu.
     private static let addItems = [
-        SettingsMenuItem(id: addConnectionItem, label: "Add connection", icon: Icon.link.pathData),
+        SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
         SettingsMenuItem(id: newFolderItem, label: "New Folder", icon: Icon.folder.pathData),
     ]
-
-    /// Does what an item of Add says: a connection goes into `folder`, `nil` for the top level.
-    private func pickAdd(_ id: String, in folder: String?) {
-        switch id {
-        case Self.newFolderItem: model.newConnectionFolder()
-        default: model.openAddConnection(in: folder)
-        }
-    }
 
     // MARK: - Dragging
 
@@ -541,21 +534,11 @@ struct SettingsConnectionsPage: View {
     private static let moveItemPrefix = "move:"
     private static let unfileItem = "unfile"
 
-    /// The items of a folder's menu: Add with Add's own items but New Folder, as folders hold no folders, whose
-    /// connection goes into the folder; Bound to…, which opens BOUND TO with every project; what it holds stays when it
-    /// goes, so it goes without asking.
+    /// The items of a folder's menu: Add connection…, whose connection goes into the folder; Bound to…, which opens
+    /// BOUND TO with every project; what it holds stays when it goes, so it goes without asking.
     static let folderMenuItems = [
         SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
-        SettingsMenuItem(
-            id: "addInFolder",
-            label: "Add",
-            icon: Icon.plus.pathData,
-            submenu: addItems.filter { $0.id != newFolderItem }.map { item in
-                var item = item
-                item.id = addInFolderPrefix + item.id
-                return item
-            }
-        ),
+        SettingsMenuItem(id: addInFolderItem, label: "Add connection…", icon: Icon.plus.pathData),
         SettingsMenuItem(id: boundToItem, label: "Bound to…", icon: Icon.link.pathData),
         SettingsMenuItem(
             id: "deleteFolder",
@@ -566,8 +549,7 @@ struct SettingsConnectionsPage: View {
         ),
     ]
 
-    /// The start of the id of an item of a folder's Add; the rest is the id of Add's item.
-    private static let addInFolderPrefix = "add:"
+    private static let addInFolderItem = "addInFolder"
     private static let boundToItem = "boundTo"
 
     private func pick(_ id: String, on target: ConnectionContextMenu.Target, at point: CGPoint) {
@@ -578,12 +560,9 @@ struct SettingsConnectionsPage: View {
             guard let entry = store.entry(named: name) else { return }
             pick(id, on: entry)
         case .folder(let name):
-            if id.hasPrefix(Self.addInFolderPrefix) {
-                pickAdd(String(id.dropFirst(Self.addInFolderPrefix.count)), in: name)
-                return
-            }
             switch id {
             case "renameFolder": state.folderNaming = ConnectionFolderNaming(folder: name, name: name)
+            case Self.addInFolderItem: model.openAddConnection(in: name)
             case Self.boundToItem: openBoundTo(of: name, at: point)
             case "deleteFolder": model.deleteConnectionFolder(name)
             default: break
