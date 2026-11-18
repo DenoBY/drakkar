@@ -207,6 +207,8 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         openFolder.isHighlighted = false
         let shown = list.filtered(by: query)
         let width = PickerMetrics.width - DesignTokens.Space.s6 * 2
+        // The rows grow with the list's width: it takes it before they come, or the first build doubles them.
+        content.frame.size.width = width
         var y: CGFloat = 0
         if shown.isEmpty {
             y = addEmpty(query: query, width: width)

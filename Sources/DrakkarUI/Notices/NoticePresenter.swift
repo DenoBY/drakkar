@@ -249,8 +249,7 @@ package final class NoticePresenter {
                 text: removed.detail.isEmpty ? nil : removed.detail
             )
             let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoProjectRemoval(removed) }
-            // The Trash's Undo shows what is left of it in the stack too: the folder goes for good after.
-            face.links = links([undo], of: notice, inHistory || removed.kind == .trash)
+            face.links = links([undo], of: notice, inHistory)
             return face
         default:
             return NoticeFace(mark: .dot(.done), title: notice.content.bannerWords.title)
