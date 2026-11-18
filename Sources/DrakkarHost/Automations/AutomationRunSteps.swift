@@ -51,6 +51,11 @@ struct AutomationRunOutcome: Sendable {
     var outputTail = Data()
     /// Whether the bytes that come next go on a line whose start ``outputTail`` lost.
     var tailIsCut = false
+    /// The last of what the run printed, at least ``AutomationRunStore/keptOutputBytes`` of it: what its output file
+    /// keeps once the run ended.
+    var lastOutput = Data()
+    /// How many bytes the run printed.
+    var outputBytes = 0
     /// The environment it ran with, `nil` when it was not read.
     var environment: [String: String]?
 }
@@ -355,6 +360,12 @@ struct AutomationRunSteps: Sendable {
 
     private func keep(_ chunk: Data, of run: AutomationRun, into outcome: inout AutomationRunOutcome) {
         runs.appendOutput(chunk, of: run)
+        outcome.outputBytes += chunk.count
+        outcome.lastOutput.append(chunk)
+        // Cut in halves: twice the kept part at most, without a copy for each piece.
+        if outcome.lastOutput.count > 2 * AutomationRunStore.keptOutputBytes {
+            outcome.lastOutput = Data(outcome.lastOutput.suffix(AutomationRunStore.keptOutputBytes))
+        }
         outcome.outputTail.append(chunk)
         if outcome.outputTail.count > Self.tailLimit {
             let start = outcome.outputTail.endIndex - Self.tailLimit

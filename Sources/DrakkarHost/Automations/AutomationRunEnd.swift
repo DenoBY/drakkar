@@ -69,6 +69,7 @@ struct AutomationRunEnd: Sendable {
             }
         }
         await stopWhatItLeft(run, end: end)
+        runs.keepLastOutput(of: run, last: outcome.lastOutput, total: outcome.outputBytes)
 
         let automation = outcome.automation
         let duration = now.timeIntervalSince(run.startedAt)

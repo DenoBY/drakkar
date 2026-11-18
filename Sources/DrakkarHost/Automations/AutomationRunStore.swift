@@ -89,15 +89,46 @@ package struct AutomationRunStore: Sendable {
         try AutomationDisk.write(Data(), to: outputFile(of: run), mode: 0o600)
     }
 
-    /// Appends a piece of a run's output.
+    /// Appends a piece of a run's output; past ``liveOutputBytes`` the file takes no more until the run ends.
     func appendOutput(_ data: Data, of run: AutomationRun) {
         let path = outputFile(of: run).path(percentEncoded: false)
         let descriptor = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { return }
+        let file = Descriptor(descriptor)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, Int(info.st_size) < Self.liveOutputBytes else { return }
         do {
-            try Descriptor(descriptor).writeAll(data)
+            try file.writeAll(data)
         } catch {
             log.error("A run's output was not written", detail: FileFailure.text(of: error))
+        }
+    }
+
+    /// How much of a run's output its file keeps once the run ended: the last megabyte.
+    static let keptOutputBytes = 1024 * 1024
+    /// How far a run's output file grows while the run goes, for those who follow it; then the file waits for the
+    /// end of the run, which leaves it the last ``keptOutputBytes``.
+    static let liveOutputBytes = 8 * 1024 * 1024
+
+    /// Leaves a run that printed more than ``keptOutputBytes`` its last part, from a whole line, after a line that
+    /// says how much went.
+    ///
+    /// The file is replaced, not cut in place: one who follows it sees its stream end rather than the start again.
+    ///
+    /// - Parameters:
+    ///   - run: The run, which has ended.
+    ///   - last: The end of what it printed, at least ``keptOutputBytes`` of it when there was that much.
+    ///   - total: How many bytes it printed.
+    func keepLastOutput(of run: AutomationRun, last: Data, total: Int) {
+        guard total > Self.keptOutputBytes else { return }
+        var kept = last.suffix(Self.keptOutputBytes)
+        if let newline = kept.firstIndex(of: UInt8(ascii: "\n")) { kept = kept[kept.index(after: newline)...] }
+        let dropped = total - kept.count
+        let note = "… the first \(dropped) bytes of this run's output are not kept\n"
+        do throws(AutomationStoreError) {
+            try AutomationDisk.write(Data(note.utf8) + kept, to: outputFile(of: run), mode: 0o600)
+        } catch {
+            log.error("A run's output was not cut to its last part", error: error)
         }
     }
 
