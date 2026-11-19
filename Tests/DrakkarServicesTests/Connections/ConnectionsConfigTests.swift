@@ -301,6 +301,19 @@ struct ConnectionsConfigTests {
         #expect(fixture.keychain.items == ["NEW_KEY/NEW_KEY": "value"])
     }
 
+    @Test func renamingKeepsTheEnvironment() async throws {
+        let fixture = try Fixture()
+        var server = stdio("logs")
+        server.environment = .production
+        _ = try await fixture.config.saveFromForm(server, replacing: nil)
+
+        try await fixture.config.rename("logs", to: "edge-logs")
+
+        let entry = await fixture.config.snapshot().entry(named: "edge-logs")
+        #expect(entry?.current?.environment == .production)
+        #expect(entry?.allowed?.environment == .production)
+    }
+
     // MARK: - What the yellow block shows
 
     @Test func theSummaryListsWhatRunsAndWhereSecretsGo() {

@@ -40,11 +40,11 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.waiting(of: waiting, needsSignIn: true) == "waits for Allow")
     }
 
-    @Test("A row outside folders names its own binding, or not bound")
+    @Test("A row outside folders names its own binding, or nothing when it is bound to no one")
     func topLevelBinding() {
         #expect(ConnectionsPage.bindingWords(own: ["xyz-shop", "xyz-bot"], folder: nil) == "xyz-shop, xyz-bot")
         #expect(ConnectionsPage.bindingWords(own: ["radar-reports"], folder: nil) == "radar-reports")
-        #expect(ConnectionsPage.bindingWords(own: [], folder: nil) == "not bound")
+        #expect(ConnectionsPage.bindingWords(own: [], folder: nil) == "")
     }
 
     @Test("A row in a bound folder names only what it adds, as also …; nothing when its folder says it all")
@@ -63,29 +63,19 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.bindingWords(own: [], folder: []) == "")
     }
 
-    @Test("A row names its environment only where it differs from most of its group, outside folders or in a folder")
-    func shownEnvironments() {
-        let layout = ConnectionLayout(
-            order: [.connection("tok"), .connection("rad"), .connection("tracker"), .folder("XYZ"), .folder("TIE")],
-            folders: [
-                ConnectionFolder(name: "XYZ", connections: ["XYZ.server1", "XYZ.server2", "XYZ.mysql"]),
-                ConnectionFolder(name: "TIE", connections: ["TIE.a", "TIE.b"]),
-            ]
-        )
-        var environments: [String: ServerEnvironment] = [
-            "rad": .production, "XYZ.server1": .production, "XYZ.server2": .production, "XYZ.mysql": .production,
-            "TIE.a": .staging, "TIE.b": .production,
-        ]
-        // All production: no row says it; a secret or a server with none counts in no way.
-        let allProduction = ConnectionsPage.shownEnvironments(layout: layout) { environments[$0] }
-        #expect(allProduction.keys.allSatisfy { $0.hasPrefix("TIE.") })
-        // One staging among production stands out alone.
-        environments["XYZ.server2"] = .staging
-        let shown = ConnectionsPage.shownEnvironments(layout: layout) { environments[$0] }
-        #expect(shown["XYZ.server2"] == .staging)
-        #expect(shown["XYZ.server1"] == nil && shown["XYZ.mysql"] == nil && shown["rad"] == nil)
-        // As many of one as of another: no usual one, so each names its own.
-        #expect(shown["TIE.a"] == .staging && shown["TIE.b"] == .production)
+    @Test("A row puts its environment's short name before its binding or what it waits for, and nothing for none")
+    func rowWords() {
+        let short = ServerEnvironment.allCases.map(ConnectionsPage.shortName(of:))
+        #expect(short == ["local", "dev", "test", "stage", "prod"])
+        func words(_ environment: ServerEnvironment?, _ binding: String) -> String {
+            ConnectionsPage.rowWords(environment: environment, binding: binding)
+        }
+        #expect(words(.production, "xyz-bot, xyz-shop") == "prod · xyz-bot, xyz-shop")
+        #expect(words(.production, "also radar-reports") == "prod · also radar-reports")
+        #expect(words(.production, "waits for Allow") == "prod · waits for Allow")
+        #expect(words(.staging, "") == "stage")
+        #expect(words(nil, "xyz-shop") == "xyz-shop")
+        #expect(words(nil, "") == "")
     }
 
     @Test("The test row reads Connecting…, what the test found, or the last call that failed and how long ago")

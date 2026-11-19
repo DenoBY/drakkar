@@ -48,11 +48,13 @@ struct ConnectionFolderRow: View {
                 .layoutPriority(1)
             // In the column of the rows' bindings: what the whole folder reaches, which its rows don't repeat.
             Spacer(minLength: DesignTokens.Space.s16)
-            Text(bound.isEmpty ? ConnectionsPage.notBound : bound)
-                .font(fonts.font(DesignTokens.Text.caption))
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if !bound.isEmpty {
+                Text(bound)
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
         }
         .padding(.leading, ConnectionsMetrics.headerChevronLeading)
         .padding(.trailing, ConnectionsMetrics.rowInsets.trailing)
@@ -94,7 +96,7 @@ struct ConnectionFolderRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue(
-            (isExpanded ? "expanded, \(count)" : "collapsed, \(count)") + ", " + (bound.isEmpty ? "not bound" : bound)
+            (isExpanded ? "expanded, \(count)" : "collapsed, \(count)") + (bound.isEmpty ? "" : ", \(bound)")
         )
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { pick() }

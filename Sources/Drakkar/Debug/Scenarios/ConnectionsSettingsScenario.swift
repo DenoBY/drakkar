@@ -19,8 +19,8 @@ import Foundation
 /// a drag, a folder finds no place among the rows outside folders and dragged above another stays there; a connection
 /// in a folder shows the folder before its name and in its tools; a move, a drag or a folder's delete that would clash
 /// names is refused; a plain secret that an automation takes asks before a move gives it another env name, which its
-/// panel shows; rows on one line, their binding at the right, `also` in a bound folder, an environment only where it
-/// differs from its group, the address on hover, on a list like the user's.
+/// panel shows; rows on one line, their environment's short name and binding at the right, `also` in a bound folder,
+/// nothing for no one, the address on hover, on a list like the user's.
 ///
 /// The scenario's Keychain is in memory, and every server address here refuses at once.
 enum ConnectionsSettingsScenario {
@@ -85,7 +85,8 @@ enum ConnectionsSettingsScenario {
             + "Undo, a row naming no binding; a "
             + "move into a bound folder asks the same and has Undo; BOUND TO under Change offers a closed project of "
             + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes; "
-            + "one-line rows with the binding at the right and the address on hover, on a list like the user's"
+            + "one-line rows with the environment and the binding at the right and the address on hover, on a list "
+            + "like the user's"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -185,7 +186,7 @@ enum ConnectionsSettingsScenario {
             try s.ui.requireSettingsPage("Connections", in: settings)
             _ = try s.ui.accessibleButton("Test connection", in: settings)
             let words = try rowWords("alpha", s, in: settings)
-            try s.check(words == ["not bound"], "alpha's row: not bound at its right", got: "\(words)")
+            try s.check(words.isEmpty, "alpha's row: nothing at its right", got: "\(words)")
             let tip = try rowTip("alpha", s, in: settings)
             try s.check(tip == "MCP · \(refusingURL)", "what it is on hover", got: tip)
         }
@@ -524,8 +525,8 @@ enum ConnectionsSettingsScenario {
         try await markProduction(s, settings: settings, connections: connections)
     }
 
-    /// Environment in the card: its menu ticks None, production picked saves at once; the row names no environment
-    /// its group has no other of, and its hover does.
+    /// Environment in the card: its menu ticks None, production picked saves at once; the row says prod, and its
+    /// hover production.
     private static func markProduction(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -546,7 +547,7 @@ enum ConnectionsSettingsScenario {
             let field = try s.ui.accessibleButton("Environment", in: settings).value
             try s.check(field == "production", "the field reading production", got: "\(field ?? "nothing")")
             let words = try rowWords("prod-logs", s, in: settings)
-            try s.check(words == ["not bound"], "the row naming no environment", got: "\(words)")
+            try s.check(words == ["prod"], "the row naming prod alone", got: "\(words)")
             let tip = try rowTip("prod-logs", s, in: settings)
             try s.check(tip == "SSH · 127.0.0.1 · production", "production on hover", got: tip)
         }
@@ -891,7 +892,7 @@ enum ConnectionsSettingsScenario {
             try s.check(folder == "prod", "prod.edge-logs in prod", got: "\(folder ?? "no folder")")
             let row = try folderRow("prod", s, in: settings)
             try s.check(
-                row.value == "expanded, 1, not bound",
+                row.value == "expanded, 1",
                 "prod open with one connection",
                 got: "\(row.value ?? "")"
             )
@@ -917,7 +918,7 @@ enum ConnectionsSettingsScenario {
         } expect: {
             try s.check(s.ui.showsText("Holds", in: settings), "the folder's panel", got: "not shown")
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value == "collapsed, 4, not bound", "prod collapsed", got: "\(row.value ?? "")")
+            try s.check(row.value == "collapsed, 4", "prod collapsed", got: "\(row.value ?? "")")
             try s.check(
                 (try? rowMenu("prod.edge-logs", s, in: settings)) == nil,
                 "prod.edge-logs hidden",
@@ -1074,7 +1075,7 @@ enum ConnectionsSettingsScenario {
             try s.check(s.ui.showsText(startingWith: words, in: settings), "who calls it", got: "not said")
             try s.check(s.ui.showsText("\(name) (folder)", in: settings), "Bound to from the folder", got: "not said")
             let row = try rowWords("prod.edge-logs", s, in: settings)
-            try s.check(row.isEmpty, "nothing at the row's right: its folder says it", got: "\(row)")
+            try s.check(row == ["prod"], "only prod at the row's right: its folder says the rest", got: "\(row)")
         }
         await s.shot("pane-bound", of: settings)
         try await s.prepare("prod.edge-logs is bound to Scratch too, beside its folder's \(name)") {
@@ -1089,7 +1090,7 @@ enum ConnectionsSettingsScenario {
             // The folder's header says \(name); the row only what it adds.
             let words = try rowWords("prod.edge-logs", s, in: settings)
             let scratch = ConnectionsStore.scratchName
-            try s.check(words == ["also \(scratch)"], "also \(scratch) at its right", got: "\(words)")
+            try s.check(words == ["prod · also \(scratch)"], "prod · also \(scratch) at its right", got: "\(words)")
             let tip = try rowTip("prod.edge-logs", s, in: settings)
             try s.check(tip.hasPrefix("SSH · "), "how it is reached on hover", got: tip)
             try s.check(s.ui.showsText("· \(name), \(scratch)", in: settings), "the panel's line", got: "not said")
@@ -1105,7 +1106,8 @@ enum ConnectionsSettingsScenario {
             let bound = connections.snapshot.bindings.folder("prod")
             try s.check(bound.isEmpty, "prod bound to nobody again", got: "\(bound)")
             let row = try folderRow("prod", s, in: settings)
-            try s.check(row.value?.hasSuffix("not bound") == true, "not bound", got: "\(row.value ?? "")")
+            let parts = row.value?.split(separator: ", ").count
+            try s.check(parts == 2, "the header naming no one", got: "\(row.value ?? "")")
             try s.check(
                 s.ui.showsText(startingWith: "Not bound: only automations", in: settings),
                 "the plain words",

@@ -59,55 +59,44 @@ package enum ConnectionsPage {
         return unfiled + filed + (isNamingNew ? [.newFolder] : [])
     }
 
-    /// What the right of a row or of a folder's header says of one bound to no one.
-    static let notBound = "not bound"
-
     /// Returns what the right of a row says: whose agents get the connection beyond what its folder's header says.
     ///
-    /// A row outside folders names its own binding, `xyz-shop, xyz-bot` or `not bound`. A row in a bound folder names
-    /// only what it adds, `also radar-reports`, or nothing; one in a folder bound to no one names its projects plainly,
-    /// as there is nothing for `also` to add to.
+    /// A row outside folders names its own binding, `xyz-shop, xyz-bot`, or nothing. A row in a bound folder names only
+    /// what it adds, `also radar-reports`, or nothing; one in a folder bound to no one names its projects plainly, as
+    /// there is nothing for `also` to add to.
     ///
     /// - Parameters:
     ///   - own: The projects and Scratch the connection itself is bound to, as the page names them.
     ///   - folder: Those of its folder, `nil` for a row outside folders.
     /// - Returns: The words, empty for none.
     static func bindingWords(own: [String], folder: [String]?) -> String {
-        guard let folder else { return own.isEmpty ? notBound : own.joined(separator: ", ") }
+        guard let folder else { return own.joined(separator: ", ") }
         let added = own.filter { !folder.contains($0) }
         guard !added.isEmpty else { return "" }
         let names = added.joined(separator: ", ")
         return folder.isEmpty ? names : "also \(names)"
     }
 
-    /// Returns the environments the rows name: in each group, the rows outside folders and those of each folder, only
-    /// an environment other than the one most of the group has, which goes without saying.
-    ///
-    /// A group with as many of one environment as of another has no usual one, so each of its rows names its own.
+    /// Returns the short name a row gives an environment: `prod`, `stage`, `test`, `dev`, `local`.
+    static func shortName(of environment: ServerEnvironment) -> String {
+        switch environment {
+        case .production: "prod"
+        case .staging: "stage"
+        case .testing: "test"
+        case .development: "dev"
+        case .local: "local"
+        }
+    }
+
+    /// Returns the muted words at the right of a row: the environment's short name, then the binding or what an MCP
+    /// server waits for, `prod · xyz-bot, xyz-shop`, `prod · waits for Allow`, or `prod` alone.
     ///
     /// - Parameters:
-    ///   - layout: The list's order.
-    ///   - environment: The environment of a connection, by its name, `nil` for none.
-    /// - Returns: The environment each row names, by connection.
-    static func shownEnvironments(
-        layout: ConnectionLayout,
-        environment: (String) -> ServerEnvironment?
-    ) -> [String: ServerEnvironment] {
-        let unfiled = layout.order.compactMap { item -> String? in
-            if case .connection(let name) = item { name } else { nil }
-        }
-        var shown: [String: ServerEnvironment] = [:]
-        for group in [unfiled] + layout.folders.map(\.connections) {
-            let environments = group.compactMap { name in environment(name).map { (name, $0) } }
-            var counts: [ServerEnvironment: Int] = [:]
-            for (_, each) in environments { counts[each, default: 0] += 1 }
-            let most = counts.values.max() ?? 0
-            let usual = counts.filter { $0.value == most }.map(\.key)
-            for (name, each) in environments where usual.count > 1 || !usual.contains(each) {
-                shown[name] = each
-            }
-        }
-        return shown
+    ///   - environment: The connection's environment, `nil` for none.
+    ///   - binding: The binding's words or what the server waits for, empty for none.
+    /// - Returns: The words, empty for none.
+    static func rowWords(environment: ServerEnvironment?, binding: String) -> String {
+        [environment.map(shortName(of:)) ?? "", binding].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Why a folder can't take the name typed, `nil` when it can.

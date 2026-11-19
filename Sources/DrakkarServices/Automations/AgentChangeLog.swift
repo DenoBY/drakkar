@@ -60,7 +60,8 @@ package struct AgentChangeLog: Sendable {
             guard let note = changes.connections.removeValue(forKey: connection.name),
                 note.version == Self.digest(of: connection)
             else { return }
-            let renamed = Connection(name: newName, kind: connection.kind)
+            var renamed = connection
+            renamed.name = newName
             changes.connections[newName] = .init(version: Self.digest(of: renamed), author: note.author)
         }
     }

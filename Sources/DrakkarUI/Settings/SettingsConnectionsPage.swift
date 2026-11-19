@@ -217,10 +217,9 @@ struct SettingsConnectionsPage: View {
     private var list: some View {
         VStack(spacing: 0) {
             ScrollView {
-                let environments = shownEnvironments
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(rows) { row in
-                        rowView(row, environments: environments)
+                        rowView(row)
                             .onGeometryChange(for: CGRect.self) {
                                 $0.frame(in: .named(Self.space))
                             } action: { frame in
@@ -249,33 +248,27 @@ struct SettingsConnectionsPage: View {
         .background(Theme.Color.surfaceSidebar.color)
     }
 
-    /// The environments the rows name, by connection: only those that are not their group's.
-    private var shownEnvironments: [String: ServerEnvironment] {
-        ConnectionsPage.shownEnvironments(layout: store.snapshot.layout) { name in
-            store.entry(named: name).flatMap(ConnectionsPage.version(of:))?.environment
-        }
-    }
-
-    /// What the right of the row of `entry` says: what it waits for, else whose agents get it beyond its folder's.
+    /// What the right of the row of `entry` says: its environment, then what it waits for, else whose agents get it
+    /// beyond its folder's.
     private func rightWords(of entry: ConnectionEntry, in folder: String?) -> String {
-        if let waiting = model.waiting(of: entry) { return waiting }
         let bindings = store.snapshot.bindings
-        return ConnectionsPage.bindingWords(
-            own: store.bindingNames(of: bindings.own(entry.name)),
-            folder: folder.map { store.bindingNames(of: bindings.folder($0)) }
-        )
+        let binding =
+            model.waiting(of: entry)
+            ?? ConnectionsPage.bindingWords(
+                own: store.bindingNames(of: bindings.own(entry.name)),
+                folder: folder.map { store.bindingNames(of: bindings.folder($0)) }
+            )
+        return ConnectionsPage.rowWords(environment: ConnectionsPage.version(of: entry)?.environment, binding: binding)
     }
 
-    @ViewBuilder private func rowView(_ row: ConnectionListRow, environments: [String: ServerEnvironment]) -> some View
-    {
+    @ViewBuilder private func rowView(_ row: ConnectionListRow) -> some View {
         switch row {
         case .connection(let entry, let folder):
             ConnectionRow(
                 model: model,
                 entry: entry,
                 folder: folder,
-                environment: environments[entry.name],
-                binding: rightWords(of: entry, in: folder),
+                words: rightWords(of: entry, in: folder),
                 isSelected: shownFolder == nil && entry.name == shownEntry?.name,
                 drag: dragHandlers
             )
@@ -626,17 +619,15 @@ struct SettingsConnectionsPage: View {
     }
 }
 
-/// A row of the list on one line: the kind icon, the name, the environment when it is not its group's, and at the
-/// right whose agents get it; what the connection is and where it goes shows on hover.
+/// A row of the list on one line: the kind icon, the name, and at the right its environment and whose agents get it;
+/// what the connection is and where it goes shows on hover.
 private struct ConnectionRow: View {
     var model: SettingsModel
     var entry: ConnectionEntry
     /// The folder it is in, which puts it a level in; `nil` for none.
     var folder: String?
-    /// The environment the row names, `nil` where it goes without saying.
-    var environment: ServerEnvironment?
     /// The muted words at the right, empty for none.
-    var binding: String
+    var words: String
     var isSelected: Bool
     var drag: ConnectionDragHandlers
     @State private var isHovered = false
@@ -651,29 +642,21 @@ private struct ConnectionRow: View {
     var body: some View {
         HStack(spacing: ConnectionsMetrics.rowGap) {
             ConnectionKindIcon(kind: ConnectionsPage.version(of: entry)?.kind)
-            // The binding takes up to its share and is cut short past it; the name gives way to it.
+            // The words take up to their share and are cut short past it; the name gives way to them.
             Text(ConnectionName.short(of: entry.name))
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(2)
-            if let environment {
-                Text(environment.rawValue)
-                    .font(fonts.font(DesignTokens.Text.caption))
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .layoutPriority(2)
-            }
             Spacer(minLength: 0)
-            if !binding.isEmpty {
-                Text(binding)
+            if !words.isEmpty {
+                Text(words)
                     .font(fonts.font(DesignTokens.Text.caption))
                     .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(width: bindingWidth, alignment: .trailing)
+                    .frame(width: wordsWidth, alignment: .trailing)
             }
         }
         .padding(ConnectionsMetrics.rowInsets)
@@ -710,9 +693,9 @@ private struct ConnectionRow: View {
         ConnectionsPage.tip(of: ConnectionsPage.version(of: entry))
     }
 
-    /// The binding's width: what it needs, up to its share of the row.
-    private var bindingWidth: CGFloat {
-        let needed = (binding as NSString).size(withAttributes: [.font: fonts.nsFont(DesignTokens.Text.caption)]).width
+    /// The width of the words: what they need, up to their share of the row.
+    private var wordsWidth: CGFloat {
+        let needed = (words as NSString).size(withAttributes: [.font: fonts.nsFont(DesignTokens.Text.caption)]).width
         let share = ConnectionsMetrics.rowContentWidth(inFolder: folder != nil) * ConnectionsMetrics.bindingShare
         return min(needed.rounded(.up), share)
     }

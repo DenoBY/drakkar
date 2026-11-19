@@ -10,10 +10,10 @@ extension ConnectionsSettingsScenario {
     /// Shows the list on data like the user's.
     ///
     /// A plain secret and a server outside folders at the top, a folder bound to a project and one bound to no one.
-    /// Each row is one line: the kind icon, the name, at the right its own binding
+    /// Each row is one line: the kind icon, the name, at the right its environment's short name, then its own binding
     /// outside folders, only what it adds as `also …` in a bound folder, its projects plainly in a folder bound to no
-    /// one; the folder's header says what the whole folder reaches; production, which every server has, goes unsaid,
-    /// and a staging server among them says so; the address shows on hover.
+    /// one, and nothing for no one; the folder's header says what the whole folder reaches, nothing when it reaches no
+    /// one; a server moved to staging says stage; the address shows on hover.
     static func userList(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
         let projects = s.root.url.appending(path: "projects", directoryHint: .isDirectory)
         func project(_ name: String) -> String {
@@ -62,9 +62,10 @@ extension ConnectionsSettingsScenario {
             )
             try s.check(order, "the rows outside folders at the top, then the folders", got: "another order")
             let rows: [(String, [String])] = [
-                ("ZABBIX_TOKEN", ["not bound"]), ("radar-reports", ["radar-reports"]),
-                ("primrose.landing", []), ("primrose.app", []),
-                ("xyz.server1", ["xyz-bot, xyz-shop"]), ("xyz.server2", ["xyz-shop"]), ("xyz.prod-mysql", ["xyz-bot"]),
+                ("ZABBIX_TOKEN", []), ("radar-reports", ["prod · radar-reports"]),
+                ("primrose.landing", ["prod"]), ("primrose.app", ["prod"]),
+                ("xyz.server1", ["prod · xyz-bot, xyz-shop"]), ("xyz.server2", ["prod · xyz-shop"]),
+                ("xyz.prod-mysql", ["prod · xyz-bot"]),
             ]
             for (name, expected) in rows {
                 let words = try rowWords(name, s, in: settings)
@@ -73,7 +74,8 @@ extension ConnectionsSettingsScenario {
             let primrose = try folderRow("primrose", s, in: settings).value ?? ""
             try s.check(primrose.hasSuffix(", Primrose"), "PRIMROSE bound to Primrose", got: primrose)
             let xyz = try folderRow("xyz", s, in: settings).value ?? ""
-            try s.check(xyz.hasSuffix(", not bound"), "XYZ not bound", got: xyz)
+            try s.check(xyz == "expanded, 3", "XYZ naming no one", got: xyz)
+            try s.check(!s.ui.showsText("not bound", in: settings), "no not bound in the list", got: "shown")
             let tip = try rowTip("radar-reports", s, in: settings)
             try s.check(tip == "SSH · 192.0.2.10 · production", "the address on hover", got: tip)
             let secret = try rowTip("ZABBIX_TOKEN", s, in: settings)
@@ -88,9 +90,9 @@ extension ConnectionsSettingsScenario {
         try await s.step("Look at the row of app") {
         } expect: {
             let words = try rowWords("primrose.app", s, in: settings)
-            try s.check(words == ["also radar-reports"], "only what it adds", got: "\(words)")
+            try s.check(words == ["prod · also radar-reports"], "only what it adds", got: "\(words)")
             let landing = try rowWords("primrose.landing", s, in: settings)
-            try s.check(landing.isEmpty, "landing still says nothing", got: "\(landing)")
+            try s.check(landing == ["prod"], "landing still says only prod", got: "\(landing)")
         }
         await s.shot("list-also", of: settings)
 
@@ -110,11 +112,9 @@ extension ConnectionsSettingsScenario {
             let environment = connections.entry(named: "xyz.server2")?.allowed?.environment
             try s.check(environment == .staging, "server2 in staging", got: "\(String(describing: environment))")
             let words = try rowWords("xyz.server2", s, in: settings)
-            try s.check(words == ["staging", "xyz-shop"], "staging named, unlike the rest of xyz", got: "\(words)")
-            for name in ["xyz.server1", "xyz.prod-mysql", "radar-reports"] {
-                let others = try rowWords(name, s, in: settings)
-                try s.check(!others.contains("production"), "\(name) naming no environment", got: "\(others)")
-            }
+            try s.check(words == ["stage · xyz-shop"], "stage before its binding", got: "\(words)")
+            let others = try rowWords("xyz.server1", s, in: settings)
+            try s.check(others == ["prod · xyz-bot, xyz-shop"], "server1 still prod", got: "\(others)")
         }
         await s.shot("list-staging", of: settings)
     }
@@ -129,7 +129,7 @@ extension ConnectionsSettingsScenario {
         )
     }
 
-    /// The words of the row of `name` after its name: its environment when it names one, then its binding.
+    /// The words of the row of `name` after its name: its environment and binding, as one text.
     static func rowWords(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> [String] {
         let elements = s.ui.accessibleElements(in: window)
         let row = try connectionRow(name, s, in: window)

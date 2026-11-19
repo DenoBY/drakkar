@@ -1229,7 +1229,9 @@ extension [Connection] {
     fileprivate func renamed(by newNames: [String: String]) -> [Connection] {
         map { connection in
             guard let name = newNames[connection.name] else { return connection }
-            return Connection(name: name, kind: connection.kind)
+            var renamed = connection
+            renamed.name = name
+            return renamed
         }
     }
 

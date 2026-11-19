@@ -320,7 +320,9 @@ package final class ConnectionsStore {
             guard let entry = entry(named: rename.to), entry.change != nil, let current = entry.current else {
                 continue
             }
-            await noteRename(of: Connection(name: rename.from, kind: current.kind), to: rename.to, in: folder)
+            var before = current
+            before.name = rename.from
+            await noteRename(of: before, to: rename.to, in: folder)
         }
         if migration?.connections.isEmpty == false { await refresh() }
         guard let config = services?.connections else { return }
