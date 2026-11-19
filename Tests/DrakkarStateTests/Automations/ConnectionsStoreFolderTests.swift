@@ -60,7 +60,7 @@ struct ConnectionsStoreFolderTests {
         store.stop()
     }
 
-    @Test("Remove from Folder puts the row right under its folder; a drag's move reaches the list at once")
+    @Test("Remove from Folder puts the row last of those outside folders; a drag's move reaches the list at once")
     func outOfFolder() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
@@ -69,11 +69,12 @@ struct ConnectionsStoreFolderTests {
         try await store.save(Self.tracker, replacing: nil)
         try await store.save(logs, replacing: nil)
         try await store.addFolder("prod", moving: "tracker")
-        try await store.move(.folder("prod"), to: ConnectionListPlace(before: .connection("logs")))
-        #expect(store.snapshot.order == [.folder("prod"), .connection("logs")])
+        #expect(store.snapshot.order == [.connection("logs"), .folder("prod")])
 
         try await store.move("prod.tracker", to: nil)
-        #expect(store.snapshot.order == [.folder("prod"), .connection("tracker"), .connection("logs")])
+        #expect(store.snapshot.order == [.connection("logs"), .connection("tracker"), .folder("prod")])
+        try await store.move(.connection("tracker"), to: ConnectionListPlace(before: .connection("logs")))
+        #expect(store.snapshot.order == [.connection("tracker"), .connection("logs"), .folder("prod")])
         store.stop()
     }
 

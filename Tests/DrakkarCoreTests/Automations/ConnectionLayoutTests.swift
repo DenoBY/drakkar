@@ -44,14 +44,25 @@ struct ConnectionLayoutTests {
         #expect(layout.connectionNames == ["alpha", "ZED", "bravo", "secret-b", "charlie"])
     }
 
-    @Test("A kept order stays; what it does not name comes last, what is gone or filed goes from the top level")
+    @Test("A kept order stays, rows outside folders above folders; what it does not name is last in its part")
     func keptOrder() {
         let layout = ConnectionLayout.resolved(
-            order: [.folder("Prod"), .connection("gone"), .connection("zulu"), .connection("bravo"), .folder("Prod")],
-            folders: [ConnectionFolder(name: "Prod", connections: ["bravo"]), ConnectionFolder(name: "New")],
-            connections: [http("bravo"), http("zulu"), http("alpha")]
+            order: [
+                .folder("Prod"), .connection("gone"), .connection("zulu"), .folder("Stage"), .connection("bravo"),
+                .connection("yankee"), .folder("Prod"),
+            ],
+            folders: [
+                ConnectionFolder(name: "Prod", connections: ["bravo"]), ConnectionFolder(name: "New"),
+                ConnectionFolder(name: "Stage"),
+            ],
+            connections: [http("bravo"), http("zulu"), http("alpha"), http("yankee")]
         )
-        #expect(layout.order == [.folder("Prod"), .connection("zulu"), .connection("alpha"), .folder("New")])
+        #expect(
+            layout.order == [
+                .connection("zulu"), .connection("yankee"), .connection("alpha"), .folder("Prod"), .folder("Stage"),
+                .folder("New"),
+            ]
+        )
         #expect(layout.folder(of: "bravo") == "Prod")
     }
 
@@ -72,15 +83,17 @@ struct ConnectionLayoutTests {
         #expect(layout.folders[0].connections == ["tracker", "prod", "token"])
         #expect(layout.order == [.connection("landing"), .folder("Primrose")])
 
-        layout.move(.folder("Primrose"), to: ConnectionListPlace(folder: "Primrose", before: .connection("landing")))
-        #expect(layout.order == [.folder("Primrose"), .connection("landing")])
-        #expect(layout.connectionNames == ["tracker", "prod", "token", "landing"])
+        // A folder put above a connection stays under the connections.
+        let above = layout.move(.folder("Primrose"), to: ConnectionListPlace(before: .connection("landing")))
+        #expect(!above)
+        #expect(layout.order == [.connection("landing"), .folder("Primrose")])
+        #expect(layout.connectionNames == ["landing", "tracker", "prod", "token"])
 
         let out = layout.move(.connection("prod"), to: layout.place(under: "Primrose"))
         #expect(out)
-        #expect(layout.order == [.folder("Primrose"), .connection("prod"), .connection("landing")])
+        #expect(layout.order == [.connection("landing"), .connection("prod"), .folder("Primrose")])
         let beforeItself = layout.move(.connection("prod"), to: ConnectionListPlace(before: .connection("prod")))
-        let whereItIs = layout.move(.connection("prod"), to: ConnectionListPlace(before: .connection("landing")))
+        let whereItIs = layout.move(.connection("prod"), to: ConnectionListPlace(before: .folder("Primrose")))
         let gone = layout.move(.folder("Gone"), to: ConnectionListPlace())
         #expect(!beforeItself && !whereItIs && !gone)
     }

@@ -16,9 +16,11 @@ import Foundation
 /// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
 /// a folder made from Add takes a kebab-case name, a connection from its row's menu into its name and collapses, a
 /// taken or Drakkar's own name stays with the reason; a drag onto a folder's header files a row at its end, Esc cancels
-/// a drag, a folder dragged to the top stays there; a connection in a folder shows the folder before its name and in
-/// its tools; a move, a drag or a folder's delete that would clash names is refused; a plain secret that an automation
-/// takes asks before a move gives it another env name, which its panel shows.
+/// a drag, a folder finds no place among the rows outside folders and dragged above another stays there; a connection
+/// in a folder shows the folder before its name and in its tools; a move, a drag or a folder's delete that would clash
+/// names is refused; a plain secret that an automation takes asks before a move gives it another env name, which its
+/// panel shows; rows on one line, their binding at the right, `also` in a bound folder, an environment only where it
+/// differs from its group, the address on hover, on a list like the user's.
 ///
 /// The scenario's Keychain is in memory, and every server address here refuses at once.
 enum ConnectionsSettingsScenario {
@@ -82,7 +84,8 @@ enum ConnectionsSettingsScenario {
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
             + "Undo, a row naming no binding; a "
             + "move into a bound folder asks the same and has Undo; BOUND TO under Change offers a closed project of "
-            + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes"
+            + "a Welcome group, its filter narrows it, ↵ ticks and the menu stays, Esc empties the filter, then closes; "
+            + "one-line rows with the binding at the right and the address on hover, on a list like the user's"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -103,6 +106,7 @@ enum ConnectionsSettingsScenario {
         try await folders(s, settings: settings, connections: connections, live: live)
         try await bindFolder(s, settings: settings, connections: connections, live: live)
         try await boundToFilter(s, settings: settings, connections: connections)
+        try await userList(s, settings: settings, connections: connections)
     }
 
     private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {
@@ -180,7 +184,10 @@ enum ConnectionsSettingsScenario {
         } expect: {
             try s.ui.requireSettingsPage("Connections", in: settings)
             _ = try s.ui.accessibleButton("Test connection", in: settings)
-            try s.check(s.ui.showsText("MCP · URL", in: settings), "what each row is", got: "not shown")
+            let words = try rowWords("alpha", s, in: settings)
+            try s.check(words == ["not bound"], "alpha's row: not bound at its right", got: "\(words)")
+            let tip = try rowTip("alpha", s, in: settings)
+            try s.check(tip == "MCP · \(refusingURL)", "what it is on hover", got: tip)
         }
         try await s.step("Wait as long as a test of the port would take: nothing is tested") {
             try await Task.sleep(for: .seconds(1))
@@ -486,7 +493,8 @@ enum ConnectionsSettingsScenario {
             try s.check(s.ui.showsText("Host", in: settings), "the fields of the panel", got: "not shown")
             _ = try s.ui.accessibleButton("Test connection", in: settings)
             try s.check(connections.tests.isEmpty, "no test", got: "\(connections.tests)")
-            try s.check(s.ui.showsText("SSH · 127.0.0.1", in: settings), "the row's line", got: "not shown")
+            let tip = try rowTip("prod-logs", s, in: settings)
+            try s.check(tip == "SSH · 127.0.0.1", "the host on hover", got: tip)
         }
         await s.shot("card-before-test", of: settings)
         try await s.step("Click Test connection: nothing answers on that port") {
@@ -516,7 +524,8 @@ enum ConnectionsSettingsScenario {
         try await markProduction(s, settings: settings, connections: connections)
     }
 
-    /// Environment in the card: its menu ticks None, production picked saves at once and tags the row.
+    /// Environment in the card: its menu ticks None, production picked saves at once; the row names no environment
+    /// its group has no other of, and its hover does.
     private static func markProduction(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -534,7 +543,12 @@ enum ConnectionsSettingsScenario {
         } expect: {
             let marked = connections.entry(named: "prod-logs")?.allowed?.environment
             try s.check(marked == .production, "prod-logs in production", got: "\(String(describing: marked))")
-            try s.check(s.ui.showsText("production", in: settings), "the tag and the field", got: "not shown")
+            let field = try s.ui.accessibleButton("Environment", in: settings).value
+            try s.check(field == "production", "the field reading production", got: "\(field ?? "nothing")")
+            let words = try rowWords("prod-logs", s, in: settings)
+            try s.check(words == ["not bound"], "the row naming no environment", got: "\(words)")
+            let tip = try rowTip("prod-logs", s, in: settings)
+            try s.check(tip == "SSH · 127.0.0.1 · production", "production on hover", got: tip)
         }
         await s.shot("environment-production", of: settings)
     }
@@ -1059,6 +1073,8 @@ enum ConnectionsSettingsScenario {
             let words = "Agents of \(name) call it through Drakkar with connection_call"
             try s.check(s.ui.showsText(startingWith: words, in: settings), "who calls it", got: "not said")
             try s.check(s.ui.showsText("\(name) (folder)", in: settings), "Bound to from the folder", got: "not said")
+            let row = try rowWords("prod.edge-logs", s, in: settings)
+            try s.check(row.isEmpty, "nothing at the row's right: its folder says it", got: "\(row)")
         }
         await s.shot("pane-bound", of: settings)
         try await s.prepare("prod.edge-logs is bound to Scratch too, beside its folder's \(name)") {
@@ -1070,16 +1086,15 @@ enum ConnectionsSettingsScenario {
         }
         try await s.step("Look at the row of edge-logs") {
         } expect: {
-            // Who it is bound to is in its panel, not on its row.
-            // The row's name, its environment's tag, then its second line.
-            let texts = s.ui.texts(after: "edge-logs", count: 3, in: settings)
-            let line = texts.first { $0.hasPrefix("SSH · ") } ?? texts.joined(separator: " | ")
-            try s.check(line.hasPrefix("SSH · "), "how it is reached", got: line)
+            // The folder's header says \(name); the row only what it adds.
+            let words = try rowWords("prod.edge-logs", s, in: settings)
             let scratch = ConnectionsStore.scratchName
-            try s.check(!line.contains(scratch) && !line.contains("+"), "no binding on the row", got: line)
-            try s.check(s.ui.showsText("· \(name), \(scratch)", in: settings), "the panel's line", got: line)
+            try s.check(words == ["also \(scratch)"], "also \(scratch) at its right", got: "\(words)")
+            let tip = try rowTip("prod.edge-logs", s, in: settings)
+            try s.check(tip.hasPrefix("SSH · "), "how it is reached on hover", got: tip)
+            try s.check(s.ui.showsText("· \(name), \(scratch)", in: settings), "the panel's line", got: "not said")
         }
-        await s.shot("row-no-binding", of: settings)
+        await s.shot("row-also", of: settings)
         try await s.prepare("prod.edge-logs is bound to its folder's alone again") {
             _ = try await connections.bind(connection: "prod.edge-logs", to: .none, notifying: false)
         }
@@ -1314,10 +1329,21 @@ enum ConnectionsSettingsScenario {
             "a connection first in the list"
         )
         var top = NSPoint.zero
-        try await s.step("Drag prod above \(first)") {
+        try await s.step("Drag empty above \(first): the rows outside folders stay above the folders") {
             let row = try rowMenu(first, s, in: settings)
             top = row.convert(NSPoint(x: row.bounds.midX, y: 2), to: nil)
-            held = try s.user.hold(at: try middle(of: rowMenu("prod", s, in: settings)), movingTo: top, in: settings)
+            held = try s.user.hold(at: try middle(of: rowMenu("empty", s, in: settings)), movingTo: top, in: settings)
+        } expect: {
+            try s.check(
+                s.ui.showsText("Drop between rows or folders", in: settings),
+                "no place among the rows",
+                got: "a place"
+            )
+        }
+        try await s.step("Move it to the top of prod") {
+            let row = try rowMenu("prod", s, in: settings)
+            top = row.convert(NSPoint(x: row.bounds.midX, y: 2), to: nil)
+            try s.user.move(try s.found(held, "the view of the drag"), to: top, in: settings)
         } expect: {
             try s.check(s.ui.showsText("Move here", in: settings), "“Move here” on the copy", got: "not shown")
         }
@@ -1326,7 +1352,9 @@ enum ConnectionsSettingsScenario {
             try s.user.release(try s.found(held, "the view of the drag"), at: top, in: settings)
         } expect: {
             let order = connections.snapshot.order
-            try s.check(order.first == .folder("prod"), "prod first", got: "\(order)")
+            let folders = order.filter { !$0.isConnection }
+            try s.check(folders.first == .folder("empty"), "empty the first folder", got: "\(order)")
+            try s.check(order.first == .connection(first), "\(first) still first", got: "\(order)")
             try s.check(
                 connections.snapshot.folder(of: "tracker") == nil,
                 "tracker still outside folders",
@@ -1348,7 +1376,8 @@ enum ConnectionsSettingsScenario {
             try s.check(tools == ["prod.tracker.create"], "the automation's tool in the folder", got: "\(tools ?? [])")
             let file = try String(contentsOf: live, encoding: .utf8)
             let compact = file.filter { !$0.isWhitespace }
-            try s.check(compact.contains(#""order":[{"folder":"prod"}"#), "the order in connections.json", got: file)
+            let folders = #"{"folder":"empty"},{"folder":"prod"}"#
+            try s.check(compact.contains(folders), "the folders' order in connections.json", got: file)
         }
         await s.shot("dropped-into-folder", of: settings)
     }

@@ -98,36 +98,3 @@ struct ConnectionEnvironmentRow: View {
         }
     }
 }
-
-/// The environment's tag at the end of a row's first line, in the style of Backlog's labels: mono 11, a
-/// `border-control` frame, no fill; `production` in `accent-text`, the others muted.
-struct ConnectionEnvironmentTag: View {
-    var environment: ServerEnvironment
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        Text(environment.rawValue)
-            .font(fonts.monoSmall)
-            .foregroundStyle(
-                (environment == .production ? Theme.Color.accentText : Theme.Color.textMuted).color
-            )
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, ConnectionEnvironmentTagMetrics.padding)
-            .frame(height: ConnectionEnvironmentTagMetrics.height)
-            .overlay(
-                RoundedRectangle(cornerRadius: ConnectionEnvironmentTagMetrics.radius)
-                    .strokeBorder(Theme.Color.borderControl.color)
-            )
-            .accessibilityLabel(environment.rawValue)
-    }
-}
-
-/// The tag's sizes: 16 tall, Backlog's chip's padding and corners.
-enum ConnectionEnvironmentTagMetrics {
-    static let height = Scale.length(16)
-    static let padding = BacklogMetrics.chipPadding
-    static let radius = CGFloat(DesignTokens.Radius.xs)
-    /// The least room between the name and the tag.
-    static let gap = DesignTokens.Space.s8
-}

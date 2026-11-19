@@ -5,11 +5,11 @@ import SwiftUI
 
 /// Sizes of Settings › Connections.
 ///
-/// The list 300 wide (`padding: 6px 8px`), rows at least 38 tall (`padding: 3px 8px`, `gap: 10px`); the panel's
-/// head `padding: 12px 20px 10px`, `gap: 8px`; section labels `padding: 6px 20px 4px`; secret rows at least 34 tall
-/// (`padding: 3px 20px`); tools 26 tall with a 170-point name; the config up to 240 tall; properties a 96-point
-/// label column with `gap: 6px 12px`, `padding: 0 20px 12px`; a 72-point port; reasons `margin: 0 20px 12px`,
-/// `padding: 10px 12px`, `gap: 8px`; hints `padding: 8px 20px 12px`.
+/// The list 300 wide (`padding: 6px 8px`), rows 28 tall (`padding: 0 8px`, `gap: 8px`) with a 14-point kind icon; the
+/// panel's head `padding: 12px 20px 10px`, `gap: 8px`; section labels `padding: 6px 20px 4px`; secret rows at least
+/// 34 tall (`padding: 3px 20px`); tools 26 tall with a 170-point name; the config up to 240 tall; properties a
+/// 96-point label column with `gap: 6px 12px`, `padding: 0 20px 12px`; a 72-point port; reasons
+/// `margin: 0 20px 12px`, `padding: 10px 12px`, `gap: 8px`; hints `padding: 8px 20px 12px`.
 enum ConnectionsMetrics {
     static let listWidth = Scale.length(300)
     static let listInsets = EdgeInsets(
@@ -18,14 +18,18 @@ enum ConnectionsMetrics {
         bottom: Scale.length(6),
         trailing: Scale.length(8)
     )
-    static let rowHeight = Scale.length(38)
-    static let rowInsets = EdgeInsets(
-        top: Scale.length(3),
-        leading: Scale.length(8),
-        bottom: Scale.length(3),
-        trailing: Scale.length(8)
-    )
-    static let rowGap = Scale.length(10)
+    static let rowHeight = DesignTokens.Size.control
+    static let rowInsets = EdgeInsets(top: 0, leading: Scale.length(8), bottom: 0, trailing: Scale.length(8))
+    static let rowGap = Scale.length(8)
+    /// The kind icon of a row and of the card's head.
+    static let kindIcon: CGFloat = 14
+    /// The most of a row's width its binding takes before it is cut short (`max-width: 55%`).
+    static let bindingShare = 0.55
+    /// The width inside a row, a level in for a row in a folder.
+    static func rowContentWidth(inFolder: Bool) -> CGFloat {
+        listWidth - listInsets.leading - listInsets.trailing - rowInsets.leading - rowInsets.trailing
+            - (inFolder ? SidebarGridMetrics.levelStep : 0)
+    }
     /// Where a folder's header has its name, from the list's left edge: the column of the names of its rows, a level
     /// in.
     static let headerNameX = rowInsets.leading + SidebarGridMetrics.levelStep
@@ -35,7 +39,6 @@ enum ConnectionsMetrics {
     static let headerChevronLeading = rowInsets.leading
     static let headerChevronGap = headerNameX - headerChevronLeading - FlowsSettingsMetrics.chevron
     static let rowLineGap = Scale.length(1)
-    static let rowSubSize = Scale.font(11.5)
     static let headDescriptionWidth = Scale.length(560)
     /// The page's description on 18-point lines.
     static let headLineSpacing = Scale.length(3)
@@ -214,9 +217,10 @@ struct SettingsConnectionsPage: View {
     private var list: some View {
         VStack(spacing: 0) {
             ScrollView {
+                let environments = shownEnvironments
                 VStack(alignment: .leading, spacing: 1) {
                     ForEach(rows) { row in
-                        rowView(row)
+                        rowView(row, environments: environments)
                             .onGeometryChange(for: CGRect.self) {
                                 $0.frame(in: .named(Self.space))
                             } action: { frame in
@@ -245,13 +249,33 @@ struct SettingsConnectionsPage: View {
         .background(Theme.Color.surfaceSidebar.color)
     }
 
-    @ViewBuilder private func rowView(_ row: ConnectionListRow) -> some View {
+    /// The environments the rows name, by connection: only those that are not their group's.
+    private var shownEnvironments: [String: ServerEnvironment] {
+        ConnectionsPage.shownEnvironments(layout: store.snapshot.layout) { name in
+            store.entry(named: name).flatMap(ConnectionsPage.version(of:))?.environment
+        }
+    }
+
+    /// What the right of the row of `entry` says: what it waits for, else whose agents get it beyond its folder's.
+    private func rightWords(of entry: ConnectionEntry, in folder: String?) -> String {
+        if let waiting = model.waiting(of: entry) { return waiting }
+        let bindings = store.snapshot.bindings
+        return ConnectionsPage.bindingWords(
+            own: store.bindingNames(of: bindings.own(entry.name)),
+            folder: folder.map { store.bindingNames(of: bindings.folder($0)) }
+        )
+    }
+
+    @ViewBuilder private func rowView(_ row: ConnectionListRow, environments: [String: ServerEnvironment]) -> some View
+    {
         switch row {
         case .connection(let entry, let folder):
             ConnectionRow(
                 model: model,
                 entry: entry,
                 folder: folder,
+                environment: environments[entry.name],
+                binding: rightWords(of: entry, in: folder),
                 isSelected: shownFolder == nil && entry.name == shownEntry?.name,
                 drag: dragHandlers
             )
@@ -263,7 +287,7 @@ struct SettingsConnectionsPage: View {
                     model: model,
                     name: name,
                     count: count,
-                    bound: ConnectionsStore.chip(store.bindingNames(of: store.snapshot.bindings.folder(name))),
+                    bound: store.bindingNames(of: store.snapshot.bindings.folder(name)).joined(separator: ", "),
                     isSelected: shownFolder == name,
                     isExpanded: isExpanded,
                     drag: dragHandlers
@@ -602,12 +626,17 @@ struct SettingsConnectionsPage: View {
     }
 }
 
-/// A row of the list: the name, and what the connection is; an MCP server that waits for the user says so instead.
+/// A row of the list on one line: the kind icon, the name, the environment when it is not its group's, and at the
+/// right whose agents get it; what the connection is and where it goes shows on hover.
 private struct ConnectionRow: View {
     var model: SettingsModel
     var entry: ConnectionEntry
     /// The folder it is in, which puts it a level in; `nil` for none.
     var folder: String?
+    /// The environment the row names, `nil` where it goes without saying.
+    var environment: ServerEnvironment?
+    /// The muted words at the right, empty for none.
+    var binding: String
     var isSelected: Bool
     var drag: ConnectionDragHandlers
     @State private var isHovered = false
@@ -621,36 +650,46 @@ private struct ConnectionRow: View {
 
     var body: some View {
         HStack(spacing: ConnectionsMetrics.rowGap) {
-            VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
-                // The tag keeps its width in a narrow list; the name gives way.
-                HStack(spacing: ConnectionEnvironmentTagMetrics.gap) {
-                    Text(ConnectionName.short(of: entry.name))
-                        .font(fonts.body)
-                        .foregroundStyle(Theme.Color.textPrimary.color)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    if let environment = ConnectionsPage.version(of: entry)?.environment {
-                        Spacer(minLength: 0)
-                        ConnectionEnvironmentTag(environment: environment).layoutPriority(1)
-                    }
-                }
-                Text(model.rowLine(of: entry))
-                    .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.rowSubSize))
+            ConnectionKindIcon(kind: ConnectionsPage.version(of: entry)?.kind)
+            // The binding takes up to its share and is cut short past it; the name gives way to it.
+            Text(ConnectionName.short(of: entry.name))
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(2)
+            if let environment {
+                Text(environment.rawValue)
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .layoutPriority(2)
+            }
+            Spacer(minLength: 0)
+            if !binding.isEmpty {
+                Text(binding)
+                    .font(fonts.font(DesignTokens.Text.caption))
                     .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .frame(width: bindingWidth, alignment: .trailing)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(ConnectionsMetrics.rowInsets)
         .padding(.leading, folder == nil ? 0 : SidebarGridMetrics.levelStep)
-        .frame(maxWidth: .infinity, minHeight: ConnectionsMetrics.rowHeight, alignment: .leading)
+        .frame(
+            maxWidth: .infinity,
+            minHeight: ConnectionsMetrics.rowHeight,
+            maxHeight: ConnectionsMetrics.rowHeight,
+            alignment: .leading
+        )
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill))
         .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
         .pointerStyle(.link)
         .onHover { isHovered = $0 }
-        .connectionDragSource(.connection(entry.name), handlers: drag, click: select)
+        .connectionDragSource(.connection(entry.name), handlers: drag, tip: tip, click: select)
         .overlay {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(entry.name)") { point in
@@ -661,8 +700,21 @@ private struct ConnectionRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(entry.name)
+        .help(tip)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { select() }
+    }
+
+    /// What shows on hover: what the connection is and where it goes, as the row has no line for it.
+    private var tip: String {
+        ConnectionsPage.tip(of: ConnectionsPage.version(of: entry))
+    }
+
+    /// The binding's width: what it needs, up to its share of the row.
+    private var bindingWidth: CGFloat {
+        let needed = (binding as NSString).size(withAttributes: [.font: fonts.nsFont(DesignTokens.Text.caption)]).width
+        let share = ConnectionsMetrics.rowContentWidth(inFolder: folder != nil) * ConnectionsMetrics.bindingShare
+        return min(needed.rounded(.up), share)
     }
 
     private var fill: Color {
@@ -679,6 +731,28 @@ private struct ConnectionRow: View {
         model.connectionsPage.select(entry.name)
         model.connectionsPage.contextMenu = ConnectionContextMenu(target: .connection(entry.name), point: point)
         model.openMenu = ConnectionMenu.row
+    }
+}
+
+/// What kind a connection is, in its row and its card's head: SSH the shell tab's `>_`, an MCP server the plug of
+/// Settings › Connections, a plain secret a key.
+struct ConnectionKindIcon: View {
+    var kind: ConnectionKind?
+
+    var body: some View {
+        let (path, lineWidth) = Self.icon(of: kind)
+        SettingsIcon(data: path)
+            .icon(size: ConnectionsMetrics.kindIcon, color: Theme.Color.textMuted.color, lineWidth: lineWidth)
+            .frame(width: ConnectionsMetrics.kindIcon, height: ConnectionsMetrics.kindIcon)
+            .accessibilityHidden(true)
+    }
+
+    private static func icon(of kind: ConnectionKind?) -> (path: String, lineWidth: CGFloat) {
+        switch kind {
+        case .ssh: (Icon.terminal.pathData, Icon.terminal.strokeWidth)
+        case .mcpStdio, .mcpHTTP: (FlowIcon.hook, Metrics.iconStroke)
+        case .secret, nil: (Icon.key.pathData, Icon.key.strokeWidth)
+        }
     }
 }
 
@@ -721,13 +795,13 @@ private struct ConnectionsEmptyPane: View {
 extension SettingsModel {
     private static let connectionsLog = DrakkarLog(.automations)
 
-    /// Returns the second line of the row of `entry`: what it is, or for an MCP server what it waits for from the user.
-    func rowLine(of entry: ConnectionEntry) -> String {
+    /// Returns what the MCP server of `entry` waits for from the user, which its row says in place of its binding.
+    func waiting(of entry: ConnectionEntry) -> String? {
         let store = app.connections
         var signIn = store.statuses[entry.name] == .needsSignIn
         if store.failedCalls[entry.name]?.failure?.cause == .needsSignIn { signIn = true }
         if case .failed(let failure) = store.tests[entry.name], failure.cause == .needsSignIn { signIn = true }
-        return ConnectionsPage.rowLine(of: entry, needsSignIn: signIn)
+        return ConnectionsPage.waiting(of: entry, needsSignIn: signIn)
     }
 
     /// Opens Add connection, from this page or an automation's Tools tab; what it adds goes into `folder`, `nil` for

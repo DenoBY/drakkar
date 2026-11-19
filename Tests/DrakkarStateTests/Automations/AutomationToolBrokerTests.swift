@@ -893,8 +893,9 @@ struct AutomationToolBrokerTests {
 
         try await store.addFolder("f", moving: "ZED")
         #expect(try await listed() == ["ALPHA", "f.ZED"])
+        // As in the list, the connections outside folders stay above the folders.
         try await store.move(.folder("f"), to: ConnectionListPlace(before: .connection("ALPHA")))
-        #expect(try await listed() == ["f.ZED", "ALPHA"])
+        #expect(try await listed() == ["ALPHA", "f.ZED"])
     }
 
     @Test("connection_save renames by new_name with no Allow: values, Allow and automations follow; more waits")

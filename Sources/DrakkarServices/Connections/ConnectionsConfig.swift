@@ -762,7 +762,8 @@ package actor ConnectionsConfig {
         }
     }
 
-    /// Files a connection at the end of a folder, or with `nil` takes it out to the top level, right under its folder.
+    /// Files a connection at the end of a folder, or with `nil` takes it out to the top level, last of the connections
+    /// outside folders.
     ///
     /// - Parameters:
     ///   - connection: The connection, from either file.

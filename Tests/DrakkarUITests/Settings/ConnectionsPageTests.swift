@@ -19,20 +19,73 @@ struct ConnectionsPageTests {
         ConnectionEntry(name: connection.name, current: connection, allowed: allowed ?? connection)
     }
 
-    @Test("Rows read what the connection is, with no status: SSH · host; an MCP server says what waits for the user")
-    func rowLines() {
-        let ssh = Connection(
+    @Test("A row's hover reads what the connection is and where it goes; an MCP server says what waits for the user")
+    func rowTipsAndWaiting() {
+        var ssh = Connection(
             name: "prod",
             kind: .ssh(SSHServer(host: "198.51.100.2", user: "deploy", key: .file("~/.ssh/id_ed25519")))
         )
-        #expect(ConnectionsPage.rowLine(of: entry(ssh), needsSignIn: false) == "SSH · 198.51.100.2")
-        #expect(ConnectionsPage.rowLine(of: entry(ssh), needsSignIn: true) == "SSH · 198.51.100.2")
-        #expect(ConnectionsPage.rowLine(of: entry(Self.open), needsSignIn: false) == "MCP · URL")
-        #expect(ConnectionsPage.rowLine(of: entry(Self.open), needsSignIn: true) == "needs sign-in")
+        #expect(ConnectionsPage.tip(of: ssh) == "SSH · 198.51.100.2")
+        ssh.environment = .production
+        #expect(ConnectionsPage.tip(of: ssh) == "SSH · 198.51.100.2 · production")
+        #expect(ConnectionsPage.tip(of: Self.open) == "MCP · https://open/mcp")
+        let stdio = Connection(name: "t", kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["-y", "@t/mcp"])))
+        #expect(ConnectionsPage.tip(of: stdio) == "MCP · npx -y @t/mcp")
+        #expect(ConnectionsPage.tip(of: Connection(name: "S", kind: .secret)) == "secret · in Keychain")
+
+        #expect(ConnectionsPage.waiting(of: entry(ssh), needsSignIn: true) == nil)
+        #expect(ConnectionsPage.waiting(of: entry(Self.open), needsSignIn: false) == nil)
+        #expect(ConnectionsPage.waiting(of: entry(Self.open), needsSignIn: true) == "needs sign-in")
         let waiting = entry(Self.keyed, allowed: Self.open)
-        #expect(ConnectionsPage.rowLine(of: waiting, needsSignIn: true) == "waits for Allow")
-        let secret = entry(Connection(name: "S", kind: .secret))
-        #expect(ConnectionsPage.rowLine(of: secret, needsSignIn: false) == "secret")
+        #expect(ConnectionsPage.waiting(of: waiting, needsSignIn: true) == "waits for Allow")
+    }
+
+    @Test("A row outside folders names its own binding, or not bound")
+    func topLevelBinding() {
+        #expect(ConnectionsPage.bindingWords(own: ["xyz-shop", "xyz-bot"], folder: nil) == "xyz-shop, xyz-bot")
+        #expect(ConnectionsPage.bindingWords(own: ["radar-reports"], folder: nil) == "radar-reports")
+        #expect(ConnectionsPage.bindingWords(own: [], folder: nil) == "not bound")
+    }
+
+    @Test("A row in a bound folder names only what it adds, as also …; nothing when its folder says it all")
+    func boundFolderBinding() {
+        #expect(ConnectionsPage.bindingWords(own: [], folder: ["Primrose"]) == "")
+        #expect(ConnectionsPage.bindingWords(own: ["Primrose"], folder: ["Primrose"]) == "")
+        let added = ConnectionsPage.bindingWords(own: ["Primrose", "radar-reports"], folder: ["Primrose"])
+        #expect(added == "also radar-reports")
+        #expect(ConnectionsPage.bindingWords(own: ["Scratch"], folder: ["Primrose"]) == "also Scratch")
+    }
+
+    @Test("A row in a folder bound to no one names its projects plainly, with no also")
+    func unboundFolderBinding() {
+        #expect(ConnectionsPage.bindingWords(own: ["xyz-shop", "xyz-bot"], folder: []) == "xyz-shop, xyz-bot")
+        #expect(ConnectionsPage.bindingWords(own: ["xyz-bot"], folder: []) == "xyz-bot")
+        #expect(ConnectionsPage.bindingWords(own: [], folder: []) == "")
+    }
+
+    @Test("A row names its environment only where it differs from most of its group, outside folders or in a folder")
+    func shownEnvironments() {
+        let layout = ConnectionLayout(
+            order: [.connection("tok"), .connection("rad"), .connection("tracker"), .folder("XYZ"), .folder("TIE")],
+            folders: [
+                ConnectionFolder(name: "XYZ", connections: ["XYZ.server1", "XYZ.server2", "XYZ.mysql"]),
+                ConnectionFolder(name: "TIE", connections: ["TIE.a", "TIE.b"]),
+            ]
+        )
+        var environments: [String: ServerEnvironment] = [
+            "rad": .production, "XYZ.server1": .production, "XYZ.server2": .production, "XYZ.mysql": .production,
+            "TIE.a": .staging, "TIE.b": .production,
+        ]
+        // All production: no row says it; a secret or a server with none counts in no way.
+        let allProduction = ConnectionsPage.shownEnvironments(layout: layout) { environments[$0] }
+        #expect(allProduction.keys.allSatisfy { $0.hasPrefix("TIE.") })
+        // One staging among production stands out alone.
+        environments["XYZ.server2"] = .staging
+        let shown = ConnectionsPage.shownEnvironments(layout: layout) { environments[$0] }
+        #expect(shown["XYZ.server2"] == .staging)
+        #expect(shown["XYZ.server1"] == nil && shown["XYZ.mysql"] == nil && shown["rad"] == nil)
+        // As many of one as of another: no usual one, so each names its own.
+        #expect(shown["TIE.a"] == .staging && shown["TIE.b"] == .production)
     }
 
     @Test("The test row reads Connecting…, what the test found, or the last call that failed and how long ago")
@@ -216,7 +269,7 @@ struct ConnectionFoldersListTests {
         }
     }
 
-    @Test("Rows follow the order, rows and folders mixed, each open folder with what it holds; new folder field last")
+    @Test("Rows outside folders come first, then each folder with what it holds while open; new folder field last")
     func rows() {
         let entries = [entry("secret-b", kind: .secret), entry("alpha"), entry("bravo"), entry("charlie")]
         let layout = ConnectionLayout(
@@ -230,14 +283,14 @@ struct ConnectionFoldersListTests {
         let rows = ConnectionsPage.listRows(of: entries, layout: layout)
         #expect(
             names(rows) == [
-                "▾ Prod 2", "  secret-b in Prod", "  bravo in Prod", "alpha", "▾ Empty 0", "▾ stage 1",
+                "alpha", "▾ Prod 2", "  secret-b in Prod", "  bravo in Prod", "▾ Empty 0", "▾ stage 1",
                 "  charlie in stage",
             ]
         )
 
         let collapsed = ConnectionsPage.listRows(of: entries, layout: layout, collapsed: ["Prod"], isNamingNew: true)
         #expect(
-            names(collapsed) == ["▸ Prod 2", "alpha", "▾ Empty 0", "▾ stage 1", "  charlie in stage", "new folder"]
+            names(collapsed) == ["alpha", "▸ Prod 2", "▾ Empty 0", "▾ stage 1", "  charlie in stage", "new folder"]
         )
     }
 
@@ -391,39 +444,47 @@ struct ConnectionsDropTests {
         target?.place
     }
 
-    @Test("A row drops between rows, into a folder's gap, on a header's middle, at the end; its own gaps take nothing")
+    @Test("A row drops among rows outside folders, in a folder's gap, on a header's middle; not in its own gaps")
     func rowTargets() {
         let landing = ConnectionListItem.connection("landing")
         // Between tracker (0…38) and ZABBIX_TOKEN (39…77).
         #expect(place(target(landing, y: 40)) == ConnectionListPlace(before: .connection("ZABBIX_TOKEN")))
-        // The middle of the STAGING header (185…213), its edges the gaps around it.
+        // Under the last row outside folders, above the PRIMROSE header (78…106): out of its folder, to the top.
+        #expect(place(target(landing, y: 79)) == ConnectionListPlace(before: .folder("Primrose")))
+        // The middle of the STAGING header (185…213); between folders a row has no gap of the top level.
         #expect(target(landing, y: 199) == .folder("Staging"))
-        #expect(place(target(landing, y: 186)) == ConnectionListPlace(before: .folder("Staging")))
+        #expect(target(landing, y: 186) == nil)
         // Between prod and landing, and under landing, are landing's own gaps: a drop there changes nothing.
         #expect(target(landing, y: 146) == nil)
         // Its own folder's header is no target.
         #expect(target(landing, y: 92) != .folder("Primrose"))
-        // Empty space under the list is its end.
-        #expect(place(target(landing, y: 300)) == ConnectionListPlace())
+        // Empty space under the folders puts a row nowhere: the top level's end is above them.
+        #expect(target(landing, y: 300) == nil)
         #expect(target(landing, x: 320, y: 40) == nil)
+        let gaps = ConnectionsDrop.gaps(of: Self.rows, dragging: landing).filter { $0.level == 0 }
+        #expect(gaps.allSatisfy { $0.place.before != .folder("Staging") && !$0.isEnd })
     }
 
-    @Test("Under a folder's last row, left of the header's name goes out of the folder, right of it to its end")
-    func tiedGaps() {
+    @Test("Under a folder's last row a row goes to that folder's end, on either side of the header's name")
+    func underFolder() {
         let token = ConnectionListItem.connection("ZABBIX_TOKEN")
         let under = CGFloat(185)
-        #expect(place(target(token, x: Self.nameX - 4, y: under)) == ConnectionListPlace(before: .folder("Staging")))
+        #expect(place(target(token, x: Self.nameX - 4, y: under)) == ConnectionListPlace(folder: "Primrose"))
         #expect(place(target(token, x: Self.nameX + 4, y: under)) == ConnectionListPlace(folder: "Primrose"))
     }
 
-    @Test("A folder drops only between top-level items, never beside itself or into a folder")
+    @Test("A folder drops only between folders or at the end, never among rows, beside itself or into a folder")
     func folderTargets() {
         let staging = ConnectionListItem.folder("Staging")
-        #expect(place(target(staging, y: 40)) == ConnectionListPlace(before: .connection("ZABBIX_TOKEN")))
+        #expect(place(target(staging, y: 75)) == ConnectionListPlace(before: .folder("Primrose")))
+        #expect(target(staging, y: 40) == nil)
         #expect(target(staging, y: 92) != .folder("Primrose"))
         let gaps = ConnectionsDrop.gaps(of: Self.rows, dragging: staging)
         #expect(gaps.allSatisfy { $0.place.folder == nil && $0.level == 0 })
+        #expect(gaps.allSatisfy { $0.place.before?.isConnection != true })
         #expect(!gaps.contains { $0.place.before == staging || $0.isEnd })
+        let primrose = ConnectionsDrop.gaps(of: Self.rows, dragging: .folder("Primrose"))
+        #expect(primrose.contains { $0.isEnd })
     }
 
     @Test("The copy says what a drop does")

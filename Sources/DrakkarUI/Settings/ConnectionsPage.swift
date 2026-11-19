@@ -27,8 +27,8 @@ package enum ConnectionsPage {
         + "that server user, for example no sudo and access to logs only."
     package static let renamedTaken = "Couldn’t save: there is already a connection named "
 
-    /// The rows of the list in the user's order, connections and folders mixed, each folder with what it holds
-    /// unless it is collapsed; the name field of a new folder last.
+    /// The rows of the list in the user's order, the connections outside folders first, then each folder with what it
+    /// holds unless it is collapsed; the name field of a new folder last.
     ///
     /// - Parameters:
     ///   - entries: The connections.
@@ -43,20 +43,71 @@ package enum ConnectionsPage {
         isNamingNew: Bool = false
     ) -> [ConnectionListRow] {
         let byName = Dictionary(entries.map { ($0.name, $0) }) { first, _ in first }
-        var rows: [ConnectionListRow] = []
+        var unfiled: [ConnectionListRow] = []
+        var filed: [ConnectionListRow] = []
         for item in layout.order {
             switch item {
             case .connection(let name):
-                if let entry = byName[name] { rows.append(.connection(entry, folder: nil)) }
+                if let entry = byName[name] { unfiled.append(.connection(entry, folder: nil)) }
             case .folder(let name):
                 let inside = (layout.folders.first { $0.name == name }?.connections ?? []).compactMap { byName[$0] }
                 let isExpanded = !collapsed.contains(name)
-                rows.append(.folder(name: name, count: inside.count, isExpanded: isExpanded))
-                if isExpanded { rows += inside.map { .connection($0, folder: name) } }
+                filed.append(.folder(name: name, count: inside.count, isExpanded: isExpanded))
+                if isExpanded { filed += inside.map { .connection($0, folder: name) } }
             }
         }
-        if isNamingNew { rows.append(.newFolder) }
-        return rows
+        return unfiled + filed + (isNamingNew ? [.newFolder] : [])
+    }
+
+    /// What the right of a row or of a folder's header says of one bound to no one.
+    static let notBound = "not bound"
+
+    /// Returns what the right of a row says: whose agents get the connection beyond what its folder's header says.
+    ///
+    /// A row outside folders names its own binding, `xyz-shop, xyz-bot` or `not bound`. A row in a bound folder names
+    /// only what it adds, `also radar-reports`, or nothing; one in a folder bound to no one names its projects plainly,
+    /// as there is nothing for `also` to add to.
+    ///
+    /// - Parameters:
+    ///   - own: The projects and Scratch the connection itself is bound to, as the page names them.
+    ///   - folder: Those of its folder, `nil` for a row outside folders.
+    /// - Returns: The words, empty for none.
+    static func bindingWords(own: [String], folder: [String]?) -> String {
+        guard let folder else { return own.isEmpty ? notBound : own.joined(separator: ", ") }
+        let added = own.filter { !folder.contains($0) }
+        guard !added.isEmpty else { return "" }
+        let names = added.joined(separator: ", ")
+        return folder.isEmpty ? names : "also \(names)"
+    }
+
+    /// Returns the environments the rows name: in each group, the rows outside folders and those of each folder, only
+    /// an environment other than the one most of the group has, which goes without saying.
+    ///
+    /// A group with as many of one environment as of another has no usual one, so each of its rows names its own.
+    ///
+    /// - Parameters:
+    ///   - layout: The list's order.
+    ///   - environment: The environment of a connection, by its name, `nil` for none.
+    /// - Returns: The environment each row names, by connection.
+    static func shownEnvironments(
+        layout: ConnectionLayout,
+        environment: (String) -> ServerEnvironment?
+    ) -> [String: ServerEnvironment] {
+        let unfiled = layout.order.compactMap { item -> String? in
+            if case .connection(let name) = item { name } else { nil }
+        }
+        var shown: [String: ServerEnvironment] = [:]
+        for group in [unfiled] + layout.folders.map(\.connections) {
+            let environments = group.compactMap { name in environment(name).map { (name, $0) } }
+            var counts: [ServerEnvironment: Int] = [:]
+            for (_, each) in environments { counts[each, default: 0] += 1 }
+            let most = counts.values.max() ?? 0
+            let usual = counts.filter { $0.value == most }.map(\.key)
+            for (name, each) in environments where usual.count > 1 || !usual.contains(each) {
+                shown[name] = each
+            }
+        }
+        return shown
     }
 
     /// Why a folder can't take the name typed, `nil` when it can.
@@ -88,35 +139,35 @@ package enum ConnectionsPage {
         entry.shown
     }
 
-    /// The muted line of a row whose connection works.
-    static func kindLine(of connection: Connection?) -> String {
-        switch connection?.kind {
-        case .mcpHTTP: "MCP · URL"
-        case .mcpStdio: "MCP · command"
-        case .ssh(let server): "SSH · \(server.host)"
-        case .secret, nil: "secret"
-        }
+    /// Returns what a row shows on hover: what the connection is and where it goes, `SSH · 198.51.100.2 · production`,
+    /// `MCP · npx -y @tracker/mcp`, `secret · in Keychain`.
+    static func tip(of connection: Connection?) -> String {
+        let line =
+            switch connection?.kind {
+            case .mcpHTTP(let server): "MCP · \(server.url)"
+            case .mcpStdio(let server): "MCP · \(([server.command] + server.args).joined(separator: " "))"
+            case .ssh(let server): "SSH · \(server.host)"
+            case .secret, nil: "secret · in Keychain"
+            }
+        return connection?.environment.map { "\(line) · \($0.rawValue)" } ?? line
     }
 
-    /// Returns the second line of a row: what the connection is, `SSH · 198.51.100.2`.
+    /// Returns what an MCP server waits for from the user, which its row says in place of its binding.
     ///
-    /// An MCP server that waits for the user says what for instead, `waits for Allow` or `needs sign-in`. No test or
-    /// call colours a row.
+    /// `waits for Allow` or `needs sign-in`; no test or call colours a row.
     ///
     /// - Parameters:
     ///   - entry: The connection.
     ///   - needsSignIn: Whether its server asked for a sign-in the last time anyone talked to it.
-    /// - Returns: The words.
-    static func rowLine(of entry: ConnectionEntry, needsSignIn: Bool) -> String {
-        let connection = version(of: entry)
-        switch connection?.kind {
+    /// - Returns: The words, `nil` while it waits for nothing.
+    static func waiting(of entry: ConnectionEntry, needsSignIn: Bool) -> String? {
+        switch version(of: entry)?.kind {
         case .mcpStdio, .mcpHTTP:
             if entry.change != nil { return "waits for Allow" }
-            if needsSignIn { return "needs sign-in" }
+            return needsSignIn ? "needs sign-in" : nil
         case .ssh, .secret, nil:
-            break
+            return nil
         }
-        return kindLine(of: connection)
     }
 
     /// The line beside the test link: what the test found, or the call that failed last.

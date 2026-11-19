@@ -4,6 +4,10 @@ import Foundation
 package enum ConnectionListItem: Sendable, Hashable {
     case connection(String)
     case folder(String)
+
+    package var isConnection: Bool {
+        if case .connection = self { true } else { false }
+    }
 }
 
 extension ConnectionListItem: Codable {
@@ -42,12 +46,12 @@ package struct ConnectionListPlace: Sendable, Hashable {
     }
 }
 
-/// The order of the list in Settings › Connections: the top level, connections and folders mixed, and the order
-/// inside each folder.
+/// The order of the list in Settings › Connections: the top level, the connections outside folders before the
+/// folders, and the order inside each folder.
 ///
 /// It only sorts the page and what agents list, never what runs.
 package struct ConnectionLayout: Sendable, Hashable {
-    /// The top level, top to bottom: each connection outside folders and each folder once.
+    /// The top level, top to bottom: each connection outside folders, then each folder, once.
     package var order: [ConnectionListItem]
     /// The folders in the order they were made, each with its connections top to bottom.
     package var folders: [ConnectionFolder]
@@ -59,8 +63,9 @@ package struct ConnectionLayout: Sendable, Hashable {
 
     /// Returns the order as a file may give it, made to hold exactly `connections` and the folders.
     ///
-    /// What the order does not name goes to the end: connections in the order given, then folders in the order
-    /// they were made. Names of connections that are gone go.
+    /// What the order does not name goes to the end of its part: connections in the order given, folders in the order
+    /// they were made. Names of connections that are gone go. Connections outside folders come before the folders,
+    /// each part in the order kept.
     ///
     /// - Parameters:
     ///   - order: The top level as kept, `nil` for a file from before the order was kept: that list showed
@@ -103,7 +108,7 @@ package struct ConnectionLayout: Sendable, Hashable {
             }
             if placed.insert(item).inserted { top.append(item) }
         }
-        return ConnectionLayout(order: top, folders: kept)
+        return ConnectionLayout(order: unfiledFirst(top), folders: kept)
     }
 
     /// Returns connections in the order the list had before the user could set it: servers, then SSH, then plain
@@ -114,6 +119,11 @@ package struct ConnectionLayout: Sendable, Hashable {
             guard leftRank == rightRank else { return leftRank < rightRank }
             return left.name.localizedCaseInsensitiveCompare(right.name) == .orderedAscending
         }
+    }
+
+    /// Returns `order` with the connections before the folders, each in the order they had.
+    private static func unfiledFirst(_ order: [ConnectionListItem]) -> [ConnectionListItem] {
+        order.filter(\.isConnection) + order.filter { !$0.isConnection }
     }
 
     private static func rank(of kind: ConnectionKind) -> Int {
@@ -169,7 +179,7 @@ package struct ConnectionLayout: Sendable, Hashable {
     /// Puts `item` at `place`: a connection not in the list yet comes in there, a folder stays at the top level.
     ///
     /// A folder that is gone sends a connection to the top level, an item to go before that is not at that level
-    /// sends it to the end.
+    /// sends it to the end. At the top level a connection stays above the folders and a folder below the connections.
     ///
     /// - Parameters:
     ///   - item: A connection, or a folder of the list.
@@ -189,11 +199,13 @@ package struct ConnectionLayout: Sendable, Hashable {
         } else {
             let index = place.before.flatMap { order.firstIndex(of: $0) }
             order.insert(item, at: index ?? order.endIndex)
+            order = Self.unfiledFirst(order)
         }
         return self != was
     }
 
-    /// Takes a connection or a folder out of the list; the connections of a folder stay where it was.
+    /// Takes a connection or a folder out of the list; the connections of a folder go to the end of those outside
+    /// folders.
     package mutating func remove(_ item: ConnectionListItem) {
         guard case .folder(let name) = item, let folder = folders.first(where: { $0.name == name }) else {
             take(item)
@@ -202,6 +214,7 @@ package struct ConnectionLayout: Sendable, Hashable {
         let index = order.firstIndex(of: item) ?? order.endIndex
         take(item)
         order.insert(contentsOf: folder.connections.map { .connection($0) }, at: index)
+        order = Self.unfiledFirst(order)
         folders.removeAll { $0.name == name }
     }
 

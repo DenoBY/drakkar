@@ -102,7 +102,7 @@ struct ConnectionFoldersConfigTests {
 
         try await config.file("stage.logs", in: nil)
         #expect(await config.snapshot().folder(of: "logs") == nil)
-        #expect(await config.snapshot().order == [.folder("prod"), .folder("stage"), .connection("logs")])
+        #expect(await config.snapshot().order == [.connection("logs"), .folder("prod"), .folder("stage")])
 
         await #expect(throws: ConnectionsConfigError.noSuchFolder("gone")) { try await config.file("logs", in: "gone") }
         await #expect(throws: ConnectionsConfigError.noSuchConnection("nope")) {
@@ -271,7 +271,7 @@ struct ConnectionFoldersConfigTests {
         )
         let snapshot = await config.snapshot()
         #expect(
-            snapshot.order == [.folder("my-servers"), .connection("prod"), .folder("prod-2"), .folder("drakkar-2")]
+            snapshot.order == [.connection("prod"), .folder("my-servers"), .folder("prod-2"), .folder("drakkar-2")]
         )
         #expect(snapshot.folder(of: "my-servers.logs") == "my-servers")
         #expect(snapshot.entry(named: "my-servers.logs")?.allowed != nil)
@@ -451,7 +451,7 @@ struct ConnectionFoldersConfigTests {
 
     // MARK: - Order
 
-    @Test("A file of an earlier Drakkar keeps the order its list had; the first write keeps it, a new connection last")
+    @Test("A file of an earlier Drakkar keeps the order its list had; the first write keeps it, a new row after rows")
     func earlierOrder() async throws {
         let server = { (name: String) in #"{"name":"\#(name)","kind":"mcp","server":{"url":"https://x.example/mcp"}}"# }
         let secret = #"{"name":"API_KEY","kind":"secret"}"#
@@ -467,12 +467,13 @@ struct ConnectionFoldersConfigTests {
 
         _ = try await config.saveFromForm(http("aaa"), replacing: nil)
         let after = await config.snapshot()
-        #expect(after.order == before.order + [.connection("aaa")])
+        let rows: [ConnectionListItem] = [.connection("alpha"), .connection("API_KEY"), .connection("aaa")]
+        #expect(after.order == rows + [.folder("prod"), .folder("stage")])
         #expect(after.folders == before.folders)
         #expect(try text(liveFile).contains(#""order""#))
     }
 
-    @Test("Rows and folders move anywhere, the order persists, and new folders and connections come last")
+    @Test("Rows move among rows and folders among folders, the order persists, and new ones come last in their part")
     func movesPersist() async throws {
         for name in ["tracker", "token", "prod"] { _ = try await config.saveFromForm(http(name), replacing: nil) }
         try await config.addFolder("primrose", moving: "prod")
@@ -487,9 +488,10 @@ struct ConnectionFoldersConfigTests {
 
         let again = ConnectionsConfig(folder: AppSupportFolder(url: temp.url), keychain: FakeKeychain())
         let snapshot = await again.snapshot()
-        #expect(snapshot.order == [.folder("primrose"), .connection("token"), .connection("late"), .folder("stage")])
+        // The folder put above token stays under the rows outside folders.
+        #expect(snapshot.order == [.connection("token"), .connection("late"), .folder("primrose"), .folder("stage")])
         #expect(snapshot.folders.first?.connections == ["primrose.tracker", "primrose.prod"])
-        #expect(snapshot.listed.map(\.name) == ["primrose.tracker", "primrose.prod", "token", "late"])
+        #expect(snapshot.listed.map(\.name) == ["token", "late", "primrose.tracker", "primrose.prod"])
 
         await #expect(throws: ConnectionsConfigError.noSuchFolder("gone")) {
             try await config.move(.folder("gone"), to: ConnectionListPlace())
@@ -499,20 +501,22 @@ struct ConnectionFoldersConfigTests {
         }
     }
 
-    @Test("Remove from Folder puts the row right under its folder; a deleted folder leaves its rows where it stood")
+    @Test("Remove from Folder puts the row last of those outside folders; a deleted folder's rows follow them")
     func outOfFolder() async throws {
-        for name in ["a", "b", "c"] { _ = try await config.saveFromForm(http(name), replacing: nil) }
+        for name in ["a", "b", "c", "d"] { _ = try await config.saveFromForm(http(name), replacing: nil) }
         try await config.addFolder("f", moving: "a")
         try await config.file("b", in: "f")
         try await config.move(.connection("c"), to: ConnectionListPlace())
         try await config.move(.folder("f"), to: ConnectionListPlace(before: .connection("c")))
-        #expect(await config.snapshot().order == [.folder("f"), .connection("c")])
+        #expect(await config.snapshot().order == [.connection("d"), .connection("c"), .folder("f")])
 
         try await config.file("f.a", in: nil)
-        #expect(await config.snapshot().order == [.folder("f"), .connection("a"), .connection("c")])
+        #expect(await config.snapshot().order == [.connection("d"), .connection("c"), .connection("a"), .folder("f")])
 
         try await config.removeFolder("f")
-        #expect(await config.snapshot().order == [.connection("b"), .connection("a"), .connection("c")])
+        #expect(
+            await config.snapshot().order == [.connection("d"), .connection("c"), .connection("a"), .connection("b")]
+        )
     }
 
     @Test("A deleted connection put back returns to where it stood")

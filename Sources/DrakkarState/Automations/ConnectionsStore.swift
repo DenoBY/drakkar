@@ -1203,7 +1203,7 @@ package final class ConnectionsStore {
         }
     }
 
-    /// Moves a connection to the end of a folder, or with `nil` out of folders, right under the one it was in.
+    /// Moves a connection to the end of a folder, or with `nil` out of folders, last of those outside folders.
     ///
     /// - Parameters:
     ///   - connection: The connection.

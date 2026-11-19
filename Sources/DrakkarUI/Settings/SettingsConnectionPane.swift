@@ -54,6 +54,9 @@ struct ConnectionPane: View {
         VStack(alignment: .leading, spacing: ConnectionsMetrics.paneHeadGap) {
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.renameHintGap) {
                 HStack(alignment: .fieldCenter, spacing: 0) {
+                    ConnectionKindIcon(kind: connection?.kind)
+                        .padding(.trailing, DesignTokens.Space.s12)
+                        .alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
                     // Two `prod` panels are told apart only by their folders.
                     if let folder = ConnectionName.folder(of: entry.name) {
                         Text("\(folder) / ")

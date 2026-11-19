@@ -239,6 +239,13 @@ struct UserInput {
         return view
     }
 
+    /// Moves on to `point` with the button still down, in a drag ``hold(at:movingTo:in:)`` began in `view`.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the event can't be made.
+    func move(_ view: NSView, to point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        view.mouseDragged(with: try mouseEvent(.leftMouseDragged, at: point, in: window))
+    }
+
     /// Lets go at `point` of a drag ``hold(at:movingTo:in:)`` began in `view`.
     ///
     /// - Throws: ``ScenarioCheckFailure`` when the event can't be made.

@@ -84,8 +84,11 @@ enum ConnectionDropTarget: Equatable {
 
 /// Where a drag over the list of Settings › Connections lands, and what its copy says.
 enum ConnectionsDrop {
-    /// Returns the gaps `item` can be dropped in: every gap of the top level, and for a connection those inside open
-    /// folders; the gaps either side of the item itself are left out, as a drop there changes nothing.
+    /// Returns the gaps `item` can be dropped in; the gaps either side of the item itself are left out, as a drop
+    /// there changes nothing.
+    ///
+    /// The connections outside folders stand above the folders, so a connection drops between them, after the last
+    /// of them, or inside open folders, and a folder drops between folders or at the end.
     ///
     /// - Parameters:
     ///   - rows: The rows top to bottom as they lie in the page.
@@ -96,9 +99,10 @@ enum ConnectionsDrop {
         func between(_ index: Int) -> CGFloat {
             index == 0 ? rows[0].frame.minY - 0.5 : (rows[index - 1].frame.maxY + rows[index].frame.minY) / 2
         }
+        let isConnection = item.isConnection
         var gaps: [ConnectionDropGap] = []
         var own: (folder: String?, index: Int)?
-        let top = rows.indices.filter { rows[$0].isTopLevel }
+        let top = rows.indices.filter { rows[$0].isTopLevel && rows[$0].item.isConnection == isConnection }
         for (index, row) in top.enumerated() {
             if rows[row].item == item { own = (nil, index) }
             gaps.append(
@@ -110,16 +114,29 @@ enum ConnectionsDrop {
                 )
             )
         }
-        gaps.append(
-            ConnectionDropGap(
-                place: ConnectionListPlace(),
-                y: last.frame.maxY + 0.5,
-                level: 0,
-                index: top.count,
-                isEnd: true
+        let firstFolder = rows.firstIndex { !$0.item.isConnection }
+        if isConnection, let firstFolder {
+            // After the last connection outside folders, which is before the first folder.
+            gaps.append(
+                ConnectionDropGap(
+                    place: ConnectionListPlace(before: rows[firstFolder].item),
+                    y: between(firstFolder),
+                    level: 0,
+                    index: top.count
+                )
             )
-        )
-        guard case .connection = item else { return gaps.filter { !isBeside(own, $0) } }
+        } else {
+            gaps.append(
+                ConnectionDropGap(
+                    place: ConnectionListPlace(),
+                    y: last.frame.maxY + 0.5,
+                    level: 0,
+                    index: top.count,
+                    isEnd: true
+                )
+            )
+        }
+        guard isConnection else { return gaps.filter { !isBeside(own, $0) } }
         for (head, header) in rows.enumerated() {
             guard case .folder(let folder, isExpanded: true) = header.kind else { continue }
             let inside = rows.indices.dropFirst(head + 1).prefix { rows[$0].kind.isIn(folder) }
@@ -242,10 +259,12 @@ struct ConnectionDragHandlers {
 }
 
 extension View {
-    /// Makes a row a drag source: a press that moves less than the threshold is a click, a longer one drags `item`.
+    /// Makes a row a drag source: a press that moves less than the threshold is a click, a longer one drags `item`;
+    /// `tip` shows on hover, as the area lies over the row.
     func connectionDragSource(
         _ item: ConnectionListItem,
         handlers: ConnectionDragHandlers,
+        tip: String? = nil,
         click: @escaping () -> Void
     ) -> some View {
         overlay {
@@ -254,6 +273,7 @@ extension View {
                     item: item,
                     origin: geometry.frame(in: .named(SettingsConnectionsPage.space)).origin,
                     handlers: handlers,
+                    tip: tip,
                     click: click
                 )
             }
@@ -268,6 +288,7 @@ private struct ConnectionDragArea: NSViewRepresentable {
     /// The row's top left in the page.
     var origin: CGPoint
     var handlers: ConnectionDragHandlers
+    var tip: String?
     var click: () -> Void
 
     func makeNSView(context: Context) -> ConnectionDragView {
@@ -279,6 +300,7 @@ private struct ConnectionDragArea: NSViewRepresentable {
         view.origin = origin
         view.handlers = handlers
         view.click = click
+        if view.toolTip != tip { view.toolTip = tip }
     }
 }
 
