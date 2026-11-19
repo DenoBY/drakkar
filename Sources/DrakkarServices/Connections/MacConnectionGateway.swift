@@ -228,13 +228,16 @@ package actor MacConnectionGateway: ConnectionGateway {
                     outcome: failure.map { .failed($0) } ?? .reached
                 )
             } catch {
-                let failure: ConnectionFailure? =
+                let outcome: CallOutcome =
                     switch error {
-                    case .hostNotConfirmed: .notTrusted
-                    case .failed(let reason): ConnectionFailure(.other("Couldn't run ssh"), detail: reason)
-                    case .refused, .notSSH: nil
+                    case .hostNotConfirmed: .failed(.notTrusted)
+                    case .failed(let failure): .failed(failure)
+                    case .timedOut(let timeout):
+                        SSHExecTool.reachedHost(stoppedAt: timeout, signInSeconds: SSHKnownHosts.answerSeconds)
+                            ? .reached : .notTried
+                    case .refused, .notSSH, .cancelled: .notTried
                     }
-                return CallAnswer(result: .error(error.description), outcome: failure.map { .failed($0) } ?? .notTried)
+                return CallAnswer(result: .error(error.description), outcome: outcome)
             }
         }
     }

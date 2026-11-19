@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarTestSupport
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -155,6 +156,77 @@ struct ServerConnectionGatewayTests {
         let reached = try #require(journal.records()["srv"])
         #expect(reached.failure == nil)
         #expect(reached.caller == "an automation")
+        await gateway.stopAll()
+    }
+
+    /// Answers each `ssh` with the next of its answers, starting nothing.
+    private final class SSHAnswers: ProcessRunner {
+        private let answers: Mutex<[Result<ProcessResult, ProcessError>]>
+
+        init(_ answers: [Result<ProcessResult, ProcessError>]) {
+            self.answers = Mutex(answers)
+        }
+
+        func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+            let answer = answers.withLock { $0.removeFirst() }
+            return AsyncThrowingStream { continuation in
+                switch answer {
+                case .success(let result):
+                    continuation.yield(.stderr(result.stderr))
+                    continuation.yield(.exited(result.status))
+                    continuation.finish()
+                case .failure(let error):
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
+    @Test("A command past its time reached the host, ending a failure; an ssh that did not start is one")
+    func sshCommandTimeOut() async throws {
+        let temp = try TempFolder()
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        try await store.put(
+            SyncedConnection(
+                name: "primrose.app",
+                definition: ["name": "primrose.app", "kind": "ssh", "host": "app.example", "user": "deploy"],
+                binding: ConnectionBinding(projects: [Self.site]),
+                keyPath: "~/.ssh/app_ed25519",
+                machine: "dev-1",
+                knownHosts: ["app.example ssh-ed25519 AAAAC3Nza"]
+            )
+        )
+        let denied = Data("deploy@app.example: Permission denied (publickey).".utf8)
+        let journal = ServerConnectionCalls(inMachineFolder: temp.url.appending(path: "machine"), log: .silent)
+        let gateway = ServerConnectionGateway(
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent),
+            processes: SSHAnswers([
+                .success(ProcessResult(status: 255, stderr: denied)),
+                .failure(.timedOut(executable: "ssh")),
+                .failure(.executableNotFound("ssh")),
+            ]),
+            environment: ["PATH": "/usr/bin:/bin"],
+            folder: temp.url,
+            home: temp.url.path(percentEncoded: false),
+            journal: journal,
+            callLimit: .seconds(600)
+        )
+        let site = ConnectionCaller.agent(.project(Self.site))
+        let command: [String: JSONValue] = ["command": "find / -name app.log"]
+
+        _ = await gateway.call("primrose.app", tool: "exec", arguments: command, for: site)
+        #expect(journal.records()["primrose.app"]?.failure?.cause == .keyNotAccepted)
+
+        let slow = await gateway.call("primrose.app", tool: "exec", arguments: command, for: site)
+        #expect(slow.isError)
+        #expect(slow.text == "The command took longer than 600 seconds.")
+        let reached = try #require(journal.records()["primrose.app"])
+        #expect(reached.failure == nil)
+        #expect(reached.failingSince == nil)
+
+        _ = await gateway.call("primrose.app", tool: "exec", arguments: command, for: site)
+        let failed = try #require(journal.records()["primrose.app"]?.failure)
+        #expect(failed.short == "Didn't start: ssh not found")
         await gateway.stopAll()
     }
 

@@ -617,10 +617,9 @@ package final class ConnectionsStore {
         } catch {
             switch error {
             case .hostNotConfirmed: return .failed(.notTrusted)
-            case .failed(let reason) where reason.hasPrefix("The command took longer"):
-                return .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds))
-            case .failed(let reason): return .failed(ConnectionFailure(.other("Couldn't run ssh"), detail: reason))
-            case .refused, .notSSH: return .failed(refusal(error.description))
+            case .timedOut: return .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds))
+            case .failed(let failure): return .failed(failure)
+            case .refused, .notSSH, .cancelled: return .failed(refusal(error.description))
             }
         }
     }

@@ -346,13 +346,16 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         do {
             return .success(try await processes.run(request))
         } catch ProcessError.timedOut {
-            return .failure(Self.notRun("The command took longer than \(timeout.components.seconds) seconds."))
+            return .failure(.timedOut(after: timeout, signInSeconds: SSHTarget.answerSeconds))
+        } catch is CancellationError {
+            return .failure(SSHExecFailure("The call was stopped."))
         } catch {
-            return .failure(Self.notRun("ssh could not run: \(error)"))
+            let failure = ConnectionFailure.sshNotStarted(error)
+            return .failure(SSHExecFailure(failure.detail, failure: failure))
         }
     }
 
-    /// A command that did not run to its end, as the Mac's gateway tells it.
+    /// A call that could not get `ssh` ready, as the Mac's gateway tells it.
     private static func notRun(_ reason: String) -> SSHExecFailure {
         SSHExecFailure(reason, failure: ConnectionFailure(.other("Couldn't run ssh"), detail: reason))
     }

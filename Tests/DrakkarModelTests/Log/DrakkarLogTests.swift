@@ -37,6 +37,22 @@ struct DrakkarLogTests {
         #expect(LogErrorKind.of(Worded()).hasPrefix("Worded "))
     }
 
+    @Test func aConnectionFailureLogsItsCauseAndKeepsItsReasonInTheDetail() {
+        let kept = Kept()
+        let log = DrakkarLog(.automations, backend: kept)
+        let failure = ConnectionFailure(
+            .timedOut(seconds: 15),
+            detail: "Timed out: 10.0.0.2:22 did not answer in 15 s."
+        )
+        log.error("A connection call failed", error: failure, context: "primrose.app")
+        let record = kept.records.withLock { $0 }.first
+        #expect(record?.message == "A connection call failed: ConnectionFailure.timedOut")
+        #expect(record?.detail == "primrose.app: Timed out after 15 s: Timed out: 10.0.0.2:22 did not answer in 15 s.")
+        // Its few words may come from a server's stderr: they stay out of the message.
+        let other = ConnectionFailure(.other("Couldn't sign in"), detail: "Could not sign in to deploy@10.0.0.2.")
+        #expect(LogErrorKind.of(other) == "ConnectionFailure.other")
+    }
+
     @Test func anErrorGoesWithItsKindInTheMessageAndItsWordsInTheDetail() {
         let kept = Kept()
         let log = DrakkarLog(.git, backend: kept)

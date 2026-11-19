@@ -240,10 +240,9 @@ package actor ServerConnectionGateway: ConnectionGateway {
                 }
                 return CallAnswer(result: SSHExecTool.answer(to: result), outcome: outcome)
             case .failure(let failure):
-                return CallAnswer(
-                    result: .error(failure.description),
-                    outcome: failure.failure.map { .failed($0) } ?? .notTried
-                )
+                let outcome: CallOutcome =
+                    failure.reachedHost ? .reached : failure.failure.map { .failed($0) } ?? .notTried
+                return CallAnswer(result: .error(failure.description), outcome: outcome)
             }
         }
     }

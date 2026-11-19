@@ -125,11 +125,41 @@ package enum SSHExecTool {
 /// Why a command did not run on an SSH connection's host, in words for the agent and the user.
 package struct SSHExecFailure: Error, Sendable, Hashable, CustomStringConvertible {
     package var description: String
-    /// Why the host was not reached, as the journal of calls keeps it; `nil` when `ssh` was never tried.
+    /// Why the host was not reached, as the journal of calls keeps it; `nil` when `ssh` was never tried or reached it.
     package var failure: ConnectionFailure?
+    /// Whether `ssh` reached the host, and the command, not the connection, did not end as it should.
+    package private(set) var reachedHost = false
 
     package init(_ description: String, failure: ConnectionFailure? = nil) {
         self.description = description
         self.failure = failure
+    }
+
+    /// A command stopped at `timeout`, in the words the agent gets.
+    ///
+    /// - Parameters:
+    ///   - timeout: The time the command had.
+    ///   - signInSeconds: How long `ssh` waits for the host before it gives up the sign-in.
+    /// - Returns: The failure, its host reached when `ssh` would have given up a sign-in sooner.
+    package static func timedOut(after timeout: Duration, signInSeconds: Int) -> SSHExecFailure {
+        var failure = SSHExecFailure(SSHExecTool.timedOutWords(after: timeout))
+        failure.reachedHost = SSHExecTool.reachedHost(stoppedAt: timeout, signInSeconds: signInSeconds)
+        return failure
+    }
+}
+
+extension SSHExecTool {
+    /// What the agent is told of a command stopped at `timeout`.
+    package static func timedOutWords(after timeout: Duration) -> String {
+        "The command took longer than \(timeout.components.seconds) seconds."
+    }
+
+    /// Returns whether a command stopped at `timeout` had reached its host: the command's own slowness, not the
+    /// connection's.
+    ///
+    /// `ssh` gives up a sign-in after `signInSeconds` (`ConnectTimeout`), so a longer limit runs out on a command that
+    /// signed in; a shorter one may have run out on the sign-in, which tells nothing either way.
+    package static func reachedHost(stoppedAt timeout: Duration, signInSeconds: Int) -> Bool {
+        timeout > .seconds(signInSeconds)
     }
 }

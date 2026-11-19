@@ -121,6 +121,13 @@ extension ConnectionFailure {
                 fix: "Check the host."
             )
         }
+        if text.contains("Connection closed by") || text.contains("Connection reset by peer") {
+            return ConnectionFailure(
+                .other("Connection closed"),
+                detail: "\(address) closed the connection before \(place.user) signed in.",
+                fix: "Check the port, and that the server lets \(place.machine) in."
+            )
+        }
         if text.contains("No route to host") || text.contains("Network is unreachable") {
             return ConnectionFailure(
                 .other("Host unreachable"),
@@ -162,6 +169,15 @@ extension ConnectionFailure {
         ]
         guard signs.contains(where: { stderr.contains($0) }) else { return nil }
         return ssh(stderr: stderr, place: place, answerSeconds: answerSeconds)
+    }
+
+    /// Returns why `ssh` did not start on the machine that runs it, from what starting it threw.
+    package static func sshNotStarted(_ error: any Error) -> ConnectionFailure {
+        let detail = "ssh could not run: \(error)"
+        if case .executableNotFound? = error as? ProcessError {
+            return ConnectionFailure(.notFound(program: "ssh"), detail: detail, fix: "Install OpenSSH's ssh.")
+        }
+        return ConnectionFailure(.other("ssh didn't start"), detail: detail)
     }
 
     /// An SSH host that did not answer within `seconds`.
@@ -211,6 +227,29 @@ extension ConnectionFailure {
         hidden.detail = secrets.hiding(in: detail)
         hidden.output = secrets.hiding(in: output)
         return hidden
+    }
+}
+
+extension ConnectionFailure: CustomStringConvertible, LogKindNaming {
+    /// The reason in a few words, then the whole story, as a log line's detail keeps it.
+    package var description: String {
+        "\(short): \(detail)"
+    }
+
+    /// The name of its cause: `timedOut`, `other`.
+    package var logKind: String {
+        switch cause {
+        case .notFound: "notFound"
+        case .exited: "exited"
+        case .noAnswer: "noAnswer"
+        case .timedOut: "timedOut"
+        case .needsSignIn: "needsSignIn"
+        case .keyNotAccepted: "keyNotAccepted"
+        case .notMCP: "notMCP"
+        case .keyChanged: "keyChanged"
+        case .notTrusted: "notTrusted"
+        case .other: "other"
+        }
     }
 }
 

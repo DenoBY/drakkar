@@ -8,7 +8,12 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
     case notSSH(String)
     /// Nobody has confirmed the host's fingerprint, and nothing connects to a host unconfirmed.
     case hostNotConfirmed(connection: String, host: String)
-    case failed(String)
+    /// The command ran past the time it had and was stopped.
+    case timedOut(Duration)
+    /// The call was stopped before the command ended, as when its caller went away.
+    case cancelled
+    /// `ssh` did not run, for the reason the failure gives.
+    case failed(ConnectionFailure)
 
     package var description: String {
         switch self {
@@ -18,9 +23,20 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
             "\(name) isn't an SSH connection."
         case .hostNotConfirmed(let connection, let host):
             "\(connection): the fingerprint of \(host) isn't confirmed yet. Confirm it in Settings > Connections."
-        case .failed(let reason):
-            reason
+        case .timedOut(let timeout):
+            SSHExecTool.timedOutWords(after: timeout)
+        case .cancelled:
+            "The call was stopped."
+        case .failed(let failure):
+            failure.detail
         }
+    }
+}
+
+extension SSHExecError {
+    /// A call that could not get `ssh` ready, for `reason`.
+    static func notRun(_ reason: String) -> SSHExecError {
+        .failed(ConnectionFailure(.other("Couldn't run ssh"), detail: reason))
     }
 }
 
@@ -419,7 +435,8 @@ package struct SSHConnectionRunner: Sendable {
     ///   - command: The command.
     ///   - timeout: The time it may take.
     /// - Returns: What it printed and its status.
-    /// - Throws: `SSHExecError.hostNotConfirmed` for a host nobody trusted yet, `SSHExecError.failed`.
+    /// - Throws: `SSHExecError.hostNotConfirmed` for a host nobody trusted yet, `SSHExecError.timedOut`,
+    ///   `SSHExecError.failed`.
     package func exec(
         draft server: SSHServer,
         pastedKey: String?,
@@ -459,9 +476,11 @@ package struct SSHConnectionRunner: Sendable {
         do {
             return try await processes.run(request)
         } catch ProcessError.timedOut {
-            throw .failed("The command took longer than \(timeout.components.seconds) seconds.")
+            throw .timedOut(timeout)
+        } catch is CancellationError {
+            throw .cancelled
         } catch {
-            throw .failed("ssh could not run: \(error)")
+            throw .failed(.sshNotStarted(error))
         }
     }
 
@@ -489,11 +508,11 @@ package struct SSHConnectionRunner: Sendable {
                 try makeKeysFolder()
                 try JSONFile.write(Data(key.utf8), to: file, permissions: 0o600)
             } catch {
-                throw .failed("The key could not be written for this call.")
+                throw .notRun("The key could not be written for this call.")
             }
             return file
         case (.stored, nil):
-            throw .failed("There is no key for this call.")
+            throw .notRun("There is no key for this call.")
         }
     }
 
@@ -503,7 +522,7 @@ package struct SSHConnectionRunner: Sendable {
             try makeKeysFolder()
             return try SSHAskpass(passphrase: passphrase, in: Self.keysFolder(in: places))
         } catch {
-            throw .failed("The key's passphrase could not be written for this call.")
+            throw .notRun("The key's passphrase could not be written for this call.")
         }
     }
 

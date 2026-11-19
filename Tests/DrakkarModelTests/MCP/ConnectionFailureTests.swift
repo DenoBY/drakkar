@@ -28,9 +28,33 @@ struct ConnectionFailureTests {
         #expect(failure("Host key verification failed.\r\n").short == "Server key changed")
         #expect(failure("ssh: connect to host 192.0.2.10 port 2222: Connection refused").short == "Connection refused")
         #expect(failure("ssh: Could not resolve hostname nowhere: nodename nor servname").short == "Host not found")
-        let other = failure("kex_exchange_identification: read: Connection reset by peer.\n")
+        let reset = failure("kex_exchange_identification: read: Connection reset by peer.\n")
+        #expect(reset.short == "Connection closed")
+        #expect(reset.detail == "192.0.2.10:2222 closed the connection before j.novak signed in.")
+        #expect(failure("Connection closed by 192.0.2.10 port 2222\r\n").short == "Connection closed")
+        let other = failure("ssh: kex_exchange_identification: banner line contains invalid characters\n")
         #expect(other.short == "Couldn't sign in")
-        #expect(other.detail.hasSuffix("Connection reset by peer."))
+        #expect(other.detail.hasSuffix("banner line contains invalid characters."))
+    }
+
+    @Test("An ssh that did not start says why: not there, or another reason")
+    func sshNotStarted() {
+        let missing = ConnectionFailure.sshNotStarted(ProcessError.executableNotFound("ssh"))
+        #expect(missing.short == "Didn't start: ssh not found")
+        let refused = ConnectionFailure.sshNotStarted(ProcessError.launchFailed(executable: "ssh", reason: "EPERM"))
+        #expect(refused.short == "ssh didn't start")
+        #expect(refused.detail.hasPrefix("ssh could not run: "))
+    }
+
+    @Test("A command stopped at a limit past ssh's sign-in had reached its host; one within it tells nothing")
+    func commandTimeOut() {
+        let slow = SSHExecFailure.timedOut(after: .seconds(600), signInSeconds: 15)
+        #expect(slow.description == "The command took longer than 600 seconds.")
+        #expect(slow.reachedHost)
+        #expect(slow.failure == nil)
+        let quick = SSHExecFailure.timedOut(after: .seconds(10), signInSeconds: 15)
+        #expect(!quick.reachedHost)
+        #expect(quick.failure == nil)
     }
 
     @Test("A command that ends with 255 on its own is no failure of the connection; ssh's own 255 is")

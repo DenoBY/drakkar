@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -16,7 +17,7 @@ private struct GatewayFixture {
     let config: ConnectionsConfig
     let gateway: MacConnectionGateway
 
-    init(idleLimit: Duration = .seconds(600)) throws {
+    init(idleLimit: Duration = .seconds(600), processes: any ProcessRunner = SystemProcessRunner()) throws {
         temp = try TempFolder()
         keychain = FakeKeychain(items: ["srv/API_KEY": "first-key"])
         let support = AppSupportFolder(url: temp.url)
@@ -29,7 +30,7 @@ private struct GatewayFixture {
         gateway = MacConnectionGateway(
             config: config,
             client: client,
-            ssh: SSHConnectionRunner(folder: support, connections: config, processes: SystemProcessRunner()),
+            ssh: SSHConnectionRunner(folder: support, connections: config, processes: processes),
             journal: ConnectionCallJournal(folder: support),
             callLimit: .seconds(600),
             idleLimit: idleLimit
@@ -40,6 +41,16 @@ private struct GatewayFixture {
         let script = try FakeStdioServer.write(.calls, in: temp.url)
         let server = MCPStdioServer(command: script.path(percentEncoded: false), env: ["API_KEY": "${API_KEY}"])
         _ = try await config.saveFromForm(Connection(name: "srv", kind: .mcpStdio(server)), replacing: nil)
+    }
+
+    /// Saves `app`, an SSH host with a pasted key whose key is trusted, bound to `primrose`.
+    func saveHost() async throws {
+        try await keychain.store("KEY", for: "app/\(ConnectionSecrets.sshKeyName)")
+        let server = SSHServer(host: "app.example", port: 22, user: "deploy", key: .stored)
+        _ = try await config.saveFromForm(Connection(name: "app", kind: .ssh(server)), replacing: nil)
+        let hosts = SSHKnownHosts(folder: AppSupportFolder(url: temp.url), processes: FakeProcessRunner())
+        try hosts.confirm([SSHHostKey(line: "app.example ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
+        try await config.bind(connection: "app", to: ConnectionBinding(projects: [Self.primrose]))
     }
 
     var starts: Int {
@@ -103,6 +114,39 @@ struct MacConnectionGatewayTests {
         #expect(failed.failure?.short == "Didn't start: no-such-program-here not found")
         #expect(failed.failingSince == failed.at)
         await fixture.gateway.stopAll()
+    }
+
+    @Test("A command past its time reached the host, ending a failure; an ssh that did not start is one")
+    func sshCommandTimeOut() async throws {
+        let answers = Mutex<[Result<ProcessResult, ProcessError>]>([
+            .success(
+                ProcessResult(status: 255, stderr: Data("deploy@app.example: Permission denied (publickey).".utf8))
+            ),
+            .failure(.timedOut(executable: "/usr/bin/ssh")),
+            .failure(.launchFailed(executable: "/usr/bin/ssh", reason: "Operation not permitted")),
+        ])
+        let processes = FakeProcessRunner { _ in try answers.withLock { $0.removeFirst() }.get() }
+        let fixture = try GatewayFixture(processes: processes)
+        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
+        try await fixture.saveHost()
+        let primrose = ConnectionCaller.agent(.project(GatewayFixture.primrose))
+        let command: [String: JSONValue] = ["command": "find / -name app.log"]
+
+        _ = await fixture.gateway.call("app", tool: "exec", arguments: command, for: primrose)
+        #expect(journal.records()["app"]?.failure?.cause == .keyNotAccepted)
+
+        let slow = await fixture.gateway.call("app", tool: "exec", arguments: command, for: primrose)
+        #expect(slow.isError)
+        #expect(slow.text == "The command took longer than 600 seconds.")
+        let reached = try #require(journal.records()["app"])
+        #expect(reached.failure == nil)
+        #expect(reached.failingSince == nil)
+
+        let dead = await fixture.gateway.call("app", tool: "exec", arguments: command, for: primrose)
+        #expect(dead.isError)
+        let failed = try #require(journal.records()["app"]?.failure)
+        #expect(failed.short == "ssh didn't start")
+        #expect(failed.detail.hasPrefix("ssh could not run: "))
     }
 
     @Test("An automation calls only the tools it turned on")
