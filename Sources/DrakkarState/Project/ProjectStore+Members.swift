@@ -207,17 +207,23 @@ extension ProjectStore {
         }
     }
 
-    /// Whether `events` may add or remove a repository on the first level: a folder there, its `.git` or
-    /// `.gitmodules` changed, or events were dropped.
+    /// Whether `events` may add or remove a repository: the folder's own `.git`, a folder on the first level, its
+    /// `.git` or `.gitmodules` changed, or events were dropped.
+    ///
+    /// While the folder is no repository itself, anything inside its `.git` counts too: `git init` or a clone may
+    /// still be writing it when the first check reads it.
     private func mayChangeProjects(_ events: [FileEvent]) -> Bool {
         guard owner == nil else { return false }
         if events.isEmpty || events.contains(where: { $0.flags.contains(.mustRescan) }) { return true }
         let roots = WorktreeEventFilter.spellings(of: project.root)
+        let isRepository = repository.isGit
         return events.contains { event in
             guard let root = roots.first(where: { event.path.hasPrefix($0) }) else { return false }
             let parts = event.path.dropFirst(root.count).split(separator: "/")
+            guard let first = parts.first else { return false }
+            if first == ".git" { return parts.count == 1 || !isRepository }
             switch parts.count {
-            case 1: return event.flags.contains(.isDirectory) || parts[0] == ".gitmodules"
+            case 1: return event.flags.contains(.isDirectory) || first == ".gitmodules"
             case 2: return parts[1] == ".git"
             default: return false
             }
@@ -235,14 +241,28 @@ extension ProjectStore {
         }
     }
 
-    /// Reads the repository state again when the repositories on the first level are not those shown.
+    /// Reads the repository state again when the folder became a repository or stopped being one, or the
+    /// repositories on its first level are not those shown.
+    ///
+    /// The read is the one of opening the project, so a repository made outside Drakkar gets all that
+    /// Initialize git turns on.
     func checkProjects() async {
         guard owner == nil, repository != .unknown else { return }
-        let nested = await services.files.nestedRepositories(in: project.root)
+        let root = project.root
+        let isGit: Bool?
+        do {
+            isGit = try await services.git.repositoryRoot(containing: root) != nil
+        } catch {
+            // Git failed rather than answered: the folder stays what it was shown.
+            Self.log.error("Repository check failed", error: error)
+            isGit = nil
+        }
+        let nested = await services.files.nestedRepositories(in: root)
         // Re-check after await: the project may have closed meanwhile.
         guard !isClosed else { return }
         let shown = repository.projects.filter { !$0.isRoot }.map { PathKey.normalized($0.path) }
-        guard nested.map(PathKey.normalized) != shown else { return }
+        let rootChanged = isGit.map { $0 != repository.isGit } ?? false
+        guard rootChanged || nested.map(PathKey.normalized) != shown else { return }
         await refreshRepository()
     }
 }

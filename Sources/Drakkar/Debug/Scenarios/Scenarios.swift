@@ -84,6 +84,7 @@ enum Scenarios {
         ("resolve-myself", ResolveMyselfScenario.scenario),
         ("conflict-choices", ConflictChoicesScenario.scenario),
         ("terminal-find", TerminalFindScenario.scenario),
+        ("git-init-outside", GitInitOutsideScenario.scenario),
         ("multi-repo", MultiRepoScenario.scenario),
         ("multi-repo-mcp", MultiRepoMCPScenario.scenario),
         ("multi-repo-git", MultiRepoGitScenario.scenario),
