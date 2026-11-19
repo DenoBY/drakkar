@@ -522,7 +522,8 @@ package final class ConnectionsStore {
 
     private func testHost(_ name: String, server: SSHServer, services: AutomationServices) async {
         let place = SSHConnectionRunner.place(of: server)
-        let state = await SSHKnownHosts(folder: services.folder, processes: services.processes).state(of: server)
+        let hosts = SSHKnownHosts(folder: services.folder, processes: services.processes)
+        let state = await hosts.state(of: server)
         // Re-check after await: a newer test of this connection, or the card's going, took over.
         guard !Task.isCancelled else { return }
         switch state {
@@ -533,9 +534,6 @@ package final class ConnectionsStore {
         case .unconfirmed(let key):
             // The test goes on as the user answers: Trust tests again, Cancel ends it (``declineHost(of:)``).
             hostQuestions[name] = SSHHostQuestion(server: server, key: key)
-        case .changed(let key, let was):
-            hostQuestions[name] = SSHHostQuestion(server: server, key: key, was: was)
-            await finish(name, .failed(.keyChanged))
         case .confirmed:
             let runner = SSHConnectionRunner(
                 folder: services.folder,
@@ -546,8 +544,18 @@ package final class ConnectionsStore {
                 try await runner.exec(connection: name, command: "true", timeout: Self.signInLimit)
             }
             guard !Task.isCancelled else { return }
+            if Self.refusedHostKey(outcome) {
+                let question = await hosts.changedKey(of: server)
+                guard !Task.isCancelled else { return }
+                if let question { hostQuestions[name] = question }
+            }
             await finish(name, outcome)
         }
+    }
+
+    /// Whether `ssh` did not sign in because the host's key is not the one trusted.
+    private static func refusedHostKey(_ outcome: ConnectionTestState) -> Bool {
+        if case .failed(let failure) = outcome { failure.cause == .keyChanged } else { false }
     }
 
     private func testServer(_ name: String, connection: Connection, services: AutomationServices) async {
@@ -711,7 +719,8 @@ package final class ConnectionsStore {
         services: AutomationServices
     ) async -> DraftResult {
         let place = SSHConnectionRunner.place(of: server)
-        let state = await SSHKnownHosts(folder: services.folder, processes: services.processes).state(of: server)
+        let hosts = SSHKnownHosts(folder: services.folder, processes: services.processes)
+        let state = await hosts.state(of: server)
         switch state {
         case .unreachable:
             return DraftResult(state: .failed(Self.unreachable(place)))
@@ -724,10 +733,6 @@ package final class ConnectionsStore {
                     + "server's fingerprint: \(key.typeName) \(key.fingerprint)",
                 fix: "Trust it to test the connection."
             )
-            return DraftResult(state: .failed(failure), hostKey: key)
-        case .changed(let key, let was):
-            var failure = ConnectionFailure.keyChanged
-            failure.detail += " Was \(was), now \(key.typeName) \(key.fingerprint)."
             return DraftResult(state: .failed(failure), hostKey: key)
         case .confirmed:
             let runner = SSHConnectionRunner(
@@ -744,7 +749,12 @@ package final class ConnectionsStore {
                     timeout: Self.signInLimit
                 )
             }
-            return DraftResult(state: outcome)
+            guard Self.refusedHostKey(outcome), let changed = await hosts.changedKey(of: server) else {
+                return DraftResult(state: outcome)
+            }
+            var failure = ConnectionFailure.keyChanged
+            failure.detail += " Was \(changed.was ?? ""), now \(changed.key.typeName) \(changed.key.fingerprint)."
+            return DraftResult(state: .failed(failure), hostKey: changed.key)
         }
     }
 

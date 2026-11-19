@@ -7,30 +7,38 @@ import Testing
 
 @testable import DrakkarServices
 
-/// `ssh-keyscan` and `ssh-keygen` that answer what the test says.
+/// `ssh-keyscan` and `ssh-keygen` that answer what the test says, for the one key type a scan asks for.
 private final class HostProcesses: ProcessRunner {
     private let lines: Mutex<[String]>
-    /// What a scan of only some key types (`-t`) shows; `nil` shows `lines`.
-    private let typedLines = Mutex<[String]?>(nil)
     private let errors: String
+    /// Whether the host answers as an SSH server, which names itself in a `#` line even with no key of the type.
+    private let answers: Bool
+    /// The arguments of each scan, in order.
     let scans = Mutex<[[String]]>([])
 
-    init(lines: [String], errors: String = "") {
+    init(lines: [String], errors: String = "", answers: Bool = true) {
         self.lines = Mutex(lines)
         self.errors = errors
+        self.answers = answers
     }
 
-    func show(_ shown: [String], whenTyped typed: [String]? = nil) {
+    func show(_ shown: [String]) {
         lines.withLock { $0 = shown }
-        typedLines.withLock { $0 = typed }
+    }
+
+    /// The types the scans asked for, in order.
+    var scannedTypes: [String] {
+        scans.withLock { $0.compactMap { arguments in arguments.firstIndex(of: "-t").map { arguments[$0 + 1] } } }
     }
 
     func run(_ request: ProcessRequest) async throws -> ProcessResult {
         if request.executable.hasSuffix("ssh-keyscan") {
             scans.withLock { $0.append(request.arguments) }
-            let typed = request.arguments.contains("-t") ? typedLines.withLock { $0 } : nil
-            let text = typed?.joined(separator: "\n") ?? lines.withLock { $0.joined(separator: "\n") }
-            return ProcessResult(status: text.isEmpty ? 1 : 0, stdout: Data(text.utf8), stderr: Data(errors.utf8))
+            let type = request.arguments.firstIndex(of: "-t").map { request.arguments[$0 + 1] }
+            let shown = lines.withLock { $0 }.filter { type == nil || Self.scanType(of: $0) == type }
+            let banner = answers && errors.isEmpty ? ["# example.com:22 SSH-2.0-OpenSSH_10.3"] : []
+            let text = (banner + shown).joined(separator: "\n")
+            return ProcessResult(status: shown.isEmpty ? 1 : 0, stdout: Data(text.utf8), stderr: Data(errors.utf8))
         }
         let line = String(bytes: request.input ?? Data(), encoding: .utf8) ?? ""
         let key = line.split(separator: " ").last.map(String.init) ?? ""
@@ -40,11 +48,17 @@ private final class HostProcesses: ProcessRunner {
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         AsyncThrowingStream { $0.finish() }
     }
+
+    private static func scanType(of line: String) -> String {
+        let type = line.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+        return type.hasPrefix("ecdsa") ? "ecdsa" : type.replacing("ssh-", with: "")
+    }
 }
 
 struct ConnectionSSHHostTests {
     private static let server = SSHServer(host: "example.com", user: "deploy", key: .stored)
     private static let rsa = "example.com ssh-rsa rsakey"
+    private static let ecdsa = "example.com ecdsa-sha2-nistp256 ecdsakey"
     private static let first = "example.com ssh-ed25519 firstkey"
     private static let second = "example.com ssh-ed25519 secondkey"
 
@@ -53,73 +67,97 @@ struct ConnectionSSHHostTests {
         return (SSHKnownHosts(folder: AppSupportFolder(url: temp.url), processes: processes), temp)
     }
 
-    @Test("A host's strongest key is offered, then trusted, and a changed key says what was trusted")
-    func hostStates() async throws {
+    @Test("A first contact asks for one key type at a time, ed25519, ecdsa, rsa, and offers the first key found")
+    func firstContactByType() async throws {
         let processes = HostProcesses(lines: [Self.rsa, Self.first])
         let (known, temp) = try hosts(processes)
         defer { withExtendedLifetime(temp) {} }
-
         guard case .unconfirmed(let key) = await known.state(of: Self.server) else {
             Issue.record("the first key is not asked about")
             return
         }
         #expect(key.line == Self.first)
         #expect(key.typeName == "ED25519")
+        // ssh-keyscan's own 5 s would cut a slow server off.
+        #expect(processes.scans.withLock { $0 } == [["-T", "15", "-p", "22", "-t", "ed25519", "example.com"]])
 
-        try known.replaceKeys(of: Self.server, with: key)
-        #expect(await known.state(of: Self.server) == .confirmed)
+        let older = HostProcesses(lines: [Self.rsa, Self.ecdsa])
+        let (olderKnown, olderTemp) = try hosts(older)
+        defer { withExtendedLifetime(olderTemp) {} }
+        let offered = SSHHostKey(line: Self.ecdsa, fingerprint: "SHA256:ecdsakey")
+        #expect(await olderKnown.state(of: Self.server) == .unconfirmed(key: offered))
+        #expect(older.scannedTypes == ["ed25519", "ecdsa"])
 
-        processes.show([Self.second])
-        guard case .changed(let new, let was) = await known.state(of: Self.server) else {
-            Issue.record("the changed key is not noticed")
-            return
-        }
-        #expect(was == "SHA256:firstkey")
-
-        try known.replaceKeys(of: Self.server, with: new)
-        #expect(await known.state(of: Self.server) == .confirmed)
-        let file = try String(contentsOf: known.file, encoding: .utf8)
-        #expect(!file.contains("firstkey"))
+        let oldest = HostProcesses(lines: [Self.rsa])
+        let (oldestKnown, oldestTemp) = try hosts(oldest)
+        defer { withExtendedLifetime(oldestTemp) {} }
+        #expect(await oldestKnown.scan(Self.server).map(\.line) == [Self.rsa])
+        #expect(oldest.scannedTypes == ["ed25519", "ecdsa", "rsa"])
     }
 
-    @Test("A slow host that shows only other key types is asked for the trusted type, and is no changed key")
-    func partialScan() async throws {
+    @Test("A host with a trusted key is never scanned: ssh checks its key as it signs in")
+    func knownHostNeverScans() async throws {
         let processes = HostProcesses(lines: [Self.first])
         let (known, temp) = try hosts(processes)
         defer { withExtendedLifetime(temp) {} }
-        guard case .unconfirmed(let key) = await known.state(of: Self.server) else {
-            Issue.record("the first key is not asked about")
-            return
-        }
-        try known.replaceKeys(of: Self.server, with: key)
+        try known.confirm([SSHHostKey(line: Self.first, fingerprint: "SHA256:firstkey")])
 
-        processes.show([Self.rsa], whenTyped: [Self.first])
         #expect(await known.state(of: Self.server) == .confirmed)
-        #expect(processes.scans.withLock { $0.last?.contains("ed25519") } == true)
-
-        processes.show([Self.rsa], whenTyped: [])
+        processes.show([Self.second])
         #expect(await known.state(of: Self.server) == .confirmed)
-
-        processes.show([Self.rsa], whenTyped: [Self.second])
-        guard case .changed(let new, _) = await known.state(of: Self.server) else {
-            Issue.record("a changed key of the trusted type is not noticed")
-            return
-        }
-        #expect(new.line == Self.second)
+        #expect(processes.scans.withLock { $0 }.isEmpty)
     }
 
-    @Test("A host that refuses is unreachable; one that stays silent past the limit timed out")
+    @Test("A key ssh refused is asked for by the trusted type, and the new key replaces the one trusted")
+    func changedKey() async throws {
+        let processes = HostProcesses(lines: [Self.rsa, Self.second])
+        let (known, temp) = try hosts(processes)
+        defer { withExtendedLifetime(temp) {} }
+        try known.confirm([SSHHostKey(line: Self.first, fingerprint: "SHA256:firstkey")])
+
+        let question = try #require(await known.changedKey(of: Self.server))
+        #expect(question.key.line == Self.second)
+        #expect(question.was == "SHA256:firstkey")
+        #expect(processes.scannedTypes == ["ed25519"])
+
+        try known.replaceKeys(of: Self.server, with: question.key)
+        let file = try String(contentsOf: known.file, encoding: .utf8)
+        #expect(!file.contains("firstkey"))
+        #expect(await known.state(of: Self.server) == .confirmed)
+    }
+
+    @Test("A host that shows its trusted key, or no key of the trusted type, has no changed key to ask about")
+    func noChangedKey() async throws {
+        let processes = HostProcesses(lines: [Self.rsa, Self.first])
+        let (known, temp) = try hosts(processes)
+        defer { withExtendedLifetime(temp) {} }
+        try known.confirm([SSHHostKey(line: Self.first, fingerprint: "SHA256:firstkey")])
+        #expect(await known.changedKey(of: Self.server) == nil)
+
+        processes.show([Self.rsa])
+        #expect(await known.changedKey(of: Self.server) == nil)
+        #expect(processes.scannedTypes == ["ed25519", "ed25519"])
+    }
+
+    @Test("A host that refuses is unreachable and one silent past the limit timed out, each after one scan")
     func unreachable() async throws {
         let refusing = HostProcesses(lines: [], errors: "write (example.com): Broken pipe\n")
         let (known, temp) = try hosts(refusing)
         defer { withExtendedLifetime(temp) {} }
         #expect(await known.state(of: Self.server) == .unreachable)
-        // ssh-keyscan's own 5 s would cut a slow server off.
-        #expect(refusing.scans.withLock { $0.first.map { Array($0.prefix(2)) } } == ["-T", "15"])
+        #expect(refusing.scannedTypes == ["ed25519"])
 
-        let (silent, other) = try hosts(HostProcesses(lines: []))
+        let silentHost = HostProcesses(lines: [], answers: false)
+        let (silent, other) = try hosts(silentHost)
         defer { withExtendedLifetime(other) {} }
         #expect(await silent.state(of: Self.server) == .timedOut)
+        #expect(silentHost.scannedTypes == ["ed25519"])
+
+        let keyless = HostProcesses(lines: [])
+        let (none, third) = try hosts(keyless)
+        defer { withExtendedLifetime(third) {} }
+        #expect(await none.state(of: Self.server) == .unreachable)
+        #expect(keyless.scannedTypes == ["ed25519", "ecdsa", "rsa"])
     }
 
     @Test("A key file says whether it asks for a passphrase, other files are no keys")

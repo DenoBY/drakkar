@@ -28,7 +28,7 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
 ///
 /// Connecting uses `StrictHostKeyChecking=yes`, so a host gets in here only after the user confirmed what it showed.
 package struct SSHKnownHosts: Sendable {
-    /// Seconds a host has to answer the scan of its keys and a sign-in: a slow server takes several.
+    /// Seconds a host has to answer a scan of its keys and a sign-in: a slow server takes several.
     package static let answerSeconds = 15
     /// The scan's own limit, past `ssh-keyscan -T`, which ends it first.
     private static let scanTimeout = Duration.seconds(answerSeconds + 5)
@@ -57,29 +57,55 @@ package struct SSHKnownHosts: Sendable {
         !confirmedLines(of: server).isEmpty
     }
 
-    /// Asks the host for its keys, for the user to confirm one.
+    /// Asks the host for its key, for the user to confirm it.
     ///
     /// Nothing is trusted yet.
     ///
     /// - Parameter server: The host.
-    /// - Returns: The keys it showed; none when it did not answer.
+    /// - Returns: The keys of the strongest type it showed; none when it did not answer.
     package func scan(_ server: SSHServer) async -> [SSHHostKey] {
-        await keys(in: keyscan(server))
+        guard case .found(let key) = await scanByType(server, types: Self.scanOrder) else { return [] }
+        return [key]
     }
 
-    /// Runs `ssh-keyscan` on `server`.
+    /// The key types `ssh-keyscan -t` asks a host for, strongest first.
+    private static let scanOrder = ["ed25519", "ecdsa", "rsa"]
+
+    /// What scans of a host found.
+    private enum Scan {
+        case found(SSHHostKey)
+        /// The host answered as an SSH server, with no key of the types asked.
+        case noKey
+        /// The host refused, or is unknown.
+        case refused
+        /// The host never answered.
+        case silent
+    }
+
+    /// Asks the host for one key type at a time, in the order of `types`, until one shows a key.
     ///
-    /// - Parameters:
-    ///   - server: The host.
-    ///   - types: Only these key types, as `ssh-keyscan -t` names them; all of them when empty.
+    /// `ssh-keyscan` without `-t` opens a connection per type at once, which some hosts or their networks hold back
+    /// past its limit.
+    private func scanByType(_ server: SSHServer, types: [String]) async -> Scan {
+        for type in types {
+            let scanned = await keyscan(server, type: type)
+            if let key = await keys(in: scanned).first { return .found(key) }
+            guard let scanned, !(scanned.stdoutText.isEmpty && scanned.stderrText.isEmpty) else { return .silent }
+            // An SSH server names itself in a `#` line even with no key of the type; anything else is a refusal.
+            let lines = (scanned.stdoutText + "\n" + scanned.stderrText).split(separator: "\n")
+            guard lines.contains(where: { $0.hasPrefix("# ") }) else { return .refused }
+        }
+        return .noKey
+    }
+
+    /// Runs `ssh-keyscan -t type` on `server`.
+    ///
     /// - Returns: What it printed; `nil` when it could not run or ran past its limit.
-    private func keyscan(_ server: SSHServer, types: [String] = []) async -> ProcessResult? {
+    private func keyscan(_ server: SSHServer, type: String) async -> ProcessResult? {
         // Its own limit is 5 s, which a slow server misses.
-        var arguments = ["-T", "\(Self.answerSeconds)", "-p", "\(server.port)"]
-        if !types.isEmpty { arguments += ["-t", types.joined(separator: ",")] }
         var request = ProcessRequest(
             executable: "/usr/bin/ssh-keyscan",
-            arguments: arguments + [server.host],
+            arguments: ["-T", "\(Self.answerSeconds)", "-p", "\(server.port)", "-t", type, server.host],
             timeout: Self.scanTimeout
         )
         request.inheritsEnvironment = false
@@ -109,49 +135,51 @@ package struct SSHKnownHosts: Sendable {
         return words.count > 1 ? String(words[1]) : nil
     }
 
-    /// Returns where the host stands against the keys the user trusted, by asking it for its keys.
+    /// Returns where the host stands before a sign-in.
+    ///
+    /// A host with a trusted key is not asked for its keys: `ssh` checks the key against this file as it signs in, in
+    /// its one connection, and a key it refuses is shown by ``changedKey(of:)``.
     ///
     /// - Parameter server: The host.
-    /// - Returns: The state; a host with several keys offers the strongest one.
+    /// - Returns: The state; a host nobody trusted yet offers its key of the strongest type.
     package func state(of server: SSHServer) async -> SSHHostState {
-        let scanned = await keyscan(server)
-        let keys = await keys(in: scanned)
-        guard let offered = Self.strongest(keys) else {
-            // A refused or unknown host makes ssh-keyscan say so; one that never answers leaves it silent.
-            let isSilent = scanned.map { $0.stdoutText.isEmpty && $0.stderrText.isEmpty } ?? true
-            return isSilent ? .timedOut : .unreachable
+        guard confirmedLines(of: server).isEmpty else { return .confirmed }
+        switch await scanByType(server, types: Self.scanOrder) {
+        case .found(let key): return .unconfirmed(key: key)
+        case .silent: return .timedOut
+        case .refused, .noKey: return .unreachable
         }
+    }
+
+    /// Asks a host whose key `ssh` refused for its key of a trusted type, for the user to look at.
+    ///
+    /// - Parameter server: The host.
+    /// - Returns: The question about the new key; `nil` when the host shows no key of those types, or a trusted one.
+    package func changedKey(of server: SSHServer) async -> SSHHostQuestion? {
         let trusted = confirmedLines(of: server)
-        guard let first = trusted.first else { return .unconfirmed(key: offered) }
-        if keys.contains(where: { trusted.contains($0.line) }) { return .confirmed }
-        // A slow server answers some key types and not others: only a key of a trusted type that differs is a change.
-        let types = Set(trusted.map { SSHHostKey(line: $0, fingerprint: "").typeName })
-        var sameType = keys.filter { types.contains($0.typeName) }
-        if sameType.isEmpty {
-            sameType = await self.keys(in: keyscan(server, types: Self.scanTypes(of: trusted)))
-            if sameType.contains(where: { trusted.contains($0.line) }) { return .confirmed }
-        }
-        // Still no key of a trusted type: ssh checks the key itself against known_hosts as it signs in.
-        guard let changed = Self.strongest(sameType) else { return .confirmed }
-        return .changed(key: changed, was: await fingerprint(of: first) ?? "")
+        let types = Self.scanTypes(of: trusted)
+        guard !trusted.isEmpty,
+            case .found(let key) = await scanByType(server, types: Self.scanOrder.filter(types.contains)),
+            !trusted.contains(key.line)
+        else { return nil }
+        let sameType = trusted.first { SSHHostKey(line: $0, fingerprint: "").typeName == key.typeName }
+        let was = await fingerprint(of: sameType ?? trusted[0]) ?? ""
+        return SSHHostQuestion(server: server, key: key, was: was)
     }
 
     /// The `ssh-keyscan -t` names of the key types in `lines` of `known_hosts`.
-    private static func scanTypes(of lines: [String]) -> [String] {
-        let names = lines.compactMap { line -> String? in
-            let words = line.split(separator: " ")
-            guard words.count > 1 else { return nil }
-            let type = words[1]
-            if type.hasPrefix("ecdsa") { return "ecdsa" }
-            if type == "ssh-ed25519" { return "ed25519" }
-            if type == "ssh-rsa" { return "rsa" }
-            return nil
-        }
-        return Array(Set(names)).sorted()
-    }
-
-    private static func strongest(_ keys: [SSHHostKey]) -> SSHHostKey? {
-        keys.first { $0.typeName == "ED25519" } ?? keys.first { $0.typeName == "ECDSA" } ?? keys.first
+    private static func scanTypes(of lines: [String]) -> Set<String> {
+        Set(
+            lines.compactMap { line -> String? in
+                let words = line.split(separator: " ")
+                guard words.count > 1 else { return nil }
+                let type = words[1]
+                if type.hasPrefix("ecdsa") { return "ecdsa" }
+                if type == "ssh-ed25519" { return "ed25519" }
+                if type == "ssh-rsa" { return "rsa" }
+                return nil
+            }
+        )
     }
 
     private func confirmedLines(of server: SSHServer) -> [String] {

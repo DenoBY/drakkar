@@ -272,7 +272,7 @@ extension SSHHostKey {
     }
 }
 
-/// Where an SSH host stands against the keys the user trusted.
+/// Where an SSH host stands before a sign-in.
 package enum SSHHostState: Sendable, Hashable {
     /// The host showed no key.
     case unreachable
@@ -280,8 +280,7 @@ package enum SSHHostState: Sendable, Hashable {
     case timedOut
     /// Nobody trusted a key of this host yet; it shows `key`.
     case unconfirmed(key: SSHHostKey)
-    /// The host shows `key`, and the one the user trusted was `was`.
-    case changed(key: SSHHostKey, was: String)
+    /// The user trusted a key of this host, which `ssh` checks as it signs in.
     case confirmed
 }
 

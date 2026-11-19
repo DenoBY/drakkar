@@ -144,7 +144,41 @@ struct ConnectionsStoreTestTests {
         guard case .passed(let pass) = store.tests["prod-logs"] else { return }
         #expect(pass.words.hasPrefix("Connected · "))
         #expect(pass.words.hasSuffix(" s"))
-        #expect(scans(fixture) == 2)
+        // Once trusted, the host is not scanned again: ssh checks its key as it signs in.
+        #expect(scans(fixture) == 1)
+        store.stop()
+    }
+
+    @Test("A key ssh refuses as changed asks to trust the key the host shows now, scanned by the trusted type")
+    func changedKeyAsks() async throws {
+        let fixture = try AutomationsFixture()
+        fixture.processes.answer { request in
+            if request.executable.hasSuffix("/ssh") {
+                let refused =
+                    "@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\r\n"
+                    + "Host key verification failed.\r\n"
+                return ProcessResult(status: 255, stderr: Data(refused.utf8))
+            }
+            guard request.executable.hasSuffix("ssh-keyscan") else {
+                let line = String(bytes: request.input ?? Data(), encoding: .utf8) ?? ""
+                let key = line.split(separator: " ").last.map { $0.trimmingCharacters(in: .newlines) } ?? ""
+                return ProcessResult(status: 0, stdout: Data("256 SHA256:\(key) host".utf8))
+            }
+            return ProcessResult(status: 0, stdout: Data("[example.com]:2222 ssh-ed25519 newkey".utf8))
+        }
+        let store = fixture.connections
+        try await seed([Self.host], in: fixture)
+        try store.confirmHost([Self.key])
+
+        store.test("prod-logs")
+
+        #expect(await eventually { failure(of: "prod-logs", in: store) != nil })
+        #expect(failure(of: "prod-logs", in: store)?.cause == .keyChanged)
+        let question = try #require(store.hostQuestions["prod-logs"])
+        #expect(question.key.line == "[example.com]:2222 ssh-ed25519 newkey")
+        #expect(question.was == "SHA256:firstkey")
+        let scanned = fixture.processes.requests.filter { $0.executable.hasSuffix("ssh-keyscan") }
+        #expect(scanned.map { $0.arguments.contains("ed25519") } == [true])
         store.stop()
     }
 
