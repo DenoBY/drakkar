@@ -10,10 +10,11 @@ extension ConnectionsSettingsScenario {
     /// Shows the list on data like the user's.
     ///
     /// A plain secret and a server outside folders at the top, a folder bound to a project and one bound to no one.
-    /// Each row is one line: the kind icon, the name, at the right its environment's short name, then its own binding
-    /// outside folders, only what it adds as `also …` in a bound folder, its projects plainly in a folder bound to no
-    /// one, and nothing for no one; the folder's header says what the whole folder reaches, nothing when it reaches no
-    /// one; a server moved to staging says stage; the address shows on hover.
+    /// A row's first line is the kind icon, the name and at the right its environment's short name; under the name,
+    /// its own binding outside folders, only what it adds as `also …` in a bound folder, its projects plainly in a
+    /// folder bound to no one, past two names as `+N`; a row with nothing for that stays on one line. The folder's
+    /// header says what the whole folder reaches, nothing when it reaches no one; a server moved to staging says
+    /// stage; the address and all the projects show on hover.
     static func userList(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
         let projects = s.root.url.appending(path: "projects", directoryHint: .isDirectory)
         func project(_ name: String) -> String {
@@ -41,8 +42,8 @@ extension ConnectionsSettingsScenario {
                 s: s
             )
             let bindings: [(String, [String])] = [
-                ("radar-reports", ["radar-reports"]), ("xyz.server1", ["xyz-shop", "xyz-bot"]), ("xyz.server2", ["xyz-shop"]),
-                ("xyz.prod-mysql", ["xyz-bot"]),
+                ("radar-reports", ["radar-reports"]), ("xyz.server1", ["xyz-shop", "xyz-bot"]),
+                ("xyz.server2", ["xyz-shop", "xyz-bot", "xyz-site"]), ("xyz.prod-mysql", ["xyz-bot"]),
             ]
             for (name, names) in bindings {
                 let binding = ConnectionBinding(projects: names.map(project))
@@ -62,14 +63,15 @@ extension ConnectionsSettingsScenario {
             )
             try s.check(order, "the rows outside folders at the top, then the folders", got: "another order")
             let rows: [(String, [String])] = [
-                ("ZABBIX_TOKEN", []), ("radar-reports", ["prod · radar-reports"]),
+                ("ZABBIX_TOKEN", []), ("radar-reports", ["prod", "radar-reports"]),
                 ("primrose.landing", ["prod"]), ("primrose.app", ["prod"]),
-                ("xyz.server1", ["prod · xyz-bot, xyz-shop"]), ("xyz.server2", ["prod · xyz-shop"]),
-                ("xyz.prod-mysql", ["prod · xyz-bot"]),
+                ("xyz.server1", ["prod", "xyz-bot, xyz-shop"]), ("xyz.server2", ["prod", "xyz-bot, xyz-shop +1"]),
+                ("xyz.prod-mysql", ["prod", "xyz-bot"]),
             ]
             for (name, expected) in rows {
                 let words = try rowWords(name, s, in: settings)
                 try s.check(words == expected, "\(name): \(expected)", got: "\(words)")
+                try requireRowLines(name, two: expected.count == 2, s, in: settings)
             }
             let primrose = try folderRow("primrose", s, in: settings).value ?? ""
             try s.check(primrose.hasSuffix(", Primrose"), "PRIMROSE bound to Primrose", got: primrose)
@@ -77,7 +79,11 @@ extension ConnectionsSettingsScenario {
             try s.check(xyz == "expanded, 3", "XYZ naming no one", got: xyz)
             try s.check(!s.ui.showsText("not bound", in: settings), "no not bound in the list", got: "shown")
             let tip = try rowTip("radar-reports", s, in: settings)
-            try s.check(tip == "SSH · 192.0.2.10 · production", "the address on hover", got: tip)
+            let reports = "SSH · 192.0.2.10 · production\nBound to radar-reports"
+            try s.check(tip == reports, "the address and the project on hover", got: tip)
+            let all = try rowTip("xyz.server2", s, in: settings)
+            let three = "SSH · 198.51.100.5 · production\nBound to xyz-bot, xyz-shop, xyz-site"
+            try s.check(all == three, "all three projects on hover", got: all)
             let secret = try rowTip("ZABBIX_TOKEN", s, in: settings)
             try s.check(secret == "secret · in Keychain", "a secret on hover", got: secret)
         }
@@ -90,9 +96,11 @@ extension ConnectionsSettingsScenario {
         try await s.step("Look at the row of app") {
         } expect: {
             let words = try rowWords("primrose.app", s, in: settings)
-            try s.check(words == ["prod · also radar-reports"], "only what it adds", got: "\(words)")
+            try s.check(words == ["prod", "also radar-reports"], "only what it adds", got: "\(words)")
+            try requireRowLines("primrose.app", two: true, s, in: settings)
             let landing = try rowWords("primrose.landing", s, in: settings)
             try s.check(landing == ["prod"], "landing still says only prod", got: "\(landing)")
+            try requireRowLines("primrose.landing", two: false, s, in: settings)
         }
         await s.shot("list-also", of: settings)
 
@@ -112,9 +120,9 @@ extension ConnectionsSettingsScenario {
             let environment = connections.entry(named: "xyz.server2")?.allowed?.environment
             try s.check(environment == .staging, "server2 in staging", got: "\(String(describing: environment))")
             let words = try rowWords("xyz.server2", s, in: settings)
-            try s.check(words == ["stage · xyz-shop"], "stage before its binding", got: "\(words)")
+            try s.check(words == ["stage", "xyz-bot, xyz-shop +1"], "stage over its binding", got: "\(words)")
             let others = try rowWords("xyz.server1", s, in: settings)
-            try s.check(others == ["prod · xyz-bot, xyz-shop"], "server1 still prod", got: "\(others)")
+            try s.check(others == ["prod", "xyz-bot, xyz-shop"], "server1 still prod", got: "\(others)")
         }
         await s.shot("list-staging", of: settings)
     }
@@ -129,13 +137,33 @@ extension ConnectionsSettingsScenario {
         )
     }
 
-    /// The words of the row of `name` after its name: its environment and binding, as one text.
+    /// The words of the row of `name` after its name: its environment, then the line under the name.
     static func rowWords(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> [String] {
         let elements = s.ui.accessibleElements(in: window)
         let row = try connectionRow(name, s, in: window)
         guard let index = elements.firstIndex(where: { $0.object === row.object }) else { return [] }
         let inside = elements[(index + 1)...].prefix { $0.depth > row.depth }
         return Array(inside.filter { $0.role == .staticText }.map(\.name).dropFirst())
+    }
+
+    /// Checks that the row of `name` is on two lines or one: as tall as its kind, the second line under the name.
+    static func requireRowLines(_ name: String, two: Bool, _ s: ScenarioContext, in window: NSWindow) throws {
+        let row = try connectionRow(name, s, in: window)
+        let height = row.object.accessibilityFrame?().height ?? 0
+        let expected = two ? ConnectionsMetrics.lineRowHeight : ConnectionsMetrics.rowHeight
+        try s.check(abs(height - expected) < 0.5, "\(name) \(expected) tall", got: "\(height)")
+        guard two else { return }
+        let elements = s.ui.accessibleElements(in: window)
+        guard let index = elements.firstIndex(where: { $0.object === row.object }) else { return }
+        let texts = elements[(index + 1)...].prefix { $0.depth > row.depth }.filter { $0.role == .staticText }
+        let frames = texts.map { $0.object.accessibilityFrame?() ?? .zero }
+        let lines = "\(name): a name, an environment and a line under the name"
+        try s.check(frames.count == 3, lines, got: "\(frames.count) texts")
+        let (title, caption) = (frames[0], frames[2])
+        let start = "\(name): the line under the name at its start"
+        try s.check(abs(caption.minX - title.minX) < 1, start, got: "at \(caption.minX), the name at \(title.minX)")
+        // Screen coordinates run up: the line under the name ends below where the name starts.
+        try s.check(caption.maxY <= title.minY + 0.5, "\(name): the line under the name", got: "beside it")
     }
 
     /// What the row of `name` shows on hover.

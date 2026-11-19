@@ -1090,7 +1090,7 @@ enum ConnectionsSettingsScenario {
             // The folder's header says \(name); the row only what it adds.
             let words = try rowWords("prod.edge-logs", s, in: settings)
             let scratch = ConnectionsStore.scratchName
-            try s.check(words == ["prod · also \(scratch)"], "prod · also \(scratch) at its right", got: "\(words)")
+            try s.check(words == ["prod", "also \(scratch)"], "prod, also \(scratch) under the name", got: "\(words)")
             let tip = try rowTip("prod.edge-logs", s, in: settings)
             try s.check(tip.hasPrefix("SSH · "), "how it is reached on hover", got: tip)
             try s.check(s.ui.showsText("· \(name), \(scratch)", in: settings), "the panel's line", got: "not said")

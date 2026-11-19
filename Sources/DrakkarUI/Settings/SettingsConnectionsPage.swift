@@ -5,12 +5,12 @@ import SwiftUI
 
 /// Sizes of Settings › Connections.
 ///
-/// The list 300 wide (`padding: 6px 8px`), rows 28 tall (`padding: 0 8px`, `gap: 8px`) with a 14-point kind icon; the
-/// panel's head `padding: 12px 20px 10px`, `gap: 8px`; section labels `padding: 6px 20px 4px`; secret rows at least
+/// The list 300 wide (`padding: 6px 8px`), rows 28 tall on one line and 38 on two (`padding: 0 8px`, `gap: 8px`)
+/// with a 14-point kind icon and 1 between the lines; the panel's head `padding: 12px 20px 10px`, `gap: 8px`; section labels `padding: 6px 20px 4px`; secret rows at least
 /// 34 tall (`padding: 3px 20px`); tools 26 tall with a 170-point name; the config up to 240 tall; properties a
 /// 96-point label column with `gap: 6px 12px`, `padding: 0 20px 12px`; a 72-point port; reasons
 /// `margin: 0 20px 12px`, `padding: 10px 12px`, `gap: 8px`; hints `padding: 8px 20px 12px`.
-enum ConnectionsMetrics {
+package enum ConnectionsMetrics {
     static let listWidth = Scale.length(300)
     static let listInsets = EdgeInsets(
         top: Scale.length(6),
@@ -18,18 +18,16 @@ enum ConnectionsMetrics {
         bottom: Scale.length(6),
         trailing: Scale.length(8)
     )
-    static let rowHeight = DesignTokens.Size.control
+    /// A row on one line.
+    package static let rowHeight = DesignTokens.Size.control
+    /// A row with a second line under its name, as tall as a two-line row of Settings › Flows.
+    package static let lineRowHeight = FlowsSettingsMetrics.lineRowHeight
     static let rowInsets = EdgeInsets(top: 0, leading: Scale.length(8), bottom: 0, trailing: Scale.length(8))
     static let rowGap = Scale.length(8)
     /// The kind icon of a row and of the card's head.
     static let kindIcon: CGFloat = 14
-    /// The most of a row's width its binding takes before it is cut short (`max-width: 55%`).
-    static let bindingShare = 0.55
-    /// The width inside a row, a level in for a row in a folder.
-    static func rowContentWidth(inFolder: Bool) -> CGFloat {
-        listWidth - listInsets.leading - listInsets.trailing - rowInsets.leading - rowInsets.trailing
-            - (inFolder ? SidebarGridMetrics.levelStep : 0)
-    }
+    /// Where a row's second line starts: under its name, past the kind icon.
+    static let captionLeading = kindIcon + rowGap
     /// Where a folder's header has its name, from the list's left edge: the column of the names of its rows, a level
     /// in.
     static let headerNameX = rowInsets.leading + SidebarGridMetrics.levelStep
@@ -248,17 +246,16 @@ struct SettingsConnectionsPage: View {
         .background(Theme.Color.surfaceSidebar.color)
     }
 
-    /// What the right of the row of `entry` says: its environment, then what it waits for, else whose agents get it
-    /// beyond its folder's.
-    private func rightWords(of entry: ConnectionEntry, in folder: String?) -> String {
+    /// What the row of `entry` says: its environment, under its name what it waits for, else whose agents get it
+    /// beyond its folder's, and all of them on hover.
+    private func rowText(of entry: ConnectionEntry, in folder: String?) -> ConnectionRowText {
         let bindings = store.snapshot.bindings
-        let binding =
-            model.waiting(of: entry)
-            ?? ConnectionsPage.bindingWords(
-                own: store.bindingNames(of: bindings.own(entry.name)),
-                folder: folder.map { store.bindingNames(of: bindings.folder($0)) }
-            )
-        return ConnectionsPage.rowWords(environment: ConnectionsPage.version(of: entry)?.environment, binding: binding)
+        return ConnectionsPage.rowText(
+            of: ConnectionsPage.version(of: entry),
+            waiting: model.waiting(of: entry),
+            own: store.bindingNames(of: bindings.own(entry.name)),
+            folder: folder.map { store.bindingNames(of: bindings.folder($0)) }
+        )
     }
 
     @ViewBuilder private func rowView(_ row: ConnectionListRow) -> some View {
@@ -268,7 +265,7 @@ struct SettingsConnectionsPage: View {
                 model: model,
                 entry: entry,
                 folder: folder,
-                words: rightWords(of: entry, in: folder),
+                text: rowText(of: entry, in: folder),
                 isSelected: shownFolder == nil && entry.name == shownEntry?.name,
                 drag: dragHandlers
             )
@@ -619,15 +616,16 @@ struct SettingsConnectionsPage: View {
     }
 }
 
-/// A row of the list on one line: the kind icon, the name, and at the right its environment and whose agents get it;
-/// what the connection is and where it goes shows on hover.
+/// A row of the list: the kind icon, the name and at the right its environment's short name; under the name, muted,
+/// whose agents get it or what its MCP server waits for, the row on one line when there is neither.
+///
+/// What the connection is, where it goes and all whose agents get it show on hover.
 private struct ConnectionRow: View {
     var model: SettingsModel
     var entry: ConnectionEntry
     /// The folder it is in, which puts it a level in; `nil` for none.
     var folder: String?
-    /// The muted words at the right, empty for none.
-    var words: String
+    var text: ConnectionRowText
     var isSelected: Bool
     var drag: ConnectionDragHandlers
     @State private var isHovered = false
@@ -640,39 +638,41 @@ private struct ConnectionRow: View {
     }
 
     var body: some View {
-        HStack(spacing: ConnectionsMetrics.rowGap) {
-            ConnectionKindIcon(kind: ConnectionsPage.version(of: entry)?.kind)
-            // The words take up to their share and are cut short past it; the name gives way to them.
-            Text(ConnectionName.short(of: entry.name))
-                .font(fonts.field)
-                .foregroundStyle(Theme.Color.textPrimary.color)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(2)
-            Spacer(minLength: 0)
-            if !words.isEmpty {
-                Text(words)
-                    .font(fonts.font(DesignTokens.Text.caption))
-                    .foregroundStyle((isSelected ? Theme.Color.textBody : Theme.Color.textMuted).color)
+        VStack(alignment: .leading, spacing: FlowsSettingsMetrics.nameGap) {
+            HStack(spacing: ConnectionsMetrics.rowGap) {
+                ConnectionKindIcon(kind: ConnectionsPage.version(of: entry)?.kind)
+                Text(ConnectionName.short(of: entry.name))
+                    .font(fonts.field)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(width: wordsWidth, alignment: .trailing)
+                Spacer(minLength: 0)
+                if !text.environment.isEmpty {
+                    Text(text.environment)
+                        .font(fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(mutedColor.color)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            if !text.caption.isEmpty {
+                // Two names and `+N` at most already; all of them are on hover.
+                Text(text.caption)
+                    .font(fonts.font(DesignTokens.Text.caption))
+                    .foregroundStyle(mutedColor.color)
+                    .lineLimit(1)
+                    .padding(.leading, ConnectionsMetrics.captionLeading)
             }
         }
         .padding(ConnectionsMetrics.rowInsets)
         .padding(.leading, folder == nil ? 0 : SidebarGridMetrics.levelStep)
-        .frame(
-            maxWidth: .infinity,
-            minHeight: ConnectionsMetrics.rowHeight,
-            maxHeight: ConnectionsMetrics.rowHeight,
-            alignment: .leading
-        )
+        .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill))
         .opacity(isLifted ? PaneDragMetrics.fadedAlpha : 1)
         .contentShape(Rectangle())
         .pointerStyle(.link)
         .onHover { isHovered = $0 }
-        .connectionDragSource(.connection(entry.name), handlers: drag, tip: tip, click: select)
+        .connectionDragSource(.connection(entry.name), handlers: drag, tip: text.tip, click: select)
         .overlay {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(entry.name)") { point in
@@ -683,21 +683,17 @@ private struct ConnectionRow: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(entry.name)
-        .help(tip)
+        .help(text.tip)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { select() }
     }
 
-    /// What shows on hover: what the connection is and where it goes, as the row has no line for it.
-    private var tip: String {
-        ConnectionsPage.tip(of: ConnectionsPage.version(of: entry))
+    private var height: CGFloat {
+        text.caption.isEmpty ? ConnectionsMetrics.rowHeight : ConnectionsMetrics.lineRowHeight
     }
 
-    /// The width of the words: what they need, up to their share of the row.
-    private var wordsWidth: CGFloat {
-        let needed = (words as NSString).size(withAttributes: [.font: fonts.nsFont(DesignTokens.Text.caption)]).width
-        let share = ConnectionsMetrics.rowContentWidth(inFolder: folder != nil) * ConnectionsMetrics.bindingShare
-        return min(needed.rounded(.up), share)
+    private var mutedColor: RGBA {
+        isSelected ? Theme.Color.textBody : Theme.Color.textMuted
     }
 
     private var fill: Color {

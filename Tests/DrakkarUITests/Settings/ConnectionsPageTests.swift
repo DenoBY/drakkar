@@ -32,6 +32,11 @@ struct ConnectionsPageTests {
         let stdio = Connection(name: "t", kind: .mcpStdio(MCPStdioServer(command: "npx", args: ["-y", "@t/mcp"])))
         #expect(ConnectionsPage.tip(of: stdio) == "MCP · npx -y @t/mcp")
         #expect(ConnectionsPage.tip(of: Connection(name: "S", kind: .secret)) == "secret · in Keychain")
+        let reach = ["xyz-bot", "xyz-shop", "xyz-site"]
+        #expect(
+            ConnectionsPage.tip(of: ssh, reach: reach)
+                == "SSH · 198.51.100.2 · production\nBound to xyz-bot, xyz-shop, xyz-site"
+        )
 
         #expect(ConnectionsPage.waiting(of: entry(ssh), needsSignIn: true) == nil)
         #expect(ConnectionsPage.waiting(of: entry(Self.open), needsSignIn: false) == nil)
@@ -45,6 +50,16 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.bindingWords(own: ["xyz-shop", "xyz-bot"], folder: nil) == "xyz-shop, xyz-bot")
         #expect(ConnectionsPage.bindingWords(own: ["radar-reports"], folder: nil) == "radar-reports")
         #expect(ConnectionsPage.bindingWords(own: [], folder: nil) == "")
+    }
+
+    @Test("Past two projects a row names the first two and +N, never cut short")
+    func shortenedBinding() {
+        let three = ["xyz-bot", "xyz-shop", "xyz-site"]
+        #expect(ConnectionsPage.bindingWords(own: three, folder: nil) == "xyz-bot, xyz-shop +1")
+        #expect(ConnectionsPage.bindingWords(own: three + ["xyz-admin"], folder: []) == "xyz-bot, xyz-shop +2")
+        let added = ConnectionsPage.bindingWords(own: ["Primrose"] + three, folder: ["Primrose"])
+        #expect(added == "also xyz-bot, xyz-shop +1")
+        #expect(!added.contains("…"))
     }
 
     @Test("A row in a bound folder names only what it adds, as also …; nothing when its folder says it all")
@@ -63,19 +78,58 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.bindingWords(own: [], folder: []) == "")
     }
 
-    @Test("A row puts its environment's short name before its binding or what it waits for, and nothing for none")
-    func rowWords() {
+    @Test("A row's first line names its environment short; the second its binding, on one line when there is none")
+    func rowText() {
         let short = ServerEnvironment.allCases.map(ConnectionsPage.shortName(of:))
         #expect(short == ["local", "dev", "test", "stage", "prod"])
-        func words(_ environment: ServerEnvironment?, _ binding: String) -> String {
-            ConnectionsPage.rowWords(environment: environment, binding: binding)
-        }
-        #expect(words(.production, "xyz-bot, xyz-shop") == "prod · xyz-bot, xyz-shop")
-        #expect(words(.production, "also radar-reports") == "prod · also radar-reports")
-        #expect(words(.production, "waits for Allow") == "prod · waits for Allow")
-        #expect(words(.staging, "") == "stage")
-        #expect(words(nil, "xyz-shop") == "xyz-shop")
-        #expect(words(nil, "") == "")
+        var ssh = Connection(name: "xyz.server2", kind: .ssh(SSHServer(host: "198.51.100.5", user: "d", key: .stored)))
+        ssh.environment = .production
+        let top = ConnectionsPage.rowText(of: ssh, waiting: nil, own: ["xyz-bot", "xyz-shop", "xyz-site"], folder: nil)
+        #expect(top.environment == "prod")
+        #expect(top.caption == "xyz-bot, xyz-shop +1")
+        #expect(top.tip == "SSH · 198.51.100.5 · production\nBound to xyz-bot, xyz-shop, xyz-site")
+
+        let alone = ConnectionsPage.rowText(of: ssh, waiting: nil, own: [], folder: ["Primrose"])
+        #expect(
+            alone
+                == ConnectionRowText(
+                    environment: "prod",
+                    caption: "",
+                    tip: "SSH · 198.51.100.5 · production\nBound to Primrose"
+                )
+        )
+        let also = ConnectionsPage.rowText(
+            of: ssh,
+            waiting: nil,
+            own: ["Primrose", "radar-reports"],
+            folder: ["Primrose"]
+        )
+        #expect(also.caption == "also radar-reports")
+        #expect(also.tip.hasSuffix("\nBound to Primrose, radar-reports"))
+
+        let secret = ConnectionsPage.rowText(
+            of: Connection(name: "TOKEN", kind: .secret),
+            waiting: nil,
+            own: [],
+            folder: nil
+        )
+        #expect(secret == ConnectionRowText(environment: "", caption: "", tip: "secret · in Keychain"))
+    }
+
+    @Test("What an MCP server waits for takes the second line in place of its projects, which stay on hover")
+    func waitingRowText() {
+        let row = ConnectionsPage.rowText(of: Self.open, waiting: "waits for Allow", own: ["xyz-shop"], folder: nil)
+        #expect(
+            row
+                == ConnectionRowText(
+                    environment: "",
+                    caption: "waits for Allow",
+                    tip: "MCP · https://open/mcp\nBound to xyz-shop"
+                )
+        )
+        let signIn = ConnectionsPage.rowText(of: Self.open, waiting: "needs sign-in", own: [], folder: ["Primrose"])
+        #expect(signIn.caption == "needs sign-in")
+        #expect(signIn.tip == "MCP · https://open/mcp\nBound to Primrose")
     }
 
     @Test("The test row reads Connecting…, what the test found, or the last call that failed and how long ago")
@@ -453,6 +507,42 @@ struct ConnectionsDropTests {
         #expect(target(landing, x: 320, y: 40) == nil)
         let gaps = ConnectionsDrop.gaps(of: Self.rows, dragging: landing).filter { $0.level == 0 }
         #expect(gaps.allSatisfy { $0.place.before != .folder("Staging") && !$0.isEnd })
+    }
+
+    @Test("Rows on one line and on two mixed: each gap lies midway between the rows it parts, wherever they end")
+    func mixedHeights() {
+        // radar-reports on two lines (0…38), ZABBIX_TOKEN on one (39…67), ▾ PRIMROSE (68…96), landing on one
+        // (97…125), app on two (126…164).
+        let sized: [(ConnectionDragRow.Kind, CGFloat)] = [
+            (.connection("radar-reports", folder: nil), 38), (.connection("ZABBIX_TOKEN", folder: nil), 28),
+            (.folder("Primrose", isExpanded: true), 28), (.connection("landing", folder: "Primrose"), 28),
+            (.connection("app", folder: "Primrose"), 38),
+        ]
+        var y: CGFloat = 0
+        let rows = sized.map { kind, height in
+            defer { y += height + 1 }
+            return ConnectionDragRow(kind: kind, frame: CGRect(x: 8, y: y, width: 284, height: height))
+        }
+        func target(_ item: ConnectionListItem, at y: CGFloat) -> ConnectionDropTarget? {
+            ConnectionsDrop.target(
+                at: CGPoint(x: 100, y: y),
+                dragging: item,
+                rows: rows,
+                list: Self.list,
+                nameX: Self.nameX
+            )
+        }
+        let app = ConnectionListItem.connection("app")
+        #expect(
+            target(.connection("landing"), at: 36)?.place
+                == ConnectionListPlace(before: .connection("ZABBIX_TOKEN"))
+        )
+        #expect(target(.connection("landing"), at: 66)?.place == ConnectionListPlace(before: .folder("Primrose")))
+        #expect(target(.connection("ZABBIX_TOKEN"), at: 82) == .folder("Primrose"))
+        let gaps = ConnectionsDrop.gaps(of: rows, dragging: .connection("radar-reports"))
+        let beforeApp = gaps.first { $0.place == ConnectionListPlace(folder: "Primrose", before: app) }
+        #expect(beforeApp?.y == 125.5)
+        #expect(gaps.contains { $0.place == ConnectionListPlace(folder: "Primrose") && $0.y == 164.5 })
     }
 
     @Test("Under a folder's last row a row goes to that folder's end, on either side of the header's name")

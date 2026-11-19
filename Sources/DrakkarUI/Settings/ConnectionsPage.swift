@@ -59,21 +59,45 @@ package enum ConnectionsPage {
         return unfiled + filed + (isNamingNew ? [.newFolder] : [])
     }
 
-    /// Returns what the right of a row says: whose agents get the connection beyond what its folder's header says.
+    /// Returns what a row says: its environment's short name at the right of its first line, under its name whose
+    /// agents get it beyond its folder's header or what its MCP server waits for, and on hover what it is and all
+    /// whose agents get it.
     ///
-    /// A row outside folders names its own binding, `xyz-shop, xyz-bot`, or nothing. A row in a bound folder names only
-    /// what it adds, `also radar-reports`, or nothing; one in a folder bound to no one names its projects plainly, as
-    /// there is nothing for `also` to add to.
+    /// - Parameters:
+    ///   - connection: The version the page shows, `nil` for none.
+    ///   - waiting: What its MCP server waits for from the user (``waiting(of:needsSignIn:)``), `nil` for nothing.
+    ///   - own: The projects and Scratch the connection itself is bound to, as the page names them.
+    ///   - folder: Those of its folder, `nil` for a row outside folders.
+    /// - Returns: The words.
+    static func rowText(
+        of connection: Connection?,
+        waiting: String?,
+        own: [String],
+        folder: [String]?
+    ) -> ConnectionRowText {
+        let reach = (folder ?? []) + own.filter { !(folder ?? []).contains($0) }
+        return ConnectionRowText(
+            environment: connection?.environment.map(shortName(of:)) ?? "",
+            caption: waiting ?? bindingWords(own: own, folder: folder),
+            tip: tip(of: connection, reach: reach)
+        )
+    }
+
+    /// Returns whose agents get the connection beyond what its folder's header says, past two names as `+N`.
+    ///
+    /// A row outside folders names its own binding, `xyz-bot, xyz-shop +1`, or nothing. A row in a bound folder names
+    /// only what it adds, `also radar-reports`, or nothing; one in a folder bound to no one names its projects plainly,
+    /// as there is nothing for `also` to add to.
     ///
     /// - Parameters:
     ///   - own: The projects and Scratch the connection itself is bound to, as the page names them.
     ///   - folder: Those of its folder, `nil` for a row outside folders.
     /// - Returns: The words, empty for none.
     static func bindingWords(own: [String], folder: [String]?) -> String {
-        guard let folder else { return own.joined(separator: ", ") }
+        guard let folder else { return ConnectionsStore.chip(own) }
         let added = own.filter { !folder.contains($0) }
         guard !added.isEmpty else { return "" }
-        let names = added.joined(separator: ", ")
+        let names = ConnectionsStore.chip(added)
         return folder.isEmpty ? names : "also \(names)"
     }
 
@@ -86,17 +110,6 @@ package enum ConnectionsPage {
         case .development: "dev"
         case .local: "local"
         }
-    }
-
-    /// Returns the muted words at the right of a row: the environment's short name, then the binding or what an MCP
-    /// server waits for, `prod · xyz-bot, xyz-shop`, `prod · waits for Allow`, or `prod` alone.
-    ///
-    /// - Parameters:
-    ///   - environment: The connection's environment, `nil` for none.
-    ///   - binding: The binding's words or what the server waits for, empty for none.
-    /// - Returns: The words, empty for none.
-    static func rowWords(environment: ServerEnvironment?, binding: String) -> String {
-        [environment.map(shortName(of:)) ?? "", binding].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// Why a folder can't take the name typed, `nil` when it can.
@@ -129,8 +142,14 @@ package enum ConnectionsPage {
     }
 
     /// Returns what a row shows on hover: what the connection is and where it goes, `SSH · 198.51.100.2 · production`,
-    /// `MCP · npx -y @tracker/mcp`, `secret · in Keychain`.
-    static func tip(of connection: Connection?) -> String {
+    /// `MCP · npx -y @tracker/mcp`, `secret · in Keychain`; then, on a line of its own, all whose agents get it in
+    /// full, `Bound to xyz-bot, xyz-shop, xyz-site`.
+    ///
+    /// - Parameters:
+    ///   - connection: The version the page shows, `nil` for none.
+    ///   - reach: The projects and Scratch whose agents get it, through its folder or its own binding.
+    /// - Returns: The words.
+    static func tip(of connection: Connection?, reach: [String] = []) -> String {
         let line =
             switch connection?.kind {
             case .mcpHTTP(let server): "MCP · \(server.url)"
@@ -138,10 +157,11 @@ package enum ConnectionsPage {
             case .ssh(let server): "SSH · \(server.host)"
             case .secret, nil: "secret · in Keychain"
             }
-        return connection?.environment.map { "\(line) · \($0.rawValue)" } ?? line
+        let head = connection?.environment.map { "\(line) · \($0.rawValue)" } ?? line
+        return reach.isEmpty ? head : "\(head)\nBound to \(reach.joined(separator: ", "))"
     }
 
-    /// Returns what an MCP server waits for from the user, which its row says in place of its binding.
+    /// Returns what an MCP server waits for from the user, which its row says under its name in place of its binding.
     ///
     /// `waits for Allow` or `needs sign-in`; no test or call colours a row.
     ///
@@ -294,6 +314,16 @@ enum ConnectionListRow: Equatable, Identifiable {
         case .newFolder: "new folder"
         }
     }
+}
+
+/// What a row of the list on the left of Settings › Connections says.
+struct ConnectionRowText: Equatable {
+    /// The environment's short name at the right of the first line, empty for none.
+    var environment = ""
+    /// The second line under the name, empty for a row on one line.
+    var caption = ""
+    /// What shows on hover.
+    var tip = ""
 }
 
 /// A line of the Allow box: what a connection runs or sends.
