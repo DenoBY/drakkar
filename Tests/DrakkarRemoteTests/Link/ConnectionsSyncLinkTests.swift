@@ -68,10 +68,10 @@ struct ConnectionsSyncLinkTests {
             projectName: { $0 == "/Users/me/Projects/sundial" ? "Sundial" : URL(filePath: $0).lastPathComponent }
         )
         #expect(
-            facts.leftOut.map(\.line) == [
-                "Not on dev-1: MAPS_KEY belongs to Sundial, which isn't there.",
-                "Not on dev-1: STRIPE_KEY belongs to Sundial, which isn't there.",
-                "Not on dev-3: SENTRY_DSN belongs to backend, which isn't there.",
+            facts.leftOut.map { "\($0.machine) \($0.connection) \($0.project)" } == [
+                "dev-1 MAPS_KEY Sundial",
+                "dev-1 STRIPE_KEY Sundial",
+                "dev-3 SENTRY_DSN backend",
             ]
         )
     }

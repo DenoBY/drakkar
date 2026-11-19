@@ -44,11 +44,6 @@ package struct ConnectionsSyncFacts: Hashable, Sendable {
             self.project = project
         }
 
-        /// The line Settings › Connections shows: `Not on dev-1: STRIPE_KEY belongs to sundial, which isn't there.`,
-        /// muted.
-        package var line: String {
-            "Not on \(machine): \(connection) belongs to \(project), which isn't there."
-        }
     }
 
     package var targets: [Target]
@@ -98,15 +93,8 @@ struct ConnectionsSyncLine: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-            line
-            ForEach(sync.leftOut, id: \.self) { leftOut in
-                Text(leftOut.line).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Under the line's words, past the dot of a failure.
-                    .padding(.leading, sync.failure == nil ? 0 : Metrics.dotSmall + DesignTokens.Space.s6)
-            }
-        }
+        // A connection left out because its project has no place on a machine is expected, so only the line shows.
+        line
     }
 
     @ViewBuilder private var line: some View {
