@@ -157,8 +157,9 @@ package final class AutomationsPageState {
     package private(set) var openFile: String?
     /// The rows that show what they hold: an automation by its folder, a skill by `folder/skill`.
     package var expanded: Set<String> = []
-    /// The folders of files that don't show what they hold, by ``textKey(_:_:)``; a folder not here does.
-    package var collapsedFolders: Set<String> = []
+    /// The folders of files that show what they hold, by ``textKey(_:_:)``; a folder not here doesn't, so a long `data`
+    /// stays one row until opened.
+    package var expandedFolders: Set<String> = []
     package var treeWidth = AutomationsPageState.defaultTreeWidth
     package var naming: AutomationFileNaming?
     /// The folder's row the arrows stand on, by ``AutomationTreeRow/id``: it is lit and what shows stays, as a folder has
@@ -309,12 +310,12 @@ package final class AutomationsPageState {
 
     /// Whether the folder at `path` in the automation's folder hides what it holds.
     package func isCollapsed(folder path: String, in slug: String) -> Bool {
-        collapsedFolders.contains(Self.textKey(slug, path))
+        !expandedFolders.contains(Self.textKey(slug, path))
     }
 
     /// Shows or hides what the folder at `path` in the automation's folder holds; what is open and shown stays.
     package func toggle(folder path: String, in slug: String) {
-        collapsedFolders.formSymmetricDifference([Self.textKey(slug, path)])
+        expandedFolders.formSymmetricDifference([Self.textKey(slug, path)])
     }
 
     /// Shows the rows down to `folder`: the automation's, the skill's and each folder on the way.
@@ -328,7 +329,7 @@ package final class AutomationsPageState {
         if let skill { expanded.insert(Self.skillKey(slug, skill)) }
         let way = folder.isEmpty ? [] : [folder] + FolderTreeNode.folders(above: folder)
         for path in way {
-            collapsedFolders.remove(Self.textKey(slug, AutomationsPage.pathInFolder(path, skill: skill)))
+            expandedFolders.insert(Self.textKey(slug, AutomationsPage.pathInFolder(path, skill: skill)))
         }
     }
 

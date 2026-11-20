@@ -327,13 +327,18 @@ struct AutomationsPageTests {
         #expect(own.map(\.path) == ["PROMPT.md", "data", "scripts", "notes2.txt", "notes10.txt"])
     }
 
-    @Test("A folder is expanded until collapsed; collapsing keeps the open file and moves the light onto the folder")
+    @Test("A folder is collapsed until opened; collapsing keeps the open file and moves the light onto the folder")
     func folderCollapses() {
         let state = AutomationsPageState()
         let own = AutomationsPage.ownTree(in: rows)
         func shown() -> [String] { state.shownRows(of: own, skill: nil, in: "a").map(\.node.path) }
         func lit() -> String? { state.litFile(in: "a") }
         state.expanded.insert("a")
+        #expect(state.isCollapsed(folder: "data", in: "a"))
+        #expect(shown() == ["PROMPT.md", "data", "scripts", "notes2.txt", "notes10.txt"])
+
+        state.toggle(folder: "data", in: "a")
+        state.toggle(folder: "scripts", in: "a")
         #expect(!state.isCollapsed(folder: "data", in: "a"))
         #expect(shown().contains("data/seen.txt"))
         #expect(state.shownRows(of: own, skill: nil, in: "a").first { $0.node.path == "data/seen.txt" }?.depth == 1)
@@ -373,6 +378,8 @@ struct AutomationsPageTests {
         let key = AutomationsPageState.skillKey("a", "read-logs")
         let folder = "skills/read-logs/scripts"
         state.expanded.formUnion(["a", key])
+        state.toggle(folder: "scripts", in: "a")
+        state.toggle(folder: folder, in: "a")
         state.open(file: "scripts/count.sh", ofSkill: "read-logs", in: "a")
         #expect(lit() == "skills/read-logs/scripts/count.sh")
 
@@ -399,6 +406,7 @@ struct AutomationsPageTests {
         state.select(slug: "a")
         #expect(state.rowToDelete == nil)
 
+        for folder in ["data", "data/deep", "skills/s/scripts"] { state.toggle(folder: folder, in: "a") }
         state.open(file: "data/deep/seen.txt", in: "a")
         #expect(state.rowToDelete == .file("data/deep/seen.txt"))
         state.toggle(folder: "data", in: "a")
@@ -773,9 +781,6 @@ struct AutomationsPageTests {
     @Test("A name opens in sight: its rows and folders show, it types from the folder, a rename from the file's")
     func namingShowsRows() {
         let state = AutomationsPageState()
-        state.toggle(folder: "data", in: "a")
-        state.toggle(folder: "data/old", in: "a")
-        state.toggle(folder: "scripts", in: "a")
 
         state.startNaming(in: "a", skill: nil, folder: "data/old")
         #expect(state.naming?.slug == "a")
@@ -787,7 +792,7 @@ struct AutomationsPageTests {
         #expect(!state.isCollapsed(folder: "data", in: "a"))
         #expect(state.isCollapsed(folder: "scripts", in: "a"))
 
-        state.toggle(folder: "skills/s/docs", in: "a")
+        #expect(state.isCollapsed(folder: "skills/s/docs", in: "a"))
         state.startNaming(in: "a", skill: "s", path: "docs/a.md")
         #expect(state.naming?.folder == "docs")
         #expect(state.naming?.path == "docs/a.md")

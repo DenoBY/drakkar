@@ -822,7 +822,7 @@ struct FlowCodeEditorPageTests {
     @Test("A link does not open a collapsed folder: the folder stands in for the file")
     func automationLinkIntoCollapsedFolder() {
         let state = automationState()
-        state.toggle(folder: "docs", in: "auto")
+        #expect(state.isCollapsed(folder: "docs", in: "auto"))
         #expect(state.openLinkedFile("docs/a.md", fromSkill: nil, in: "auto"))
         #expect(state.isCollapsed(folder: "docs", in: "auto"))
         #expect(state.isFolderLit("docs", in: "auto", lit: state.litFile(in: "auto")))
