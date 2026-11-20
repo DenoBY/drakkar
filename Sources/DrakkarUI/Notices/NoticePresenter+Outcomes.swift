@@ -53,6 +53,9 @@ extension NoticePresenter {
             face = NoticeFace(mark: .dot(.error), title: title, text: detail)
         case .done(let title, let detail):
             face = NoticeFace(mark: .dot(.done), title: title, text: detail)
+        case .fetchFailed(let lines):
+            face = NoticeFace(mark: .dot(.error), title: "Fetch failed")
+            face.alert = lines.joined(separator: "\n")
         case .removedMerged(let title, _, let undo):
             face = NoticeFace(mark: .dot(.done), title: title)
             face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)

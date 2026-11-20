@@ -597,6 +597,9 @@ package enum ProjectNotice: Sendable, Hashable {
     case failure(title: String, detail: String)
     /// Something done that has no place of its own.
     case done(title: String, detail: String)
+    /// Fetch and refresh of the Git log could not fetch: a line per remote that failed, `Couldn’t fetch origin:
+    /// Could not resolve host: github.com`, after `api · ` in a folder of several repositories.
+    case fetchFailed(lines: [String])
     /// Drakkar removed an agent's child workspace merged into its parent: `login-form merged into
     /// login-redirect · removed`, with Undo while its folders are in the trash. `into` is the name of the
     /// target, by which the history finds the merge it follows.

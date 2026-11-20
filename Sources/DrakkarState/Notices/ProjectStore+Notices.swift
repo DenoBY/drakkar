@@ -6,7 +6,7 @@ extension ProjectNotice {
     var category: NoticeCategory? {
         switch self {
         case .removedMerged, .removedCopies: .projectChanged
-        case .gitInitialized, .failure, .done: .gitReview
+        case .gitInitialized, .failure, .done, .fetchFailed: .gitReview
         case .fileRename, .filesSent: nil
         }
     }

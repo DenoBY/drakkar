@@ -62,4 +62,28 @@ struct FilterBarLayoutTests {
             }
         }
     }
+
+    @Test("Fetch and refresh keeps the right end of the first line; the count stands 8 before it, or wraps flush right")
+    func fetchButton() {
+        let wide = GitLogPanel.filterBar(width: 900, chips: chips, count: 120, button: 24)
+        #expect(wide.height == 34)
+        #expect(wide.button == NSRect(x: 868, y: 5, width: 24, height: 24))
+        #expect(wide.count == NSRect(x: 740, y: 4, width: 120, height: 26))
+
+        let narrow = GitLogPanel.filterBar(width: 520, chips: chips, count: 120, button: 24)
+        #expect(narrow.button == NSRect(x: 488, y: 5, width: 24, height: 24))
+        #expect(narrow.count == NSRect(x: 392, y: 34, width: 120, height: 26))
+        #expect(narrow.chips.allSatisfy { $0.maxX <= 480 })
+
+        for width in stride(from: CGFloat(120), through: 1200, by: 10) {
+            let frames = GitLogPanel.filterBar(width: width, chips: chips + [230], count: 130, button: 24)
+            let all = [frames.search] + frames.chips + [frames.count, frames.button].compactMap { $0 }
+            for (index, frame) in all.enumerated() {
+                #expect(frame.minX >= 8 && frame.maxX <= width - 8, "width \(width), part \(index): \(frame)")
+                for other in all[(index + 1)...] {
+                    #expect(!frame.intersects(other), "width \(width): \(frame) and \(other)")
+                }
+            }
+        }
+    }
 }

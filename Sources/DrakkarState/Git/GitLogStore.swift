@@ -158,6 +158,8 @@ package final class GitLogStore {
     package internal(set) var error: String?
     /// True while branches are deleted, brought back or renamed: another change of branches meanwhile is ignored.
     package internal(set) var isChangingBranches = false
+    /// True while Fetch and refresh runs: a click meanwhile does nothing.
+    package internal(set) var isFetching = false
 
     @ObservationIgnored let services: GitScreenServices
     @ObservationIgnored var loaded: [Commit] = []

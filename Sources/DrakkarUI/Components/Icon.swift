@@ -7,6 +7,8 @@ package enum Icon: Sendable, CaseIterable {
     case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push
     case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
+    /// Two arrows chasing round a circle: Fetch and refresh of the Git log; turns on its centre while it runs.
+    case refresh
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
@@ -66,6 +68,8 @@ package enum Icon: Sendable, CaseIterable {
         case .closeOthers: "M9 9h11v11H9zM5 15H4V4h11v1M12.5 12.5l4 4M16.5 12.5l-4 4"
         case .trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"
         case .update: "M12 4v12M6 10l6 6 6-6M4 20h16"
+        // The same turned half round, so it spins evenly.
+        case .refresh: "M4 12a8 8 0 0 1 14.93-4M19 3.5V8h-4.5M20 12a8 8 0 0 1-14.93 4M5 20.5V16h4.5"
         case .tag: "M20 12l-8 8-9-9V3h8z"
         case .at: "M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"
         case .newFile: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14h6"

@@ -180,7 +180,8 @@ package enum NoticeContent: Sendable, Hashable {
             switch notice {
             // A failure with no place of its own, such as a stash a merge left, is told only here.
             case .gitInitialized, .removedMerged, .removedCopies, .failure: true
-            case .done: false
+            // The button that failed is the retry, right where the user is.
+            case .done, .fetchFailed: false
             case .fileRename(let outcome): outcome.tone == .error
             // Show on <machine> only goes where the user just sent the files: a send that went is not missed.
             case .filesSent(let notice): notice.tone == .error
@@ -235,6 +236,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .sharedFiles(let conflict): conflict.id
         case .gitAction(let report): report.keptStash == nil ? "git.\(report.title)" : nil
         case .message(let message): "message.\(message.title)"
+        case .project(.fetchFailed): "project.fetchFailed"
         default: nil
         }
     }
