@@ -279,7 +279,6 @@ package final class AutomationsPageState {
     package func show(_ request: AutomationShowRequest, in automations: AutomationsStore) {
         guard let slug = automations.entry(id: request.automation)?.slug else { return }
         select(slug: slug)
-        expanded.insert(slug)
         switch request.page {
         case .general:
             section = .general
@@ -292,7 +291,8 @@ package final class AutomationsPageState {
         }
     }
 
-    /// Selects a row when nothing is, and leaves a row that is gone; a first selected row shows its files.
+    /// Selects a row when nothing is, and leaves a row that is gone; the row stays collapsed, as every automation is
+    /// until opened.
     package func settle(on entries: [AutomationEntry]) {
         if let selection, entries.contains(where: { $0.slug == selection.slug }) { return }
         selection = entries.first.map { .automation(slug: $0.slug) }
@@ -300,7 +300,6 @@ package final class AutomationsPageState {
         openFile = nil
         naming = nil
         openRun = nil
-        if let slug = selection?.slug { expanded.insert(slug) }
     }
 
     /// Whether a row shows what it holds.

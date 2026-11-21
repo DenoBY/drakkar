@@ -651,13 +651,13 @@ struct AutomationsPageTests {
         #expect(AutomationsPage.toolRowsOn(in: ["bash", "web-search", "drakkar.start_task"]) == 3)
     }
 
-    @Test("A row that is gone gives the selection to the first one, showing its files")
+    @Test("A row that is gone gives the selection to the first one, collapsed")
     func settles() {
         let state = AutomationsPageState()
         state.select(slug: "gone")
         state.settle(on: [entry()])
         #expect(state.selection == .automation(slug: "a"))
-        #expect(state.expanded.contains("a"))
+        #expect(!state.expanded.contains("a"))
         state.settle(on: [])
         #expect(state.selection == nil)
     }
