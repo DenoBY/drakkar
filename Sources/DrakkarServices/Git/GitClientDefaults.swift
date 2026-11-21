@@ -1,6 +1,14 @@
 import DrakkarModel
 import Foundation
 
+/// What the fakes of `GitDetails` leave out.
+extension GitDetails {
+    /// None: details without a combined diff, such as test fakes, show a merge's files against its first parent.
+    package func mergeChanges(of merge: String, in repository: URL) async throws -> MergeCommitChanges {
+        MergeCommitChanges(own: [], parents: [])
+    }
+}
+
 // What the many fakes of `GitClient` leave out. Only modules that import this one see it: the host's git
 // and `HostGitClient` implement every method themselves, so none of these can stand in for a call to git.
 extension GitClient {

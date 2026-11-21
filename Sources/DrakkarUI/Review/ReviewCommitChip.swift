@@ -32,18 +32,21 @@ final class ReviewCommitChip: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `commit`; its tooltip has the whole subject, the author and the date.
-    func show(_ commit: Commit) {
+    /// Shows `commit`, a merge against `base` when it is not its first parent; its tooltip has the whole subject, the
+    /// author and the date.
+    func show(_ commit: Commit, against base: String? = nil) {
         shortHash.stringValue = GitText.short(commit.hash)
-        parent.stringValue = Self.parentNote(of: commit) ?? ""
+        parent.stringValue = Self.parentNote(of: commit, against: base) ?? ""
         parent.isHidden = parent.stringValue.isEmpty
         toolTip = "\(commit.subject)\n\(commit.author) · \(GitFormat.date(commit.date))"
         setAccessibilityLabel("Commit \(shortHash.stringValue)")
         needsLayout = true
     }
 
-    /// What the diff is against when it is not the only parent: `· vs first parent`, `· root commit`.
-    static func parentNote(of commit: Commit) -> String? {
+    /// What the diff is against when it is not the only parent: `· vs first parent`, `· vs 9b4f310`, `· root
+    /// commit`.
+    static func parentNote(of commit: Commit, against parent: String? = nil) -> String? {
+        if let parent { return "· vs \(GitText.short(parent))" }
         if commit.parents.isEmpty { return "· root commit" }
         return commit.parents.count > 1 ? "· vs first parent" : nil
     }

@@ -7,6 +7,8 @@ struct OpenCommit {
     var commit: Commit
     /// The file last shown in the commit, `nil` before one is.
     var file: String?
+    /// The parent of a merge commit it is shown against, from its group in the Git log; `nil` for the first.
+    var parent: String?
 }
 
 /// Review of one commit from the Git log, read-only: its files against its first parent, notes on its lines.
@@ -19,6 +21,13 @@ extension ReviewStore {
         comparison.commit
     }
 
+    /// The parent of the shown merge commit its diff is against, when it is not the first: a file of a parent's
+    /// group in the Git log opened it.
+    package var shownCommitParent: String? {
+        guard comparison.commit != nil, let target else { return nil }
+        return openCommits[Self.key(target)]?.parent
+    }
+
     /// Shows `commit` against its parent in the Review of `workspace`, switching the window to it; another
     /// commit open there gives way to it.
     ///
@@ -27,26 +36,27 @@ extension ReviewStore {
     ///   - commit: The commit.
     ///   - file: A file of the commit to show first, its path inside the commit's repository; `nil` keeps the one
     ///     shown when the commit is already open, else shows the first.
-    package func review(_ workspace: WorkspaceModel, commit: Commit, file: String?) {
+    ///   - parent: The parent of a merge commit to show it against; `nil` for its first parent.
+    package func review(_ workspace: WorkspaceModel, commit: Commit, file: String?, parent: String? = nil) {
         guard let project, project.repository.hasRepositories else { return }
         let key = Self.key(workspace)
         let path = file.map { commitPlace(of: commit, in: workspace).prefix + $0 }
         defer { project.show(.review) }
         if target === workspace {
-            if comparison.commit == commit {
+            if comparison.commit == commit, openCommits[key]?.parent == parent {
                 guard let path else { return }
                 if files.contains(where: { $0.path == path }) { select(path) } else { request(path) }
                 return
             }
             keepShownFile()
             clearShown()
-            openCommits[key] = OpenCommit(commit: commit, file: path)
+            openCommits[key] = OpenCommit(commit: commit, file: path, parent: parent)
             comparison = .commit(commit)
             request(path)
             reload()
             return
         }
-        openCommits[key] = OpenCommit(commit: commit, file: path)
+        openCommits[key] = OpenCommit(commit: commit, file: path, parent: parent)
         pick(workspace)
         // Set after `pick`, which drops a file asked for in the copy it leaves.
         request(path)
@@ -77,9 +87,10 @@ extension ReviewStore {
     func loadCommit(_ commit: Commit, of workspace: WorkspaceModel) async {
         guard let project else { return }
         let place = commitPlace(of: commit, in: workspace)
+        let parent = openCommits[Self.key(workspace)]?.parent
         do {
             let found = try await project.services.git.diff(
-                .commit(commit.hash),
+                parent.map { .commitAgainst(commit.hash, parent: $0) } ?? .commit(commit.hash),
                 paths: [],
                 contextLines: Self.contextLines,
                 in: place.folder

@@ -42,6 +42,9 @@ package protocol GitDetails: Sendable {
     /// files add up to what a push sends when ``unpushedChangedFiles(of:in:)`` is `nil`.
     func unpushedCommits(of tip: String, in repository: URL) async throws -> [String]
 
+    /// Returns the files of the merge commit `merge`: those it changed against every parent, and against each parent.
+    func mergeChanges(of merge: String, in repository: URL) async throws -> MergeCommitChanges
+
     /// Returns the files each of `commits` changes, with its first parent, by hash, read with one git process: a merge
     /// against its first parent, a root commit against the empty tree, as ``GitClient/changedFiles(_:in:)`` shows one
     /// commit.

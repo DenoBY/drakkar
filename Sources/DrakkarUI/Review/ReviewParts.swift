@@ -78,9 +78,10 @@ package final class ReviewCompareSwitch: Surface {
         addSubview(commit)
     }
 
-    /// Shows the chip of `shown` in place of the two sides.
-    func showCommit(_ shown: Commit) {
-        commit.show(shown)
+    /// Shows the chip of `shown` in place of the two sides; `parent` is the one a merge is shown against, `nil`
+    /// for the first.
+    func showCommit(_ shown: Commit, against parent: String? = nil) {
+        commit.show(shown, against: parent)
         commit.isHidden = false
         uncommitted.isHidden = true
         base.isHidden = true

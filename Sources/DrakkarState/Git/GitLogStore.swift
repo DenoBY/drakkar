@@ -139,8 +139,10 @@ package final class GitLogStore {
     package private(set) var revealCount = 0
     /// The project of the selected commit in a folder of several repositories.
     package private(set) var selectedProject: String?
-    /// Files of the selected commit.
+    /// Files of the selected commit; of a merge commit, those it changed against every parent.
     package private(set) var selectedFiles: [GitFileEntry] = []
+    /// The groups of a selected merge commit, a parent each; empty for any other commit.
+    package private(set) var selectedParents: [MergeParentFiles] = []
     /// The selected commit's message without its subject, the first paragraph; empty until read or without one.
     package private(set) var selectedBody = ""
     /// Branches that hold the selected commit: `HEAD` first when it does, then the default branch; empty until
@@ -400,12 +402,12 @@ package final class GitLogStore {
     }
 
     private func select(_ hash: String?, project name: String?, readFilesAfter delay: Duration) {
-        guard hash != selectedHash || name != selectedProject || (hash != nil && selectedFiles.isEmpty) else {
-            return
-        }
+        let unread = hash != nil && selectedFiles.isEmpty && selectedParents.isEmpty
+        guard hash != selectedHash || name != selectedProject || unread else { return }
         selectedHash = hash
         selectedProject = name
         selectedFiles = []
+        selectedParents = []
         selectedBody = ""
         selectedBranches = []
         selectionGeneration += 1
@@ -441,10 +443,32 @@ package final class GitLogStore {
     }
 
     private func showFiles(of hash: String, in name: String?, selection: Int) async {
+        let isMerge = (commits.first { $0.hash == hash && $0.project == name }?.parents.count ?? 0) > 1
+        if isMerge, let merge = await loadMergeFiles(of: hash, in: name) {
+            guard selection == selectionGeneration, !Task.isCancelled else { return }
+            selectedFiles = merge.own
+            selectedParents = merge.parents
+            return
+        }
         let files = await loadFiles(of: hash, in: name)
         // Re-check after await, here and below: another commit may have been selected meanwhile.
         guard selection == selectionGeneration, !Task.isCancelled else { return }
         selectedFiles = files
+    }
+
+    /// The files of the merge commit `hash` and its parents' groups, their paths from the window's folder; `nil`
+    /// when git gave no groups, and the merge shows against its first parent as any commit does.
+    private func loadMergeFiles(of hash: String, in name: String?) async
+        -> (own: [GitFileEntry], parents: [MergeParentFiles])?
+    {
+        let prefix = self.prefix(of: name)
+        let changes = await read("Files of a merge commit", in: name) { try await $0.mergeChanges(of: hash, in: $1) }
+        guard let changes, !changes.parents.isEmpty else { return nil }
+        let entries = { (files: [FileChange]) in files.map { GitFileEntry(change: $0, prefix: prefix) } }
+        let parents = changes.parents.map {
+            MergeParentFiles(hash: $0.hash, subject: $0.subject, files: entries($0.files))
+        }
+        return (entries(changes.own), parents)
     }
 
     private func showBody(of hash: String, in name: String?, selection: Int) async {
@@ -492,12 +516,7 @@ package final class GitLogStore {
         let prefix = self.prefix(of: name)
         do {
             return try await project.services.git.changedFiles(.commit(hash), in: folder)
-                .map { change in
-                    var entry = GitFileEntry(change: change)
-                    entry.path = prefix + entry.path
-                    entry.oldPath = entry.oldPath.map { prefix + $0 }
-                    return entry
-                }
+                .map { GitFileEntry(change: $0, prefix: prefix) }
         } catch is CancellationError {
             return []
         } catch {

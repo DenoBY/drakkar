@@ -68,6 +68,19 @@ struct ReviewCommitTests {
         #expect(!review.showsFooter)
     }
 
+    @Test("A file of a merge's parent group opens the commit against that parent; another parent reads it again")
+    func opensAgainstParent() async throws {
+        let setup = try #require(await reviewed())
+        let (harness, project, review) = (setup.harness, setup.project, setup.review)
+        review.review(project.main, commit: Self.shown, file: "daemon/session.py", parent: "p2")
+        #expect(await waitFor(review, file: "daemon/session.py"))
+        #expect(review.shownCommitParent == "p2")
+        #expect(harness.git.state.withLock { $0.diffTargets }.contains(.commitAgainst(Self.hash, parent: "p2")))
+        review.review(project.main, commit: Self.shown, file: "daemon/session.py")
+        #expect(await eventually { review.shownCommitParent == nil && !review.isLoading })
+        #expect(harness.git.state.withLock { $0.diffTargets }.last == .commit(Self.hash))
+    }
+
     @Test("× of the chip brings back the comparison and the file Review showed before the commit")
     func closeRestores() async throws {
         let setup = try #require(await reviewed())

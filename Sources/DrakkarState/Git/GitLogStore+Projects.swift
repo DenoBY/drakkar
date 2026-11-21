@@ -257,6 +257,23 @@ extension GitLogStore {
         return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
 
+    /// The line under the selected merge commit's message: `Merge of feature/login · merged cleanly`, `… · 2 files
+    /// resolved by hand`; `nil` for another commit and before the merge's files are read.
+    ///
+    /// A parent is named by a local branch at it, else a remote one, else its short hash.
+    package var selectedMergeLine: String? {
+        guard let commit = selected, commit.parents.count > 1, !selectedParents.isEmpty else { return nil }
+        let refs = refs(of: commit.project)
+        let names = commit.parents.dropFirst().map { parent in
+            let pointing = refs.filter { $0.target == parent }
+            let ref = pointing.first { $0.kind == .local } ?? pointing.first { $0.kind == .remote }
+            return ref?.name ?? GitText.short(parent)
+        }
+        let resolved = selectedFiles.count
+        let state = resolved == 0 ? "merged cleanly" : "\(GitText.count(resolved, "file")) resolved by hand"
+        return "Merge of \(names.joined(separator: ", ")) · \(state)"
+    }
+
     /// The path of a file of `commit` from the window's folder, as the details list it.
     package func shownPath(of path: String, in commit: Commit) -> String {
         prefix(of: commit.project) + path

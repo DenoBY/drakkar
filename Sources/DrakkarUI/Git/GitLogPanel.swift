@@ -368,6 +368,8 @@ final class GitLogPanel: FlippedView {
         details.show(
             commit: store.selected,
             files: store.selectedFiles,
+            parents: store.selectedParents,
+            mergeLine: store.selectedMergeLine,
             body: store.selectedBody,
             branches: store.selectedBranches
         )
@@ -1047,9 +1049,21 @@ final class GitLogPanel: FlippedView {
     /// The files of the selected commit: a click or Return opens Review on the commit at that file, the arrows
     /// only move, as in the Files tree.
     private func setUpFiles() {
-        let files = details.tree
+        setUp(details.tree) { [weak self] path in self?.openFile(path) }
+        details.onGroupTree = { [weak self] tree, index in
+            self?.setUp(tree) { [weak self] path in
+                // The first parent's group shows what the top's files do: the merge against that parent.
+                let parents = self?.store.selectedParents ?? []
+                let parent = index > 0 && index < parents.count ? parents[index].hash : nil
+                self?.openFile(path, against: parent)
+            }
+        }
+    }
+
+    /// Sets up a tree of the commit's files: `open` opens a file on a click or Return.
+    private func setUp(_ files: ChangedFilesTree, open: @escaping (String) -> Void) {
         files.selectsOnMove = false
-        files.onSelect = { [weak self] path in self?.openFile(path) }
+        files.onSelect = open
         files.keymap = { [weak self] in self?.store.project?.app?.settings.keymap ?? [:] }
         files.menuEntries = { [weak self] scope in self?.fileMenu(scope) ?? [] }
         files.onTreeCommand = { [weak self] command, scope in self?.perform(command, scope) }
@@ -1098,9 +1112,10 @@ final class GitLogPanel: FlippedView {
 
     // MARK: - Actions
 
-    private func openFile(_ path: String) {
+    /// Opens Review on the selected commit at `path`; a merge commit against `parent`, its first when `nil`.
+    private func openFile(_ path: String, against parent: String? = nil) {
         guard let commit = store.selected, let project = store.project else { return }
-        feature?.openInReview(project, commit: commit, path: store.repositoryPath(of: path, in: commit))
+        feature?.openInReview(project, commit: commit, path: store.repositoryPath(of: path, in: commit), parent: parent)
     }
 
     /// Open in Review of a commit row: its double-click, ↵ and menu.
@@ -1634,6 +1649,11 @@ extension TreeRowView: NSViewToolTipOwner {
 private final class CommitDetails: FlippedView {
     /// The files as a tree, the same as Review's CHANGED FILES.
     var tree: ChangedFilesTree { files.tree }
+    /// Sets up the tree of a parent's group of a merge commit, by the parent's place among the commit's parents.
+    var onGroupTree: ((ChangedFilesTree, Int) -> Void)? {
+        get { files.onGroupTree }
+        set { files.onGroupTree = newValue }
+    }
     /// The edge between the files and the message; the panel drags it and keeps the share.
     let handle = DividerHandle(.vertical)
     /// Share of the height the files take, `nil` for the default; the layout keeps it in limits.
@@ -1658,9 +1678,13 @@ private final class CommitDetails: FlippedView {
     private struct Shown: Equatable {
         var commit: Commit?
         var files: [GitFileEntry]
+        var parents: [MergeParentFiles]
+        var mergeLine: String?
         var body: String
         var branches: [String]
     }
+    /// The folds of the top tree, for Expand all and Collapse all with the groups'.
+    private var topFolds = TreeFolds(canExpand: false, canCollapse: false)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1672,13 +1696,23 @@ private final class CommitDetails: FlippedView {
         filesScroll.documentView = files
         messageScroll.documentView = message
         [filesEdge, filesLabel, controls, filesScroll, messageScroll, handle].forEach(addSubview)
-        controls.onExpandAll = { [weak self] in self?.tree.expandAll() }
-        controls.onCollapseAll = { [weak self] in self?.tree.collapseAll() }
-        tree.onFoldsChange = { [weak controls] folds in controls?.update(folds) }
+        controls.onExpandAll = { [weak self] in self?.files.expandAll() }
+        controls.onCollapseAll = { [weak self] in self?.files.collapseAll() }
+        tree.onFoldsChange = { [weak self] folds in
+            self?.topFolds = folds
+            self?.updateControls()
+        }
+        files.onGroupsChange = { [weak self] in self?.updateControls() }
         message.branches.onShowAll = { [weak self] in
             guard let self, let shown else { return }
             showsAllBranches = true
-            message.show(commit: shown.commit, body: shown.body, branches: shown.branches, showsAll: true)
+            message.show(
+                commit: shown.commit,
+                mergeLine: shown.mergeLine,
+                body: shown.body,
+                branches: shown.branches,
+                showsAll: true
+            )
             needsLayout = true
         }
     }
@@ -1688,9 +1722,25 @@ private final class CommitDetails: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(commit: Commit?, files: [GitFileEntry], body: String, branches: [String]) {
+    /// Shows the selected commit; a merge commit's `files` are those it changed against every parent, `parents` its
+    /// groups under them.
+    func show(
+        commit: Commit?,
+        files: [GitFileEntry],
+        parents: [MergeParentFiles] = [],
+        mergeLine: String? = nil,
+        body: String,
+        branches: [String]
+    ) {
         isHidden = commit == nil
-        let next = Shown(commit: commit, files: files, body: body, branches: branches)
+        let next = Shown(
+            commit: commit,
+            files: files,
+            parents: parents,
+            mergeLine: mergeLine,
+            body: body,
+            branches: branches
+        )
         guard shown != next else { return }
         let otherCommit = shown?.commit?.hash != commit?.hash
         shown = next
@@ -1699,11 +1749,33 @@ private final class CommitDetails: FlippedView {
             showsAllBranches = false
             for scroll in [filesScroll, messageScroll] { scroll.documentView?.scroll(.zero) }
         }
-        filesLabel.stringValue = files.count == 1 ? "1 FILE" : "\(files.count) FILES"
-        // Every folder opens again for another commit: the folds are not kept.
-        tree.show(files.map(ReviewFile.init), selected: nil, resetFolds: otherCommit)
-        message.show(commit: commit, body: body, branches: branches, showsAll: showsAllBranches)
+        // A clean merge has none of its own above its groups: `0 FILES` would read as no files at all.
+        filesLabel.stringValue =
+            files.isEmpty && !parents.isEmpty ? "FILES" : files.count == 1 ? "1 FILE" : "\(files.count) FILES"
+        // Every folder opens again for another commit, and every group closes: the folds are not kept.
+        let rows: [ReviewFile] = files.map { parents.isEmpty ? ReviewFile($0) : ReviewFile(uncounted: $0) }
+        tree.show(rows, selected: nil, resetFolds: otherCommit)
+        self.files.show(parents, resetFolds: otherCommit)
+        message.show(
+            commit: commit,
+            mergeLine: mergeLine,
+            body: body,
+            branches: branches,
+            showsAll: showsAllBranches
+        )
+        updateControls()
         needsLayout = true
+    }
+
+    /// Expand all has a closed folder or group to open, Collapse all an open one to close.
+    private func updateControls() {
+        let groups = files.groups
+        controls.update(
+            TreeFolds(
+                canExpand: topFolds.canExpand || groups.contains { !$0.isOpen },
+                canCollapse: topFolds.canCollapse || groups.contains { $0.isOpen }
+            )
+        )
     }
 
     override func layout() {
@@ -1735,9 +1807,15 @@ private final class CommitDetails: FlippedView {
     }
 }
 
-/// The files of a commit as a tree whose chevrons line up with FILES above, as under CHANGED FILES.
+/// The files of a commit as a tree whose chevrons line up with FILES above, as under CHANGED FILES; under a merge
+/// commit's own files, a group per parent.
 private final class CommitFilesView: FlippedView {
     let tree = ChangedFilesTree()
+    private(set) var groups: [MergeParentGroupView] = []
+    /// Sets up the tree of a new group, by its parent's place among the commit's parents.
+    var onGroupTree: ((ChangedFilesTree, Int) -> Void)?
+    /// A group opened or closed.
+    var onGroupsChange: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -1745,6 +1823,45 @@ private final class CommitFilesView: FlippedView {
         tree.onResize = { [weak self] in
             guard let self else { return }
             self.resize(width: self.frame.width)
+        }
+    }
+
+    /// Shows the groups of a merge commit's parents, none for another commit.
+    func show(_ parents: [MergeParentFiles], resetFolds: Bool) {
+        while groups.count > parents.count { groups.removeLast().removeFromSuperview() }
+        while groups.count < parents.count {
+            let group = MergeParentGroupView()
+            let index = groups.count
+            onGroupTree?(group.tree, index)
+            group.onResize = { [weak self] in
+                guard let self else { return }
+                resize(width: frame.width)
+                onGroupsChange?()
+            }
+            groups.append(group)
+            addSubview(group)
+        }
+        for (group, parent) in zip(groups, parents) {
+            group.show(parent, resetFolds: resetFolds || group.parent?.hash != parent.hash)
+        }
+        resize(width: frame.width)
+    }
+
+    /// Opens every folder and every group.
+    func expandAll() {
+        tree.expandAll()
+        for group in groups {
+            group.isOpen = true
+            group.tree.expandAll()
+        }
+    }
+
+    /// Closes every folder and every group.
+    func collapseAll() {
+        tree.collapseAll()
+        for group in groups {
+            group.tree.collapseAll()
+            group.isOpen = false
         }
     }
 
@@ -1757,9 +1874,16 @@ private final class CommitFilesView: FlippedView {
         typealias Dims = LogPanelMetrics
         // The rows pad themselves.
         let x = Dims.detailsPadding.width - ReviewMetrics.fileRowPadding
-        tree.resize(width: max(0, width - x - DesignTokens.Space.s6))
+        let inner = max(0, width - x - DesignTokens.Space.s6)
+        tree.resize(width: inner)
         tree.setFrameOrigin(NSPoint(x: x, y: 0))
-        setFrameSize(NSSize(width: width, height: tree.frame.height + Dims.filesBottom))
+        var y = tree.frame.height
+        for group in groups {
+            group.resize(width: inner)
+            group.setFrameOrigin(NSPoint(x: x, y: y))
+            y += group.frame.height + ReviewMetrics.fileRowGap
+        }
+        setFrameSize(NSSize(width: width, height: y + Dims.filesBottom))
     }
 }
 
@@ -1768,11 +1892,13 @@ private final class CommitFilesView: FlippedView {
 private final class CommitMessageView: FlippedView {
     let branches = CommitBranchesLine()
     private let text = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+    /// `Merge of feature/login · merged cleanly` under a merge commit's message.
+    private let mergeLine = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let meta = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted).wraps()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [text, meta, branches].forEach(addSubview)
+        [text, mergeLine, meta, branches].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -1780,9 +1906,11 @@ private final class CommitMessageView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(commit: Commit?, body: String, branches names: [String], showsAll: Bool) {
+    func show(commit: Commit?, mergeLine line: String?, body: String, branches names: [String], showsAll: Bool) {
         guard let commit else { return }
         text.attributedStringValue = Self.message(subject: commit.subject, body: body)
+        mergeLine.stringValue = line ?? ""
+        mergeLine.isHidden = line == nil
         meta.attributedStringValue = Self.meta(of: commit)
         branches.isHidden = names.isEmpty
         branches.show(names, all: showsAll)
@@ -1797,6 +1925,11 @@ private final class CommitMessageView: FlippedView {
         let textHeight = max(DesignTokens.Text.body.lineHeight, text.fittingHeight(width: inner))
         text.frame = NSRect(x: x, y: y, width: inner, height: textHeight)
         y += textHeight + Dims.detailsGap
+        if !mergeLine.isHidden {
+            let lineHeight = max(DesignTokens.Text.small.lineHeight, mergeLine.fittingHeight(width: inner))
+            mergeLine.frame = NSRect(x: x, y: y, width: inner, height: lineHeight)
+            y += lineHeight + Dims.detailsGap
+        }
         let metaHeight = max(DesignTokens.Text.monoSmall.lineHeight, meta.fittingHeight(width: inner))
         meta.frame = NSRect(x: x, y: y, width: inner, height: metaHeight)
         y += metaHeight
@@ -1974,5 +2107,12 @@ extension ReviewFile {
             deletions: entry.deletions ?? 0,
             unreadable: entry.additions == nil ? .binary : nil
         )
+    }
+
+    /// The entry of a merge commit's own file, with nothing in place of its counts: git counts a combined diff
+    /// against the first parent only, so they would not be the merge's own lines.
+    fileprivate init(uncounted entry: GitFileEntry) {
+        // Text whose lines are not counted shows nothing where the counts go.
+        self.init(path: entry.path, oldPath: entry.oldPath, kind: entry.kind, additions: 0, deletions: 0, unreadable: .notUTF8)
     }
 }

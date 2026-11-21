@@ -168,6 +168,7 @@ final class ReviewGit: GitClient, Sendable {
         state.withLock {
             $0.diffTargets.append(target)
             if case .commit(let hash) = target, let changed = $0.commitDiffs[hash] { return changed }
+            if case .commitAgainst(let hash, _) = target, let changed = $0.commitDiffs[hash] { return changed }
             return $0.diffOfPaths?(paths) ?? $0.diffs
         }
     }

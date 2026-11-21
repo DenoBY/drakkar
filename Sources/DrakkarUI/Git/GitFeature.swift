@@ -182,9 +182,9 @@ package final class GitFeature {
     }
 
     /// Open in Review: `commit` in the Review of the copy in front, at `path` of it when given, a path in the
-    /// commit's repository; the Git log stays open.
-    package func openInReview(_ project: ProjectStore, commit: Commit, path: String? = nil) {
-        hooks?.reviewCommit?(host(of: project), commit, path)
+    /// commit's repository; a merge commit against `parent`, its first when `nil`. The Git log stays open.
+    package func openInReview(_ project: ProjectStore, commit: Commit, path: String? = nil, parent: String? = nil) {
+        hooks?.reviewCommit?(host(of: project), commit, path, parent)
     }
 
     /// The Git log of a project, for the harness and the panel.

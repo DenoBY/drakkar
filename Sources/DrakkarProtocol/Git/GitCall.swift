@@ -95,6 +95,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     case symbolicLinks(paths: [String], revision: String, repository: URL)
     case mergeStashes(repository: URL)
     case commitMessage(commit: String, repository: URL)
+    case mergeChanges(commit: String, repository: URL)
     case branchesContaining(commit: String, repository: URL)
     case userName(repository: URL)
     case userEmail(repository: URL)
@@ -197,6 +198,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .symbolicLinks: "git.symbolicLinks"
         case .mergeStashes: "git.mergeStashes"
         case .commitMessage: "git.commitMessage"
+        case .mergeChanges: "git.mergeChanges"
         case .branchesContaining: "git.branchesContaining"
         case .userName: "git.userName"
         case .userEmail: "git.userEmail"
@@ -301,6 +303,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .symbolicLinks(_, _, let url): url
         case .mergeStashes(let url): url
         case .commitMessage(_, let url): url
+        case .mergeChanges(_, let url): url
         case .branchesContaining(_, let url): url
         case .userName(let url), .userEmail(let url): url
         case .trackedFiles(let url): url
@@ -334,7 +337,8 @@ package enum GitCall: Codable, Hashable, Sendable {
             .headReflog, .revision, .mergeFile, .joinFile, .treeSize, .isAncestor, .remoteURL, .checkMerge,
             .holdsPatches, .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles,
             .conflictDetails, .workTreeContents, .worktrees, .commonDir, .worktreeTree, .symbolicLinks,
-            .mergeStashes, .commitMessage, .branchesContaining, .userName, .userEmail, .trackedFiles, .numstatBetween,
+            .mergeStashes, .commitMessage, .mergeChanges, .branchesContaining, .userName, .userEmail, .trackedFiles,
+            .numstatBetween,
             .unpushedChangedFiles, .unpushedCommits, .changedFilesOfCommits, .changedFilesOverSpans, .upstream,
             .remotes, .pushRemote, .pushDefault, .createdFrom, .untrackedPaths, .ignoredPaths, .trackedFilesUnder:
             false
@@ -348,7 +352,8 @@ package enum GitCall: Codable, Hashable, Sendable {
             .checkoutContents,
             .mergedBranches, .lostCommits, .reflogTips, .renames, .headReflog, .mergeFile, .joinFile, .checkMerge,
             .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles, .conflictDetails,
-            .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .branchesContaining,
+            .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .mergeChanges,
+            .branchesContaining,
             .trackedFiles, .numstatBetween, .unpushedChangedFiles, .unpushedCommits, .changedFilesOfCommits,
             .changedFilesOverSpans, .merge, .mergeWithoutCheckout, .undoMerge, .continueOperation, .skip,
             .startMerge, .startRebase, .integrate, .untrackedPaths, .ignoredPaths, .trackedFilesUnder:

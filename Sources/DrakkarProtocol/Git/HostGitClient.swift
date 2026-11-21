@@ -457,6 +457,10 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.commitMessage(commit: commit, repository: repository), as: String.self)
     }
 
+    package func mergeChanges(of merge: String, in repository: URL) async throws -> MergeCommitChanges {
+        try await perform(.mergeChanges(commit: merge, repository: repository), as: MergeCommitChanges.self)
+    }
+
     package func branches(containing commit: String, in repository: URL) async throws -> [String] {
         try await perform(.branchesContaining(commit: commit, repository: repository), as: [String].self)
     }

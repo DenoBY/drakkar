@@ -62,6 +62,35 @@ extension CLIGitClient: GitDetails {
         return try await git(arguments, in: repository).stdoutText.split(whereSeparator: \.isNewline).map(String.init)
     }
 
+    package func mergeChanges(of merge: String, in repository: URL) async throws -> MergeCommitChanges {
+        let parents = try await git(["log", "-1", "--format=%P", merge, "--"], in: repository).stdoutText
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !parents.isEmpty else { return MergeCommitChanges(own: [], parents: []) }
+        let subjects = try await git(["log", "--no-walk=unsorted", "-z", "--format=%s"] + parents + ["--"], in: repository)
+            .stdoutText.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        var groups: [MergeParentChanges] = []
+        for (index, parent) in parents.enumerated() {
+            let arguments = ["diff"] + GitOutput.changedFilesArguments + [parent, merge, "--"]
+            let files = GitParser.changedFiles(try await git(arguments, in: repository).stdoutText)
+            let subject = index < subjects.count ? subjects[index].trimming(.newlines) : ""
+            groups.append(MergeParentChanges(hash: parent, subject: subject, files: files))
+        }
+        let combined = try await git(
+            ["diff-tree", "--cc", "--name-only", "-z", "--no-commit-id", merge, "--"],
+            in: repository
+        )
+        let own = Set(GitParser.paths(combined.stdoutText))
+        let first = groups.first?.files ?? []
+        // As against the first parent, without its counts: they would not be the merge's own lines.
+        let ownFiles = first.filter { own.contains($0.path) }.map { change in
+            var change = change
+            change.additions = nil
+            change.deletions = nil
+            return change
+        }
+        return MergeCommitChanges(own: ownFiles, parents: groups)
+    }
+
     package func changedFiles(ofCommits commits: [String], in repository: URL) async throws -> [String: CommitChanges] {
         guard !commits.isEmpty else { return [:] }
         // On stdin: every commit of a long-lived branch would outgrow the argument list.

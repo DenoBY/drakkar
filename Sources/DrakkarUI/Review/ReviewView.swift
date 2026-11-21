@@ -1065,7 +1065,7 @@ private final class ReviewHeader: Surface {
         compare.isHidden = !store.canCompareWithBase && store.shownCommit == nil
         if let commit = store.shownCommit {
             // The commit's chip stands in for the switch until its ×.
-            compare.showCommit(commit)
+            compare.showCommit(commit, against: store.shownCommitParent)
         } else if let base {
             let found = store.foundBase
             compare.show(store.comparison, base: base, label: found?.name == base ? found?.label : nil)

@@ -51,6 +51,13 @@ package struct GitFileEntry: Sendable, Hashable, Identifiable {
     }
 
     /// The counts git gave with a changed file; binary files have none.
+    /// The entry of `change`, its paths behind `prefix`: a project's folder in a folder of several.
+    init(change: FileChange, prefix: String) {
+        self.init(change: change)
+        path = prefix + path
+        oldPath = oldPath.map { prefix + $0 }
+    }
+
     package init(change: FileChange) {
         self.init(
             path: change.path,
@@ -139,4 +146,15 @@ package enum GitText {
     package static func remoteBranch(_ name: String, remotes: [String]) -> UpstreamRef {
         GitParser.remoteBranch(name, remotes: remotes) ?? UpstreamRef(remote: "", branch: name)
     }
+}
+
+/// A parent's group of a merge commit in the Git log: `Changes to f09ecfa build: Package.swift with GhosttyKit`
+/// and the files the merge brought on top of that parent.
+package struct MergeParentFiles: Sendable, Hashable {
+    /// The parent's full hash.
+    package var hash: String
+    /// The first line of the parent's message.
+    package var subject: String
+    /// The files, their paths from the window's folder.
+    package var files: [GitFileEntry]
 }

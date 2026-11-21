@@ -62,8 +62,8 @@ package final class WindowHooks {
     /// The Review mode on one file of a workspace's or main checkout's changes.
     package var reviewFile: ((ProjectStore, WorkspaceModel, String) -> Void)?
     /// Open in Review of the Git log: a commit in the Review of the copy in front, at a file of it, a path in the
-    /// commit's repository, when given.
-    package var reviewCommit: ((ProjectStore, Commit, String?) -> Void)?
+    /// commit's repository, when given; a merge commit against the parent given, its first when `nil`.
+    package var reviewCommit: ((ProjectStore, Commit, String?, String?) -> Void)?
     /// Rollback Changes on a copy's uncommitted changes, the files of a scope checked: Rollback… in the Files tree.
     package var rollback: ((ProjectStore, WorkspaceModel, ReviewScope) -> Void)?
     /// Merge into main… from a workspace row.

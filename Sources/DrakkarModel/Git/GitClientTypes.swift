@@ -56,6 +56,8 @@ package enum DiffTarget: Codable, Sendable, Hashable {
     case committedSinceMergeBase(base: String)
     /// A commit against its first parent; a root commit against the empty tree.
     case commit(String)
+    /// A merge commit against one of its parents: the files of a parent's group in the Git log.
+    case commitAgainst(String, parent: String)
     /// The index against `base`: what is staged on top of it.
     case staged(base: String)
     /// The working tree against the index: what is not staged.
@@ -224,6 +226,36 @@ package enum MergeOutcome: Codable, Sendable, Hashable {
     /// `withUncommittedChanges` is true when the branch merges cleanly into the last
     /// commit and only the uncommitted changes of the target are in the way.
     case conflicted(paths: [String], withUncommittedChanges: Bool)
+}
+
+/// The files of a merge commit as the Git log shows them: those the merge changed against every
+/// parent, and those of each parent's group.
+package struct MergeCommitChanges: Codable, Sendable, Hashable {
+    /// The files the merge changed against all its parents (`--cc`), as when a conflict was resolved by hand; their
+    /// kinds as against the first parent, with no line counts: git counts a combined diff against that one only.
+    package var own: [FileChange]
+    /// The merge against each parent, in git's order.
+    package var parents: [MergeParentChanges]
+
+    package init(own: [FileChange], parents: [MergeParentChanges]) {
+        self.own = own
+        self.parents = parents
+    }
+}
+
+/// A merge commit against one parent: what it brought on top of that parent.
+package struct MergeParentChanges: Codable, Sendable, Hashable {
+    /// The parent's full hash.
+    package var hash: String
+    /// The first line of the parent's message.
+    package var subject: String
+    package var files: [FileChange]
+
+    package init(hash: String, subject: String, files: [FileChange]) {
+        self.hash = hash
+        self.subject = subject
+        self.files = files
+    }
 }
 
 /// What came of Merge or Rebase of a branch's menu (``GitClient/integrate(_:_:in:)``).

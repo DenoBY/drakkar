@@ -331,6 +331,8 @@ package struct CLIGitClient: GitClient {
         case .commit(let commit):
             // `--diff-merges=first-parent` keeps a merge commit as one plain diff.
             return ["show", "--format=", "--diff-merges=first-parent"] + format + [commit]
+        case .commitAgainst(let commit, let parent):
+            return ["diff"] + format + [parent, commit]
         case .staged(let base):
             return ["diff", "--cached"] + format + [base]
         case .unstaged:

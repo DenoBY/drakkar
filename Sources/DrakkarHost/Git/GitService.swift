@@ -234,6 +234,8 @@ struct GitService: CallService {
             return .streamed(try await git.mergeStashes(in: repository))
         case .commitMessage(let commit, let repository):
             return .streamed(try await git.commitMessage(of: commit, in: repository))
+        case .mergeChanges(let commit, let repository):
+            return .streamed(try await git.mergeChanges(of: commit, in: repository))
         case .branchesContaining(let commit, let repository):
             return .streamed(try await git.branches(containing: commit, in: repository))
         case .userName(let repository):
