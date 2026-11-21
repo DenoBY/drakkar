@@ -67,7 +67,7 @@ extension GitOperationTests {
     private func stop(_ start: OperationStart) throws -> GitOperation {
         guard case .stopped(let operation) = start else {
             Issue.record("Expected a stop, got \(start)")
-            throw GitError.operationChanged(isMerge: true)
+            throw GitError.operationChanged(noun: "merge")
         }
         return operation
     }
@@ -290,11 +290,11 @@ extension GitOperationTests {
         let operation = try stop(try await git.startMerge("main", in: repo.url))
         var other = operation
         other.incomingCommit = "0000000000000000000000000000000000000000"
-        await #expect(throws: GitError.operationChanged(isMerge: true)) {
+        await #expect(throws: GitError.operationChanged(noun: "merge")) {
             try await git.accept(.branch, paths: ["a.txt"], of: other, in: repo.url)
         }
         try await git.abort(operation, in: repo.url)
-        await #expect(throws: GitError.operationChanged(isMerge: true)) {
+        await #expect(throws: GitError.operationChanged(noun: "merge")) {
             try await git.resolve("a.txt", with: Data(), replacing: nil, of: operation, in: repo.url)
         }
         #expect(repo.read("a.txt") == "workspace\n")

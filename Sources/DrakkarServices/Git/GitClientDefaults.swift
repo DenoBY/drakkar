@@ -57,6 +57,9 @@ extension GitClient {
         -> IntegrationOutcome
     { .upToDate }
 
+    /// Nothing to apply: clients without cherry-pick, such as test fakes, apply nothing.
+    package func cherryPick(_ commit: String, in repository: URL) async throws -> CherryPickOutcome { .empty }
+
     /// None: clients without a listing, such as test fakes, track nothing under a path.
     package func trackedFiles(under paths: [String], in repository: URL) async throws -> [String] { [] }
 }

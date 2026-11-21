@@ -236,10 +236,10 @@ extension GitConflictChoiceTests {
 
         var other = operation
         other.incomingCommit = "0000000000000000000000000000000000000000"
-        await #expect(throws: GitError.operationChanged(isMerge: true)) {
+        await #expect(throws: GitError.operationChanged(noun: "merge")) {
             try await git.resolve(details, choosing: .keep, of: other, in: repo.url)
         }
-        await #expect(throws: GitError.operationChanged(isMerge: true)) {
+        await #expect(throws: GitError.operationChanged(noun: "merge")) {
             try await git.conflictDetails("a.txt", of: other, in: repo.url)
         }
     }

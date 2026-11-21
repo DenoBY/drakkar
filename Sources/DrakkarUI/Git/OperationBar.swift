@@ -102,7 +102,7 @@ final class OperationBar: Surface {
         abort.toolTip = OperationText.abortHint(operation)
         abort.isEnabled = !isBusy
         // Skip needs no resolved conflict: the commit it leaves out takes its conflicts with it.
-        skip.isHidden = operation.isMerge || finish == .resolve
+        skip.isHidden = !operation.isRebase || finish == .resolve
         skip.isEnabled = !isBusy && operation.canSkip
         skip.toolTip = OperationText.skipHint(operation)
         switch finish {

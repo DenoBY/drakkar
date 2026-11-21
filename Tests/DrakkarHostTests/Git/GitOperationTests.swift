@@ -133,12 +133,12 @@ struct GitOperationTests {
         otherStart.origHead = "0000000000000000000000000000000000000000"
         var otherOnto = rebase
         otherOnto.incomingCommit = "0000000000000000000000000000000000000000"
-        await #expect(throws: GitError.operationChanged(isMerge: true)) { try await git.abort(merge, in: repo.url) }
+        await #expect(throws: GitError.operationChanged(noun: "merge")) { try await git.abort(merge, in: repo.url) }
         for stale in [otherStart, otherOnto] {
-            await #expect(throws: GitError.operationChanged(isMerge: false)) {
+            await #expect(throws: GitError.operationChanged(noun: "rebase")) {
                 try await git.abort(stale, in: repo.url)
             }
-            await #expect(throws: GitError.operationChanged(isMerge: false)) {
+            await #expect(throws: GitError.operationChanged(noun: "rebase")) {
                 try await git.continueOperation(stale, in: repo.url)
             }
         }
@@ -449,14 +449,14 @@ struct GitOperationTests {
         let operation = try #require(try await git.operationInProgress(in: rebase.url))
         var other = operation
         other.replayed = ReplayedCommit(hash: "0000000000000000000000000000000000000000", subject: "x")
-        await #expect(throws: GitError.operationChanged(isMerge: false)) { try await git.skip(other, in: rebase.url) }
+        await #expect(throws: GitError.operationChanged(noun: "rebase")) { try await git.skip(other, in: rebase.url) }
         #expect(try await git.operationInProgress(in: rebase.url) == operation)
 
         let merging = try await forked()
         await #expect(throws: GitError.self) { try await merging.git("merge", "--quiet", "topic") }
         let merge = try #require(try await git.operationInProgress(in: merging.url))
         #expect(merge.replayed == nil)
-        await #expect(throws: GitError.operationChanged(isMerge: true)) { try await git.skip(merge, in: merging.url) }
+        await #expect(throws: GitError.operationChanged(noun: "merge")) { try await git.skip(merge, in: merging.url) }
 
         let branch = try await replaying(conflicting: false)
         await #expect(throws: GitError.self) {
@@ -464,7 +464,7 @@ struct GitOperationTests {
         }
         let exec = try #require(try await git.operationInProgress(in: branch.repo.url))
         #expect(exec.replayed == nil)
-        await #expect(throws: GitError.operationChanged(isMerge: false)) {
+        await #expect(throws: GitError.operationChanged(noun: "rebase")) {
             try await git.skip(exec, in: branch.repo.url)
         }
     }
@@ -478,7 +478,7 @@ struct GitOperationTests {
         #expect(operation.replayed?.hash == branch.replayed)
         #expect(operation.isCommitted)
         #expect(!operation.canSkip)
-        await #expect(throws: GitError.operationChanged(isMerge: false)) { try await git.skip(operation, in: repo.url) }
+        await #expect(throws: GitError.operationChanged(noun: "rebase")) { try await git.skip(operation, in: repo.url) }
         #expect(try await git.operationInProgress(in: repo.url) == operation)
         #expect(try await repo.git("log", "-1", "--format=%s") == "a and x")
     }

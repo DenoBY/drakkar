@@ -20,6 +20,7 @@ enum Scenarios {
         ("git-log-fetch", GitLogFetchScenario.scenario),
         ("branch-merge-rebase", BranchMergeRebaseScenario.scenario),
         ("git-log-merge-files", GitLogMergeFilesScenario.scenario),
+        ("git-log-cherry-pick", GitLogCherryPickScenario.scenario),
         ("git-log-branch-delete", GitLogBranchDeleteScenario.scenario),
         ("git-log-branch-rename", GitLogBranchRenameScenario.scenario),
         ("interface-scale", InterfaceScaleScenario.scenario),

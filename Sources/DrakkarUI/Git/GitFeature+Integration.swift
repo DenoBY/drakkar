@@ -120,18 +120,80 @@ extension GitFeature {
         )
         let details = services(for: project).details
         Task { [weak self] in
-            defer {
-                git.isIntegrating = false
-                activity?.end()
-            }
             let outcome = await BranchIntegration.run(mode, branch, in: project, details: details)
-            guard let self else { return }
-            switch outcome {
-            case .done(let report): self.report(report, for: project)
-            case .stopped(let operation): self.post(.project(.operationStopped(operation)), category: nil, for: project)
-            case .failed(let message): self.post(.message(message), category: .gitReview, for: project)
-            }
+            // Git is done: the next action need not wait for the log to be read again.
+            git.isIntegrating = false
+            activity?.end()
+            self?.tell(outcome, for: project)
             await git.log.reload()
+        }
+    }
+
+    /// Cherry-pick of a commit's menu in the Git log: off with a note when the main checkout's branch holds the
+    /// commit, for a merge commit, while a merge, rebase or cherry-pick waits there, and without one while git is
+    /// busy.
+    ///
+    /// - Parameters:
+    ///   - commit: The commit.
+    ///   - repository: The commit's repository: in a folder of several, its own project.
+    ///   - holdsIt: True when the main checkout's branch holds the commit, as the log read for the selected one.
+    /// - Returns: The row.
+    func cherryPickItem(_ commit: Commit, in repository: ProjectStore, holdsIt: Bool) -> MenuItem {
+        let current = repository.inProgress?.branch ?? repository.main.branch ?? "HEAD"
+        var item = MenuItem(
+            "Cherry-pick",
+            icon: .cherryPick,
+            hint: "Apply \(GitText.short(commit.hash)) onto \(current)"
+        ) { [weak self, weak repository] in
+            guard let self, let repository else { return }
+            self.cherryPick(commit.hash, in: repository)
+        }
+        let git = state(of: repository)
+        if let stop = repository.inProgress {
+            item.isEnabled = false
+            item.note = OperationText.shortState(stop)
+            item.hint = OperationText.stoppedHint(stop)
+        } else if commit.parents.count > 1 {
+            item.isEnabled = false
+            item.note = "merge commit"
+            item.hint = "A merge commit can't be cherry-picked"
+        } else if holdsIt {
+            item.isEnabled = false
+            item.note = "in \(current)"
+            item.hint = "Already in \(current)"
+        } else if git.isBusy || git.isCheckingOut {
+            item.isEnabled = false
+        }
+        return item
+    }
+
+    /// Runs Cherry-pick in the corner of the status bar, then tells its outcome as Merge does.
+    func cherryPick(_ commit: String, in project: ProjectStore) {
+        let git = state(of: project)
+        guard !git.isBusy, !git.isCheckingOut, project.inProgress == nil else { return }
+        git.isIntegrating = true
+        let activity = Self.begin(
+            "Cherry-picking \(GitText.short(commit))",
+            of: project,
+            detail: "onto \(project.main.branch ?? "HEAD")"
+        )
+        let details = services(for: project).details
+        Task { [weak self] in
+            let outcome = await CommitCherryPick.run(commit, in: project, details: details)
+            // Git is done: the next action need not wait for the log to be read again.
+            git.isIntegrating = false
+            activity?.end()
+            self?.tell(outcome, for: project)
+            await git.log.reload()
+        }
+    }
+
+    /// Tells what Merge, Rebase or Cherry-pick came to: the report, the stop with Resolve in Commit, or git's refusal.
+    private func tell(_ outcome: BranchIntegration.Outcome, for project: ProjectStore) {
+        switch outcome {
+        case .done(let report): self.report(report, for: project)
+        case .stopped(let operation): post(.project(.operationStopped(operation)), category: nil, for: project)
+        case .failed(let message): post(.message(message), category: .gitReview, for: project)
         }
     }
 }

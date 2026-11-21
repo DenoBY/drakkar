@@ -458,13 +458,14 @@ package struct CLIGitClient: GitClient {
         } else {
             let status = try await status(in: repository)
             try refuseConflictMarkers(in: paths, status: status, repository: repository)
-            let merging = try await isMerging(in: repository)
+            let stop = try await stoppedKind(in: repository)
+            let merging = stop == .merge || stop == .cherryPick
             if merging {
-                // git refuses a partial commit during a merge; the merge commit takes the whole index,
-                // so it goes ahead only when the chosen paths cover everything the merge staged.
+                // git refuses a partial commit during a merge or a cherry-pick; its commit takes the whole index,
+                // so it goes ahead only when the chosen paths cover everything the stop staged.
                 let staged = status.changes.filter { $0.isStaged || $0.kind == .conflicted }
                     .flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
-                guard Set(staged).isSubset(of: paths) else { throw GitError.mergeInProgress }
+                guard Set(staged).isSubset(of: paths) else { throw stop?.inProgressError ?? GitError.mergeInProgress }
             }
             // `commit -- <paths>` refuses untracked paths, and `add -A` also records deletions.
             try await git(["add", "--all"], paths: paths, in: repository)

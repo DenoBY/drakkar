@@ -179,7 +179,7 @@ extension ReviewStore {
                 workspace: workspace,
                 branch: workspace.workingBranch ?? workspace.name,
                 into: into,
-                way: stopped?.isMerge == false ? .rebase : .mergeCommit,
+                way: stopped?.isRebase == true ? .rebase : .mergeCommit,
                 stage: stage,
                 files: [],
                 deleteAfter: false
@@ -420,6 +420,6 @@ extension ReviewStore {
     }
 
     static func stage(of operation: GitOperation) -> ConflictsStage {
-        operation.isMerge ? .merge(operation) : .rebase(operation)
+        operation.isRebase ? .rebase(operation) : .merge(operation)
     }
 }

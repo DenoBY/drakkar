@@ -1130,21 +1130,29 @@ final class GitLogPanel: FlippedView {
         let entries = Self.menuEntries(
             of: commit,
             open: { [weak self] in self?.openInReview(commit) },
-            copyHash: { [weak window] in CopyNotice.copy(commit.hash, as: .hash, in: window) }
+            copyHash: { [weak window] in CopyNotice.copy(commit.hash, as: .hash, in: window) },
+            cherryPick: store.store(of: commit.project).flatMap { repository in
+                // The branches read are the selected commit's: of another one, they tell nothing of this one.
+                let holdsIt = store.selectedHash == commit.hash && store.selectedBranches.contains("HEAD")
+                return feature?.cherryPickItem(commit, in: repository, holdsIt: holdsIt)
+            }
         )
         let menu = PopupMenu(entries, width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(window.mouseLocationOutsideOfEventStream))
     }
 
     /// The menu of a commit row: `COMMIT a41c9e2`, Open in Review (↵), Copy hash (the whole hash).
-    static func menuEntries(of commit: Commit, open: @escaping () -> Void, copyHash: @escaping () -> Void)
-        -> [MenuEntry]
-    {
+    static func menuEntries(
+        of commit: Commit,
+        open: @escaping () -> Void,
+        copyHash: @escaping () -> Void,
+        cherryPick: MenuItem? = nil
+    ) -> [MenuEntry] {
         [
             .header("COMMIT", trailing: GitText.short(commit.hash)),
             .item(MenuItem("Open in Review", icon: .review, key: "↵", action: open)),
             .item(MenuItem("Copy hash", icon: .copy, action: copyHash)),
-        ]
+        ] + (cherryPick.map { [.divider, .item($0)] } ?? [])
     }
 
     private func commitFirst() {

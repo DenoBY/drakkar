@@ -20,12 +20,15 @@ package enum GitError: Error, Codable, Sendable, Hashable {
     case mergeInProgress
     /// A rebase stopped halfway in the folder.
     case rebaseInProgress
+    /// A cherry-pick stopped halfway in the folder.
+    case cherryPickInProgress
     /// Bringing the upstream in stopped on conflicts in `paths`; it was undone, nothing changed.
     case updateConflicted(paths: [String])
     /// `paths` still hold conflict markers, so they cannot be marked resolved or committed.
     case unresolvedConflicts(paths: [String])
-    /// The stopped merge (or rebase) is no longer the one the user looked at.
-    case operationChanged(isMerge: Bool)
+    /// The stopped merge, rebase or cherry-pick (`noun`, as ``GitOperation/Kind/noun`` says) is no longer the one
+    /// the user looked at.
+    case operationChanged(noun: String)
     /// The file at `path` changed on disk since its resolution was made against it, as when an agent wrote
     /// it meanwhile: nothing was written over it.
     case changedOnDisk(path: String)
@@ -256,6 +259,16 @@ package struct MergeParentChanges: Codable, Sendable, Hashable {
         self.subject = subject
         self.files = files
     }
+}
+
+/// What came of Cherry-pick of the Git log (``GitClient/cherryPick(_:in:)``).
+package enum CherryPickOutcome: Codable, Sendable, Hashable {
+    /// The commit is applied as `head`, the branch's new commit.
+    case done(head: String)
+    /// Nothing changed: the branch has the commit's changes already.
+    case empty
+    /// git stopped on conflicts and waits for Continue or Abort.
+    case stopped(GitOperation)
 }
 
 /// What came of Merge or Rebase of a branch's menu (``GitClient/integrate(_:_:in:)``).

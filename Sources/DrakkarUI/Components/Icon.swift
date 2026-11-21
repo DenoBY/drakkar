@@ -11,6 +11,8 @@ package enum Icon: Sendable, CaseIterable {
     case refresh
     /// A trunk and a branch whose commits move to its top: Rebase of a branch's menu, beside ``merge``.
     case rebase
+    /// Two cherries on their stems and a leaf: Cherry-pick of a commit's menu in the Git log.
+    case cherryPick
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
@@ -63,6 +65,9 @@ package enum Icon: Sendable, CaseIterable {
         case .close: "M6 6l12 12M18 6 6 18"
         case .merge: "M6 3v18M6 8a7 7 0 0 0 7 7h5M15 12l3 3-3 3"
         case .rebase: "M6 3v18M18 21v-7a5 5 0 0 0-5-5H9M12 6 9 9l3 3"
+        case .cherryPick:
+            "M10 17a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M21 15a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0M6.5 13.5C7.5 9 10 5.5 14 3.5"
+                + "M17.5 11.5c0-3.5-1.2-6-3.5-8M14 3.5c2-1.6 4.6-1.6 6.5-.2-1.8 1.8-4.5 1.8-6.5.2z"
         case .push: "M12 20V8M6 14l6-6 6 6M4 4h16"
         case .pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
         case .reveal: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"

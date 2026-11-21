@@ -97,7 +97,7 @@ extension WorkspaceMerger {
             let status = try await git.status(in: folder)
             let stopped = try await git.operationInProgress(in: folder, status: status)
             if refusal == nil, let stopped { refusal = Self.stoppedIn(stopped, project: part.name) }
-            guard let branch = status.branch ?? stopped.flatMap({ $0.isMerge ? nil : $0.branch }) else {
+            guard let branch = status.branch ?? stopped.flatMap({ $0.isRebase ? $0.branch : nil }) else {
                 leftOut.append(part.name)
                 continue
             }
@@ -145,9 +145,11 @@ extension WorkspaceMerger {
 
     /// `Finish or abort the merge of main in web first` for a merge or rebase stopped in a project's worktree.
     static func stoppedIn(_ operation: GitOperation, project: String) -> String {
-        operation.isMerge
-            ? "Finish or abort the merge of \(operation.incoming) in \(project) first"
-            : "Finish or abort the rebase onto \(operation.incoming) in \(project) first"
+        switch operation.kind {
+        case .merge: "Finish or abort the merge of \(operation.incoming) in \(project) first"
+        case .rebase: "Finish or abort the rebase onto \(operation.incoming) in \(project) first"
+        case .cherryPick: "Finish or abort the cherry-pick of \(operation.incoming) in \(project) first"
+        }
     }
 
     /// Uncommitted files of the folder a project's merge goes into, the worktrees and repositories nested in it, such
@@ -182,7 +184,7 @@ extension WorkspaceMerger {
         }
         guard project.into.checkout == .inFolder else { return nil }
         if let stopped = try await git.operationInProgress(in: project.into.folder, status: nil) {
-            let what = stopped.isMerge ? "merge" : "rebase"
+            let what = stopped.kind.noun
             return "\(project.into.branch) in \(name) is in the middle of a \(what) — finish or abort it first"
         }
         if project.into.isParent, project.uncommittedInTarget > 0 {
@@ -372,7 +374,7 @@ extension WorkspaceMerger {
             return Self.changedMeanwhile(subject, byUser: run.request.byUser)
         }
         if let operation {
-            let what = operation.isMerge ? "merge" : "rebase"
+            let what = operation.kind.noun
             return "\(project.into.branch) in \(project.name) is in the middle of a \(what) — finish or abort it first"
         }
         if project.into.isParent, uncommitted > 0 {

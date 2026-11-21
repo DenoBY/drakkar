@@ -70,7 +70,7 @@ extension CLIGitClient {
     /// Runs the merge or rebase that `arguments` start and reads what came of it.
     private func start(_ arguments: [String], in repository: URL) async throws -> OperationStart {
         if let kind = try await stoppedKind(in: repository) {
-            throw kind == .merge ? GitError.mergeInProgress : GitError.rebaseInProgress
+            throw kind.inProgressError
         }
         let result = try await git(arguments, in: repository, accepting: Self.startStatuses)
         // A stop, not the exit status, tells a merge or rebase that waits from a refusal: a rebase exits 1 for
@@ -321,7 +321,7 @@ extension CLIGitClient {
     private func sameStop(as seen: GitOperation, in repository: URL) async throws -> (GitOperation, [UnmergedEntry]) {
         let status = try await status(in: repository)
         guard let current = try await operationInProgress(in: repository, status: status) else {
-            throw GitError.operationChanged(isMerge: seen.isMerge)
+            throw GitError.operationChanged(noun: seen.kind.noun)
         }
         try Self.requireSameStop(current, as: seen)
         return (current, Self.distinct(status.unmerged))

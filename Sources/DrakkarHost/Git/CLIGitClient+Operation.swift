@@ -40,8 +40,10 @@ extension CLIGitClient {
             unmergedPaths: entries.map(\.path),
             conflictedPaths: []
         )
-        operation.incoming = try await incomingName(of: operation, in: repository)
-        if !operation.isMerge {
+        operation.incoming =
+            operation.kind == .cherryPick
+            ? String(operation.incomingCommit.prefix(7)) : try await incomingName(of: operation, in: repository)
+        if operation.isRebase {
             operation.replayed = try await replayedCommit(in: repository)
             operation.isCommitted = try await amendCommit(in: repository) != nil
         }
@@ -81,8 +83,9 @@ extension CLIGitClient {
         let unmerged = Set(operation.unmergedPaths)
         var changed = try await changedFromHead(staged: true, in: repository)
         // A rebase starts from a clean tree, and `rebase --abort` resets it hard: every change from HEAD
-        // counts. `merge --abort` keeps unstaged edits of files the merge left alone: only staged ones count.
-        if !operation.isMerge { changed.formUnion(try await changedFromHead(staged: false, in: repository)) }
+        // counts. `merge --abort` and `cherry-pick --abort` keep unstaged edits of files the stop left alone: only
+        // staged ones count.
+        if operation.isRebase { changed.formUnion(try await changedFromHead(staged: false, in: repository)) }
         // The stop's own files hold what the merge brought or what the replayed commit changes: only their
         // edits after the snapshot are lost with the stop.
         let own = try await stopFiles(of: operation, in: repository)
@@ -97,7 +100,7 @@ extension CLIGitClient {
         }
         // `rebase --abort` goes back to where the rebase started: what a commit made at the stop changed, as
         // `commit --amend` at an edit stop, is lost too.
-        if !operation.isMerge, let step = try await stepHead(in: repository) {
+        if operation.isRebase, let step = try await stepHead(in: repository) {
             let since = try await changedOnDisk(since: step.commit, in: repository).subtracting(unmerged)
             // After a step that committed, the work tree held that commit: every difference came later. At a
             // conflict stop the stop's own files differ from it by the stop itself; their later edits are the
@@ -164,14 +167,16 @@ extension CLIGitClient {
     }
 
     /// The files of the stop itself, read once per stop: what a merge brings, or what the commit a rebase
-    /// replays changes.
+    /// replays or a cherry-pick picks changes.
     private func stopFiles(of operation: GitOperation, in repository: URL) async throws -> Set<String> {
         let key = operation.stopKey
         if let known = operationCache.stopFiles(of: repository, key: key) { return known }
         let paths =
-            operation.isMerge
-            ? try await broughtFiles(incoming: operation.incomingCommit, in: repository)
-            : try await replayedFiles(in: repository)
+            switch operation.kind {
+            case .merge: try await broughtFiles(incoming: operation.incomingCommit, in: repository)
+            case .rebase: try await replayedFiles(in: repository)
+            case .cherryPick: try await commitFiles(operation.incomingCommit, in: repository)
+            }
         operationCache.setStopFiles(paths, of: repository, key: key)
         return paths
     }
@@ -183,7 +188,12 @@ extension CLIGitClient {
     /// earlier step's commit. Only `rebase --quit` leaves one behind, and no rebase is in progress then.
     private func replayedFiles(in repository: URL) async throws -> Set<String> {
         guard let replayed = try await replayedHash(in: repository) else { return [] }
-        let arguments = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", replayed]
+        return try await commitFiles(replayed, in: repository)
+    }
+
+    /// The files `commit` changes against its first parent.
+    private func commitFiles(_ commit: String, in repository: URL) async throws -> Set<String> {
+        let arguments = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-renames", "--name-only", "-z", commit]
         return Set(GitParser.pathList(try await git(arguments, in: repository).stdoutText))
     }
 
@@ -237,7 +247,7 @@ extension CLIGitClient {
     package func abort(_ operation: GitOperation, in repository: URL) async throws {
         guard let current = try await operationInProgress(in: repository) else { return }
         try Self.requireSameStop(current, as: operation)
-        try await git(operation.isMerge ? ["merge", "--abort"] : ["rebase", "--abort"], in: repository)
+        try await git([operation.kind.noun, "--abort"], in: repository)
     }
 
     package func continueOperation(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
@@ -250,7 +260,8 @@ extension CLIGitClient {
         if !current.unmergedPaths.isEmpty {
             try await git(["add"] + Self.pathspec(current.unmergedPaths), in: repository)
         }
-        if current.isMerge {
+        if !current.isRebase {
+            // A commit concludes a merge, and a cherry-pick with the picked commit's message and author.
             try await git(["commit", "--no-edit", "--quiet"], in: repository)
             return try await operationInProgress(in: repository)
         }
@@ -270,7 +281,7 @@ extension CLIGitClient {
     package func skip(_ operation: GitOperation, in repository: URL) async throws -> GitOperation? {
         guard let current = try await operationInProgress(in: repository) else { return nil }
         try Self.requireSameStop(current, as: operation)
-        guard current.canSkip else { throw GitError.operationChanged(isMerge: current.isMerge) }
+        guard current.canSkip else { throw GitError.operationChanged(noun: current.kind.noun) }
         let result = try await git(["rebase", "--skip"], in: repository, accepting: [0, 1])
         let after = try await operationInProgress(in: repository)
         // Exit status 1 after the commit was left out is a later stop, on conflicts or not (a failed `exec`,
@@ -314,7 +325,7 @@ extension CLIGitClient {
 
     /// Throws when what stopped is no longer what the user looked at.
     static func requireSameStop(_ current: GitOperation, as seen: GitOperation) throws {
-        guard current.isSameStop(as: seen) else { throw GitError.operationChanged(isMerge: seen.isMerge) }
+        guard current.isSameStop(as: seen) else { throw GitError.operationChanged(noun: seen.kind.noun) }
     }
 
     /// The name of what comes in, read again only for another stop or branch.
@@ -356,17 +367,20 @@ extension CLIGitClient {
         // A rebase that replays a merge stops with `MERGE_HEAD` as well: the rebase is what goes on.
         if let rebase = Self.rebase(in: paths[0], step: "msgnum", total: "end") { return rebase }
         if let rebase = Self.rebase(in: paths[1], step: "next", total: "last") { return rebase }
-        guard FileManager.default.fileExists(atPath: paths[2]),
-            let head = try await revision("MERGE_HEAD", in: repository)
+        if FileManager.default.fileExists(atPath: paths[2]), let head = try await revision("MERGE_HEAD", in: repository) {
+            return Stopped(kind: .merge, incoming: head)
+        }
+        guard FileManager.default.fileExists(atPath: paths[4]),
+            let picked = try await revision("CHERRY_PICK_HEAD", in: repository)
         else { return nil }
-        return Stopped(kind: .merge, incoming: head)
+        return Stopped(kind: .cherryPick, incoming: picked)
     }
 
-    /// Where git keeps `rebase-merge`, `rebase-apply`, `MERGE_HEAD` and `REBASE_HEAD` for the working copy;
-    /// asked once.
+    /// Where git keeps `rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `REBASE_HEAD` and `CHERRY_PICK_HEAD` for the
+    /// working copy; asked once.
     private func statePaths(in repository: URL) async throws -> [String] {
         if let known = operationCache.statePaths(of: repository) { return known }
-        let names = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "REBASE_HEAD"]
+        let names = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD"]
         let printed = try await git(["rev-parse"] + names.flatMap { ["--git-path", $0] }, in: repository)
         let paths = printed.stdoutText.split(whereSeparator: \.isNewline).map { line in
             // Printed relative to the working directory when the git directory is inside it.

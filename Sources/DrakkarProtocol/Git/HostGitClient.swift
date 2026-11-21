@@ -346,6 +346,10 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.integrate(mode: mode, target: target, repository: repository), as: IntegrationOutcome.self)
     }
 
+    package func cherryPick(_ commit: String, in repository: URL) async throws -> CherryPickOutcome {
+        try await perform(.cherryPick(commit: commit, repository: repository), as: CherryPickOutcome.self)
+    }
+
     package func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] {
         try await perform(.unmergedFiles(operation: operation, repository: repository), as: [UnmergedFile].self)
     }

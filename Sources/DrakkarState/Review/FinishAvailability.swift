@@ -21,23 +21,18 @@ package enum FinishBlock: Equatable, Sendable {
         case .noCommits: "No commits yet"
         case .commitFirst: "Commit first"
         case .merged: "Already merged"
-        case .stopped(let operation):
-            operation.isMerge
-                ? "Finish or abort the merge of \(operation.incoming) first"
-                : "Finish or abort the rebase onto \(operation.incoming) first"
+        case .stopped(let operation): "Finish or abort the \(OperationText.phrase(operation)) first"
         case .stoppedIn(let operation, let project):
-            operation.isMerge
-                ? "Finish or abort the merge of \(operation.incoming) in \(project) first"
-                : "Finish or abort the rebase onto \(operation.incoming) in \(project) first"
+            "Finish or abort the \(OperationText.phrase(operation)) in \(project) first"
         }
     }
 
     /// The short reason on the right of a menu row: ``reason``, cut down where it would crowd the row.
     package var note: String {
         switch self {
-        case .stopped(let operation): operation.isMerge ? "Merge in progress" : "Rebase in progress"
+        case .stopped(let operation): "\(OperationText.capitalized(operation.kind.noun)) in progress"
         case .stoppedIn(let operation, let project):
-            operation.isMerge ? "Merge in progress in \(project)" : "Rebase in progress in \(project)"
+            "\(OperationText.capitalized(operation.kind.noun)) in progress in \(project)"
         default: reason
         }
     }

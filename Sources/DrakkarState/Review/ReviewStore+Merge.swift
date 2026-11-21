@@ -113,7 +113,7 @@ extension ReviewStore {
         }
         guard target.isParent else { return nil }
         if let parent = project?.workspace(at: target.folder), let stopped = parent.stoppedOperation {
-            return .parentStopped(parent: parent.name, isMerge: stopped.isMerge)
+            return .parentStopped(parent: parent.name, noun: stopped.kind.noun)
         }
         return uncommitted > 0 ? .parentHasUncommittedChanges : nil
     }

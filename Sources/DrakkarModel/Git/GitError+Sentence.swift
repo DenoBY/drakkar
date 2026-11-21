@@ -19,7 +19,8 @@ extension GitError {
         case .gitNotFound: "git is not installed"
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
-        case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts,
+        case .mergeInProgress, .rebaseInProgress, .cherryPickInProgress, .updateConflicted, .operationChanged,
+            .unresolvedConflicts,
             .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout, .holdsRepository, .trashFailed:
             operationSentence
         }
@@ -34,8 +35,11 @@ extension GitError {
             "A rebase is in progress: finish it with git rebase --continue or undo it with git rebase --abort."
         case .updateConflicted(let paths):
             "The update conflicts in \(Self.listed(paths)); it was undone and nothing changed."
-        case .operationChanged(let isMerge):
-            "The \(isMerge ? "merge" : "rebase") changed since you looked; open it again."
+        case .cherryPickInProgress:
+            "A cherry-pick is in progress: finish it with git cherry-pick --continue or undo it with "
+                + "git cherry-pick --abort."
+        case .operationChanged(let noun):
+            "The \(noun) changed since you looked; open it again."
         case .unresolvedConflicts(let paths):
             "Conflict markers are still in \(Self.listed(paths)): resolve them before committing, or mark "
                 + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."

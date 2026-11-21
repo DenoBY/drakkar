@@ -247,7 +247,7 @@ final class FakeGit: GitClient, Sendable {
         try self.repository.withLock { state throws(GitError) in
             state.operationCalls.append("abort")
             if let current = state.operation, !current.isSameStop(as: operation) {
-                throw GitError.operationChanged(isMerge: operation.isMerge)
+                throw GitError.operationChanged(noun: operation.kind.noun)
             }
             state.operation = nil
         }
@@ -257,7 +257,7 @@ final class FakeGit: GitClient, Sendable {
         try self.repository.withLock { state throws(GitError) in
             state.operationCalls.append("continue")
             if let current = state.operation, !current.isSameStop(as: operation) {
-                throw GitError.operationChanged(isMerge: operation.isMerge)
+                throw GitError.operationChanged(noun: operation.kind.noun)
             }
             if let current = state.operation, current.hasConflicts {
                 throw GitError.unresolvedConflicts(paths: current.conflictedPaths)
@@ -271,7 +271,7 @@ final class FakeGit: GitClient, Sendable {
         try self.repository.withLock { state throws(GitError) in
             state.operationCalls.append("skip")
             if let current = state.operation, !current.isSameStop(as: operation) || !current.canSkip {
-                throw GitError.operationChanged(isMerge: operation.isMerge)
+                throw GitError.operationChanged(noun: operation.kind.noun)
             }
             state.operation = state.operationAfterSkip
             return state.operation
@@ -372,7 +372,7 @@ final class FakeGit: GitClient, Sendable {
         try repository.withLock { state throws(GitError) in
             state.operationCalls.append(call)
             guard var current = state.operation, current.isSameStop(as: operation) else {
-                throw GitError.operationChanged(isMerge: operation.isMerge)
+                throw GitError.operationChanged(noun: operation.kind.noun)
             }
             current.unmergedPaths.removeAll(where: paths.contains)
             current.conflictedPaths.removeAll(where: paths.contains)

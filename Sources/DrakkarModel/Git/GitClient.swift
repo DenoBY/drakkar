@@ -461,6 +461,17 @@ package protocol GitClient: Sendable {
     ///   `GitError.commandFailed` with git's text when it refused, nothing changed; or another `GitError`.
     func integrate(_ mode: PullMode, _ target: String, in repository: URL) async throws -> IntegrationOutcome
 
+    /// Applies `commit` onto the branch checked out in `repository`, as a new commit with its message and author:
+    /// Cherry-pick of the Git log.
+    ///
+    /// Uncommitted changes stay where they are; git refuses when the pick would touch them. A stop on conflicts
+    /// stays for the user to continue or abort.
+    /// - Returns: The new commit; nothing to apply when the branch has the changes already; or the stop.
+    /// - Throws: `GitError.mergeInProgress`, `.rebaseInProgress` or `.cherryPickInProgress` when one already
+    ///   stopped there; `GitError.commandFailed` with git's text when it refused, nothing changed; or another
+    ///   `GitError`.
+    func cherryPick(_ commit: String, in repository: URL) async throws -> CherryPickOutcome
+
     /// Returns each file the stopped `operation` could not merge, with what each side did to it.
     func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile]
 

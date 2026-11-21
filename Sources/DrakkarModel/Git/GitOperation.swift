@@ -4,22 +4,43 @@
     import Foundation
 #endif
 
-/// A merge or rebase that stopped halfway in a working copy and waits to be continued or aborted.
+/// A merge, rebase or cherry-pick that stopped halfway in a working copy and waits to be continued or aborted.
 package struct GitOperation: Codable, Sendable, Hashable {
     /// Which one stopped.
     package enum Kind: Codable, Sendable, Hashable {
         case merge
         /// Stopped at commit `step` of `total`, the one being replayed now.
         case rebase(step: Int, total: Int)
+        /// A cherry-pick of one commit (`CHERRY_PICK_HEAD`) onto the branch checked out.
+        case cherryPick
+
+        /// The error of a merge, rebase or cherry-pick asked for while this one waits.
+        package var inProgressError: GitError {
+            switch self {
+            case .merge: .mergeInProgress
+            case .rebase: .rebaseInProgress
+            case .cherryPick: .cherryPickInProgress
+            }
+        }
+
+        /// What it is in words: `merge`, `rebase`, `cherry-pick`.
+        package var noun: String {
+            switch self {
+            case .merge: "merge"
+            case .rebase: "rebase"
+            case .cherryPick: "cherry-pick"
+            }
+        }
     }
 
     package var kind: Kind
     /// The branch it runs on, such as `main`; `nil` when it started on a detached HEAD.
     package var branch: String?
     /// What comes in: the branch merged or the one rebased onto, such as `origin/main`; a short hash when
-    /// no branch or tag points at it.
+    /// no branch or tag points at it; the short hash of the commit cherry-picked.
     package var incoming: String
-    /// The commit that comes in: `MERGE_HEAD`, or the one a rebase replays onto.
+    /// The commit that comes in: `MERGE_HEAD`, the one a rebase replays onto, or the one cherry-picked
+    /// (`CHERRY_PICK_HEAD`).
     package var incomingCommit: String
     /// Where a rebase started from (`orig-head`) and the ref it rebases (`head-name`); `nil` for a merge.
     package var origHead: String?
@@ -77,6 +98,7 @@ package struct GitOperation: Codable, Sendable, Hashable {
             switch kind {
             case .merge: "merge"
             case .rebase(let step, let total): "rebase \(step)/\(total)"
+            case .cherryPick: "cherry-pick"
             }
         return [step, incomingCommit, origHead ?? "", headName ?? "", replayed?.hash ?? ""].joined(separator: " ")
     }
@@ -91,10 +113,15 @@ package struct GitOperation: Codable, Sendable, Hashable {
     }
 
     /// True for a rebase stopped on a commit it has not made yet: Skip can leave that commit out.
-    package var canSkip: Bool { !isMerge && replayed != nil && !isCommitted }
+    package var canSkip: Bool { isRebase && replayed != nil && !isCommitted }
 
-    /// True for a merge, false for a rebase.
+    /// True for a merge.
     package var isMerge: Bool { kind == .merge }
+
+    /// True for a rebase, which replays the branch's commits onto what comes in, HEAD detached meanwhile.
+    package var isRebase: Bool {
+        if case .rebase = kind { true } else { false }
+    }
 
     /// True while a file still holds conflict markers.
     package var hasConflicts: Bool { !conflictedPaths.isEmpty }

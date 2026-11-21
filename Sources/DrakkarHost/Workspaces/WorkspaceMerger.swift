@@ -155,7 +155,7 @@ struct WorkspaceMerger: Sendable {
         guard target.isParent else { return nil }
         if let stopped = try await git.operationInProgress(in: target.folder, status: nil) {
             let parent = request.parentName ?? target.folder.lastPathComponent
-            return .parentStopped(parent: parent, isMerge: stopped.isMerge)
+            return .parentStopped(parent: parent, noun: stopped.kind.noun)
         }
         return uncommitted > 0 ? .parentHasUncommittedChanges : nil
     }
@@ -189,7 +189,12 @@ struct WorkspaceMerger: Sendable {
 
     /// Why `merge_workspace` leaves a workspace alone while `stopped` waits there for the user.
     static func stoppedRefusal(of name: String, _ stopped: GitOperation) -> String {
-        let what = stopped.isMerge ? "A merge of \(stopped.incoming)" : "A rebase onto \(stopped.incoming)"
+        let what =
+            switch stopped.kind {
+            case .merge: "A merge of \(stopped.incoming)"
+            case .rebase: "A rebase onto \(stopped.incoming)"
+            case .cherryPick: "A cherry-pick of \(stopped.incoming)"
+            }
         return "\(what) is stopped halfway in \(name): the user finishes or aborts it in Review. "
             + "Try again once it is done."
     }

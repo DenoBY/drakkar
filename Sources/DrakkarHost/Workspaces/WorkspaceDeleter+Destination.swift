@@ -105,7 +105,7 @@ extension WorkspaceDeleter {
     /// The branch checked out in `worktree`, or the one a rebase stopped there replays; `nil` on a detached HEAD.
     private func workingBranch(of worktree: Worktree) async throws -> String? {
         if let branch = worktree.branch { return branch }
-        guard let stopped = try await git.operationInProgress(in: worktree.path, status: nil), !stopped.isMerge else {
+        guard let stopped = try await git.operationInProgress(in: worktree.path, status: nil), stopped.isRebase else {
             return nil
         }
         return stopped.branch

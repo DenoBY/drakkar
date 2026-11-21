@@ -20,22 +20,34 @@ package enum OperationText {
         case .rebase(let step, let total):
             let stop = total > 0 ? " stopped at commit \(step) of \(total)" : " stopped"
             return Summary(lead: "Rebase onto ", incoming: operation.incoming, tail: stop + state(operation))
+        case .cherryPick:
+            return Summary(lead: "Cherry-picking ", incoming: operation.incoming, tail: state(operation))
+        }
+    }
+
+    /// What waits, as a sentence names it: `merge of origin/main`, `rebase onto main`, `cherry-pick of 5e0b9d2`.
+    package static func phrase(_ operation: GitOperation) -> String {
+        switch operation.kind {
+        case .merge: "merge of \(operation.incoming)"
+        case .rebase: "rebase onto \(operation.incoming)"
+        case .cherryPick: "cherry-pick of \(operation.incoming)"
         }
     }
 
     /// The title of the notice of a stop the user's Merge, Rebase or Cherry-pick ran into: `Merge stopped on
     /// conflicts`, `Rebase stopped at commit 2 of 3`.
     package static func stopTitle(_ operation: GitOperation) -> String {
-        let name =
-            switch operation.kind {
-            case .merge: "Merge"
-            case .rebase: "Rebase"
-            }
+        let name = capitalized(operation.kind.noun)
         if operation.hasConflicts { return "\(name) stopped on conflicts" }
         if case .rebase(let step, let total) = operation.kind, total > 0 {
             return "Rebase stopped at commit \(step) of \(total)"
         }
         return "\(name) stopped"
+    }
+
+    /// `merge` as a title starts it: `Merge`, `Cherry-pick`.
+    package static func capitalized(_ noun: String) -> String {
+        noun.prefix(1).uppercased() + noun.dropFirst()
     }
 
     /// The sentence of the bar as plain text.
@@ -58,6 +70,7 @@ package enum OperationText {
         switch operation.kind {
         case .merge: "· merging"
         case .rebase(let step, let total): total > 0 ? "· rebasing \(step)/\(total)" : "· rebasing"
+        case .cherryPick: "· cherry-picking"
         }
     }
 
@@ -69,8 +82,7 @@ package enum OperationText {
     /// The tooltip of a row a stop turns off: `A merge is stopped in your main checkout. Continue or abort it
     /// first`.
     package static func stoppedHint(_ operation: GitOperation) -> String {
-        let name = operation.isMerge ? "A merge" : "A rebase"
-        return "\(name) is stopped in your main checkout. Continue or abort it first"
+        "A \(operation.kind.noun) is stopped in your main checkout. Continue or abort it first"
     }
 
     /// The tooltip of the title bar's branch: what goes on and where it is finished.
@@ -80,19 +92,23 @@ package enum OperationText {
 
     /// The bar's Abort button: `Abort merge`, `Abort`.
     package static func abortTitle(_ operation: GitOperation) -> String {
-        operation.isMerge ? "Abort merge" : "Abort"
+        switch operation.kind {
+        case .merge: "Abort merge"
+        case .rebase: "Abort"
+        case .cherryPick: "Abort cherry-pick"
+        }
     }
 
     /// The tooltip of the bar's Abort: where the branch goes back to.
     package static func abortHint(_ operation: GitOperation) -> String {
-        "Puts \(branch(operation)) back as before the \(operation.isMerge ? "merge" : "rebase")"
+        "Puts \(branch(operation)) back as before the \(operation.kind.noun)"
     }
 
     /// The tooltip of Resolve… on the bar over Review: where the files are resolved.
     package static func resolveBarHint(_ operation: GitOperation) -> String {
-        operation.isMerge
-            ? "Opens Conflicts: accept a side or merge each file, then commit and merge"
-            : "Opens Conflicts: accept a side or merge each file of this commit, then continue"
+        operation.isRebase
+            ? "Opens Conflicts: accept a side or merge each file of this commit, then continue"
+            : "Opens Conflicts: accept a side or merge each file, then commit and merge"
     }
 
     /// The tooltip of Continue: what is left to resolve; `nil` when nothing is.
@@ -105,15 +121,15 @@ package enum OperationText {
 
     /// The title of the question Abort asks.
     package static func confirmTitle(_ operation: GitOperation) -> String {
-        operation.isMerge ? "Abort the merge?" : "Abort the rebase?"
+        "Abort the \(operation.kind.noun)?"
     }
 
     /// Where the branch goes back to, and the replayed commits a rebase drops.
     package static func confirmEffect(_ operation: GitOperation) -> String {
         let branch = branch(operation)
         switch operation.kind {
-        case .merge:
-            return "\(branch) goes back to where it was before the merge."
+        case .merge, .cherryPick:
+            return "\(branch) goes back to where it was before the \(operation.kind.noun)."
         case .rebase:
             let dropped =
                 switch replayedSoFar(operation) {
@@ -198,6 +214,7 @@ package enum OperationText {
             case .merge: "Merge in progress"
             case .rebase(_, let total) where total > 0: "Rebase stopped at \(commit(operation))"
             case .rebase: "Rebase stopped"
+            case .cherryPick: "Cherry-pick in progress"
             }
         return lead + " · " + conflictCount(conflicts)
     }
@@ -213,19 +230,19 @@ package enum OperationText {
     ///
     /// `main` `current`; `fix-reattach` `commit 2 of 5`.
     package static func mergeLeft(_ operation: GitOperation) -> MergeSide {
-        MergeSide(name: branch(operation), role: operation.isMerge ? "current" : commit(operation))
+        MergeSide(name: branch(operation), role: operation.isRebase ? commit(operation) : "current")
     }
 
     /// The right side of Merge…: what comes in, or what the rebase replays onto.
     ///
     /// `origin/main` `incoming`; `main` `onto`.
     package static func mergeRight(_ operation: GitOperation) -> MergeSide {
-        MergeSide(name: operation.incoming, role: operation.isMerge ? "incoming" : "onto")
+        MergeSide(name: operation.incoming, role: operation.isRebase ? "onto" : "incoming")
     }
 
     /// What Merge…'s result is: `main after the merge`, `fix-reattach after the rebase`.
     package static func mergeResult(_ operation: GitOperation) -> String {
-        "\(branch(operation)) after the \(operation.isMerge ? "merge" : "rebase")"
+        "\(branch(operation)) after the \(operation.kind.noun)"
     }
 
     /// `1 conflict in this file`, `2 conflicts in this file`.
@@ -241,7 +258,7 @@ package enum OperationText {
 
     /// The note of Update project while one waits.
     package static func updateNote(_ operation: GitOperation) -> String {
-        operation.isMerge ? "Finish or abort the merge first." : "Finish or abort the rebase first."
+        "Finish or abort the \(operation.kind.noun) first."
     }
 
     /// The tooltip of Update project's grey Update.
@@ -249,9 +266,11 @@ package enum OperationText {
 
     /// The tooltip of the Commit window's grey Commit.
     package static func commitHint(_ operation: GitOperation) -> String {
-        operation.isMerge
-            ? "Continue in the bar above finishes it: a merge commits all its files together"
-            : "Continue in the bar above goes on: the rebase commits each replayed commit itself"
+        switch operation.kind {
+        case .merge: "Continue in the bar above finishes it: a merge commits all its files together"
+        case .rebase: "Continue in the bar above goes on: the rebase commits each replayed commit itself"
+        case .cherryPick: "Continue in the bar above finishes it: the cherry-pick commits all its files together"
+        }
     }
 
     /// The tooltip of Resolve… on `path`, a conflicted file of `operation`: what Merge… or Resolve conflict

@@ -248,7 +248,7 @@ extension OperationText {
 
     /// `after the merge stopped`, `after the rebase stopped`.
     private static func stopped(_ operation: GitOperation) -> String {
-        "after the \(operation.isMerge ? "merge" : "rebase") stopped"
+        "after the \(operation.kind.noun) stopped"
     }
 
     /// Why a choice changed nothing: the conflict's files changed since the window read them, as by an agent.

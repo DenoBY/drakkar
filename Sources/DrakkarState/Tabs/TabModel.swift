@@ -523,7 +523,7 @@ package final class WorkspaceModel: Identifiable {
     /// The branch the workspace works on: the one checked out, or while a rebase stopped in it the one
     /// that rebase replays, which git has no longer checked out.
     package var workingBranch: String? {
-        guard branch == nil, let stopped = stoppedOperation, !stopped.isMerge else { return branch }
+        guard branch == nil, let stopped = stoppedOperation, stopped.isRebase else { return branch }
         return stopped.branch
     }
 

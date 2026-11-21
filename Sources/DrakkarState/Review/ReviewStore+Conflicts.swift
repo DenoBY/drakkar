@@ -241,7 +241,7 @@ extension ReviewStore {
     /// are dropped.
     package func conflictsAbortQuestion() async -> ConflictsQuestion? {
         guard case .conflicts(let facts) = dialog, let operation = facts.stage.operation else { return nil }
-        guard !operation.isMerge || !facts.resolvedFiles.isEmpty else { return nil }
+        guard operation.isRebase || !facts.resolvedFiles.isEmpty else { return nil }
         return await question(about: operation, in: facts)
     }
 
@@ -272,7 +272,7 @@ extension ReviewStore {
         if let facts = conflictSessions[Self.key(workspace)],
             facts.stage.operation?.isSameStop(as: operation) == true
         {
-            guard !operation.isMerge || !facts.resolvedFiles.isEmpty else { return nil }
+            guard operation.isRebase || !facts.resolvedFiles.isEmpty else { return nil }
             return await question(about: operation, in: facts)
         }
         let changes = await project.changesSinceStop(operation, in: workspace)
@@ -385,7 +385,7 @@ extension ReviewStore {
                     await reread(next, generation: generation, stopped: after)
                     return
                 }
-                next.stage = operation.isMerge ? .syncedOnly : .rebased
+                next.stage = operation.isRebase ? .rebased : .syncedOnly
                 next = (try? await conflictsFacts(next.stage, from: next)) ?? next
                 present(next, generation: generation)
             }
@@ -537,7 +537,7 @@ extension ReviewStore {
                 closeDialog(ifStill: generation)
                 notice = .failure(
                     title: "Nothing to resolve",
-                    detail: "The \(facts.stage.operation?.isMerge == false ? "rebase" : "merge") in "
+                    detail: "The \(facts.stage.operation?.kind.noun ?? "merge") in "
                         + "\(workspace.name) was finished or aborted outside Review."
                 )
                 return

@@ -11,7 +11,7 @@ extension CLIGitClient {
         -> IntegrationOutcome
     {
         if let kind = try await stoppedKind(in: repository) {
-            throw kind == .merge ? GitError.mergeInProgress : GitError.rebaseInProgress
+            throw kind.inProgressError
         }
         guard let commit = try await revision("\(target)^{commit}", in: repository) else {
             throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(target) is not a commit")
@@ -43,5 +43,30 @@ extension CLIGitClient {
             )
         }
         return .done(uncommitted: try await autostashRestore(after: stashBefore, stashed: stashes, in: repository))
+    }
+
+    package func cherryPick(_ commit: String, in repository: URL) async throws -> CherryPickOutcome {
+        if let kind = try await stoppedKind(in: repository) { throw kind.inProgressError }
+        let arguments = ["cherry-pick", "--no-rerere-autoupdate", commit]
+        let result = try await git(arguments, in: repository, accepting: [0, 1, 128])
+        if let stop = try await operationInProgress(in: repository) {
+            // git stops on a pick that leaves nothing to commit, as when the branch has its changes already:
+            // nothing of it is worth a commit, so it is undone.
+            let staged = try await git(["diff", "--cached", "--quiet", "HEAD", "--"], in: repository, accepting: [0, 1])
+            if stop.kind == .cherryPick, stop.unmergedPaths.isEmpty, staged.succeeded {
+                try await git(["cherry-pick", "--abort"], in: repository)
+                return .empty
+            }
+            return .stopped(stop)
+        }
+        guard result.succeeded else {
+            throw GitError.commandFailed(
+                command: "cherry-pick",
+                status: result.status,
+                message: Self.firstLine(result.stderrText),
+                output: result.stderrText
+            )
+        }
+        return .done(head: Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository)))
     }
 }

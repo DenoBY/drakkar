@@ -226,6 +226,45 @@ struct BranchActionsMenuTests {
         #expect(middleWidth < GitFeature.branchMenuWidths.upperBound)
     }
 
+    @Test("Cherry-pick of a commit is off with a note for a commit in main, a merge commit and while a stop waits")
+    func cherryPickOff() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let commit = Commit(
+            hash: "5e0b9d2aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            parents: ["p1"],
+            author: "Ann",
+            email: "ann@drakkar.dev",
+            date: Date(),
+            subject: "Pick me"
+        )
+        let item = fixture.feature.cherryPickItem(commit, in: fixture.project, holdsIt: false)
+        #expect(item.isEnabled)
+        #expect(item.icon == .cherryPick)
+        #expect(item.hint == "Apply 5e0b9d2 onto main")
+
+        let held = fixture.feature.cherryPickItem(commit, in: fixture.project, holdsIt: true)
+        #expect(!held.isEnabled && held.note == "in main" && held.hint == "Already in main")
+
+        var merge = commit
+        merge.parents = ["p1", "p2"]
+        let merged = fixture.feature.cherryPickItem(merge, in: fixture.project, holdsIt: false)
+        #expect(!merged.isEnabled && merged.note == "merge commit")
+
+        fixture.project.inProgress = GitOperation(
+            kind: .cherryPick,
+            branch: "main",
+            incoming: "0a38321",
+            incomingCommit: "0a38321",
+            unmergedPaths: ["a.txt"],
+            conflictedPaths: ["a.txt"]
+        )
+        let stopped = fixture.feature.cherryPickItem(commit, in: fixture.project, holdsIt: false)
+        #expect(!stopped.isEnabled && stopped.note == "cherry-picking")
+        let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
+        #expect(try Self.item("Merge 'feature/a' into 'main'", in: entries).note == "cherry-picking")
+    }
+
     @Test("A workspace's branch in the branch menu opens its menu and keeps its note")
     func workspaceRow() async throws {
         let fixture = try await Fixture()

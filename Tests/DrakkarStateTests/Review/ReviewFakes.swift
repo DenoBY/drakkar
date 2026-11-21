@@ -323,7 +323,7 @@ final class ReviewGit: GitClient, Sendable {
             state.operationCalls.append(call)
             let name = repository.lastPathComponent
             guard let current = state.operations[name], current.isSameStop(as: operation) else {
-                throw GitError.operationChanged(isMerge: operation.isMerge)
+                throw GitError.operationChanged(noun: operation.kind.noun)
             }
             state.operations[name] = try next(&state)
             return state.operations[name]
@@ -432,7 +432,7 @@ final class ReviewGit: GitClient, Sendable {
             state.operationCalls.append(call)
             let name = repository.lastPathComponent
             guard var current = state.operations[name], current.isSameStop(as: operation) else {
-                throw GitError.operationChanged(isMerge: operation.isMerge)
+                throw GitError.operationChanged(noun: operation.kind.noun)
             }
             current.unmergedPaths.removeAll(where: paths.contains)
             current.conflictedPaths.removeAll(where: paths.contains)

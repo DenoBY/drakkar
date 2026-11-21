@@ -183,6 +183,8 @@ struct GitService: CallService {
             return .streamed(try await git.startRebase(onto: target, in: repository))
         case .integrate(let mode, let target, let repository):
             return .streamed(try await git.integrate(mode, target, in: repository))
+        case .cherryPick(let commit, let repository):
+            return .streamed(try await git.cherryPick(commit, in: repository))
         case .unmergedFiles(let operation, let repository):
             return .streamed(try await git.unmergedFiles(of: operation, in: repository))
         case .accept(let side, let paths, let operation, let repository):

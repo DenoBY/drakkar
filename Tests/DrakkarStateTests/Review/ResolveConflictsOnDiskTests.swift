@@ -103,7 +103,7 @@ struct ResolveConflictsOnDiskTests {
             return
         }
         #expect(facts.into == target)
-        #expect(facts.refusal == .parentStopped(parent: "parent", isMerge: false))
+        #expect(facts.refusal == .parentStopped(parent: "parent", noun: "rebase"))
         #expect(facts.refusal?.note == "Parent is rebasing")
     }
 }

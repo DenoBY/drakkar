@@ -503,7 +503,7 @@ package final class ProjectStore: Identifiable {
     ///
     /// The row shows it in yellow, with a yellow dot, while ``WorkspaceModel/stoppedOperation`` is set.
     static func operationNote(_ operation: GitOperation) -> String {
-        let verb = operation.isMerge ? "merging" : "rebasing"
+        let verb = String(OperationText.branchState(operation).dropFirst(2).prefix { $0 != " " })
         let conflicts = operation.conflictedPaths.count
         guard conflicts > 0 else { return verb }
         return "\(verb) · \(conflicts) \(conflicts == 1 ? "conflict" : "conflicts")"
