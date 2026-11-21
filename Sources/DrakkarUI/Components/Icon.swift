@@ -9,6 +9,8 @@ package enum Icon: Sendable, CaseIterable {
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
     /// Two arrows chasing round a circle: Fetch and refresh of the Git log; turns on its centre while it runs.
     case refresh
+    /// A trunk and a branch whose commits move to its top: Rebase of a branch's menu, beside ``merge``.
+    case rebase
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
@@ -60,6 +62,7 @@ package enum Icon: Sendable, CaseIterable {
                 + "M9 10h6M12 13V7M9 17h6"
         case .close: "M6 6l12 12M18 6 6 18"
         case .merge: "M6 3v18M6 8a7 7 0 0 0 7 7h5M15 12l3 3-3 3"
+        case .rebase: "M6 3v18M18 21v-7a5 5 0 0 0-5-5H9M12 6 9 9l3 3"
         case .push: "M12 20V8M6 14l6-6 6 6M4 4h16"
         case .pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
         case .reveal: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"

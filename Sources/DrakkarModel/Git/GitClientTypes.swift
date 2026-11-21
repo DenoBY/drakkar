@@ -226,6 +226,16 @@ package enum MergeOutcome: Codable, Sendable, Hashable {
     case conflicted(paths: [String], withUncommittedChanges: Bool)
 }
 
+/// What came of Merge or Rebase of a branch's menu (``GitClient/integrate(_:_:in:)``).
+package enum IntegrationOutcome: Codable, Sendable, Hashable {
+    /// It went through; the uncommitted changes set aside for it came back, or stay in the stash.
+    case done(uncommitted: UncommittedRestore)
+    /// Nothing changed: the branch already holds everything of the target.
+    case upToDate
+    /// git stopped, on conflicts or at a step of the rebase, and waits for Continue or Abort.
+    case stopped(GitOperation)
+}
+
 /// How a merge or rebase started in a working copy ended up.
 package enum OperationStart: Codable, Sendable, Hashable {
     /// git stopped, conflicted or not: the merge before its commit, the rebase at one of the commits it replays.

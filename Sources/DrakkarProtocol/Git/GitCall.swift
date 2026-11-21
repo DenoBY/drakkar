@@ -75,6 +75,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     case skip(operation: GitOperation, repository: URL)
     case startMerge(target: String, repository: URL)
     case startRebase(target: String, repository: URL)
+    case integrate(mode: PullMode, target: String, repository: URL)
     case unmergedFiles(operation: GitOperation, repository: URL)
     case accept(side: ConflictSide, paths: [String], operation: GitOperation, repository: URL)
     case conflictDetails(path: String, operation: GitOperation, repository: URL)
@@ -176,6 +177,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .skip: "git.skip"
         case .startMerge: "git.startMerge"
         case .startRebase: "git.startRebase"
+        case .integrate: "git.integrate"
         case .unmergedFiles: "git.unmergedFiles"
         case .accept: "git.accept"
         case .conflictDetails: "git.conflictDetails"
@@ -279,6 +281,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .skip(_, let url): url
         case .startMerge(_, let url): url
         case .startRebase(_, let url): url
+        case .integrate(_, _, let url): url
         case .unmergedFiles(_, let url): url
         case .accept(_, _, _, let url): url
         case .conflictDetails(_, _, let url): url
@@ -321,7 +324,7 @@ package enum GitCall: Codable, Hashable, Sendable {
             .deleteBranchAtTip, .renameBranch, .setTracking, .fetch, .cloneWithoutCheckout, .checkoutHead, .pull,
             .update, .push, .deleteRemoteBranch, .deleteRemoteBranchAtTip, .fetchRemoteBranch, .merge,
             .mergeWithoutCheckout, .restoreUncommitted, .undoMerge, .abort, .continueOperation, .skip, .startMerge,
-            .startRebase, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
+            .startRebase, .integrate, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
             .unlockWorktree, .repairWorktree:
             true
         case .repositoryRoot, .hasCommits, .gitPath, .status, .diff, .numstat, .changedFiles, .mergeBase,
@@ -348,7 +351,7 @@ package enum GitCall: Codable, Hashable, Sendable {
             .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .branchesContaining,
             .trackedFiles, .numstatBetween, .unpushedChangedFiles, .unpushedCommits, .changedFilesOfCommits,
             .changedFilesOverSpans, .merge, .mergeWithoutCheckout, .undoMerge, .continueOperation, .skip,
-            .startMerge, .startRebase, .untrackedPaths, .ignoredPaths, .trackedFilesUnder:
+            .startMerge, .startRebase, .integrate, .untrackedPaths, .ignoredPaths, .trackedFilesUnder:
             true
         case .repositoryRoot, .initRepository, .hasCommits, .gitPath, .mergeBase, .commitCount, .defaultBranch,
             .commit, .rollback, .add, .stage, .createBranch, .checkout, .deleteBranch, .deleteBranchAtTip,

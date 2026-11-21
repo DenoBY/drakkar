@@ -23,6 +23,21 @@ package enum OperationText {
         }
     }
 
+    /// The title of the notice of a stop the user's Merge, Rebase or Cherry-pick ran into: `Merge stopped on
+    /// conflicts`, `Rebase stopped at commit 2 of 3`.
+    package static func stopTitle(_ operation: GitOperation) -> String {
+        let name =
+            switch operation.kind {
+            case .merge: "Merge"
+            case .rebase: "Rebase"
+            }
+        if operation.hasConflicts { return "\(name) stopped on conflicts" }
+        if case .rebase(let step, let total) = operation.kind, total > 0 {
+            return "Rebase stopped at commit \(step) of \(total)"
+        }
+        return "\(name) stopped"
+    }
+
     /// The sentence of the bar as plain text.
     package static func sentence(_ operation: GitOperation) -> String {
         let parts = summary(operation)
@@ -44,6 +59,18 @@ package enum OperationText {
         case .merge: "· merging"
         case .rebase(let step, let total): total > 0 ? "· rebasing \(step)/\(total)" : "· rebasing"
         }
+    }
+
+    /// The note of a row a stop turns off: `merging`, `rebasing 2/5`.
+    package static func shortState(_ operation: GitOperation) -> String {
+        String(branchState(operation).dropFirst(2))
+    }
+
+    /// The tooltip of a row a stop turns off: `A merge is stopped in your main checkout. Continue or abort it
+    /// first`.
+    package static func stoppedHint(_ operation: GitOperation) -> String {
+        let name = operation.isMerge ? "A merge" : "A rebase"
+        return "\(name) is stopped in your main checkout. Continue or abort it first"
     }
 
     /// The tooltip of the title bar's branch: what goes on and where it is finished.

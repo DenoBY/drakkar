@@ -179,7 +179,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .project(let notice):
             switch notice {
             // A failure with no place of its own, such as a stash a merge left, is told only here.
-            case .gitInitialized, .removedMerged, .removedCopies, .failure: true
+            case .gitInitialized, .removedMerged, .removedCopies, .failure, .operationStopped: true
             // The button that failed is the retry, right where the user is.
             case .done, .fetchFailed: false
             case .fileRename(let outcome): outcome.tone == .error

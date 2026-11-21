@@ -340,6 +340,12 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.startRebase(target: target, repository: repository), as: OperationStart.self)
     }
 
+    package func integrate(_ mode: PullMode, _ target: String, in repository: URL) async throws
+        -> IntegrationOutcome
+    {
+        try await perform(.integrate(mode: mode, target: target, repository: repository), as: IntegrationOutcome.self)
+    }
+
     package func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile] {
         try await perform(.unmergedFiles(operation: operation, repository: repository), as: [UnmergedFile].self)
     }

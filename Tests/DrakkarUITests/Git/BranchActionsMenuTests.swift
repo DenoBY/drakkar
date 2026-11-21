@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
@@ -54,7 +55,7 @@ struct BranchActionsMenuTests {
         try #require(items(entries).first { $0.title == title })
     }
 
-    @Test("A local branch has Rename… above Delete; the Git log's menu is the same but for Show in Git log")
+    @Test("A local branch has Rename… above Delete; the Git log's menu is the same but for Show in Git log, Rebase and Merge")
     func sameMenu() async throws {
         let fixture = try await Fixture()
         defer { fixture.bench.remove() }
@@ -66,15 +67,17 @@ struct BranchActionsMenuTests {
 
         #expect(
             Self.items(branchMenu).map(\.title) == [
-                "Checkout", "New branch from feature/a…", "Show in Git log", "Add to favourites", "Rename…", "Delete",
+                "Checkout", "New branch from feature/a…", "Show in Git log", "Rebase 'main' onto 'feature/a'",
+                "Merge 'feature/a' into 'main'", "Add to favourites", "Rename…", "Delete",
             ]
         )
+        let onlyInBranchMenu: Set = ["Show in Git log", "Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'"]
         #expect(
-            Self.items(gitLog).map(\.title) == Self.items(branchMenu).map(\.title).filter { $0 != "Show in Git log" }
+            Self.items(gitLog).map(\.title) == Self.items(branchMenu).map(\.title).filter { !onlyInBranchMenu.contains($0) }
         )
         #expect(
             Self.items(gitLog).map(\.isEnabled)
-                == Self.items(branchMenu).filter { $0.title != "Show in Git log" }.map(\.isEnabled)
+                == Self.items(branchMenu).filter { !onlyInBranchMenu.contains($0.title) }.map(\.isEnabled)
         )
         for entries in [branchMenu, gitLog] {
             let rename = try Self.item("Rename…", in: entries)
@@ -146,6 +149,81 @@ struct BranchActionsMenuTests {
 
         #expect(Self.items(entries).map(\.title) == ["Delete 2 branches"])
         #expect(entries.count == 1)
+    }
+
+    @Test("Rebase and Merge stand in their own group with their icons; none on the current branch's menu")
+    func integrationGroup() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+
+        let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
+        let rebase = try Self.item("Rebase 'main' onto 'feature/a'", in: entries)
+        let merge = try Self.item("Merge 'feature/a' into 'main'", in: entries)
+        #expect(rebase.icon == .rebase)
+        #expect(merge.icon == .merge)
+        #expect(rebase.isEnabled && merge.isEnabled)
+        #expect(rebase.hint == nil)
+        let rebaseIndex = try #require(entries.firstIndex { if case .item(let item) = $0 { item.icon == .rebase } else { false } })
+        guard case .divider = entries[rebaseIndex - 1] else {
+            Issue.record("no divider above Rebase")
+            return
+        }
+
+        let main = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("main", isCurrent: true), in: .branchMenu)
+        #expect(Self.items(main).contains { $0.icon == .rebase || $0.icon == .merge } == false)
+        let remote = fixture.feature.branchEntries(
+            fixture.project,
+            ref: fixture.ref("origin/main", kind: .remote),
+            in: .branchMenu
+        )
+        #expect(Self.items(remote).contains { $0.title == "Merge 'origin/main' into 'main'" })
+    }
+
+    @Test("A merge stopped in the main checkout turns Rebase and Merge off with the stop as their note")
+    func integrationOffOnStop() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        fixture.project.inProgress = GitOperation(
+            kind: .merge,
+            branch: "main",
+            incoming: "feature/b",
+            incomingCommit: "abc",
+            unmergedPaths: ["a.txt"],
+            conflictedPaths: ["a.txt"]
+        )
+
+        let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
+        for title in ["Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'"] {
+            let item = try Self.item(title, in: entries)
+            #expect(item.isEnabled == false)
+            #expect(item.note == "merging")
+            #expect(item.hint == "A merge is stopped in your main checkout. Continue or abort it first")
+        }
+    }
+
+    @Test("A long branch name is cut in its middle so the direction stays whole; the menu grows up to 360")
+    func longName() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let name = "feature/fix-reattach-after-sleep-and-wake-on-a-very-slow-network-and-more"
+        let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref(name), in: .branchMenu)
+
+        let merge = try #require(Self.items(entries).first { $0.icon == .merge })
+        #expect(merge.title.hasPrefix("Merge 'feature/"))
+        #expect(merge.title.hasSuffix("' into 'main'"))
+        #expect(merge.title.contains("…"))
+        #expect(merge.hint == "Merge '\(name)' into 'main'")
+        let room = PopupMenu.titleRoom(inWidth: GitFeature.branchMenuWidths.upperBound)
+        #expect(TextLabel(merge.title, style: DesignTokens.Text.body).fittingWidth <= room)
+
+        let width = PopupMenu.width(fitting: Self.items(entries), in: GitFeature.branchMenuWidths)
+        #expect(width == GitFeature.branchMenuWidths.upperBound)
+        let short = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
+        #expect(PopupMenu.width(fitting: Self.items(short), in: GitFeature.branchMenuWidths) == 240)
+        let middle = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/ghostty-pin"), in: .branchMenu)
+        let middleWidth = PopupMenu.width(fitting: Self.items(middle), in: GitFeature.branchMenuWidths)
+        #expect(middleWidth > GitFeature.branchMenuWidths.lowerBound)
+        #expect(middleWidth < GitFeature.branchMenuWidths.upperBound)
     }
 
     @Test("A workspace's branch in the branch menu opens its menu and keeps its note")

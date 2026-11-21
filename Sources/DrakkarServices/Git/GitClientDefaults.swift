@@ -44,6 +44,11 @@ extension GitClient {
     /// None: clients without `check-ignore`, such as test fakes, ignore nothing.
     package func ignoredPaths(_ paths: [String], in repository: URL) async throws -> [String] { [] }
 
+    /// Already in: clients without merge or rebase, such as test fakes, take nothing in.
+    package func integrate(_ mode: PullMode, _ target: String, in repository: URL) async throws
+        -> IntegrationOutcome
+    { .upToDate }
+
     /// None: clients without a listing, such as test fakes, track nothing under a path.
     package func trackedFiles(under paths: [String], in repository: URL) async throws -> [String] { [] }
 }

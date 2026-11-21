@@ -816,7 +816,7 @@ package struct CLIGitClient: GitClient {
     /// into the stash for it: something is staged, or a changed tracked file is one the update changes.
     ///
     /// Untracked files never go into the stash; git refuses an update that would overwrite one.
-    private func updateMeetsUncommitted(_ status: StatusSnapshot, at target: String, in repository: URL)
+    func updateMeetsUncommitted(_ status: StatusSnapshot, at target: String, in repository: URL)
         async throws -> Bool
     {
         let local = status.stashablePaths
@@ -834,7 +834,7 @@ package struct CLIGitClient: GitClient {
     ///
     /// git exits 0 when the update went through but putting the changes back clashed: the stash keeps them under
     /// a new entry of its own, above `before`.
-    private func autostashRestore(after before: String?, stashed: Bool, in repository: URL) async throws
+    func autostashRestore(after before: String?, stashed: Bool, in repository: URL) async throws
         -> UncommittedRestore
     {
         let after = try await stashTop(in: repository)

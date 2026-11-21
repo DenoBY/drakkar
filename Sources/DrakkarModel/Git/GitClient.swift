@@ -445,6 +445,22 @@ package protocol GitClient: Sendable {
     ///   another `GitError`.
     func startRebase(onto target: String, in repository: URL) async throws -> OperationStart
 
+    /// Merges `target` into the branch checked out in `repository`, or rebases that branch onto it: Merge and
+    /// Rebase of a branch's menu.
+    ///
+    /// Uncommitted changes go into the stash only when they must, as for ``update(_:onto:in:)``, and come back once
+    /// it is done. A stop on conflicts stays for the user to continue or abort, the stashed changes with it: git
+    /// puts them back when it ends.
+    /// - Parameters:
+    ///   - mode: Merge (a merge commit, or a fast-forward when the branch has no commits of its own) or rebase.
+    ///   - target: The branch to take in, such as `feature/login` or `origin/main`.
+    ///   - repository: The working copy.
+    /// - Returns: Done, with what became of the uncommitted changes; up to date when the branch already holds
+    ///   `target`; or the stop.
+    /// - Throws: `GitError.mergeInProgress` or `GitError.rebaseInProgress` when one already stopped there;
+    ///   `GitError.commandFailed` with git's text when it refused, nothing changed; or another `GitError`.
+    func integrate(_ mode: PullMode, _ target: String, in repository: URL) async throws -> IntegrationOutcome
+
     /// Returns each file the stopped `operation` could not merge, with what each side did to it.
     func unmergedFiles(of operation: GitOperation, in repository: URL) async throws -> [UnmergedFile]
 

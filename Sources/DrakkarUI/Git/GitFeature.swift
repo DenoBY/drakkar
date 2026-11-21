@@ -12,7 +12,7 @@ package final class GitFeature {
     private let services: GitScreenServices
     private var projects: [ObjectIdentifier: ProjectGit] = [:]
     /// What runs after a commit or pushes a workspace; set by ``install(in:)``.
-    private weak var hooks: WindowHooks?
+    weak var hooks: WindowHooks?
 
     /// Creates the feature on the services the stores need beyond the project's `GitClient`.
     package init(services: GitScreenServices) {
@@ -80,7 +80,7 @@ package final class GitFeature {
 
     /// The Git models of the window of `project`: a repository of a folder of several shares its folder's,
     /// so one Git dialog at a time opens in that window and its Git log reads again.
-    private func state(of project: ProjectStore) -> ProjectGit {
+    func state(of project: ProjectStore) -> ProjectGit {
         let project = host(of: project)
         projects = projects.filter { $0.value.project != nil }
         if let known = projects[ObjectIdentifier(project)] { return known }
@@ -90,7 +90,7 @@ package final class GitFeature {
     }
 
     /// What the Git windows of `project` call: its server's, for a place on a server.
-    private func services(for project: ProjectStore) -> GitScreenServices {
+    func services(for project: ProjectStore) -> GitScreenServices {
         project.placeScreens?.git ?? services
     }
 
@@ -448,7 +448,7 @@ package final class GitFeature {
     ///   - detail: The activity's detail line.
     ///   - isShownElsewhere: True while a window of its own shows it, such as Push.
     /// - Returns: The activity; `nil` once the project is closed.
-    private static func begin(
+    static func begin(
         _ title: String,
         of project: ProjectStore,
         detail: String,
@@ -595,7 +595,14 @@ package final class GitFeature {
     func branchActions(_ project: ProjectStore, ref: BranchRef, in place: BranchMenuPlace = .branchMenu)
         -> PopupMenu
     {
-        PopupMenu(branchEntries(project, ref: ref, in: place), width: Metrics.rowMenuWidth)
+        let entries = branchEntries(project, ref: ref, in: place)
+        guard case .branchMenu = place else { return PopupMenu(entries, width: Metrics.rowMenuWidth) }
+        // The title bar's menu fits its longest row, as Merge 'feature/login' into 'main'.
+        let items = entries.compactMap { entry -> MenuItem? in
+            if case .item(let item) = entry { return item }
+            return nil
+        }
+        return PopupMenu(entries, width: PopupMenu.width(fitting: items, in: Self.branchMenuWidths))
     }
 
     /// The rows of ``branchActions(_:ref:in:)``.
@@ -622,6 +629,8 @@ package final class GitFeature {
         switch place {
         case .branchMenu:
             entries.append(.item(showInLog(project, ref: ref)))
+            let integration = integrationItems(project, ref: ref)
+            if !integration.isEmpty { entries += [.divider] + integration.map(MenuEntry.item) }
             // The branch menu stays open, so the star changes in place and the next one can be set.
             favourite.keepsParentMenuOpen = true
             delete = deleteItem(project, ref: ref, holder: holder)
@@ -769,7 +778,7 @@ package final class GitFeature {
 
 /// The Git models of one project.
 @MainActor
-private final class ProjectGit {
+final class ProjectGit {
     weak var project: ProjectStore?
     let log: GitLogStore
     /// The last Update project choice, offered again.
@@ -792,9 +801,11 @@ private final class ProjectGit {
     var isUpdating = false
     /// True while a push runs, its window closed or not.
     var isPushing = false
-    /// True while a Git dialog is open, an update or a push runs: another Git action would race it for the branch
-    /// and git's index lock.
-    var isBusy: Bool { isPresenting || isUpdating || isPushing }
+    /// True while Merge or Rebase of a branch's menu runs.
+    var isIntegrating = false
+    /// True while a Git dialog is open, an update, a push, a merge or a rebase runs: another Git action would race
+    /// it for the branch and git's index lock.
+    var isBusy: Bool { isPresenting || isUpdating || isPushing || isIntegrating }
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project

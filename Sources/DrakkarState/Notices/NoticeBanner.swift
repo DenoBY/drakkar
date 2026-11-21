@@ -88,6 +88,7 @@ extension NoticeContent {
         case .gitInitialized(let branch): ("Initialized git", "Branch \(branch) · nothing committed yet")
         case .failure(let title, let detail), .done(let title, let detail): (title, detail)
         case .fetchFailed(let lines): ("Fetch failed", lines.joined(separator: "\n"))
+        case .operationStopped(let operation): (OperationText.stopTitle(operation), OperationText.sentence(operation))
         case .removedMerged(let title, _, _): (title, nil)
         case .removedCopies(let title, let detail, _): (title, detail)
         case .fileRename(let outcome): (outcome.title, outcome.text)

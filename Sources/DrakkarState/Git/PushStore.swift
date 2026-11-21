@@ -34,9 +34,17 @@ package struct GitActionReport: Sendable, Hashable {
     /// The notice of an update that went through while the uncommitted changes clashed with it and stay
     /// in `stash`; after Update and push, `pushSkipped` says that nothing was pushed.
     static func keptInStash(_ stash: String, updated branch: String, pushSkipped: Bool = false) -> GitActionReport {
+        keptInStash(stash, done: "Updated \(branch)", by: "the update", pushSkipped: pushSkipped)
+    }
+
+    /// The notice of a git action, `done` such as `Merged login into main`, that went through while the
+    /// uncommitted changes clashed with it, `action` such as `the merge`, and stay in `stash`.
+    static func keptInStash(_ stash: String, done: String, by action: String, pushSkipped: Bool = false)
+        -> GitActionReport
+    {
         GitActionReport(
-            title: "Updated \(branch) · your changes stay in stash \(GitText.short(stash))",
-            detail: "They conflict with the update: the clashing files have conflict markers."
+            title: "\(done) · your changes stay in stash \(GitText.short(stash))",
+            detail: "They conflict with \(action): the clashing files have conflict markers."
                 + (pushSkipped ? " Nothing was pushed." : ""),
             showsCommits: true,
             keptStash: stash

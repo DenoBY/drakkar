@@ -1017,6 +1017,35 @@ package final class PopupMenu: Surface, OverlayMenu {
     }
 }
 
+extension PopupMenu {
+    /// The width a menu of `items` needs to show each row whole, within `range`: rows with an icon or glyph, a
+    /// title and a note or key, as a branch's menu has.
+    ///
+    /// - Parameters:
+    ///   - items: The rows that must fit; headers and dividers fit any width.
+    ///   - range: The narrowest and widest the menu may be.
+    /// - Returns: The width to pass to ``init(_:width:searchPlaceholder:keyHints:footnote:)``.
+    package static func width(fitting items: [MenuItem], in range: ClosedRange<CGFloat>) -> CGFloat {
+        let needed = items.map { item in
+            let side = DesignTokens.Space.s8
+            var width = DesignTokens.Space.s6 * 2 + side * 2
+            if item.icon != nil || item.glyph != nil { width += MenuMetrics.iconColumn + side }
+            width += TextLabel(item.title, style: DesignTokens.Text.body).fittingWidth
+            if let note = item.key ?? item.note {
+                width += side + TextLabel(note, style: DesignTokens.Text.monoSmall).fittingWidth
+            }
+            if item.showsMore { width += MenuMetrics.moreColumn + side }
+            return width.rounded(.up)
+        }
+        return min(max(needed.max() ?? range.lowerBound, range.lowerBound), range.upperBound)
+    }
+
+    /// The room for the title of a row with an icon, no note and no `›`, in a menu `width` wide.
+    package static func titleRoom(inWidth width: CGFloat) -> CGFloat {
+        width - DesignTokens.Space.s6 * 2 - DesignTokens.Space.s8 * 3 - MenuMetrics.iconColumn
+    }
+}
+
 extension PopupMenu: NSTextFieldDelegate {
     package func controlTextDidChange(_ notification: Notification) {
         // The search may hide its row.

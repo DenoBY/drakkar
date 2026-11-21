@@ -18,6 +18,7 @@ enum Scenarios {
         ("git-log-filters", GitLogFiltersScenario.scenario),
         ("git-log-details", GitLogDetailsScenario.scenario),
         ("git-log-fetch", GitLogFetchScenario.scenario),
+        ("branch-merge-rebase", BranchMergeRebaseScenario.scenario),
         ("git-log-branch-delete", GitLogBranchDeleteScenario.scenario),
         ("git-log-branch-rename", GitLogBranchRenameScenario.scenario),
         ("interface-scale", InterfaceScaleScenario.scenario),

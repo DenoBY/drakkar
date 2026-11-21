@@ -35,20 +35,7 @@ extension NoticePresenter {
         var face: NoticeFace
         switch outcome {
         case .gitInitialized(let branch):
-            face = NoticeFace(
-                mark: .dot(.done),
-                title: "Initialized git in \(notice.source.projectName ?? "the project")",
-                text: "Branch \(branch) · nothing committed yet"
-            )
-            if let project, hooks?.commit != nil {
-                let commit = open("Commit…", of: notice) { [weak hooks] in
-                    hooks?.commit?(
-                        project,
-                        CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in }
-                    )
-                }
-                face.links = links([commit], of: notice, inHistory)
-            }
+            face = initializedFace(branch, in: project, of: notice, inHistory: inHistory)
         case .failure(let title, let detail):
             face = NoticeFace(mark: .dot(.error), title: title, text: detail)
         case .done(let title, let detail):
@@ -56,6 +43,8 @@ extension NoticePresenter {
         case .fetchFailed(let lines):
             face = NoticeFace(mark: .dot(.error), title: "Fetch failed")
             face.alert = lines.joined(separator: "\n")
+        case .operationStopped(let operation):
+            face = stoppedFace(operation, in: project, of: notice, inHistory: inHistory)
         case .removedMerged(let title, _, let undo):
             face = NoticeFace(mark: .dot(.done), title: title)
             face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
@@ -71,6 +60,41 @@ extension NoticePresenter {
             face = sentFace(sent, in: project, of: notice, inHistory: inHistory)
         }
         if let project { face.onClick = showsProject(project) }
+        return face
+    }
+
+    /// `Initialized git in shop` with Commit… of every file.
+    private func initializedFace(_ branch: String, in project: ProjectStore?, of notice: Notice, inHistory: Bool)
+        -> NoticeFace
+    {
+        var face = NoticeFace(
+            mark: .dot(.done),
+            title: "Initialized git in \(notice.source.projectName ?? "the project")",
+            text: "Branch \(branch) · nothing committed yet"
+        )
+        guard let project, hooks?.commit != nil else { return face }
+        let commit = open("Commit…", of: notice) { [weak hooks] in
+            hooks?.commit?(project, CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in })
+        }
+        face.links = links([commit], of: notice, inHistory)
+        return face
+    }
+
+    /// `Merge stopped on conflicts` with what waits, and Resolve in Commit (⌘K), where it is finished.
+    private func stoppedFace(_ operation: GitOperation, in project: ProjectStore?, of notice: Notice, inHistory: Bool)
+        -> NoticeFace
+    {
+        var face = NoticeFace(
+            mark: .dot(.waiting),
+            title: OperationText.stopTitle(operation),
+            text: OperationText.sentence(operation)
+        )
+        guard let project, hooks?.commit != nil else { return face }
+        let title = Keymap.tip("Resolve in Commit", command: "commit", in: store.settings.keymap)
+        let resolve = open(title, of: notice) { [weak hooks] in
+            hooks?.commit?(project, CommitRequest(copy: project.main, allFiles: false, message: nil) { _ in })
+        }
+        face.links = links([resolve], of: notice, inHistory)
         return face
     }
 
