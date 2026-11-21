@@ -66,8 +66,11 @@ extension CLIGitClient: GitDetails {
         let parents = try await git(["log", "-1", "--format=%P", merge, "--"], in: repository).stdoutText
             .split(whereSeparator: \.isWhitespace).map(String.init)
         guard !parents.isEmpty else { return MergeCommitChanges(own: [], parents: []) }
-        let subjects = try await git(["log", "--no-walk=unsorted", "-z", "--format=%s"] + parents + ["--"], in: repository)
-            .stdoutText.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        let subjects = try await git(
+            ["log", "--no-walk=unsorted", "-z", "--format=%s"] + parents + ["--"],
+            in: repository
+        )
+        .stdoutText.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
         var groups: [MergeParentChanges] = []
         for (index, parent) in parents.enumerated() {
             let arguments = ["diff"] + GitOutput.changedFilesArguments + [parent, merge, "--"]

@@ -74,7 +74,10 @@ extension NoticePresenter {
         )
         guard let project, hooks?.commit != nil else { return face }
         let commit = open("Commit…", of: notice) { [weak hooks] in
-            hooks?.commit?(project, CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in })
+            hooks?.commit?(
+                project,
+                CommitRequest(copy: project.main, allFiles: true, message: "Initial commit") { _ in }
+            )
         }
         face.links = links([commit], of: notice, inHistory)
         return face

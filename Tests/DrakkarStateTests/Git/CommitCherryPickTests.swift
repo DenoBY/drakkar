@@ -17,7 +17,7 @@ struct CommitCherryPickTests {
         let clash: String
     }
 
-    /// An opened repository with `topic`'s `pick` adding a file and `clash` changing `a.txt`, which main changes too.
+    /// Returns an opened repository whose `topic` has `pick`, adding a file, and `clash`, changing `a.txt` as main does.
     private func picking() async throws -> Picking {
         let pushed = try await Pushed()
         let repo = pushed.repo
@@ -43,7 +43,9 @@ struct CommitCherryPickTests {
         let outcome = await CommitCherryPick.run(pick, in: pushed.project, details: pushed.disk.client)
         #expect(
             outcome
-                == .done(GitActionReport(title: "Cherry-picked \(short) into main", detail: "1 file", showsCommits: true))
+                == .done(
+                    GitActionReport(title: "Cherry-picked \(short) into main", detail: "1 file", showsCommits: true)
+                )
         )
         let again = await CommitCherryPick.run(pick, in: pushed.project, details: pushed.disk.client)
         #expect(
@@ -65,6 +67,9 @@ struct CommitCherryPickTests {
         #expect(OperationText.sentence(stop) == "Cherry-picking \(clash.prefix(7)) · 1 file with conflicts")
         #expect(OperationText.branchState(stop) == "· cherry-picking")
         #expect(OperationText.abortTitle(stop) == "Abort cherry-pick")
-        #expect(OperationText.stoppedHint(stop) == "A cherry-pick is stopped in your main checkout. Continue or abort it first")
+        #expect(
+            OperationText.stoppedHint(stop)
+                == "A cherry-pick is stopped in your main checkout. Continue or abort it first"
+        )
     }
 }

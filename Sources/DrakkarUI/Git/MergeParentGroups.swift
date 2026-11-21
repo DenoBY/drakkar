@@ -34,7 +34,7 @@ final class MergeParentGroupView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows `parent`'s group; a group of another commit starts closed with its folders open, as the top's do.
+    /// Shows the group of `parent`; one of another commit starts closed with its folders open, as the top's do.
     func show(_ parent: MergeParentFiles, resetFolds: Bool) {
         self.parent = parent
         header.show(parent)
@@ -126,7 +126,12 @@ private final class MergeGroupHeader: FlippedView {
         let lineHeight = DesignTokens.Text.body.lineHeight
         let y = (height - lineHeight) / 2
         count.frame = NSRect(x: right - countWidth, y: y, width: countWidth, height: lineHeight)
-        title.frame = NSRect(x: x, y: y, width: max(0, right - countWidth - DesignTokens.Space.s8 - x), height: lineHeight)
+        title.frame = NSRect(
+            x: x,
+            y: y,
+            width: max(0, right - countWidth - DesignTokens.Space.s8 - x),
+            height: lineHeight
+        )
     }
 
     override func mouseDown(with event: NSEvent) {

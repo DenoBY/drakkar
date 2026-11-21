@@ -55,7 +55,7 @@ struct BranchActionsMenuTests {
         try #require(items(entries).first { $0.title == title })
     }
 
-    @Test("A local branch has Rename… above Delete; the Git log's menu is the same but for Show in Git log, Rebase and Merge")
+    @Test("A local branch has Rename… above Delete; the Git log's menu is the same but for Show in Git log and Merge")
     func sameMenu() async throws {
         let fixture = try await Fixture()
         defer { fixture.bench.remove() }
@@ -71,9 +71,12 @@ struct BranchActionsMenuTests {
                 "Merge 'feature/a' into 'main'", "Add to favourites", "Rename…", "Delete",
             ]
         )
-        let onlyInBranchMenu: Set = ["Show in Git log", "Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'"]
+        let onlyInBranchMenu: Set = [
+            "Show in Git log", "Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'",
+        ]
         #expect(
-            Self.items(gitLog).map(\.title) == Self.items(branchMenu).map(\.title).filter { !onlyInBranchMenu.contains($0) }
+            Self.items(gitLog).map(\.title)
+                == Self.items(branchMenu).map(\.title).filter { !onlyInBranchMenu.contains($0) }
         )
         #expect(
             Self.items(gitLog).map(\.isEnabled)
@@ -163,13 +166,19 @@ struct BranchActionsMenuTests {
         #expect(merge.icon == .merge)
         #expect(rebase.isEnabled && merge.isEnabled)
         #expect(rebase.hint == nil)
-        let rebaseIndex = try #require(entries.firstIndex { if case .item(let item) = $0 { item.icon == .rebase } else { false } })
+        let rebaseIndex = try #require(
+            entries.firstIndex { if case .item(let item) = $0 { item.icon == .rebase } else { false } }
+        )
         guard case .divider = entries[rebaseIndex - 1] else {
             Issue.record("no divider above Rebase")
             return
         }
 
-        let main = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("main", isCurrent: true), in: .branchMenu)
+        let main = fixture.feature.branchEntries(
+            fixture.project,
+            ref: fixture.ref("main", isCurrent: true),
+            in: .branchMenu
+        )
         #expect(Self.items(main).contains { $0.icon == .rebase || $0.icon == .merge } == false)
         let remote = fixture.feature.branchEntries(
             fixture.project,
@@ -220,7 +229,8 @@ struct BranchActionsMenuTests {
         #expect(width == GitFeature.branchMenuWidths.upperBound)
         let short = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
         #expect(PopupMenu.width(fitting: Self.items(short), in: GitFeature.branchMenuWidths) == 240)
-        let middle = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/ghostty-pin"), in: .branchMenu)
+        let pin = fixture.ref("feature/ghostty-pin")
+        let middle = fixture.feature.branchEntries(fixture.project, ref: pin, in: .branchMenu)
         let middleWidth = PopupMenu.width(fitting: Self.items(middle), in: GitFeature.branchMenuWidths)
         #expect(middleWidth > GitFeature.branchMenuWidths.lowerBound)
         #expect(middleWidth < GitFeature.branchMenuWidths.upperBound)

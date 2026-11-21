@@ -33,7 +33,9 @@ struct BranchIntegrationTests {
         let outcome = await BranchIntegration.run(.merge, "topic", in: pushed.project, details: pushed.disk.client)
         #expect(
             outcome
-                == .done(GitActionReport(title: "Merged topic into main", detail: "2 commits, 2 files", showsCommits: true))
+                == .done(
+                    GitActionReport(title: "Merged topic into main", detail: "2 commits, 2 files", showsCommits: true)
+                )
         )
     }
 
@@ -43,7 +45,9 @@ struct BranchIntegrationTests {
         let outcome = await BranchIntegration.run(.rebase, "topic", in: pushed.project, details: pushed.disk.client)
         #expect(
             outcome
-                == .done(GitActionReport(title: "Rebased main onto topic", detail: "1 commit replayed", showsCommits: true))
+                == .done(
+                    GitActionReport(title: "Rebased main onto topic", detail: "1 commit replayed", showsCommits: true)
+                )
         )
     }
 

@@ -55,10 +55,18 @@ enum GitLogMergeFilesScenario {
             try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
             _ = try s.found(s.ui.labels("1 FILE", in: window).first, "the header 1 FILE")
             let own = try s.found(s.ui.drawnRows(inListLabeled: "Changed files", in: window), "the merge's own files")
-            try ScenarioCheckFailure.requireEqual(own.map(\.name).filter { $0.hasPrefix("README") }.count, 1, "README.md")
+            try ScenarioCheckFailure.requireEqual(
+                own.map(\.name).filter { $0.hasPrefix("README") }.count,
+                1,
+                "README.md"
+            )
             let groups = groupRows(in: window, s: s)
             try s.check(groups.count == 2, "a group per parent", got: groups.map(\.label).joined(separator: " | "))
-            try s.check(groups.allSatisfy { $0.label.hasSuffix(", collapsed") }, "both closed", got: groups.map(\.label).joined(separator: " | "))
+            try s.check(
+                groups.allSatisfy { $0.label.hasSuffix(", collapsed") },
+                "both closed",
+                got: groups.map(\.label).joined(separator: " | ")
+            )
             _ = try s.found(
                 s.ui.labels("Merge of clash · 1 file resolved by hand", in: window).first,
                 "the line Merge of clash · 1 file resolved by hand"

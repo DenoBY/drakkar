@@ -577,7 +577,8 @@ package final class GitLogStore {
         guard let project else { return }
         if let failure = await project.continueOperation(operation, in: project.main) {
             project.notice = .failure(
-                title: operation.isRebase ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
+                title: operation.isRebase
+                    ? "Rebase not continued" : "\(OperationText.capitalized(operation.kind.noun)) not finished",
                 detail: failure
             )
         }

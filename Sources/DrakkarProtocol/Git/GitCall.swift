@@ -330,7 +330,8 @@ package enum GitCall: Codable, Hashable, Sendable {
             .deleteBranchAtTip, .renameBranch, .setTracking, .fetch, .cloneWithoutCheckout, .checkoutHead, .pull,
             .update, .push, .deleteRemoteBranch, .deleteRemoteBranchAtTip, .fetchRemoteBranch, .merge,
             .mergeWithoutCheckout, .restoreUncommitted, .undoMerge, .abort, .continueOperation, .skip, .startMerge,
-            .startRebase, .integrate, .cherryPick, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
+            .startRebase, .integrate, .cherryPick, .accept, .resolveChoosing, .resolveWriting, .addWorktree,
+            .removeWorktree,
             .unlockWorktree, .repairWorktree:
             true
         case .repositoryRoot, .hasCommits, .gitPath, .status, .diff, .numstat, .changedFiles, .mergeBase,

@@ -106,7 +106,11 @@ enum GitLogCherryPickScenario {
             try s.check(on == enabled, "Cherry-pick \(enabled ? "on" : "off")", got: on ? "on" : "off")
             guard !enabled else { return }
             let notes = UIProbe.subtree(item).compactMap { ($0 as? NSTextField)?.stringValue }
-            try s.check(notes.contains("cherry-picking"), "the note cherry-picking", got: notes.joined(separator: " | "))
+            try s.check(
+                notes.contains("cherry-picking"),
+                "the note cherry-picking",
+                got: notes.joined(separator: " | ")
+            )
         }
         guard !enabled else { return }
         try await s.step("Press Esc") {
@@ -117,7 +121,8 @@ enum GitLogCherryPickScenario {
     }
 
     /// The middle of the log's row `name`, its last one with that name when `last`, in the window's coordinates.
-    private static func rowPoint(_ name: String, last: Bool, in window: NSWindow, s: ScenarioContext) throws -> NSPoint {
+    private static func rowPoint(_ name: String, last: Bool, in window: NSWindow, s: ScenarioContext) throws -> NSPoint
+    {
         let rows = try s.found(s.ui.drawnRows(inListLabeled: "Commits", in: window), "the log's commits")
         let matching = rows.filter { $0.name == name }
         let row = try s.found(last ? matching.last : matching.first, "the commit \(name)")

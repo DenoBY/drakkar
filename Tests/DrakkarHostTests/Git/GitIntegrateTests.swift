@@ -5,12 +5,16 @@ import Testing
 
 @testable import DrakkarHost
 
-@Suite("CLIGitClient Merge and Rebase of a branch's menu", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
+@Suite(
+    "CLIGitClient Merge and Rebase of a branch's menu",
+    .enabled(if: TempRepository.gitAvailable, "git is not installed")
+)
 struct GitIntegrateTests {
     let git = TempRepository.client
 
-    /// `main` and `topic` fork from `init`; `topic` adds `t.txt`, `main` adds `m.txt`. With `clash`, both change
-    /// `a.txt`.
+    /// Returns a repository whose `main` and `topic` fork from `init`.
+    ///
+    /// `topic` adds `t.txt`, `main` adds `m.txt`; with `clash`, both change `a.txt`.
     private func forked(clash: Bool = false) async throws -> TempRepository {
         let repo = try await TempRepository()
         try repo.write("a.txt", "base\n")

@@ -50,7 +50,6 @@ package struct GitFileEntry: Sendable, Hashable, Identifiable {
         )
     }
 
-    /// The counts git gave with a changed file; binary files have none.
     /// The entry of `change`, its paths behind `prefix`: a project's folder in a folder of several.
     init(change: FileChange, prefix: String) {
         self.init(change: change)
@@ -58,6 +57,7 @@ package struct GitFileEntry: Sendable, Hashable, Identifiable {
         oldPath = oldPath.map { prefix + $0 }
     }
 
+    /// The counts git gave with a changed file; binary files have none.
     package init(change: FileChange) {
         self.init(
             path: change.path,

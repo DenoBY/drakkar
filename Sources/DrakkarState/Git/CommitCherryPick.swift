@@ -3,7 +3,7 @@ import Foundation
 
 /// Cherry-pick of a commit's menu in the Git log: the commit applied onto the branch of the main checkout.
 package enum CommitCherryPick {
-    /// Applies `commit` onto the branch of `project`'s main checkout.
+    /// Applies `commit` onto the branch of the main checkout of `project`.
     ///
     /// - Parameters:
     ///   - commit: The full hash.

@@ -1245,9 +1245,11 @@ final class GitLogPanel: FlippedView {
         var height: CGFloat
     }
 
-    /// Lays out the filter bar as a wrapping row: the search gives up room down to its least width, then
-    /// the chips and the count that still do not fit move to lines below, so none reaches the details. The
-    /// button keeps the right end of the first line, 8 from what stands before it.
+    /// Lays out the filter bar as a wrapping row.
+    ///
+    /// The search gives up room down to its least width, then the chips and the count that still do not fit move to
+    /// lines below, so none reaches the details. The button keeps the right end of the first line, 8 from what
+    /// stands before it.
     ///
     /// - Parameters:
     ///   - width: The log column's width.
@@ -1289,7 +1291,8 @@ final class GitLogPanel: FlippedView {
             chips: [],
             count: nil,
             button: button > 0
-                ? NSRect(x: width - pad - button, y: (Dims.filterBar - button) / 2, width: button, height: button) : nil,
+                ? NSRect(x: width - pad - button, y: (Dims.filterBar - button) / 2, width: button, height: button)
+                : nil,
             height: Dims.filterBar + CGFloat(line) * pitch
         )
         var x = pad + searchWidth
@@ -2121,6 +2124,13 @@ extension ReviewFile {
     /// against the first parent only, so they would not be the merge's own lines.
     fileprivate init(uncounted entry: GitFileEntry) {
         // Text whose lines are not counted shows nothing where the counts go.
-        self.init(path: entry.path, oldPath: entry.oldPath, kind: entry.kind, additions: 0, deletions: 0, unreadable: .notUTF8)
+        self.init(
+            path: entry.path,
+            oldPath: entry.oldPath,
+            kind: entry.kind,
+            additions: 0,
+            deletions: 0,
+            unreadable: .notUTF8
+        )
     }
 }

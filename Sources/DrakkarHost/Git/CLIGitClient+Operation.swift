@@ -367,7 +367,8 @@ extension CLIGitClient {
         // A rebase that replays a merge stops with `MERGE_HEAD` as well: the rebase is what goes on.
         if let rebase = Self.rebase(in: paths[0], step: "msgnum", total: "end") { return rebase }
         if let rebase = Self.rebase(in: paths[1], step: "next", total: "last") { return rebase }
-        if FileManager.default.fileExists(atPath: paths[2]), let head = try await revision("MERGE_HEAD", in: repository) {
+        if FileManager.default.fileExists(atPath: paths[2]), let head = try await revision("MERGE_HEAD", in: repository)
+        {
             return Stopped(kind: .merge, incoming: head)
         }
         guard FileManager.default.fileExists(atPath: paths[4]),

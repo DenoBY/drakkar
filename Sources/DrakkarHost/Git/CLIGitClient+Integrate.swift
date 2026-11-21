@@ -52,7 +52,11 @@ extension CLIGitClient {
         if let stop = try await operationInProgress(in: repository) {
             // git stops on a pick that leaves nothing to commit, as when the branch has its changes already:
             // nothing of it is worth a commit, so it is undone.
-            let staged = try await git(["diff", "--cached", "--quiet", "HEAD", "--"], in: repository, accepting: [0, 1])
+            let staged = try await git(
+                ["diff", "--cached", "--quiet", "HEAD", "--"],
+                in: repository,
+                accepting: [0, 1]
+            )
             if stop.kind == .cherryPick, stop.unmergedPaths.isEmpty, staged.succeeded {
                 try await git(["cherry-pick", "--abort"], in: repository)
                 return .empty
