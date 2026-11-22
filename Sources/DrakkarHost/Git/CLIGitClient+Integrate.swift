@@ -25,9 +25,12 @@ extension CLIGitClient {
             rebases
             ? !status.stashablePaths.isEmpty
             : try await updateMeetsUncommitted(status, at: commit, in: repository)
-        // By name, so a merge commit names the branch as git's own message does.
+        // By name, so a merge commit names the branch as git's own message does. A fast-forward goes as
+        // `merge --ff-only` for Rebase too: `git rebase` refuses any unstaged change, while the merge moves past those
+        // the target does not touch, so only the ones it does are set aside.
+        let command = rebases ? ["rebase"] : (mode == .rebase ? ["merge", "--ff-only"] : ["merge", "--no-edit"])
         let arguments =
-            (mode == .rebase ? ["rebase"] : ["merge", "--no-edit"])
+            command
             // The flag either way: the user's `merge.autoStash` or `rebase.autoStash` must not decide it.
             + [stashes ? "--autostash" : "--no-autostash", "--quiet", target]
         let stashBefore = try await stashTop(in: repository)

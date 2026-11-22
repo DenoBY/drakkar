@@ -59,6 +59,8 @@ package enum Metrics {
     package static let menuHeaderHeight = Scale.length(26)
     /// Width of the menu of a sidebar row.
     package static let rowMenuWidth = Scale.length(240)
+    /// Widest the menu of one branch in the title bar grows to fit `Merge '…' into 'main'` (board Main, branch menu).
+    package static let branchMenuMaxWidth = Scale.length(360)
     /// Width of the tab context menu.
     package static let tabMenuWidth = Scale.length(230)
     /// Width of the "+" new tab menu.

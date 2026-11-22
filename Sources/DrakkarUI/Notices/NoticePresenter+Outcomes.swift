@@ -400,7 +400,7 @@ extension NoticePresenter {
         var face = NoticeFace(
             mark: .dot(report.keptStash == nil ? .done : .waiting),
             title: report.title,
-            text: report.detail
+            text: report.detail.isEmpty ? nil : report.detail
         )
         face.links = links(actions, of: notice, inHistory)
         return face

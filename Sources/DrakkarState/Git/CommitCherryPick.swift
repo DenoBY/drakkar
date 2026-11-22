@@ -31,10 +31,11 @@ package enum CommitCherryPick {
             case .stopped(let operation):
                 return .stopped(operation)
             case .done(let head):
-                let files = try await details.numstat(from: "\(head)^", to: head, in: root)
+                // The pick is done: a count that fails only leaves the files out.
+                let files = try? await details.numstat(from: "\(head)^", to: head, in: root)
                 let report = GitActionReport(
                     title: "Cherry-picked \(short) into \(current)",
-                    detail: GitText.count(files.count, "file"),
+                    detail: files.map { GitText.count($0.count, "file") } ?? "",
                     showsCommits: true
                 )
                 return .done(report)

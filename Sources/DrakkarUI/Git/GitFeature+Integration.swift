@@ -6,7 +6,7 @@ import DrakkarState
 /// Rebase and Merge of a branch's menu in the title bar: the branch of the main checkout takes another one in.
 extension GitFeature {
     /// The narrowest and widest the menu of one branch in the title bar may be: it fits its longest row.
-    static let branchMenuWidths = Metrics.rowMenuWidth...Scale.length(360)
+    static let branchMenuWidths = Metrics.rowMenuWidth...Metrics.branchMenuMaxWidth
 
     /// `Rebase 'main' onto 'feature/login'` and `Merge 'feature/login' into 'main'`, in that order; none for
     /// the current branch or on a detached HEAD.

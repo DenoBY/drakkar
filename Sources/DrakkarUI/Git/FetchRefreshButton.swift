@@ -71,7 +71,6 @@ private final class TurningIconView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: side, height: side))
         wantsLayer = true
         shape.fillColor = nil
-        shape.strokeColor = Theme.Color.textMuted.nsColor.cgColor
         shape.lineCap = .round
         shape.lineJoin = .round
         layer?.addSublayer(shape)
@@ -109,7 +108,20 @@ private final class TurningIconView: NSView {
         var flip = CGAffineTransform(translationX: 0, y: bounds.height).scaledBy(x: scale, y: -scale)
         shape.path = icon.path.copy(using: &flip)
         shape.lineWidth = icon.strokeWidth * scale
+        paint()
         CATransaction.commit()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        paint()
+    }
+
+    /// The stroke in the view's own appearance: a layer's colour is a fixed `CGColor` and does not follow it.
+    private func paint() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            shape.strokeColor = Theme.Color.textMuted.nsColor.cgColor
+        }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }

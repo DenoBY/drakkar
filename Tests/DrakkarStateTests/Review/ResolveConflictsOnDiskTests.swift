@@ -103,7 +103,10 @@ struct ResolveConflictsOnDiskTests {
             return
         }
         #expect(facts.into == target)
-        #expect(facts.refusal == .parentStopped(parent: "parent", noun: "rebase"))
+        guard case .parentStopped("parent", .rebase) = facts.refusal else {
+            Issue.record("expected the parent's rebase, got \(String(describing: facts.refusal))")
+            return
+        }
         #expect(facts.refusal?.note == "Parent is rebasing")
     }
 }

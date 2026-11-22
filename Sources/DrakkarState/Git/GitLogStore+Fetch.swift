@@ -14,8 +14,8 @@ extension GitLogStore {
         guard !isFetching, let project else { return }
         isFetching = true
         defer { isFetching = false }
-        // Cleared first, so a failure like the last one is shown again.
-        project.notice = nil
+        // The last failure cleared first, so a failure like it is shown again; another notice stays.
+        if case .fetchFailed = project.notice { project.notice = nil }
         var lines: [String] = []
         for name in projectOrder {
             guard let store = store(of: name), store.repository.isGit else { continue }

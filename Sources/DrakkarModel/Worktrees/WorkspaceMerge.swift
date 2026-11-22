@@ -34,9 +34,9 @@ package enum MergeRefusal: Sendable, Hashable, Codable {
     /// The branch adds a symbolic link at an agent root, such as `.claude`, that the target does not
     /// have: git would put it in place of the target's own ignored files there, which would be lost.
     case addsAgentFileLink(path: String, target: String)
-    /// A merge, rebase or cherry-pick (`noun`, as ``GitOperation/Kind/noun`` says) stopped halfway in the parent
-    /// workspace `parent`: git would merge into it unfinished.
-    case parentStopped(parent: String, noun: String)
+    /// A merge, rebase or cherry-pick (`kind`) stopped halfway in the parent workspace `parent`: git would merge into
+    /// it unfinished.
+    case parentStopped(parent: String, kind: GitOperation.Kind)
     /// The branch the workspace was made from is checked out in `place`, another workspace or folder: moving
     /// it would leave that folder's files behind, and merging there would go under its agent.
     case checkedOutElsewhere(branch: String, place: String)
@@ -51,8 +51,8 @@ package enum MergeRefusal: Sendable, Hashable, Codable {
         case .addsAgentFileLink(let path, let target):
             "The branch adds \(path) as a link — merging it would replace \(target)'s own \(path) and lose "
                 + "its files. Remove the link from the branch first"
-        case .parentStopped(let parent, let noun):
-            "\(parent) is in the middle of a \(noun) — finish or abort it first"
+        case .parentStopped(let parent, let kind):
+            "\(parent) is in the middle of a \(kind.noun) — finish or abort it first"
         case .checkedOutElsewhere(let branch, let place): "\(branch) is checked out in \(place)"
         case .targetAgentWorking(let name, .changes(let paths)):
             "\(name)'s agent is working on \(Self.listed(paths)), which this merge changes — try again "
@@ -74,12 +74,9 @@ package enum MergeRefusal: Sendable, Hashable, Codable {
         switch self {
         case .parentHasUncommittedChanges: "Commit parent first"
         case .addsAgentFileLink: "Remove the link first"
-        case .parentStopped(_, let noun):
-            switch noun {
-            case "merge": "Parent is merging"
-            case "rebase": "Parent is rebasing"
-            default: "Parent is cherry-picking"
-            }
+        case .parentStopped(_, .merge): "Parent is merging"
+        case .parentStopped(_, .rebase): "Parent is rebasing"
+        case .parentStopped(_, .cherryPick): "Parent is cherry-picking"
         case .checkedOutElsewhere(_, let place): "Checked out in \(place)"
         case .targetAgentWorking: "Agent is working"
         }

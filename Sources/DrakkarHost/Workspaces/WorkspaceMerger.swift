@@ -155,7 +155,7 @@ struct WorkspaceMerger: Sendable {
         guard target.isParent else { return nil }
         if let stopped = try await git.operationInProgress(in: target.folder, status: nil) {
             let parent = request.parentName ?? target.folder.lastPathComponent
-            return .parentStopped(parent: parent, noun: stopped.kind.noun)
+            return .parentStopped(parent: parent, kind: stopped.kind)
         }
         return uncommitted > 0 ? .parentHasUncommittedChanges : nil
     }

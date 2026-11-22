@@ -49,8 +49,8 @@ package enum BranchIntegration {
                 let detail: String
                 if merges {
                     var counts = [GitText.count(commits, "commit")]
-                    if let before {
-                        let files = try await details.numstat(from: before, to: "HEAD", in: root)
+                    // The merge is done: a count that fails only leaves the files out.
+                    if let before, let files = try? await details.numstat(from: before, to: "HEAD", in: root) {
                         counts.append(GitText.count(files.count, "file"))
                     }
                     detail = counts.joined(separator: ", ")

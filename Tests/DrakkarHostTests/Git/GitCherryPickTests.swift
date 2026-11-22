@@ -84,4 +84,44 @@ struct GitCherryPickTests {
         #expect(try await git.continueOperation(again, in: repo.url) == nil)
         #expect(try await repo.git("log", "-1", "--format=%s") == "clash")
     }
+
+    @Test("A range picked in a terminal goes on past its stop: Continue picks the rest, Abort ends it")
+    func range() async throws {
+        let picking = try await picking()
+        let repo = picking.repo
+        try await repo.git("switch", "--quiet", "topic")
+        try repo.write("q.txt", "after\n")
+        let after = try await repo.commitAll("after")
+        try await repo.git("switch", "--quiet", "main")
+        let head = try await git.revision("HEAD", in: repo.url)
+        let range = "\(picking.pick)^..\(after)"
+        // git stops on the conflicts of the second pick and exits with an error.
+        _ = try? await repo.git("cherry-pick", range)
+        guard let stop = try await git.operationInProgress(in: repo.url) else {
+            Issue.record("expected a stop")
+            return
+        }
+        #expect(stop.kind == .cherryPick)
+        try repo.write("a.txt", "both\n")
+        #expect(try await git.continueOperation(stop, in: repo.url) == nil)
+        let subjects = try await repo.git("log", "--format=%s", "-4").split(separator: "\n")
+        #expect(subjects == ["after", "clash", "pick", "main work"])
+
+        // Resolved and committed by hand, the range still waits: a stop between its picks.
+        try await repo.git("reset", "--quiet", "--hard", head ?? "HEAD")
+        _ = try? await repo.git("cherry-pick", range)
+        try repo.write("a.txt", "both\n")
+        try await repo.git("commit", "--quiet", "-a", "--no-edit")
+        guard let between = try await git.operationInProgress(in: repo.url) else {
+            Issue.record("expected the range to wait")
+            return
+        }
+        #expect(between.kind == .cherryPick)
+        #expect(between.conflictedPaths.isEmpty)
+        // git does not rewind past a commit made by hand: Abort ends the range and keeps what was committed.
+        let committed = try await git.revision("HEAD", in: repo.url)
+        try await git.abort(between, in: repo.url)
+        #expect(try await git.operationInProgress(in: repo.url) == nil)
+        #expect(try await git.revision("HEAD", in: repo.url) == committed)
+    }
 }

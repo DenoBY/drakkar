@@ -260,17 +260,23 @@ extension CLIGitClient {
         if !current.unmergedPaths.isEmpty {
             try await git(["add"] + Self.pathspec(current.unmergedPaths), in: repository)
         }
-        if !current.isRebase {
+        // A range picked in a terminal goes on through git's sequencer: a commit would conclude only the pick it
+        // stopped at and leave the rest waiting.
+        let sequenced = try await sequencerPick(in: repository) != nil
+        let picksRange = current.kind == .cherryPick && sequenced
+        if !current.isRebase, !picksRange {
             // A commit concludes a merge, and a cherry-pick with the picked commit's message and author.
             try await git(["commit", "--no-edit", "--quiet"], in: repository)
             return try await operationInProgress(in: repository)
         }
-        let result = try await git(["rebase", "--continue"], in: repository, accepting: [0, 1])
+        let command = picksRange ? "cherry-pick" : "rebase"
+        let result = try await git([command, "--continue"], in: repository, accepting: [0, 1])
         let after = try await operationInProgress(in: repository)
-        // Exit status 1 is also a stop on the conflicts of a later commit: the rebase goes on, nothing failed.
+        // Exit status 1 is also a stop on the conflicts of a later commit: the rebase or the range goes on, nothing
+        // failed.
         if !result.succeeded, after?.unmergedPaths.isEmpty ?? true {
             throw GitError.commandFailed(
-                command: "rebase",
+                command: command,
                 status: result.status,
                 message: Self.firstLine(result.stderrText)
             )
@@ -371,17 +377,41 @@ extension CLIGitClient {
         {
             return Stopped(kind: .merge, incoming: head)
         }
-        guard FileManager.default.fileExists(atPath: paths[4]),
+        if FileManager.default.fileExists(atPath: paths[4]),
             let picked = try await revision("CHERRY_PICK_HEAD", in: repository)
+        {
+            return Stopped(kind: .cherryPick, incoming: picked)
+        }
+        // Between the picks of a range: the stop was resolved and committed by hand, the rest waits for
+        // `git cherry-pick --continue`. The stop is named by the first pick git still lists.
+        guard let next = Self.firstPick(inSequencer: paths[5]),
+            let picked = try await revision(next + "^{commit}", in: repository)
         else { return nil }
         return Stopped(kind: .cherryPick, incoming: picked)
     }
 
-    /// Where git keeps `rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `REBASE_HEAD` and `CHERRY_PICK_HEAD` for the
-    /// working copy; asked once.
+    /// The first commit git's sequencer still lists for a cherry-pick of a range, `nil` when no range is picked.
+    func sequencerPick(in repository: URL) async throws -> String? {
+        Self.firstPick(inSequencer: try await statePaths(in: repository)[5])
+    }
+
+    /// The commit of the first line of `folder/todo` when it is a `pick`; `nil` for no sequencer, an empty one or a
+    /// revert, which git keeps there too.
+    private static func firstPick(inSequencer folder: String) -> String? {
+        guard let data = FileManager.default.contents(atPath: folder + "/todo"),
+            let text = String(bytes: data, encoding: .utf8)
+        else { return nil }
+        let line = text.split(whereSeparator: \.isNewline).first { !$0.hasPrefix("#") && !$0.isEmpty }
+        let words = line?.split(separator: " ") ?? []
+        guard words.count > 1, words[0] == "pick" || words[0] == "p" else { return nil }
+        return String(words[1])
+    }
+
+    /// Where git keeps `rebase-merge`, `rebase-apply`, `MERGE_HEAD`, `REBASE_HEAD`, `CHERRY_PICK_HEAD` and `sequencer`
+    /// for the working copy; asked once.
     private func statePaths(in repository: URL) async throws -> [String] {
         if let known = operationCache.statePaths(of: repository) { return known }
-        let names = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD"]
+        let names = ["rebase-merge", "rebase-apply", "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "sequencer"]
         let printed = try await git(["rev-parse"] + names.flatMap { ["--git-path", $0] }, in: repository)
         let paths = printed.stdoutText.split(whereSeparator: \.isNewline).map { line in
             // Printed relative to the working directory when the git directory is inside it.

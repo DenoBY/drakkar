@@ -55,6 +55,24 @@ struct GitIntegrateTests {
         #expect(try String(contentsOf: repo.url.appending(path: "notes.txt"), encoding: .utf8) == "mine\n")
     }
 
+    @Test("Rebase onto a branch ahead moves forward past an unstaged change it does not meet, which stays in place")
+    func rebaseFastForwardKeepsChanges() async throws {
+        let repo = try await TempRepository()
+        try repo.write("a.txt", "base\n")
+        try repo.write("notes.txt", "base\n")
+        try await repo.commitAll("init")
+        try await repo.git("switch", "--quiet", "-c", "topic")
+        try repo.write("t.txt", "topic\n")
+        try await repo.commitAll("topic")
+        try await repo.git("switch", "--quiet", "main")
+        try repo.write("notes.txt", "mine\n")
+        let outcome = try await git.integrate(.rebase, "topic", in: repo.url)
+        #expect(outcome == .done(uncommitted: .nothingToRestore))
+        #expect(try await git.revision("HEAD", in: repo.url) == git.revision("topic", in: repo.url))
+        #expect(try await git.status(in: repo.url).branch == "main")
+        #expect(try String(contentsOf: repo.url.appending(path: "notes.txt"), encoding: .utf8) == "mine\n")
+    }
+
     @Test("A branch already in the history is up to date for both, and nothing moves")
     func upToDate() async throws {
         let repo = try await forked()
