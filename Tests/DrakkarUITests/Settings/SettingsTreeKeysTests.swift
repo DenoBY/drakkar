@@ -19,7 +19,8 @@ struct SettingsTreeKeysTests {
         ]
         state.keep(files: paths.map { AutomationFileRow(path: $0, isExecutable: false) }, of: "a")
         state.expanded = ["a"]
-        state.expandedFolders = Set(["data", "data/deep", "skills/s/docs"].map { AutomationsPageState.textKey("a", $0) })
+        let open = ["data", "data/deep", "skills/s/docs"]
+        state.expandedFolders = Set(open.map { AutomationsPageState.textKey("a", $0) })
         state.select(slug: "a")
         return state
     }

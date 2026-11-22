@@ -35,11 +35,12 @@ enum GitLogFetchScenario {
             await s.app.store.saveSettings(settings)
             let repo = try await s.disk.makeGitRepository("shop")
             let remote = s.root.url.appending(path: "repos/shop.git", directoryHint: .isDirectory)
-            _ = try await s.disk.git(["init", "-q", "--bare", "--initial-branch=main", remote.path(percentEncoded: false)], in: repo)
-            _ = try await s.disk.git(["remote", "add", "origin", remote.path(percentEncoded: false)], in: repo)
+            let remotePath = remote.path(percentEncoded: false)
+            _ = try await s.disk.git(["init", "-q", "--bare", "--initial-branch=main", remotePath], in: repo)
+            _ = try await s.disk.git(["remote", "add", "origin", remotePath], in: repo)
             _ = try await s.disk.git(["push", "-q", "--set-upstream", "origin", "main"], in: repo)
             let clone = s.root.url.appending(path: "repos/shop-elsewhere", directoryHint: .isDirectory)
-            _ = try await s.disk.git(["clone", "-q", remote.path(percentEncoded: false), clone.path(percentEncoded: false)], in: repo)
+            _ = try await s.disk.git(["clone", "-q", remotePath, clone.path(percentEncoded: false)], in: repo)
             _ = try await s.disk.git(["config", "user.name", "Ann Lee"], in: clone)
             _ = try await s.disk.git(["config", "user.email", "ann@drakkar.dev"], in: clone)
             return (repo, clone, remote)
@@ -53,7 +54,8 @@ enum GitLogFetchScenario {
             try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
             let button = try fetchButton(in: window, s: s)
             try UIProbe.requireWhole(button, "Fetch and refresh")
-            try s.check(button.toolTip == "Fetch and refresh", "the tooltip Fetch and refresh", got: button.toolTip ?? "none")
+            let tip = button.toolTip ?? "none"
+            try s.check(tip == "Fetch and refresh", "the tooltip Fetch and refresh", got: tip)
         }
 
         try await s.prepare("Elsewhere, push \(theirs) to origin") {

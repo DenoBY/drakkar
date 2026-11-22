@@ -19,9 +19,8 @@ struct GitLogFetchTests {
         try await disk.git("init", "--quiet", "--bare", "--initial-branch=main", in: remote)
         try await disk.git("remote", "add", "origin", remote.path(percentEncoded: false), in: repo)
         try await disk.git("push", "--quiet", "--set-upstream", "origin", "main", in: repo)
-        try await disk.git(
-            "clone", "--quiet", remote.path(percentEncoded: false), theirs.path(percentEncoded: false), in: disk.base
-        )
+        let from = remote.path(percentEncoded: false)
+        try await disk.git("clone", "--quiet", from, theirs.path(percentEncoded: false), in: disk.base)
         return theirs
     }
 
