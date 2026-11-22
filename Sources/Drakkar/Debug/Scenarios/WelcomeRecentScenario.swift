@@ -106,8 +106,9 @@ enum WelcomeRecentScenario {
         try await s.step("Right-click \(project)") {
             try s.user.rightClick(try row(of: project, in: welcome, s: s))
         } expect: {
+            // The rows of a menu just shown have no frame until the next layout pass, and the click needs them.
             try ScenarioCheckFailure.requireEqual(
-                s.ui.menuItems(in: welcome).compactMap { $0.accessibilityLabel() },
+                s.ui.menuItems(in: welcome).filter(UIProbe.isOnScreen).compactMap { $0.accessibilityLabel() },
                 [
                     "Open", "Reveal in Finder", "Copy path", "Move to group", "Rename…", "Workspace settings…",
                     "Remove from list", "Move to Trash…",
