@@ -34,6 +34,8 @@ struct SimulationReport {
     var parsedTotal = 0
     /// Terminal bytes parsed in each whole second of the run.
     var parsedAfter: [Int: Int] = [:]
+    /// From the PTY's write of each chunk to its arrival at the client, when the simulation measures them.
+    var deliveries: [Duration] = []
 }
 
 /// A terminal flood from a host to a client over a `Path`, stepped in fixed time.
@@ -61,6 +63,10 @@ struct Simulation {
     var policy = OutboundQueue.StreamPolicy.dropsWhenLagging
     /// When the path's bandwidth changes, and to what.
     var bandwidthChange: (at: Duration, bandwidth: Double)?
+    /// When the path's round trip changes, and to what.
+    var rttChange: (at: Duration, rtt: Duration)?
+    /// Whether the report has the delivery time of each chunk.
+    var measuresDeliveries = false
     var sampleWindowEvery: Duration = .milliseconds(500)
     /// The numbers of parsed chunks that are never confirmed, from 1: a consumer that loses credits.
     var unconfirmedChunks: Set<Int> = []
@@ -89,6 +95,10 @@ struct Simulation {
         var now = Duration.zero
         while now <= end {
             if let change = bandwidthChange, now >= change.at { down.bandwidth = change.bandwidth }
+            if let change = rttChange, now >= change.at {
+                down.delay = change.rtt / 2
+                up.delay = change.rtt / 2
+            }
             // Host: what arrived from the client.
             for frame in up.arrived(by: now) {
                 switch try? host.core.receive(frame, at: now) {
@@ -105,7 +115,7 @@ struct Simulation {
                 producerDebt += producerRate * step.seconds
                 while producerDebt >= Double(chunkSize) {
                     producerDebt -= Double(chunkSize)
-                    host.write(chunkSize, at: now)
+                    host.write(chunkSize, at: now, recording: measuresDeliveries)
                 }
             }
             if now >= nextPing {
@@ -128,6 +138,9 @@ struct Simulation {
                 switch try? client.core.receive(frame, at: now) {
                 case .chunk(let chunk, _):
                     client.terminal.append(chunk)
+                    if !chunk.flags.contains(.snapshot), let writtenAt = host.writtenAt[chunk.offset] {
+                        report.deliveries.append(now - writtenAt)
+                    }
                 case .rpc(let json):
                     let sentAt = Duration.nanoseconds(Int64(String(bytes: json, encoding: .utf8) ?? "") ?? 0)
                     if sentAt >= .seconds(1), sentAt < ctrlCAt { report.rpcLatencies.append(now - sentAt) }
@@ -195,6 +208,8 @@ private struct HostSide {
     var epoch: UInt32 = 0
     var offset: UInt64 = 0
     var childAlive = true
+    /// When the PTY wrote the chunk at each offset, if recorded.
+    var writtenAt: [UInt64: Duration] = [:]
 
     init(core: ConnectionCore, policy: OutboundQueue.StreamPolicy) {
         self.core = core
@@ -207,8 +222,9 @@ private struct HostSide {
         DataChunk(stream: 1, epoch: epoch, offset: offset, flags: flags, bytes: Array(repeating: 0x61, count: size))
     }
 
-    mutating func write(_ size: Int, at now: Duration) {
+    mutating func write(_ size: Int, at now: Duration, recording: Bool) {
         core.enqueue(.data(chunk(size)), at: now)
+        if recording { writtenAt[offset] = now }
         offset += UInt64(size)
     }
 }
@@ -261,7 +277,7 @@ private struct ClientSide {
 
 private struct Link {
     var bandwidth: Double
-    let delay: Duration
+    var delay: Duration
     var freeAt = Duration.zero
     var transit: [(arrival: Duration, frame: Frame)] = []
     var head = 0

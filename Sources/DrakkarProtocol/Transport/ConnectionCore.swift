@@ -49,9 +49,6 @@ package struct ConnectionCore: Sendable {
     private var pings: [UInt64: PingRecord] = [:]
     private var nextNonce: UInt64 = 1
     private var unansweredPings = 0
-    /// The PING of the round-trip probe in flight: no second probe goes out until it is answered or its
-    /// hold runs out.
-    private var probe: UInt64?
     private var inbound: [UInt32: Inbound] = [:]
     private var leases: [UInt64: Lease] = [:]
     private var nextLease: UInt64 = 1
@@ -63,7 +60,7 @@ package struct ConnectionCore: Sendable {
         self.configuration = configuration
         queue = OutboundQueue(lagAge: configuration.lagAge)
         window = AdaptiveWindow(configuration: configuration.window)
-        credits = CreditReporter(threshold: configuration.creditThreshold)
+        credits = CreditReporter(threshold: configuration.creditThreshold, interval: configuration.creditInterval)
     }
 
     /// The most counted bytes the peer may have unconfirmed.
@@ -108,10 +105,9 @@ package struct ConnectionCore: Sendable {
     package mutating func prepare(at now: Duration) -> [UInt32] {
         window.settleProbe(at: now)
         let lagging = queue.dropLagging(windowSize: window.size, at: now)
-        // A probe whose hold ran out without an answer gives way to the next one.
-        if !window.needsRTTProbe(at: now) { probe = nil }
-        if window.needsRTTProbe(at: now), window.inFlight == 0, probe == nil {
-            probe = sendPing(at: now)
+        if window.awaitsProbe(at: now), window.inFlight == 0 {
+            sendPing(at: now)
+            window.probeSent()
         }
         return lagging
     }
@@ -146,14 +142,14 @@ package struct ConnectionCore: Sendable {
     /// DATA that may start lagging, a probe hold that may run out, streams nobody asked for.
     package func needsTick(at now: Duration) -> Bool {
         credits.hasUnreported || queue.hasDroppableData
-            || (window.needsRTTProbe(at: now) && queue.queuedDataBytes > 0)
+            || (window.awaitsProbe(at: now) && queue.queuedDataBytes > 0)
             || inbound.values.contains { !$0.isOpen }
     }
 
     /// Confirms processed bytes below the threshold and gives up on streams nobody asked for
     /// within `orphanTimeout`.
     package mutating func tick(at now: Duration) {
-        if let credit = credits.flush() { queue.enqueue(.credit(credit), at: now) }
+        if let credit = credits.flush(at: now) { queue.enqueue(.credit(credit), at: now) }
         for (stream, state) in inbound {
             switch state {
             case .orphaned(let chunks, let since) where now - since > configuration.orphanTimeout:
@@ -167,13 +163,11 @@ package struct ConnectionCore: Sendable {
         }
     }
 
-    @discardableResult
-    private mutating func sendPing(at now: Duration) -> UInt64 {
+    private mutating func sendPing(at now: Duration) {
         let nonce = nextNonce
         nextNonce += 1
         pings[nonce] = PingRecord(sentAt: now, inFlight: window.inFlight)
         queue.enqueue(.ping(Ping(nonce: nonce, sentAtMonotonicNanos: now.nanoseconds)), at: now)
-        return nonce
     }
 
     // MARK: - Receiving
@@ -204,7 +198,6 @@ package struct ConnectionCore: Sendable {
             // The transport keeps order: the PINGs before this one will never be answered.
             pings = pings.filter { $0.key > pong.nonce }
             unansweredPings = 0
-            if let probe, probe <= pong.nonce { self.probe = nil }
             let roundTrip = now - record.sentAt
             window.rttSample(roundTrip, inFlightAtSend: record.inFlight, at: now)
             return .roundTrip(roundTrip)
@@ -321,7 +314,7 @@ package struct ConnectionCore: Sendable {
 
     @discardableResult
     private mutating func confirm(_ count: Int, at now: Duration) -> Bool {
-        guard count > 0, let credit = credits.consume(count) else { return false }
+        guard count > 0, let credit = credits.consume(count, at: now) else { return false }
         queue.enqueue(.credit(credit), at: now)
         return true
     }

@@ -8,8 +8,8 @@
 
     extension HostSuites {
         /// A server's terminal over ssh on a slow link (tc netem in its own container): input overtakes a flood,
-        /// a call does not wait behind it, and the screen stops soon after Ctrl-C; on a lossy link the output
-        /// comes whole within each epoch.
+        /// a call does not wait behind it, and the screen stops soon after Ctrl-C; an echo does not wait for a
+        /// probe of the round trip; on a lossy link the output comes whole within each epoch.
         @Suite(HangGuard.linuxHost, .serialized)
         struct ShapedLinkTests {
             static let size = TerminalSize(cols: 100, rows: 30)
@@ -47,6 +47,34 @@
                 #expect(call <= callBound, "a call took \(call) during the flood")
                 #expect(stopped <= stopBound, "the screen stopped \(stopped) after Ctrl-C")
                 ShapedLinkReport.record("call during the flood \(call), screen stopped \(stopped) after Ctrl-C")
+                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+            }
+
+            @Test
+            func echoDoesNotWaitForARoundTripProbe() async throws {
+                let delay = Duration.milliseconds(50)
+                let link = try await ShapedLink.start(netem: "delay 50ms")
+                defer { Task { await link.remove() } }
+                let client = try await link.connectedClient()
+                // A spinner keeps output in flight, as Claude's does, so the probe of the round trip finds the flight
+                // busy; typing goes on past the first probe, ten seconds after the first round trip.
+                let id = try await open(["sh", "-c", "while :; do printf .; sleep 0.01; done & exec cat"], on: client)
+                let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
+                #expect(await eventually { screen.text.contains("...") })
+                var echoes: [Duration] = []
+                let started = ContinuousClock.now
+                while ContinuousClock.now - started < .seconds(13) {
+                    let typed = ContinuousClock.now
+                    try screen.type("x")
+                    let count = echoes.count + 1
+                    #expect(await eventually(every: .milliseconds(1)) { screen.text.count { $0 == "x" } >= count })
+                    echoes.append(ContinuousClock.now - typed)
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                let slowest = echoes.max() ?? .zero
+                // The way back and room for ssh and Docker; a probe that held the echo added a drain and a round trip.
+                #expect(slowest <= delay * 2, "the slowest of \(echoes.count) echoes took \(slowest)")
+                ShapedLinkReport.record("slowest of \(echoes.count) echoes \(slowest)")
                 _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
             }
 

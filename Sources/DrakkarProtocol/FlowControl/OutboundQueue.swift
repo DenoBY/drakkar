@@ -191,8 +191,9 @@ package struct OutboundQueue: Sendable {
     package mutating func next(window: inout AdaptiveWindow, at now: Duration) -> Frame? {
         if !input.isEmpty { return input.removeFirst() }
         if !control.isEmpty { return takeControl() }
+        let backlog = hasLagged(at: now) ? Int.max : queuedDataBytes
         if let snapshot = snapshots.first {
-            guard window.allows(snapshot.bytes.count, at: now) else { return nil }
+            guard window.allows(snapshot.bytes.count, backlog: backlog, at: now) else { return nil }
             window.sent(snapshot.bytes.count, at: now)
             return .data(snapshots.removeFirst())
         }
@@ -203,7 +204,9 @@ package struct OutboundQueue: Sendable {
                 streams[stream]?.inRotation = false
                 continue
             }
-            guard window.allows(size, at: now), let chunk = streams[stream]?.removeFirst() else { return nil }
+            guard window.allows(size, backlog: backlog, at: now), let chunk = streams[stream]?.removeFirst() else {
+                return nil
+            }
             _ = rotation.removeFirst()
             if chunk.flags.contains(.end), streams[stream]?.isEmpty == true {
                 // A stream id is not used again on a connection: its queue goes with its last chunk.
@@ -216,10 +219,16 @@ package struct OutboundQueue: Sendable {
             window.sent(size, at: now)
             return .data(chunk)
         }
-        // A stream that lagged a moment ago is a flood: its empty queue shows the drop, not a
-        // sender short of data, and the window must keep measuring the path.
-        if lastLagDropAt.map({ now - $0 > lagAge }) ?? true { window.markAppLimited() }
+        if !hasLagged(at: now) { window.markAppLimited() }
         return nil
+    }
+
+    /// Whether a terminal stream lagged a moment ago.
+    ///
+    /// That is a flood, whose queue shows the drop rather than a sender short of data: the window must keep measuring
+    /// the path, and a probe must hold the flood.
+    private func hasLagged(at now: Duration) -> Bool {
+        lastLagDropAt.map { now - $0 <= lagAge } ?? false
     }
 
     /// Drops the queued DATA of terminal streams that fell behind.

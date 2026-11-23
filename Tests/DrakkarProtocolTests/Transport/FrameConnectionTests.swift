@@ -452,6 +452,31 @@ struct ConnectionCoreTests {
         #expect(beats == [true, true, false])
     }
 
+    @Test func smallChunkIsConfirmedAtOnceAndTheNextOnTheTimer() throws {
+        var core = ConnectionCore(role: .client)
+        let lease = core.openInbound(1, at: .zero).lease
+        let first = chunk(1, 0, kibibytes: 1)
+        let second = chunk(1, 1, kibibytes: 1)
+        _ = try core.receive(.data(first), at: .zero)
+        _ = try core.receive(.data(second), at: .zero)
+        var credits: [Credit] = []
+        func send(at now: Duration) {
+            while let frame = core.next(at: now) {
+                if case .credit(let credit) = frame { credits.append(credit) }
+            }
+        }
+        let atOnce = core.processed(first, lease: lease, at: .milliseconds(1))
+        send(at: .milliseconds(1))
+        // A CREDIT went out a moment ago: the next waits for the timer.
+        let soon = core.processed(second, lease: lease, at: .milliseconds(2))
+        #expect(atOnce)
+        #expect(!soon)
+        #expect(core.needsTick(at: .milliseconds(2)))
+        core.tick(at: .milliseconds(27))
+        send(at: .milliseconds(27))
+        #expect(credits == [Credit(consumed: 1024), Credit(consumed: 2048)])
+    }
+
     @Test func releasedLeaseConfirmsWhatItWasGivenOnlyOnce() throws {
         var core = ConnectionCore(role: .client)
         let lease = core.openInbound(1, at: .zero).lease

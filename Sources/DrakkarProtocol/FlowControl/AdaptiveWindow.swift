@@ -13,9 +13,11 @@
 /// - `minRTT` is the smallest PING round trip sent with nothing in flight: a PING behind DATA
 ///   measures the queue, and taking such samples would grow the window without end. When the
 ///   minimum gets old during a long flood, the window asks for a probe: the sender lets the
-///   flight drain and pings. A flight that does not drain within `max(2 × minRTT, probeDrainLimit)`
-///   lifts the hold, and the old minimum stands for another `rttSpan`: a receiver that confirms
-///   slowly must not stop the stream.
+///   flight drain, pings, and goes on at once, since bytes behind the PING do not delay it. A
+///   flight that does not drain within `max(2 × minRTT, probeDrainLimit)` lifts the hold, and the
+///   old minimum stands for another `rttSpan`: a receiver that confirms slowly must not stop the
+///   stream. A sender with little to send is not held at all: it does not keep the path full, and
+///   the echo of a typed character would wait a round trip or two.
 /// - Until the rate stops growing, the window is `startupGain` times larger, so a long path
 ///   fills in a few round trips rather than dozens.
 ///
@@ -54,6 +56,8 @@ package struct AdaptiveWindow: Sendable {
     private var minRTTAt: Duration = .zero
     /// When DATA is next held for a probe.
     private var probeDueAt: Duration = .zero
+    /// The `probeDueAt` whose probe PING went out.
+    private var probedFor: Duration?
     private var records = Fifo<SendRecord>()
     private var consumedAt: Duration = .zero
     private var firstSentAt: Duration = .zero
@@ -84,15 +88,28 @@ package struct AdaptiveWindow: Sendable {
         return Int(min(max(bytes, Double(configuration.minimum)), Double(maximum)))
     }
 
-    /// Whether the round trip must be measured again before more DATA goes out.
+    /// Whether the round trip is due to be measured again.
     ///
     /// - Parameter now: The current time.
     /// - Returns: `true` from `rttSpan` after the last clean round trip until it is measured again
-    ///   or the flight fails to drain in time; the sender then holds DATA until nothing is in
-    ///   flight and sends a PING.
+    ///   or the flight fails to drain in time.
     package func needsRTTProbe(at now: Duration) -> Bool {
         guard let minRTT else { return false }
         return now > probeDueAt && now <= probeDueAt + drainLimit(minRTT)
+    }
+
+    /// Whether a due probe waits for the flight to drain.
+    ///
+    /// - Parameter now: The current time.
+    /// - Returns: `true` until the probe PING goes out: the sender holds a flood of DATA until
+    ///   nothing is in flight, then sends the PING and calls ``probeSent()``.
+    package func awaitsProbe(at now: Duration) -> Bool {
+        needsRTTProbe(at: now) && probedFor != probeDueAt
+    }
+
+    /// Records that the probe PING went out with nothing in flight: DATA may follow it at once.
+    package mutating func probeSent() {
+        probedFor = probeDueAt
     }
 
     /// Schedules the next probe once a hold has run out without a clean round trip.
@@ -111,10 +128,15 @@ package struct AdaptiveWindow: Sendable {
     ///
     /// - Parameters:
     ///   - bytes: The payload.
+    ///   - backlog: Counted bytes the sender has to send, the payload's included; `Int.max` for a flood
+    ///     whose queue a drop just emptied.
     ///   - now: The current time.
-    /// - Returns: `true` when it fits the window, or when nothing is in flight.
-    package func allows(_ bytes: Int, at now: Duration) -> Bool {
-        !needsRTTProbe(at: now) && (inFlight == 0 || inFlight + bytes <= size)
+    /// - Returns: `true` when it fits the window, or when nothing is in flight; while a probe awaits
+    ///   the drain, only when the flight and the backlog together fit the minimum window.
+    package func allows(_ bytes: Int, backlog: Int, at now: Duration) -> Bool {
+        // `inFlight + backlog > minimum`, kept from overflowing by a flood's `Int.max`.
+        if awaitsProbe(at: now), backlog > configuration.minimum - inFlight { return false }
+        return inFlight == 0 || inFlight + bytes <= size
     }
 
     /// Records counted bytes handed to the transport.

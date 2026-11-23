@@ -12,8 +12,8 @@ package actor FrameConnection {
     package struct Configuration: Sendable {
         package var window = AdaptiveWindow.Configuration()
         package var creditThreshold = CreditReporter.defaultThreshold
-        /// How soon processed bytes below the threshold are confirmed.
-        package var creditInterval: Duration = .milliseconds(25)
+        /// How soon processed bytes below the threshold are confirmed when a CREDIT just went out.
+        package var creditInterval = CreditReporter.defaultInterval
         /// The age at which a terminal stream's unsent DATA counts as lagging.
         package var lagAge: Duration = .seconds(1)
         /// How often the heartbeat PINGs, `nil` for none: a transport in memory cannot die silently,
@@ -252,7 +252,7 @@ package actor FrameConnection {
     func processed(_ chunk: DataChunk, lease: UInt64) {
         guard end == nil else { return }
         if core.processed(chunk, lease: lease, at: elapsed()) { wake.yield() }
-        // Below the threshold no CREDIT is queued yet: the timer confirms the tail.
+        // A CREDIT not queued yet, as one went out a moment ago, goes with the timer.
         scheduleTickIfNeeded()
     }
 

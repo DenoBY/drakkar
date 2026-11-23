@@ -140,6 +140,46 @@ struct CreditSimulationTests {
         #expect(parsed >= 0.8 * 24 * Path.wan.bandwidth, "parsed \(parsed)")
     }
 
+    @Test(arguments: [Path.wan, .slow])
+    func probeHoldsAFloodToMeasureARisingRoundTrip(path: Path) {
+        var simulation = Simulation(path: path)
+        simulation.rttChange = (.seconds(4), path.rtt * 2)
+        simulation.ctrlCAt = .seconds(25)
+        simulation.end = .seconds(25)
+        let report = simulation.run()
+        // Every heartbeat PING of a flood goes behind DATA: only a probe that drained the flight takes the new round trip.
+        let measured = report.minRTT.map { $0 >= path.rtt * 2 && $0 <= path.rtt * 2 + .milliseconds(1) }
+        #expect(measured == true, "minRTT \(String(describing: report.minRTT))")
+    }
+
+    @Test(arguments: [Duration.milliseconds(20), .milliseconds(150)])
+    func echoDoesNotWaitForAProbe(every interval: Duration) {
+        // The echo of typing and a spinner: at 20 ms apart something is always in flight, at 150 ms the flight drains.
+        var simulation = Simulation(path: .wan)
+        simulation.chunkSize = 64
+        simulation.producerRate = 64 / interval.seconds
+        simulation.measuresDeliveries = true
+        simulation.ctrlCAt = .seconds(25)
+        simulation.end = .seconds(25)
+        let report = simulation.run()
+        // Probes fall due about 10 and 20 s in; each chunk still takes only the way there.
+        let bound = Path.wan.rtt / 2 + .milliseconds(1)
+        #expect(report.deliveries.count >= Int(24 / interval.seconds))
+        #expect(report.deliveries.allSatisfy { $0 <= bound }, "slowest \(report.deliveries.max() ?? .zero)")
+    }
+
+    @Test func roundTripBetweenSparseEchoesIsStillMeasured() {
+        var simulation = Simulation(path: .wan)
+        simulation.chunkSize = 64
+        simulation.producerRate = 64 / 0.15
+        simulation.rttChange = (.seconds(4), .milliseconds(80))
+        simulation.ctrlCAt = .seconds(25)
+        simulation.end = .seconds(25)
+        let report = simulation.run()
+        let measured = report.minRTT.map { $0 >= .milliseconds(80) && $0 <= .milliseconds(81) }
+        #expect(measured == true, "minRTT \(String(describing: report.minRTT))")
+    }
+
     static func fixedWindow(_ size: Int) -> AdaptiveWindow.Configuration {
         var configuration = AdaptiveWindow.Configuration()
         configuration.minimum = size
@@ -152,7 +192,7 @@ struct AdaptiveWindowTests {
     @Test func startsAtTheMinimum() {
         let window = AdaptiveWindow()
         #expect(window.size == 64 * 1024)
-        #expect(window.allows(64 * 1024, at: .zero))
+        #expect(window.allows(64 * 1024, backlog: 64 * 1024, at: .zero))
     }
 
     @Test func creditBeyondWhatWasSentIsRefused() {
@@ -183,15 +223,25 @@ struct AdaptiveWindowTests {
         #expect(window.minRTT == .milliseconds(40))
     }
 
-    @Test func oldMinimumAsksForAProbeThatHoldsData() {
+    @Test func oldMinimumAsksForAProbeThatHoldsABacklog() {
         var window = AdaptiveWindow()
         window.rttSample(.milliseconds(50), inFlightAtSend: 0, at: .zero)
+        window.sent(48 * 1024, at: .zero)
         #expect(!window.needsRTTProbe(at: .seconds(10)))
+        #expect(window.awaitsProbe(at: .seconds(11)))
+        // A flood waits for the flight to drain; the echo of a typed character does not.
+        #expect(!window.allows(32 * 1024, backlog: 256 * 1024, at: .seconds(11)))
+        #expect(window.allows(1, backlog: 1, at: .seconds(11)))
+        _ = window.credited(48 * 1024, at: .seconds(11))
+        window.probeSent()
+        // The flood goes on behind the probe's PING, which it cannot delay.
         #expect(window.needsRTTProbe(at: .seconds(11)))
-        #expect(!window.allows(1, at: .seconds(11)))
-        window.rttSample(.milliseconds(70), inFlightAtSend: 0, at: .seconds(11))
+        #expect(!window.awaitsProbe(at: .seconds(11)))
+        #expect(window.allows(32 * 1024, backlog: 256 * 1024, at: .seconds(11)))
+        window.rttSample(.milliseconds(70), inFlightAtSend: 0, at: .seconds(11.07))
         #expect(window.minRTT == .milliseconds(70))
-        #expect(!window.needsRTTProbe(at: .seconds(11)))
+        #expect(!window.needsRTTProbe(at: .seconds(11.07)))
+        #expect(window.awaitsProbe(at: .seconds(21.1)))
     }
 
     @Test func probeHoldEndsWhenTheFlightDoesNotDrain() {
@@ -199,13 +249,14 @@ struct AdaptiveWindowTests {
         window.rttSample(.milliseconds(50), inFlightAtSend: 0, at: .zero)
         window.sent(1000, at: .zero)
         #expect(window.needsRTTProbe(at: .seconds(10.5)))
+        #expect(!window.allows(1000, backlog: 1 << 20, at: .seconds(10.5)))
         // The hold lasts max(2 × minRTT, 1 s) past the span.
         #expect(!window.needsRTTProbe(at: .seconds(11.1)))
-        #expect(window.allows(1000, at: .seconds(11.1)))
+        #expect(window.allows(1000, backlog: 1 << 20, at: .seconds(11.1)))
         window.settleProbe(at: .seconds(11.1))
         #expect(window.minRTT == .milliseconds(50))
         #expect(!window.needsRTTProbe(at: .seconds(21)))
-        #expect(window.needsRTTProbe(at: .seconds(21.2)))
+        #expect(window.awaitsProbe(at: .seconds(21.2)))
     }
 
     @Test func probeHoldOfALongPathIsTwiceItsRoundTrip() {
@@ -226,22 +277,38 @@ struct AdaptiveWindowTests {
 
 struct CreditReporterTests {
     @Test func creditsOnceTheThresholdWaits() {
-        var reporter = CreditReporter(threshold: 16 * 1024)
-        let early = reporter.consume(10 * 1024)
-        let due = reporter.consume(6 * 1024)
+        var reporter = CreditReporter(threshold: 16 * 1024, interval: .milliseconds(25))
+        _ = reporter.consume(1024, at: .zero)
+        let early = reporter.consume(10 * 1024, at: .milliseconds(1))
+        let due = reporter.consume(6 * 1024, at: .milliseconds(2))
         #expect(early == nil)
-        #expect(due == Credit(consumed: 16 * 1024))
+        #expect(due == Credit(consumed: 17 * 1024))
         #expect(!reporter.hasUnreported)
     }
 
     @Test func flushConfirmsTheTail() {
         var reporter = CreditReporter()
-        _ = reporter.consume(100)
+        _ = reporter.consume(100, at: .zero)
+        _ = reporter.consume(100, at: .milliseconds(1))
         #expect(reporter.hasUnreported)
-        let tail = reporter.flush()
-        let nothing = reporter.flush()
-        #expect(tail == Credit(consumed: 100))
+        let tail = reporter.flush(at: .milliseconds(25))
+        let nothing = reporter.flush(at: .milliseconds(50))
+        #expect(tail == Credit(consumed: 200))
         #expect(nothing == nil)
+    }
+
+    @Test func smallChunkAfterAQuietIntervalIsCreditedAtOnce() {
+        var reporter = CreditReporter(interval: .milliseconds(25))
+        let first = reporter.consume(3, at: .seconds(1))
+        let soon = reporter.consume(3, at: .seconds(1.01))
+        let onTimer = reporter.flush(at: .seconds(1.035))
+        let early = reporter.consume(3, at: .seconds(1.05))
+        let quiet = reporter.consume(3, at: .seconds(1.06))
+        #expect(first == Credit(consumed: 3))
+        #expect(soon == nil)
+        #expect(onTimer == Credit(consumed: 6))
+        #expect(early == nil)
+        #expect(quiet == Credit(consumed: 12))
     }
 
     @Test func defaultThresholdIsAQuarterOfTheSmallestWindow() {
