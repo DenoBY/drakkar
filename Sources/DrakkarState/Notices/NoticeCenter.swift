@@ -41,7 +41,7 @@ package final class NoticeCenter {
     }
 
     /// The time the timers go by; tests set a clock they move by hand.
-    @ObservationIgnored var clock: NoticeClock
+    @ObservationIgnored package var clock: NoticeClock
     @ObservationIgnored private var timers: [UUID: Countdown] = [:]
     @ObservationIgnored private var held: Set<NoticeWindow> = []
     @ObservationIgnored private var wake: Task<Void, Never>?

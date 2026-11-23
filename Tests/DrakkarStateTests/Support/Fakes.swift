@@ -1252,6 +1252,12 @@ struct Harness {
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
         // minute after which the store would tick by itself.
         store.automations.tickEvery = nil
+        // Notices stay until a test dismisses or expires them: under load a test outlasts the seconds a notice
+        // stands on its own, and finds it gone to the history. A test of their time sets a clock it moves by hand.
+        store.noticeCenter.clock = NoticeClock(
+            now: { ContinuousClock.now },
+            sleep: { _ in try await Task.sleep(for: .seconds(3600)) }
+        )
     }
 
     /// Starts the store and opens the project folder, which this Mac's host lists from the fake repository.
