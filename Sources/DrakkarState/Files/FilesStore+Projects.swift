@@ -89,16 +89,20 @@ extension FilesStore {
     /// no repository itself, the root's other files from disk.
     func listProjects(_ repositories: [CopyRepository], in copy: URL) async throws -> FileListing {
         let files = filesServices.files
+        let excluded = excludedFolders
         let nested = repositories.map(\.prefix).filter { !$0.isEmpty }
         var listings: [(prefix: String, listing: FileListing)] = []
         try await withThrowingTaskGroup(of: (String, FileListing).self) { group in
             for repository in repositories {
-                group.addTask { (repository.prefix, try await files.list(in: repository.folder, isRepository: true)) }
+                group.addTask {
+                    let listing = try await files.list(in: repository.folder, isRepository: true, excluded: excluded)
+                    return (repository.prefix, listing)
+                }
             }
             if !repositories.contains(where: { $0.prefix.isEmpty }) {
                 // Drakkar's notes in a workspace's folder without git are no one's files.
                 let names = Set(nested.map { String($0.dropLast()) } + [PlainRootCopies.notesName])
-                group.addTask { ("", try await files.list(in: copy, leavingOut: names)) }
+                group.addTask { ("", try await files.list(in: copy, leavingOut: names, excluded: excluded)) }
             }
             for try await (prefix, listing) in group {
                 listings.append((prefix, listing))

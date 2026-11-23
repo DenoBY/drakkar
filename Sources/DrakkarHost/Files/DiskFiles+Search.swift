@@ -34,7 +34,7 @@ extension DiskFiles {
         arguments += ["-e", request.pattern, "--"]
         arguments += pathspecs
         arguments += request.leftOut.map { ":(exclude,top,literal)\($0)" }
-        if !request.includesExcluded { arguments += Self.noiseExclusions }
+        if !request.includesExcluded { arguments += Self.exclusions(request.excluded) }
         var result = try await runGrep(arguments, in: root, limit: limit)
         if result.status > 1, request.isRegex, result.stderrText.contains("PCRE") {
             // A git built without PCRE: extended regular expressions cover the common cases.
@@ -111,7 +111,7 @@ extension DiskFiles {
             let isFolder = entry.hasSuffix("/")
             let name = entry.split(separator: "/").last.map(String.init) ?? entry
             if NoisePaths.alwaysHidden.contains(name) { continue }
-            if !request.includesExcluded, NoisePaths.isExcluded(entry) || SearchFileTable.isExcluded(entry) {
+            if !request.includesExcluded, request.excluded.isExcluded(entry) || SearchFileTable.isExcluded(entry) {
                 continue
             }
             let path = isFolder ? String(entry.dropLast()) : entry
@@ -152,13 +152,15 @@ extension DiskFiles {
         }
     }
 
-    /// Pathspecs that leave out of a search the excluded folders, whatever their case, and the generated and service
-    /// files of ``SearchFileTable``: lock files, minified files, source maps, logs, Laravel's caches and build.
-    static let noiseExclusions: [String] =
-        NoisePaths.excludedAnywhere.sorted().map { ":(exclude,top,glob,icase)**/\($0)/**" }
-        + NoisePaths.rootOnly.sorted().map { ":(exclude,top,glob,icase)\($0)/**" }
-        + SearchFileTable.generatedRootFolders.map { ":(exclude,top,literal)\($0)" }
-        + (SearchFileTable.generatedGlobs + SearchFileTable.lockFiles.sorted().map(escapingGlob))
+    /// Pathspecs that leave out of a search the folders of `excluded`, whatever their case, and the generated and
+    /// service files of ``SearchFileTable``: lock files, minified files, source maps and logs.
+    static func exclusions(_ excluded: ExcludedFolders) -> [String] {
+        excluded.pathspecs + fileExclusions
+    }
+
+    /// Pathspecs that leave the generated and service files of ``SearchFileTable`` out, in any folder.
+    static let fileExclusions: [String] =
+        (SearchFileTable.generatedGlobs + SearchFileTable.lockFiles.sorted().map(escapingGlob))
         .map { ":(exclude,top,glob)**/\($0)" }
 
     /// A folder name inside a glob pathspec: `*`, `?`, `[` and `\` match themselves.

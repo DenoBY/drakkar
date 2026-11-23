@@ -88,6 +88,11 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
     /// Covers every copy of the project, its workspaces and agent copies alike. A project saved by
     /// an earlier Drakkar has none and is asked once.
     package var languageServersAllowed: Bool
+    /// Folders the project leaves out beside those of every project, marked in its Files tree: a path from the root,
+    /// `/docker` at the root and `storage/app` deeper (``ExcludedFolders/mark(for:)``).
+    package var excludedFolders: [String]
+    /// Lines of every project's excluded folders the project does not leave out, such as `/vendor`.
+    package var includedFolders: [String]
     /// The user last chose Kept local for `.drakkar/workspace/`: "Move settings to the project?" starts on it, so
     /// moving back and forth keeps the folder out of git as it was.
     package var drakkarFolderKeptLocal: Bool
@@ -101,6 +106,7 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         case workspaceNames, favouriteSessions, favouritesOnly, lastBranchType, hideSharedDatabaseWarning, flow
         case languageServersAllowed, favouriteBranches, unstarredBranches
         case pendingCommands, commandsCheckScripts, workspaceSetupAnswered, drakkarFolderKeptLocal
+        case excludedFolders, includedFolders
         case fullSetupCommand, sharedCopyList, sharedFilesBaselines, pendingSharedList
         // The key saved preferences already use.
         case pendingLines = "pendingSyncPaths"
@@ -132,7 +138,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         languageServersAllowed: Bool = false,
         favouriteBranches: [String] = [],
         unstarredBranches: [String] = [],
-        drakkarFolderKeptLocal: Bool = false
+        drakkarFolderKeptLocal: Bool = false,
+        excludedFolders: [String] = [],
+        includedFolders: [String] = []
     ) {
         self.root = root
         self.setupCommand = setupCommand
@@ -160,6 +168,8 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         self.favouriteBranches = favouriteBranches
         self.unstarredBranches = unstarredBranches
         self.drakkarFolderKeptLocal = drakkarFolderKeptLocal
+        self.excludedFolders = excludedFolders
+        self.includedFolders = includedFolders
     }
 
     package init(from decoder: any Decoder) throws {
@@ -210,6 +220,9 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
         // Unreadable, the move dialog starts on Committed, as it does for a project never kept local.
         drakkarFolderKeptLocal =
             (try? container.decodeIfPresent(Bool.self, forKey: .drakkarFolderKeptLocal)) ?? false
+        // Unreadable, the project leaves out what every project does: one right click marks a folder again.
+        excludedFolders = (try? container.decodeIfPresent([String].self, forKey: .excludedFolders)) ?? []
+        includedFolders = (try? container.decodeIfPresent([String].self, forKey: .includedFolders)) ?? []
     }
 
     /// True when there is nothing to keep.
@@ -221,5 +234,6 @@ package struct ProjectPreferences: Sendable, Hashable, Codable {
             && skippedCommands.isEmpty && workspaceNames.isEmpty && favouriteSessions.isEmpty && !favouritesOnly
             && lastBranchType == nil && !hideSharedDatabaseWarning && flow == nil && !languageServersAllowed
             && favouriteBranches.isEmpty && unstarredBranches.isEmpty && !drakkarFolderKeptLocal
+            && excludedFolders.isEmpty && includedFolders.isEmpty
     }
 }

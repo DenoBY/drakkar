@@ -12,7 +12,8 @@ struct IgnoredColorTests {
         _ id: String,
         folder: Bool = false,
         mark: GitMark? = nil,
-        excluded: Bool = false
+        excluded: Bool = false,
+        excludesItself: Bool = false
     ) -> NSColor? {
         var row = FileTreeRow(
             id: id,
@@ -23,6 +24,7 @@ struct IgnoredColorTests {
             mark: mark
         )
         row.isExcluded = excluded
+        row.excludesItself = excludesItself
         let cell = TreeCell()
         cell.show(row, isActive: false, highlight: nil, menuOpen: false)
         let name = cell.subviews.compactMap { $0 as? TextLabel }.first { $0.stringValue == row.name }
@@ -47,18 +49,39 @@ struct IgnoredColorTests {
         QuickOpenCandidate(copy: URL(filePath: "/repo"), copyName: "repo", path: "logs/app.log", mark: mark)
     }
 
-    @Test("In the tree: a file and a folder git ignores, and an excluded folder without git")
+    @Test("In the tree: a file and a folder git ignores; an excluded folder's name says only what git says")
     func treeIgnored() {
         let ignored = Theme.Color.ignored.nsColor
         #expect(treeNameColor(".env", mark: .ignored) == ignored)
         #expect(treeNameColor("logs/", folder: true, mark: .ignored) == ignored)
-        #expect(treeNameColor("node_modules/", folder: true, excluded: true) == ignored)
+        let excluded = treeNameColor("node_modules/", folder: true, excluded: true, excludesItself: true)
+        #expect(excluded == Theme.Color.textBody.nsColor)
+        let both = treeNameColor("vendor/", folder: true, mark: .ignored, excluded: true, excludesItself: true)
+        #expect(both == ignored)
     }
 
-    @Test("In an excluded folder a file new to git stays ignored; a modified one shows its change")
+    @Test("In an excluded folder a file new to git is muted; one git ignores stays ignored; a modified one shows it")
     func treeExcluded() {
-        #expect(treeNameColor(".idea/new.xml", mark: .untracked, excluded: true) == Theme.Color.ignored.nsColor)
+        #expect(treeNameColor(".idea/new.xml", mark: .untracked, excluded: true) == Theme.Color.textMuted.nsColor)
+        #expect(treeNameColor(".idea/old.xml", mark: .ignored, excluded: true) == Theme.Color.ignored.nsColor)
         #expect(treeNameColor(".idea/a.xml", mark: .modified, excluded: true) == Theme.Color.statusWorking.nsColor)
+        #expect(treeNameColor(".idea/b.xml", excluded: true) == Theme.Color.textMuted.nsColor)
+    }
+
+    @Test("An excluded folder's icon has an excluded-coloured rim round its fill")
+    func excludedIcon() {
+        var row = FileTreeRow(id: "vendor/", name: "vendor", depth: 0, isFolder: true, isExpanded: false, mark: nil)
+        row.isExcluded = true
+        row.excludesItself = true
+        let cell = TreeCell()
+        cell.show(row, isActive: false, highlight: nil, menuOpen: false)
+        let icon = cell.subviews.compactMap { $0 as? FileIconView }.first
+        #expect(icon?.outlineColor == Theme.Color.excluded)
+        #expect(icon?.outlineFill == Theme.Color.excludedFill)
+        row.excludesItself = false
+        cell.show(row, isActive: false, highlight: nil, menuOpen: false)
+        #expect(icon?.outlineColor == Theme.Color.textMuted)
+        #expect(icon?.outlineFill == nil)
     }
 
     @Test("An ordinary row keeps the body colour")

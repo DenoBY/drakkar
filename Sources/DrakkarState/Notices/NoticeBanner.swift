@@ -54,6 +54,7 @@ extension NoticeContent {
         case .languageServer(.notInstalled(let name, let message)): ("\(name) is not installed", message)
         case .languageServer(.stopped(let name, let reason)): ("\(name) stopped", reason)
         case .flowDeleted(let deletion): (deletion.title, deletion.detail)
+        case .excludedFolders(let undo): (undo.title, nil)
         case .placeRemoved(let removed): (removed.title, nil)
         case .projectRemoved(let removed): (removed.title, removed.detail.isEmpty ? nil : removed.detail)
         case .purgeLeftover(let leftover): (leftover.title, leftover.detail)

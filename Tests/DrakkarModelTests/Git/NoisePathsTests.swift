@@ -33,33 +33,33 @@ struct NoisePathsTests {
 
     @Test("Excluded folders match whatever their case, at the root or anywhere")
     func excluded() {
-        #expect(NoisePaths.isExcluded("Vendor/x"))
-        #expect(NoisePaths.isExcluded("ios/Pods/"))
-        #expect(NoisePaths.isExcluded("DerivedData/"))
-        #expect(NoisePaths.isExcluded("app/Carthage/Build/x"))
-        #expect(NoisePaths.isExcluded("web/Node_Modules/react/index.js"))
-        #expect(NoisePaths.isExcluded("BUILD/"))
-        #expect(!NoisePaths.isExcluded("resources/views/vendor/"))
-        #expect(!NoisePaths.isExcluded("src/Build/Builder.swift"))
-        #expect(!NoisePaths.isExcluded("Sources/"))
-        #expect(!NoisePaths.isExcluded("dist"))
-        #expect(!NoisePaths.isExcluded("docs/node_modules"))
+        #expect(ExcludedFolders.standard.isExcluded("Vendor/x"))
+        #expect(ExcludedFolders.standard.isExcluded("ios/Pods/"))
+        #expect(ExcludedFolders.standard.isExcluded("DerivedData/"))
+        #expect(ExcludedFolders.standard.isExcluded("app/Carthage/Build/x"))
+        #expect(ExcludedFolders.standard.isExcluded("web/Node_Modules/react/index.js"))
+        #expect(ExcludedFolders.standard.isExcluded("BUILD/"))
+        #expect(!ExcludedFolders.standard.isExcluded("resources/views/vendor/"))
+        #expect(!ExcludedFolders.standard.isExcluded("src/Build/Builder.swift"))
+        #expect(!ExcludedFolders.standard.isExcluded("Sources/"))
+        #expect(!ExcludedFolders.standard.isExcluded("dist"))
+        #expect(!ExcludedFolders.standard.isExcluded("docs/node_modules"))
     }
 
     @Test("In a folder of several repositories the root-only names count from each repository's root too")
     func excludedFromRoots() {
-        #expect(NoisePaths.isExcluded("web/vendor/", roots: ["api/", "web/"]))
-        #expect(NoisePaths.isExcluded("web/Build/out.js", roots: ["web/"]))
-        #expect(NoisePaths.isExcluded("vendor/", roots: ["web/"]))
-        #expect(!NoisePaths.isExcluded("web/resources/views/vendor/", roots: ["web/"]))
-        #expect(!NoisePaths.isExcluded("web/vendor/", roots: []))
-        #expect(!NoisePaths.isExcluded("docs/vendor/", roots: ["web/"]))
+        #expect(ExcludedFolders.standard.isExcluded("web/vendor/", roots: ["api/", "web/"]))
+        #expect(ExcludedFolders.standard.isExcluded("web/Build/out.js", roots: ["web/"]))
+        #expect(ExcludedFolders.standard.isExcluded("vendor/", roots: ["web/"]))
+        #expect(!ExcludedFolders.standard.isExcluded("web/resources/views/vendor/", roots: ["web/"]))
+        #expect(!ExcludedFolders.standard.isExcluded("web/vendor/", roots: []))
+        #expect(!ExcludedFolders.standard.isExcluded("docs/vendor/", roots: ["web/"]))
     }
 
     @Test("The always hidden names are not excluded folders, and Review's noise keeps its case")
     func excludedApart() {
-        #expect(!NoisePaths.isExcluded(".git/"))
-        #expect(!NoisePaths.isExcluded("assets/.DS_Store"))
+        #expect(!ExcludedFolders.standard.isExcluded(".git/"))
+        #expect(!ExcludedFolders.standard.isExcluded("assets/.DS_Store"))
         #expect(!NoisePaths.isNoise("Vendor/x"))
         #expect(!NoisePaths.isNoise("ios/Pods/"))
     }

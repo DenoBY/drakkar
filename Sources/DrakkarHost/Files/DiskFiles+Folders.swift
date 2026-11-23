@@ -14,8 +14,8 @@ import DrakkarModel
 #endif
 
 extension DiskFiles {
-    package func list(in root: URL, isRepository: Bool) async throws -> FileListing {
-        guard isRepository else { return try Self.walk(root) }
+    package func list(in root: URL, isRepository: Bool, excluded: ExcludedFolders) async throws -> FileListing {
+        guard isRepository else { return try Self.walk(root, excluded: excluded) }
         let files = try await git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], in: root)
         let ignored = try await git(
             ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
@@ -28,8 +28,10 @@ extension DiskFiles {
         return FileListing(files: Array(Set(existing)).sorted(), ignored: GitParser.paths(ignored))
     }
 
-    package func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing {
-        try Self.walk(root, leavingOut: folders)
+    package func list(in root: URL, leavingOut folders: Set<String>, excluded: ExcludedFolders) async throws
+        -> FileListing
+    {
+        try Self.walk(root, leavingOut: folders, excluded: excluded)
     }
 
     package func entries(of folder: URL) async throws -> [FolderEntry] {
@@ -124,14 +126,9 @@ extension DiskFiles {
         _ entries: [String],
         in root: URL,
         limit: Int,
-        includingExcluded: Bool
+        excluded: ExcludedFolders?
     ) async throws -> [String] {
-        try Self.walkIgnored(
-            entries,
-            in: root.path(percentEncoded: false),
-            limit: limit,
-            includingExcluded: includingExcluded
-        )
+        try Self.walkIgnored(entries, in: root.path(percentEncoded: false), limit: limit, excluded: excluded)
     }
 
     /// Lists the files of the ignored `entries` one level at a time across all of them, so a file near the
@@ -140,12 +137,12 @@ extension DiskFiles {
         _ entries: [String],
         in root: String,
         limit: Int,
-        includingExcluded: Bool
+        excluded: ExcludedFolders?
     ) throws -> [String] {
         let base = root.hasSuffix("/") ? root : root + "/"
         var files: [String] = []
         var folders: [String] = []
-        for entry in entries where includingExcluded || !NoisePaths.isExcluded(entry) {
+        for entry in entries where !(excluded?.isExcluded(entry) ?? false) {
             if entry.hasSuffix("/") {
                 if !holdsRepository(base + entry) { folders.append(entry) }
             } else if !NoisePaths.alwaysHidden.contains(lastComponent(of: entry)) {
@@ -155,7 +152,7 @@ extension DiskFiles {
         var next = 0
         while next < folders.count, files.count < limit {
             try Task.checkCancellation()
-            readFolder(folders[next], in: base, includingExcluded: includingExcluded, files: &files, folders: &folders)
+            readFolder(folders[next], in: base, excluded: excluded, files: &files, folders: &folders)
             next += 1
         }
         return Array(files.prefix(limit))
@@ -163,11 +160,11 @@ extension DiskFiles {
 
     /// Appends the regular files and folders of the ignored folder `folder` to `files` and `folders`.
     ///
-    /// Excluded folders are appended only when `includingExcluded`. Links are neither: they are not followed.
+    /// Folders of `excluded` are not appended. Links are neither: they are not followed.
     private static func readFolder(
         _ folder: String,
         in base: String,
-        includingExcluded: Bool,
+        excluded: ExcludedFolders?,
         files: inout [String],
         folders: inout [String]
     ) {
@@ -181,7 +178,7 @@ extension DiskFiles {
                 // A folder with its own `.git` is a nested worktree or repository, whoever made it.
                 guard !holdsRepository(path + name) else { continue }
                 let folder = folder + name + "/"
-                if includingExcluded || !NoisePaths.isExcluded(folder) { folders.append(folder) }
+                if !(excluded?.isExcluded(folder) ?? false) { folders.append(folder) }
             case S_IFREG:
                 files.append(folder + name)
             default:
@@ -201,16 +198,21 @@ extension DiskFiles {
         path.split(separator: "/").last.map(String.init) ?? path
     }
 
-    /// Lists a plain folder: excluded folders such as `node_modules` stand for ignored ones and are not entered,
-    /// nor are the first-level `folders` left out; links are listed as files and not followed.
-    static func walk(_ root: URL, leavingOut folders: Set<String> = []) throws -> FileListing {
+    /// Lists a plain folder: the folders of `excluded`, such as `node_modules`, stand for ignored ones and are not
+    /// entered, nor are the first-level `folders` left out; links are listed as files and not followed.
+    static func walk(
+        _ root: URL,
+        leavingOut folders: Set<String> = [],
+        excluded: ExcludedFolders = .standard
+    ) throws -> FileListing {
         let path = root.path(percentEncoded: false)
         guard let stream = opendir(path) else {
             throw ProjectFilesError.failed("Cannot read \(root.lastPathComponent)")
         }
         closedir(stream)
         var listing = FileListing(files: [], ignored: [])
-        walk(path.hasSuffix("/") ? path : path + "/", relative: "", leavingOut: folders, into: &listing)
+        let base = path.hasSuffix("/") ? path : path + "/"
+        walk(base, relative: "", leavingOut: folders, excluded: excluded, into: &listing)
         listing.files.sort()
         listing.ignored.sort()
         return listing
@@ -220,6 +222,7 @@ extension DiskFiles {
         _ base: String,
         relative: String,
         leavingOut folders: Set<String>,
+        excluded: ExcludedFolders,
         into listing: inout FileListing
     ) {
         guard let stream = opendir(base + relative) else { return }
@@ -235,11 +238,11 @@ extension DiskFiles {
                 continue
             }
             if folders.contains(item) { continue }
-            if NoisePaths.isExcluded(item + "/") {
+            if excluded.isExcluded(item + "/") {
                 listing.ignored.append(item + "/")
                 continue
             }
-            walk(base, relative: item + "/", leavingOut: folders, into: &listing)
+            walk(base, relative: item + "/", leavingOut: folders, excluded: excluded, into: &listing)
         }
     }
 }

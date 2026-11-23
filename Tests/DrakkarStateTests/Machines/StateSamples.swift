@@ -29,6 +29,9 @@ enum StateSamples {
               ],
               "commandsCheckScripts" : false,
               "drakkarFolderKeptLocal" : false,
+              "excludedFolders" : [
+
+              ],
               "favouriteBranches" : [
 
               ],
@@ -37,6 +40,9 @@ enum StateSamples {
               ],
               "favouritesOnly" : false,
               "hideSharedDatabaseWarning" : false,
+              "includedFolders" : [
+
+              ],
               "languageServersAllowed" : false,
               "lastBranchType" : "fix",
               "pendingSyncPaths" : [
@@ -106,6 +112,9 @@ enum StateSamples {
               ],
               "commandsCheckScripts" : false,
               "drakkarFolderKeptLocal" : false,
+              "excludedFolders" : [
+
+              ],
               "favouriteBranches" : [
 
               ],
@@ -114,6 +123,9 @@ enum StateSamples {
               ],
               "favouritesOnly" : false,
               "hideSharedDatabaseWarning" : false,
+              "includedFolders" : [
+
+              ],
               "languageServersAllowed" : false,
               "lastBranchType" : "fix",
               "pendingSyncPaths" : [
@@ -217,6 +229,9 @@ enum StateSamples {
               ],
               "commandsCheckScripts" : false,
               "drakkarFolderKeptLocal" : false,
+              "excludedFolders" : [
+
+              ],
               "favouriteBranches" : [
 
               ],
@@ -225,6 +240,9 @@ enum StateSamples {
               ],
               "favouritesOnly" : false,
               "hideSharedDatabaseWarning" : false,
+              "includedFolders" : [
+
+              ],
               "languageServersAllowed" : false,
               "lastBranchType" : "fix",
               "pendingSyncPaths" : [

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Find in files (⇧⌘F): the query and how it matches, where to look, one row per match and a
@@ -359,7 +360,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
                 + "Your branch and the other workspaces are searched from their own tabs."
         } else {
             note =
-                "Searched the files of \(copy), ignored ones too; excluded folders like node_modules/ are skipped. "
+                "Searched the files of \(copy), ignored ones too\(Self.skippedFolders(search.excludedFolders)). "
                 + "Your branch and the other workspaces are searched from their own tabs."
         }
         let widen: String? = narrowed ? "Search the whole project" : (filtered ? "Turn off Match case and Words" : nil)
@@ -416,6 +417,12 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     /// Marks the current choice with a ✓, leaving the fill to the hovered row.
     ///
     /// Other rows get a blank glyph so the titles stay aligned.
+    /// What the empty search's note says of the folders it skipped: `; excluded folders like node_modules/ are
+    /// skipped`, with the first one in force; nothing when none is.
+    private static func skippedFolders(_ excluded: ExcludedFolders) -> String {
+        excluded.names(1).first.map { "; excluded folders like \($0)/ are skipped" } ?? ""
+    }
+
     private static func markCurrent(_ item: inout MenuItem, isCurrent: Bool) {
         if isCurrent {
             item.icon = .check

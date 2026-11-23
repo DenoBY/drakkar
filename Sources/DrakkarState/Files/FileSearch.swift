@@ -186,6 +186,7 @@ package final class FileSearch {
             folder: folder,
             mask: mask,
             includesExcluded: searchesExcluded,
+            excluded: excludedFolders,
             pass: .visible
         )
     }
@@ -270,6 +271,11 @@ package final class FileSearch {
         loadingTask = nil
     }
 
+    /// The folders the project leaves out, which the search skips unless ``searchesExcluded``.
+    package var excludedFolders: ExcludedFolders {
+        store?.excludedFolders ?? .standard
+    }
+
     /// True when the search also reads the excluded folders: the box is ticked, or the scope is an excluded
     /// folder, which holds nothing else, counted from the copy's root or from the project that holds it.
     package var searchesExcluded: Bool {
@@ -277,10 +283,7 @@ package final class FileSearch {
         guard case .folder(let folder) = scope else { return false }
         // Each project of a folder of several is searched with exclusions from its own root: `web/build`.
         let roots = searchedCopy.flatMap { copy in store?.nestedRoots(of: copy) } ?? []
-        if NoisePaths.isExcluded(folder + "/", roots: roots) { return true }
-        return ([""] + roots).contains {
-            folder.hasPrefix($0) && SearchFileTable.isGeneratedFolder(String(folder.dropFirst($0.count)))
-        }
+        return excludedFolders.isExcluded(folder + "/", roots: roots)
     }
 
     /// One hit per match: git finds the lines, the query finds the matches in each.

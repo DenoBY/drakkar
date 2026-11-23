@@ -36,16 +36,18 @@ package enum FileIcon {
     ///   - rect: The slot, usually ``slot`` square.
     ///   - outlineSize: Size of a line icon; a type icon is always ``slot``.
     ///   - outlineColor: Stroke colour of a line icon; a type icon keeps its own colours.
+    ///   - outlineFill: Fill inside a line icon, such as an excluded folder's; `nil` for none.
     package static func draw(
         _ content: FileIconContent,
         in rect: NSRect,
         outlineSize: CGFloat = outline,
-        outlineColor: RGBA
+        outlineColor: RGBA,
+        outlineFill: RGBA? = nil
     ) {
         switch content {
         case .outline(let icon):
             let side = min(outlineSize, rect.width, rect.height)
-            icon.draw(in: centred(side, in: rect, scale: 1), color: outlineColor)
+            IconView.draw(icon, color: outlineColor, fill: outlineFill, in: centred(side, in: rect, scale: 1))
         case .type(let type):
             let scale = deviceScale()
             guard let image = image(type, scale: scale) else {
@@ -121,6 +123,10 @@ package final class FileIconView: NSView {
     package var outlineColor: RGBA {
         didSet { if outlineColor != oldValue { needsDisplay = true } }
     }
+    /// Fill inside a line icon: an excluded folder's; `nil` for none.
+    package var outlineFill: RGBA? {
+        didSet { if outlineFill != oldValue { needsDisplay = true } }
+    }
     private let outlineSize: CGFloat
 
     /// Creates a slot; `outlineSize` is the size of a line icon in it.
@@ -158,7 +164,8 @@ package final class FileIconView: NSView {
             content,
             in: bounds,
             outlineSize: outlineSize,
-            outlineColor: outlineColor
+            outlineColor: outlineColor,
+            outlineFill: outlineFill
         )
     }
 }

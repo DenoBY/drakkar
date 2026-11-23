@@ -106,13 +106,15 @@ struct FileTreeTests {
         let shownAgain = all.map(\.id).filter { !$0.hasPrefix(".claude") && !$0.hasPrefix("src") }
         #expect(shownAgain == [".idea/", ".idea/workspace.xml", "Vendor/", "CLAUDE.md"])
         #expect(all.first { $0.id == ".idea/workspace.xml" }?.isExcluded == true)
+        #expect(all.first { $0.id == ".idea/workspace.xml" }?.excludesItself == false)
+        #expect(all.first { $0.id == ".idea/" }?.excludesItself == true)
         let vendor = all.first { $0.id == "Vendor/" }
         #expect(vendor?.showsIgnored == true)
         #expect(vendor?.word == "excluded")
         #expect(vendor?.opensWithExpandAll == false)
     }
 
-    @Test("In an excluded folder a new file stays ignored and excluded; a modified or added one takes its colour")
+    @Test("In an excluded folder a new file stays muted and excluded; a modified or added one takes its colour")
     func changesInExcludedFolder() {
         let disk = FileTree(
             contents: ["": Self.folder(".idea/"), ".idea": Self.folder("added.xml", "misc.xml", "workspace.xml")],
@@ -122,8 +124,10 @@ struct FileTreeTests {
         )
         let rows = disk.rows(filter: .project, expanded: [".idea"], showsExcluded: true)
         let untracked = rows.first { $0.id == ".idea/workspace.xml" }
-        #expect(untracked?.showsIgnored == true)
+        #expect(untracked?.showsIgnored == false)
+        #expect(untracked?.isInsideExcluded == true)
         #expect(untracked?.word == "excluded")
+        #expect(rows.first { $0.id == ".idea/" }?.excludesItself == true)
         let modified = rows.first { $0.id == ".idea/misc.xml" }
         #expect(modified?.showsIgnored == false)
         #expect(modified?.word == "modified")

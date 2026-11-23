@@ -63,29 +63,14 @@ package enum SearchFileTable {
     /// Name patterns of generated files, as `*.ext` globs: minified files, source maps, logs.
     package static let generatedGlobs = ["*.min.js", "*.min.css", "*.map", "*.log"]
 
-    /// Folders of generated or service files under the root, without the trailing `/`: Laravel's logs,
-    /// caches, compiled views and Vite build.
-    package static let generatedRootFolders = [
-        "storage/logs", "storage/framework/cache", "storage/framework/views", "bootstrap/cache", "public/build",
-    ]
-
     /// Folders of build output: anywhere for `.next`, at the root for the others, as ``NoisePaths`` treats them.
     static let buildAnywhere: Set<String> = [".next", "__snapshots__"]
 
-    /// Returns whether Find in files leaves the file at `path` out unless Include excluded is ticked.
-    ///
-    /// A lock file, a minified file, a source map, a log, or a file in a folder of ``generatedRootFolders``; the
-    /// excluded folders of ``NoisePaths`` are told apart there.
+    /// Returns whether Find in files leaves the file at `path` out unless Include excluded is ticked: a lock file, a
+    /// minified file, a source map or a log, whatever folder it is in; the folders left out are ``ExcludedFolders``.
     package static func isExcluded(_ path: String) -> Bool {
         let name = path.split(separator: "/").last.map(String.init) ?? path
-        if lockFiles.contains(name) || isGeneratedName(name.lowercased()) { return true }
-        return isInGeneratedFolder(path)
-    }
-
-    /// Returns whether a folder, relative to the root and without the trailing `/`, is one of
-    /// ``generatedRootFolders`` or lies inside one.
-    package static func isGeneratedFolder(_ folder: String) -> Bool {
-        isInGeneratedFolder(folder + "/")
+        return lockFiles.contains(name) || isGeneratedName(name.lowercased())
     }
 
     static func isGenerated(name: String, folders: [String], path: String) -> Bool {
@@ -93,8 +78,7 @@ package enum SearchFileTable {
             return true
         }
         if let first = folders.first, NoisePaths.rootOnly.contains(first), first != "vendor" { return true }
-        if folders.contains(where: buildAnywhere.contains) { return true }
-        return isInGeneratedFolder(path)
+        return folders.contains(where: buildAnywhere.contains)
     }
 
     /// Returns whether a file is a test by its folders (lowercased) or its name as written: `UserTest.php`,
@@ -114,10 +98,6 @@ package enum SearchFileTable {
 
     private static func isGeneratedName(_ name: String) -> Bool {
         name.contains(".min.") || name.hasSuffix(".map") || name.hasSuffix(".log")
-    }
-
-    private static func isInGeneratedFolder(_ path: String) -> Bool {
-        generatedRootFolders.contains { path.hasPrefix($0 + "/") }
     }
 }
 

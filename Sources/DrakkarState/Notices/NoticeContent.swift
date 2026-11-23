@@ -143,6 +143,8 @@ package enum NoticeContent: Sendable, Hashable {
     case languageServer(LanguageServerNotice)
     /// The user deleted something on Settings › Flows; Undo brings it back.
     case flowDeleted(FlowDeletion)
+    /// A project's excluded folders changed by the user; Undo puts them back.
+    case excludedFolders(ExcludedFolderUndo)
     /// A project's place taken from a server into its Trash; Undo brings it back while the server keeps it.
     case placeRemoved(RemovedPlace)
     /// A project's row taken off the list, by Remove from list or for the Trash; Undo puts it back.
@@ -170,6 +172,9 @@ package enum NoticeContent: Sendable, Hashable {
         case .agent, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted, .placeRemoved,
             .projectRemoved, .purgeLeftover, .tasksDeleted, .burst, .update, .sharedFiles:
             true
+        // The answer to the user's own click: its Undo is there for a moment, as Copied is.
+        case .excludedFolders:
+            false
         case .teardown(let notice):
             switch notice.kind {
             case .failed: true
@@ -217,7 +222,7 @@ package enum NoticeContent: Sendable, Hashable {
     /// own quick action, as Copied or a rolled-back hunk, goes sooner.
     var defaultLifetime: NoticeLifetime {
         switch self {
-        case .copied, .review(.rolledBack), .placeRemoved: .reply
+        case .copied, .review(.rolledBack), .placeRemoved, .excludedFolders: .reply
         case .project(.fileRename(let outcome)): outcome.lifetime
         case .project(.filesSent(let notice)): notice.lifetime
         default: .standard

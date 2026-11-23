@@ -235,10 +235,17 @@ package final class AppStore {
     let groupRecords: HostWorkspaceGroups
 
     @ObservationIgnored let services: StoreServices
-    @ObservationIgnored private var preferences: [ProjectPreferences] = []
+    @ObservationIgnored private(set) var preferences: [ProjectPreferences] = [] {
+        didSet { preferencesRevision &+= 1 }
+    }
     /// What each server keeps about the projects' places there, by its host id, as last read from it: the settings
     /// the project's machines share and the server's own (``preferences(for:)``).
-    @ObservationIgnored var placePreferences: [HostID: [ProjectPreferences]] = [:]
+    @ObservationIgnored var placePreferences: [HostID: [ProjectPreferences]] = [:] {
+        didSet { preferencesRevision &+= 1 }
+    }
+    /// Counts the changes of the projects' preferences: read before ``preferences(for:)`` by what must follow them,
+    /// such as the folders a project leaves out, which the preferences themselves do not let observe.
+    package private(set) var preferencesRevision = 0
     /// The one way to each server's preferences of its places, by host (``ServerPreferences``).
     @ObservationIgnored var serverPreferences: [HostID: ServerPreferences] = [:]
     /// The launchers of new agents; Restart listening replaces them with ones for the new port.

@@ -54,6 +54,7 @@ enum Scenarios {
         ("files-csv-table", FilesCSVTableScenario.scenario),
         ("files-compare", FilesCompareScenario.scenario),
         ("find-toggle-keys", FindToggleKeysScenario.scenario),
+        ("excluded-folders", ExcludedFoldersScenario.scenario),
         ("find-in-files", FindInFilesScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),

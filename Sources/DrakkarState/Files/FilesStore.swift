@@ -491,7 +491,11 @@ package final class FilesStore {
         if repositories.contains(where: { !$0.prefix.isEmpty }) {
             return try await listProjects(repositories, in: copy)
         }
-        return try await filesServices.files.list(in: copy, isRepository: !repositories.isEmpty)
+        return try await filesServices.files.list(
+            in: copy,
+            isRepository: !repositories.isEmpty,
+            excluded: excludedFolders
+        )
     }
 
     /// What git's status says of a copy: its files' colours, its commit and a stop with unmerged files.

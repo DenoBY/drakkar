@@ -7,7 +7,7 @@ import Observation
 /// A page of the Settings window.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
     case general, appearance, terminal, agents, scratch, notifications, flows, automations, connections, machines, git,
-        languages, keymap
+        files, languages, keymap
 
     package var id: String { rawValue }
 
@@ -25,6 +25,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .connections: "Connections"
         case .machines: "Machines"
         case .git: "Workspaces & Git"
+        case .files: "Files"
         case .languages: "Languages"
         case .keymap: "Keymap"
         }
@@ -45,6 +46,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .connections: FlowIcon.hook
         case .machines: Icon.server.pathData
         case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
+        case .files: Icon.folder.pathData
         case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
         case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
         }

@@ -248,6 +248,7 @@ struct SettingsPageView: View {
             case .notifications: NotificationsPage(model: model)
             case .flows, .automations, .connections, .machines: EmptyView()
             case .git: git
+            case .files: FilesPage(model: model)
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)
             }
@@ -278,6 +279,8 @@ struct SettingsPageView: View {
         case .notifications:
             "In window: the stack at the bottom right. macOS: a banner while Drakkar is in the background. The sound "
                 + "plays with either. Everything also stays in the history under the bell in the title bar until you quit."
+        case .files:
+            "Folders the Files tree, Open file and Find in files leave out — in every project or in one."
         case .languages:
             "Completion, go to definition and errors in the editor come from language servers. Drakkar looks for each on "
                 + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."

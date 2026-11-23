@@ -45,7 +45,7 @@ package enum SearchPass: String, Codable, Sendable, Hashable {
     case all
     /// The tracked files and the new ones git does not ignore: quick, as git skips what it ignores without walking it.
     case visible
-    /// Only the files git ignores, outside the excluded folders unless ``TextSearchRequest/includesExcluded``.
+    /// Only the files git ignores, outside ``TextSearchRequest/excluded`` unless ``TextSearchRequest/includesExcluded``.
     ///
     /// Empty outside a repository, where ``visible`` reads every file.
     case ignored
@@ -62,9 +62,11 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
     package var folder: String?
     /// File name pattern such as `*.py`; `nil` for every file.
     package var mask: String?
-    /// Also searches the excluded folders such as `node_modules` and the generated and service files of
-    /// ``SearchFileTable`` such as lock files and logs; other files git ignores are searched either way.
+    /// Also searches ``excluded`` and the generated and service files of ``SearchFileTable`` such as lock files and
+    /// logs; other files git ignores are searched either way.
     package var includesExcluded: Bool
+    /// The folders left out unless ``includesExcluded``: the project's own list.
+    package var excluded: ExcludedFolders
     /// Folders relative to the copy's root the search leaves out: the repositories of a folder of several,
     /// which are searched one by one, and the hidden worktrees.
     package var leftOut: [String]
@@ -79,6 +81,7 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
         folder: String? = nil,
         mask: String? = nil,
         includesExcluded: Bool = false,
+        excluded: ExcludedFolders = .standard,
         leftOut: [String] = [],
         pass: SearchPass = .all
     ) {
@@ -89,6 +92,7 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
         self.folder = folder
         self.mask = mask
         self.includesExcluded = includesExcluded
+        self.excluded = excluded
         self.leftOut = leftOut
         self.pass = pass
     }
@@ -168,17 +172,19 @@ package enum ProjectFilesError: Error, Codable, Sendable, Hashable {
 ///
 /// The machine's host runs it on its own disk; its clients reach it through `files.*` and `search.text`.
 package protocol ProjectFiles: Sendable {
-    /// Lists the files of a copy: from git in a repository, from the disk in a plain folder.
-    func list(in root: URL, isRepository: Bool) async throws -> FileListing
+    /// Lists the files of a copy: from git in a repository, from the disk in a plain folder, where the folders of
+    /// `excluded` stand for ignored ones and are not entered.
+    func list(in root: URL, isRepository: Bool, excluded: ExcludedFolders) async throws -> FileListing
     /// Lists the files of a plain folder from the disk without some of its first-level folders: the
     /// repositories of a folder of several, which git lists one by one.
     ///
     /// - Parameters:
     ///   - root: The folder.
     ///   - folders: Names of the first-level folders left out.
-    /// - Returns: The files, and the noise folders that stand for ignored ones.
+    ///   - excluded: The folders that stand for ignored ones and are not entered.
+    /// - Returns: The files, and the excluded folders that stand for ignored ones.
     /// - Throws: ``ProjectFilesError/failed(_:)`` when the folder cannot be read.
-    func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing
+    func list(in root: URL, leavingOut folders: Set<String>, excluded: ExcludedFolders) async throws -> FileListing
     /// Reads the entries of one folder from disk for the Files tree, without `.git` and `.DS_Store`.
     ///
     /// The entries come in no particular order: the client sorts them as the user's locale does.
@@ -193,11 +199,12 @@ package protocol ProjectFiles: Sendable {
     ///   - entries: Ignored entries relative to `root`; a folder ends with `/`.
     ///   - root: The copy's root.
     ///   - limit: Files to return at most.
-    ///   - includingExcluded: False to skip excluded folders, `tmp/node_modules` inside an ignored one too,
-    ///     so they do not use up `limit`.
+    ///   - excluded: The folders skipped, `tmp/node_modules` inside an ignored one too, so they do not use up
+    ///     `limit`; `nil` skips none.
     /// - Returns: Paths relative to `root`.
     /// - Throws: `CancellationError` when the task is cancelled, as a newer list replaces this one.
-    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, includingExcluded: Bool) async throws -> [String]
+    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, excluded: ExcludedFolders?) async throws
+        -> [String]
     /// Reads a whole file.
     func read(_ file: URL) async throws -> Data
     /// Returns the size of a file in bytes, its links followed, without reading it; `nil` when there

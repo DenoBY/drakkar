@@ -62,8 +62,6 @@ struct SearchFileKindTests {
             "Package.resolved", "web/package-lock.json", "public/js/app.min.js", "public/css/app.min.css",
             "public/js/app.js.map", "storage/logs/laravel.log", "debug.log", "dist/app.js", "build/main.js",
             "coverage/index.html", "web/.next/server/page.js", "src/__snapshots__/a.snap", "src/a.test.js.snap",
-            "storage/framework/views/abc.php", "storage/framework/cache/data/x", "bootstrap/cache/services.php",
-            "public/build/assets/app.js",
         ]
     )
     func generated(path: String) {
@@ -81,21 +79,20 @@ struct SearchFileKindTests {
         #expect(SearchFileKind.allCases.sorted() == [.source, .test, .template, .configuration, .generated])
     }
 
-    @Test("Find in files leaves out locks, minified files, maps, logs and Laravel's caches by default")
+    @Test("Find in files leaves out locks, minified files, maps and logs by default, in no framework's folders")
     func excluded() {
         for path in [
             "composer.lock", "web/yarn.lock", "public/js/app.min.js", "a.min.css", "app.js.map", "storage/logs/a.log",
-            "logs/app.log", "storage/framework/views/x.php", "storage/framework/cache/data/x", "bootstrap/cache/p.php",
-            "public/build/assets/app.js",
+            "logs/app.log",
         ] {
             #expect(SearchFileTable.isExcluded(path), "\(path)")
         }
-        for path in ["app/Models/User.php", "storage/app/public/a.txt", "composer.json", "lockfile.md", "sitemap.xml"] {
+        for path in [
+            "app/Models/User.php", "storage/app/public/a.txt", "composer.json", "lockfile.md", "sitemap.xml",
+            "storage/framework/views/x.php", "bootstrap/cache/p.php", "public/build/assets/app.js",
+        ] {
             #expect(!SearchFileTable.isExcluded(path), "\(path)")
         }
-        #expect(SearchFileTable.isGeneratedFolder("storage/logs"))
-        #expect(SearchFileTable.isGeneratedFolder("storage/framework/views/abc"))
-        #expect(!SearchFileTable.isGeneratedFolder("storage"))
     }
 
     @Test("The distance between two files is the folders up from one and down to the other")

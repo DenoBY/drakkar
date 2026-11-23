@@ -95,6 +95,7 @@ package final class NoticePresenter {
 
     // MARK: - Content
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func content(of notice: Notice, inHistory: Bool) -> NoticeFace {
         switch notice.content {
         case .agent(let state): return agentFace(state, of: notice, inHistory: inHistory)
@@ -106,6 +107,7 @@ package final class NoticePresenter {
         case .languageServer(let server): return serverFace(server, of: notice, inHistory: inHistory)
         case .burst(let burst): return burstFace(burst, of: notice, inHistory: inHistory)
         case .machine(let news): return machineFace(news, of: notice, inHistory: inHistory)
+        case .excludedFolders(let change): return excludedFoldersFace(change, of: notice, inHistory: inHistory)
         default:
             return outcomeFace(of: notice, inHistory: inHistory) ?? commandFace(of: notice, inHistory: inHistory)
                 ?? appFace(of: notice, inHistory: inHistory)
@@ -190,6 +192,14 @@ package final class NoticePresenter {
             .movedIntoBound:
             .done
         }
+    }
+
+    /// A project's excluded folders changed by the user, with Undo.
+    private func excludedFoldersFace(_ change: ExcludedFolderUndo, of notice: Notice, inHistory: Bool) -> NoticeFace {
+        var face = NoticeFace(mark: .dot(.done), title: change.title, text: nil)
+        let undo = action("Undo", .undo, of: notice, undone: true) { [store] in store.undoExcludedFolders(change) }
+        face.links = links([undo], of: notice, inHistory)
+        return face
     }
 
     /// The notices of Drakkar itself and the replies to the user's own actions.

@@ -38,20 +38,18 @@ struct FilesService: CallService {
     // swiftlint:disable:next cyclomatic_complexity
     private func run(_ request: FilesCall, _ call: HostCall) async throws -> CallReply {
         switch request {
-        case .list(let root, let isRepository):
-            return .streamed(try await files.list(in: root, isRepository: isRepository))
-        case .listLeavingOut(let root, let folders):
-            return .streamed(try await files.list(in: root, leavingOut: folders))
+        case .list(let root, let isRepository, let excluded):
+            return .streamed(try await files.list(in: root, isRepository: isRepository, excluded: excluded))
+        case .listLeavingOut(let root, let folders, let excluded):
+            return .streamed(try await files.list(in: root, leavingOut: folders, excluded: excluded))
         case .entries(let folder):
             return .streamed(try await files.entries(of: folder))
         case .nestedRepositories(let folder):
             return .streamed(NestedRepositories.firstLevel(in: folder))
         case .kind(let path):
             return .value(DiskFiles.kind(of: path))
-        case .ignoredFiles(let entries, let root, let limit, let includingExcluded):
-            return .streamed(
-                try await files.ignoredFiles(entries, in: root, limit: limit, includingExcluded: includingExcluded)
-            )
+        case .ignoredFiles(let entries, let root, let limit, let excluded):
+            return .streamed(try await files.ignoredFiles(entries, in: root, limit: limit, excluded: excluded))
         case .read(let file):
             return .streamed(try await files.read(file))
         case .readPrefix(let file, let limit):

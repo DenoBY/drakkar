@@ -11,14 +11,14 @@ import DrakkarModel
 ///
 /// The method is `files.<case>`; its params are the call itself. Paths are the host's.
 package enum FilesCall: Codable, Hashable, Sendable {
-    case list(root: URL, isRepository: Bool)
-    case listLeavingOut(root: URL, folders: Set<String>)
+    case list(root: URL, isRepository: Bool, excluded: ExcludedFolders)
+    case listLeavingOut(root: URL, folders: Set<String>, excluded: ExcludedFolders)
     case entries(folder: URL)
     /// The repositories on the first level of `folder`, in no order.
     case nestedRepositories(folder: URL)
     /// What is at `path`, links followed: a file, a folder, or `null` for nothing.
     case kind(path: URL)
-    case ignoredFiles(entries: [String], root: URL, limit: Int, includingExcluded: Bool)
+    case ignoredFiles(entries: [String], root: URL, limit: Int, excluded: ExcludedFolders?)
     case read(file: URL)
     case readPrefix(file: URL, limit: Int)
     case size(file: URL)

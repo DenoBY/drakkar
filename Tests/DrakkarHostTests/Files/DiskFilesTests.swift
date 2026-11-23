@@ -19,7 +19,7 @@ struct ProjectFilesTests {
         try repository.write("scratch.py", "print()\n")
         try repository.write(".venv/pyvenv.cfg", "home\n")
         try repository.write("build.log", "log\n")
-        let listing = try await files.list(in: repository.url, isRepository: true)
+        let listing = try await files.list(in: repository.url, isRepository: true, excluded: .standard)
         #expect(listing.files == [".gitignore", "daemon/conn.py", "scratch.py"])
         #expect(Set(listing.ignored) == [".venv/", "build.log"])
     }
@@ -125,7 +125,7 @@ struct ProjectFilesTests {
         try folder.write("node_modules/x/index.js", "x\n")
         try folder.write("Vendor/autoload.php", "x\n")
         try folder.write("ios/Pods/Lib/x.swift", "x\n")
-        let listing = try await files.list(in: folder.url, isRepository: false)
+        let listing = try await files.list(in: folder.url, isRepository: false, excluded: .standard)
         #expect(listing.files == ["a.txt"])
         #expect(listing.ignored == ["Vendor/", "ios/Pods/", "node_modules/"])
     }
@@ -345,15 +345,18 @@ struct ProjectFilesTests {
         #expect(lines.allSatisfy { $0.text == "hit" })
     }
 
-    @Test("Lock files, minified files, maps, logs and Laravel's caches are searched only with Include excluded")
+    @Test("Lock files, minified files, maps and logs are searched only with Include excluded; no framework's folders")
     func searchLeavesGeneratedOut() async throws {
         let repository = try await TempRepository()
         let generated = [
             "composer.lock", "web/yarn.lock", "public/js/app.min.js", "public/js/app.js.map",
-            "storage/logs/laravel.log", "debug.log", "storage/framework/views/a.php", "bootstrap/cache/services.php",
-            "public/build/assets/app.js",
+            "storage/logs/laravel.log", "debug.log",
         ]
-        for path in generated + ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"] {
+        let kept = [
+            "app/Export.php", "storage/app/notes.txt", "web/lockfile.md", "storage/framework/views/a.php",
+            "bootstrap/cache/services.php", "public/build/assets/app.js",
+        ]
+        for path in generated + kept {
             try repository.write(path, "reconnect\n")
         }
         try await repository.commitAll("Initial")
@@ -361,10 +364,33 @@ struct ProjectFilesTests {
         var everything = plain
         everything.includesExcluded = true
         let found = try await files.search(plain, in: repository.url, isRepository: true, limit: 100)
-        #expect(Set(found.map(\.path)) == ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"])
+        #expect(Set(found.map(\.path)) == Set(kept))
         let all = try await files.search(everything, in: repository.url, isRepository: true, limit: 100)
-        let kept = ["app/Export.php", "storage/app/notes.txt", "web/lockfile.md"]
         #expect(Set(all.map(\.path)) == Set(generated + kept))
+    }
+
+    @Test("The project's own excluded folders are left out of both passes, a cancelled built-in is searched")
+    func searchLeavesProjectsFoldersOut() async throws {
+        let repository = try await TempRepository()
+        try repository.write(".gitignore", "docker/data/\nstorage/app/\nvendor/\n")
+        for path in ["app/a.php", "docker/data/ibdata", "storage/app/b.txt", "docs/notes/c.md", "vendor/x/d.php"] {
+            try repository.write(path, "reconnect\n")
+        }
+        try await repository.commitAll("Initial")
+        let excluded = ExcludedFolders(
+            settings: ExcludedFolderSettings(),
+            marked: ["docker/data", "docs/notes"],
+            cancelled: ["/vendor"]
+        )
+        var visible = TextSearchRequest(pattern: "reconnect", excluded: excluded, pass: .visible)
+        let first = try await files.search(visible, in: repository.url, isRepository: true, limit: 100)
+        #expect(Set(first.map(\.path)) == ["app/a.php"])
+        visible.pass = .ignored
+        let second = try await files.search(visible, in: repository.url, isRepository: true, limit: 100)
+        #expect(Set(second.map(\.path)) == ["storage/app/b.txt", "vendor/x/d.php"])
+        let listing = try await files.list(in: repository.url, isRepository: false, excluded: excluded)
+        #expect(listing.ignored.contains("docker/data/"))
+        #expect(!listing.ignored.contains("vendor/"))
     }
 
     @Test("Cancelling a search ends its git at once: a keystroke does not wait for the search of the text before")
@@ -457,9 +483,9 @@ struct ProjectFilesTests {
         try folder.write(".venv/.DS_Store", "x")
         try folder.write(".env", "KEY=1\n")
         let entries = [".venv/", ".env"]
-        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: true)
+        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, excluded: nil)
         #expect(Set(all) == [".venv/lib/a.py", ".venv/lib/b.py", ".env"])
-        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 1, includingExcluded: true)
+        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 1, excluded: nil)
         #expect(capped.count == 1)
     }
 
@@ -469,7 +495,7 @@ struct ProjectFilesTests {
         for index in 1...3 { try folder.write(".build/a/b/\(index).o", "o") }
         try folder.write(".claude/notes.md", "n\n")
         let entries = [".build/", ".claude/"]
-        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 2, includingExcluded: true)
+        let capped = try await files.ignoredFiles(entries, in: folder.url, limit: 2, excluded: nil)
         #expect(capped == [".claude/notes.md", ".build/a/b/1.o"])
     }
 
@@ -481,9 +507,9 @@ struct ProjectFilesTests {
         try folder.write("Vendor/b.php", "b\n")
         try folder.write(".env", "KEY=1\n")
         let entries = ["tmp/", "Vendor/", ".env"]
-        let shown = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: false)
+        let shown = try await files.ignoredFiles(entries, in: folder.url, limit: 10, excluded: .standard)
         #expect(Set(shown) == ["tmp/a.txt", ".env"])
-        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, includingExcluded: true)
+        let all = try await files.ignoredFiles(entries, in: folder.url, limit: 10, excluded: nil)
         #expect(Set(all) == ["tmp/a.txt", ".env", "tmp/node_modules/x.js", "Vendor/b.php"])
     }
 
@@ -495,14 +521,14 @@ struct ProjectFilesTests {
         try folder.write(".claude/worktrees/b/.git/HEAD", "ref\n")
         try folder.write(".claude/worktrees/b/y.swift", "y\n")
         try folder.write(".claude/settings.local.json", "{}\n")
-        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10, includingExcluded: false)
+        let all = try await files.ignoredFiles([".claude/"], in: folder.url, limit: 10, excluded: .standard)
         #expect(all == [".claude/settings.local.json"])
         // The ignored entry may itself be a nested worktree.
         let own = try await files.ignoredFiles(
             [".claude/worktrees/a/"],
             in: folder.url,
             limit: 10,
-            includingExcluded: false
+            excluded: .standard
         )
         #expect(own.isEmpty)
     }
@@ -596,10 +622,13 @@ struct ProjectFilesTests {
         let entries = [".DS_Store", ".env", "vendor/", "storage/logs/", "docs/private/", "web/node_modules/", "a.log"]
         let plain = TextSearchRequest(pattern: "x", pass: .ignored)
         #expect(
-            DiskFiles.ignoredPathspecs(entries, for: plain) == [":(top,literal).env", ":(top,literal)docs/private"]
+            DiskFiles.ignoredPathspecs(entries, for: plain) == [
+                ":(top,literal).env", ":(top,literal)storage/logs", ":(top,literal)docs/private",
+            ]
         )
         var masked = plain
         masked.mask = "*.md"
+        masked.excluded = ExcludedFolders(settings: ExcludedFolderSettings(), marked: ["storage/logs"])
         #expect(DiskFiles.ignoredPathspecs(entries, for: masked) == [":(top,glob)docs/private/**/*.md"])
         var inside = plain
         inside.folder = "docs/private/deep"

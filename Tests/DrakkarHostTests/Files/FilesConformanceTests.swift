@@ -75,7 +75,7 @@ extension HostSuites.HostConformanceTests {
         try await fixture.write("src/a.swift", "let a = 1\n")
         try await fixture.write("build/out.o", "x")
         try await fixture.write(".gitignore", "build/\n")
-        let listing = try await files.list(in: fixture.repository, isRepository: true)
+        let listing = try await files.list(in: fixture.repository, isRepository: true, excluded: .standard)
         #expect(listing.files == [".gitignore", "README.md", "src/a.swift"])
         #expect(listing.ignored == ["build/"])
         let entries = try await files.entries(of: fixture.repository)

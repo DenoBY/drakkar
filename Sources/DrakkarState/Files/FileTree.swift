@@ -98,6 +98,8 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var mark: GitMark?
     /// True for an excluded folder (`node_modules`) and what lies in it, shown only with the eye pressed.
     package var isExcluded = false
+    /// True for the excluded folder itself, not what lies in it: its icon says so, and its menu cancels it.
+    package var excludesItself = false
     /// Where a symbolic link points, as written: `../shared`.
     package var link: String?
     /// A link to a folder above it: shown, but it does not open.
@@ -123,9 +125,21 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
         isFolder && !isExcluded && link == nil
     }
 
-    /// True for a row drawn in the ignored colour: ignored by git or in an excluded folder, and its change not shown.
+    /// True for a row drawn in the ignored colour: ignored by git, and its change not shown.
     package var showsIgnored: Bool {
-        !showsChange && (mark == .ignored || isExcluded)
+        !showsChange && mark == .ignored
+    }
+
+    /// True for a row inside an excluded folder, drawn muted unless git colours it.
+    package var isInsideExcluded: Bool {
+        isExcluded && !excludesItself
+    }
+
+    /// The mark whose colour the name takes: its change, `ignored`; none for a new file inside an excluded folder,
+    /// which is drawn muted as the rest of the folder.
+    package var shownMark: GitMark? {
+        if showsChange { return mark }
+        return mark == .ignored ? .ignored : nil
     }
 
     /// The word for the row's tooltip: its change, else `excluded` or `ignored`.
@@ -168,6 +182,8 @@ package struct FileTree: Sendable {
     package var isListed: Bool
     /// Where the repositories nested in the copy start (`web/`): excluded folders count from each of them too.
     package var roots: [String]
+    /// The folders the project leaves out.
+    package var excluded: ExcludedFolders
     private let ignoredEntries: [String]
 
     package init(
@@ -177,7 +193,8 @@ package struct FileTree: Sendable {
         marks: [String: GitMark] = [:],
         hidden: Set<String> = [],
         isListed: Bool = false,
-        roots: [String] = []
+        roots: [String] = [],
+        excluded: ExcludedFolders = .standard
     ) {
         self.contents = contents
         self.files = files
@@ -186,6 +203,7 @@ package struct FileTree: Sendable {
         self.hidden = hidden
         self.isListed = isListed
         self.roots = roots
+        self.excluded = excluded
         ignoredEntries = ignored
     }
 
@@ -193,7 +211,7 @@ package struct FileTree: Sendable {
     ///
     /// A folder's own path ends with `/`.
     package func isExcluded(_ path: String) -> Bool {
-        NoisePaths.isExcluded(path, roots: roots)
+        excluded.isExcluded(path, roots: roots)
     }
 
     /// Visible rows, folders before files at every level.
@@ -405,6 +423,7 @@ package struct FileTree: Sendable {
                 mark: child.isIgnored ? .ignored : nil
             )
             row.isExcluded = child.isExcluded
+            row.excludesItself = child.isExcluded && !excluded.isInsideExcluded(child.path + "/", roots: roots)
             row.link = child.entry.link
             row.isLoop = child.entry.isLoop
             row.isUnreadable = read == .unreadable

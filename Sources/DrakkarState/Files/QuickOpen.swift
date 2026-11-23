@@ -235,6 +235,8 @@ extension QuickOpenCandidate {
         package var includesExcluded: Bool
         /// Where the repositories nested in the copy start (`web/`): excluded folders count from each of them too.
         package var roots: [String]
+        /// The folders the project leaves out.
+        package var excluded: ExcludedFolders
 
         package init(
             root: URL,
@@ -243,7 +245,8 @@ extension QuickOpenCandidate {
             marks: [String: GitMark],
             ignoredFiles: [String] = [],
             includesExcluded: Bool = false,
-            roots: [String] = []
+            roots: [String] = [],
+            excluded: ExcludedFolders = .standard
         ) {
             self.root = root
             self.name = name
@@ -252,11 +255,12 @@ extension QuickOpenCandidate {
             self.ignoredFiles = ignoredFiles
             self.includesExcluded = includesExcluded
             self.roots = roots
+            self.excluded = excluded
         }
 
         /// Whether Open file lists a file of the copy: any with Include excluded, else none in an excluded folder.
         func shows(_ path: String) -> Bool {
-            includesExcluded || !NoisePaths.isExcluded(path, roots: roots)
+            includesExcluded || !excluded.isExcluded(path, roots: roots)
         }
     }
 }

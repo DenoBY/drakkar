@@ -61,8 +61,12 @@ extension DesignTokens {
         package static let statusRemote = RGBA(hex: 0xB08FC2)
         /// Ring (1.5px, no fill) around an idle dot; also the filled dot of an Inbox row the user has read that asks nothing of them. 3.2:1 on surface-chrome: meets the 3:1 for graphics.
         package static let statusIdle = RGBA(hex: 0x7A8087)
-        /// Name of a row ignored by git or in an excluded folder: Files tree, Open file, the file name in Find in files. Olive, lightened to read on the selection. 5.3:1 on surface-sidebar, 5.7:1 on surface-terminal, 5.1:1 on surface-chrome, 4.7:1 on surface-selected-inactive, 4.1:1 on surface-selected: level with the other git colours there, the exception to that token's rule. Light theme, once there is one: #6B6C00.
+        /// Name of a row ignored by git: Files tree, Open file, the file name in Find in files. Olive, lightened to read on the selection. 5.3:1 on surface-sidebar, 5.7:1 on surface-terminal, 5.1:1 on surface-chrome, 4.7:1 on surface-selected-inactive, 4.1:1 on surface-selected: level with the other git colours there, the exception to that token's rule. Light theme, once there is one: #6B6C00.
         package static let ignored = RGBA(hex: 0xA8A93C)
+        /// Rim of the folder icon of a folder the project leaves out (Files tree), round the dark red-brown excluded-fill; graphics only, never text. 4.1:1 on surface-sidebar, 4.4:1 on surface-terminal, 3.9:1 on surface-chrome, 3.1:1 on surface-selected.
+        package static let excluded = RGBA(hex: 0xE26C46)
+        /// Fill inside the rim of an excluded folder's icon: a dark red-brown folder with a bright rim.
+        package static let excludedFill = RGBA(hex: 0xE26C46, alpha: 0.25)
         /// Backlog task label bug: mono text of the label chip (border-control border, no fill). 5.0:1 on surface-terminal, 4.5:1 on surface-chrome.
         package static let labelBug = RGBA(hex: 0xDA8274)
         /// Backlog task label feature: mono text of the label chip. 5.8:1 on surface-terminal, 5.2:1 on surface-chrome.

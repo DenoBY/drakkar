@@ -47,6 +47,7 @@ enum SettingsKey: String, CaseIterable {
     case machineList
     case automationMode, automationList
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
+    case excludedFolders
     case languageServers
     case layout
 
@@ -285,6 +286,13 @@ enum SettingsKey: String, CaseIterable {
             row(.git, "GIT", "Fetch", "Fetch from remotes", words: ["remote", "origin", "pull", "sync"])
         case .review:
             row(.git, "REVIEW", "Open files as", words: ["Diff", "Final code", "changes"])
+        case .excludedFolders:
+            row(
+                .files,
+                "IN EVERY PROJECT",
+                "Excluded folders",
+                words: ["exclude", "node_modules", "vendor", "Find in files", "Open file", "Files tree", "ignore"]
+            )
         case .languageServers:
             row(
                 .languages,

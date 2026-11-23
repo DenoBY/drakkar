@@ -25,23 +25,25 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         self.failed = failed
     }
 
-    package func list(in root: URL, isRepository: Bool) async throws -> FileListing {
-        try await perform(.list(root: root, isRepository: isRepository), as: FileListing.self)
+    package func list(in root: URL, isRepository: Bool, excluded: ExcludedFolders) async throws -> FileListing {
+        try await perform(.list(root: root, isRepository: isRepository, excluded: excluded), as: FileListing.self)
     }
 
-    package func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing {
-        try await perform(.listLeavingOut(root: root, folders: folders), as: FileListing.self)
+    package func list(in root: URL, leavingOut folders: Set<String>, excluded: ExcludedFolders) async throws
+        -> FileListing
+    {
+        try await perform(.listLeavingOut(root: root, folders: folders, excluded: excluded), as: FileListing.self)
     }
 
     package func entries(of folder: URL) async throws -> [FolderEntry] {
         try await perform(.entries(folder: folder), as: [FolderEntry].self)
     }
 
-    package func ignoredFiles(_ entries: [String], in root: URL, limit: Int, includingExcluded: Bool) async throws
+    package func ignoredFiles(_ entries: [String], in root: URL, limit: Int, excluded: ExcludedFolders?) async throws
         -> [String]
     {
         try await perform(
-            .ignoredFiles(entries: entries, root: root, limit: limit, includingExcluded: includingExcluded),
+            .ignoredFiles(entries: entries, root: root, limit: limit, excluded: excluded),
             as: [String].self
         )
     }

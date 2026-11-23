@@ -435,10 +435,34 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
             .item(item(.copyReference, TreeCommand.copyReference.command.name, .at, hint: atHint)),
             .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
-        ] + sendEntries(row) + [
+        ] + sendEntries(row) + exclusionEntries(row) + [
             .divider,
             .item(item(.rename, "Rename…", .pencil, hint: nil)),
         ] + (rollbackItem(row).map { [.item($0)] } ?? []) + [.item(delete)]
+    }
+
+    /// Mark as excluded on a folder, Cancel exclusion on an excluded one, in a group of their own; none on a file or a
+    /// folder inside an excluded one, where either would change nothing.
+    private func exclusionEntries(_ row: FileTreeRow) -> [MenuEntry] {
+        guard row.isFolder, !row.isInsideExcluded, let project = store.project else { return [] }
+        let folder = row.id
+        let roots = store.nestedRoots(of: store.copyPath)
+        let item: MenuItem
+        if row.excludesItself {
+            item = MenuItem(
+                "Cancel exclusion",
+                icon: .eye,
+                hint: "Only in this project: the Files tree, Open file and Find in files read it again"
+            ) { project.cancelExclusion(folder, roots: roots) }
+        } else {
+            let showsExcluded = store.showsExcluded
+            item = MenuItem(
+                "Mark as excluded",
+                icon: .eyeOff,
+                hint: "Only in this project; the folders every project leaves out are in Settings › Files"
+            ) { project.markExcluded(folder, showsExcluded: showsExcluded) }
+        }
+        return [.divider, .item(item)]
     }
 
     /// Send to <machine> in a group of its own, or Send to › with the project's other machines, one that does not
@@ -661,11 +685,15 @@ final class TreeCell: Surface {
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
-        icon.outlineColor = Theme.Color.textMuted
+        // An excluded folder: a bright rim round the dark red-brown excluded-fill.
+        icon.outlineColor = row.excludesItself ? Theme.Color.excluded : Theme.Color.textMuted
+        icon.outlineFill = row.excludesItself ? Theme.Color.excludedFill : nil
         label.stringValue = row.name
         label.font = FilesFonts.row
-        let markColor = Self.color(of: row.showsIgnored ? .ignored : row.mark)
-        label.color = markColor ?? (isActive ? Theme.Color.textPrimary : Theme.Color.textBody)
+        let markColor = Self.color(of: row.shownMark)
+        let plain =
+            row.isInsideExcluded ? Theme.Color.textMuted : isActive ? Theme.Color.textPrimary : Theme.Color.textBody
+        label.color = markColor ?? plain
         linkBadge.isHidden = row.link == nil
         target.isHidden = row.link == nil
         target.stringValue = row.link.map { "→ " + $0 } ?? ""

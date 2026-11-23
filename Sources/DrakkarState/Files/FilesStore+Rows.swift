@@ -49,8 +49,14 @@ extension FilesStore {
             marks: listing.marks,
             hidden: hiddenPaths(of: copy),
             isListed: listing.isListed,
-            roots: nestedRoots(of: copy)
+            roots: nestedRoots(of: copy),
+            excluded: excludedFolders
         )
+    }
+
+    /// The folders the project leaves out of its copies: every project's with its own marks.
+    package var excludedFolders: ExcludedFolders {
+        project?.excludedFolders ?? .standard
     }
 
     /// Folders of `copy` the tree and Open file leave out: worktrees nested in it (the other copies are
@@ -205,6 +211,7 @@ extension FilesStore {
     package func loadIgnoredFiles(in copy: URL) {
         guard let listing = listings[copy], listing.isLoaded, let tree = tree(of: copy) else { return }
         let includingExcluded = quickOpenIncludesExcluded
+        let excluded = includingExcluded ? nil : excludedFolders
         // The walk counts excluded folders from the copy's root only: a project's own (`web/vendor/`) is left out here.
         let entries = listing.ignored.filter { entry in
             !tree.hidden.contains(entry.hasSuffix("/") ? String(entry.dropLast()) : entry)
@@ -218,7 +225,7 @@ extension FilesStore {
                     entries,
                     in: copy,
                     limit: Self.ignoredFileLimit,
-                    includingExcluded: includingExcluded
+                    excluded: excluded
                 )) ?? []
             guard !Task.isCancelled, let self else { return }
             if self.ignoredFiles[copy] != found { self.ignoredFiles[copy] = found }

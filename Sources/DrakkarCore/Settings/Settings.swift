@@ -74,6 +74,8 @@ package struct Settings: Sendable, Hashable, Codable {
     /// Rename in the Files tree asks the language servers what else must change.
     package var updateReferencesOnRename = true
     package var shortcutsFollowKeyPosition = true
+    /// The folders the Files tree, Open file and Find in files leave out of every project, as the user changed them.
+    package var excludedFolders = ExcludedFolderSettings()
 
     // Keymap
     /// Command identifier → shortcut, only the ones the user changed; an empty shortcut means none.

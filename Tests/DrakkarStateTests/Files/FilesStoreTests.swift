@@ -28,7 +28,7 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     /// While true, git's file lists wait: a slow git that answers when the test says so.
     let listsHeld = Mutex(false)
 
-    func list(in root: URL, isRepository: Bool) async throws -> FileListing {
+    func list(in root: URL, isRepository: Bool, excluded: ExcludedFolders) async throws -> FileListing {
         lists.withLock { $0 += 1 }
         while listsHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
         let prefix =
@@ -40,8 +40,8 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return FileListing(files: files.sorted(), ignored: ignored.withLock { $0 })
     }
 
-    func list(in root: URL, leavingOut folders: Set<String>) async throws -> FileListing {
-        let listing = try await list(in: root, isRepository: false)
+    func list(in root: URL, leavingOut folders: Set<String>, excluded: ExcludedFolders) async throws -> FileListing {
+        let listing = try await list(in: root, isRepository: false, excluded: excluded)
         let outside = listing.files.filter { path in !folders.contains { path.hasPrefix($0 + "/") } }
         return FileListing(files: outside, ignored: listing.ignored)
     }
@@ -80,8 +80,10 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return entries.map { FolderEntry(name: $0.key, isFolder: $0.value) }.sorted { $0.name < $1.name }
     }
 
-    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, includingExcluded: Bool) async throws -> [String] {
-        ignoredReads.withLock { $0.append(includingExcluded) }
+    func ignoredFiles(_ entries: [String], in root: URL, limit: Int, excluded: ExcludedFolders?) async throws
+        -> [String]
+    {
+        ignoredReads.withLock { $0.append(excluded == nil) }
         while ignoredHeld.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
         return Array(ignoredList.withLock { $0 }.prefix(limit))
     }
@@ -950,11 +952,11 @@ struct FilesStoreTests {
         let (store, _) = await makeStore()
         let search = store.search
         #expect(!search.searchesExcluded)
-        for folder in ["storage/logs", "storage/framework/views/compiled", "node_modules/ws", "vendor"] {
+        for folder in ["node_modules/ws", "vendor"] {
             search.scope = .folder(folder)
             #expect(search.searchesExcluded, "\(folder)")
         }
-        for folder in ["storage", "storage/app", "app/Logs"] {
+        for folder in ["storage", "storage/app", "app/Logs", "storage/logs", "storage/framework/views/compiled"] {
             search.scope = .folder(folder)
             #expect(!search.searchesExcluded, "\(folder)")
         }
