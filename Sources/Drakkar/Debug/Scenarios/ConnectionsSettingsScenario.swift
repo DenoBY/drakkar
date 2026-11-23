@@ -433,6 +433,24 @@ enum ConnectionsSettingsScenario {
         await s.shot("secret", of: settings)
     }
 
+    /// The test of prod-logs failed as nothing answers on its port, shown in its row with Test again.
+    private static func checkRefused(
+        _ s: ScenarioContext,
+        _ connections: ConnectionsStore,
+        in settings: NSWindow
+    ) throws {
+        guard case .failed(let failure)? = connections.tests["prod-logs"] else {
+            throw ScenarioCheckFailure(
+                expected: "the test failed, the port refusing",
+                actual: "\(String(describing: connections.tests["prod-logs"]))"
+            )
+        }
+        try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
+        try s.check(s.ui.showsText(failure.detail, in: settings), "the box under it", got: "not shown")
+        try s.check(failure.detail.contains("127.0.0.1:1"), "the host and port named", got: failure.detail)
+        _ = try s.ui.accessibleButton("Test again", in: settings)
+    }
+
     // MARK: - Add: SSH
 
     private static func addSSH(
@@ -486,31 +504,21 @@ enum ConnectionsSettingsScenario {
             try requireAdd(s, enabled: true, in: settings)
         }
         await s.shot("add-ssh", of: settings)
-        try await s.step("Click Add: it saves without a test") {
+        try await s.step("Click Add: it saves and tests the host at once; nothing answers on that port") {
             try s.user.press(try s.ui.button("Add", in: settings))
         } expect: {
             try s.check(s.ui.dialog("Add connection", in: settings) == nil, "the dialog closed", got: "still up")
             _ = try s.notice("prod-logs added", in: settings)
             try s.check(s.ui.showsText("Host", in: settings), "the fields of the panel", got: "not shown")
-            _ = try s.ui.accessibleButton("Test connection", in: settings)
-            try s.check(connections.tests.isEmpty, "no test", got: "\(connections.tests)")
             let tip = try rowTip("prod-logs", s, in: settings)
             try s.check(tip == "SSH · 127.0.0.1", "the host on hover", got: tip)
+            try checkRefused(s, connections, in: settings)
         }
-        await s.shot("card-before-test", of: settings)
-        try await s.step("Click Test connection: nothing answers on that port") {
-            try s.user.press(try s.ui.accessibleButton("Test connection", in: settings))
+        await s.shot("card-test-failed-ssh", of: settings)
+        try await s.step("Click Test again: the port still refuses") {
+            try s.user.press(try s.ui.accessibleButton("Test again", in: settings))
         } expect: {
-            guard case .failed(let failure)? = connections.tests["prod-logs"] else {
-                throw ScenarioCheckFailure(
-                    expected: "the test failed, the port refusing",
-                    actual: "\(String(describing: connections.tests["prod-logs"]))"
-                )
-            }
-            try s.check(s.ui.showsText(failure.short, in: settings), "“\(failure.short)” in the row", got: "not shown")
-            try s.check(s.ui.showsText(failure.detail, in: settings), "the box under it", got: "not shown")
-            try s.check(failure.detail.contains("127.0.0.1:1"), "the host and port named", got: failure.detail)
-            _ = try s.ui.accessibleButton("Test again", in: settings)
+            try checkRefused(s, connections, in: settings)
         }
         await s.shot("card-test-failed-ssh", of: settings)
         try await s.prepare("A host that lets the key in: its test went through") {

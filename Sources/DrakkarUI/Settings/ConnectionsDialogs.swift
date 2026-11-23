@@ -345,6 +345,8 @@ final class ConnectionsDialogs {
             try await store.save(server, replacing: nil)
             state.select(server.name)
             tell("\(server.name) added", detail: ConnectionsPage.noticeOfTools)
+            // A host nobody trusted yet asks for its key now, while the user is here, not on an automation's first call.
+            store.test(server.name)
         }
     }
 
