@@ -62,6 +62,51 @@ struct GitLogFetchTests {
         withExtendedLifetime(disk) {}
     }
 
+    @Test("A push of a branch not checked out moves its remote label: the log reads again with no count changed")
+    func pushOfAnotherBranchRereads() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        _ = try await addRemote(to: repo, named: "origin", in: disk)
+        try await disk.git("checkout", "--quiet", "-b", "feature", in: repo)
+        try await disk.git("push", "--quiet", "--set-upstream", "origin", "feature", in: repo)
+        // A commit on main made from the feature checkout, as `git commit` in another worktree would.
+        try await disk.git("checkout", "--quiet", "main", in: repo)
+        try disk.write("pushed.txt", "pushed\n", in: repo)
+        try await disk.commitAll("pushed", in: repo)
+        try await disk.git("checkout", "--quiet", "feature", in: repo)
+        let head = try await disk.git("rev-parse", "main", in: repo).trimmingCharacters(in: .whitespacesAndNewlines)
+        let project = await disk.open(repo)
+        let log = log(of: disk, project)
+        await log.reload()
+        let before = log.gitSignature
+        let counts = (project.ahead, project.behind)
+
+        try await disk.git("push", "--quiet", "origin", "main", in: repo)
+        let ref = repo.appending(path: ".git/refs/remotes/origin/main").path(percentEncoded: false)
+        await project.refreshGit(.paths([ref]))
+
+        #expect(project.ahead == counts.0 && project.behind == counts.1)
+        #expect(log.gitSignature != before)
+        await log.reload()
+        #expect(log.refs.first { $0.name == "origin/main" }?.target == head)
+        withExtendedLifetime(disk) {}
+    }
+
+    @Test("A fetch that moved refs reads the labels again, whatever branch is checked out")
+    func fetchMovesLabels() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        _ = try await addRemote(to: repo, named: "origin", in: disk)
+        let project = await disk.open(repo)
+        let log = log(of: disk, project)
+        let before = log.gitSignature
+
+        await project.refresh(after: .updated)
+
+        #expect(log.gitSignature != before)
+        withExtendedLifetime(disk) {}
+    }
+
     @Test("A remote that cannot be reached tells Fetch failed, a line naming it, git's openings cut")
     func failureTells() async throws {
         let disk = try await DiskWorkspaces()

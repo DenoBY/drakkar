@@ -279,12 +279,14 @@ extension GitLogStore {
         prefix(of: commit.project) + path
     }
 
-    /// What the panel reads the log again on: the branch, its counts and the changes of every repository, and
-    /// which repositories the folder holds.
+    /// What the panel reads the log again on: the branch, its counts, the changes and the moves of refs of every
+    /// repository, and which repositories the folder holds.
     package var gitSignature: String {
         guard let project else { return "" }
         let stores = [project] + project.members
-        let parts = stores.map { "\($0.main.branch ?? "")|\($0.ahead)|\($0.behind)|\($0.uncommittedCount)" }
+        let parts = stores.map {
+            "\($0.main.branch ?? "")|\($0.ahead)|\($0.behind)|\($0.uncommittedCount)|\($0.refsRevision)"
+        }
         return parts.joined(separator: ";") + "|\(project.repository)"
     }
 }

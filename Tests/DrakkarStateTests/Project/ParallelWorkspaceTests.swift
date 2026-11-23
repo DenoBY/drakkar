@@ -272,6 +272,23 @@ struct GitRefreshRouterTests {
         #expect(router.targets(of: ["/r/.git/logs/refs/heads/feature/c"]).copies == ["/w/repo/ws-2/"])
     }
 
+    @Test("A remote-tracking branch, a tag or their log moving is a ref move: main reads again, no whole pass")
+    func refMoves() {
+        for path in [
+            "/r/.git/refs/remotes/origin/main", "/r/.git/logs/refs/remotes/origin/main",
+            "/r/.git/refs/remotes/origin/main.lock", "/r/.git/refs/tags/v1",
+        ] {
+            let targets = router.targets(of: [path])
+            #expect(targets.refs && targets.main && !targets.needsFullPass, "\(path)")
+        }
+        // A copy's branch still touches only its copy, and tells the ref moved.
+        let branch = router.targets(of: ["/r/.git/refs/heads/feature/x"])
+        #expect(branch.refs && !branch.main && branch.copies == ["/w/repo/ws-2/"])
+        for path in ["/r/.git/index", "/r/src/a.swift", "/r/.git/worktrees/ws-1/HEAD"] {
+            #expect(!router.targets(of: [path]).refs, "\(path)")
+        }
+    }
+
     @Test("A copy's folder, packed-refs and main's ref need the whole pass")
     func fullPass() {
         for path in ["/w/repo/ws-1", "/r/.git/packed-refs", "/r/.git/refs/heads/main", "/elsewhere/file"] {

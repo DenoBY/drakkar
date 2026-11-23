@@ -24,6 +24,9 @@ nonisolated struct GitRefreshTargets: Sendable, Hashable {
     var main = false
     /// Normalized paths (``GitRefreshRouter/key(_:)``) of the copies whose counts are to be read again.
     var copies: Set<String> = []
+    /// True when a ref moved: a branch, a remote-tracking branch or a tag, which the Git log draws even when
+    /// no count above changes, as a push of a branch not checked out.
+    var refs = false
 }
 
 /// Sends changed paths to the copies they belong to, so a refresh reads only those.
@@ -133,6 +136,9 @@ nonisolated struct GitRefreshRouter: Sendable {
                 targets.copies.insert(copy.folder)
             }
             return
+        }
+        if parts.first == "refs" || parts.starts(with: ["logs", "refs"]) {
+            targets.refs = true
         }
         if parts.first == "packed-refs" || parts.first == "packed-refs.lock" {
             targets.needsFullPass = true

@@ -67,6 +67,10 @@ package final class ProjectStore: Identifiable {
     /// Commits the main branch is ahead of and behind its upstream.
     package internal(set) var ahead = 0
     package internal(set) var behind = 0
+    /// Goes up each time refs may have moved: a ref file changed, or the full pass ran.
+    ///
+    /// The Git log reads its labels again on it, as a push of a branch not checked out changes none of the counts.
+    package internal(set) var refsRevision = 0
     /// The main branch's upstream, which ``ahead`` and ``behind`` compare with; `nil` until the
     /// status is first read, so the tooltip does not call a tracking branch unpushed meanwhile.
     package internal(set) var upstream: UpstreamState?
