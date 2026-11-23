@@ -31,7 +31,7 @@ enum CommitScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
         ).adding(Scenarios.hostGit),
         summary:
-            "⌘K in a 760×420 window: three changed files ticked, one cleared, Tab and Space in the files, a message, "
+            "⌘K in a 800×420 window: three changed files ticked, one cleared, Tab and Space in the files, a message, "
             + "Commit: git has the "
             + "commit with that message and two files; a pre-commit hook that prints \(hookLines) lines and "
             + "fails shows the error folded, Show all opens it, the dialog fits, nothing committed"

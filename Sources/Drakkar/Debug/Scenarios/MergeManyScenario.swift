@@ -43,7 +43,7 @@ enum MergeManyScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
         ).adding(Scenarios.newWorkspace),
         summary:
-            "A workspace with \(commits) commits over \(files) files in a 760×420 window: the review header "
+            "A workspace with \(commits) commits over \(files) files in a 800×420 window: the review header "
             + "fits before Whole file / Changes / Final, Merge into main… fits "
             + "with Merge whole, Show all keeps it so; in a window that fills the screen Show all grows Merge "
             + "only to half the window and just the commits scroll; with \(conflicts) files in conflict Can’t "
