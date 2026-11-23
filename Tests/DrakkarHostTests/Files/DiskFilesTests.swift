@@ -542,6 +542,74 @@ struct ProjectFilesTests {
         let searched = try await files.search(everything, in: folder.url, isRepository: false, limit: 10)
         #expect(Set(searched.map(\.path)) == ["index.js", "node_modules/ws/index.js", "Vendor/ws/index.php"])
     }
+
+    @Test("The first pass reads the files git knows, the second only the ignored ones outside excluded folders")
+    func searchPasses() async throws {
+        let repository = try await TempRepository()
+        try repository.write(".gitignore", ".env\ndocs/private/\nnode_modules/\nstorage/logs/\n")
+        try repository.write("conn.py", "reconnect\n")
+        try await repository.commitAll("Initial")
+        try repository.write("new.py", "reconnect\n")
+        try repository.write(".env", "reconnect\n")
+        try repository.write("docs/private/notes.md", "reconnect\n")
+        try repository.write("docs/private/deep/plan.py", "reconnect\n")
+        try repository.write("node_modules/ws/index.js", "reconnect\n")
+        try repository.write("storage/logs/laravel.log", "reconnect\n")
+        func found(_ pass: SearchPass, folder: String? = nil, mask: String? = nil, excluded: Bool = false) async throws
+            -> Set<String>
+        {
+            let request = TextSearchRequest(
+                pattern: "reconnect",
+                folder: folder,
+                mask: mask,
+                includesExcluded: excluded,
+                pass: pass
+            )
+            return Set(try await files.search(request, in: repository.url, isRepository: true, limit: 50).map(\.path))
+        }
+        #expect(try await found(.visible) == ["conn.py", "new.py"])
+        #expect(try await found(.ignored) == [".env", "docs/private/notes.md", "docs/private/deep/plan.py"])
+        #expect(
+            try await found(.ignored, excluded: true) == [
+                ".env", "docs/private/notes.md", "docs/private/deep/plan.py", "node_modules/ws/index.js",
+                "storage/logs/laravel.log",
+            ]
+        )
+        #expect(try await found(.ignored, mask: "*.py") == ["docs/private/deep/plan.py"])
+        // A folder inside one git ignores whole, and a folder holding one.
+        #expect(try await found(.ignored, folder: "docs/private/deep") == ["docs/private/deep/plan.py"])
+        #expect(try await found(.ignored, folder: "docs") == ["docs/private/notes.md", "docs/private/deep/plan.py"])
+        #expect(try await found(.visible, folder: "docs").isEmpty)
+
+        let folder = try await TempRepository(initialise: false)
+        try folder.write("index.js", "reconnect\n")
+        let plain = TextSearchRequest(pattern: "reconnect", pass: .visible)
+        let outside = try await files.search(plain, in: folder.url, isRepository: false, limit: 10)
+        #expect(outside.map(\.path) == ["index.js"])
+        var ignored = plain
+        ignored.pass = .ignored
+        #expect(try await files.search(ignored, in: folder.url, isRepository: false, limit: 10).isEmpty)
+    }
+
+    @Test("The ignored entries a search reads: no hidden or excluded ones, narrowed to its folder and mask")
+    func ignoredPathspecs() {
+        let entries = [".DS_Store", ".env", "vendor/", "storage/logs/", "docs/private/", "web/node_modules/", "a.log"]
+        let plain = TextSearchRequest(pattern: "x", pass: .ignored)
+        #expect(
+            DiskFiles.ignoredPathspecs(entries, for: plain) == [":(top,literal).env", ":(top,literal)docs/private"]
+        )
+        var masked = plain
+        masked.mask = "*.md"
+        #expect(DiskFiles.ignoredPathspecs(entries, for: masked) == [":(top,glob)docs/private/**/*.md"])
+        var inside = plain
+        inside.folder = "docs/private/deep"
+        #expect(DiskFiles.ignoredPathspecs(entries, for: inside) == [":(top,literal)docs/private/deep"])
+        let many = (0...DiskFiles.ignoredPathspecLimit).map { "f\($0).txt" }
+        #expect(DiskFiles.ignoredPathspecs(many, for: plain) == nil)
+        #expect(DiskFiles.matches("a/b/c.py", mask: "*.py"))
+        #expect(DiskFiles.matches("a/b/c.py", mask: "b/*.py"))
+        #expect(!DiskFiles.matches("a/b/c.py", mask: "a/*.py"))
+    }
 }
 
 /// A `git grep` that prints nothing and never ends, until its reader leaves.
@@ -554,4 +622,5 @@ private final class HangingGrep: ProcessRunner {
             continuation.onTermination = { _ in self.state.withLock { $0.ended = true } }
         }
     }
+
 }

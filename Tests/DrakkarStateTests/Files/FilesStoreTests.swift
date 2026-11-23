@@ -215,8 +215,15 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
     /// The patterns of the searches that started, and of those cancelled before they answered.
     let searched = Mutex<(started: [String], cancelled: [String])>(([], []))
 
+    /// What the second pass, of the files git ignores, finds and how long it takes, by folder as ``searches``.
+    let ignoredSearches = Mutex<[String: (delay: Duration, lines: [GrepLine])]>([:])
+
     func search(_ request: TextSearchRequest, in root: URL, isRepository: Bool, limit: Int) async throws -> [GrepLine] {
-        guard let answer = searches.withLock({ $0[request.folder ?? ""] }) else { return [] }
+        let folder = request.folder ?? ""
+        let found =
+            request.pass == .ignored
+            ? ignoredSearches.withLock { $0[folder] } : searches.withLock { $0[folder] }
+        guard let answer = found else { return [] }
         searched.withLock { $0.started.append(request.pattern) }
         do {
             if answer.delay > .zero { try await Task.sleep(for: answer.delay) }
@@ -887,6 +894,55 @@ struct FilesStoreTests {
         #expect(await eventually { files.searched.withLock { $0.cancelled } == ["ord", "orde"] })
         #expect(await eventually { !search.isSearching })
         #expect(search.hits.isEmpty)
+    }
+
+    @Test("Find in files shows the files git knows first, then adds the ignored ones' matches under them")
+    func ignoredFilesSecond() async {
+        let (store, _) = await makeStore()
+        files.searches.withLock {
+            $0[""] = (
+                .zero,
+                [
+                    GrepLine(path: "b.py", line: 2, text: "order"),
+                    GrepLine(path: "composer.lock", line: 1, text: "order"),
+                ]
+            )
+        }
+        files.ignoredSearches.withLock {
+            $0[""] = (
+                .milliseconds(300),
+                [GrepLine(path: "b.py", line: 2, text: "order"), GrepLine(path: ".env", line: 7, text: "order=1")]
+            )
+        }
+        let search = store.search
+        search.query = TextQuery("order")
+        let running = Task { await search.run() }
+        #expect(await eventually { search.pass == .ignored })
+        #expect(search.isSearching)
+        #expect(search.hits.map(\.path) == ["b.py", "composer.lock"])
+        #expect(search.searchedQuery == TextQuery("order"))
+        await running.value
+        // The ignored file goes last, after "Other files"; the file the first pass found is not read again.
+        #expect(search.hits.map(\.path) == ["b.py", "composer.lock", ".env"])
+        #expect(search.hits.last?.isIgnored == true)
+        #expect(search.otherFilesStart == 1)
+        #expect(search.appendedStart == 2)
+        #expect(search.fileCount == 3)
+        #expect(search.pass == nil)
+        #expect(!search.isSearching)
+    }
+
+    @Test("A search that runs on without hits says so after a moment, and stops saying it when it ends")
+    func slowSearchSaysLoading() async {
+        let (store, _) = await makeStore()
+        files.searches.withLock { $0[""] = (.milliseconds(600), [GrepLine(path: "b.py", line: 2, text: "order")]) }
+        let search = store.search
+        search.query = TextQuery("order")
+        let running = Task { await search.run() }
+        #expect(await eventually { search.showsLoading })
+        await running.value
+        #expect(!search.showsLoading)
+        #expect(search.hits.map(\.path) == ["b.py"])
     }
 
     @Test("A Directory scope in a folder left out by default searches it as Include excluded does")

@@ -440,12 +440,18 @@ package final class PanelFooter: Surface {
     private(set) var trailing = ""
     private let hints = KeyHintLine()
     private let count = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
+    private let spinner = SpinnerView(
+        diameter: FilesMetrics.footerSpinner,
+        line: FilesMetrics.spinnerLine,
+        arc: Theme.Color.textMuted
+    )
 
     init() {
         super.init()
         dividers = [.top]
         count.alignment = .right
-        [hints, count].forEach(addSubview)
+        spinner.isHidden = true
+        [hints, spinner, count].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -453,9 +459,12 @@ package final class PanelFooter: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the hints and the trailing count; `failed` paints the count red, as `No matches`.
-    func show(hints: [KeyHint], trailing: String, failed: Bool = false) {
+    /// Shows the hints and the trailing count; `failed` paints the count red, as `No matches`, and `busy` puts a
+    /// spinner before it, as `Searching ignored files…`.
+    func show(hints: [KeyHint], trailing: String, failed: Bool = false, busy: Bool = false) {
         self.trailing = trailing
+        spinner.isHidden = !busy
+        spinner.isSpinning = busy
         count.color = failed ? Theme.Color.statusError : Theme.Color.textMuted
         self.hints.show(hints)
         count.stringValue = trailing
@@ -468,7 +477,11 @@ package final class PanelFooter: Surface {
         let padding = FilesMetrics.panelInset
         let countWidth = count.fittingWidth
         place(count, x: bounds.width - padding - countWidth, height: bounds.height, width: countWidth)
-        let hintsWidth = max(0, bounds.width - padding * 2 - countWidth)
+        let side = FilesMetrics.footerSpinner
+        let spinnerX = count.frame.minX - FilesMetrics.footerSpinnerGap - side
+        spinner.frame = NSRect(x: spinnerX, y: (bounds.height - side) / 2, width: side, height: side)
+        let trailingWidth = countWidth + (spinner.isHidden ? 0 : side + FilesMetrics.footerSpinnerGap)
+        let hintsWidth = max(0, bounds.width - padding * 2 - trailingWidth)
         hints.frame = NSRect(x: padding, y: 0, width: hintsWidth, height: bounds.height)
     }
 

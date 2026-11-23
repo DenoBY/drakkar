@@ -42,6 +42,8 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     private var selected = 0
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
+    /// The ``FileSearch/appendedCount`` whose added rows the list last lit.
+    private var flashedCount: Int
     private var previewTask: Task<Void, Never>?
     /// The hit the preview shows or is reading; typing that leaves it selected reads nothing.
     private var previewedHit: SearchHit?
@@ -49,6 +51,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
     init(store: FilesStore) {
         self.store = store
         search = store.search
+        flashedCount = store.search.appendedCount
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
@@ -257,6 +260,10 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         if includeExcluded.isOn != searchesExcluded { includeExcluded.isOn = searchesExcluded }
         selected = min(selected, max(0, hits.count - 1))
         results.show(hits, selected: selected, query: search.query, otherFilesStart: search.otherFilesStart)
+        if search.appendedCount != flashedCount {
+            flashedCount = search.appendedCount
+            if let start = search.appendedStart { results.flash(from: start) }
+        }
         let typed = search.query
         // An emptied field shows the placeholder at once, not the last hits until the search clears them.
         let hasHits = !hits.isEmpty && !typed.text.isEmpty
@@ -268,28 +275,23 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
         // about the typed text yet.
         let isCurrent = search.searchedQuery == typed
         let searched = search.searchedQuery ?? TextQuery()
+        // While a search of the typed text runs without hits, only the middle says so; once hits show, the footer.
+        let isBusy = search.isSearching || !isCurrent
+        let words = search.pass == .ignored ? "Searching ignored files…" : "Searching…"
         if typed.text.isEmpty {
             empty.isHidden = false
             empty.showHint("Type to search in \(copy)", note: Self.optionsNote)
+        } else if hasHits {
+            empty.isHidden = true
+        } else if isBusy {
+            empty.isHidden = false
+            empty.showLoading(search.showsLoading ? words : nil)
         } else {
-            empty.isHidden = hasHits || searched.text.isEmpty
+            empty.isHidden = searched.text.isEmpty
             if !empty.isHidden { showEmpty(copy: copy, query: searched) }
         }
-        let count: String
-        if typed.text.isEmpty {
-            count = ""
-        } else if hasHits {
-            count = SearchCounter.summary(
-                matches: hits.count,
-                files: search.fileCount,
-                isTruncated: search.isTruncated,
-                ignoredFiles: search.ignoredFileCount
-            )
-        } else if search.isSearching || !isCurrent {
-            count = "Searching…"
-        } else {
-            count = search.problem?.label ?? SearchCounter.none
-        }
+        let searchesIgnored = hasHits && isCurrent && search.pass == .ignored
+        let count = searchesIgnored ? words : footerCount(hasHits: hasHits, isBusy: isBusy)
         footer.show(
             hints: hasHits
                 ? [
@@ -298,10 +300,23 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
                 ]
                 : [KeyHint("Esc", "close")],
             trailing: count,
-            failed: !hasHits && isCurrent && !search.isSearching && !typed.text.isEmpty
+            failed: !hasHits && isCurrent && !search.isSearching && !typed.text.isEmpty,
+            busy: searchesIgnored
         )
         updatePreview()
         needsLayout = true
+    }
+
+    /// The footer's count: the hits found, nothing while the typed text is searched without hits, else why none.
+    private func footerCount(hasHits: Bool, isBusy: Bool) -> String {
+        if search.query.text.isEmpty || (!hasHits && isBusy) { return "" }
+        guard hasHits else { return search.problem?.label ?? SearchCounter.none }
+        return SearchCounter.summary(
+            matches: search.hits.count,
+            files: search.fileCount,
+            isTruncated: search.isTruncated,
+            ignoredFiles: search.ignoredFileCount
+        )
     }
 
     /// The placeholder's note: the query options and their toggles in the header.
@@ -709,6 +724,26 @@ final class HitList: FlippedView {
         )
     }
 
+    /// Lights the rows from `start` to the end a moment, fading out: the matches the ignored files added under the
+    /// others, which leaves the rows above where they were.
+    func flash(from start: Int) {
+        guard hits.indices.contains(start), !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let top = rowRect(start).minY
+        let light = RowLight(background: Theme.Color.borderDivider, cornerRadius: DesignTokens.Radius.sm)
+        light.frame = NSRect(x: 0, y: top, width: bounds.width, height: rowRect(hits.count - 1).maxY - top)
+        addSubview(light)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.flashDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            light.animator().alphaValue = 0
+        } completionHandler: {
+            Task { @MainActor in light.removeFromSuperview() }
+        }
+    }
+
+    /// How long the rows the ignored files added stay lit.
+    private static let flashDuration: TimeInterval = 0.6
+
     func rowRect(_ index: Int) -> NSRect {
         let below = otherFilesStart.map { index >= $0 } ?? false
         return NSRect(
@@ -916,13 +951,25 @@ enum HitText {
     }
 }
 
+/// The light over the rows the ignored files added: a click goes through to the row under it.
+private final class RowLight: Surface {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// The empty results area of a search panel: "No matches for “…” in …" with what narrowed the search and
-/// a way to widen it, the regex problem with what to do about it, or what to type while the field is empty.
+/// a way to widen it, the regex problem with what to do about it, what to type while the field is empty, or a
+/// spinner and `Searching…` while a search runs without hits.
 package final class SearchEmptyState: FlippedView {
     var onWiden: (() -> Void)?
     private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textPrimary).wraps()
     private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let widen = ChromeButton("", style: .link)
+    private let spinner = SpinnerView(
+        diameter: FilesMetrics.findLoadingSpinner,
+        line: FilesMetrics.spinnerLine,
+        arc: Theme.Color.textMuted
+    )
+    private let loading = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -932,7 +979,9 @@ package final class SearchEmptyState: FlippedView {
         note.alignment = .center
         widen.textFont = DesignTokens.Text.small.nsFont
         widen.onPress = { [weak self] in self?.onWiden?() }
-        [title, note, widen].forEach(addSubview)
+        spinner.isHidden = true
+        loading.isHidden = true
+        [title, note, widen, spinner, loading].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -953,7 +1002,20 @@ package final class SearchEmptyState: FlippedView {
         show(line, note: note, noteColor: Theme.Color.textFaint, widen: nil)
     }
 
+    /// Shows a spinner and `text`, such as `Searching…`, on one line in the middle; nothing at all for `nil`, as in
+    /// the first moments of a search.
+    func showLoading(_ text: String?) {
+        show(NSAttributedString(), note: "", noteColor: Theme.Color.textMuted, widen: nil)
+        loading.stringValue = text ?? ""
+        loading.isHidden = text == nil
+        spinner.isHidden = text == nil
+        spinner.isSpinning = text != nil
+    }
+
     private func show(_ line: NSAttributedString, note text: String, noteColor: RGBA, widen label: String?) {
+        spinner.isHidden = true
+        spinner.isSpinning = false
+        loading.isHidden = true
         title.attributedStringValue = line
         note.stringValue = text
         note.color = noteColor
@@ -1002,5 +1064,10 @@ package final class SearchEmptyState: FlippedView {
         y += DesignTokens.Space.s6
         let linkWidth = widen.intrinsicContentSize.width
         widen.frame = NSRect(x: (bounds.width - linkWidth) / 2, y: y, width: linkWidth, height: linkHeight)
+        let side = FilesMetrics.findLoadingSpinner
+        let wordsWidth = loading.fittingWidth
+        let left = (bounds.width - side - FilesMetrics.findLoadingGap - wordsWidth) / 2
+        spinner.frame = NSRect(x: left, y: (bounds.height - side) / 2, width: side, height: side)
+        place(loading, x: left + side + FilesMetrics.findLoadingGap, height: bounds.height, width: wordsWidth)
     }
 }

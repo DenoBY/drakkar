@@ -39,6 +39,18 @@ package struct FolderEntry: Codable, Sendable, Hashable {
     }
 }
 
+/// Which files of a repository a search reads: Find in files reads the files git knows first, the ignored ones after.
+package enum SearchPass: String, Codable, Sendable, Hashable {
+    /// Every file at once, ignored ones too.
+    case all
+    /// The tracked files and the new ones git does not ignore: quick, as git skips what it ignores without walking it.
+    case visible
+    /// Only the files git ignores, outside the excluded folders unless ``TextSearchRequest/includesExcluded``.
+    ///
+    /// Empty outside a repository, where ``visible`` reads every file.
+    case ignored
+}
+
 /// What Find in files looks for.
 package struct TextSearchRequest: Codable, Sendable, Hashable {
     /// The text, or a regular expression with ``isRegex``.
@@ -56,6 +68,8 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
     /// Folders relative to the copy's root the search leaves out: the repositories of a folder of several,
     /// which are searched one by one, and the hidden worktrees.
     package var leftOut: [String]
+    /// Which files it reads.
+    package var pass: SearchPass
 
     package init(
         pattern: String,
@@ -65,7 +79,8 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
         folder: String? = nil,
         mask: String? = nil,
         includesExcluded: Bool = false,
-        leftOut: [String] = []
+        leftOut: [String] = [],
+        pass: SearchPass = .all
     ) {
         self.pattern = pattern
         self.matchCase = matchCase
@@ -75,6 +90,7 @@ package struct TextSearchRequest: Codable, Sendable, Hashable {
         self.mask = mask
         self.includesExcluded = includesExcluded
         self.leftOut = leftOut
+        self.pass = pass
     }
 }
 

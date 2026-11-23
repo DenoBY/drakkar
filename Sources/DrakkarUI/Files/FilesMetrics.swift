@@ -137,6 +137,13 @@ enum FilesMetrics {
     static let findFolderWidth = Scale.length(180)
     /// The note under "No matches": `max-width: 560px`.
     static let findEmptyTextWidth = Scale.length(560)
+    /// Searching in the middle of the empty results: a spinner 12 across with a 1.5 line, 8 before its words.
+    static let findLoadingSpinner = Scale.length(12)
+    static let findLoadingGap = DesignTokens.Space.s8
+    /// Searching in a panel's footer: a spinner 11 across with a 1.5 line, 6 before its words.
+    static let footerSpinner = Scale.length(11)
+    static let footerSpinnerGap = DesignTokens.Space.s6
+    static let spinnerLine = Scale.length(1.5)
     /// Icons of the panels: search 15, folder and branch 12.
     static let panelIcon: CGFloat = 15
     static let smallIcon: CGFloat = 12

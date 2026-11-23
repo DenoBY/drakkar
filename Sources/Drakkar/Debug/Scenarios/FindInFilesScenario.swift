@@ -5,9 +5,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Find in files on a Laravel-like project: the matches come by the kind of file; the lock file and the log are
-/// left out until Include excluded brings them back under "Other files", counted as ignored; the preview holds the whole file of the selected match, opens on its line and scrolls by itself, the list
-/// staying where it is.
+/// Find in files on a Laravel-like project: the matches come by the kind of file; the ignored `.env` comes last, from
+/// the second pass over the files git ignores; the lock file and the log are left out until Include excluded brings
+/// them back under "Other files", counted as ignored; the preview holds the whole file of the selected match, opens on
+/// its line and scrolls by itself, the list staying where it is; a text only `.env` holds is found, never "No matches".
 enum FindInFilesScenario {
     static let query = "exportRows"
     /// A service of 80 lines whose match is on line 40, far from both ends.
@@ -24,20 +25,24 @@ enum FindInFilesScenario {
         test: "<?php\n\n// exportRows of an account\n",
         config: "export:\n  method: exportRows\n",
         lock: "{\n    \"hash\": \"exportRows\"\n}\n",
-        ".gitignore": "/storage/logs\n",
+        ".gitignore": "/storage/logs\n.env\n",
     ]
     /// Ignored by git and left out by default as a log.
     static let log = "storage/logs/laravel.log"
+    /// Ignored by git, searched by default in the second pass.
+    static let env = ".env"
+    static let envMatch = "\(env):1 · EXPORT_METHOD=exportRows"
 
-    /// The matches top to bottom: code, then tests, then configuration, the lock file last.
-    static let ranked = [
+    /// The matches of the files git knows top to bottom: code, then tests, then configuration, the lock file last.
+    static let known = [
         "\(action):7 · // exportRows",
         "\(service):\(serviceLine) · public function exportRows(array $rows): array",
         "\(test):3 · // exportRows of an account",
         "\(config):2 · method: exportRows",
         "\(lock):2 · \"hash\": \"exportRows\"",
-        "\(log):1 · local.ERROR: exportRows failed",
     ]
+    /// With Include excluded: the ignored files' matches after them, by kind too.
+    static let ranked = known + [envMatch, "\(log):1 · local.ERROR: exportRows failed"]
 
     static var serviceText: String {
         var lines = ["<?php", "", "namespace App\\Services;", "", "class ExportService", "{"]
@@ -55,14 +60,17 @@ enum FindInFilesScenario {
             "Sources/DrakkarUI/Files/HitPreview.swift",
             "Sources/DrakkarState/Files/FileSearch.swift",
             "Sources/DrakkarModel/Files/SearchFileKind.swift",
+            "Sources/DrakkarHost/Files/DiskFiles+Search.swift",
         ).adding(Scenarios.hostFiles),
-        summary: "⇧⌘F: matches by kind of file, generated under Other files; the preview holds the whole file, "
-            + "opens on the match and scrolls without moving the list"
+        summary: "⇧⌘F: matches by kind of file, the ignored .env's last, generated under Other files; the preview "
+            + "holds the whole file, opens on the match and scrolls without moving the list; a text only .env has is "
+            + "found"
     ) { s in
-        let repo = try await s.prepare("Make shop: an 80-line service, a test, config, a lock and a log") {
+        let repo = try await s.prepare("Make shop: an 80-line service, a test, config, a lock, a log and .env") {
             let repo = try await s.disk.makeGitRepository("shop")
             try await s.disk.commit("Add the shop", writing: files, in: repo)
             try s.disk.write("local.ERROR: exportRows failed\n", to: log, in: repo)
+            try s.disk.write("EXPORT_METHOD=exportRows\n", to: env, in: repo)
             return repo
         }
         let window = try await s.openProject(repo)
@@ -78,10 +86,14 @@ enum FindInFilesScenario {
         } expect: {
             let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
             let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
-            // The lock file and the log are left out by default.
-            try ScenarioCheckFailure.requireEqual(names, Array(ranked.prefix(4)), "the matches by kind of file")
+            // The lock file and the log are left out by default; the ignored .env comes after the others.
+            try ScenarioCheckFailure.requireEqual(
+                names,
+                Array(known.prefix(4)) + [envMatch],
+                "the matches by kind of file, .env last"
+            )
             try requireHeadings([], in: window, inside: panel, s: s)
-            _ = try s.ui.label("4 matches in 4 files", in: window)
+            _ = try s.ui.label("5 matches in 5 files · 1 ignored", in: window)
         }
         await s.shot("ranked", of: window)
 
@@ -93,7 +105,7 @@ enum FindInFilesScenario {
             let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
             try ScenarioCheckFailure.requireEqual(names, ranked, "the matches, the lock file and the log last")
             try requireHeadings([4], in: window, inside: panel, s: s)
-            _ = try s.ui.label("6 matches in 6 files · 2 ignored", in: window)
+            _ = try s.ui.label("7 matches in 7 files · 3 ignored", in: window)
         }
         await s.shot("ranked-with-excluded", of: window)
 
@@ -145,6 +157,18 @@ enum FindInFilesScenario {
             let lines = try previewLines(in: window, s: s)
             try requireCentred(7, of: 8, in: lines, s: s)
         }
+
+        try await s.step("Press Esc, ⇧⌘F and type “EXPORT_METHOD”, which only the ignored .env holds") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+            try s.user.press("F", .command, in: window)
+            s.user.type("EXPORT_METHOD", in: window)
+        } expect: {
+            let panel = try s.found(s.ui.findInFiles(in: window), "the Find in files panel")
+            let names = (s.ui.drawnRows(inListLabeled: "Matches", in: window, inside: panel) ?? []).map(\.name)
+            try ScenarioCheckFailure.requireEqual(names, [envMatch], "the match of the second pass")
+            _ = try s.ui.label("1 match in 1 file · 1 ignored", in: window)
+        }
+        await s.shot("ignored-only", of: window)
     }
 
     /// The list reads "Other files" as text right before each match of `indices`, and nowhere else.

@@ -57,6 +57,15 @@ package final class FileSearch {
     /// when there is none, or no hit before it.
     package internal(set) var otherFilesStart: Int?
     package internal(set) var isSearching = false
+    /// The pass running while ``isSearching``: the files git knows, then the ones it ignores; `nil` between searches.
+    package internal(set) var pass: SearchPass?
+    /// True once a search has run ``loadingDelay`` without its hits: the panel says it is searching.
+    package internal(set) var showsLoading = false
+    /// The index of the first hit the ignored files added after the others came, for the list to light them a
+    /// moment; it trails ``appendedCount``.
+    package internal(set) var appendedStart: Int?
+    /// Counts the times hits of ignored files were added, so the same index lights them again in a later search.
+    package internal(set) var appendedCount = 0
     /// Git's error, such as a folder it cannot read.
     package internal(set) var error: String?
     /// Why the regular expression found nothing; `nil` when it ran.
@@ -74,6 +83,7 @@ package final class FileSearch {
     @ObservationIgnored weak var store: FilesStore?
     @ObservationIgnored private let files: any ProjectFiles
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var loadingTask: Task<Void, Never>?
     /// Counts searches started, so a slower earlier one never shows its hits over a later one.
     @ObservationIgnored private var runs = 0
 
@@ -92,6 +102,9 @@ package final class FileSearch {
     /// The pause after a keystroke before the search runs: a search of an ordinary project takes about as long, and
     /// each keystroke cancels the one before, its git with it.
     static let typingPause = Duration.milliseconds(80)
+
+    /// How long a search runs without hits before the panel says it is searching: a quick one does not flicker.
+    static let loadingDelay = Duration.milliseconds(150)
 
     /// Runs the search again after a short pause, as the query is typed; a search still running stops.
     package func schedule() {
@@ -124,19 +137,12 @@ package final class FileSearch {
             problem = .broken
             return
         }
-        let folder: String? = if case .folder(let folder) = scope { folder } else { nil }
-        let request = TextSearchRequest(
-            pattern: query.text,
-            matchCase: query.matchCase,
-            wholeWords: query.wholeWords,
-            isRegex: query.isRegex,
-            folder: folder,
-            mask: mask,
-            includesExcluded: searchesExcluded
-        )
+        let request = request(for: query)
         isSearching = true
+        pass = .visible
+        sayLoading(after: current)
         // Only the newest search says when searching is over.
-        defer { if current == runs { isSearching = false } }
+        defer { if current == runs { finish() } }
         let lines: [GrepLine]
         do {
             lines = try await store.searchProjects(request, in: copy, limit: Self.lineLimit)
@@ -163,11 +169,105 @@ package final class FileSearch {
         searchedQuery = query
         error = nil
         problem = nil
-        hits = found.hits
-        otherFilesStart = Self.otherFilesStart(in: found.hits)
+        show(found.hits)
         isTruncated = lines.count >= Self.lineLimit || !found.isComplete
-        fileCount = Set(found.hits.map(\.path)).count
-        ignoredFileCount = Set(found.hits.filter(\.isIgnored).map(\.path)).count
+        let run = SearchRun(number: current, request: request, query: query, copy: copy, ignored: ignored, near: near)
+        await addIgnored(run, after: lines)
+    }
+
+    /// The query as git takes it, for the first pass.
+    private func request(for query: TextQuery) -> TextSearchRequest {
+        let folder: String? = if case .folder(let folder) = scope { folder } else { nil }
+        return TextSearchRequest(
+            pattern: query.text,
+            matchCase: query.matchCase,
+            wholeWords: query.wholeWords,
+            isRegex: query.isRegex,
+            folder: folder,
+            mask: mask,
+            includesExcluded: searchesExcluded,
+            pass: .visible
+        )
+    }
+
+    /// What the second pass of a search runs with, as the first ran.
+    private struct SearchRun {
+        /// The search's place in ``runs``.
+        var number: Int
+        var request: TextSearchRequest
+        var query: TextQuery
+        var copy: URL
+        var ignored: IgnoredPaths
+        /// The file in the editor, whose neighbours come first.
+        var near: String?
+    }
+
+    /// Runs the second pass, over the files git ignores, and adds its hits under the others, `lines` being what the
+    /// first found; in a big project git reads those files for seconds, and the others show by then.
+    private func addIgnored(_ run: SearchRun, after lines: [GrepLine]) async {
+        guard !isTruncated, let store else { return }
+        pass = .ignored
+        var request = run.request
+        request.pass = .ignored
+        let more: [GrepLine]
+        do {
+            more = try await store.searchProjects(request, in: run.copy, limit: Self.lineLimit - lines.count)
+        } catch {
+            // The hits shown stand; a failure of the ignored files says nothing over them.
+            return
+        }
+        let seen = Set(lines.map(\.path))
+        let added = more.filter { !seen.contains($0.path) }
+        let extra = await Self.hits(
+            in: added,
+            query: run.query,
+            ignored: run.ignored,
+            near: run.near,
+            within: timeLimit
+        )
+        // Re-check after await: a newer search may have started.
+        guard !Task.isCancelled, run.number == runs, let extra, !extra.hits.isEmpty else { return }
+        appendedStart = hits.count
+        appendedCount += 1
+        // Each is a file git ignores, though the tree may not have listed it yet.
+        show(
+            hits
+                + extra.hits.map { hit in
+                    var marked = hit
+                    marked.isIgnored = true
+                    return marked
+                }
+        )
+        isTruncated = lines.count + more.count >= Self.lineLimit || !extra.isComplete
+    }
+
+    /// Shows `found`, which go after "Other files" when the ignored files add theirs: the rows never move.
+    private func show(_ found: [SearchHit]) {
+        hits = found
+        otherFilesStart = Self.otherFilesStart(in: found)
+        fileCount = Set(found.map(\.path)).count
+        ignoredFileCount = Set(found.filter(\.isIgnored).map(\.path)).count
+    }
+
+    /// Says the search is running once it has run ``loadingDelay`` without being replaced or ending.
+    private func sayLoading(after run: Int) {
+        showsLoading = false
+        loadingTask?.cancel()
+        loadingTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.loadingDelay)
+            // Re-check after await: the search may have ended or another started.
+            guard !Task.isCancelled, let self, run == self.runs, self.isSearching else { return }
+            self.showsLoading = true
+        }
+    }
+
+    /// Ends the newest search: nothing runs or says it is searching.
+    private func finish() {
+        isSearching = false
+        pass = nil
+        showsLoading = false
+        loadingTask?.cancel()
+        loadingTask = nil
     }
 
     /// True when the search also reads the excluded folders: the box is ticked, or the scope is an excluded
@@ -284,7 +384,7 @@ package final class FileSearch {
         self.copy = copy
         searchedQuery = query
         // Only the newest search clears: an older one still running would leave the flag set.
-        isSearching = false
+        finish()
         hits = []
         otherFilesStart = nil
         fileCount = 0
