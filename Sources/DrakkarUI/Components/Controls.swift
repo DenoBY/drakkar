@@ -146,6 +146,8 @@ class PlainField: NSTextField {
         textColor = Theme.Color.textPrimary.nsColor
         cell?.isScrollable = true
         cell?.wraps = false
+        // One line even for pasted text with line breaks: they become spaces instead of a second row.
+        cell?.usesSingleLineMode = true
         placeholderAttributedString = NSAttributedString(
             string: placeholder,
             attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]

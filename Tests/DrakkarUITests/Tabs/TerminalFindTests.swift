@@ -88,3 +88,11 @@ func scrollerVisibility() {
     visibility.isDragging = true
     #expect(visibility.look(at: now + .seconds(5), scrollable: true) == .wide)
 }
+
+@Test("A selection over several lines goes into the field as one line, its breaks as spaces; one line stays as it is")
+func queryOnOneLine() {
+    let selection = "под конкретный фреймворк\n  node_modules, vendor,\r\n"
+    #expect(TerminalFindCard.oneLine(selection) == "под конкретный фреймворк node_modules, vendor,")
+    #expect(TerminalFindCard.oneLine("  two  spaces ") == "  two  spaces ")
+    #expect(TerminalFindCard.oneLine("a\n\n\nb") == "a b")
+}

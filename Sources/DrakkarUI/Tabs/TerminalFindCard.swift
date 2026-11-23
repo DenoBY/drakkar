@@ -131,9 +131,19 @@ package final class TerminalFindCard: Surface, NSTextFieldDelegate {
         field.stringValue
     }
 
-    /// Puts `text` in the field, as ⌘F does with a selection.
+    /// Puts `text` in the field, as ⌘F does with a selection; a selection over several lines goes in as one line,
+    /// its breaks as spaces, since the field shows one line and a terminal line never holds a break.
     func setQuery(_ text: String) {
-        field.stringValue = text
+        field.stringValue = Self.oneLine(text)
+    }
+
+    /// `text` with each run of line breaks, and the spaces around it, as one space; text on one line stays as it is.
+    static func oneLine(_ text: String) -> String {
+        guard text.contains(where: \.isNewline) else { return text }
+        return text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     /// Focuses the field with its text selected.
