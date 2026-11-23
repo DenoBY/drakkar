@@ -342,6 +342,33 @@ func copyNoticeDetail() {
     #expect(cut.hasPrefix("/Users/de") && cut.hasSuffix("tice.swift") && cut.contains("…"))
 }
 
+@Test("A copied file goes on the pasteboard as a file and as its path; a file not on disk only as its path")
+@MainActor
+func copiedFile() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "copy-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appending(path: "notes one.md")
+    try Data("x".utf8).write(to: file)
+    let path = file.path(percentEncoded: false)
+    let pasteboard = NSPasteboard.withUniqueName()
+    defer { pasteboard.releaseGlobally() }
+
+    CopyNotice.copy(path, as: .path, in: nil, file: file, pasteboard: pasteboard)
+    #expect(pasteboard.string(forType: .string) == path)
+    let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+    #expect(urls?.map { $0.path(percentEncoded: false) } == [path])
+    let field = NSTextView()
+    field.isRichText = false
+    field.readSelection(from: pasteboard)
+    #expect(field.string == path)
+
+    let gone = folder.appending(path: "gone.md")
+    CopyNotice.copy(gone.path(percentEncoded: false), as: .path, in: nil, file: gone, pasteboard: pasteboard)
+    #expect(pasteboard.string(forType: .string) == gone.path(percentEncoded: false))
+    #expect(pasteboard.types?.contains(.fileURL) == false)
+}
+
 @Test("A tab row keeps the whole pane count, then the bare number, then drops it")
 func paneCountFit() {
     func fit(_ available: CGFloat) -> CountFit {

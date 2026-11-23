@@ -107,7 +107,9 @@ enum ReviewTreeMenu {
         guard let path = scope.path, let url = store.url(of: path) else { return }
         let absolute = url.path(percentEncoded: false)
         switch command {
-        case .copyPath: CopyNotice.copy(absolute, as: isFolder(scope) ? .folderPath : .path, in: window)
+        case .copyPath:
+            let file = store.project?.isServerPlace == false ? url : nil
+            CopyNotice.copy(absolute, as: isFolder(scope) ? .folderPath : .path, in: window, file: file)
         case .copyReference:
             CopyNotice.copy(TreeActions.reference(path, isFolder: isFolder(scope)), as: .reference, in: window)
         case .reveal: TreeActions.reveal(absolute)

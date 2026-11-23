@@ -49,14 +49,26 @@ package enum CopyNotice {
     }
 
     /// Puts `text` on `pasteboard` and shows the notice in `window`.
+    ///
+    /// - Parameter file: A file or folder on this Mac that goes on the pasteboard with `text`, so Finder pastes a
+    ///   copy of it and a messenger attaches it while a terminal or a text field still pastes `text`; left out when
+    ///   it is not on disk.
     package static func copy(
         _ text: String,
         as kind: Kind,
         in window: NSWindow?,
+        file: URL? = nil,
         pasteboard: NSPasteboard = .general
     ) {
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        if let file, file.isFileURL, FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) {
+            let item = NSPasteboardItem()
+            item.setString(file.absoluteString, forType: .fileURL)
+            item.setString(text, forType: .string)
+            pasteboard.writeObjects([item])
+        } else {
+            pasteboard.setString(text, forType: .string)
+        }
         NoticeStack.of(window)?.post(.copied(title: kind.title, detail: detail(for: kind.lead ?? text)), category: nil)
     }
 

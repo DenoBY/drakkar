@@ -346,7 +346,9 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private func perform(_ command: TreeCommand, on row: FileTreeRow) {
         switch command {
         case .copyPath:
-            CopyNotice.copy(store.absolutePath(row.path), as: row.isFolder ? .folderPath : .path, in: window)
+            let path = store.absolutePath(row.path)
+            let file = store.project?.isServerPlace == false ? URL(filePath: path) : nil
+            CopyNotice.copy(path, as: row.isFolder ? .folderPath : .path, in: window, file: file)
         case .copyReference: CopyNotice.copy(Self.reference(row), as: .reference, in: window)
         case .reveal: TreeActions.reveal(store.absolutePath(row.path))
         case .rename: store.beginRename(row.path, isFolder: row.isFolder)
