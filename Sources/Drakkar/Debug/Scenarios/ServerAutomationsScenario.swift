@@ -27,6 +27,7 @@ enum ServerAutomationsScenario {
             "Sources/DrakkarMachineLink/AutomationMoveRunner.swift",
             "Sources/DrakkarProtocol/Move/AutomationMove.swift",
             "Sources/DrakkarUI/Machines/AutomationMachines.swift",
+            "Sources/DrakkarUI/Machines/AutomationMachineStrip.swift",
             "Sources/DrakkarUI/Machines/MoveAutomationModel.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationsActions.swift",

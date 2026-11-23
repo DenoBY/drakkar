@@ -94,6 +94,10 @@ package final class ServerMachines {
     /// notices tells of each one posted or dismissed while connected (``noticesChanged(of:posted:dismissed:)``).
     private var troubleNotices: [String: [UUID: MachineTrouble]] = [:]
     var statuses: [String: RemoteHostClient.Status] = [:]
+    /// How the attempts to reach each server go, by name: why the last failed, the next one, the one under way.
+    private var tries: [String: RemoteHostClient.Tries] = [:]
+    /// Each server's reading of its ``tries``, by name.
+    private var triesWatches: [String: Task<Void, Never>] = [:]
     private var concerns: [String: MachineConcerns] = [:]
     private var facts: [String: MachineDetail] = [:]
     /// What each server's host told of its machine and its start on its last check, by name.
@@ -357,6 +361,13 @@ package final class ServerMachines {
                 await self?.changed(remote, to: status)
             }
         }
+        triesWatches[name]?.cancel()
+        let triesChanges = remote.triesChanges
+        triesWatches[name] = Task { [weak self] in
+            for await tries in triesChanges {
+                self?.changed(remote, to: tries)
+            }
+        }
         roundTripWatches[name]?.cancel()
         let roundTrips = remote.client.roundTrips
         roundTripWatches[name] = Task { [weak self] in
@@ -469,6 +480,7 @@ package final class ServerMachines {
         if let opener = opening, opener.name == name { closeOpening(opener) }
         signingIn[name]?.cancel()
         watches.removeValue(forKey: name)?.cancel()
+        triesWatches.removeValue(forKey: name)?.cancel()
         roundTripWatches.removeValue(forKey: name)?.cancel()
         model.setRoundTrip(nil, of: name)
         troubleNotices[name] = nil
@@ -489,6 +501,7 @@ package final class ServerMachines {
         sessions[name] = nil
         promptRoutes[name] = nil
         statuses[name] = nil
+        tries[name] = nil
         concerns[name] = nil
         facts[name] = nil
         gits[name] = nil
@@ -518,6 +531,8 @@ package final class ServerMachines {
         move(&roundTripWatches)
         move(&troubleNotices)
         move(&statuses)
+        move(&tries)
+        move(&triesWatches)
         move(&concerns)
         move(&facts)
         move(&checks)
@@ -561,6 +576,12 @@ package final class ServerMachines {
     }
 
     // MARK: - Statuses
+
+    private func changed(_ remote: RemoteHostClient, to tries: RemoteHostClient.Tries) {
+        guard let name = currentName(of: remote), self.tries[name] != tries else { return }
+        self.tries[name] = tries
+        refresh()
+    }
 
     private func changed(_ remote: RemoteHostClient, to status: RemoteHostClient.Status) async {
         // Re-check after await: the server may have been removed.
@@ -782,7 +803,12 @@ package final class ServerMachines {
     func refresh() {
         let saved = store.servers
         model.servers = saved.map { server in
-            MachineSummary(name: server.name, address: server.address, health: health(of: server))
+            MachineSummary(
+                name: server.name,
+                address: server.address,
+                health: health(of: server),
+                retry: MachineState.retry(of: tries[server.name], address: server.address)
+            )
         }
         var mac = thisMacFacts
         mac.projects = projects[model.thisMac.name] ?? []
@@ -793,7 +819,9 @@ package final class ServerMachines {
             if !answers, let known = server.known { fillKnown(known, into: &detail) }
             detail.port = server.port
             detail.fromSSHConfig = server.configHost != nil
-            detail.lastError = statuses[server.name].flatMap(MachineState.lastError(of:))
+            detail.lastError = statuses[server.name].flatMap {
+                MachineState.lastError(of: $0, tries: tries[server.name], address: server.address)
+            }
             detail.sync = SyncFacts(
                 connections: server.syncConnections,
                 synced: syncedCount(of: server),

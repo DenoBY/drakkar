@@ -19,7 +19,8 @@ struct AwakeLine: View {
 struct AutomationMachineStrip: View {
     var dot: DotStyle
     var text: String
-    var link: String
+    /// The link under the text; `nil` shows none, as while the user's Reconnect runs.
+    var link: String?
     var action: () -> Void
     @Environment(\.settingsFonts) private var fonts
 
@@ -29,7 +30,7 @@ struct AutomationMachineStrip: View {
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                 Text(text).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
                     .fixedSize(horizontal: false, vertical: true)
-                SettingsLink(title: link, font: fonts.small, action: action)
+                if let link { SettingsLink(title: link, font: fonts.small, action: action) }
             }
             Spacer(minLength: 0)
         }

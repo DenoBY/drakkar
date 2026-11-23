@@ -122,18 +122,82 @@ package struct MachineSummary: Identifiable, Hashable, Sendable {
     package var address: String
     package var kind: Kind
     package var health: MachineHealth
+    /// How the attempts to reach a server that does not answer go; `nil` for one that answers, or before an attempt
+    /// told anything.
+    package var retry: MachineRetry?
 
     package var id: String { name }
 
-    package init(name: String, address: String, kind: Kind = .server, health: MachineHealth = .online) {
+    package init(
+        name: String,
+        address: String,
+        kind: Kind = .server,
+        health: MachineHealth = .online,
+        retry: MachineRetry? = nil
+    ) {
         self.name = name
         self.address = address
         self.kind = kind
         self.health = health
+        self.retry = retry
     }
 
     /// The icon of its kind: the laptop for this Mac, the rack for a server.
     package var icon: Icon { kind == .thisMac ? .mac : .server }
+}
+
+/// The attempts to reach a server that does not answer, as its strip tells them: why the last one failed and when,
+/// the countdown to the next, the one under way.
+package struct MachineRetry: Hashable, Sendable {
+    /// Who started the attempt under way.
+    package enum Attempt: Hashable, Sendable {
+        /// Drakkar on its own: the strip keeps its words and says `Trying now…`.
+        case automatic
+        /// The user, with Reconnect: the strip turns to `Reconnecting to dev-1…`.
+        case user
+    }
+
+    /// Why the last attempt failed, in plain words: `203.0.113.148 doesn't answer`; `nil` before one told why.
+    package var reason: String?
+    /// When the last attempt failed, as the user reads it: `22:58`.
+    package var triedAt: String?
+    /// When the next attempt starts on its own; `nil` when none starts without the user.
+    package var nextAt: Date?
+    /// The attempt under way, `nil` between attempts.
+    package var attempt: Attempt?
+    /// Where the attempt goes, as `Waiting for 203.0.113.148` names it: the address without the user and the port.
+    package var host: String
+    /// How long an attempt waits for the server at most, in seconds.
+    package var waitSeconds: Int
+
+    package init(
+        reason: String? = nil,
+        triedAt: String? = nil,
+        nextAt: Date? = nil,
+        attempt: Attempt? = nil,
+        host: String,
+        waitSeconds: Int = 15
+    ) {
+        self.reason = reason
+        self.triedAt = triedAt
+        self.nextAt = nextAt
+        self.attempt = attempt
+        self.host = host
+        self.waitSeconds = waitSeconds
+    }
+
+    /// The line under the reason: `Tried 22:58 · next try in 24 s`, `Trying now…`; `nil` when there is nothing to
+    /// tell.
+    ///
+    /// - Parameter now: The moment the countdown counts from.
+    /// - Returns: The line.
+    package func timeLine(now: Date) -> String? {
+        if attempt == .automatic { return "Trying now…" }
+        guard let triedAt else { return nil }
+        guard let nextAt else { return "Tried \(triedAt)" }
+        let seconds = max(0, Int(nextAt.timeIntervalSince(now).rounded(.up)))
+        return "Tried \(triedAt) · next try in \(seconds) s"
+    }
 }
 
 /// A project that lives only on servers, as the menus name it.

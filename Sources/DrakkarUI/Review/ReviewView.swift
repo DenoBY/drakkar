@@ -278,7 +278,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         offline = machine
         if let machine {
             offlineStrip.show(
-                lead: "No connection to \(machine.name) since \(machine.since).",
+                lead: machine.lead,
                 rest: "The last known changes. Notes can be written; they go to the agent when \(machine.name) is "
                     + "back. Merge and Push wait for the connection."
             )

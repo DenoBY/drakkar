@@ -27,6 +27,7 @@ enum ServerOfflineScenario {
             "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
             "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
             "Sources/DrakkarUI/Machines/OfflineStrip.swift",
+            "Sources/DrakkarUI/Machines/MachineBannerView.swift",
             "Sources/DrakkarUI/Review/QueuedNotesView.swift",
             "Sources/DrakkarUI/Components/SpinnerView.swift",
             "Sources/DrakkarUI/Files/FilesWorkArea.swift",
@@ -69,6 +70,14 @@ enum ServerOfflineScenario {
             let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab of the last launch")
             try s.check(pane.command == nil, "its pane waiting for \(server.name)", got: "started")
             try s.check(project.strip.tabs.contains { $0.tab === place.tabs.first }, "in the strip", got: "not there")
+            // Its strip says why its attempt failed: a saved server asks nothing, and its key is refused.
+            let marks = try s.found(s.app.delegate.hooks.machines, "the machines' labels")
+            let retry = marks.machines.servers.first { $0.name == server.name }?.retry
+            try s.check(
+                retry?.reason == "Sign-in needed" && retry?.triedAt != nil,
+                "why \(server.name) does not answer and when it was tried",
+                got: retry.map { "\($0.reason ?? "no reason"), tried \($0.triedAt ?? "never")" } ?? "nothing"
+            )
             shown = project
         }
         let project = try s.found(shown, "sundial")
@@ -243,6 +252,12 @@ enum ServerOfflineScenario {
             try s.check(
                 strip.sentence.hasPrefix("No connection to \(server.name) since"),
                 "the strip naming \(server.name)",
+                got: strip.sentence
+            )
+            // Why, in plain words, as its last attempt told: the server took the key no more, and only Reconnect may ask.
+            try s.check(
+                strip.sentence.contains(". Sign-in needed. "),
+                "the strip saying why: Sign-in needed",
                 got: strip.sentence
             )
             let diff = try s.ui.diffView(in: window)

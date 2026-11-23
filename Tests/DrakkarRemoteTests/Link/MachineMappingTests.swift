@@ -335,6 +335,51 @@ struct MachineMappingTests {
         #expect(link(.ended, nil, .online) == nil)
         #expect(link(.starting, nil, .connecting) == nil)
     }
+
+    @Test func aFailedAttemptReadsInPlainWordsWithTheServersAddress() {
+        let address = "root@203.0.113.148"
+        func reason(_ failure: SSHFailure) -> String { MachineState.reason(of: failure, address: address) }
+        let host = "ssh: connect to host 203.0.113.148 port 22: "
+        #expect(reason(.unreachable(host + "Operation timed out")) == "203.0.113.148 doesn't answer")
+        #expect(reason(.unreachable(host + "Connection refused")) == "SSH refused the connection")
+        #expect(reason(.unreachable(host + "No route to host")) == "No network route to 203.0.113.148")
+        let reset = SSHFailure.unreachable("kex_exchange_identification: read: Connection reset by peer")
+        #expect(reason(reset) == "203.0.113.148 closed the connection")
+        #expect(reason(.authenticationFailed) == "Sign-in key rejected")
+        #expect(reason(.signInNeeded) == "Sign-in needed")
+        #expect(reason(.commandNotFound) == "drakkar-host of this build is not on the server")
+        #expect(reason(.timedOut) == "203.0.113.148 doesn't answer")
+        let unknown = SSHFailure.unreachable("ssh: Could not resolve hostname hardbox.lan: nodename nor servname")
+        #expect(MachineState.reason(of: unknown, address: "hardbox.lan") == "Host not found: hardbox.lan")
+        #expect(MachineState.reason(of: .timedOut, address: "me@dev-1:2222") == "dev-1 doesn't answer")
+    }
+
+    @Test func theRetryTellsWhenItTriedWhenItTriesNextAndWhoseAttemptRuns() {
+        let failedAt = Self.now - 60
+        let tries = RemoteHostClient.Tries(failure: .timedOut, failedAt: failedAt, nextAt: Self.now + 24)
+        let retry = MachineState.retry(
+            of: tries,
+            address: "root@203.0.113.148",
+            now: Self.now,
+            calendar: Self.calendar
+        )
+        let triedAt = MachineTime.words(failedAt, now: Self.now, calendar: Self.calendar)
+        #expect(retry?.reason == "203.0.113.148 doesn't answer")
+        #expect(retry?.triedAt == triedAt)
+        #expect(retry?.timeLine(now: Self.now) == "Tried \(triedAt) · next try in 24 s")
+        #expect(retry?.host == "203.0.113.148")
+        #expect(MachineState.retry(of: RemoteHostClient.Tries(), address: "x") == nil)
+        #expect(MachineState.retry(of: nil, address: "x") == nil)
+        var running = tries
+        running.attempt = .automatic
+        running.nextAt = nil
+        #expect(MachineState.retry(of: running, address: "x")?.timeLine(now: Self.now) == "Trying now…")
+        #expect(
+            MachineState.lastError(of: .offline(since: Self.now), tries: tries, address: "root@203.0.113.148")
+                == "203.0.113.148 doesn't answer"
+        )
+        #expect(MachineState.lastError(of: Self.online, tries: tries, address: "x") == nil)
+    }
 }
 
 @MainActor

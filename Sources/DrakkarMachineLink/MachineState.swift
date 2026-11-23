@@ -127,9 +127,91 @@ package enum MachineState {
     }
 
     /// What ssh said last, for the banner of a machine out of reach; `nil` for one that is not.
-    package static func lastError(of status: RemoteHostClient.Status) -> String? {
-        guard case .needsAttention(.ssh(let failure)) = status else { return nil }
-        return failure.words
+    ///
+    /// - Parameters:
+    ///   - status: Where its client is.
+    ///   - tries: How its attempts go: a failure it retries on its own counts too, in plain words.
+    ///   - address: How it is reached, for those words.
+    /// - Returns: The words; `nil` while it answers or nothing told why not.
+    package static func lastError(
+        of status: RemoteHostClient.Status,
+        tries: RemoteHostClient.Tries? = nil,
+        address: String = ""
+    ) -> String? {
+        switch status {
+        case .needsAttention(.ssh(let failure)): return failure.words
+        case .reconnecting, .offline: return tries?.failure.map { reason(of: $0, address: address) }
+        default: return nil
+        }
+    }
+
+    /// How the attempts to reach a server go, as its strip tells them; `nil` before any told anything.
+    ///
+    /// - Parameters:
+    ///   - tries: How its client's attempts go.
+    ///   - address: How it is reached, such as `root@203.0.113.148`.
+    ///   - now: The moment of the reading.
+    ///   - calendar: How moments read.
+    /// - Returns: The retry the strip reads.
+    package static func retry(
+        of tries: RemoteHostClient.Tries?,
+        address: String,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> MachineRetry? {
+        guard let tries, tries != RemoteHostClient.Tries() else { return nil }
+        return MachineRetry(
+            reason: tries.failure.map { reason(of: $0, address: address) },
+            triedAt: tries.failedAt.map { MachineTime.words($0, now: now, calendar: calendar) },
+            nextAt: tries.nextAt,
+            attempt: tries.attempt.map { $0 == .user ? .user : .automatic },
+            host: host(of: address),
+            waitSeconds: SSHOptions().connectTimeout
+        )
+    }
+
+    /// Why an attempt failed, in plain words: `203.0.113.148 doesn't answer`, `SSH refused the connection`.
+    ///
+    /// - Parameters:
+    ///   - failure: What ssh told.
+    ///   - address: How the server is reached; its host names it.
+    /// - Returns: The words.
+    package static func reason(of failure: SSHFailure, address: String) -> String {
+        let host = host(of: address)
+        switch failure {
+        case .unreachable(let words):
+            if words.contains("Could not resolve hostname") { return "Host not found: \(host)" }
+            if words.contains("Connection refused") { return "SSH refused the connection" }
+            if words.contains("No route to host") || words.contains("Network is unreachable") {
+                return "No network route to \(host)"
+            }
+            if ["Connection closed by", "Connection reset by", "kex_exchange_identification", "Broken pipe"]
+                .contains(where: words.contains)
+            {
+                return "\(host) closed the connection"
+            }
+            return "\(host) doesn't answer"
+        case .timedOut: return "\(host) doesn't answer"
+        case .authenticationFailed: return "Sign-in key rejected"
+        // ssh would ask for a password, a code or a host key, which only Reconnect may.
+        case .signInNeeded: return "Sign-in needed"
+        default:
+            // One sentence among others: the strip puts its own full stop.
+            let words = failure.words
+            return words.hasSuffix(".") ? String(words.dropLast()) : words
+        }
+    }
+
+    /// The host of an address: `root@203.0.113.148:2222` → `203.0.113.148`.
+    static func host(of address: String) -> String {
+        var host = Substring(address)
+        if let at = host.lastIndex(of: "@") { host = host[host.index(after: at)...] }
+        // A bracketed IPv6 address keeps its colons.
+        if host.hasPrefix("["), let end = host.firstIndex(of: "]") {
+            return String(host[host.index(after: host.startIndex)..<end])
+        }
+        if host.filter({ $0 == ":" }).count == 1, let colon = host.firstIndex(of: ":") { host = host[..<colon] }
+        return String(host)
     }
 
     /// The way of signing in the screens name for the host's.

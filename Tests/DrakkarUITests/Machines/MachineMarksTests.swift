@@ -278,4 +278,36 @@ struct MachineMarksTests {
         #expect(sync.tip == "home: offline since 14:02 — gets the changes when it connects")
         #expect(!ConnectionsSyncFacts(targets: []).isShown)
     }
+
+    @Test func theStripSaysWhyAndWhenOrThatTheUsersReconnectRuns() {
+        let next = Date(timeIntervalSince1970: 1_000)
+        var home = Self.home
+        home.retry = MachineRetry(reason: "home doesn't answer", triedAt: "22:58", nextAt: next, host: "home")
+        func banner(_ machine: MachineSummary) -> MachineProblem? {
+            let shown = marks(servers: [Self.dev1, machine])
+            shown.places[.workspace("/b")] = "home"
+            return shown.banners(for: [.workspace("/b")]).first
+        }
+        let offline = banner(home)
+        #expect(offline?.kind == .offline)
+        #expect(offline?.text == "No connection to home since 14:02")
+        #expect(offline?.action == "Reconnect")
+        #expect(offline?.detail(now: next - 24) == ["home doesn't answer", "Tried 22:58 · next try in 24 s"])
+        // Drakkar's own attempt keeps the strip and says it tries.
+        home.retry?.attempt = .automatic
+        home.retry?.nextAt = nil
+        #expect(banner(home)?.kind == .offline)
+        #expect(banner(home)?.detail(now: next) == ["home doesn't answer", "Trying now…"])
+        // The user's: a spinner's words, what it waits for, no link.
+        home.retry?.attempt = .user
+        let reconnecting = banner(home)
+        #expect(reconnecting?.kind == .reconnecting)
+        #expect(reconnecting?.text == "Reconnecting to home…")
+        #expect(reconnecting?.action == nil)
+        #expect(reconnecting?.detail(now: next) == ["Waiting for home, up to 15 s"])
+        #expect(reconnecting?.isOffline == true)
+        let place = marks(servers: [Self.dev1, home])
+        place.places[.branch("/home/me/sundial")] = "home"
+        #expect(place.offline(place: "/home/me/sundial")?.lead == "Reconnecting to home…")
+    }
 }

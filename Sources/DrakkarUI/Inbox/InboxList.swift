@@ -129,12 +129,12 @@ final class InboxListColumn: Surface {
         machineChip.isHidden = choices.isEmpty && picked == nil
         machineChip.show(value: picked, isOpen: machineMenu != nil)
         if picked != nil { shown.stringValue = "\(items.count) of \(all.count)" }
-        let wanted = machines.banners(for: items.map { .inboxItem($0.id.uuidString) }).filter { $0.kind == .offline }
+        let wanted = machines.banners(for: items.map { .inboxItem($0.id.uuidString) }).filter(\.isOffline)
         if banners.map(\.banner) != wanted {
             banners.forEach { $0.removeFromSuperview() }
             banners = wanted.map { problem in
                 let view = MachineBannerView()
-                view.show(problem, text: "\(problem.text). Its items as of then.")
+                view.show(problem, text: problem.kind == .offline ? "\(problem.text). Its items as of then." : nil)
                 view.onAction = { [weak machines] in machines?.machines.perform(problem.request) }
                 rows.addSubview(view)
                 return view

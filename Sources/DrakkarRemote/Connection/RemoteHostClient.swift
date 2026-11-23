@@ -46,6 +46,35 @@ package actor RemoteHostClient {
         case install(HostInstallFailure)
     }
 
+    /// How the attempts to reach a machine that does not answer go, for the strip that tells it.
+    ///
+    /// Why the last one failed and when, when the next one starts, and the one under way; empty while connected.
+    package struct Tries: Sendable, Hashable {
+        /// Who started the attempt under way.
+        package enum Attempt: Sendable, Hashable {
+            /// The client on its own, after its pause, a wake or a change of network.
+            case automatic
+            /// The user, with Reconnect: they wait for it.
+            case user
+        }
+
+        /// Why the last attempt failed; `nil` before one failed since the last connect, or when ssh told nothing.
+        package var failure: SSHFailure?
+        /// When the last attempt failed.
+        package var failedAt: Date?
+        /// When the next attempt starts on its own; `nil` while one runs, or when none starts without the user.
+        package var nextAt: Date?
+        /// The attempt under way, `nil` between attempts.
+        package var attempt: Attempt?
+
+        package init(failure: SSHFailure? = nil, failedAt: Date? = nil, nextAt: Date? = nil, attempt: Attempt? = nil) {
+            self.failure = failure
+            self.failedAt = failedAt
+            self.nextAt = nextAt
+            self.attempt = attempt
+        }
+    }
+
     /// Timings of reconnecting.
     package struct Configuration: Sendable {
         package var backoff = Backoff()
@@ -59,7 +88,8 @@ package actor RemoteHostClient {
         case connected(InitializeResult, any HostTransport)
         /// The machine has no host of this build, or one of another build answered.
         case install
-        case retry
+        /// A failure that trying again may get past, with what ssh told of it; `nil` when it told nothing.
+        case retry(SSHFailure?)
         case attention(Problem)
         case cancelled
     }
@@ -83,6 +113,11 @@ package actor RemoteHostClient {
     package nonisolated let statusChanges: AsyncStream<Status>
     /// Where the machine is.
     package private(set) var status = Status.stopped
+    /// Every change of `tries`, for the one owner that shows it.
+    package nonisolated let triesChanges: AsyncStream<Tries>
+    /// How the attempts to reach the machine go.
+    package private(set) var tries = Tries()
+    private let triesContinuation: AsyncStream<Tries>.Continuation
     private let link: any RemoteLink
     private let installer: (any HostInstalling)?
     private let systemEvents: any SystemEventSource
@@ -129,6 +164,7 @@ package actor RemoteHostClient {
         self.systemEvents = systemEvents
         self.configuration = configuration
         (statusChanges, statusContinuation) = AsyncStream.makeStream(of: Status.self)
+        (triesChanges, triesContinuation) = AsyncStream.makeStream(of: Tries.self)
     }
 
     /// Starts connecting and keeps the connection up until `stop()`.
@@ -184,7 +220,9 @@ package actor RemoteHostClient {
         if !keepingLink { await link.close() }
         endAttempts(connected: false)
         publish(.stopped)
+        publish(Tries())
         statusContinuation.finish()
+        triesContinuation.finish()
         observers.values.forEach { $0.finish() }
         observers = [:]
     }
@@ -230,9 +268,16 @@ package actor RemoteHostClient {
             publishAttempt(state)
             attemptsStarted += 1
             let number = attemptsStarted
+            // A user's kick during an automatic attempt makes it theirs: what they wait for is under way.
+            let starter: Tries.Attempt = state.interactive ? .user : .automatic
+            changeTries {
+                $0.attempt = starter
+                $0.nextAt = nil
+            }
             let outcome = await attempt(interactive: state.interactive)
             state.interactive = false
             attemptEnded(number, outcome)
+            changeTries { $0.attempt = nil }
             switch outcome {
             case .cancelled:
                 return
@@ -240,15 +285,18 @@ package actor RemoteHostClient {
                 guard await install(&state) else { return }
             case .attention(let problem):
                 await needsUser(problem, &state)
-            case .retry:
+            case .retry(let failure):
+                failed(failure)
                 await retry(&state)
             case .connected(let result, let transport):
                 state.installed = false
+                publish(Tries())
                 publish(.online(result))
                 guard await disconnected(&changes) else { return }
                 let reason = await link.ended(transport)
                 guard !Task.isCancelled else { return }
                 logDrop(reason)
+                failed(reason ?? .timedOut)
                 if let reason, !reason.retriesOnItsOwn {
                     await needsUser(.ssh(reason), &state)
                 } else {
@@ -310,6 +358,7 @@ package actor RemoteHostClient {
 
     /// Shows the problem and waits for the user; their attempt starts afresh.
     private func needsUser(_ problem: Problem, _ state: inout LoopState) async {
+        if case .ssh(let failure) = problem { failed(failure) }
         state.interactive = await attention(problem)
         (state.attempts, state.lost, state.installed) = (0, nil, false)
     }
@@ -328,7 +377,7 @@ package actor RemoteHostClient {
             transport = try await link.open(interactive: interactive)
         } catch {
             guard !Task.isCancelled else { return .cancelled }
-            return error.retriesOnItsOwn ? .retry : .attention(.ssh(error))
+            return error.retriesOnItsOwn ? .retry(error) : .attention(.ssh(error))
         }
         let result: InitializeResult
         do {
@@ -339,7 +388,7 @@ package actor RemoteHostClient {
             guard !Task.isCancelled else { return .cancelled }
             if reason == .commandNotFound { return .install }
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
-            return error == .offline ? .retry : .attention(.refused(error))
+            return error == .offline ? .retry(reason) : .attention(.refused(error))
         }
         if let expectedHost, result.hostId != expectedHost {
             await client.disconnect()
@@ -379,7 +428,22 @@ package actor RemoteHostClient {
             missedKick = nil
             return kick == .user
         }
-        return await wait(for: configuration.backoff.delay(after: attempt), takesSystem: true) == .user
+        let delay = configuration.backoff.delay(after: attempt)
+        changeTries { $0.nextAt = Date().addingTimeInterval(Self.seconds(delay)) }
+        return await wait(for: delay, takesSystem: true) == .user
+    }
+
+    /// Notes a failed attempt: why, and now.
+    private func failed(_ failure: SSHFailure?) {
+        changeTries {
+            $0.failure = failure
+            $0.failedAt = Date()
+        }
+    }
+
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let parts = duration.components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
     }
 
     /// Shows the problem and waits for the user.
@@ -419,6 +483,7 @@ package actor RemoteHostClient {
     }
 
     private func kick(_ kick: Kick) {
+        if kick == .user, tries.attempt == .automatic { changeTries { $0.attempt = .user } }
         if let waiting {
             if kick == .user || waiting.takesSystem { waiting.continuation.yield(kick) }
             return
@@ -439,6 +504,18 @@ package actor RemoteHostClient {
         guard case .online = status else { return }
         missedKick = .system
         await client.disconnect()
+    }
+
+    private func changeTries(_ change: (inout Tries) -> Void) {
+        var next = tries
+        change(&next)
+        publish(next)
+    }
+
+    private func publish(_ tries: Tries) {
+        guard tries != self.tries else { return }
+        self.tries = tries
+        triesContinuation.yield(tries)
     }
 
     private func publish(_ status: Status) {

@@ -392,4 +392,57 @@ struct RemoteHostClientTests {
         #expect(await remote.client.state == .disconnected)
         await remote.stop()
     }
+
+    @Test func triesTellWhyTheLastAttemptFailedWhenTheNextStartsAndThatTheUsersRuns() async throws {
+        let timedOut = SSHFailure.unreachable("ssh: connect to host 203.0.113.148 port 22: Operation timed out")
+        await link.fail(timedOut)
+        let remote = remote(backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)), offlineAfter: .zero)
+        await remote.start()
+        #expect(await eventually { await remote.tries.nextAt != nil })
+        let tries = await remote.tries
+        #expect(tries.failure == timedOut)
+        #expect(tries.failedAt != nil)
+        #expect(tries.attempt == nil)
+        #expect((tries.nextAt ?? .distantPast) > Date().addingTimeInterval(3000))
+        // Reconnect: the attempt is the user's while it runs, and no next one is due.
+        await link.hold()
+        await remote.reconnectNow()
+        #expect(await eventually { await link.waitingOpens == 1 })
+        #expect(await remote.tries.attempt == .user)
+        #expect(await remote.tries.nextAt == nil)
+        await link.release()
+        #expect(await eventually { await isOnline(remote) })
+        #expect(await remote.tries == RemoteHostClient.Tries())
+        await remote.stop()
+    }
+
+    @Test func anAutomaticAttemptBecomesTheUsersWhenTheyAskDuringIt() async throws {
+        await link.fail(.unreachable("Connection refused"))
+        let remote = remote(backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)), offlineAfter: .zero)
+        await remote.start()
+        #expect(await eventually { await remote.tries.nextAt != nil })
+        await link.hold()
+        events.send(.didWake)
+        #expect(await eventually { await link.waitingOpens == 1 })
+        #expect(await remote.tries.attempt == .automatic)
+        // The last failure stays known while the next attempt runs.
+        #expect(await remote.tries.failure == .unreachable("Connection refused"))
+        await remote.reconnectNow()
+        #expect(await remote.tries.attempt == .user)
+        await link.release()
+        #expect(await eventually { await isOnline(remote) })
+        await remote.stop()
+    }
+
+    @Test func aRejectedKeyHasNoNextAttempt() async throws {
+        await link.fail(.authenticationFailed)
+        let remote = remote()
+        await remote.start()
+        #expect(await eventually { await remote.status == .needsAttention(.ssh(.authenticationFailed)) })
+        let tries = await remote.tries
+        #expect(tries.failure == .authenticationFailed)
+        #expect(tries.nextAt == nil)
+        #expect(tries.attempt == nil)
+        await remote.stop()
+    }
 }

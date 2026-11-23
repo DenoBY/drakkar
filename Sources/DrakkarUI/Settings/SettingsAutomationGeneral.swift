@@ -201,11 +201,15 @@ struct AutomationGeneralFields: View {
         if let machines = model.automationMachines {
             let machine = machines.machine(of: slug)
             if case .offline(let since) = machine.health {
+                let reconnecting = machine.retry?.attempt == .user
+                let reason = machine.retry?.reason.map { " \($0)." } ?? ""
                 AutomationMachineStrip(
                     dot: .quiet,
-                    text: "No connection to \(machine.name) since \(since). \(entry.displayName) keeps running "
-                        + "there; this is its state as of then.",
-                    link: "Reconnect"
+                    text: reconnecting
+                        ? "Reconnecting to \(machine.name)…"
+                        : "No connection to \(machine.name) since \(since).\(reason) \(entry.displayName) keeps "
+                            + "running there; this is its state as of then.",
+                    link: reconnecting ? nil : "Reconnect"
                 ) { machines.machines.perform(.reconnect(machine.name)) }
             } else if let problem = machines.sandboxProblem(of: slug, runsCommands: automation.runsCommands) {
                 AutomationMachineStrip(dot: .error, text: problem, link: "Fix on \(machine.name)…") {

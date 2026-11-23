@@ -115,26 +115,57 @@ package struct MoveMark: Hashable, Sendable {
     }
 }
 
-/// A machine problem shown once above a list of its things: the offline machine with Reconnect, the expired
-/// sign-in with Sign in….
+/// A machine problem shown once above a list of its things: the offline machine with why and Reconnect, the user's
+/// attempt under way, the expired sign-in with Sign in….
 package struct MachineProblem: Hashable, Sendable {
     package enum Kind: Hashable, Sendable {
         case offline
+        /// The user's Reconnect is under way: a spinner, no link.
+        case reconnecting
         case signInExpired
     }
 
     package var machine: String
     package var kind: Kind
     package var text: String
+    /// How the attempts to reach the machine go, for the lines under the text.
+    package var retry: MachineRetry?
 
-    /// The link's title: `Reconnect`, `Sign in…`.
-    package var action: String {
-        kind == .offline ? "Reconnect" : "Sign in…"
+    package init(machine: String, kind: Kind, text: String, retry: MachineRetry? = nil) {
+        self.machine = machine
+        self.kind = kind
+        self.text = text
+        self.retry = retry
+    }
+
+    /// Whether the machine does not answer: offline, or the user's attempt is under way.
+    package var isOffline: Bool { kind != .signInExpired }
+
+    /// The link's title: `Reconnect`, `Sign in…`; `nil` while the user's attempt is under way.
+    package var action: String? {
+        switch kind {
+        case .offline: "Reconnect"
+        case .reconnecting: nil
+        case .signInExpired: "Sign in…"
+        }
     }
 
     /// What the link asks of the machine.
     package var request: MachineAction {
-        kind == .offline ? .reconnect(machine) : .signIn(machine)
+        kind == .signInExpired ? .signIn(machine) : .reconnect(machine)
+    }
+
+    /// The muted lines under the text, one per line: the reason and the time line, or what the user's attempt waits
+    /// for.
+    ///
+    /// - Parameter now: The moment the countdown counts from.
+    /// - Returns: The lines; none when there is nothing to tell.
+    package func detail(now: Date) -> [String] {
+        guard let retry else { return [] }
+        if kind == .reconnecting {
+            return ["Waiting for \(retry.host), up to \(retry.waitSeconds) s"]
+        }
+        return [retry.reason, retry.timeLine(now: now)].compactMap(\.self)
     }
 }
 
@@ -197,7 +228,12 @@ package final class MachineMarks {
     /// while it answers, and for this Mac's.
     package func offline(place root: String) -> OfflineMachine? {
         guard let machine = machine(of: .branch(root)), case .offline(let since) = machine.health else { return nil }
-        return OfflineMachine(name: machine.name, since: since)
+        return OfflineMachine(
+            name: machine.name,
+            since: since,
+            reason: machine.retry?.reason,
+            isReconnecting: machine.retry?.attempt == .user
+        )
     }
 
     /// The servers of the places at `roots` whose sessions are still on their way, by name: `Loading sessions from
@@ -232,11 +268,14 @@ package final class MachineMarks {
         for machine in things.compactMap(machine(of:)) where seen.insert(machine.name).inserted {
             switch machine.health {
             case .offline(let since):
+                let reconnecting = machine.retry?.attempt == .user
                 offline.append(
                     MachineProblem(
                         machine: machine.name,
-                        kind: .offline,
-                        text: "No connection to \(machine.name) since \(since)"
+                        kind: reconnecting ? .reconnecting : .offline,
+                        text: reconnecting
+                            ? "Reconnecting to \(machine.name)…" : "No connection to \(machine.name) since \(since)",
+                        retry: machine.retry
                     )
                 )
             case .failed(.signInExpired):
@@ -276,10 +315,23 @@ package struct OfflineMachine: Hashable, Sendable {
     package var name: String
     /// Since when, as the user reads it: `14:20`.
     package var since: String
+    /// Why the last attempt failed, in plain words; `nil` before one told why.
+    package var reason: String?
+    /// Whether the user's Reconnect is under way.
+    package var isReconnecting: Bool
 
-    package init(name: String, since: String) {
+    package init(name: String, since: String, reason: String? = nil, isReconnecting: Bool = false) {
         self.name = name
         self.since = since
+        self.reason = reason
+        self.isReconnecting = isReconnecting
+    }
+
+    /// The strip's first sentence: `No connection to dev-1 since 14:20. dev-1 doesn't answer.`, or
+    /// `Reconnecting to dev-1…` while the user's attempt runs.
+    package var lead: String {
+        if isReconnecting { return "Reconnecting to \(name)…" }
+        return "No connection to \(name) since \(since)." + (reason.map { " \($0)." } ?? "")
     }
 
     /// Why what changes the place's files waits, as greyed controls tell it: `dev-1 is offline since 14:20`.
