@@ -96,7 +96,8 @@ struct ReviewStoreTests {
         #expect(review.notes.count == 2)
         #expect(review.notes(inFile: "a.py").first?.note.text == "Keep this")
         let markdown = try #require(review.notesMarkdown)
-        #expect(markdown.hasPrefix("# Review comments\n\n## a.py\n- **L2 (removed, old file)** `y`\n  Keep this"))
+        let head = "# Review comments\n" + ReviewMarkdown.instruction + "\n\n"
+        #expect(markdown.hasPrefix(head + "## a.py\n- **L2 (removed, old file)** `y`\n  Keep this"))
         if let removed { review.updateNote(removed.id, text: "Keep it") }
         #expect(review.notes(inFile: "a.py").first?.note.text == "Keep it")
         review.review(project.main)

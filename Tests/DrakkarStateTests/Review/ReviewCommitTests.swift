@@ -156,7 +156,8 @@ struct ReviewCommitTests {
             markdown.hasPrefix(
                 "# Review comments on commit a41c9e2 (feat(daemon): ring buffer per session)\n"
                     + "Line numbers are of the files in a41c9e2 (`git show a41c9e2:<path>`); the files may have "
-                    + "changed since.\n\n## daemon/session.py\n- **L2** `new`\n  Replay later."
+                    + "changed since.\n" + ReviewMarkdown.instruction
+                    + "\n\n## daemon/session.py\n- **L2** `new`\n  Replay later."
             )
         )
         // Nothing runs in main: the notes stay, and say why.

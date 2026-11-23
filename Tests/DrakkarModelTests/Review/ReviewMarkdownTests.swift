@@ -16,6 +16,7 @@ struct ReviewMarkdownTests {
         let expected = """
             # Review comments on commit a41c9e2 (feat(daemon): ring buffer per session)
             Line numbers are of the files in a41c9e2 (`git show a41c9e2:<path>`); the files may have changed since.
+            Answer the questions and change no code for them; change code only where a comment asks for a change.
 
             ## daemon/session.py
             - **L17** `tab.write(self.buffer.replay())`
@@ -40,6 +41,7 @@ struct ReviewMarkdownTests {
         ]
         let expected = """
             # Review comments
+            Answer the questions and change no code for them; change code only where a comment asks for a change.
 
             ## README.md
             - **L1** `# App`
@@ -75,9 +77,8 @@ struct ReviewMarkdownTests {
     @Test("A custom title replaces the default one")
     func customTitle() {
         let notes = [ReviewNote(path: "a.swift", line: 1, code: "x", text: "t")]
-        #expect(
-            ReviewMarkdown.render(notes, title: "# Review of ws-2")?.hasPrefix("# Review of ws-2\n\n## a.swift") == true
-        )
+        let head = "# Review of ws-2\n" + ReviewMarkdown.instruction + "\n\n## a.swift"
+        #expect(ReviewMarkdown.render(notes, title: "# Review of ws-2")?.hasPrefix(head) == true)
     }
 
     @Test("Code with backticks gets a longer fence")
@@ -111,6 +112,7 @@ struct RangeNoteMarkdownTests {
         ]
         let expected = """
             # Review comments
+            Answer the questions and change no code for them; change code only where a comment asks for a change.
 
             ## daemon/conn.py
             - **L47-49**
@@ -173,6 +175,7 @@ struct RangeNoteMarkdownTests {
         range.isOutdated = true
         let expected = """
             # Review comments
+            Answer the questions and change no code for them; change code only where a comment asks for a change.
 
             ## a.py
             - **L9 (line changed)**

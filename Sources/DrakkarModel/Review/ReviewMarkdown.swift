@@ -9,6 +9,11 @@ package enum ReviewMarkdown {
     /// First line of the markdown when the caller gives none.
     package static let defaultTitle = "# Review comments"
 
+    /// The line under the title: the notes are sent at once, and without it the agent takes a question such as
+    /// "Why not a constant?" for a change to make.
+    package static let instruction =
+        "Answer the questions and change no code for them; change code only where a comment asks for a change."
+
     /// The title of notes on a commit: the commit, then where their line numbers come from, as the agent edits
     /// the working copy.
     ///
@@ -30,6 +35,7 @@ package enum ReviewMarkdown {
     ///
     /// ```
     /// # Review comments
+    /// Answer the questions and change no code for them; change code only where a comment asks for a change.
     ///
     /// ## Sources/App.swift
     /// - **L42** `let x = 1`
@@ -64,7 +70,7 @@ package enum ReviewMarkdown {
         let byPath = Dictionary(grouping: notes, by: \.note.path)
         // Byte order of UTF-8 is code point order, the order familiar sorted paths in.
         let paths = byPath.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
-        var lines = [title, ""]
+        var lines = [title, instruction, ""]
         for path in paths {
             lines.append("## \(path)")
             // Notes on the same line keep the order they were written in.
