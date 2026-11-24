@@ -171,15 +171,17 @@ struct ChangedFilesTreeTests {
         #expect(lit(in: tree) == ["a.swift · modified"])
     }
 
-    @Test("In a copy of several repositories a click opens only the UNVERSIONED group clicked")
-    func unversionedGroupsFoldApart() throws {
-        let files = ["api/", "web/"].flatMap { prefix in
-            var tracked = file(prefix + "a.swift")
-            var untracked = ReviewFile(path: prefix + "x.txt", kind: .untracked, additions: 0, deletions: 0)
-            tracked.projectPrefix = prefix
-            untracked.projectPrefix = prefix
-            return [tracked, untracked]
+    @Test("In a copy of several UNVERSIONED stands 8 lower with its own project rows; Collapse all closes them")
+    func unversionedProjects() throws {
+        func file(_ prefix: String, _ path: String, untracked: Bool = false) -> ReviewFile {
+            var file = ReviewFile(path: prefix + path, kind: .modified, additions: 1, deletions: 0)
+            if untracked { file.kind = .untracked }
+            file.projectPrefix = prefix
+            return file
         }
+        let files = [
+            file("api/", "a.swift"), file("api/", "x.txt", untracked: true), file("web/", "y.txt", untracked: true),
+        ]
         let projects = [ReviewTreeProject(name: "api", prefix: "api/"), ReviewTreeProject(name: "web", prefix: "web/")]
         let tree = ChangedFilesTree(frame: NSRect(x: 0, y: 0, width: 280, height: 0))
         window.contentView?.addSubview(tree)
@@ -189,13 +191,37 @@ struct ChangedFilesTreeTests {
             tree.show(files, projects: projects, selected: "api/a.swift", openUnversioned: open)
         }
         tree.show(files, projects: projects, selected: "api/a.swift")
-        let groups = rows(of: tree).filter { $0.accessibilityLabel()?.hasPrefix("Unversioned files") == true }
-        try #require(groups.count == 2)
-        tree.mouseDown(with: try click(1, on: groups[1], in: tree))
-        #expect(open == ["web/"])
-        let labels = labels(of: tree)
-        #expect(labels.contains { $0.hasPrefix("web/x.txt") })
-        #expect(!labels.contains { $0.hasPrefix("api/x.txt") })
+        // web has no tracked change: CHANGED FILES heads api alone.
+        #expect(labels(of: tree) == ["api", "api/a.swift · modified", "Unversioned files"])
+        let file = try row("api/a.swift", in: tree).accessibilityFrameInParentSpace()
+        let group = try row("Unversioned files", in: tree)
+        #expect(group.accessibilityFrameInParentSpace().minY == file.maxY + ReviewMetrics.fileRowGap + 8)
+        #expect(tree.contentHeight == 3 * (ReviewMetrics.fileRowHeight + ReviewMetrics.fileRowGap) + 8)
+        tree.mouseDown(with: try click(1, on: group, in: tree))
+        #expect(open == [""])
+        #expect(
+            labels(of: tree) == [
+                "api", "api/a.swift · modified", "Unversioned files", "Unversioned files in api",
+                "api/x.txt · not in git", "Unversioned files in web", "web/y.txt · not in git",
+            ]
+        )
+        // Neither a base nor counts: only the name is drawn.
+        #expect(tree.drawnTexts()[3].map(\.plain) == ["api"])
+        tree.mouseDown(with: try click(2, on: try row("Unversioned files in api", in: tree), in: tree))
+        #expect(!labels(of: tree).contains("api/x.txt · not in git"))
+        #expect(labels(of: tree).contains("api/a.swift · modified"))
+        #expect(labels(of: tree).contains("web/y.txt · not in git"))
+        tree.collapseAll()
+        #expect(open.isEmpty)
+        tree.onUnversionedFold?("", true)
+        #expect(
+            labels(of: tree) == [
+                "api", "Unversioned files", "Unversioned files in api", "Unversioned files in web",
+            ]
+        )
+        // Picking a new file opens its project's row.
+        tree.show(files, projects: projects, selected: "web/y.txt", openUnversioned: open)
+        #expect(labels(of: tree).last == "web/y.txt · not in git")
     }
 
     /// A click of `count` at the middle of `row`, right of its texts.

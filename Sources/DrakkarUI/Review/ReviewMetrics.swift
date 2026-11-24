@@ -56,6 +56,8 @@ enum ReviewMetrics {
     static let filesHeaderBottom = Scale.length(4)
     /// The count right after CHANGED FILES, `margin-left: 8px`.
     static let filesCountGap = Scale.length(8)
+    /// UNVERSIONED of a copy of several repositories under rows of CHANGED FILES: `margin-top: 8px`.
+    static let unversionedTop = Scale.length(8)
     /// "No changed files" under the header: `padding: 4px 8px`, 18-point lines.
     static let noFilesHeight = Scale.length(26)
     /// SYNCED FILES under the changed files: `height: 14px` above its header.

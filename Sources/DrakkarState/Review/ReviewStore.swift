@@ -247,8 +247,8 @@ package final class ReviewStore {
         target.flatMap { unversionedFolds[Self.key($0)] } ?? []
     }
 
-    /// Opens or closes the target's UNVERSIONED group `group`, the prefix of its project or empty in a copy of
-    /// one repository; the copy keeps it while Drakkar runs.
+    /// Opens or closes the target's UNVERSIONED group `group`: the prefix of the project picked among several,
+    /// else empty; the copy keeps it while Drakkar runs.
     package func setUnversionedOpen(_ isOpen: Bool, group: String = "") {
         guard let target, openUnversioned.contains(group) != isOpen else { return }
         let key = Self.key(target)
@@ -259,9 +259,10 @@ package final class ReviewStore {
         }
     }
 
-    /// The UNVERSIONED group the untracked `file` is in, as ``openUnversioned`` names it.
+    /// The UNVERSIONED group the untracked `file` is in, as ``openUnversioned`` names it: of the project picked
+    /// among several, else the one group of the copy.
     private func unversionedGroup(of file: ReviewFile) -> String {
-        showsProjects ? file.projectPrefix : ""
+        shownProject != nil ? file.projectPrefix : ""
     }
 
     /// True when SYNCED FILES lists its files: opened by the user, or the target's only changes, with no

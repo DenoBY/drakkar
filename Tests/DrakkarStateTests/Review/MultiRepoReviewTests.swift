@@ -69,7 +69,7 @@ struct MultiRepoReviewTests {
         let rows = ReviewTree.groupedRows(
             review.files,
             projects: review.treeProjects,
-            openUnversioned: ["api/", "web/"]
+            openUnversioned: [""]
         )
         #expect(
             rows.map(\.key) == [
@@ -135,7 +135,7 @@ struct MultiRepoReviewTests {
         #expect(status == "A  new.txt")
     }
 
-    @Test("A project without changes has no row; the main checkout lists each project's changes behind its folder")
+    @Test("A project with only new files is in UNVERSIONED alone; the main checkout lists changes behind folders")
     func projectWithoutChangesHidden() async throws {
         let (disk, root) = try await plainRoot(["api", "docs", "web"])
         let model = try await workspace(disk, root, ["api", "docs", "web"])
@@ -152,10 +152,27 @@ struct MultiRepoReviewTests {
             if case .project(let project, _, _) = row { return project.name }
             return nil
         }
-        #expect(projects == ["api", "web"])
-        // The new file sits in web's own UNVERSIONED group, one level below the project.
-        #expect(rows.last == .unversioned(fileCount: 1, depth: 1, project: "web/"))
+        #expect(projects == ["api"])
+        // web has only a new file: it heads it in the UNVERSIONED group, which opens as a pick of the file does.
+        #expect(rows.last == .unversioned(fileCount: 1))
+        review.select("web/new.txt")
+        #expect(await eventually { review.selection?.file.path == "web/new.txt" })
+        #expect(review.openUnversioned == [""])
+        #expect(review.shownFiles.map(\.path) == ["api/shared.txt", "web/new.txt"])
+        let open = ReviewTree.groupedRows(review.files, projects: review.treeProjects, openUnversioned: [""])
+        let web = try #require(review.treeProjects.first { $0.name == "web" })
+        #expect(open.suffix(2).map(\.key) == [ReviewTreeRow.unversionedProjectKey("web/"), "web/new.txt"])
+        #expect(open.contains(.unversionedProject(web)))
         #expect(ReviewScope.projectUnversioned("web/").files(in: review.files).map(\.path) == ["web/new.txt"])
+        // Picked alone, web keeps its own group, as a copy of one does.
+        review.pickProject("web/")
+        let picked = ReviewTree.groupedRows(
+            review.files,
+            projects: review.treeProjects,
+            openUnversioned: review.openUnversioned
+        )
+        #expect(picked == [.unversioned(fileCount: 1, project: "web/")])
+        review.pickProject(nil)
         #expect(ReviewScope.project("api/").files(in: review.files).map(\.path) == ["api/shared.txt"])
 
         try disk.write("shared.txt", "edited\n", in: disk.repo("ivroshe/docs"))
@@ -418,9 +435,9 @@ struct MultiRepoReviewTests {
         review.review(model)
 
         #expect(await loaded(review, files: 2))
-        // The root's own files first, as its project comes first.
-        #expect(review.files.map(\.path) == ["readme.md", "api/shared.txt"])
-        #expect(review.files.map(\.projectPrefix) == ["", "api/"])
+        // The root's new file is under UNVERSIONED, after the changes of CHANGED FILES.
+        #expect(review.files.map(\.path) == ["api/shared.txt", "readme.md"])
+        #expect(review.files.map(\.projectPrefix) == ["api/", ""])
         #expect(review.treeProjects.map(\.name) == ["shop", "api"])
 
         let store = CommitStore(

@@ -87,6 +87,80 @@ struct UnversionedGroupTests {
         #expect(ReviewTree.folders(files).count == 3)
     }
 
+    /// `path` of the project with the prefix `prefix`, as a copy of several repositories names it.
+    private func file(in prefix: String, _ path: String, _ kind: FileChangeKind = .modified) -> ReviewFile {
+        var file = file(prefix + path, kind)
+        file.projectPrefix = prefix
+        return file
+    }
+
+    @Test("In a copy of several CHANGED FILES heads only projects with tracked files, UNVERSIONED those with new ones")
+    func severalProjects() {
+        let projects = ["api/", "web/", "docs/"].map { ReviewTreeProject(name: String($0.dropLast()), prefix: $0) }
+        let files = [
+            file(in: "api/", "a.py"),
+            file(in: "web/", "b.ts"),
+            file(in: "web/", "todo.md", .untracked),
+            file(in: "docs/", "notes/x.md", .untracked),
+        ]
+        let closed = ReviewTree.groupedRows(files, projects: projects, openUnversioned: [])
+        #expect(
+            closed == [
+                .project(projects[0], additions: 1, deletions: 1),
+                .file(files[0], depth: 1),
+                .project(projects[1], additions: 1, deletions: 1),
+                .file(files[1], depth: 1),
+                .unversioned(fileCount: 2),
+            ]
+        )
+        #expect(closed.last?.scope == .unversioned)
+        let open = ReviewTree.groupedRows(files, projects: projects, openUnversioned: [""])
+        let inside = Array(open.drop { $0 != .unversioned(fileCount: 2) }.dropFirst())
+        #expect(
+            inside == [
+                .unversionedProject(projects[1]),
+                .file(files[2], depth: 2),
+                .unversionedProject(projects[2]),
+                .folder(path: "docs/notes", name: "notes", depth: 2, fileCount: 1, isUnversioned: true),
+                .file(files[3], depth: 3),
+            ]
+        )
+        #expect(inside[0].scope == .projectUnversioned("web/"))
+        #expect(inside[0].scope.files(in: files) == [files[2]])
+        let keys = open.map(\.key)
+        #expect(Set(keys).count == keys.count)
+        // web's row in UNVERSIONED folds apart from its row in CHANGED FILES.
+        let folded = ReviewTree.groupedRows(
+            files,
+            projects: projects,
+            collapsed: [inside[0].key],
+            openUnversioned: [""]
+        )
+        #expect(folded.contains(.file(files[1], depth: 1)))
+        #expect(!folded.contains(.file(files[2], depth: 2)))
+        let all = ReviewTree.folders(files, projects: projects)
+        #expect(all.isSuperset(of: [inside[0].key, inside[2].key, ReviewTreeRow.projectKey + "web/"]))
+        #expect(
+            ReviewTree.ordered(files, projects: projects).map(\.path)
+                == ["api/a.py", "web/b.ts", "web/todo.md", "docs/notes/x.md"]
+        )
+        let nodes = open.map { $0.node(collapsed: [], openUnversioned: [""]) }
+        let docsFile = open.count - 1
+        #expect(TreeNavigation.step(.left, from: docsFile, in: nodes) == .move(to: docsFile - 1))
+        #expect(TreeNavigation.step(.up, from: open.count - 5, in: nodes) == .move(to: open.count - 7))
+    }
+
+    @Test("A copy of several with only new files has no project row in CHANGED FILES, its projects in UNVERSIONED")
+    func severalProjectsOnlyUntracked() {
+        let projects = ["api/", "web/"].map { ReviewTreeProject(name: String($0.dropLast()), prefix: $0) }
+        let files = [file(in: "web/", "todo.md", .untracked)]
+        #expect(ReviewTree.groupedRows(files, projects: projects, openUnversioned: []) == [.unversioned(fileCount: 1)])
+        #expect(
+            ReviewTree.groupedRows(files, projects: projects, openUnversioned: [""])
+                == [.unversioned(fileCount: 1), .unversionedProject(projects[1]), .file(files[0], depth: 2)]
+        )
+    }
+
     @Test("Counts, Add to git and Delete… of a scope: folders cover their own group only")
     func scopes() {
         let groups = ReviewFileGroups(files)

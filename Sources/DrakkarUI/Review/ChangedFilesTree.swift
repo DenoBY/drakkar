@@ -63,6 +63,9 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     private var looks: [TreeRowLook] = []
     /// The index of each row in ``rows`` by its key.
     private var indexByKey: [String: Int] = [:]
+    /// The UNVERSIONED group of a copy of several repositories under rows of CHANGED FILES, which stands
+    /// ``ReviewMetrics/unversionedTop`` lower so that the sections read apart; `nil` without one.
+    private var gapRow: Int?
     /// What ``rows`` were built from: a move of the cursor or the selection only lights other rows.
     private var built: Built?
     /// Key of the highlighted row when the keyboard or a click left it on a folder or on a file not
@@ -176,6 +179,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         if selected != shown?.selected {
             if selected == picked { picked = nil } else { cursor = nil }
             if let selected, let file = files.first(where: { $0.path == selected }), file.kind == .untracked {
+                collapsed.remove(ReviewTreeRow.unversionedProjectKey(file.projectPrefix))
                 ReviewTree.revealFolders(
                     to: selected,
                     in: files.filter { $0.kind == .untracked },
@@ -190,7 +194,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     /// The height the rows take.
     var contentHeight: CGFloat {
-        CGFloat(rows.count) * Self.step
+        CGFloat(rows.count) * Self.step + (gapRow == nil ? 0 : ReviewMetrics.unversionedTop)
     }
 
     /// Builds the rows again when what they show changed, and lights the current row.
@@ -229,7 +233,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
             switch row {
             case .unversioned(_, let depth, _): groupDepth = depth
             case .project: groupDepth = nil
-            case .folder, .file: break
+            case .folder, .file, .unversionedProject: break
             }
             let drawn = look(row, shown: shown)
             if let groupDepth, drawn.depth > groupDepth { drawn.depth -= 1 }
@@ -237,6 +241,9 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         }
         indexByKey = [:]
         for (index, row) in rows.enumerated() where indexByKey[row.key] == nil { indexByKey[row.key] = index }
+        // Only in a copy of several: a copy of one shows its group right under the tracked files.
+        let group = shown.projects.count > 1 ? rows.firstIndex { $0.unversionedGroup == "" } : nil
+        gapRow = group.flatMap { $0 > 0 ? $0 : nil }
         let height = contentHeight
         let grew = frame.height != height
         setFrameSize(NSSize(width: frame.width, height: height))
@@ -268,6 +275,8 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
                 notes: notes(in: row, shown: shown),
                 open: open
             )
+        case .unversionedProject(let project):
+            return .unversionedProject(project, depth: 1, notes: notes(in: row, shown: shown), open: open)
         case .file(let file, let depth):
             return .file(
                 file,
@@ -288,21 +297,41 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     /// The row at `index` in the tree's coordinates, as wide as the tree.
     private func rowRect(_ index: Int) -> NSRect {
-        NSRect(x: 0, y: CGFloat(index) * Self.step, width: bounds.width, height: ReviewMetrics.fileRowHeight)
+        let gap = gapRow.map { index >= $0 } == true ? ReviewMetrics.unversionedTop : 0
+        return NSRect(
+            x: 0,
+            y: CGFloat(index) * Self.step + gap,
+            width: bounds.width,
+            height: ReviewMetrics.fileRowHeight
+        )
     }
 
-    /// The rows whose band crosses `minY...maxY`.
+    /// The rows whose band crosses `minY...maxY`, and maybe one more.
     private func rowIndices(from minY: CGFloat, to maxY: CGFloat) -> Range<Int> {
-        let first = max(0, Int((minY / Self.step).rounded(.down)))
+        let gap = gapRow == nil ? 0 : ReviewMetrics.unversionedTop
+        let first = max(0, Int(((minY - gap) / Self.step).rounded(.down)))
         let end = min(rows.count, Int((maxY / Self.step).rounded(.up)) + 1)
         return first < end ? first..<end : 0..<0
     }
 
+    /// The row whose band, with the gap below it, holds `y`; `nil` past the rows and over the gap above
+    /// ``gapRow``.
+    private func rowIndex(atY y: CGFloat) -> Int? {
+        guard y >= 0 else { return nil }
+        var y = y
+        if let gapRow, y >= CGFloat(gapRow) * Self.step {
+            y -= ReviewMetrics.unversionedTop
+            guard y >= CGFloat(gapRow) * Self.step else { return nil }
+        }
+        let index = Int((y / Self.step).rounded(.down))
+        return rows.indices.contains(index) ? index : nil
+    }
+
     /// The row under `point`, not counting the gap below it.
     private func rowIndex(at point: NSPoint) -> Int? {
-        guard point.y >= 0, point.x >= 0, point.x < bounds.width else { return nil }
-        let index = Int((point.y / Self.step).rounded(.down))
-        guard rows.indices.contains(index), rowRect(index).contains(point) else { return nil }
+        guard point.x >= 0, point.x < bounds.width, let index = rowIndex(atY: point.y),
+            rowRect(index).contains(point)
+        else { return nil }
         return index
     }
 
@@ -434,8 +463,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
     }
 
     fileprivate func toolTip(at point: NSPoint) -> String? {
-        let index = Int((point.y / Self.step).rounded(.down))
-        guard looks.indices.contains(index) else { return nil }
+        guard let index = rowIndex(atY: point.y) else { return nil }
         return painter.toolTip(looks[index], at: point, in: rowRect(index))
     }
 
@@ -462,7 +490,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
         let rect = rowRect(index)
         let x = point.x - rect.minX
         switch row {
-        case .folder:
+        case .folder, .unversionedProject:
             if count >= 2 || TreeRowPainter.isOnChevron(x, depth: looks[index].depth) {
                 clickToggle(key)
             } else {
@@ -537,8 +565,7 @@ package final class ChangedFilesTree: FlippedView, ClipWidthDocument {
 
     override package func rightMouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        let index = Int((point.y / Self.step).rounded(.down))
-        guard point.y >= 0, rows.indices.contains(index) else { return }
+        guard let index = rowIndex(atY: point.y) else { return }
         showMenu(rows[index].scope, row: rows[index].key, at: event.locationInWindow)
     }
 

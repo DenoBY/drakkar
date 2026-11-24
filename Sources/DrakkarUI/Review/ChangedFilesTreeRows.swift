@@ -66,7 +66,8 @@ final class TreeRowLook {
         case folder
         /// UNVERSIONED: chevron, caps title and how many files are in it.
         case group
-        /// A project of a copy of several repositories: chevron, folder icon, name, `vs <base> ▾`, notes, `+a −d`.
+        /// A project of a copy of several repositories: chevron, folder icon, name, `vs <base> ▾`, notes, `+a −d`;
+        /// inside UNVERSIONED without the base and the counts.
         case project
         /// A file: its icon, name in the colour of its change, the pencil of a note draft, notes, `+a −d`.
         case file
@@ -201,6 +202,21 @@ final class TreeRowLook {
             icon: .folder,
             label: project.name + (project.base.map { " vs \($0)" } ?? ""),
             value: spoken([open ? "open" : "closed", stat.string, spokenNotes(notes)])
+        )
+    }
+
+    /// The row of a project inside the UNVERSIONED group of a copy of several, `depth` levels down: its name and
+    /// notes, without a base or counts, which belong to tracked files.
+    static func unversionedProject(_ project: ReviewTreeProject, depth: Int, notes: Int, open: Bool) -> TreeRowLook {
+        TreeRowLook(
+            kind: .project,
+            depth: depth,
+            folds: open,
+            name: TreeRowText(project.name, .folder, Theme.Color.textPrimary),
+            notes: Self.notes(notes),
+            icon: .folder,
+            label: "Unversioned files in \(project.name)",
+            value: spoken([open ? "open" : "closed", spokenNotes(notes)])
         )
     }
 

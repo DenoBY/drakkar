@@ -8,8 +8,9 @@ import Foundation
 /// A folder without git that holds three repositories opens as one project of several: its YOUR FOLDER row
 /// counts them; New workspace checks two, whose worktrees and links to the root's files make the workspace's
 /// folder; its claude edits a checked project and is refused the one left out until Add project › brings it
-/// in; Review heads CHANGED FILES with each changed project, Commit… commits in each, Merge 2 projects… merges
-/// all or none, and the Git log reads every project with its Project filter.
+/// in; Review heads CHANGED FILES with each changed project and UNVERSIONED with each project with new files,
+/// Commit… commits in each, Merge 2 projects… merges all or none, and the Git log reads every project with its
+/// Project filter.
 enum MultiRepoScenario {
     static let rootName = "ivroshe"
     static let projects = ["api", "web", "infra"]
@@ -78,6 +79,7 @@ enum MultiRepoScenario {
             + "Create workspace makes a folder of their worktrees and links to the root's files with claude in it; "
             + "claude may write in api, is refused infra and a root file, Add project › infra lets it write there; "
             + "Review heads CHANGED FILES with api and web, not infra; All projects ▾ › web shows web's files alone; "
+            + "new files in web and infra put both under one UNVERSIONED, infra not in CHANGED FILES; "
             + "Commit… commits in api and web with one message; Merge 2 projects… stops on a conflict in web with "
             + "nothing merged and the footer naming web, then "
             + "merges api and web each into its main; the Git log reads every project, its Project filter keeps infra's"
@@ -409,6 +411,7 @@ enum MultiRepoScenario {
         }
         await s.shot("review", of: window)
         try await pickProject(project: project, workspace: workspace, window: window, s: s)
+        try await unversioned(project: project, workspace: workspace, window: window, s: s)
     }
 
     /// The header's `All projects ▾` lists the workspace's projects; web picked, CHANGED FILES holds its files
@@ -458,6 +461,90 @@ enum MultiRepoScenario {
                 ["api vs main", "web vs main"],
                 "the projects in CHANGED FILES"
             )
+        }
+    }
+
+    /// New files in web and infra: CHANGED FILES still heads api and web alone, and one UNVERSIONED below them
+    /// heads infra and web in the folder's order, web's row folding apart from its row above; the files go again
+    /// before Commit….
+    private static func unversioned(
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let added = ["web/TODO.md", "infra/notes.md"]
+        try await s.prepare("claude writes \(added.joined(separator: " and ")), new to git") {
+            for path in added { try s.disk.write("# \(path)\n", to: path, in: group.folder) }
+        }
+        try await s.step("Look at CHANGED FILES and UNVERSIONED", within: .seconds(30)) {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                projectRows(in: window, s: s),
+                ["api vs main", "web vs main"],
+                "the projects in CHANGED FILES"
+            )
+            let rows = s.ui.changedFileRows(in: window).map(\.name)
+            try ScenarioCheckFailure.requireEqual(rows.last, "Unversioned files", "the last row")
+            _ = try s.ui.button("Merge 3 projects…", in: window)
+        }
+        try await s.step("Click UNVERSIONED") {
+            let row = try s.found(
+                s.ui.changedFileRows(in: window).first { $0.name == "Unversioned files" },
+                "the UNVERSIONED row"
+            )
+            try s.user.click(at: try UIProbe.spot(of: row), in: window)
+        } expect: {
+            let rows = s.ui.changedFileRows(in: window).map(\.name)
+            let group = try s.found(rows.firstIndex(of: "Unversioned files"), "the UNVERSIONED row")
+            try ScenarioCheckFailure.requireEqual(
+                Array(rows[(group + 1)...]),
+                [
+                    "Unversioned files in infra", "infra/notes.md · not in git", "Unversioned files in web",
+                    "web/TODO.md · not in git",
+                ],
+                "the rows of UNVERSIONED"
+            )
+            try ScenarioCheckFailure.requireEqual(
+                projectRows(in: window, s: s),
+                ["api vs main", "web vs main"],
+                "the projects in CHANGED FILES"
+            )
+        }
+        await s.shot("review-unversioned", of: window)
+        try await s.step("Click infra/notes.md", within: .seconds(30)) {
+            let row = try s.ui.changedFileRow("infra/notes.md", in: window)
+            try s.user.click(at: try UIProbe.spot(of: row), in: window)
+        } expect: {
+            let review = try s.found(s.app.store.reviews?.store(for: project), "the folder's review")
+            try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "infra/notes.md", "the file shown")
+        }
+        try await s.step("Click the chevron of web in UNVERSIONED") {
+            let row = try s.found(
+                s.ui.changedFileRows(in: window).first { $0.name == "Unversioned files in web" },
+                "web's row in UNVERSIONED"
+            )
+            let frame = try s.found(row.object.accessibilityFrameInParentSpace?(), "the frame of web's row")
+            var spot = try UIProbe.spot(of: row)
+            // The chevron: 8 past the row's start, 10 wide.
+            spot.x += 12 - frame.width / 2
+            try s.user.click(at: spot, in: window)
+        } expect: {
+            let rows = s.ui.changedFileRows(in: window).map(\.name)
+            let said = rows.joined(separator: " | ")
+            try s.check(!rows.contains("web/TODO.md · not in git"), "web's new file folded away", got: said)
+            try s.check(rows.contains("web/README.md · modified"), "web's README.md in CHANGED FILES", got: said)
+            try s.check(rows.contains("infra/notes.md · not in git"), "infra's new file still shown", got: said)
+        }
+        try await s.prepare("claude deletes \(added.joined(separator: " and ")) again") {
+            for path in added { try FileManager.default.removeItem(at: group.folder.appending(path: path)) }
+        }
+        try await s.step("Look at CHANGED FILES without UNVERSIONED", within: .seconds(30)) {
+        } expect: {
+            let rows = s.ui.changedFileRows(in: window).map(\.name)
+            try s.check(!rows.contains("Unversioned files"), "no UNVERSIONED", got: rows.joined(separator: " | "))
+            _ = try s.ui.button("Merge 2 projects…", in: window)
         }
     }
 

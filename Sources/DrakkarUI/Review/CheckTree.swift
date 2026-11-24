@@ -159,7 +159,7 @@ final class CheckTree: FlippedView {
                     rows.append(.folder(section: index, path: path, name: name, depth: depth + 1, fileCount: fileCount))
                 case .file(let file, let depth):
                     rows.append(.file(file, depth: depth + 1))
-                case .unversioned, .project:
+                case .unversioned, .project, .unversionedProject:
                     // `ReviewTree.rows` neither groups nor heads projects.
                     break
                 }

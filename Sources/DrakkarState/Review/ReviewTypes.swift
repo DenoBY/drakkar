@@ -189,23 +189,32 @@ package nonisolated struct ReviewTreeProject: Sendable, Hashable {
 
 /// A row of the CHANGED FILES tree: a folder or a file, `depth` levels below the root, the UNVERSIONED
 /// group that holds the files git does not track yet, or, in a copy of several repositories, a project that
-/// heads its own folders, files and group.
+/// heads its own tracked folders and files, or its own untracked ones inside the group.
 package nonisolated enum ReviewTreeRow: Sendable, Hashable {
     /// A folder; `path` is its full path, `name` the shown name: a chain of folders that each hold only the
     /// next folder is one row, `app/Domains`. `isUnversioned` marks a folder inside the UNVERSIONED group,
     /// which may share its path with a folder of the tracked tree.
     case folder(path: String, name: String, depth: Int, fileCount: Int, isUnversioned: Bool = false)
     case file(ReviewFile, depth: Int)
-    /// The UNVERSIONED group, the last row of CHANGED FILES or of a project; its files are one level below it.
-    /// `project` is the prefix of the project it belongs to, `nil` outside a copy of several.
+    /// The UNVERSIONED group, the last row of CHANGED FILES; its files, or in a copy of several repositories
+    /// the rows of their projects, are one level below it. `project` is the prefix of the one project picked
+    /// among several, `nil` for the group of the whole copy.
     case unversioned(fileCount: Int, depth: Int = 0, project: String? = nil)
-    /// A project with changed files, `vs <base>` and the lines its tracked files add and remove.
+    /// A project with changed tracked files, `vs <base>` and the lines its tracked files add and remove.
     case project(ReviewTreeProject, additions: Int, deletions: Int)
+    /// A project with untracked files inside the UNVERSIONED group of a copy of several repositories: no base
+    /// and no counts, which belong to tracked files; it folds apart from the project's row above.
+    case unversionedProject(ReviewTreeProject)
 
     /// The key of the group row and the prefix of the keys of the folders inside it; no git path holds NUL.
     package static let unversionedKey = "\u{0}unversioned"
     /// The prefix of the keys of the project rows.
     package static let projectKey = "\u{0}project\u{0}"
+
+    /// The key of the row of the project with the prefix `prefix` inside the UNVERSIONED group.
+    package static func unversionedProjectKey(_ prefix: String) -> String {
+        unversionedKey + "\u{0}" + prefix
+    }
 
     /// The full path of the folder or file, the prefix of a project, empty for the group.
     package var path: String {
@@ -213,7 +222,7 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         case .folder(let path, _, _, _, _): path
         case .file(let file, _): file.path
         case .unversioned: ""
-        case .project(let project, _, _): project.prefix
+        case .project(let project, _, _), .unversionedProject(let project): project.prefix
         }
     }
 
@@ -226,8 +235,9 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         case .folder(let path, _, _, _, let isUnversioned):
             isUnversioned ? Self.unversionedKey + "/" + path : path
         case .file(let file, _): file.path
-        case .unversioned(_, _, let project): project.map { Self.unversionedKey + "\u{0}" + $0 } ?? Self.unversionedKey
+        case .unversioned(_, _, let project): project.map(Self.unversionedProjectKey) ?? Self.unversionedKey
         case .project(let project, _, _): Self.projectKey + project.prefix
+        case .unversionedProject(let project): Self.unversionedProjectKey(project.prefix)
         }
     }
 
@@ -239,6 +249,7 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
         case .file(let file, _): .file(file.path)
         case .unversioned(_, _, let project): project.map(ReviewScope.projectUnversioned) ?? .unversioned
         case .project(let project, _, _): .project(project.prefix)
+        case .unversionedProject(let project): .projectUnversioned(project.prefix)
         }
     }
 
@@ -279,6 +290,8 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
             )
         case .project:
             TreeNode(depth: 0, isFolder: true, isExpanded: !collapsed.contains(key))
+        case .unversionedProject:
+            TreeNode(depth: 1, isFolder: true, isExpanded: !collapsed.contains(key))
         }
     }
 }
@@ -302,9 +315,11 @@ package nonisolated enum ReviewTree {
     /// Builds CHANGED FILES: the tree of tracked files, then the UNVERSIONED group with the untracked
     /// files one level below it while it is open; without untracked files there is no group.
     ///
-    /// In a copy of several repositories each project with changed files is a row of its own, in the order
-    /// of `projects`, with its tree and its group one level below it; a project without changes has no row.
-    /// One project picked among several has no row: its tree starts at its folder.
+    /// In a copy of several repositories each project with changed tracked files is a row of its own, in the
+    /// order of `projects`, with its tree one level below it; then one UNVERSIONED group holds a row for each
+    /// project with untracked files, in the same order, with its files one level below that. A project shows
+    /// only in the sections it has files in. One project picked among several has no row: its tree and its
+    /// group start at its folder.
     ///
     /// - Parameters:
     ///   - files: The changed files, untracked ones among them.
@@ -312,7 +327,7 @@ package nonisolated enum ReviewTree {
     ///     without a row, none shows them from the copy's.
     ///   - collapsed: Keys (``ReviewTreeRow/key``) of the closed folders and projects.
     ///   - openUnversioned: The groups that show their files (``ReviewTreeRow/unversionedGroup``): the
-    ///     prefixes of their projects, empty for the group of a copy of one repository.
+    ///     prefix of the one project picked among several, else empty.
     /// - Returns: The rows top to bottom.
     package static func groupedRows(
         _ files: [ReviewFile],
@@ -329,15 +344,24 @@ package nonisolated enum ReviewTree {
             return group(own, of: only.prefix, depth: 0, collapsed: collapsed, isOpen: isOpen)
         }
         var rows: [ReviewTreeRow] = []
+        var untracked: [(project: ReviewTreeProject, files: [ReviewFile])] = []
         for project in projects {
-            let own = files.filter { $0.projectPrefix == project.prefix }
-            guard !own.isEmpty else { continue }
-            let counts = ReviewFileGroups(own)
-            let row = ReviewTreeRow.project(project, additions: counts.additions, deletions: counts.deletions)
+            let own = ReviewFileGroups(files.filter { $0.projectPrefix == project.prefix })
+            if !own.unversioned.isEmpty { untracked.append((project, own.unversioned)) }
+            guard !own.tracked.isEmpty else { continue }
+            let row = ReviewTreeRow.project(project, additions: own.additions, deletions: own.deletions)
             rows.append(row)
             guard !collapsed.contains(row.key) else { continue }
-            let isOpen = openUnversioned.contains(project.prefix)
-            rows += group(own, of: project.prefix, depth: 1, collapsed: collapsed, isOpen: isOpen)
+            rows += tree(own.tracked, depth: 1, prefix: project.prefix, collapsed: collapsed, isUnversioned: false)
+        }
+        guard !untracked.isEmpty else { return rows }
+        rows.append(.unversioned(fileCount: untracked.reduce(0) { $0 + $1.files.count }))
+        guard openUnversioned.contains("") else { return rows }
+        for (project, files) in untracked {
+            let row = ReviewTreeRow.unversionedProject(project)
+            rows.append(row)
+            guard !collapsed.contains(row.key) else { continue }
+            rows += tree(files, depth: 2, prefix: project.prefix, collapsed: collapsed, isUnversioned: true)
         }
         return rows
     }
@@ -382,7 +406,7 @@ package nonisolated enum ReviewTree {
         Set(
             groupedRows(files, projects: projects, openUnversioned: everyGroup(projects)).compactMap {
                 switch $0 {
-                case .folder, .project: $0.key
+                case .folder, .project, .unversionedProject: $0.key
                 case .file, .unversioned: nil
                 }
             }
@@ -422,7 +446,7 @@ package nonisolated enum ReviewTree {
     {
         let folders = rows.filter {
             switch $0 {
-            case .folder, .project: true
+            case .folder, .project, .unversionedProject: true
             case .file, .unversioned: false
             }
         }
@@ -434,7 +458,7 @@ package nonisolated enum ReviewTree {
     }
 
     /// Files in the order CHANGED FILES shows them: tracked ones in tree order, then the untracked ones; in a
-    /// copy of several repositories so for each project in turn.
+    /// copy of several repositories the tracked ones project by project, then the untracked ones so.
     package static func ordered(_ files: [ReviewFile], projects: [ReviewTreeProject] = []) -> [ReviewFile] {
         groupedRows(files, projects: projects, openUnversioned: everyGroup(projects)).compactMap {
             if case .file(let file, _) = $0 { return file }
