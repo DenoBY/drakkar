@@ -70,6 +70,12 @@ package final class ReviewProjectPicker: Surface {
         segment.minimumWidth + Self.inset * 2
     }
 
+    /// The width with the name cut in the middle to a few characters at each end, `rad-…tend`: how far it
+    /// shortens before the header's links go.
+    package var shortenedWidth: CGFloat {
+        segment.shortenedWidth + Self.inset * 2
+    }
+
     override package func layout() {
         super.layout()
         let inset = Self.inset
@@ -104,6 +110,8 @@ package final class ReviewProjectPicker: Surface {
         init() {
             super.init(cornerRadius: DesignTokens.Radius.sm)
             showsPointingHand = true
+            // Both ends of a long name tell projects apart: `radar-reports-2-frontend` keeps `rad-` and `tend`.
+            label.lineBreakMode = .byTruncatingMiddle
             [folder, label, chevron].forEach(addSubview)
         }
 
@@ -124,6 +132,10 @@ package final class ReviewProjectPicker: Surface {
 
         var minimumWidth: CGFloat {
             chrome + label.ellipsisWidth
+        }
+
+        var shortenedWidth: CGFloat {
+            chrome + label.middleShortenedWidth(keeping: 4)
         }
 
         override func layout() {

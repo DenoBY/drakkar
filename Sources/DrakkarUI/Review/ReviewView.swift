@@ -1342,10 +1342,10 @@ private final class ReviewHeader: Surface {
         [dot, name, parent, picker, compare, stats, commits, status]
     }
 
-    /// The shown parts left of the view switch, as wide as they want to be, and how each gives up room:
-    /// the links first from the end, then the counts, the parent, the
-    /// name with its dot, which the target chip of the sidebar repeats; the compare switch, a control,
-    /// shortens its words last.
+    /// The shown parts left of the view switch, as wide as they want to be, and how each gives up room: the
+    /// switch's branch and then the project picker's name down to a few characters at each end; the links
+    /// from the end, then the counts, the parent, the name with its dot, which the target chip of the sidebar
+    /// repeats; the compare switch and the picker, controls, shorten their words last.
     private func leftParts() -> [(NSView, ReviewHeaderFit.Part)] {
         typealias Part = ReviewHeaderFit.Part
         let gap = ReviewMetrics.headerGap
@@ -1356,7 +1356,14 @@ private final class ReviewHeader: Surface {
             (parent, Part(width: parent.fittingWidth, gap: DesignTokens.Space.s6, gives: text, rank: 2)),
             (
                 picker,
-                Part(width: picker.fittingSize.width, gap: gap, gives: .shortens(to: picker.minimumWidth), rank: 4)
+                Part(
+                    width: picker.fittingSize.width,
+                    gap: gap,
+                    gives: .shortens(to: picker.minimumWidth),
+                    rank: 4,
+                    // Once the branch is at its least, the project's name shortens in the middle before links go.
+                    early: ReviewHeaderFit.Early(minimum: picker.shortenedWidth, rank: -1)
+                )
             ),
             (
                 compare,
@@ -1365,7 +1372,8 @@ private final class ReviewHeader: Surface {
                     gap: gap,
                     gives: .shortens(to: compare.minimumWidth),
                     rank: 4,
-                    // The copy's branch, which the target chip names, shortens before any link goes.
+                    // The copy's branch, which the target chip names, shortens before any link goes, down to a few
+                    // characters at each end.
                     early: ReviewHeaderFit.Early(minimum: compare.branchShortenedWidth, rank: -1)
                 )
             ),

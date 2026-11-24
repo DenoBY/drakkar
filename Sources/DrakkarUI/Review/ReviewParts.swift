@@ -131,14 +131,14 @@ package final class ReviewCompareSwitch: Surface {
         return NSSize(width: width, height: ReviewMetrics.compareHeight + inset * 2)
     }
 
-    /// The width of the switch with the branch of the "vs" side down to `…` and the rest whole: how far it
-    /// shortens before the header's links go.
+    /// The width of the switch with the branch of the "vs" side down to a few characters at each end and the
+    /// rest whole: how far it shortens before the header's links go.
     package var branchShortenedWidth: CGFloat {
         showsCommit ? fittingSize.width : fittingSize.width - base.branchSlack
     }
 
-    /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…`; the commit
-    /// chip stays whole.
+    /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…` but the
+    /// branch, which keeps a few characters at each end; the commit chip stays whole.
     package var minimumWidth: CGFloat {
         let inset = ReviewMetrics.modePadding + 1
         guard !showsCommit else { return commit.fittingWidth + inset * 2 }
@@ -231,15 +231,25 @@ package final class ReviewCompareSwitch: Surface {
             return chrome + branch.fittingWidth + base.fittingWidth + noteWidth
         }
 
-        /// What the branch gives up down to `…`.
+        /// What the branch gives up down to its least.
         var branchSlack: CGFloat {
-            branch.map { max(0, $0.fittingWidth - Self.ellipsisWidth(of: $0)) } ?? 0
+            branch.map { max(0, $0.fittingWidth - Self.leastWidth(of: $0)) } ?? 0
         }
 
-        /// Uncommitted down to `…`; the "vs" side keeps `vs` and the chevron, the branch and the base down to `…`.
+        /// Uncommitted down to `…`; the "vs" side keeps `vs` and the chevron, the branch its least and the base
+        /// down to `…`.
         var minimumWidth: CGFloat {
             guard let branch, let base else { return chrome + Self.ellipsisWidth(of: title) }
-            return chrome + Self.ellipsisWidth(of: branch) + Self.ellipsisWidth(of: base)
+            return chrome + Self.leastWidth(of: branch) + Self.ellipsisWidth(of: base)
+        }
+
+        /// Characters the branch keeps at each end however narrow the header: `feat…ents`; a name of up to
+        /// twice as many stays whole.
+        private static let branchKept = 4
+
+        /// The narrowest the branch gets: a few characters at each end, so it is still told apart.
+        private static func leastWidth(of branch: TextLabel) -> CGFloat {
+            max(ellipsisWidth(of: branch), branch.middleShortenedWidth(keeping: branchKept))
         }
 
         /// Everything but the words that shorten: the paddings, and for "vs" its title and chevron.
@@ -266,7 +276,7 @@ package final class ReviewCompareSwitch: Surface {
             }
             let showsNote = !note.isHidden && room >= branch.fittingWidth + base.fittingWidth + noteWidth
             let words = room - (showsNote ? noteWidth : 0)
-            let branchLeast = Self.ellipsisWidth(of: branch)
+            let branchLeast = Self.leastWidth(of: branch)
             let baseWidth = min(base.fittingWidth, max(Self.ellipsisWidth(of: base), words - branchLeast))
             let branchWidth = min(branch.fittingWidth, max(branchLeast, words - baseWidth))
             place(branch, x: x, height: bounds.height, width: branchWidth)

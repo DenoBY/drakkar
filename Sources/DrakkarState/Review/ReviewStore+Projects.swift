@@ -240,18 +240,13 @@ extension ReviewStore {
         guard let project else { return nil }
         let store = project.store(of: place)
         let refs = await store?.branchRefs() ?? []
-        let defaultBranch: String?
-        do {
-            defaultBranch = try await project.services.git.defaultBranch(remote: Self.remote, in: place.root)
-        } catch {
-            Self.log.error("Reading origin/HEAD failed", error: error)
-            defaultBranch = nil
-        }
+        let defaultBranch = await readDefaultBranch(in: place.root, branch: branch)
         let lookup = ReviewBaseLookup(
             branch: branch,
             isMain: isMain,
             parent: nil,
-            defaultBranch: defaultBranch,
+            defaultBranch: defaultBranch.name,
+            defaultBranchIsGuessed: defaultBranch.isGuessed,
             mainBranch: store?.main.branch,
             workspaceBase: place.base,
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))

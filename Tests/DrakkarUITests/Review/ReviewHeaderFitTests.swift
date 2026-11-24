@@ -68,6 +68,37 @@ struct ReviewHeaderFitTests {
         #expect(ReviewHeaderFit.plan(budget: 300, parts: early) == [110, 180, nil, nil, nil])
     }
 
+    @Test func aLongProjectNameShortensBeforeTheBranchGoesToAnEllipsis() {
+        // `● main [▭ radar-reports-2-frontend ▾] [Uncommitted | master vs origin/master ▾] +40 −40 · 3 commits`:
+        // the switch's branch stops at a few characters at each end (150), the picker's name shortens next.
+        let header = [
+            Part(width: 110, gap: 0, gives: .shortensThenGoes(to: 64), rank: 3),
+            Part(
+                width: 200,
+                gap: 10,
+                gives: .shortens(to: 60),
+                rank: 4,
+                early: ReviewHeaderFit.Early(minimum: 110, rank: -1)
+            ),
+            Part(
+                width: 190,
+                gap: 10,
+                gives: .shortens(to: 120),
+                rank: 4,
+                early: ReviewHeaderFit.Early(minimum: 150, rank: -1)
+            ),
+            Part(width: 120, gap: 10, gives: .goes, rank: 1),
+            Part(width: 140, gap: 10, gives: .shortensThenGoes(to: 64), rank: 0),
+        ]
+        // 800 wanted: the branch gives its 40, then the picker's name its 90, then the link.
+        #expect(ReviewHeaderFit.plan(budget: 760, parts: header) == [110, 200, 150, 120, 140])
+        #expect(ReviewHeaderFit.plan(budget: 720, parts: header) == [110, 160, 150, 120, 140])
+        #expect(ReviewHeaderFit.plan(budget: 660, parts: header) == [110, 110, 150, 120, 130])
+        // Narrower, the branch keeps its ends while the link and the counts go; what is left goes back to the
+        // picker, the last to give.
+        #expect(ReviewHeaderFit.plan(budget: 400, parts: header) == [110, 120, 150, nil, nil])
+    }
+
     @Test func neverWiderThanTheRoom() {
         for budget in stride(from: CGFloat(100), through: 1000, by: 7) {
             #expect(ReviewHeaderFit.used(by: parts, plan(budget)) <= budget, "at \(budget)")

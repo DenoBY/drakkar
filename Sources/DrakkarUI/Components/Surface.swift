@@ -376,6 +376,17 @@ package final class TextLabel: NSTextField {
         return ceil(NSAttributedString(string: "…", attributes: [.font: font]).size().width) + 4
     }
 
+    /// The width of the text cut in the middle down to `kept` characters on each side of `…`, as `feat…ents`:
+    /// the least a label that truncates in the middle shows with both ends readable; a text no longer, whole.
+    package func middleShortenedWidth(keeping kept: Int) -> CGFloat {
+        let text = stringValue
+        guard text.count > kept * 2 + 1, let font else { return fittingWidth }
+        var attributes: [NSAttributedString.Key: Any] = [.font: font]
+        if kern != 0 { attributes[.kern] = kern }
+        let short = NSAttributedString(string: text.prefix(kept) + "…" + text.suffix(kept), attributes: attributes)
+        return min(fittingWidth, ceil(short.size().width) + 4)
+    }
+
     /// The height of the text when wrapped to `width`.
     package func fittingHeight(width: CGFloat) -> CGFloat {
         ceil(cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)

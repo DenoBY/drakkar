@@ -53,6 +53,25 @@ struct ReviewCompareTests {
         )
     }
 
+    @Test("Without origin/HEAD, your branch on master beside main shows what master has not pushed")
+    func guessedDefaultOnConventionalBranch() {
+        func onMain(_ branch: String, guessed: Bool) -> ReviewBase? {
+            ReviewBaseLookup(
+                branch: branch,
+                isMain: true,
+                defaultBranch: "main",
+                defaultBranchIsGuessed: guessed,
+                mainBranch: branch,
+                branches: ["master", "origin/main", "origin/master", "origin/develop"]
+            ).base(remote: "origin")
+        }
+        #expect(onMain("master", guessed: true) == ReviewBase(name: "origin/master", source: .notPushed))
+        // origin/HEAD names main: master compares with it as before.
+        #expect(onMain("master", guessed: false) == ReviewBase(name: "origin/main", source: .defaultBranch))
+        // Another branch still takes the guess, main before master.
+        #expect(onMain("feature", guessed: true) == ReviewBase(name: "origin/main", source: .defaultBranch))
+    }
+
     @Test("A base only on origin is taken as origin's; a missing one is skipped")
     func remoteOnly() {
         #expect(

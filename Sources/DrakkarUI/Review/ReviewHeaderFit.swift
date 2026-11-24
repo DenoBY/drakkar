@@ -25,8 +25,8 @@ enum ReviewHeaderFit {
         var gives: Give
         /// Parts give up room from the lowest rank; among equal ranks the one further right gives first.
         var rank: Int
-        /// A first shortening at a rank of its own, before ``gives``: the branch of the compare switch shortens
-        /// before any link goes.
+        /// A first shortening at a rank of its own, before ``gives``: the branch of the compare switch, then the
+        /// name in the project picker, shorten before any link goes.
         var early: Early?
 
         init(width: CGFloat, gap: CGFloat, gives: Give, rank: Int, early: Early? = nil) {

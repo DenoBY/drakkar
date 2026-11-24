@@ -50,6 +50,28 @@ struct ReviewCompareSwitchTests {
         #expect(narrow.minimumWidth < narrow.frame.width)
     }
 
+    @Test("However narrow, the branch keeps a few characters at each end; a short one stays whole")
+    func branchKeepsItsEnds() throws {
+        let long = ReviewCompareLabel(
+            branch: "feature/payments-and-refunds",
+            base: "origin/develop",
+            opensBaseList: true
+        )
+        let shortened = Self.laidOut(long, width: Self.laidOut(long).branchShortenedWidth)
+        let branch = try #require(Self.labels(of: shortened)["feature/payments-and-refunds"])
+        #expect(branch.frame.width < branch.fittingWidth)
+        #expect(branch.frame.width >= branch.middleShortenedWidth(keeping: 4))
+        #expect(branch.middleShortenedWidth(keeping: 4) > branch.ellipsisWidth * 4)
+        let narrowest = Self.laidOut(long, width: Self.laidOut(long).minimumWidth)
+        let least = try #require(Self.labels(of: narrowest)["feature/payments-and-refunds"])
+        #expect(least.frame.width >= least.middleShortenedWidth(keeping: 4))
+
+        let shortName = ReviewCompareLabel(branch: "master", base: "origin/master", opensBaseList: true)
+        let short = Self.laidOut(shortName, width: Self.laidOut(shortName).minimumWidth)
+        let whole = try #require(Self.labels(of: short)["master"])
+        #expect(whole.frame.width >= whole.fittingWidth)
+    }
+
     @Test("The hint of projects with different bases is the tooltip of the vs side")
     func hint() throws {
         let control = Self.laidOut(

@@ -86,6 +86,8 @@ nonisolated struct ReviewBaseLookup {
     var parent: Parent?
     /// The branch `origin/HEAD` points to, without the remote; `main` or `master` when origin has no HEAD.
     var defaultBranch: String?
+    /// True when origin has no HEAD, so ``defaultBranch`` is a guess.
+    var defaultBranchIsGuessed = false
     /// The branch Merge goes into: the main checkout's, or the one a workspace was made from.
     var mainBranch: String?
     /// The ref a project's worktree in a workspace of a folder of several was made from, `nil` elsewhere.
@@ -96,12 +98,15 @@ nonisolated struct ReviewBaseLookup {
     /// Finds the base: an agent's copy or a child workspace takes its parent's branch.
     ///
     /// A workspace takes the branch Merge goes into, and the repository's default branch last; your branch
-    /// takes the default branch before the main checkout's. On the base itself, its copy on `remote`.
+    /// takes the default branch before the main checkout's. On the base itself, its copy on `remote`. Without
+    /// `origin/HEAD`, a branch that may be the default one is: `master` beside an old `main` shows what is not
+    /// pushed.
     ///
     /// - Parameter remote: The remote the default branch and the copies come from.
     /// - Returns: The base, `nil` when the branch is its own base and has no copy on the remote.
     func base(remote: String) -> ReviewBase? {
-        let byDefault = defaultBranch.map { ReviewBase(name: $0, source: .defaultBranch) }
+        let ownDefault = branch.flatMap { defaultBranchIsGuessed && Self.conventionalDefaults.contains($0) ? $0 : nil }
+        let byDefault = (ownDefault ?? defaultBranch).map { ReviewBase(name: $0, source: .defaultBranch) }
         let kept = workspaceBase.map { ReviewBase(name: $0, source: .workspaceBase) }
         let byMerge = kept ?? mainBranch.map { ReviewBase(name: $0, source: .mainCheckout) }
         if let parent, parent.ref != branch {
@@ -120,4 +125,7 @@ nonisolated struct ReviewBaseLookup {
         }
         return nil
     }
+
+    /// The branches that may be a repository's default one when origin does not name it.
+    static let conventionalDefaults: Set<String> = ["main", "master"]
 }

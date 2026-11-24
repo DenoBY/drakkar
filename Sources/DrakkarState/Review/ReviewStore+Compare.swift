@@ -90,22 +90,34 @@ extension ReviewStore {
     func findBase(of workspace: WorkspaceModel, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
         let refs = await project.branchRefs()
-        let defaultBranch: String?
-        do {
-            defaultBranch = try await project.services.git.defaultBranch(remote: Self.remote, in: project.project.root)
-        } catch {
-            Self.log.error("Reading origin/HEAD failed", error: error)
-            defaultBranch = nil
-        }
+        let defaultBranch = await readDefaultBranch(in: project.project.root, branch: branch)
         let lookup = ReviewBaseLookup(
             branch: branch,
             isMain: workspace.isMain,
             parent: await parentOfAgentCopy(workspace),
-            defaultBranch: defaultBranch,
+            defaultBranch: defaultBranch.name,
+            defaultBranchIsGuessed: defaultBranch.isGuessed,
             mainBranch: workspace.isMain ? project.main.branch : project.mergeTarget(of: workspace).branch,
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
         )
         return lookup.base(remote: Self.remote)
+    }
+
+    /// Reads origin's default branch in `root`, and whether it is a guess because origin has no HEAD.
+    ///
+    /// Whether origin has HEAD is read only for a `branch` that may be the default one itself, the only case
+    /// ``ReviewBaseLookup/base(remote:)`` needs it for.
+    func readDefaultBranch(in root: URL, branch: String?) async -> (name: String?, isGuessed: Bool) {
+        guard let git = project?.services.git else { return (nil, false) }
+        do {
+            let name = try await git.defaultBranch(remote: Self.remote, in: root)
+            guard let branch, ReviewBaseLookup.conventionalDefaults.contains(branch) else { return (name, false) }
+            let head = try await git.revision("refs/remotes/\(Self.remote)/HEAD", in: root)
+            return (name, head == nil)
+        } catch {
+            Self.log.error("Reading origin/HEAD failed", error: error)
+            return (nil, false)
+        }
     }
 
     /// The copy an agent's copy or a child workspace was made from, with the branch or the HEAD commit
