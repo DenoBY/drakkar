@@ -38,7 +38,8 @@ extension FilesActions {
 /// Find in files.
 ///
 /// The composition root creates one and puts it into ``WindowHooks/files``, ``WindowHooks/openFile``,
-/// ``WindowHooks/findInFiles``, ``WindowHooks/openFileInEditor`` and ``WindowHooks/openFileReference``.
+/// ``WindowHooks/findInFiles``, ``WindowHooks/openFileInEditor``, ``WindowHooks/filesStore`` and
+/// ``WindowHooks/openFileReference``.
 package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     private let services: FilesServices
     private weak var hooks: WindowHooks?
@@ -61,6 +62,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
             guard let self else { return }
             self.store(for: project).open(url: url, at: line.map { .line($0, column: 0, length: 0) })
         }
+        hooks?.filesStore = { [weak self] project in self?.store(for: project) }
         hooks?.openFileReference = { [weak self] project, reference, copies in
             guard let self else { return false }
             return await self.store(for: project).open(reference, inFirstOf: copies)

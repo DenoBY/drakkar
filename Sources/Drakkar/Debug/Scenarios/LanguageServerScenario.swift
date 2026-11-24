@@ -148,7 +148,7 @@ enum LanguageServerScenario {
             "Sources/DrakkarCore/LSP/DeclarationNames.swift",
             "Sources/DrakkarCore/LSP/DocumentSymbols.swift",
             "Sources/DrakkarServices/LSP/LanguageServer.swift",
-            "Sources/DrakkarState/Files/FilesStore+Navigation.swift",
+            "Sources/DrakkarState/Files/FilesStore+Caret.swift",
             "Sources/DrakkarState/Files/DefinitionLink.swift",
             "Sources/DrakkarState/Files/ServerCrashes.swift",
             "Sources/DrakkarState/Files/FilesServices.swift",

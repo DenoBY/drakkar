@@ -141,6 +141,7 @@ extension FilesStore {
     /// Looks again for the servers of tabs whose server was missing, and starts the ones found:
     /// a server installed in a terminal is picked up without reopening the file.
     package func recheckMissingServers() {
+        recheckReviewedServer()
         for document in tabs {
             guard case .notInstalled(let name, _) = document.languageStatus else { continue }
             let path = Self.serverPath(of: document)
@@ -210,6 +211,9 @@ extension FilesStore {
                 return
             }
             serverCrashes.reset(key)
+            if reviewHold?.server?.key == key, case .crashedRepeatedly = reviewServerStatus {
+                await startReviewedServer()
+            }
             for tab in tabs where tab.server?.key == key {
                 guard case .crashedRepeatedly = tab.languageStatus else { continue }
                 await openLanguageServer(for: tab)
@@ -325,6 +329,7 @@ extension FilesStore {
 
     /// Starts a server in each tab that waited for the project's permission.
     func startWaitingServers() {
+        startWaitingReviewedServer()
         let waiting = tabs.filter(\.languageStatus.isOff)
         for document in waiting {
             if case .off(let name) = document.languageStatus { document.languageStatus = .starting(name) }
@@ -345,6 +350,7 @@ extension FilesStore {
         // Crashes before Revoke do not count toward the limit after the next Start.
         serverCrashes = ServerCrashes()
         renameWait?.finish()
+        reviewedServersRevoked()
         for document in tabs {
             guard let name = document.languageStatus.runningServerName else { continue }
             document.syncTask?.cancel()
@@ -452,7 +458,7 @@ extension FilesStore {
         }
     }
 
-    /// Opens the definition of the symbol at a position (⌘-click, the context menu); ⌘[ comes back.
+    /// Opens the definition of the symbol at a position (⌘-click, the context menu).
     ///
     /// `quietly` posts no notice when the server finds nothing, as for a ⌘-click on a word the
     /// hover link has not asked about yet.
@@ -461,11 +467,21 @@ extension FilesStore {
         at position: BufferPosition,
         quietly: Bool = false
     ) async {
+        guard let target = await definition(in: document, at: position, quietly: quietly) else { return }
+        openDefinition(target)
+    }
+
+    /// Where the server says the symbol at a position of a tab is defined; `nil` when nowhere in the
+    /// project, after a notice that says why unless `quietly`.
+    func definition(in document: EditorDocument, at position: BufferPosition, quietly: Bool) async
+        -> DefinitionTarget?
+    {
         guard let server = await liveServer(of: document, restartingFailed: !quietly), server.capabilities.hasDefinition
         else {
-            if quietly { return }
-            fail("No definition found", ProjectFilesError.failed("No language server serves \(document.name)"))
-            return
+            if !quietly {
+                fail("No definition found", ProjectFilesError.failed("No language server serves \(document.name)"))
+            }
+            return nil
         }
         let path = Self.serverPath(of: document)
         let locations: [LSPLocation]
@@ -475,33 +491,38 @@ extension FilesStore {
             locations = try await server.session.definition(path: path, at: position)
         } catch {
             if !quietly { fail("Go to definition failed", error) }
-            return
+            return nil
         }
         // Re-check after await: the tab may be gone.
-        guard tabs.contains(where: { $0 === document }), let location = locations.first,
-            let url = URL(string: location.uri.rawValue), url.isFileURL
-        else {
+        guard tabs.contains(where: { $0 === document }) else { return nil }
+        return target(of: locations, encoding: server.capabilities.positionEncoding, quietly: quietly)
+    }
+
+    /// The first of a server's locations, inside the project; `nil` after a notice that says why,
+    /// unless `quietly` and the server found nothing.
+    func target(of locations: [LSPLocation], encoding: PositionEncoding, quietly: Bool) -> DefinitionTarget? {
+        guard let location = locations.first, let url = URL(string: location.uri.rawValue), url.isFileURL else {
             if locations.isEmpty, !quietly {
                 project?.notice = .done(
                     title: "No definition found",
                     detail: "The server knows nothing under the caret"
                 )
             }
-            return
+            return nil
         }
-        let origin = EditorLocation(copy: document.copy, path: document.path, position: position)
-        guard let target = locate(url) else {
+        guard let place = locate(url) else {
             project?.notice = .done(title: "Defined outside the project", detail: url.path(percentEncoded: false))
-            return
+            return nil
         }
+        return DefinitionTarget(copy: place.copy, path: place.path, start: location.range.start, encoding: encoding)
+    }
+
+    /// Opens a definition in a tab, with the caret on it.
+    package func openDefinition(_ target: DefinitionTarget) {
         // The target's text is needed to convert the server's position; it is opened first.
         let opened = open(target.path, in: target.copy)
-        history.removeSubrange(min(historyIndex, history.count)...)
-        history.append(origin)
-        historyIndex = history.count
-        let start = location.range.start
         Task { [weak self] in
-            await self?.reveal(start, in: opened, encoding: server.capabilities.positionEncoding)
+            await self?.reveal(target.start, in: opened, encoding: target.encoding)
         }
     }
 
@@ -556,6 +577,10 @@ extension FilesStore {
     }
 
     private func serverStateChanged(_ key: LanguageServerKey, to state: LanguageServerState) {
+        if let server = reviewHold?.server, server.key == key {
+            let status = Self.status(state, name: server.name)
+            if reviewServerStatus != status { reviewServerStatus = status }
+        }
         for document in tabs where document.server?.key == key {
             guard let server = document.server else { continue }
             let status = Self.status(state, name: server.name)
@@ -570,15 +595,17 @@ extension FilesStore {
         }
     }
 
-    /// Starts a crashed server again after a pause, quietly: its tabs say starting meanwhile.
+    /// Starts a crashed server again after a pause, quietly: its tabs, and Review's file, say
+    /// starting meanwhile.
     ///
     /// The fifth crash within three minutes ends the attempts, and the tabs say so until the user
-    /// starts it. A crash counts when it is of the tabs' server or of a newer one still starting
-    /// in its place; the late report of a server a request has replaced already does not.
+    /// starts it. A crash counts when it is of the tabs' or Review's server or of a newer one still
+    /// starting in its place; the late report of a server a request has replaced already does not.
     private func serverCrashed(_ key: LanguageServerKey, serial: Int, reason: String) {
         let documents = tabs.filter { $0.server?.key == key }
-        guard let name = documents.first?.server?.name,
-            let newest = documents.compactMap({ $0.server?.session.serial }).max(), serial >= newest,
+        let reviewed = reviewHold?.server.flatMap { $0.key == key ? $0 : nil }
+        let servers = documents.compactMap(\.server) + (reviewed.map { [$0] } ?? [])
+        guard let name = servers.first?.name, let newest = servers.map(\.session.serial).max(), serial >= newest,
             serial > countedCrashes[key, default: 0]
         else { return }
         countedCrashes[key] = serial
@@ -586,28 +613,37 @@ extension FilesStore {
             serverRestarts.removeValue(forKey: key)?.cancel()
             let line = Self.lastLine(of: reason)
             for document in documents { document.languageStatus = .crashedRepeatedly(name, reason: line) }
+            if reviewed != nil { reviewServerStatus = .crashedRepeatedly(name, reason: line) }
             return
         }
         Self.log.notice("\(key.language) server crashed; starting it again")
         for document in documents { document.languageStatus = .starting(name) }
+        if reviewed != nil { reviewServerStatus = .starting(name) }
         serverRestarts[key]?.cancel()
         let wait = filesServices.waitBeforeRestart
         serverRestarts[key] = Task { [weak self] in
             await wait(pause)
             guard !Task.isCancelled, let self else { return }
             self.serverRestarts[key] = nil
-            // Re-check after the pause: tabs may have closed, or a request started the server already.
-            for document in self.tabs where document.server?.key == key {
-                // A crash during this restart has the next one waiting: the other tabs wait for it.
-                guard self.serverRestarts[key] == nil else { return }
-                switch document.languageStatus {
-                case .starting, .failed: await self.openLanguageServer(for: document)
-                default: continue
-                }
-                // A start that failed before its crash report came: the report schedules the next
-                // restart, which the other tabs wait for.
-                if case .failed = document.languageStatus { return }
+            await self.restartCrashed(key)
+        }
+    }
+
+    /// Starts a crashed server again for Review's file and the tabs it served, after its pause.
+    private func restartCrashed(_ key: LanguageServerKey) async {
+        // Review's file first, the same way as a tab below.
+        guard await restartReviewedServer(after: key) else { return }
+        // Re-check after the pause: tabs may have closed, or a request started the server already.
+        for document in tabs where document.server?.key == key {
+            // A crash during this restart has the next one waiting: the other tabs wait for it.
+            guard serverRestarts[key] == nil else { return }
+            switch document.languageStatus {
+            case .starting, .failed: await openLanguageServer(for: document)
+            default: continue
             }
+            // A start that failed before its crash report came: the report schedules the next
+            // restart, which the other tabs wait for.
+            if case .failed = document.languageStatus { return }
         }
     }
 
@@ -621,6 +657,7 @@ extension FilesStore {
     ///
     /// A failure keeps its reason, and a tab already starting a new server keeps saying so.
     private func serverStopped(_ key: LanguageServerKey) {
+        reviewedServerStopped(key)
         for document in tabs where document.server?.key == key {
             guard let server = document.server else { continue }
             let status = document.languageStatus

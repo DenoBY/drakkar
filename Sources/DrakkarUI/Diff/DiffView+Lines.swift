@@ -475,7 +475,14 @@ extension DiffView {
 
     /// Shows the menu of the pick: copy, note, editor, rollback; at a window point, or under the last picked row.
     package func showLineMenu(at windowPoint: NSPoint? = nil) {
-        guard let window, let pick else { return }
+        guard let window, let entries = lineMenuEntries(at: windowPoint) else { return }
+        let menu = PopupMenu(entries, width: DiffMetrics.lineMenuWidth)
+        menu.show(in: window, anchor: nil, placement: .at(windowPoint ?? menuPointBelowPick()))
+    }
+
+    /// Rows of the pick's menu, opened at a window point or from the keyboard; `nil` without a pick.
+    func lineMenuEntries(at windowPoint: NSPoint?) -> [MenuEntry]? {
+        guard let pick else { return nil }
         let reference = pick.excerpt.reference(revision: revision)
         var entries: [MenuEntry] = [
             menuItem("Copy", .copy, key: "⌘C") { $0.copy(nil) },
@@ -492,6 +499,13 @@ extension DiffView {
             if revision == nil {
                 entries.append(
                     menuItem("Open in editor at line \(lines.lowerBound)", .pencil, key: "i") { $0.openInEditor() }
+                )
+            }
+            if let position = definitionPosition(atWindowPoint: windowPoint) {
+                entries.append(
+                    menuItem("Go to definition", .locate, key: nil) {
+                        $0.definitions?.diffView($0, goToDefinitionAt: position, quietly: false)
+                    }
                 )
             }
         }
@@ -511,15 +525,14 @@ extension DiffView {
         }
         entries.append(.divider)
         entries.append(menuItem("Clear selection", .close, key: "Esc") { $0.clearSelection() })
-        let menu = PopupMenu(entries, width: DiffMetrics.lineMenuWidth)
-        menu.show(in: window, anchor: nil, placement: .at(windowPoint ?? menuPointBelowPick()))
+        return entries
     }
 
     /// A menu row that runs `action` on this view, if it is still there.
     private func menuItem(
         _ title: String,
         _ icon: Icon,
-        key: String,
+        key: String?,
         hint: String? = nil,
         isEnabled: Bool = true,
         action: @escaping (DiffView) -> Void
@@ -552,13 +565,17 @@ extension DiffView {
         case .dragged: mouseDragged(to: point, event: event)
         case .up: mouseUp(at: point)
         case .right: rightClick(at: point, event: event)
-        case .moved: updateRollbackHover(at: point)
-        case .exited: updateRollbackHover(at: nil)
+        case .moved:
+            updateRollbackHover(at: point)
+            hoverDefinition(at: point, flags: event.modifierFlags)
+        case .exited:
+            updateRollbackHover(at: nil)
+            hoverDefinition(at: nil, flags: event.modifierFlags)
         }
     }
 
     /// The code row under `point`, `nil` on a fold, a header or a view below a line.
-    private func lineRow(at point: NSPoint) -> Int? {
+    func lineRow(at point: NSPoint) -> Int? {
         guard let index = content.layout.row(at: point.y), rows[index].line != nil,
             point.y - content.layout.top(of: index) < metrics.rowHeight
         else { return nil }
@@ -566,6 +583,8 @@ extension DiffView {
     }
 
     private func mouseDown(at point: NSPoint, event: NSEvent) {
+        // ⌘-click on a link goes to the definition, picking nothing.
+        if event.modifierFlags.contains(.command), event.clickCount == 1, clickDefinition(at: point) { return }
         window?.makeFirstResponder(self)
         drag = nil
         if let index = content.layout.row(at: point.y), case .fold(let fold) = rows[index] {

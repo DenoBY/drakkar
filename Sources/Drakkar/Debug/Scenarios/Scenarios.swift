@@ -33,6 +33,7 @@ enum Scenarios {
         ("merge-fold-steps", MergeFoldStepsScenario.scenario),
         ("merge-insertion-scroll", MergeInsertionScrollScenario.scenario),
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
+        ("review-definition", ReviewDefinitionScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),
         ("tabs", TabsScenario.scenario),
         ("project-switch-focus", ProjectSwitchFocusScenario.scenario),

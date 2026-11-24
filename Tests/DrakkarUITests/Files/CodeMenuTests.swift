@@ -16,7 +16,6 @@ struct CodeMenuTests {
         func codeViewGoToDefinition(at offset: Int) {}
         func codeViewHover(at offset: Int?, isCommandDown: Bool) {}
         func codeViewCommandClick(at offset: Int) -> Bool { false }
-        func codeViewNavigate(back: Bool) {}
         func codeViewCompletionKey(_ key: CodeTextView.CompletionKey) -> Bool { false }
         func codeViewRequestCompletion() {}
         func codeViewNextPlaceholder() -> Bool { false }

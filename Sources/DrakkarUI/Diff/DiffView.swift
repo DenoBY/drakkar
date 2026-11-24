@@ -97,6 +97,13 @@ package final class DiffView: NSView {
     }
 
     package weak var delegate: (any DiffViewDelegate)?
+    /// Answers the ⌘-hover link and Go to definition; without one the diff has neither.
+    package weak var definitions: (any DiffDefinitionProvider)? {
+        didSet {
+            definitionWindowChanged()
+            definitionTextChanged()
+        }
+    }
 
     /// Where copies go; tests give a private one so they leave the user's clipboard alone.
     package var pasteboard = NSPasteboard.general
@@ -132,6 +139,7 @@ package final class DiffView: NSView {
             cutAnchors = document?.diff.cutAnchors ?? [:]
             changeBlocks = document?.diff.changeBlocks ?? []
             startColouring(keepingCurrent: isSameFile)
+            definitionTextChanged()
             switchCursor(from: left, to: shown)
             reloadRows()
             restoreTopLine(top)
@@ -229,6 +237,8 @@ package final class DiffView: NSView {
     var drag: DiffDrag?
     /// Where the cursor was in files shown before, by path, so it comes back to its place.
     var cursorByPath: [String: DiffCursorPlace] = [:]
+    /// The ⌘-hover link; see `DiffView+Definition.swift`.
+    let definitionHover = DiffDefinitionHover()
     /// ↶ of the block under the mouse; see `DiffView+Rollback.swift`.
     let rollbackButton = DiffRollbackButton()
     /// The block ↶ rolls back.
@@ -269,6 +279,11 @@ package final class DiffView: NSView {
     /// ⌘A from the Edit menu: every row of the file in this view.
     override package func selectAll(_ sender: Any?) {
         selectAllRows()
+    }
+
+    override package func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        definitionWindowChanged()
     }
 
     override package func resignFirstResponder() -> Bool {
@@ -718,6 +733,7 @@ package final class DiffView: NSView {
         relayout()
         showPicks()
         updateRollbackHover()
+        showDefinitionLink()
     }
 
     private func placeholder() -> String {

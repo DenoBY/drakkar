@@ -647,23 +647,16 @@ struct FilesStoreTests {
         #expect(TreeNavigation.step(.down, from: index("src/c.py"), in: nodes) == index("z.py").map(TreeStep.move))
     }
 
-    @Test("Closing tabs picks the neighbour; Go to definition history walks back")
+    @Test("Closing tabs picks the neighbour")
     func tabs() async {
         let (store, project) = await makeStore()
         for name in ["a.py", "b.py", "c.py"] { files.put(url(project, name), "\(name)\n") }
-        let first = store.open("a.py", in: project.main.path)
+        store.open("a.py", in: project.main.path)
         let second = store.open("b.py", in: project.main.path)
         store.open("c.py", in: project.main.path)
         store.activate(second)
         store.closeActiveTab()
         #expect(store.tabs.map(\.path) == ["a.py", "c.py"])
-        #expect(store.active?.path == "c.py")
-        store.jump(
-            to: EditorLocation(copy: project.main.path, path: "a.py", position: BufferPosition(line: 0, column: 0)),
-            from: store.currentLocation
-        )
-        #expect(store.active === first)
-        store.navigate(back: true)
         #expect(store.active?.path == "c.py")
     }
 

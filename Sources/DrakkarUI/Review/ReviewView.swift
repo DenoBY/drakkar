@@ -14,6 +14,9 @@ struct ReviewActions {
     var showLog: (String?) -> Void
     /// What lives on which machine, and which of them do not answer; `nil` without servers.
     var machines: () -> MachineMarks? = { nil }
+    /// The project's files, whose language servers the diff's ⌘-hover link and Go to definition ask; made
+    /// the first time they are asked for.
+    var files: () -> FilesStore? = { nil }
 }
 
 /// The work area of the Review mode: header, the diff with notes, and the footer actions.
@@ -33,6 +36,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let operationBar = OperationBar(.resolve)
     /// Over the diff of an agent file that was not carried.
     private let agentConflictBar = AgentFileConflictBar()
+    /// Over the diff while the project has not said whether its language servers may start: Start, Not now.
+    private let permissionBar = ServerPermissionBar()
     /// Over the diff while the place's server does not answer: the last known changes, Reconnect.
     private let offlineStrip = OfflineStrip()
     /// The place's server while it does not answer.
@@ -50,6 +55,12 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private var editing: Editing?
     /// The file clicked in CHANGED FILES: its draft takes the keyboard when it opens again.
     private var draftKeyboardPath: String?
+    /// The project's files, whose language servers the ⌘-hover link asks.
+    private weak var files: FilesStore?
+    /// The file shown, as Review holds it on its language server.
+    private var heldFile: ReviewedFile?
+    /// The line of a definition in a changed file picked for it: the cursor goes there once the file shows.
+    private var pendingDefinition: (path: String, line: DiffLineID)?
 
     /// The note being written in the file at `path` and where it is: its line, its saved note, the text
     /// of the row clicked and the picked rows of a new note on a range.
@@ -75,11 +86,16 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         wantsLayer = true
         layer?.backgroundColor = Theme.Color.surfaceTerminal.nsColor.cgColor
         diffView.delegate = self
+        diffView.definitions = self
         diffView.mode = openMode.openingMode
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         offlineStrip.isHidden = true
-        [header, offlineStrip, operationBar, agentConflictBar, diffView, emptyLine, footer].forEach(addSubview)
+        permissionBar.isHidden = true
+        permissionBar.onStart = { [weak project] in project?.allowLanguageServers() }
+        permissionBar.onNotNow = { [weak project] in project?.postponeLanguageServers() }
+        [header, offlineStrip, operationBar, agentConflictBar, permissionBar, diffView, emptyLine, footer]
+            .forEach(addSubview)
         wireAgentFiles()
         wireOperationBar()
         fileList.onSelect = { [weak self] path in
@@ -249,6 +265,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             showOperation(store.canMerge(target) ? target.stoppedOperation : nil)
         }
         showAgentConflict(store.selectedAgentConflict, base: agentFiles.baseName, copy: store.name(of: target))
+        if self.files == nil { self.files = actions.files() }
+        showPermissionQuestion(project)
         fileList.show(
             files,
             projects: store.treeProjects,
@@ -323,6 +341,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let isSameFile =
             shownSelection != nil && selection?.file.path == shownSelection?.file.path
             && selection?.commit == shownSelection?.commit
+        let previousPath = shownSelection?.file.path
         shownSelection = selection
         if !isSameFile {
             editing = nil
@@ -337,6 +356,15 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             followEditedLine()
         } else if let path = selection?.file.path {
             reopenDraft(inFile: path)
+        }
+        holdShownFile()
+        if let pending = pendingDefinition, let selection {
+            if selection.file.path == pending.path {
+                pendingDefinition = nil
+                if selection.commit == nil { revealDefinition(pending.line) }
+            } else if selection.file.path != previousPath {
+                pendingDefinition = nil
+            }
         }
     }
 
@@ -427,12 +455,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     override func viewDidHide() {
         super.viewDidHide()
         liftNotices()
+        releaseHeldFile()
     }
 
     override func viewDidUnhide() {
         super.viewDidUnhide()
         liftNotices()
         reloadIfStale()
+        holdShownFile()
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
@@ -441,12 +471,14 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             host.noticeLift = 0
             liftsNotices = false
         }
+        if newWindow == nil { releaseHeldFile() }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         reloadIfStale()
+        holdShownFile()
     }
 
     override func layout() {
@@ -464,7 +496,10 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         let barTop = operationTop + operationHeight
         let barHeight = agentConflictBar.isHidden ? 0 : ReviewMetrics.agentConflictBarHeight
         agentConflictBar.frame = NSRect(x: 0, y: barTop, width: bounds.width, height: barHeight)
-        let bodyTop = barTop + barHeight
+        let permissionTop = barTop + barHeight
+        let permissionHeight = permissionBar.isHidden ? 0 : FilesMetrics.bannerHeight
+        permissionBar.frame = NSRect(x: 0, y: permissionTop, width: bounds.width, height: permissionHeight)
+        let bodyTop = permissionTop + permissionHeight
         let bodyHeight = max(0, bounds.height - bodyTop - footerHeight)
         let diffX: CGFloat = 0
         let diffWidth = bounds.width
@@ -1005,6 +1040,92 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             return true
         }
         return diffView.performCommandKey(event)
+    }
+}
+
+// MARK: - Definitions
+
+extension ReviewView: DiffDefinitionProvider {
+    func diffViewCanAskDefinitions(_ diffView: DiffView) -> Bool {
+        guard let heldFile, let files else { return false }
+        return files.canAskDefinitions(in: heldFile)
+    }
+
+    func diffView(_ diffView: DiffView, hasDefinitionAt position: BufferPosition) async -> Bool {
+        guard let heldFile, let files else { return false }
+        return await files.hasDefinition(in: heldFile, at: position)
+    }
+
+    func diffView(_ diffView: DiffView, goToDefinitionAt position: BufferPosition, quietly: Bool) {
+        guard let heldFile, let files else { return }
+        Task { [weak self] in
+            guard let target = await files.definition(in: heldFile, at: position, quietly: quietly) else { return }
+            // Re-check after await: Review may be gone, or show another copy or a commit.
+            guard let self else { return files.openDefinition(target) }
+            self.goToDefinition(target, files: files)
+        }
+    }
+
+    /// Shows a definition: in a file Review lists as changed, that file with the cursor on its line; in any
+    /// other file, the file in Files.
+    private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
+        guard let copy = store.target, store.shownCommit == nil,
+            target.copy.standardizedFileURL == copy.path.standardizedFileURL,
+            store.files.contains(where: { $0.path == target.path && $0.kind != .deleted })
+        else { return files.openDefinition(target) }
+        let line = DiffLineID.new(target.start.line + 1)
+        if shownSelection?.file.path == target.path, shownSelection?.commit == nil {
+            // Picking the file shown again would not show it again.
+            revealDefinition(line)
+            return
+        }
+        closeEditor()
+        pendingDefinition = (target.path, line)
+        store.select(target.path)
+    }
+
+    /// Puts the cursor on a definition's line of the file shown, opening the fold it is in.
+    private func revealDefinition(_ line: DiffLineID) {
+        guard diffView.reveal(line) else { return }
+        diffView.placeCursor(on: line)
+        if !diffView.hasKeyboard { window?.makeFirstResponder(diffView) }
+    }
+
+    /// Holds the file shown on its language server while Review shows it: the working copy's text file.
+    private func holdShownFile() {
+        guard isShownInWindow, let selection = shownSelection, selection.commit == nil,
+            selection.file.kind != .deleted, let lines = selection.newFileLines, let copy = store.target,
+            let files = files ?? actions.files()
+        else { return releaseHeldFile() }
+        self.files = files
+        let file = ReviewedFile(
+            copy: copy.path,
+            path: selection.file.path,
+            text: lines.isEmpty ? "" : lines.joined(separator: "\n") + "\n"
+        )
+        guard file != heldFile else { return }
+        heldFile = file
+        Task { await files.holdInReview(file) }
+    }
+
+    /// Lets go of the file shown: Review left it, or the view went.
+    private func releaseHeldFile() {
+        guard heldFile != nil else { return }
+        heldFile = nil
+        guard let files else { return }
+        Task { await files.releaseReviewedFile() }
+    }
+
+    /// The question over the diff while the shown file's server waits for the project's Start, as in Files.
+    private func showPermissionQuestion(_ project: ProjectStore) {
+        // Read whether a file is held or not: the file is held outside the render too (the view shown again),
+        // and the render has to follow the server's state and the project's answer then.
+        let waits = files?.reviewAsksToStartServers == true
+        let asks = waits && heldFile != nil
+        if asks, permissionBar.isHidden { permissionBar.show(project: project.project.name) }
+        guard permissionBar.isHidden == asks else { return }
+        permissionBar.isHidden = !asks
+        needsLayout = true
     }
 }
 

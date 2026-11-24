@@ -486,10 +486,6 @@ extension EditorPane: CodeTextViewCommands {
         language?.definitionLink.click(at: offset) ?? false
     }
 
-    func codeViewNavigate(back: Bool) {
-        store.navigate(back: back)
-    }
-
     func codeViewCompletionKey(_ key: CodeTextView.CompletionKey) -> Bool {
         language?.handle(key) ?? false
     }

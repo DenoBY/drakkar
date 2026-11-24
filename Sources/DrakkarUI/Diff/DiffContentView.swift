@@ -88,6 +88,14 @@ final class DiffContentView: NSView {
             if textSelection != oldValue { refresh(Set([oldValue?.row, textSelection?.row].compactMap(\.self))) }
         }
     }
+    /// The ⌘-hover link: an identifier with a definition, in the link colour, underlined, under the pointing hand.
+    var definitionLink: DiffTextSelection? {
+        didSet {
+            guard definitionLink != oldValue else { return }
+            refresh(Set([oldValue?.row, definitionLink?.row].compactMap(\.self)))
+            window?.invalidateCursorRects(for: self)
+        }
+    }
 
     /// Prepared code lines by row index; rows off screen are dropped when it grows past the limit.
     private var lineCache: [Int: DiffLineRenderer.Line] = [:]
@@ -246,6 +254,12 @@ final class DiffContentView: NSView {
             in: context
         )
         if line.endsWithoutLineBreak { drawLineBreakNote(after: prepared, top: top) }
+        if let definitionLink, definitionLink.row == index {
+            let span = prepared.offsets(of: definitionLink.range)
+            Theme.Color.codeLink.nsColor.setFill()
+            let width = span.upperBound - span.lowerBound
+            NSRect(x: columns.codeX + span.lowerBound, y: top + metrics.baseline + 1, width: width, height: 1).fill()
+        }
     }
 
     /// "no newline at end of file" with a crossed-out ⏎ after the code, pale, inside the row: numbers and
@@ -290,7 +304,8 @@ final class DiffContentView: NSView {
             line.text,
             color: Theme.Color.textTerminal.nsColor,
             tokens: syntaxColors.tokens(for: line.id),
-            highlights: highlights
+            highlights: highlights,
+            link: definitionLink?.row == index ? definitionLink?.range : nil
         )
     }
 
@@ -392,6 +407,18 @@ final class DiffContentView: NSView {
         preparedLine(row: index)?.characterIndex(at: max(x, gutterX + columns.codeX) - columns.codeX)
     }
 
+    /// The UTF-16 offset of the character under `x` in the code of row `index`; `nil` off the code, and over code
+    /// scrolled under the gutter.
+    func character(row index: Int, x: CGFloat) -> Int? {
+        guard x >= gutterX + columns.codeX, let line = preparedLine(row: index) else { return nil }
+        let local = x - columns.codeX
+        guard local >= 0, local < line.width, line.length > 0 else { return nil }
+        let offset = line.characterIndex(at: local)
+        // The caret position nearest to `x` is after the character when `x` is in its right half.
+        let under = offset > 0 && line.offsets(of: offset..<offset).lowerBound > local ? offset - 1 : offset
+        return min(under, line.length - 1)
+    }
+
     /// Left and right edges of the UTF-16 offsets `range` in the code of row `index`, in this view's
     /// points; `nil` for a row without code.
     func codeSpan(row index: Int, range: Range<Int>) -> Range<CGFloat>? {
@@ -461,8 +488,11 @@ final class DiffContentView: NSView {
         let gutterEnd = gutterX + columns.gutterEnd
         if selectsText {
             let width = max(0, visible.maxX - gutterEnd - textEndInset)
-            let text = NSRect(x: gutterEnd, y: visible.minY, width: width, height: visible.height)
-            addCursorRect(rectClear(ofScrollersIn: text), cursor: .iBeam)
+            let code = NSRect(x: gutterEnd, y: visible.minY, width: width, height: visible.height)
+            let text = rectClear(ofScrollersIn: code)
+            let link = linkRect.map { $0.intersection(text) } ?? .zero
+            for part in Self.parts(of: text, around: link) { addCursorRect(part, cursor: .iBeam) }
+            if !link.isEmpty { addCursorRect(link, cursor: .pointingHand) }
         }
         addCursorRect(
             NSRect(x: gutterX, y: visible.minY, width: columns.gutterEnd, height: visible.height),
@@ -473,5 +503,26 @@ final class DiffContentView: NSView {
             let rect = NSRect(x: 0, y: layout.top(of: index), width: bounds.width, height: metrics.foldHeight)
             addCursorRect(rect, cursor: .pointingHand)
         }
+    }
+
+    /// Where the ⌘-hover link is drawn, `nil` without one.
+    var linkRect: NSRect? {
+        guard let definitionLink, let span = codeSpan(row: definitionLink.row, range: definitionLink.range) else {
+            return nil
+        }
+        let top = layout.top(of: definitionLink.row)
+        return NSRect(x: span.lowerBound, y: top, width: span.upperBound - span.lowerBound, height: metrics.rowHeight)
+    }
+
+    /// `rect` less `hole`, in up to four rectangles: cursor rects that overlap do not say which wins.
+    private static func parts(of rect: NSRect, around hole: NSRect) -> [NSRect] {
+        guard !hole.isEmpty else { return [rect] }
+        let parts = [
+            NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: hole.minY - rect.minY),
+            NSRect(x: rect.minX, y: hole.maxY, width: rect.width, height: rect.maxY - hole.maxY),
+            NSRect(x: rect.minX, y: hole.minY, width: hole.minX - rect.minX, height: hole.height),
+            NSRect(x: hole.maxX, y: hole.minY, width: rect.maxX - hole.maxX, height: hole.height),
+        ]
+        return parts.filter { $0.width > 0 && $0.height > 0 }
     }
 }

@@ -18,8 +18,6 @@ protocol CodeTextViewCommands: AnyObject {
     func codeViewHover(at offset: Int?, isCommandDown: Bool)
     /// ⌘-click on a character; true when it went to a definition, false leaves the click to the text.
     func codeViewCommandClick(at offset: Int) -> Bool
-    /// ⌘[ and ⌘].
-    func codeViewNavigate(back: Bool)
     /// A key the completion list may want: ↑ ↓ ↵ ⇥ Esc; true when it was taken.
     func codeViewCompletionKey(_ key: CodeTextView.CompletionKey) -> Bool
     /// ⌃Space.
@@ -696,10 +694,6 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             commands?.codeViewFindNext(backwards: false)
         case ("g", [.command, .shift]):
             commands?.codeViewFindNext(backwards: true)
-        case ("[", .command):
-            commands?.codeViewNavigate(back: true)
-        case ("]", .command):
-            commands?.codeViewNavigate(back: false)
         default:
             return super.performKeyEquivalent(with: event)
         }
@@ -800,7 +794,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         if Self.isCommandOnly(flags), let offset = character(under: convert(event.locationInWindow, from: nil)),
             commands?.codeViewCommandClick(at: offset) == true
         {
-            // The caret goes to the click, so ⌘[ comes back to it.
+            // The caret goes to the click.
             setSelectedRange(NSRange(location: offset, length: 0))
             return
         }

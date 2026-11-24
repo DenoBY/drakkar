@@ -123,6 +123,8 @@ package final class WindowHooks {
     package var openFile: ((ProjectStore) -> Void)?
     /// Opens an absolute file URL in a file tab, at a one-based line when given.
     package var openFileInEditor: ((ProjectStore, URL, Int?) -> Void)?
+    /// The files of a project, made the first time they are asked for: Review asks their language servers.
+    package var filesStore: ((ProjectStore) -> FilesStore?)?
     /// Opens the file a file-line link names, at its line, in the first of the copies (their roots) that has
     /// it; false when none has it, for the caller to say "File not found".
     package var openFileReference: ((ProjectStore, FileReference, [URL]) async -> Bool)?

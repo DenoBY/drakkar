@@ -109,12 +109,14 @@ package struct DiffLineRenderer {
     ///   - color: Colour of code outside syntax tokens.
     ///   - tokens: Syntax colours, ranges relative to the line.
     ///   - highlights: Backgrounds, drawn in order; later ones win where they overlap.
+    ///   - link: The ⌘-hover link, in the link colour over the syntax colours.
     /// - Returns: The line with its glyphs laid out.
     package func line(
         _ text: String,
         color: NSColor,
         tokens: [SyntaxToken],
-        highlights: [LineHighlight]
+        highlights: [LineHighlight],
+        link: Range<Int>? = nil
     ) -> Line {
         let string = NSMutableAttributedString(
             string: text,
@@ -124,6 +126,9 @@ package struct DiffLineRenderer {
         for token in tokens {
             guard let range = Self.clamp(token.range, to: length) else { continue }
             SyntaxAttributes.add(token, to: string, range: range)
+        }
+        if let link, let range = Self.clamp(link, to: length) {
+            string.addAttribute(.foregroundColor, value: Theme.Color.codeLink.nsColor, range: range)
         }
         let ctLine = CTLineCreateWithAttributedString(string)
         let fills = highlights.compactMap { highlight -> Fill? in

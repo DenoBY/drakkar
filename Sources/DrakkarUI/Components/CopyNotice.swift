@@ -50,9 +50,14 @@ package enum CopyNotice {
 
     /// Puts `text` on `pasteboard` and shows the notice in `window`.
     ///
-    /// - Parameter file: A file or folder on this Mac that goes on the pasteboard with `text`, so Finder pastes a
-    ///   copy of it and a messenger attaches it while a terminal or a text field still pastes `text`; left out when
-    ///   it is not on disk.
+    /// - Parameters:
+    ///   - text: What goes on the pasteboard as text.
+    ///   - kind: What was copied, for the notice's words.
+    ///   - window: Where the notice shows.
+    ///   - file: A file or folder on this Mac that goes on the pasteboard with `text`, so Finder pastes a copy of it
+    ///     and a messenger attaches it while a terminal or a text field still pastes `text`; left out when it is not
+    ///     on disk.
+    ///   - pasteboard: The pasteboard written, the general one by default.
     package static func copy(
         _ text: String,
         as kind: Kind,

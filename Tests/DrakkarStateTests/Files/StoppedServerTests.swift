@@ -58,6 +58,10 @@ final class FakeSession: LanguageServerSession, Sendable {
     let stateRequests = Mutex(0)
     /// The paths closed on the server, in order.
     let closed = Mutex<[String]>([])
+    /// What `textDocument/definition` answers.
+    let definitionAnswer = Mutex<[LSPLocation]>([])
+    /// The paths definitions were asked in, in order.
+    let definitionRequests = Mutex<[String]>([])
 
     init(key: LanguageServerKey, serial: Int, coloursDocuments: Bool = false) {
         self.key = key
@@ -102,7 +106,11 @@ final class FakeSession: LanguageServerSession, Sendable {
         return CompletionList(items: [], isIncomplete: false)
     }
     func resolve(_ item: CompletionItem) async throws -> CompletionItem { item }
-    func definition(path: String, at position: BufferPosition) async throws -> [LSPLocation] { [] }
+    func definition(path: String, at position: BufferPosition) async throws -> [LSPLocation] {
+        guard alive.withLock({ $0 }) else { throw LSPError.notRunning }
+        definitionRequests.withLock { $0.append(path) }
+        return definitionAnswer.withLock { $0 }
+    }
     func signatureHelp(
         path: String,
         at position: BufferPosition,

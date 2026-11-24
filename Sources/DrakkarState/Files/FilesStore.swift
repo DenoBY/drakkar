@@ -119,9 +119,13 @@ package final class FilesStore {
     /// The serial of the server whose crash was counted last, by key: a process that reports its
     /// exit twice counts once.
     @ObservationIgnored var countedCrashes: [LanguageServerKey: Int] = [:]
-    /// Places before each Go to definition; ``navigate(back:)`` walks them.
-    @ObservationIgnored var history: [EditorLocation] = []
-    @ObservationIgnored var historyIndex = 0
+    /// The file Review shows, held on its language server while Review is on it.
+    @ObservationIgnored var reviewHold: ReviewHold?
+    /// What the language server of the file Review shows does, as a tab's status says.
+    package internal(set) var reviewServerStatus = LanguageStatus.none
+    /// Whether each language's server is installed, for the files Review shows: on a server the
+    /// look is a search of its disk.
+    @ObservationIgnored var serverAvailability: [String: LanguageServerAvailability] = [:]
     /// Ends the wait of a rename for its language servers early, as Revoke does.
     @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
 

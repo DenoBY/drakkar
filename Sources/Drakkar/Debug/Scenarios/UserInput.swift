@@ -288,11 +288,17 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, modifiers: modifiers))
     }
 
-    /// Moves the mouse to `point` of `window`, delivered as ``drag(at:by:in:)`` delivers its press.
+    /// Moves the mouse to `point` of `window` with `modifiers` held, as ⌘ over a name, delivered as
+    /// ``drag(at:by:in:)`` delivers its press.
     ///
     /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
-    func hover(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
-        try viewAt(point, in: window).mouseMoved(with: try mouseEvent(.mouseMoved, at: point, in: window))
+    func hover(
+        at point: NSPoint,
+        modifiers: NSEvent.ModifierFlags = [],
+        in window: NSWindow
+    ) throws(ScenarioCheckFailure) {
+        let event = try mouseEvent(.mouseMoved, at: point, in: window, modifiers: modifiers)
+        try viewAt(point, in: window).mouseMoved(with: event)
     }
 
     /// Brings the mouse into the view at `point` of `window`, which a tracking area reports.
