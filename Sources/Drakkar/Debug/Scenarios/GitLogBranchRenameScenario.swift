@@ -7,7 +7,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Rename… of a branch from both of its menus.
+/// Rename… of a branch from both of its menus, and Diff with of the Git log's.
 ///
 /// A right click on a pushed branch in the Git log opens the menu the
 /// title bar's `›` shows, without Show in Git log; Rename… there opens Rename branch with the name selected and
@@ -47,10 +47,12 @@ enum GitLogBranchRenameScenario {
             "Sources/DrakkarState/Git/GitLogStore+Rename.swift",
             "Sources/DrakkarState/Git/ProjectStore+BranchNames.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Branches.swift",
+            "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
         ).adding(Scenarios.notices, Scenarios.newWorkspace),
         summary:
             "Git log: right click \(cart) → Rename…, \(coupons) taken with Use \(coupons)-2, ↵ waits while Rename "
-            + "on origin too is on, ⌘↵ renames to \(basket) here and on the bare origin; to \(trolley) while origin's "
+            + "on origin too is on, ⌘↵ renames to \(basket) here and on the bare origin; Diff with '\(basket)' opens "
+            + "Review main vs \(basket) with the log open; to \(trolley) while origin's "
             + "hook refuses: yellow here only, Retry refused again, red once renamed in a terminal, renamed on origin "
             + "from the bell's history; the title bar's › of a "
             + "workspace's branch: Rename… off while its agent works, ↵ renames it to \(checkoutFlow) after"
@@ -89,7 +91,7 @@ enum GitLogBranchRenameScenario {
             try s.user.rightClick(try GitLogBranchDeleteScenario.treeRow(cart, in: window, s: s))
         } expect: {
             // The menu of the title bar's ›, but the log shows the branch already.
-            for title in ["Checkout", "New branch from \(cart)…", "Add to favourites"] {
+            for title in ["Checkout", "New branch from \(cart)…", "Diff with '\(cart)'", "Add to favourites"] {
                 _ = try s.ui.menuItem(title, in: window)
             }
             let rename = try s.ui.menuItem("Rename…", in: window)
@@ -197,8 +199,29 @@ enum GitLogBranchRenameScenario {
         }
         await s.shot("renamed-notice", of: window)
 
+        try await diffWith(basket, repo: repo, window: window, s: s)
         try await retryOnOrigin(repo: repo, origin: origin, window: window, s: s)
         try await renameWorkspaceBranch(repo: repo, window: window, s: s)
+    }
+
+    /// Diff with of a branch's right click in the Git log: Review of your branch against it, the Git log still open.
+    private static func diffWith(_ branch: String, repo: URL, window: NSWindow, s: ScenarioContext) async throws {
+        let project = try s.ui.project(at: repo)
+        try await s.step("Right-click \(branch) in the branch tree") {
+            try s.user.rightClick(try GitLogBranchDeleteScenario.treeRow(branch, in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Diff with '\(branch)'", in: window)
+        }
+        try await s.step("Click Diff with '\(branch)'") {
+            try s.user.press(try s.ui.menuItem("Diff with '\(branch)'", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
+            try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs \(branch)", "the vs side")
+        }
+        await s.shot("log-diff-with", of: window)
     }
 
     /// Renames the branch of a new workspace from its `›` in the title bar's branch menu: Rename… is off while the

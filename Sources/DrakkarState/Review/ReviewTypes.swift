@@ -122,6 +122,55 @@ package nonisolated struct ReviewFile: Sendable, Hashable, Identifiable {
     }
 }
 
+/// A project of a copy of several repositories in the header's project picker: `api  +38 −6`.
+package nonisolated struct ReviewProjectChoice: Sendable, Hashable {
+    package var name: String
+    /// Where its files' paths start: `api/`, empty for the root's own repository.
+    package var prefix: String
+    /// Lines its tracked files add in the comparison shown.
+    package var additions: Int
+    /// Lines its tracked files remove.
+    package var deletions: Int
+
+    package init(name: String, prefix: String, additions: Int, deletions: Int) {
+        self.name = name
+        self.prefix = prefix
+        self.additions = additions
+        self.deletions = deletions
+    }
+}
+
+/// What the "vs" side of the compare switch says: `feature/payments vs main ▾`.
+package nonisolated struct ReviewCompareLabel: Sendable, Hashable {
+    /// The branch of the copy shown: `feature/payments`.
+    package var branch: String
+    /// The base it is compared with: `main`, or `base` while the projects shown have different ones.
+    package var base: String
+    /// Why the base is what it is, after its name: `(parent)`.
+    package var note: String?
+    /// True when ▾ opens the base list; the projects of several shown together pick theirs on their rows.
+    package var opensBaseList: Bool
+    /// Each project's base while they differ: `api vs main · web vs develop`.
+    package var hint: String?
+
+    package init(branch: String, base: String, note: String? = nil, opensBaseList: Bool, hint: String? = nil) {
+        self.branch = branch
+        self.base = base
+        self.note = note
+        self.opensBaseList = opensBaseList
+        self.hint = hint
+    }
+
+    /// The base a found base's label names and the note after it: `vs fix-reattach (parent)` → `fix-reattach` and
+    /// `(parent)`; `branch` alone without a label.
+    package static func split(_ label: String?, branch: String) -> (base: String, note: String?) {
+        guard var text = label else { return (branch, nil) }
+        if text.hasPrefix("vs ") { text.removeFirst("vs ".count) }
+        guard text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) else { return (text, nil) }
+        return (String(text[..<open.lowerBound]), String(text[text.index(after: open.lowerBound)...]))
+    }
+}
+
 /// A project of a copy of several repositories as the CHANGED FILES tree heads its files.
 package nonisolated struct ReviewTreeProject: Sendable, Hashable {
     /// The project's name: `web`.
@@ -255,10 +304,12 @@ package nonisolated enum ReviewTree {
     ///
     /// In a copy of several repositories each project with changed files is a row of its own, in the order
     /// of `projects`, with its tree and its group one level below it; a project without changes has no row.
+    /// One project picked among several has no row: its tree starts at its folder.
     ///
     /// - Parameters:
     ///   - files: The changed files, untracked ones among them.
-    ///   - projects: The projects of a copy of several repositories; fewer than two show no project rows.
+    ///   - projects: The projects of a copy of several repositories; one shows its files from its folder
+    ///     without a row, none shows them from the copy's.
     ///   - collapsed: Keys (``ReviewTreeRow/key``) of the closed folders and projects.
     ///   - openUnversioned: The groups that show their files (``ReviewTreeRow/unversionedGroup``): the
     ///     prefixes of their projects, empty for the group of a copy of one repository.
@@ -269,8 +320,13 @@ package nonisolated enum ReviewTree {
         collapsed: Set<String> = [],
         openUnversioned: Set<String>
     ) -> [ReviewTreeRow] {
-        guard projects.count > 1 else {
-            return group(files, of: nil, collapsed: collapsed, isOpen: openUnversioned.contains(""))
+        if projects.isEmpty {
+            return group(files, of: nil, depth: 0, collapsed: collapsed, isOpen: openUnversioned.contains(""))
+        }
+        if let only = projects.first, projects.count == 1 {
+            let own = files.filter { $0.projectPrefix == only.prefix }
+            let isOpen = openUnversioned.contains(only.prefix)
+            return group(own, of: only.prefix, depth: 0, collapsed: collapsed, isOpen: isOpen)
         }
         var rows: [ReviewTreeRow] = []
         for project in projects {
@@ -281,20 +337,20 @@ package nonisolated enum ReviewTree {
             rows.append(row)
             guard !collapsed.contains(row.key) else { continue }
             let isOpen = openUnversioned.contains(project.prefix)
-            rows += group(own, of: project.prefix, collapsed: collapsed, isOpen: isOpen)
+            rows += group(own, of: project.prefix, depth: 1, collapsed: collapsed, isOpen: isOpen)
         }
         return rows
     }
 
-    /// The tracked tree of `files`, then their UNVERSIONED group, with its files while `isOpen`: at the top,
-    /// or one level below the project with the prefix `project`, its folders starting below the project's.
+    /// The tracked tree of `files`, then their UNVERSIONED group, with its files while `isOpen`, `depth` levels
+    /// down: of the copy, or of the project with the prefix `project`, its folders starting below the project's.
     private static func group(
         _ files: [ReviewFile],
         of project: String?,
+        depth: Int,
         collapsed: Set<String>,
         isOpen: Bool
     ) -> [ReviewTreeRow] {
-        let depth = project == nil ? 0 : 1
         let prefix = project ?? ""
         let split = ReviewFileGroups(files)
         var rows = tree(split.tracked, depth: depth, prefix: prefix, collapsed: collapsed, isUnversioned: false)

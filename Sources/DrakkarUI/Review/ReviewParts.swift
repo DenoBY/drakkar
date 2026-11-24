@@ -45,8 +45,8 @@ struct RichText {
     }
 }
 
-/// `[ Uncommitted | vs main ▾ ]` in the review header: what the changes are compared with; while Review shows a
-/// commit, its chip `◦ a41c9e2 ×` in the same track instead.
+/// `[ Uncommitted | feature/payments vs main ▾ ]` in the review header: what the changes are compared with; while
+/// Review shows a commit, its chip `◦ a41c9e2 ×` in the same track instead.
 package final class ReviewCompareSwitch: Surface {
     /// Uncommitted was pressed.
     var onUncommitted: (() -> Void)?
@@ -57,8 +57,8 @@ package final class ReviewCompareSwitch: Surface {
         get { commit.onClose }
         set { commit.onClose = newValue }
     }
-    private let uncommitted = Segment(title: "Uncommitted", base: nil)
-    private let base = Segment(title: "vs ", base: "")
+    private let uncommitted = Segment(title: "Uncommitted", compares: false)
+    private let base = Segment(title: " vs ", compares: true)
     private let commit = ReviewCommitChip()
 
     init() {
@@ -103,29 +103,25 @@ package final class ReviewCompareSwitch: Surface {
         onBase?(base)
     }
 
-    /// Shows which side is on and the base of the "vs" side.
+    /// What the "vs" side says, `feature/payments vs main`, as the window reads it.
+    package var baseText: String {
+        base.text
+    }
+
+    /// Shows which side is on and what the "vs" side compares: `feature/payments vs main ▾`.
     ///
     /// - Parameters:
     ///   - comparison: The side that is on.
-    ///   - branch: The base branch.
-    ///   - label: What the switch says instead of the branch, such as `vs fix-reattach (parent)`.
-    func show(_ comparison: ReviewComparison, base branch: String, label: String? = nil) {
+    ///   - label: The branch, the base and whether ▾ opens the base list.
+    func show(_ comparison: ReviewComparison, label: ReviewCompareLabel) {
         commit.isHidden = true
         uncommitted.isHidden = false
         base.isHidden = false
         uncommitted.isSelected = comparison == .uncommitted
         base.isSelected = comparison == .sinceBase
-        let (name, note) = Self.split(label, branch: branch)
-        base.setBase(name, note: note)
+        base.setCompared(branch: label.branch, base: label.base, note: label.note, opensList: label.opensBaseList)
+        base.toolTip = label.hint
         needsLayout = true
-    }
-
-    /// `vs fix-reattach (parent)` → `fix-reattach` and `(parent)`; the branch alone without a label.
-    private static func split(_ label: String?, branch: String) -> (String, String?) {
-        guard var text = label else { return (branch, nil) }
-        if text.hasPrefix("vs ") { text.removeFirst("vs ".count) }
-        guard text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) else { return (text, nil) }
-        return (String(text[..<open.lowerBound]), String(text[text.index(after: open.lowerBound)...]))
     }
 
     override package var fittingSize: NSSize {
@@ -133,6 +129,12 @@ package final class ReviewCompareSwitch: Surface {
         let sides = uncommitted.fittingWidth + DesignTokens.Space.s2 + base.fittingWidth
         let width = (showsCommit ? commit.fittingWidth : sides) + inset * 2
         return NSSize(width: width, height: ReviewMetrics.compareHeight + inset * 2)
+    }
+
+    /// The width of the switch with the branch of the "vs" side down to `…` and the rest whole: how far it
+    /// shortens before the header's links go.
+    package var branchShortenedWidth: CGFloat {
+        showsCommit ? fittingSize.width : fittingSize.width - base.branchSlack
     }
 
     /// The narrowest the switch gets in a narrow header: both sides stay, their words down to `…`; the commit
@@ -143,7 +145,7 @@ package final class ReviewCompareSwitch: Surface {
         return uncommitted.minimumWidth + DesignTokens.Space.s2 + base.minimumWidth + inset * 2
     }
 
-    /// Narrower than it wants to be, the base gives up room first, then Uncommitted.
+    /// Narrower than it wants to be, the "vs" side gives up room first, then Uncommitted.
     override package func layout() {
         super.layout()
         let inset = ReviewMetrics.modePadding + 1
@@ -161,33 +163,37 @@ package final class ReviewCompareSwitch: Surface {
         base.frame = NSRect(x: baseX, y: inset, width: baseWidth, height: height)
     }
 
-    /// A side of the switch: its words, and for "vs" the base in mono and a chevron.
+    /// A side of the switch: its words; for "vs" the branch and the base in mono around them, and a chevron when it
+    /// opens the base list.
     private final class Segment: Surface {
         var onPress: (() -> Void)?
         var isSelected = false {
             didSet {
                 background = isSelected ? Theme.Color.surfacePressed : nil
                 let color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
-                [title, base].compactMap(\.self).forEach { $0.color = color }
+                [title, branch, base].compactMap(\.self).forEach { $0.color = color }
                 chevron?.color = color
             }
         }
         private let title: TextLabel
+        /// The branch of the copy, before the title: it shortens first, in the middle.
+        private let branch: TextLabel?
         private let base: TextLabel?
         /// Why the base is what it is, after its name: `(parent)`.
         private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         private let chevron: IconView?
 
-        init(title text: String, base name: String?) {
+        init(title text: String, compares: Bool) {
             title = TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textBody)
-            base = name.map { TextLabel($0, font: ReviewType.mono12, color: Theme.Color.textBody) }
+            branch = compares ? TextLabel("", font: ReviewType.mono12, color: Theme.Color.textBody) : nil
+            base = compares ? TextLabel("", font: ReviewType.mono12, color: Theme.Color.textBody) : nil
             chevron =
-                name == nil
-                ? nil
-                : IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody)
+                compares
+                ? IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody) : nil
             super.init(cornerRadius: DesignTokens.Radius.sm)
+            branch?.lineBreakMode = .byTruncatingMiddle
             showsPointingHand = true
-            [title, base, chevron].compactMap(\.self).forEach(addSubview)
+            [branch, title, base, chevron].compactMap(\.self).forEach(addSubview)
             note.isHidden = true
             addSubview(note)
         }
@@ -197,31 +203,51 @@ package final class ReviewCompareSwitch: Surface {
             fatalError("init(coder:) is not supported")
         }
 
-        func setBase(_ name: String, note text: String? = nil) {
-            base?.stringValue = name
+        /// The words of the side as one line: `feature/payments vs main (parent)`.
+        var text: String {
+            guard let branch, let base else { return title.stringValue }
+            let note = self.note.isHidden ? "" : " " + self.note.stringValue
+            return branch.stringValue + title.stringValue + base.stringValue + note
+        }
+
+        func setCompared(branch name: String, base baseName: String, note text: String?, opensList: Bool) {
+            branch?.stringValue = name
+            base?.stringValue = baseName
             note.stringValue = text ?? ""
             note.isHidden = text == nil
+            chevron?.isHidden = !opensList
         }
 
         private var noteWidth: CGFloat {
             note.isHidden ? 0 : DesignTokens.Space.s6 + note.fittingWidth
         }
 
-        var fittingWidth: CGFloat {
-            chrome + (base.map { $0.fittingWidth + noteWidth } ?? title.fittingWidth)
+        private var showsChevron: Bool {
+            chevron.map { !$0.isHidden } ?? false
         }
 
-        /// Uncommitted down to `…`; the "vs" side keeps `vs` and the chevron, the base down to `…`.
+        var fittingWidth: CGFloat {
+            guard let branch, let base else { return chrome + title.fittingWidth }
+            return chrome + branch.fittingWidth + base.fittingWidth + noteWidth
+        }
+
+        /// What the branch gives up down to `…`.
+        var branchSlack: CGFloat {
+            branch.map { max(0, $0.fittingWidth - Self.ellipsisWidth(of: $0)) } ?? 0
+        }
+
+        /// Uncommitted down to `…`; the "vs" side keeps `vs` and the chevron, the branch and the base down to `…`.
         var minimumWidth: CGFloat {
-            chrome + Self.ellipsisWidth(of: base ?? title)
+            guard let branch, let base else { return chrome + Self.ellipsisWidth(of: title) }
+            return chrome + Self.ellipsisWidth(of: branch) + Self.ellipsisWidth(of: base)
         }
 
         /// Everything but the words that shorten: the paddings, and for "vs" its title and chevron.
         private var chrome: CGFloat {
             let left = ReviewMetrics.modeSegmentPadding
             guard base != nil else { return left * 2 }
-            return left + title.fittingWidth + DesignTokens.Space.s6 + ReviewMetrics.compareChevron
-                + ReviewMetrics.compareBaseRight
+            let chevron = showsChevron ? DesignTokens.Space.s6 + ReviewMetrics.compareChevron : 0
+            return left + title.fittingWidth + chevron + ReviewMetrics.compareBaseRight
         }
 
         private static func ellipsisWidth(of label: TextLabel) -> CGFloat {
@@ -229,21 +255,26 @@ package final class ReviewCompareSwitch: Surface {
             return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + Scale.length(4)
         }
 
-        /// Narrower than it wants to be, the note goes and the words shorten with `…`.
+        /// Narrower than it wants to be, the note goes, the branch shortens in the middle, then the base at its end.
         override func layout() {
             super.layout()
             let room = max(0, bounds.width - chrome)
             var x = ReviewMetrics.modeSegmentPadding
-            guard let base, let chevron else {
+            guard let branch, let base, let chevron else {
                 place(title, x: x, height: bounds.height, width: min(title.fittingWidth, room))
                 return
             }
+            let showsNote = !note.isHidden && room >= branch.fittingWidth + base.fittingWidth + noteWidth
+            let words = room - (showsNote ? noteWidth : 0)
+            let branchLeast = Self.ellipsisWidth(of: branch)
+            let baseWidth = min(base.fittingWidth, max(Self.ellipsisWidth(of: base), words - branchLeast))
+            let branchWidth = min(branch.fittingWidth, max(branchLeast, words - baseWidth))
+            place(branch, x: x, height: bounds.height, width: branchWidth)
+            x += branchWidth
             place(title, x: x, height: bounds.height, width: title.fittingWidth)
             x += title.fittingWidth
-            let baseWidth = min(base.fittingWidth, room)
             place(base, x: x, height: bounds.height, width: baseWidth)
             x += baseWidth
-            let showsNote = !note.isHidden && room >= base.fittingWidth + noteWidth
             if showsNote {
                 place(note, x: x + DesignTokens.Space.s6, height: bounds.height, width: note.fittingWidth)
             } else {

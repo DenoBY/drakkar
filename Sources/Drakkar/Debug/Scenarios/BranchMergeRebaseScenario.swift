@@ -6,9 +6,10 @@ import DrakkarUI
 import Foundation
 
 /// Rebase and Merge in the `›` submenu of a branch in the title bar's branch menu: Rebase 'main' onto 'docs'
-/// replays main's own commit on top of docs; Merge 'login' into 'main' makes the merge commit and tells it with View
-/// commits; Merge 'clash' into 'main' stops on its conflict, which stays in the main checkout with Merge stopped on
-/// conflicts, while Rebase and Merge of every branch turn off with `merging`; Resolve in Commit opens Commit.
+/// replays main's own commit on top of docs, and Diff with 'docs' shows that commit in Review as `main vs docs`;
+/// Merge 'login' into 'main' makes the merge commit and tells it with View commits; Merge 'clash' into 'main' stops
+/// on its conflict, which stays in the main checkout with Merge stopped on conflicts, while Rebase and Merge of every
+/// branch turn off with `merging`; Resolve in Commit opens Commit.
 enum BranchMergeRebaseScenario {
     static let scenario = Scenario(
         block: .git,
@@ -19,10 +20,12 @@ enum BranchMergeRebaseScenario {
             "Sources/DrakkarState/Git/OperationText.swift",
             "Sources/DrakkarHost/Git/CLIGitClient+Integrate.swift",
             "Sources/DrakkarUI/Notices/NoticePresenter+Outcomes.swift",
+            "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Compare.swift",
         ).adding(Scenarios.notices, Scenarios.hostGit),
         summary:
-            "Branch menu ›: Rebase main onto docs, Merge login into main with its notice, Merge clash stops on "
-            + "conflicts with Resolve in Commit while Rebase and Merge are off"
+            "Branch menu ›: Rebase main onto docs, Diff with docs opens Review main vs docs, Merge login into main "
+            + "with its notice, Merge clash stops on conflicts with Resolve in Commit while Rebase and Merge are off"
     ) { s in
         let repo = try await s.prepare(
             "Make shop: docs and login (two commits) off main, clash changing README.md, then main's own commit"
@@ -57,6 +60,21 @@ enum BranchMergeRebaseScenario {
             try ScenarioCheckFailure.requireEqual(subjects, "Main work\nDocs", "main's last two commits")
             _ = try s.notice("Rebased main onto docs", saying: "shop · 1 commit replayed", in: window)
         }
+
+        try await openActions(of: "docs", window: window, s: s)
+        try await s.step("Click Diff with 'docs'") {
+            try s.user.press(try s.ui.menuItem("Diff with 'docs'", in: window))
+        } expect: {
+            let menus = openMenus(in: window, s: s)
+            try s.check(menus == 0, "both menus closed", got: "\(menus) open")
+            try ScenarioCheckFailure.requireEqual(project.mode, .review, "the mode")
+            let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
+            try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs docs", "the vs side")
+            // Main work is main's own since it left docs.
+            _ = try s.ui.changedFileRow("README.md", in: window)
+        }
+        await s.shot("diff-with-docs", of: window)
 
         try await openActions(of: "login", window: window, s: s)
         try await s.step("Click Merge 'login' into 'main'") {

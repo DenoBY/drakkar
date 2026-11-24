@@ -48,6 +48,9 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Review/ChangedFilesTree.swift",
             "Sources/DrakkarUI/Review/ChangedFilesTreeRows.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",
+            "Sources/DrakkarUI/Review/ReviewProjectPicker.swift",
+            "Sources/DrakkarUI/Review/ReviewParts.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Compare.swift",
             "Sources/DrakkarUI/Review/ConflictDialog.swift",
             "Sources/DrakkarUI/Review/GroupFinishDialogs.swift",
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
@@ -74,8 +77,9 @@ enum MultiRepoScenario {
             "A folder without git holding api, web and infra: YOUR FOLDER reads 3 projects; ⌘N checks api and web, "
             + "Create workspace makes a folder of their worktrees and links to the root's files with claude in it; "
             + "claude may write in api, is refused infra and a root file, Add project › infra lets it write there; "
-            + "Review heads CHANGED FILES with api and web, not infra; Commit… commits in api and web with one "
-            + "message; Merge 2 projects… stops on a conflict in web with nothing merged and the footer naming web, then "
+            + "Review heads CHANGED FILES with api and web, not infra; All projects ▾ › web shows web's files alone; "
+            + "Commit… commits in api and web with one message; Merge 2 projects… stops on a conflict in web with "
+            + "nothing merged and the footer naming web, then "
             + "merges api and web each into its main; the Git log reads every project, its Project filter keeps infra's"
     ) { s in
         let root = try await s.prepare("Make \(rootName) without git, holding \(projects.joined(separator: ", "))") {
@@ -404,6 +408,57 @@ enum MultiRepoScenario {
             _ = try s.ui.button("Merge 2 projects…", in: window)
         }
         await s.shot("review", of: window)
+        try await pickProject(project: project, workspace: workspace, window: window, s: s)
+    }
+
+    /// The header's `All projects ▾` lists the workspace's projects; web picked, CHANGED FILES holds its files
+    /// alone, without its row, while Merge stays the workspace's; All projects brings both rows back.
+    private static func pickProject(
+        project: ProjectStore,
+        workspace: WorkspaceModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let group = try s.found(project.workspaceGroup(of: workspace), "the record of \(workspace.name)")
+        let web = try s.found(group.members.first { $0.project.lastPathComponent == "web" }, "web")
+        let branch = try await s.disk.currentBranch(of: web.worktree)
+        try await s.step("Click All projects ▾ in Review's header") {
+            try s.user.press(try s.ui.projectPicker(in: window))
+        } expect: {
+            for title in ["All projects", "api", "web", "infra"] { _ = try s.ui.menuItem(title, in: window) }
+            // Both projects compare with main: the vs side names it, without a list of its own.
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "\(branch) vs main", "the vs side")
+        }
+        await s.shot("project-picker", of: window)
+        try await s.step("Click web") {
+            try s.user.press(try s.ui.menuItem("web", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(try s.ui.projectPicker(in: window).name, "web", "the picker")
+            try ScenarioCheckFailure.requireEqual(projectRows(in: window, s: s), [], "the project rows")
+            let rows = s.ui.changedFileRows(in: window).map(\.name)
+            try s.check(
+                rows.contains { $0.hasPrefix("web/README.md · ") } && !rows.contains { $0.hasPrefix("api/") },
+                "web/README.md alone in CHANGED FILES",
+                got: rows.joined(separator: " | ")
+            )
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "\(branch) vs main", "the vs side")
+            _ = try s.ui.button("Merge 2 projects…", in: window)
+        }
+        await s.shot("review-web", of: window)
+        try await s.step("Click web ▾ in Review's header") {
+            try s.user.press(try s.ui.projectPicker(in: window))
+        } expect: {
+            _ = try s.ui.menuItem("All projects", in: window)
+        }
+        try await s.step("Click All projects") {
+            try s.user.press(try s.ui.menuItem("All projects", in: window))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                projectRows(in: window, s: s),
+                ["api vs main", "web vs main"],
+                "the projects in CHANGED FILES"
+            )
+        }
     }
 
     /// ⌘K in Review: the files under their projects, one message, a commit in api and one in web.

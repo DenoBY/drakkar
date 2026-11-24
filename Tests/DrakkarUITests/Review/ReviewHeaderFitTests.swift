@@ -57,6 +57,17 @@ struct ReviewHeaderFitTests {
         #expect(plan(90) == [nil, 100, nil, nil, nil])
     }
 
+    @Test func theBranchOfTheSwitchShortensBeforeAnyLinkGoes() {
+        var early = parts
+        early[1].early = ReviewHeaderFit.Early(minimum: 150, rank: -1)
+        // 670 wanted: the switch's branch gives its 40 first, then the last link shortens.
+        #expect(ReviewHeaderFit.plan(budget: 650, parts: early) == [110, 170, 120, 140, 70])
+        #expect(ReviewHeaderFit.plan(budget: 630, parts: early) == [110, 150, 120, 140, 70])
+        #expect(ReviewHeaderFit.plan(budget: 624, parts: early) == [110, 150, 120, 140, 64])
+        // Once the links and counts went, what is left comes back to the branch; the name stays whole.
+        #expect(ReviewHeaderFit.plan(budget: 300, parts: early) == [110, 180, nil, nil, nil])
+    }
+
     @Test func neverWiderThanTheRoom() {
         for budget in stride(from: CGFloat(100), through: 1000, by: 7) {
             #expect(ReviewHeaderFit.used(by: parts, plan(budget)) <= budget, "at \(budget)")

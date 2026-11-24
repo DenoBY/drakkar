@@ -48,6 +48,10 @@ package final class ReviewCoordinator {
             store.review(workspace)
             store.closeCommit()
         }
+        hooks.reviewAgainst = { [weak self] repository, branch in
+            // A project of a folder of several shows in the folder's Review.
+            self?.store(for: repository.owner ?? repository).review(against: branch, in: repository)
+        }
         hooks.reviewFile = { [weak self] project, workspace, file in
             self?.store(for: project).review(workspace, file: file)
         }

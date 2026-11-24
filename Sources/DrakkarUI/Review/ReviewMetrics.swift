@@ -17,6 +17,10 @@ enum ReviewMetrics {
     static let compareBaseRight = Scale.length(8)
     static let compareChevron: CGFloat = 10
     static let compareMenuWidth = Scale.length(320)
+    /// The project picker before it: a 13-point folder 6 before the name in a segment as the switch's; its list
+    /// of projects is 240 wide.
+    static let projectPickerIcon: CGFloat = 13
+    static let projectMenuWidth = Scale.length(240)
     /// The commit chip in the compare switch's track: `padding: 0 4px 0 8px`, parts 6 apart; a 12-point commit
     /// icon and a 16-point × with a 10-point icon.
     static let commitChipLeft = Scale.length(8)

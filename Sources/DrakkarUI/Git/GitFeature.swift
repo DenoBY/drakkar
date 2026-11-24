@@ -580,8 +580,9 @@ package final class GitFeature {
         }
     }
 
-    /// The menu of one branch: Checkout, New branch from it, Show in Git log, Add to favourites, Rename… and
-    /// Delete; the `›` of a branch row in the branch menu and the right click on a branch in the Git log.
+    /// The menu of one branch: Checkout, New branch from it, Show in Git log, Diff with it, Add to favourites,
+    /// Rename… and Delete; the `›` of a branch row in the branch menu and the right click on a branch in the Git
+    /// log.
     ///
     /// Checkout switches the main checkout at once: the branch is already picked, so the Checkout tag or
     /// revision window would only ask again. It is off for the current branch and for one a workspace holds.
@@ -630,12 +631,16 @@ package final class GitFeature {
         switch place {
         case .branchMenu:
             entries.append(.item(showInLog(project, ref: ref)))
+            if let diff = diffWith(project, ref: ref, menuWidth: Self.branchMenuWidths.upperBound) {
+                entries.append(.item(diff))
+            }
             let integration = integrationItems(project, ref: ref)
             if !integration.isEmpty { entries += [.divider] + integration.map(MenuEntry.item) }
             // The branch menu stays open, so the star changes in place and the next one can be set.
             favourite.keepsParentMenuOpen = true
             delete = deleteItem(project, ref: ref, holder: holder)
         case .gitLog(let log, let key):
+            if let diff = diffWith(project, ref: ref, menuWidth: Metrics.rowMenuWidth) { entries.append(.item(diff)) }
             // The log shows its branches and their state already: Delete plans from that, without reading
             // the log again on every right click.
             delete = Self.deleteItem(log.deletionPlan(for: [key]), picked: 1) { [weak self] plan in
@@ -670,6 +675,21 @@ package final class GitFeature {
             self?.deleteBranches(plan, in: log)
         }
         return [.item(delete)]
+    }
+
+    /// Diff with '<branch>': Review of your branch compared with the branch, as picking it in the base list.
+    ///
+    /// None for the current branch. The name is cut in the middle to fit a menu `menuWidth` wide.
+    private func diffWith(_ project: ProjectStore, ref: BranchRef, menuWidth: CGFloat) -> MenuItem? {
+        guard !ref.isCurrent else { return nil }
+        let title = { (name: String) in "Diff with '\(name)'" }
+        let shown = title(Self.middleCut(ref.name, toFit: PopupMenu.titleRoom(inWidth: menuWidth), in: title))
+        var item = MenuItem(shown, icon: .review) { [weak self, weak project] in
+            guard let project else { return }
+            self?.hooks?.reviewAgainst?(project, ref.name)
+        }
+        if shown != title(ref.name) { item.hint = title(ref.name) }
+        return item
     }
 
     /// Show in Git log: filters the Git log by the branch of this repository and opens it.

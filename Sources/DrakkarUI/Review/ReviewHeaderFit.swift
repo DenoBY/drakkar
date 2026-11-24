@@ -25,6 +25,23 @@ enum ReviewHeaderFit {
         var gives: Give
         /// Parts give up room from the lowest rank; among equal ranks the one further right gives first.
         var rank: Int
+        /// A first shortening at a rank of its own, before ``gives``: the branch of the compare switch shortens
+        /// before any link goes.
+        var early: Early?
+
+        init(width: CGFloat, gap: CGFloat, gives: Give, rank: Int, early: Early? = nil) {
+            self.width = width
+            self.gap = gap
+            self.gives = gives
+            self.rank = rank
+            self.early = early
+        }
+    }
+
+    /// A part's first shortening: down to `minimum` at `rank`.
+    struct Early: Equatable {
+        var minimum: CGFloat
+        var rank: Int
     }
 
     /// Fits the parts into `budget`, the room from the first part to the view switch less a gap.
@@ -35,12 +52,22 @@ enum ReviewHeaderFit {
     /// - Returns: Each part's width in the same order; `nil` hides it.
     static func plan(budget: CGFloat, parts: [Part]) -> [CGFloat?] {
         var widths: [CGFloat?] = parts.map(\.width)
-        let order = parts.indices.sorted { left, right in
-            parts[left].rank != parts[right].rank ? parts[left].rank < parts[right].rank : left > right
+        let early = parts.indices.compactMap { index in
+            parts[index].early.map { (index: index, rank: $0.rank, isEarly: true) }
         }
-        for index in order {
+        let steps = parts.indices.map { (index: $0, rank: parts[$0].rank, isEarly: false) } + early
+        let ordered = steps.sorted { left, right in
+            left.rank != right.rank ? left.rank < right.rank : left.index > right.index
+        }
+        let order = ordered.map(\.index)
+        for step in ordered {
+            let index = step.index
             let excess = used(by: parts, widths) - budget
             guard excess > 0, let width = widths[index] else { continue }
+            if step.isEarly, let early = parts[index].early {
+                widths[index] = max(min(width, early.minimum), width - excess)
+                continue
+            }
             switch parts[index].gives {
             case .goes:
                 widths[index] = nil

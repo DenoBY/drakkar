@@ -67,8 +67,9 @@ struct BranchActionsMenuTests {
 
         #expect(
             Self.items(branchMenu).map(\.title) == [
-                "Checkout", "New branch from feature/a…", "Show in Git log", "Rebase 'main' onto 'feature/a'",
-                "Merge 'feature/a' into 'main'", "Add to favourites", "Rename…", "Delete",
+                "Checkout", "New branch from feature/a…", "Show in Git log", "Diff with 'feature/a'",
+                "Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'", "Add to favourites", "Rename…",
+                "Delete",
             ]
         )
         let onlyInBranchMenu: Set = [
@@ -120,6 +121,48 @@ struct BranchActionsMenuTests {
             return
         }
         #expect(title == "REMOTE BRANCH")
+    }
+
+    @Test("Diff with a branch opens Review against it from both menus; none on the current branch's menu")
+    func diffWith() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let hooks = WindowHooks()
+        fixture.feature.hooks = hooks
+        var asked: [(ProjectStore, String)] = []
+        hooks.reviewAgainst = { project, branch in asked.append((project, branch)) }
+        let ref = fixture.ref("feature/a")
+        let log = fixture.feature.log(of: fixture.project)
+
+        for place in [BranchMenuPlace.branchMenu, .gitLog(log, fixture.key(ref))] {
+            let entries = fixture.feature.branchEntries(fixture.project, ref: ref, in: place)
+            let diff = try Self.item("Diff with 'feature/a'", in: entries)
+            #expect(diff.icon == .review)
+            #expect(diff.hint == nil)
+            diff.action?()
+        }
+        #expect(asked.map(\.1) == ["feature/a", "feature/a"])
+        #expect(asked.allSatisfy { $0.0 === fixture.project })
+
+        let main = fixture.feature.branchEntries(
+            fixture.project,
+            ref: fixture.ref("main", isCurrent: true),
+            in: .branchMenu
+        )
+        #expect(Self.items(main).contains { $0.title.hasPrefix("Diff with") } == false)
+        let remote = fixture.feature.branchEntries(
+            fixture.project,
+            ref: fixture.ref("origin/staging", kind: .remote),
+            in: .branchMenu
+        )
+        #expect(Self.items(remote).contains { $0.title == "Diff with 'origin/staging'" })
+        let long = String(repeating: "very-long-branch-name/", count: 4) + "end"
+        let cut = try #require(
+            Self.items(fixture.feature.branchEntries(fixture.project, ref: fixture.ref(long), in: .branchMenu))
+                .first { $0.icon == .review }
+        )
+        #expect(cut.title.contains("…"))
+        #expect(cut.hint == "Diff with '\(long)'")
     }
 
     @Test("A branch a worktree holds: Checkout and Delete off with where it is, Rename… on")

@@ -118,6 +118,8 @@ package struct MenuItem {
     /// Note on the right in mono, coloured: `origin/main`, `in workspace ring-buffer`.
     package var note: String?
     package var noteColor: RGBA = Theme.Color.textMuted
+    /// ``note`` in runs of their own colours, such as `+38 −6` in the diff's; ``note`` still sizes the menu.
+    package var noteRuns: NSAttributedString?
     /// A grey tag on the right, before the note: the agent, such as `claude`, of a synced file it reads.
     package var tag: String?
     /// A ✓ column before the icon and title: `true` shows the check, `false` keeps its room so titles line
@@ -1211,6 +1213,7 @@ final class MenuRowView: Surface {
                 color: item.key != nil ? quiet : disabled ?? item.noteColor
             )
         }
+        if item.key == nil, disabled == nil, let runs = item.noteRuns { note?.attributedStringValue = runs }
         tagView = item.tag.map { MenuTagView($0, color: disabled ?? Theme.Color.textMuted) }
         more =
             item.showsMore

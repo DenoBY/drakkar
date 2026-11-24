@@ -207,6 +207,156 @@ struct MultiRepoReviewTests {
         #expect(review.treeProjects.map(\.base) == ["release", "develop"])
     }
 
+    @Test("A project picked in the header is shown alone: its files, base and commits; the chip counts all")
+    func pickedProject() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let web = disk.repo("ivroshe/web")
+        try await disk.git("switch", "--quiet", "-c", "develop", in: web)
+        try await disk.git("switch", "--quiet", "main", in: web)
+        try await disk.git("branch", "release", in: disk.repo("ivroshe/api"))
+        for member in root.members { await member.refreshGit() }
+        let model = try await workspace(disk, root, ["api", "web"], bases: ["web": "develop"])
+        let api = model.path.appending(path: "api")
+        try disk.write("shared.txt", "api\n", in: api)
+        try await disk.commitAll("Change api", in: api)
+        try disk.write("shared.txt", "web\nweb\n", in: model.path.appending(path: "web"))
+        let review = disk.center.store(for: root)
+        review.review(model)
+        #expect(await loaded(review, files: 2))
+        #expect(
+            review.compareLabel
+                == ReviewCompareLabel(
+                    branch: "feature/login",
+                    base: "base",
+                    opensBaseList: false,
+                    hint: "api vs main · web vs develop"
+                )
+        )
+        #expect(review.projectChoices.map(\.name) == ["api", "web"])
+        #expect(review.projectChoices.map(\.additions) == [1, 2])
+
+        review.pickProject("web/")
+
+        #expect(review.shownProject == "web/")
+        #expect(review.files.map(\.path) == ["web/shared.txt"])
+        #expect(review.targetFiles.count == 2)
+        #expect(review.targetGroups.additions == 3)
+        #expect(review.groups.additions == 2)
+        #expect(review.treeProjects.map(\.name) == ["web"])
+        let rows = ReviewTree.groupedRows(review.files, projects: review.treeProjects, openUnversioned: [])
+        #expect(rows.map(\.key) == ["web/shared.txt"])
+        #expect(review.compareBase == "develop")
+        let developLabel = ReviewCompareLabel(branch: "feature/login", base: "develop", opensBaseList: true)
+        #expect(review.compareLabel == developLabel)
+        #expect(review.commitsAhead == 0)
+        #expect(await eventually { review.selection?.file.path == "web/shared.txt" })
+
+        review.pickProject("api/")
+        #expect(review.commitsAhead == 1)
+        #expect(review.foundBase?.name == "main")
+        review.pickBase("release")
+        #expect(await eventually { !review.isLoading && review.slice(of: "api/")?.compareBase == "release" })
+        #expect(review.slice(of: "web/")?.compareBase == "develop")
+        #expect(review.shownProject == "api/")
+
+        // The pick stays with the workspace while another copy is shown.
+        review.review(root.main)
+        #expect(await eventually { !review.isLoading && review.target === root.main })
+        #expect(review.shownProject == nil)
+        review.review(model)
+        #expect(await eventually { !review.isLoading && review.targetFiles.count == 2 })
+        #expect(review.shownProject == "api/")
+        #expect(review.files.map(\.path) == ["api/shared.txt"])
+        // A file of another project asked for shows with its project.
+        review.select("web/shared.txt")
+        #expect(review.shownProject == "web/")
+        review.pickProject(nil)
+        #expect(review.files.count == 2)
+    }
+
+    @Test("Projects of a workspace sharing their base name it in vs")
+    func sharedBaseLabel() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let model = try await workspace(disk, root, ["api", "web"])
+        try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
+        try disk.write("shared.txt", "web\n", in: model.path.appending(path: "web"))
+        let review = disk.center.store(for: root)
+        review.review(model)
+        #expect(await loaded(review, files: 2))
+        #expect(review.compareLabel == ReviewCompareLabel(branch: "feature/login", base: "main", opensBaseList: false))
+    }
+
+    @Test("Diff with a project's branch shows the folder's Review of your branch on that project")
+    func reviewAgainstProjectBranch() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let apiRoot = disk.repo("ivroshe/api")
+        try await disk.git("branch", "staging", in: apiRoot)
+        try disk.write("shared.txt", "api\n", in: apiRoot)
+        try disk.write("shared.txt", "web\n", in: disk.repo("ivroshe/web"))
+        for member in root.members { await member.refreshGit() }
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let review = disk.center.store(for: root)
+
+        review.review(against: "staging", in: api)
+
+        #expect(review.target === root.main)
+        #expect(await eventually { !review.isLoading && review.slice(of: "api/")?.compareBase == "staging" })
+        #expect(review.comparison == .sinceBase)
+        #expect(review.shownProject == "api/")
+        #expect(review.files.map(\.path) == ["api/shared.txt"])
+        #expect(review.compareLabel?.base == "staging")
+        #expect(review.compareLabel?.branch == "main")
+    }
+
+    @Test("Diff with in a folder holding one project compares that project with the branch")
+    func reviewAgainstSoleProject() async throws {
+        let (disk, root) = try await plainRoot(["api"])
+        let apiRoot = disk.repo("ivroshe/api")
+        try await disk.git("branch", "staging", in: apiRoot)
+        try disk.write("shared.txt", "api\n", in: apiRoot)
+        for member in root.members { await member.refreshGit() }
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let review = disk.center.store(for: root)
+
+        review.review(against: "staging", in: api)
+
+        #expect(await eventually { !review.isLoading && review.slice(of: "api/")?.compareBase == "staging" })
+        #expect(review.comparison == .sinceBase)
+        #expect(review.compareBase == "staging")
+        #expect(review.shownProject == nil)
+        #expect(review.files.map(\.path) == ["api/shared.txt"])
+    }
+
+    @Test("A project picked without a base shows its uncommitted changes; All projects goes back to vs")
+    func pickedProjectWithoutBase() async throws {
+        let (disk, root) = try await plainRoot(["api", "web"])
+        let apiRoot = disk.repo("ivroshe/api")
+        try await disk.git("branch", "staging", in: apiRoot)
+        try disk.write("shared.txt", "api\n", in: apiRoot)
+        try disk.write("shared.txt", "web\n", in: disk.repo("ivroshe/web"))
+        for member in root.members { await member.refreshGit() }
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let review = disk.center.store(for: root)
+        review.review(against: "staging", in: api)
+        #expect(await eventually { !review.isLoading && review.slice(of: "api/")?.compareBase == "staging" })
+        #expect(review.slice(of: "web/")?.compareBase == nil)
+
+        review.pickProject("web/")
+
+        #expect(review.comparison == .uncommitted)
+        #expect(!review.canCompareWithBase)
+        #expect(review.compareLabel == nil)
+        #expect(review.files.map(\.path) == ["web/shared.txt"])
+        review.compare(.sinceBase)
+        #expect(review.comparison == .uncommitted)
+
+        review.pickProject(nil)
+
+        #expect(review.comparison == .sinceBase)
+        #expect(review.compareLabel?.base == "staging")
+        #expect(review.files.count == 2)
+    }
+
     @Test("Commit across projects: one message, a commit in each project with checked files")
     func commitInEachProject() async throws {
         let (disk, root) = try await plainRoot(["api", "docs", "web"])

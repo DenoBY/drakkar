@@ -263,6 +263,42 @@ struct ReviewCompareTests {
         #expect(review.compareBase == "main")
     }
 
+    @Test("The vs side names the copy's branch and its base; an agent's copy its parent")
+    func compareLabel() async {
+        var repository = ReviewRepository()
+        repository.agentCopies = ["agent-a1"]
+        let opened = await open(repository)
+        let review = opened.review
+        let workspace = opened.project.workspaces.first
+        await show(workspace, in: review)
+        let branch = workspace?.branch ?? ""
+        #expect(review.compareLabel == ReviewCompareLabel(branch: branch, base: "main", opensBaseList: true))
+        let copy = opened.project.agentWorktrees(of: opened.project.main).first
+        await show(copy, in: review)
+        let parent = review.name(of: opened.project.main)
+        #expect(review.compareLabel?.base == parent)
+        #expect(review.compareLabel?.note == "(parent)")
+        #expect(review.compareLabel?.opensBaseList == true)
+    }
+
+    @Test("Diff with a branch shows your branch against it, as a pick in the base list")
+    func reviewAgainstBranch() async {
+        let opened = await open()
+        let review = opened.review
+        await show(opened.project.workspaces.first, in: review)
+
+        review.review(against: "release", in: opened.project)
+
+        #expect(review.target === opened.project.main)
+        _ = await eventually { !review.isLoading && !review.files.isEmpty }
+        #expect(review.comparison == .sinceBase)
+        #expect(review.compareBase == "release")
+        #expect(review.compareLabel?.branch == review.name(of: opened.project.main))
+        #expect(review.compareLabel?.base == "release")
+        #expect(opened.lastDiff == .sinceMergeBase(base: "release"))
+        #expect(opened.project.mode == .review)
+    }
+
     @Test("Without a base your branch shows only Uncommitted and cannot switch")
     func noBase() async {
         let opened = await open()

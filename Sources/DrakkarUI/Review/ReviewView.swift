@@ -145,6 +145,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.compare.onUncommitted = { [weak store] in store?.compare(.uncommitted) }
         header.compare.onBase = { [weak self] anchor in self?.pressBase(anchor) }
         header.compare.onCloseCommit = { [weak store] in store?.closeCommit() }
+        header.picker.onPress = { [weak self] anchor in self?.showProjectMenu(from: anchor) }
         fileList.onProjectBase = { [weak self] prefix, anchor in
             Task { await self?.showBaseMenu(from: anchor, project: prefix) }
         }
@@ -403,6 +404,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     /// line saying against what.
     private func updateEmptyState(target: WorkspaceModel, isEmpty: Bool) {
         let name = store.name(of: target)
+        // A project picked in the header has no changes of its own: it is the one named.
+        let shownProject = store.shownProject
+        let shown = store.targetProjects.first { $0.prefix == shownProject }?.name ?? name
         let base = store.compareBase ?? (store.showsProjects ? "its bases" : store.mainBranch)
         // Each project of a workspace of several went into its own branch: `main and develop`.
         var branches: [String] = []
@@ -416,9 +420,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             } else if target.isMerged && !target.isMain {
                 "Everything in \(name) is in \(into) now."
             } else if store.comparison == .sinceBase {
-                "\(name) has no changes against \(base)."
+                "\(shown) has no changes against \(base)."
             } else {
-                "\(name) has no uncommitted changes."
+                "\(shown) has no uncommitted changes."
             }
         emptyLine.stringValue = reason
         emptyLine.isHidden = !isEmpty || store.loadError != nil
@@ -926,13 +930,46 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
     }
 
-    /// The "vs" side of the header: it switches to "vs", or, already there, opens the base list; each
-    /// project of several picks its base on its own row instead.
+    /// The "vs" side of the header: it switches to "vs", or, already there, opens the base list; the projects
+    /// of several shown together pick their bases on their own rows instead.
     private func pressBase(_ anchor: NSView) {
         if store.comparison != .sinceBase {
             store.compare(.sinceBase)
-        } else if !store.showsProjects {
+        } else if store.compareLabel?.opensBaseList == true {
             Task { await showBaseMenu(from: anchor) }
+        }
+    }
+
+    /// The list of projects under the header's picker: All projects, then each project with the lines it adds and
+    /// removes in the comparison shown, ✓ at the one shown.
+    private func showProjectMenu(from anchor: NSView) {
+        guard let window = anchor.window else { return }
+        let shown = store.shownProject
+        let font = DesignTokens.Text.monoSmall.nsFont
+        func item(_ title: String, prefix: String?, additions: Int, deletions: Int, icon: Bool) -> MenuEntry {
+            var item = MenuItem(title, icon: icon ? .folder : nil) { [weak store] in store?.pickProject(prefix) }
+            if !icon { item.makeLeading = { NSView() } }
+            item.tick = shown == prefix
+            item.isCurrent = shown == prefix
+            let counts = ReviewTargetLook.counts(additions, deletions, font: font)
+            item.note = counts.string
+            item.noteRuns = counts
+            return .item(item)
+        }
+        let choices = store.projectChoices
+        let all = store.targetGroups
+        var entries = [
+            item("All projects", prefix: nil, additions: all.additions, deletions: all.deletions, icon: false),
+            .divider,
+        ]
+        entries += choices.map {
+            item($0.name, prefix: $0.prefix, additions: $0.additions, deletions: $0.deletions, icon: true)
+        }
+        header.picker.isOpen = true
+        let menu = PopupMenu(entries, width: ReviewMetrics.projectMenuWidth)
+        let below = anchor.convert(anchor.bounds, to: nil)
+        menu.show(in: window, anchor: below, placement: .belowLeading) { [weak self] in
+            self?.header.picker.isOpen = false
         }
     }
 
@@ -1071,7 +1108,8 @@ extension ReviewView: DiffDefinitionProvider {
     private func goToDefinition(_ target: DefinitionTarget, files: FilesStore) {
         guard let copy = store.target, store.shownCommit == nil,
             target.copy.standardizedFileURL == copy.path.standardizedFileURL,
-            store.files.contains(where: { $0.path == target.path && $0.kind != .deleted })
+            // A file of another project than the one picked shows too: selecting it picks its project.
+            store.targetFiles.contains(where: { $0.path == target.path && $0.kind != .deleted })
         else { return files.openDefinition(target) }
         let line = DiffLineID.new(target.start.line + 1)
         if shownSelection?.file.path == target.path, shownSelection?.commit == nil {
@@ -1144,6 +1182,8 @@ private final class ReviewHeader: Surface {
         size: .review
     )
     let compare = ReviewCompareSwitch()
+    /// `All projects ▾` of a copy of several repositories.
+    let picker = ReviewProjectPicker()
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     /// `2 commits ahead of main`: opens the Git log.
     let commits = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
@@ -1158,7 +1198,7 @@ private final class ReviewHeader: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.bottom]
-        [dot, name, parent, compare, stats, commits, status, modes].forEach(addSubview)
+        [dot, name, parent, picker, compare, stats, commits, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -1182,17 +1222,18 @@ private final class ReviewHeader: Surface {
         parent.stringValue = madeFrom.map { "in " + store.name(of: $0) } ?? ""
         parent.isHidden = madeFrom == nil
         let base = store.compareBase
+        // A commit is one project's: the picker goes with the project rows.
+        picker.isHidden = !store.showsProjects || store.shownCommit != nil
+        let shownProject = store.shownProject
+        picker.show(store.targetProjects.first { $0.prefix == shownProject }?.name ?? "All projects")
+        let label = store.compareLabel
         // Without a base there is nothing but uncommitted changes to show.
-        compare.isHidden = !store.canCompareWithBase && store.shownCommit == nil
+        compare.isHidden = label == nil && store.shownCommit == nil
         if let commit = store.shownCommit {
             // The commit's chip stands in for the switch until its ×.
             compare.showCommit(commit, against: store.shownCommitParent)
-        } else if let base {
-            let found = store.foundBase
-            compare.show(store.comparison, base: base, label: found?.name == base ? found?.label : nil)
-        } else if store.canCompareWithBase {
-            // Several projects, each against its own base on its row.
-            compare.show(store.comparison, base: "base")
+        } else if let label {
+            compare.show(store.comparison, label: label)
         }
         // As CHANGED FILES and the target chip count: untracked files left out.
         let groups = store.groups
@@ -1215,7 +1256,7 @@ private final class ReviewHeader: Surface {
         commits.label.stringValue =
             store.comparesWithOwnRemote ? "\(ahead) not pushed" : "\(ahead) ahead of \(baseName)"
         commits.toolTip = nil
-        if store.showsProjects {
+        if store.showsProjects, shownProject == nil {
             // Each project is ahead of its own base: the hint names them.
             commits.label.stringValue = "\(store.commitsAhead) ahead"
             commits.toolTip = store.projectsAheadHint
@@ -1298,7 +1339,7 @@ private final class ReviewHeader: Surface {
 
     /// Everything left of the view switch from the left, the dot and the name first.
     private var leftViews: [NSView] {
-        [dot, name, parent, compare, stats, commits, status]
+        [dot, name, parent, picker, compare, stats, commits, status]
     }
 
     /// The shown parts left of the view switch, as wide as they want to be, and how each gives up room:
@@ -1314,8 +1355,19 @@ private final class ReviewHeader: Surface {
             (name, Part(width: lead + name.fittingWidth, gap: 0, gives: text, rank: 3)),
             (parent, Part(width: parent.fittingWidth, gap: DesignTokens.Space.s6, gives: text, rank: 2)),
             (
+                picker,
+                Part(width: picker.fittingSize.width, gap: gap, gives: .shortens(to: picker.minimumWidth), rank: 4)
+            ),
+            (
                 compare,
-                Part(width: compare.fittingSize.width, gap: gap, gives: .shortens(to: compare.minimumWidth), rank: 4)
+                Part(
+                    width: compare.fittingSize.width,
+                    gap: gap,
+                    gives: .shortens(to: compare.minimumWidth),
+                    rank: 4,
+                    // The copy's branch, which the target chip names, shortens before any link goes.
+                    early: ReviewHeaderFit.Early(minimum: compare.branchShortenedWidth, rank: -1)
+                )
             ),
             (stats, Part(width: stats.fittingWidth, gap: gap, gives: .goes, rank: 1)),
             (commits, Part(width: commits.fittingSize.width, gap: gap, gives: text, rank: 0)),

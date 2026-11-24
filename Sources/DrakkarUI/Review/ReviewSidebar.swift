@@ -34,16 +34,24 @@ struct ReviewTargetLook: Equatable {
     /// Takes the counts of the changes the review read, untracked files left out as CHANGED FILES counts
     /// them, so the chip and the header agree; the sidebar's counts stay while they are read, when they
     /// measure the same comparison.
+    ///
+    /// The chip counts the whole copy, whatever project the header shows.
     mutating func useCounts(of store: ReviewStore) {
-        let keepsListCounts = store.files.isEmpty && store.isLoading && store.showsWorkspaceListCounts
+        let keepsListCounts = store.targetFiles.isEmpty && store.isLoading && store.showsWorkspaceListCounts
         guard !store.isTargetMerged, !keepsListCounts else { return }
-        let groups = store.groups
+        let groups = store.targetGroups
         additions = groups.additions
         deletions = groups.deletions
     }
 
     /// `+56 −8`, or `±0` without changes, in the colours of added and removed lines.
     func counts(font: NSFont) -> NSAttributedString {
+        Self.counts(additions, deletions, font: font)
+    }
+
+    /// `+38 −6`, or `±0` without changes, in the colours of added and removed lines: the target chip's counts, and
+    /// each project's in the list of the header's project picker.
+    static func counts(_ additions: Int, _ deletions: Int, font: NSFont) -> NSAttributedString {
         let text = NSMutableAttributedString()
         func add(_ string: String, _ color: RGBA) {
             text.append(NSAttributedString(string: string, attributes: [.font: font, .foregroundColor: color.nsColor]))

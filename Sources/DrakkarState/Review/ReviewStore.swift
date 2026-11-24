@@ -18,7 +18,8 @@ package final class ReviewStore {
 
     /// The working copy being reviewed.
     package private(set) var target: WorkspaceModel?
-    package private(set) var files: [ReviewFile] = []
+    /// Every changed file read for the target: of all its projects in a copy of several repositories.
+    package private(set) var targetFiles: [ReviewFile] = []
     package internal(set) var isLoading = false
     /// Why the changes could not be read.
     package internal(set) var loadError: String?
@@ -76,6 +77,10 @@ package final class ReviewStore {
     var groupConflicts: [String: ConflictFacts] = [:]
     /// Bases picked in the base list, by branch; they last until the project closes.
     var pickedBases: [String: String] = [:]
+    /// The project picked in the header of each copy of several repositories, by ``key(_:)``: its prefix.
+    ///
+    /// A copy not in it shows all its projects; a pick lasts until the project closes.
+    var pickedProjects: [String: String] = [:]
     /// The comparison chosen per copy, by ``key(_:)``; a copy not in it starts from
     /// ``ReviewComparison/initial(isMain:)``.
     @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
@@ -172,6 +177,7 @@ package final class ReviewStore {
         forgetKeptNotes(ofCopy: key)
         // A detached copy's picked base is kept by its path.
         if pickedBases[key] != nil { pickedBases[key] = nil }
+        if pickedProjects[key] != nil { pickedProjects[key] = nil }
         if unversionedFolds[key] != nil { unversionedFolds[key] = nil }
         var agentFolds = agentFilesFolds
         agentFolds.forget(key)
@@ -218,9 +224,22 @@ package final class ReviewStore {
         notes.filter { $0.note.path == path }
     }
 
-    /// The changed files split into tracked ones and the UNVERSIONED group.
+    /// The changed files Review shows: the target's, or in a copy of several repositories those of the project
+    /// picked in the header.
+    package var files: [ReviewFile] {
+        guard let prefix = shownProject else { return targetFiles }
+        return targetFiles.filter { $0.projectPrefix == prefix }
+    }
+
+    /// The changed files shown split into tracked ones and the UNVERSIONED group.
     package var groups: ReviewFileGroups {
         ReviewFileGroups(files)
+    }
+
+    /// Every changed file of the target split as ``groups`` splits the shown ones: the target chip counts the
+    /// whole copy whatever project the header picked.
+    package var targetGroups: ReviewFileGroups {
+        ReviewFileGroups(targetFiles)
     }
 
     /// The target's UNVERSIONED groups that show their files (``ReviewTreeRow/unversionedGroup``).
@@ -313,7 +332,7 @@ package final class ReviewStore {
     /// A file without changes is not in the list: the review then keeps its own choice.
     package func review(_ workspace: WorkspaceModel, file: String) {
         guard let project, project.repository.hasRepositories else { return }
-        if target === workspace, files.contains(where: { $0.path == file }) || agentFiles.file(file) != nil {
+        if target === workspace, targetFiles.contains(where: { $0.path == file }) || agentFiles.file(file) != nil {
             select(file)
             review(workspace)
             return
@@ -335,7 +354,7 @@ package final class ReviewStore {
             target = workspace
             requestedFile = nil
             pickedFile = nil
-            files = []
+            targetFiles = []
             selection = nil
             targetFacts = nil
             projects = []
@@ -379,7 +398,7 @@ package final class ReviewStore {
     /// Drops the changes shown, as another comparison or commit is read in their place.
     func clearShown() {
         selectTask?.cancel()
-        files = []
+        targetFiles = []
         selection = nil
         pickedFile = nil
         diffs = [:]
@@ -437,10 +456,10 @@ package final class ReviewStore {
     /// The base "vs" compares the target with: the one picked in the base list, else the found one;
     /// `nil` when there is none, and the review shows only uncommitted changes.
     ///
-    /// A copy of several repositories has one only while it holds a single project: that project's.
+    /// A copy of several repositories has one only while Review shows a single project: that project's.
     package var compareBase: String? {
         guard let target else { return nil }
-        guard targetProjects.isEmpty else { return soleProject?.compareBase }
+        guard targetProjects.isEmpty else { return shownSlice?.compareBase }
         return pickedBases[Self.branchKey(target)] ?? foundBase?.name
     }
 
@@ -466,7 +485,7 @@ package final class ReviewStore {
     /// the found base forgets an earlier pick.
     package func pickBase(_ base: String) {
         guard let target else { return }
-        if let sole = soleProject { return pickBase(base, inProject: sole.project.prefix) }
+        if let shown = shownSlice { return pickBase(base, inProject: shown.project.prefix) }
         let branch = Self.branchKey(target)
         pickedBases[branch] = base == foundBase?.name ? nil : base
         leaveCommit()
@@ -484,7 +503,7 @@ package final class ReviewStore {
     }
 
     /// Closes the commit the target shows, its file kept nowhere, before another comparison takes its place.
-    private func leaveCommit() {
+    func leaveCommit() {
         guard let target, comparison.commit != nil else { return }
         openCommits[Self.key(target)] = nil
         clearShown()
@@ -579,19 +598,21 @@ package final class ReviewStore {
         diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
         fileLines = lines
         let projects = targetProjects
-        files = ReviewTree.ordered(
+        targetFiles = ReviewTree.ordered(
             found.map { diff in
                 var file = ReviewFile(diff)
                 file.isKeptForNotes = keptForNotes.contains(file.path)
                 file.projectPrefix = CopyProject.project(of: file.path, in: projects)?.prefix ?? ""
                 return file
             },
-            projects: treeProjects
+            projects: targetTreeProjects
         )
         targetFacts = facts
         loadError = nil
         isLoading = false
         let requested = requestedFile
+        // A file asked for in another project than the one picked shows with its project.
+        if let requested, let file = targetFiles.first(where: { $0.path == requested }) { showProject(of: file) }
         let wanted = requested ?? pickedFile ?? selection?.file.path ?? target.flatMap(lastFile(of:))
         requestedFile = nil
         // A closed UNVERSIONED group or SYNCED FILES is opened only by a pick: a reload, a launch or a return
@@ -663,12 +684,29 @@ package final class ReviewStore {
     /// Shows the diff of a changed file; an untracked one opens the UNVERSIONED group and an agent file
     /// SYNCED FILES, as a link or a note leading to it does.
     package func select(_ path: String) {
+        if let file = targetFiles.first(where: { $0.path == path }) { showProject(of: file) }
         if !files.contains(where: { $0.path == path }), agentFiles.file(path) != nil {
             setAgentFilesOpen(true)
             showAgentFile(path)
             return
         }
         show(path, opensGroup: true)
+    }
+
+    /// Shows the first file of the list when the file shown left it, as another project was picked; a synced file
+    /// stays.
+    func keepSelectionShown() {
+        guard let path = pickedFile ?? selection?.file.path, !files.contains(where: { $0.path == path }),
+            agentFiles.file(path) == nil
+        else { return }
+        let open = openUnversioned
+        if let file = files.first(where: { $0.kind != .untracked || open.contains(unversionedGroup(of: $0)) }) {
+            show(file.path, opensGroup: false)
+            return
+        }
+        selectTask?.cancel()
+        pickedFile = nil
+        selection = nil
     }
 
     private func show(_ path: String, opensGroup: Bool) {

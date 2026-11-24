@@ -45,7 +45,7 @@ extension ReviewStore {
         if target === workspace {
             if comparison.commit == commit, openCommits[key]?.parent == parent {
                 guard let path else { return }
-                if files.contains(where: { $0.path == path }) { select(path) } else { request(path) }
+                if targetFiles.contains(where: { $0.path == path }) { select(path) } else { request(path) }
                 return
             }
             keepShownFile()

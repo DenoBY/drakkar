@@ -233,6 +233,24 @@ extension UIProbe {
         return found
     }
 
+    /// What the "vs" side of Review's compare switch on screen says: `feature/payments vs main`.
+    func compareText(in window: NSWindow) throws(ScenarioCheckFailure) -> String {
+        let found = views(in: window).compactMap { $0 as? ReviewCompareSwitch }.first(where: UIProbe.isOnScreen)
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "the compare switch in Review's header", actual: "none on screen")
+        }
+        return found.baseText
+    }
+
+    /// The project picker of Review's header on screen: `All projects ▾`.
+    func projectPicker(in window: NSWindow) throws(ScenarioCheckFailure) -> ReviewProjectPicker {
+        let found = views(in: window).compactMap { $0 as? ReviewProjectPicker }.first(where: UIProbe.isOnScreen)
+        guard let found else {
+            throw ScenarioCheckFailure(expected: "the project picker in Review's header", actual: "none on screen")
+        }
+        return found
+    }
+
     /// The rows of the trees of changed files on screen in `window`, inside `container` when given, as VoiceOver
     /// reads them: CHANGED FILES and SYNCED FILES, the files of a commit, the files of Push.
     func changedFileRows(in window: NSWindow, inside container: NSView? = nil) -> [AccessibleElement] {

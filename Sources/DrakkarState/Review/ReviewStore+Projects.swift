@@ -43,9 +43,17 @@ extension ReviewStore {
         targetProjects.count > 1
     }
 
-    /// The project rows of CHANGED FILES in the target's order, each with the base it is compared with in
-    /// "vs"; empty unless ``showsProjects``, and while a commit, which is one project's, is shown.
+    /// The projects CHANGED FILES heads its files with, each with the base it is compared with in "vs": every
+    /// project of the target, or the one picked in the header alone, whose files then start at its folder
+    /// without a row; empty unless ``showsProjects``, and while a commit, which is one project's, is shown.
     package var treeProjects: [ReviewTreeProject] {
+        let all = targetTreeProjects
+        guard let shown = shownProject else { return all }
+        return all.filter { $0.prefix == shown }
+    }
+
+    /// The project rows of CHANGED FILES for every project of the target, as ``treeProjects`` without a pick.
+    var targetTreeProjects: [ReviewTreeProject] {
         let projects = targetProjects
         guard projects.count > 1, comparison.commit == nil else { return [] }
         return projects.map { project in
@@ -70,7 +78,8 @@ extension ReviewStore {
 
     /// True when "vs" has a base to compare with: the target's, or in a copy of several that of any project.
     package var canCompareWithBase: Bool {
-        targetProjects.isEmpty ? compareBase != nil : projects.contains { $0.compareBase != nil }
+        guard !targetProjects.isEmpty else { return compareBase != nil }
+        return shownSlice.map { $0.compareBase != nil } ?? projects.contains { $0.compareBase != nil }
     }
 
     /// What the stores of the target's projects last read of them; empty for a copy of one repository.
@@ -91,6 +100,73 @@ extension ReviewStore {
     /// The one project of a copy of several holding a single one; the review then shows it as a copy of one.
     var soleProject: ReviewProjectSlice? {
         projects.count == 1 ? projects.first : nil
+    }
+
+    // MARK: - Picked project
+
+    /// The prefix of the project the header of a copy of several shows alone, `nil` for All projects; never while
+    /// a commit, which is one project's, is shown.
+    package var shownProject: String? {
+        guard let target, comparison.commit == nil, let prefix = pickedProjects[Self.key(target)] else { return nil }
+        let projects = targetProjects
+        guard projects.count > 1, projects.contains(where: { $0.prefix == prefix }) else { return nil }
+        return prefix
+    }
+
+    /// What was read of the one project Review shows as a copy of one: the only project of the target, or the one
+    /// picked in the header; `nil` while it shows several.
+    var shownSlice: ReviewProjectSlice? {
+        soleProject ?? shownProject.flatMap(slice(of:))
+    }
+
+    /// The projects the header's picker offers, in the target's order, each with the lines its tracked files add
+    /// and remove in the comparison shown; empty unless ``showsProjects``.
+    package var projectChoices: [ReviewProjectChoice] {
+        guard showsProjects, comparison.commit == nil else { return [] }
+        return targetProjects.map { project in
+            let counts = ReviewFileGroups(targetFiles.filter { $0.projectPrefix == project.prefix })
+            return ReviewProjectChoice(
+                name: project.name,
+                prefix: project.prefix,
+                additions: counts.additions,
+                deletions: counts.deletions
+            )
+        }
+    }
+
+    /// Shows the project with the prefix `prefix` alone, or all projects for `nil`: its files, its base and its
+    /// commits, as a copy of one shows them; the target keeps the pick until the project closes.
+    ///
+    /// Merge, Push and the notes stay the whole copy's.
+    package func pickProject(_ prefix: String?) {
+        guard let target, comparison.commit == nil, showsProjects else { return }
+        let key = Self.key(target)
+        guard pickedProjects[key] != prefix else { return }
+        pickedProjects[key] = prefix
+        takeShownProject()
+        keepSelectionShown()
+    }
+
+    /// Picks the project of `file` when the header picked another one: a file asked for shows with its project.
+    func showProject(of file: ReviewFile) {
+        guard let target, let shown = shownProject, file.projectPrefix != shown else { return }
+        pickedProjects[Self.key(target)] = file.projectPrefix
+        takeShownProject()
+    }
+
+    /// Takes the comparison, the base and the commits ahead of the projects shown: the picked one's, else of all
+    /// of them.
+    ///
+    /// A project without a base shows its uncommitted changes, as a copy without one does, while "vs" stays the
+    /// copy's choice for the other projects.
+    func takeShownProject() {
+        guard let target, !projects.isEmpty, comparison.commit == nil else { return }
+        let shown = shownSlice
+        foundBase = shown?.foundBase
+        commitsAhead = shown?.commitsAhead ?? projects.reduce(0) { $0 + $1.commitsAhead }
+        let wanted = comparisons[Self.key(target)] ?? .initial(kind: target.kind)
+        let comparison = canCompareWithBase ? wanted : .uncommitted
+        if self.comparison != comparison { self.comparison = comparison }
     }
 
     /// The uncommitted changes of every project of the target, their paths from the copy's folder.
@@ -211,9 +287,8 @@ extension ReviewStore {
             // Re-check after await: the target picker or View › Review may have pointed the review elsewhere.
             guard !Task.isCancelled, self.target === workspace else { return }
             projects = slices
-            foundBase = soleProject?.foundBase
             self.comparison = comparison
-            commitsAhead = slices.reduce(0) { $0 + $1.commitsAhead }
+            takeShownProject()
             targetMergeRefusal = nil
             if agentFiles != ReviewAgentFiles() { take(nil) }
             take(anchored, of: workspace)

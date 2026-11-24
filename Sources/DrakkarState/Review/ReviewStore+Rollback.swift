@@ -13,7 +13,9 @@ extension ReviewStore {
         guard let target else { return false }
         if target.isMain || comparison.commit != nil { return !notes.isEmpty }
         let hasCommits = !(targetFacts?.commits.isEmpty ?? true) || projects.contains { !$0.facts.commits.isEmpty }
-        let isClean = changedFiles.isEmpty && !hasCommits && !isLoading && loadError == nil
+        // Merge and Delete are the whole copy's, whatever project the header picked.
+        let isClean =
+            targetFiles.allSatisfy(\.isKeptForNotes) && !hasCommits && !isLoading && loadError == nil
         return !isClean || isTargetMerged || !notes.isEmpty
     }
 
