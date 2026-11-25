@@ -11,6 +11,8 @@ private enum RowMetrics {
     static let dotColumn = Scale.length(10)
     /// Gap between the dot column and the text: with the label's own inset, 10 between the ring and the text.
     static let dotGap = Scale.length(6)
+    /// The highlight keeps this off the row's top and bottom: two highlighted rows stand 2 apart.
+    static let selectionInset = Scale.length(1)
     /// The `+a −d` chip.
     static let chipHeight = Scale.length(24)
     static let noteHeight = Scale.length(16)
@@ -179,6 +181,8 @@ package final class WorkspaceRowView: Surface {
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
+        // Rows stand edge to edge: a gap between two selected ones keeps their corners apart.
+        fillInsetY = RowMetrics.selectionInset
         showsPointingHand = true
         chip.onPress = { [weak self] in self?.onReview?() }
         stopSetup.iconSize = RowMetrics.stopIcon
@@ -675,6 +679,8 @@ package final class TabRowView: Surface, DepthIndented {
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
+        // Rows stand edge to edge: a gap between two selected ones keeps their corners apart.
+        fillInsetY = RowMetrics.selectionInset
         glyph.alignment = .center
         showsPointingHand = true
         contextMeter.isHidden = true

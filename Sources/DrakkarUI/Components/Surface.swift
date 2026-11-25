@@ -34,6 +34,11 @@ package class Surface: NSView {
     package var dividerColor: RGBA = Theme.Color.borderDivider {
         didSet { needsDisplay = true }
     }
+    /// Points the fill keeps off the top and the bottom edge, as rows stacked edge to edge do: two filled rows in a
+    /// row then read as two, not one shape with a notch where their rounded corners meet.
+    package var fillInsetY: CGFloat = 0 {
+        didSet { needsDisplay = true }
+    }
     /// The drop shadow under the surface, `nil` for none.
     ///
     /// A shadowed surface no longer clips its subviews to its rounded corners, as the clip would cut
@@ -83,6 +88,7 @@ package class Surface: NSView {
         super.setFrameSize(newSize)
         if showsPointingHand { window?.invalidateCursorRects(for: self) }
         if dropShadow != nil, let layer { layer.applyShadow(dropShadow, cornerRadius: cornerRadius) }
+        if fillInsetY > 0 { needsDisplay = true }
     }
 
     override package func viewDidMoveToWindow() {
@@ -109,7 +115,8 @@ package class Surface: NSView {
 
     override package func updateLayer() {
         guard let layer else { return }
-        layer.backgroundColor = background?.nsColor.cgColor
+        layer.backgroundColor = fillInsetY > 0 ? nil : background?.nsColor.cgColor
+        updateInsetFill(in: layer)
         layer.borderColor = border?.nsColor.cgColor
         layer.borderWidth = border == nil ? 0 : borderWidth
         layer.cornerRadius = cornerRadius
@@ -117,6 +124,28 @@ package class Surface: NSView {
         layer.masksToBounds = cornerRadius > 0 && dropShadow == nil
         layer.applyShadow(dropShadow, cornerRadius: cornerRadius)
         updateDividers(in: layer)
+    }
+
+    /// The fill drawn ``fillInsetY`` off the top and the bottom, under the subviews.
+    private func updateInsetFill(in layer: CALayer) {
+        let name = "inset-fill"
+        let existing = layer.sublayers?.first { $0.name == name }
+        guard fillInsetY > 0, let background else {
+            existing?.removeFromSuperlayer()
+            return
+        }
+        let fill = existing ?? CALayer()
+        if existing == nil {
+            fill.name = name
+            layer.insertSublayer(fill, at: 0)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fill.frame = bounds.insetBy(dx: 0, dy: fillInsetY)
+        fill.backgroundColor = background.nsColor.cgColor
+        fill.cornerRadius = cornerRadius
+        fill.maskedCorners = roundedCorners
+        CATransaction.commit()
     }
 
     private func updateDividers(in layer: CALayer) {
