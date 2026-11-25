@@ -1036,10 +1036,15 @@ struct WorkspaceSettingsView: View {
                 guard isSplit, form.canMove(row) else { return }
                 let target: Bool? =
                     sharedBox.contains(value.location) ? true : ownBox.contains(value.location) ? false : nil
+                // The closed hand while a line is held, as macOS shows a drag.
+                if drag == nil { NSCursor.closedHand.push() }
                 drag = CopyDrag(row: row, point: value.location, target: target)
             }
             .onEnded { value in
-                defer { drag = nil }
+                defer {
+                    if drag != nil { NSCursor.pop() }
+                    drag = nil
+                }
                 guard isSplit, form.canMove(row) else { return }
                 if !row.isShared, sharedBox.contains(value.location) {
                     machines.askToShare(row)
