@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
@@ -187,6 +188,44 @@ struct HostClientTests {
         #expect(await eventually { await client.state == .disconnected })
         try await reconnect(client, to: host)
         #expect(await eventually { await host.methods.filter { $0 == "test.slow" }.count == 2 })
+        await client.abandonPending()
+        await #expect(throws: HostError.offline) { try await call.value }
+    }
+
+    @Test func anotherHostThanTheExpectedOneIsHungUpOnBeforeAnythingGoesToIt() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        let wakes = Wakes()
+        let connections = await client.connections()
+        let follower = Task {
+            for await _ in connections { await wakes.add() }
+        }
+        defer { follower.cancel() }
+        // The connection made: the follower woke once for it.
+        #expect(await eventually { await wakes.count == 1 })
+        let call = Task { try await client.call(.slow, Echo(text: "")) }
+        #expect(await eventually { await host.methods.contains("test.slow") })
+        await host.drop()
+        #expect(await eventually { await client.state == .disconnected })
+
+        let other = TestHost(hostId: HostID(rawValue: "host-2"))
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        await other.accept(hostEnd, configuration: FrameConnection.Configuration())
+        let handshake = try await client.connect(over: clientEnd, expecting: host.hostId)
+        guard case .anotherHost(let answer) = handshake else {
+            Issue.record("expected another host, got \(handshake)")
+            return
+        }
+        #expect(answer.hostId == other.hostId)
+        #expect(await client.state == .disconnected)
+        // The read waiting for a connection did not go to it, and nothing else did either.
+        #expect(await other.methods == ["host.initialize"])
+        #expect(await wakes.count == 1)
+        // The expected host again: the read goes to it, and the follower wakes, once more only.
+        try await reconnect(client, to: host)
+        #expect(await eventually { await host.methods.filter { $0 == "test.slow" }.count == 2 })
+        #expect(await eventually { await wakes.count == 2 })
+        #expect(await wakes.count == 2)
         await client.abandonPending()
         await #expect(throws: HostError.offline) { try await call.value }
     }
@@ -464,5 +503,14 @@ struct HostClientTests {
         }
         await client.disconnect()
         #expect(await changes.next() == .disconnected)
+    }
+}
+
+/// How many times a follower of ``HostClient/connections()`` woke.
+private actor Wakes {
+    private(set) var count = 0
+
+    func add() {
+        count += 1
     }
 }

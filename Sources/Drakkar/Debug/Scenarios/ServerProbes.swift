@@ -131,6 +131,16 @@ struct ScenarioServer {
         try await asRoot("pkill -9 -f '[d]rakkar-host'; true")
     }
 
+    /// Has Drakkar there start as a new install, as a reinstall of the server leaves it: its state with its host id
+    /// goes, then its host ends; the app's reconnect starts a new one, which answers with another id.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when Docker does not run the command.
+    func reinstallHost() async throws {
+        // Apart from the kill: a command line that names the folder would match its pattern and end itself.
+        try await asRoot("rm -rf /home/drakkar/.drakkar-host/state")
+        try await restartHost()
+    }
+
     /// Runs `command` as root in the server's container, past its ssh (`docker exec`).
     private func asRoot(_ command: String) async throws {
         let container = try String(contentsOf: folder.appending(path: "container"), encoding: .utf8)

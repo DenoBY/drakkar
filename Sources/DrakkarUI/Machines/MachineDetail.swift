@@ -254,6 +254,8 @@ package struct MachineBanner: Hashable, Sendable {
     /// The update's share done, for a progress bar.
     package var share: Double?
     package var action: MachineFactRow.Link?
+    /// A link after the action, such as `Remove machine…`: it works while the machine is not connected too.
+    package var other: MachineFactRow.Link?
     /// Whether the action is the way on, in the accent; a plain box's is secondary otherwise.
     package var leads = false
     /// Whether the box is one line: its sentence, and its action as a link at the line's end.
@@ -291,11 +293,16 @@ extension MachineSummary {
             return detail.updating.map { "\(updating) to \($0.to)" } ?? updating
         case .failed(.signInExpired):
             return detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired"
+        case .failed(.reinstalled):
+            return Self.reinstalledTitle
         case .attention, .failed:
             let word = health.word
             return word.prefix(1).uppercased() + word.dropFirst()
         }
     }
+
+    /// The heading of a server where Drakkar was installed again, and its tooltip.
+    static let reinstalledTitle = "Drakkar was installed again on this server"
 
     /// The box over the panel, if the machine's state needs one.
     package func banner(_ detail: MachineDetail) -> MachineBanner? {
@@ -315,6 +322,15 @@ extension MachineSummary {
                 title: detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired",
                 text: "Agents on the server wait until you sign in again; their sessions are kept.",
                 action: .init("Sign in again…", .signIn(name))
+            )
+        case .failed(.reinstalled):
+            return MachineBanner(
+                look: .error,
+                title: Self.reinstalledTitle,
+                text: "The server was reinstalled, or \(address) now leads to another server. If it's yours, use it: "
+                    + "\(name) keeps its name and Sync, and goes through the setup again.",
+                action: .init("Use this server…", .askToUseServer(name)),
+                other: .init("Remove machine…", .askToRemove(name))
             )
         case .updating:
             guard let update = detail.updating else { return nil }

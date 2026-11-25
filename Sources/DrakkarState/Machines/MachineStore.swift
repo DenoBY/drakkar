@@ -43,6 +43,9 @@ package final class MachineStore {
     @ObservationIgnored var onSyncConnectionsChange: ((String) -> Void)?
     /// Told after a server was renamed, in the same turn: what the app keeps by the old name goes to the new one.
     @ObservationIgnored var onRename: ((_ old: String, _ new: String) -> Void)?
+    /// Told with the host a server had once it took a new one (``takeNewHost(_:for:)``): the app forgets the places
+    /// of the old one.
+    @ObservationIgnored var onHostReplaced: ((_ old: HostID) -> Void)?
     /// What this Mac last knew of each server, by its host id, as read at the start and kept since.
     @ObservationIgnored var caches: [HostID: MachineCache] = [:]
     @ObservationIgnored private var links: [String: any ServerLink] = [:]
@@ -202,6 +205,24 @@ package final class MachineStore {
         save()
         onRename?(name, newName)
         return nil
+    }
+
+    /// Takes `host` for the server named `name` in place of the host it had, as Use this server asks once Drakkar was
+    /// installed there again: the server keeps its name, how ssh reaches it and its Sync; what lived in the old install
+    /// — its setup, Claude sign-in and the facts its host told — goes, and the app forgets the places there.
+    package func takeNewHost(_ host: HostID, for name: String) {
+        guard let server = server(named: name), server.hostId != host.rawValue else { return }
+        let old = server.hostId.map(HostID.init(rawValue:))
+        update(name) { server in
+            server.hostId = host.rawValue
+            server.signInMethod = nil
+            server.tokenSince = nil
+            server.setupFinished = false
+            server.setupStep = nil
+            server.setupCardDone = nil
+            server.known = nil
+        }
+        if let old { onHostReplaced?(old) }
     }
 
     /// Notes that the host of the server named `name` answers, and what it told of itself.

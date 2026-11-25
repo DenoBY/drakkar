@@ -146,6 +146,44 @@ package actor HostClient {
     ///   within `handshakeTimeout`; the host's error when it refuses the handshake.
     @discardableResult
     package func connect(over transport: any HostTransport) async throws(HostError) -> InitializeResult {
+        // Without a host to expect, any host is taken.
+        let handshake = try await handshake(over: transport, expecting: nil)
+        switch handshake {
+        case .connected(let result), .anotherHost(let result):
+            return result
+        }
+    }
+
+    /// How a handshake with a host that must be a given one ended.
+    package enum Handshake: Sendable, Hashable {
+        /// The expected host answered: the client is connected.
+        case connected(InitializeResult)
+        /// Another host answered: the client hung up before it counted as connected, so nothing went to that host.
+        case anotherHost(InitializeResult)
+    }
+
+    /// Connects over a transport and runs the handshake, as ``connect(over:)`` does, only with the host `expected`.
+    ///
+    /// Another host is hung up on before the client counts as connected: its followers of ``connections()`` do not
+    /// wake, and the reads that wait for a connection do not go to it.
+    ///
+    /// - Parameters:
+    ///   - transport: A fresh transport to the host.
+    ///   - expected: The host that must answer; `nil` takes any.
+    /// - Returns: The handshake, with the host's answer.
+    /// - Throws: As ``connect(over:)``.
+    package func connect(
+        over transport: any HostTransport,
+        expecting expected: HostID
+    ) async throws(HostError) -> Handshake {
+        try await handshake(over: transport, expecting: expected)
+    }
+
+    /// Connects over a transport and runs the handshake; another host than `expected` is hung up on.
+    private func handshake(
+        over transport: any HostTransport,
+        expecting expected: HostID?
+    ) async throws(HostError) -> Handshake {
         let connection = FrameConnection(transport: transport, role: .client, configuration: configuration.connection)
         let old = self.connection
         self.connection = connection
@@ -191,6 +229,11 @@ package actor HostClient {
         }
         // Re-check after await: the connection may have dropped or been replaced meanwhile.
         guard self.connection === connection else { throw .offline }
+        if let expected, result.hostId != expected {
+            await connection.close()
+            ended(connection)
+            return .anotherHost(result)
+        }
         let compatibility = Compatibility.judge(result, for: params, requiresExactBuild: identity.requiresExactBuild)
         run = result.runId
         expiry?.cancel()
@@ -201,7 +244,7 @@ package actor HostClient {
                 resubscribe(id, through: result, on: connection)
             }
         }
-        return result
+        return .connected(result)
     }
 
     /// Closes the connection; pending calls wait for the next one.

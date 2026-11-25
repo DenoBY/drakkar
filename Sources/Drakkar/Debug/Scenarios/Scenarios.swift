@@ -114,6 +114,7 @@ enum Scenarios {
         ("workspace-move", WorkspaceMoveScenario.scenario),
         ("server-scratch", ServerScratchScenario.scenario),
         ("server-offline", ServerOfflineScenario.scenario),
+        ("server-reinstalled", ServerReinstalledScenario.scenario),
         ("server-connections-sync", ServerConnectionsSyncScenario.scenario),
         ("server-connection-call", ServerConnectionCallScenario.scenario),
         ("server-backlog-sync", ServerBacklogSyncScenario.scenario),

@@ -385,8 +385,23 @@ private struct MachinePane: View {
                 .foregroundStyle((isError ? Theme.Color.textBody : Theme.Color.textMuted).color)
                 .fixedSize(horizontal: false, vertical: true)
             if let action = banner.action {
-                MachineButton(title: action.title, kind: isError || banner.leads ? .primary : .secondary, small: true) {
-                    machines.perform(action.action)
+                HStack(spacing: DesignTokens.Space.s12) {
+                    MachineButton(
+                        title: action.title,
+                        kind: isError || banner.leads ? .primary : .secondary,
+                        small: true
+                    ) {
+                        machines.perform(action.action)
+                    }
+                    if let other = banner.other {
+                        // Not grey while the host is out of reach: it is what the box offers then.
+                        Button {
+                            machines.perform(other.action)
+                        } label: {
+                            Text(other.title).font(fonts.small).foregroundStyle(Theme.Color.accentText.color)
+                        }
+                        .settingsButtonStyle()
+                    }
                 }
                 .padding(.top, DesignTokens.Space.s2)
             }

@@ -12,6 +12,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private var flowsDialogs: FlowsDialogs?
     private var connectionsDialogs: ConnectionsDialogs?
     private var removeMachine: MachineCard?
+    private var useServer: MachineCard?
     private var removeLoop: ObservationLoop?
     private var automationMove: MachineCard?
     private var notices: NoticeStack?
@@ -61,8 +62,26 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         connectionsDialogs = ConnectionsDialogs(model: model, window: window)
         removeLoop = ObservationLoop { [weak self] in
             self?.showRemoveMachine()
+            self?.showUseServer()
             self?.showAutomationMove()
         }
+    }
+
+    /// Shows Use this server while the page asks about a server where Drakkar was installed again.
+    private func showUseServer() {
+        guard let machines = model.machines, let window else { return }
+        guard let name = machines.usingServer else {
+            useServer?.close()
+            useServer = nil
+            return
+        }
+        guard useServer == nil else { return }
+        let card = MachineCard(width: MachineMetrics.removeWidth) {
+            AnyView(UseServerView(machines: machines, name: name))
+        }
+        card.onCancel = { machines.cancelUseServer() }
+        useServer = card
+        card.show(in: window)
     }
 
     /// Shows the move of an automation to another machine while Where to run asks for it.

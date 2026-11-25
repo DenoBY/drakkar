@@ -171,4 +171,49 @@ struct MachineStoreServerTests {
         #expect(await link.stops == 1)
         #expect(await list.list.servers.map(\.name) == ["Hetzner", "dev-1"])
     }
+
+    @Test func aNewHostKeepsTheServersNameAndSyncAndDropsWhatLivedInTheOldInstall() async throws {
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        var server = SavedServer(
+            name: "HardBox",
+            address: "root@203.0.113.148",
+            keyFile: "~/.ssh/hardbox",
+            hostId: "old-install",
+            syncInstructions: false,
+            syncConnections: true,
+            setupFinished: true
+        )
+        server.signInMethod = "token"
+        server.tokenSince = Date()
+        server.setupCardDone = true
+        server.setupStep = "git"
+        server.known = ServerFacts(system: "Ubuntu 24.04", account: "me@example.com", hasGitKey: true)
+        machines.add(server, link: CountingLink())
+        var replaced: [HostID] = []
+        machines.onHostReplaced = { replaced.append($0) }
+
+        machines.takeNewHost(HostID(rawValue: "new-install"), for: "HardBox")
+
+        let taken = try #require(machines.server(named: "HardBox"))
+        #expect(taken.hostId == "new-install")
+        #expect(taken.address == "root@203.0.113.148")
+        #expect(taken.keyFile == "~/.ssh/hardbox")
+        #expect(taken.syncConnections && !taken.syncInstructions)
+        // The setup goes again: the sign-in and what the old host told lived there.
+        #expect(!taken.setupFinished)
+        #expect(taken.setupStep == nil && taken.setupCardDone == nil)
+        #expect(taken.signInMethod == nil && taken.tokenSince == nil)
+        #expect(taken.known == nil)
+        #expect(replaced == [HostID(rawValue: "old-install")])
+        #expect(machines.serverName(of: HostID(rawValue: "new-install")) == "HardBox")
+        #expect(machines.serverName(of: HostID(rawValue: "old-install")) == nil)
+        // The same host again changes nothing.
+        machines.takeNewHost(HostID(rawValue: "new-install"), for: "HardBox")
+        #expect(replaced.count == 1)
+        await machines.stop()
+        #expect(await list.list.servers.first?.hostId == "new-install")
+    }
 }

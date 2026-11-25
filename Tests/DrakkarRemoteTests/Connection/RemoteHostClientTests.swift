@@ -393,6 +393,22 @@ struct RemoteHostClientTests {
         await remote.stop()
     }
 
+    @Test func aHostTheUserTakesComesOnlineButNotAnotherOne() async throws {
+        let reinstalled = HostID(rawValue: "someone-else")
+        await host.setHostId(reinstalled)
+        let remote = remote(expectedHost: HostID(rawValue: "server-1"))
+        await remote.start()
+        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(reinstalled)) })
+        // Only the host that answered: one the user did not see is not taken.
+        #expect(await !remote.takeHost(HostID(rawValue: "third")))
+        #expect(await remote.takeHost(reinstalled))
+        await remote.reconnectNow()
+        #expect(await eventually { await isOnline(remote) })
+        // Online, there is nothing left to take.
+        #expect(await !remote.takeHost(reinstalled))
+        await remote.stop()
+    }
+
     @Test func triesTellWhyTheLastAttemptFailedWhenTheNextStartsAndThatTheUsersRuns() async throws {
         let timedOut = SSHFailure.unreachable("ssh: connect to host 203.0.113.148 port 22: Operation timed out")
         await link.fail(timedOut)

@@ -90,6 +90,15 @@ package final class MachineBell {
                 link: "Open Settings › Machines",
                 key: "\(name):host"
             )
+        case .reinstalled:
+            Row(
+                machine: name,
+                kind: .problem,
+                title: "\(name): \(failure.word)",
+                text: "\(name) · Agents there don't work.",
+                link: "Open Settings › Machines",
+                key: "\(name):reinstalled"
+            )
         }
     }
 

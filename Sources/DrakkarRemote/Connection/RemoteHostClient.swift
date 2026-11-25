@@ -11,7 +11,8 @@ import Foundation
 ///   changed, no `drakkar-host`) stops reconnecting until `reconnectNow()`: a password prompt must
 ///   not come back every few seconds. Only the first connect and the user's Reconnect may ask; an
 ///   automatic reconnect that would ask stops with `signInNeeded` instead.
-/// - A host that answers with another `hostId` than the machine's is never online.
+/// - A host that answers with another `hostId` than the machine's is never online, until the user takes it for the
+///   machine (``takeHost(_:)``).
 /// - With an installer, a machine without this build's host, or whose host answers with another build, gets it
 ///   installed (`updating`), and the next connect runs it: its daemon takes over from the old one by handover.
 /// - Calls go through `client` in any status: while disconnected they fail with `offline` at once.
@@ -127,7 +128,7 @@ package actor RemoteHostClient {
     private var observers: [UUID: AsyncStream<Status>.Continuation] = [:]
     private var loop: Task<Void, Never>?
     private var listener: Task<Void, Never>?
-    private let expectedHost: HostID?
+    private var expectedHost: HostID?
     private var waiting: (continuation: AsyncStream<Kick>.Continuation, takesSystem: Bool)?
     /// A kick that came while no pause waited: the next pause is skipped.
     private var missedKick: Kick?
@@ -182,6 +183,19 @@ package actor RemoteHostClient {
     /// Tries now: skips the pause before the next attempt, and ends `needsAttention`.
     package func reconnectNow() {
         kick(.user)
+    }
+
+    /// Takes the host that answered in place of the machine's for the machine from now on, as Use this server asks.
+    ///
+    /// The next attempt connects to it: ``reconnectNow()`` makes it.
+    ///
+    /// - Parameter host: The host the user agreed to.
+    /// - Returns: Whether it was taken: false once another host answered since, or the client moved on.
+    package func takeHost(_ host: HostID) -> Bool {
+        guard case .needsAttention(.wrongHost(let answered)) = status, answered == host else { return false }
+        Self.log.notice("Server \(machine): takes the host that answered, \(host.rawValue.prefix(8))")
+        expectedHost = host
+        return true
     }
 
     /// Tries now, as ``reconnectNow()``, and waits for the end of the attempt it starts.
@@ -381,7 +395,17 @@ package actor RemoteHostClient {
         }
         let result: InitializeResult
         do {
-            result = try await client.connect(over: transport)
+            // Another host is hung up on before the client counts as connected: nothing waiting goes to it.
+            let handshake: HostClient.Handshake
+            if let expectedHost {
+                handshake = try await client.connect(over: transport, expecting: expectedHost)
+            } else {
+                handshake = .connected(try await client.connect(over: transport))
+            }
+            switch handshake {
+            case .connected(let answer): result = answer
+            case .anotherHost(let answer): return .attention(.wrongHost(answer.hostId))
+            }
         } catch {
             // The channel may tell more than the handshake: no drakkar-host there, a refused key.
             let reason = await link.ended(transport)
@@ -389,10 +413,6 @@ package actor RemoteHostClient {
             if reason == .commandNotFound { return .install }
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
             return error == .offline ? .retry(reason) : .attention(.refused(error))
-        }
-        if let expectedHost, result.hostId != expectedHost {
-            await client.disconnect()
-            return .attention(.wrongHost(result.hostId))
         }
         // The proxy of this build answers only for a daemon of its build: another build there is another binary in
         // this build's folder.

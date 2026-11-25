@@ -48,7 +48,7 @@ package enum MachineHealth: Hashable, Sendable {
     package var isConnected: Bool {
         switch self {
         case .online, .attention, .failed(.signInExpired): true
-        case .connecting, .offline, .updating, .failed(.host): false
+        case .connecting, .offline, .updating, .failed(.host), .failed(.reinstalled): false
         }
     }
 }
@@ -83,15 +83,18 @@ package enum MachineAttention: Hashable, Sendable {
 package enum MachineFailure: Hashable, Sendable {
     /// The Claude sign-in there expired or is gone.
     case signInExpired
-    /// `drakkar-host` there does not work: it refused, another host answered, or it could not be installed; the
-    /// reason in a few words.
+    /// `drakkar-host` there does not work: it refused, or it could not be installed; the reason in a few words.
     case host(String)
+    /// Another `drakkar-host` answers at the address: Drakkar was installed there again, or the address leads to
+    /// another server; Use this server takes it.
+    case reinstalled
 
     /// The reason in a few words, such as `sign-in expired`.
     package var word: String {
         switch self {
         case .signInExpired: "sign-in expired"
         case .host(let reason): reason
+        case .reinstalled: "Drakkar reinstalled"
         }
     }
 }
@@ -251,6 +254,12 @@ package enum MachineAction: Hashable, Sendable {
     /// Set up… of a server pane that did not start as its Claude Code is not installed: the setup at Install.
     case installClaude(String)
     case remove(String, RemoveMachineChoice)
+    /// Remove machine… of a server's page: the sheet that asks what goes with it.
+    case askToRemove(String)
+    /// Use this server… of a server where Drakkar was installed again: the sheet that asks to take it.
+    case askToUseServer(String)
+    /// Use this server of that sheet: the server is the new install from now on, and its setup opens again.
+    case useServer(String)
     /// Add <project> to <machine>… of the project rooted at `project` on this Mac.
     case addTo(project: URL, machine: String)
     /// Remove <project> from <machine>… of the project rooted at `project` on this Mac.
@@ -331,6 +340,8 @@ package final class MachinesModel {
     package var removal: MachineRemoval?
     /// What Remove machine has ticked: kept here, so a tick stays while its host stops.
     package private(set) var removeChoice = RemoveMachineChoice()
+    /// The server whose Use this server sheet is open in Settings › Machines.
+    package var usingServer: String?
     /// The last round trip to each server whose host answers, by name: one for all its panes.
     ///
     /// Each is observed on its own, so a heartbeat redraws only the numbers of its server, not the views around them.
@@ -404,6 +415,7 @@ package final class MachinesModel {
         if selected == old { selected = new }
         if welcomeFilter == old { welcomeFilter = new }
         if removing == old { removing = new }
+        if usingServer == old { usingServer = new }
         if renameRequest == old { renameRequest = nil }
         if let trip = roundTrips.removeValue(forKey: old) { roundTrips[new] = trip }
     }
@@ -494,8 +506,27 @@ package final class MachinesModel {
         removeChoice = RemoveMachineChoice()
     }
 
-    /// The server named `name` left the list: its sheet goes.
+    /// Opens Use this server for the server named `name`, while Drakkar there reads as installed again.
+    package func askToUseServer(_ name: String) {
+        guard machine(named: name)?.health == .failed(.reinstalled) else { return }
+        usingServer = name
+    }
+
+    /// Use this server of its sheet: the sheet goes, and the server takes the new install.
+    package func confirmUseServer() {
+        guard let name = usingServer else { return }
+        usingServer = nil
+        perform(.useServer(name))
+    }
+
+    /// Cancel or Esc of Use this server: nothing changes.
+    package func cancelUseServer() {
+        usingServer = nil
+    }
+
+    /// The server named `name` left the list: its sheets go.
     package func removed(_ name: String) {
+        if usingServer == name { usingServer = nil }
         guard removing == name else { return }
         removing = nil
         removal = nil

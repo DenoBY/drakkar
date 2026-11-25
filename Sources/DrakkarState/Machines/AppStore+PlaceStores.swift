@@ -27,6 +27,7 @@ extension AppStore {
             self?.sharedFiles.reachChanged()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
+        machines.onHostReplaced = { [weak self] old in self?.forgetPlaces(on: old) }
         machines.onRename = { [weak self] old, new in
             self?.hostLogs.renamed(old, to: new)
             self?.hostShells.renamed(old, to: new)

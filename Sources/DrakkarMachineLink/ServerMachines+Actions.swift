@@ -44,7 +44,7 @@ extension ServerMachines {
         return .step(step ?? (gits[name]?.key == nil ? .git : .project))
     }
 
-    /// Runs a link of a server's panel in Settings › Machines, its rename, or Remove machine.
+    /// Runs a link of a server's panel in Settings › Machines, its rename, Remove machine or Use this server.
     func performInPanel(_ action: MachineAction) {
         switch action {
         case .rename(let name, let typed):
@@ -64,7 +64,48 @@ extension ServerMachines {
         case .retrySync(let name):
             connectionsSync?.retry(name)
         default:
-            break
+            performSheet(action)
+        }
+    }
+
+    // MARK: - Use this server
+
+    /// Runs what a sheet of Settings › Machines asks: Remove machine… and Use this server… open theirs, Use this server
+    /// of its sheet takes the new install.
+    func performSheet(_ action: MachineAction) {
+        switch action {
+        case .askToRemove(let name): model.askToRemove(name)
+        case .askToUseServer(let name): model.askToUseServer(name)
+        case .useServer(let name): useServer(name)
+        default: break
+        }
+    }
+
+    /// Use this server: the host that answered at the server's address is the server's from now on.
+    ///
+    /// The server keeps its name, how ssh reaches it and its Sync; Drakkar forgets the places of the old install and
+    /// connects to the new one, and the setup opens again, as when the server was added: Claude Code, its sign-in and
+    /// git access lived in the old install.
+    func useServer(_ name: String) {
+        guard case .needsAttention(.wrongHost(let host)) = statuses[name], let remote = remotes[name] else {
+            Self.log.notice("Use this server: the server no longer reads as installed again", detail: name)
+            return
+        }
+        Task {
+            guard await remote.takeHost(host) else {
+                Self.log.notice("Use this server: another host answered meanwhile", detail: name)
+                return
+            }
+            // Re-check after await: the server may have been removed or renamed meanwhile.
+            guard let name = currentName(of: remote) else { return }
+            Self.log.notice("Use this server: the server takes the new install", detail: name)
+            forgetInstall(of: name)
+            store.takeNewHost(host, for: name)
+            refresh()
+            await remote.reconnectNow()
+            // Re-check after await: the server may have been removed or renamed meanwhile.
+            guard let current = currentName(of: remote) else { return }
+            continueSetup(current, resumed: resumeOfSetup(current))
         }
     }
 

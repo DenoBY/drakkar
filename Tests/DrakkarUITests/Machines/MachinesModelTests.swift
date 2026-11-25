@@ -91,6 +91,29 @@ struct MachinesModelTests {
         #expect(RemoveMachineChoice(stopHost: true, deleteHostFolder: true).deleteHostFolder)
     }
 
+    @Test func useThisServerAsksOnlyOfAServerInstalledAgainAndFollowsItsName() {
+        var performed: [MachineAction] = []
+        let reinstalled = MachineSummary(name: "HardBox", address: "root@203.0.113.148", health: .failed(.reinstalled))
+        let model = MachinesModel(thisMac: Self.thisMac, servers: [Self.dev1, reinstalled]) { performed.append($0) }
+        #expect(MachineHealth.failed(.reinstalled).tone == .error)
+        #expect(!MachineHealth.failed(.reinstalled).isConnected)
+        model.askToUseServer("dev-1")
+        #expect(model.usingServer == nil)
+        model.askToUseServer("HardBox")
+        model.renamed("HardBox", to: "box")
+        #expect(model.usingServer == "box")
+        model.cancelUseServer()
+        #expect(model.usingServer == nil && performed.isEmpty)
+        model.usingServer = "box"
+        model.confirmUseServer()
+        #expect(model.usingServer == nil)
+        #expect(performed == [.useServer("box")])
+        // Removed meanwhile, its sheet goes with it.
+        model.usingServer = "box"
+        model.removed("box")
+        #expect(model.usingServer == nil)
+    }
+
     @Test func removeTickedAheadKeepsItsTicksWhileTheHostStops() {
         var performed: [MachineAction] = []
         let model = model { performed.append($0) }

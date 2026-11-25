@@ -40,4 +40,26 @@ struct ProjectPlacesTests {
         harness.store.removePlace(on: server.hostId, fromProjectAt: root)
         #expect(harness.store.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root)])
     }
+
+    @Test
+    func aServerThatTookANewInstallForgetsTheOldInstallsPlacesButARootThere() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let root = project.project.root
+        let thisMac = harness.store.services.thisMacId
+        let old = HostID(rawValue: "old-install")
+        let other = ProjectPlace(hostId: HostID(rawValue: "dev-2"), path: URL(filePath: "/srv/sundial/"))
+        let gone = ProjectPlace(hostId: old, path: URL(filePath: "/root/projects/sundial/"))
+        harness.store.addPlace(gone, toProjectAt: root)
+        harness.store.addPlace(other, toProjectAt: root)
+        // A project that lives only on that server.
+        let onlyThere = URL(filePath: "/root/projects/backend/")
+        harness.store.knownProjects.append(Project(root: onlyThere, rootHost: old))
+
+        harness.store.forgetPlaces(on: old)
+
+        #expect(harness.store.places(ofProjectAt: root) == [ProjectPlace(hostId: thisMac, path: root), other])
+        #expect(harness.store.snapshot().projects.first { $0.root == root }?.places == [other])
+        #expect(harness.store.knownProject(at: onlyThere)?.rootHost == old)
+    }
 }

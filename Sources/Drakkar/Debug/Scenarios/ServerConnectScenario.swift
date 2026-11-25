@@ -317,7 +317,7 @@ enum ServerConnectScenario {
     }
 
     /// Opens Settings with ⌘, and its Machines page, where the server is online with its setup not finished.
-    private static func openMachines(
+    static func openMachines(
         from welcome: NSWindow,
         server: ScenarioServer,
         s: ScenarioContext
@@ -339,7 +339,7 @@ enum ServerConnectScenario {
         }
         // A later launch connects at start: the host may take a moment to answer. Only a host that answered, and is
         // the one of the saved hostId, reads "setup not finished": before it is "connecting" or "offline since …",
-        // another host "another drakkar-host answers at this address".
+        // another host "Drakkar reinstalled".
         try await s.step("Click Machines", within: .seconds(45)) {
             try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
         } expect: {

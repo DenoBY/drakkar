@@ -44,6 +44,18 @@ extension AppStore {
         connectionsSync?.placesChanged(on: hostId)
     }
 
+    /// Forgets every project's place on the machine `hostId`, whose install of Drakkar a new one replaced.
+    ///
+    /// The projects stay, without a place there, and Add to puts one there again. A project that lives only there
+    /// keeps its root.
+    func forgetPlaces(on hostId: HostID) {
+        let roots = knownProjects.filter { project in
+            project.rootHost != hostId && project.places.contains { $0.hostId == hostId }
+        }
+        .map(\.root)
+        for root in roots { removePlace(on: hostId, fromProjectAt: root) }
+    }
+
     /// The root on the machine `hostId` of the place of the project at `root` on this Mac; `nil` without one.
     func placeRoot(ofProjectAt root: String, on hostId: HostID) -> String? {
         places(ofProjectAt: URL(filePath: root, directoryHint: .isDirectory))

@@ -70,6 +70,7 @@ package enum MachineState {
         case .updating: return .updating
         // ssh needs the user: the machine is out of reach until the user acts and Reconnects.
         case .needsAttention(.ssh): return .offline(since: since)
+        case .needsAttention(.wrongHost): return .failed(.reinstalled)
         case .needsAttention(let problem): return .failed(.host(words(of: problem)))
         case .online: return health(of: concerns, now: now)
         }
@@ -121,7 +122,7 @@ package enum MachineState {
         switch problem {
         case .ssh(let failure): failure.words
         case .refused(let error): "drakkar-host refused: \(error.words)"
-        case .wrongHost: "another drakkar-host answers at this address"
+        case .wrongHost: "Drakkar was installed again on the server"
         case .install(let failure): failure.words
         }
     }

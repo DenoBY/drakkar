@@ -510,6 +510,21 @@ package final class ServerMachines {
         refresh()
     }
 
+    /// Forgets what the old install of Drakkar on the server named `name` told, once a new install took its place:
+    /// its sign-in, troubles, checks and facts come anew from the new one.
+    func forgetInstall(of name: String) {
+        troubleNotices[name] = nil
+        signedOutAt[name] = nil
+        awaySince[name] = nil
+        checks[name] = nil
+        concerns[name] = nil
+        facts[name] = nil
+        gits[name] = nil
+        hostingAccess[name] = nil
+        deniedOrigins[name] = nil
+        claudeUpdatesTried[name] = nil
+    }
+
     /// Renames the server named `name`, as its page asks: the list, its link and all this keeps of it go to the new
     /// name in this turn, so a server online stays online, its agents and terminals go on, and the cards, the sign-ins
     /// and the reads under way follow it.
@@ -977,7 +992,7 @@ package final class ServerMachines {
             store.update(name) { $0.syncInstructions = on }
             refresh()
         case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject, .fixSandbox,
-            .retrySync:
+            .retrySync, .askToRemove, .askToUseServer, .useServer:
             performInPanel(action)
         }
     }
