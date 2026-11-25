@@ -128,7 +128,10 @@ struct MachineSetupModelTests {
         #expect(setting.calls == ["fix linger pw"])
         #expect(model.sudoPassword.isEmpty)
         #expect(model.requirements[2].fix == .running)
+        // Install waits for the fix: the two would run on the server at once.
+        #expect(!model.canConfirm)
         model.fixed(.linger)
+        #expect(model.canConfirm)
         #expect(model.requirements[2].title == "Linger is on")
         #expect(model.requirements[2].verdict == .met)
         model.askToFix(.linger)

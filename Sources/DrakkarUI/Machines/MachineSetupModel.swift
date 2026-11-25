@@ -505,7 +505,8 @@ package final class MachineSetupModel {
 
     package var canConfirm: Bool {
         switch step {
-        case .requirements: !isBlocked
+        // A fix still running on the server, such as apt-get, would race the install.
+        case .requirements: !isBlocked && !requirements.contains { $0.fix == .running }
         case .install: isInstalled
         case .signIn: !choosesSignIn || !signInSecret.trimmingCharacters(in: .whitespaces).isEmpty
         case .git, .done: true
