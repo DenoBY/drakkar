@@ -213,10 +213,11 @@ package actor ClaudeAuth {
         continuation.yield(.signedIn)
     }
 
-    /// The page `claude auth login` asks to open: the URL after `visit:`, as it prints it.
+    /// The page `claude auth login` asks to open: the URL after `visit:`, on its line or the next one, as versions
+    /// print it.
     static func signInPage(in output: String) -> String? {
-        guard let visit = output.firstRange(of: "visit: ") else { return nil }
-        let rest = output[visit.upperBound...]
+        guard let visit = output.firstRange(of: "visit:") else { return nil }
+        let rest = output[visit.upperBound...].drop { $0 == " " || $0 == "\t" || $0.isNewline }
         let url = rest.prefix { !$0.isWhitespace && $0 != "\u{1B}" }
         // The line is whole once a break or a space follows it.
         guard url.hasPrefix("https://"), url.endIndex < rest.endIndex else { return nil }

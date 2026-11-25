@@ -115,6 +115,12 @@ func signInPage() {
         ClaudeAuth.signInPage(in: "Opening browser to sign in…\nIf the browser didn't open, visit: \(url)\nPaste")
             == url
     )
+    // Claude Code 2.1.332 prints the URL on the line after visit:.
+    #expect(
+        ClaudeAuth.signInPage(in: "Opening browser to sign in…\nIf the browser didn't open, visit:\n\(url)\nPaste")
+            == url
+    )
+    #expect(ClaudeAuth.signInPage(in: "If the browser didn't open, visit:\n") == nil)
     #expect(ClaudeAuth.signInPage(in: "If the browser didn't open, visit: \(url)") == nil)
     #expect(ClaudeAuth.signInPage(in: "visit: http://evil\n") == nil)
 }
