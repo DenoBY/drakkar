@@ -294,15 +294,15 @@ extension MachineSummary {
         case .failed(.signInExpired):
             return detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired"
         case .failed(.reinstalled):
-            return Self.reinstalledTitle
+            return reinstalledTitle
         case .attention, .failed:
             let word = health.word
             return word.prefix(1).uppercased() + word.dropFirst()
         }
     }
 
-    /// The heading of a server where Drakkar was installed again, and its tooltip.
-    static let reinstalledTitle = "Drakkar was installed again on this server"
+    /// The heading of a server whose Drakkar install Drakkar connected to is gone, and its tooltip.
+    var reinstalledTitle: String { "Drakkar install not found on \(name)" }
 
     /// The box over the panel, if the machine's state needs one.
     package func banner(_ detail: MachineDetail) -> MachineBanner? {
@@ -326,9 +326,11 @@ extension MachineSummary {
         case .failed(.reinstalled):
             return MachineBanner(
                 look: .error,
-                title: Self.reinstalledTitle,
-                text: "The server was reinstalled, or \(address) now leads to another server. If it's yours, use it: "
-                    + "\(name) keeps its name and Sync, and goes through the setup again.",
+                title: reinstalledTitle,
+                text: "The install this Mac connected to is no longer on \(address): the system was reinstalled or "
+                    + "Drakkar's folder was removed. Use the server again: \(name) keeps its name and sync settings and "
+                    + "goes through the setup again. If this address now belongs to someone else's server, remove the "
+                    + "machine instead.",
                 action: .init("Use this server…", .askToUseServer(name)),
                 other: .init("Remove machine…", .askToRemove(name))
             )

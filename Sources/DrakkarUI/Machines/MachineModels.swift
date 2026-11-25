@@ -94,7 +94,7 @@ package enum MachineFailure: Hashable, Sendable {
         switch self {
         case .signInExpired: "sign-in expired"
         case .host(let reason): reason
-        case .reinstalled: "Drakkar reinstalled"
+        case .reinstalled: "Drakkar install not found"
         }
     }
 }
