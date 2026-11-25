@@ -110,6 +110,7 @@ enum Scenarios {
         ("server-place-dialogs", ServerPlaceDialogsScenario.scenario),
         ("workspace-settings-machines", WorkspaceSettingsMachinesScenario.scenario),
         ("workspace-settings-shared-ask", WorkspaceSettingsSharedAskScenario.scenario),
+        ("workspace-settings-own-files", WorkspaceSettingsOwnFilesScenario.scenario),
         ("server-move", ServerMoveScenario.scenario),
         ("workspace-move", WorkspaceMoveScenario.scenario),
         ("server-scratch", ServerScratchScenario.scenario),

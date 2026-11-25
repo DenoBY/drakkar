@@ -66,6 +66,7 @@ package enum ClaudeAgent {
                 return path.hasPrefix(".claude/") && !name.contains("/") ? String(name) : nil
             }
         ).union(files.ignoredNames),
+        ownNotes: ["settings.local.json": "its permissions and paths", "worktrees": "the agents' copies"],
         agent: files.agent,
         reader: files.reader
     )

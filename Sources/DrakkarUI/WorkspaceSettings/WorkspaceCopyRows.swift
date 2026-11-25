@@ -4,14 +4,13 @@ import Foundation
 
 /// The lines of the copy list in Workspace settings and what they say.
 extension WorkspaceSettingsForm {
-    /// The lines of the copy list as shown: those every machine shares first, then the machine's own.
+    /// The lines of the copy list as shown: those every machine shares first, then the machine's own, each group in
+    /// the order ``arranged(_:order:)`` gives.
     ///
-    /// The shared lines show as they are kept, `.drakkar/workspace/` among them while it is shared. The own list shows
-    /// the synced first (the presets the project keeps out of git without a line of their own, then the synced
-    /// lines), `.drakkar/workspace/` while Drakkar carries it and no machine shares it, then the copied (the default
-    /// rules that find something, then the rest), each in the list's order. A preset shows only while the machine has
-    /// it; a line that names `.drakkar/workspace/` never shows. With `order`, the lines keep the places it gives them
-    /// in their part, and the ones it lacks go last.
+    /// The shared lines show `.drakkar/workspace/` among them while it is shared; the own list shows the presets the
+    /// project keeps out of git without a line of their own, and `.drakkar/workspace/` while Drakkar carries it and no
+    /// machine shares it. A preset shows only while the machine has it; a line that names `.drakkar/workspace/` never
+    /// shows. With `order`, the lines keep the places it gives them in their group, and the ones it lacks go last.
     ///
     /// - Parameters:
     ///   - lines: The lines of the machine's own list, in the order they were read or added.
@@ -57,7 +56,7 @@ extension WorkspaceSettingsForm {
             row.isShared = true
             return row
         }
-        return ordered(marked, by: order) + ordered(ownRows, by: order)
+        return arranged(marked, order: order) + arranged(ownRows, order: order)
     }
 
     /// The lines an agent asked every machine to keep the same, as the shared lines show them, each waiting for Allow.
@@ -74,17 +73,76 @@ extension WorkspaceSettingsForm {
             }
     }
 
-    /// `rows` in the places `order` gives them, the ones it lacks last in their order; as they are without `order`.
-    private static func ordered(_ rows: [WorkspaceCopyRow], by order: [String]?) -> [WorkspaceCopyRow] {
-        guard let order else { return rows }
-        let places = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        return rows.enumerated()
-            .sorted { lhs, rhs in
-                let left = places[lhs.element.orderKey] ?? order.count
-                let right = places[rhs.element.orderKey] ?? order.count
-                return left == right ? lhs.offset < rhs.offset : left < right
+    /// The lines of one group in the order the card shows them, each under the line whose folder holds it.
+    ///
+    /// Folders come first, then files, each by name ignoring case and the closing `/`, names starting with `.` first:
+    /// the hidden folders and files a project keeps together at the top of each part. A line inside the folder of another line of the group stands right under it, a step in,
+    /// by the rest of its path (``WorkspaceCopyRow/shortName``); the nearest folder holds it. With `order`, taken when
+    /// the card opened, the lines keep the places it gives them and the ones it lacks go last, so nothing moves while
+    /// the card is open; a line stands under its folder only while nothing else came between them.
+    ///
+    /// - Parameters:
+    ///   - rows: The lines of the group, in the order they were read or added.
+    ///   - order: The places of the lines, by ``WorkspaceCopyRow/orderKey``; `nil` for the order above.
+    /// - Returns: The rows top to bottom, with their steps and short names.
+    static func arranged(_ rows: [WorkspaceCopyRow], order: [String]?) -> [WorkspaceCopyRow] {
+        let paths = rows.map { WorkspaceCopyList.normalizedPath($0.pattern) }
+        // The nearest folder line holding each line.
+        let parents: [Int?] = rows.indices.map { index in
+            rows.indices
+                .filter { other in
+                    other != index && rows[other].namesFolder && paths[index] != paths[other]
+                        && WorkspaceCopyList.path(paths[index], isIn: paths[other])
+                }
+                .max { paths[$0].count < paths[$1].count }
+        }
+        // The path of a line from its folder's, without slashes around.
+        func rest(_ index: Int) -> String {
+            parents[index].map { String(paths[index].dropFirst(paths[$0].count + 1)) } ?? paths[index]
+        }
+        let sequence: [Int]
+        if let order {
+            let places = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+            sequence = rows.indices.sorted { lhs, rhs in
+                let left = places[rows[lhs].orderKey] ?? order.count
+                let right = places[rows[rhs].orderKey] ?? order.count
+                return left == right ? lhs < rhs : left < right
             }
-            .map(\.element)
+        } else {
+            func sorted(_ indices: [Int]) -> [Int] {
+                indices.sorted { lhs, rhs in
+                    let (left, right) = (rows[lhs], rows[rhs])
+                    if left.namesFolder != right.namesFolder { return left.namesFolder }
+                    let (leftKey, rightKey) = (sortKey(rest(lhs)), sortKey(rest(rhs)))
+                    return leftKey == rightKey ? lhs < rhs : leftKey < rightKey
+                }
+            }
+            var walked: [Int] = []
+            func walk(_ parent: Int?) {
+                for index in sorted(rows.indices.filter { parents[$0] == parent }) {
+                    walked.append(index)
+                    walk(index)
+                }
+            }
+            walk(nil)
+            sequence = walked
+        }
+        // The lines a row stands under, nearest last: each a step in from the one before.
+        var chain: [Int] = []
+        return sequence.map { index in
+            while let last = chain.last, last != parents[index] { chain.removeLast() }
+            var row = rows[index]
+            row.depth = chain.count
+            // A folder keeps the `/` its title has.
+            row.shortName = chain.isEmpty ? nil : rest(index) + (row.title.hasSuffix("/") ? "/" : "")
+            chain.append(index)
+            return row
+        }
+    }
+
+    /// The key a path without slashes around sorts by: one starting with `.` first, then the path ignoring case.
+    private static func sortKey(_ path: String) -> String {
+        path.hasPrefix(".") ? "0" + path.dropFirst().lowercased() : "1" + path.lowercased()
     }
 
     /// The presets Add file or folder suggests (``CopyListFacts/suggestedPresets(for:)``), as the synced
@@ -112,12 +170,14 @@ extension WorkspaceSettingsForm {
     /// shared ones; a folder is written `name/`.
     ///
     /// A path the list already shows is left out, a preset synced without a line among them; so is
-    /// `.drakkar/workspace/`, which Drakkar brings itself, and anything outside `root`.
+    /// `.drakkar/workspace/`, which Drakkar brings itself, anything outside `root`, and of the shared lines what
+    /// `isMachineOwn` says each machine keeps its own.
     static func addPicked(
         _ urls: [URL],
         root: URL,
         to draft: inout WorkspaceSettingsDraft,
-        shared: Bool = false
+        shared: Bool = false,
+        isMachineOwn: (String) -> Bool = { _ in false }
     ) {
         let base = root.standardizedFileURL.path(percentEncoded: false)
         for url in urls {
@@ -126,7 +186,9 @@ extension WorkspaceSettingsForm {
             var relative = String(path.dropFirst(base.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             guard !relative.isEmpty else { continue }
             if url.hasDirectoryPath { relative += "/" }
-            guard draft.row(relative) == nil, !WorkspaceConfig.namesDrakkarFolder(relative) else { continue }
+            guard draft.row(relative) == nil, !WorkspaceConfig.namesDrakkarFolder(relative),
+                !shared || !isMachineOwn(relative)
+            else { continue }
             draft.addRow(relative, mode: .copy, shared: shared)
         }
     }
@@ -372,6 +434,50 @@ extension WorkspaceSettingsForm {
     /// What Share with all machines… says at its right, grey, once everything it offers is shared.
     static let allPartsSharedNote = "all shared"
 
+    /// What stands under an agent's settings folder of the machine's own files when none of it may be shared, naming
+    /// what lies in it: `Nothing to share yet: settings.local.json and worktrees/ stay on each machine.`; the same is
+    /// the tooltip of its greyed-out Share with all machines….
+    static func nothingToShareNote(_ names: [String]) -> String {
+        switch names.count {
+        case 0: "Nothing to share yet."
+        case 1: "Nothing to share yet: \(names[0]) stays on each machine."
+        default: "Nothing to share yet: \(SharedFilesRunner.sentence(names)) stay on each machine."
+        }
+    }
+
+    /// What Share with all machines… of an agent's settings folder says at its right, grey, when none of it may be
+    /// shared.
+    static let nothingToShareItemNote = "nothing to share"
+
+    /// What Share with all machines says at its right, grey, for what each machine keeps its own.
+    static let machineOwnItemNote = "each machine's own"
+
+    /// Why a line each machine keeps its own is never shared: the tooltip of its name and of its greyed-out Share with
+    /// all machines. `settings.local.json is Claude Code's own on each machine: its permissions and paths.`
+    ///
+    /// - Parameters:
+    ///   - own: What of each machine's own the line names.
+    ///   - isFolder: True when the line names a folder, which the text ends with `/`.
+    ///   - path: The line's path: one deeper than the own part names that part as a folder.
+    /// - Returns: The sentence.
+    static func machineOwnHint(_ own: MachineOwnLine, isFolder: Bool, path: String? = nil) -> String {
+        switch own {
+        case .settingsFolder(let folder):
+            return "\(folder.shownPath) holds each machine's own settings and agent copies."
+        case .ownPart(let folder, let name):
+            // A line deeper than the own part, `.claude/worktrees/x.txt`, lies in a folder of that name.
+            let whole = folder.path + "/" + name
+            let deeper = path.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/")) != whole } ?? false
+            let shown = isFolder || deeper ? name + "/" : name
+            let lead = "\(shown) is \(folder.reader)'s own on each machine"
+            return folder.ownNotes[name].map { "\(lead): \($0)." } ?? lead + "."
+        case .git:
+            return "Git's own folder is each machine's own."
+        case .agentCopies(let folder):
+            return "\(folder)/ holds the agents' copies, each machine's own."
+        }
+    }
+
     /// The title of Share parts of `.claude/`, the folder following in mono.
     static let sharePartsTitle = "Share parts of"
     /// Its first line.
@@ -517,7 +623,8 @@ extension CopyRow {
             canSync: disk.canSync(path),
             isVisibleToGit: mode == .sync ? disk.facts.isVisibleToGit(path) : !visiblePaths.isEmpty,
             awaitsAllow: mode == .sync ? disk.facts.awaitsAllow(path) : disk.facts.awaitsAllow(copyLine: path),
-            visiblePaths: visiblePaths
+            visiblePaths: visiblePaths,
+            isFolder: isFolder
         )
     }
 }

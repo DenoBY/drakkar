@@ -18,15 +18,25 @@ package struct AgentSettingsFolder: Sendable, Hashable {
     package var leading: [String]
     /// What in it stays each machine's own whatever is shared, by name: `settings.local.json`, `worktrees`.
     package var machineOwn: Set<String>
+    /// What some of ``machineOwn`` hold, by name, for the user: `its permissions and paths` of `settings.local.json`.
+    package var ownNotes: [String: String]
     /// The agent that reads it (``AgentFileSet/agent``), such as `claude`.
     package var agent: String
     /// The program that reads it (``AgentFileSet/reader``), such as `Claude Code`.
     package var reader: String
 
-    package init(path: String, leading: [String], machineOwn: Set<String>, agent: String, reader: String) {
+    package init(
+        path: String,
+        leading: [String],
+        machineOwn: Set<String>,
+        ownNotes: [String: String] = [:],
+        agent: String,
+        reader: String
+    ) {
         self.path = path
         self.leading = leading
         self.machineOwn = machineOwn
+        self.ownNotes = ownNotes
         self.agent = agent
         self.reader = reader
     }

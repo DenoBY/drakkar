@@ -71,6 +71,30 @@ extension WorkspaceSettingsMachines {
         return parts.isEmpty ? nil : parts
     }
 
+    /// What lies in the settings folder `row` on the machines when none of it may be shared, as a list names it:
+    /// `settings.local.json` and `worktrees/`, each machine's own; `nil` until the machines are read, on one machine,
+    /// for any other line, and while there is something to share or shared.
+    func nothingToShare(of row: WorkspaceCopyRow) -> [String]? {
+        guard showsMachines, !foundParts.isEmpty, let folder = form.settingsFolder(of: row),
+            partChoices(of: folder).isEmpty
+        else { return nil }
+        var kinds: [String: Bool] = [:]
+        for (_, folders) in foundParts {
+            for (name, isFolder) in folders[folder.path] ?? [:] where name != ".git" { kinds[name] = isFolder }
+        }
+        return kinds.keys.sorted { $0.lowercased() < $1.lowercased() }.map { kinds[$0] == true ? $0 + "/" : $0 }
+    }
+
+    /// True when a drop of `row` on the other group does something: Keep on this machine only of a shared line; Share
+    /// with all machines of one that may be shared, or of an agent's settings folder while some of it no machine
+    /// shares yet.
+    func canDrop(_ row: WorkspaceCopyRow) -> Bool {
+        guard showsMachines else { return false }
+        if row.isShared { return form.canMove(row) }
+        if form.settingsFolder(of: row) != nil { return form.canMove(row) && partsToShare(of: row) != nil }
+        return form.canShare(row)
+    }
+
     /// What Add file or folder of the files every machine keeps the same suggests, as the synced lines they become:
     /// what the link under `.claude/` names, any machine having it and none sharing it yet; on one machine, what it
     /// has.

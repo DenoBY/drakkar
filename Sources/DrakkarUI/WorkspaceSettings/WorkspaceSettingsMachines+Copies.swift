@@ -145,13 +145,14 @@ extension WorkspaceSettingsMachines {
     /// Share with all machines of `row`, or a drop on the files on every machine: a line whose versions differ on the
     /// machines asks which one stays (``pendingQuestion``); one the same everywhere, or on one machine only, goes at once.
     ///
-    /// An agent's settings folder, such as `.claude/`, asks which of its folders go instead (``askToShareParts(of:)``).
+    /// An agent's settings folder, such as `.claude/`, asks which of its folders go instead (``askToShareParts(of:)``);
+    /// what each machine keeps its own does not go (``WorkspaceSettingsForm/canShare(_:)``).
     func askToShare(_ row: WorkspaceCopyRow) {
         if let folder = form.settingsFolder(of: row) {
             askToShareParts(of: folder)
             return
         }
-        guard form.canMove(row), !row.isShared else { return }
+        guard form.canShare(row) else { return }
         let form = form
         Task {
             let question = await readShareQuestion(of: row)

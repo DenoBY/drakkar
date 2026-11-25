@@ -39,8 +39,21 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var isAsked = false
     /// The files of a copied line git sees, which Ignore on this Mac hides; empty for a synced line.
     var visiblePaths: [String] = []
+    /// True for a line that names a folder, though its title may lack the `/`.
+    var isFolder = false
+    /// Steps under the line of its group whose folder holds it; 0 at the top.
+    var depth = 0
+    /// What the row shows under the line whose folder holds it, the rest of its path: `review.md` under `prompts/`;
+    /// `nil` at the top, where the row shows ``title``.
+    var shortName: String?
 
     var id: String { "\(kind.rawValue):\(pattern)" }
+
+    /// What the row shows: ``shortName`` under the line that holds it, else ``title``.
+    var shownName: String { shortName ?? title }
+
+    /// True for a folder: what it names is one, or its title ends with `/`.
+    var namesFolder: Bool { isFolder || title.hasSuffix("/") }
 
     /// Where the line keeps its place while the sheet is open: the same for both modes of a line.
     var orderKey: String { kind == .scripts ? WorkspaceSettingsForm.drakkarFolderTitle : Self.key(pattern) }
@@ -110,10 +123,13 @@ final class WorkspaceSettingsForm {
     var teardownMenuEntry: URL?
     let projectName: String
     let place: WorkspaceSettingsPlace
+    /// The agents' files: what of them each machine keeps its own.
+    @ObservationIgnored private let agents: AgentRegistry
 
     init(project: ProjectStore, place: WorkspaceSettingsPlace = .project) {
         self.project = project
         self.place = place
+        agents = project.agents
         draft = WorkspaceSettingsDraft(project.workspaceSettings())
         disk = CopyListDisk(
             presets: project.agents.presets,
@@ -407,9 +423,22 @@ final class WorkspaceSettingsForm {
         !row.isAsked && canEditShared && canEditCopy
     }
 
-    /// Share with all machines: `row` of the machine's own list goes to the end of the shared lines; Keep on this
-    /// machine only: a shared `row` goes to the end of this machine's own list, and the other machines stop copying
-    /// it.
+    /// True when `row` of the machine's own list can go to the files on every machine: it can move, and it is not
+    /// what each machine keeps its own (``machineOwn(_:)``).
+    func canShare(_ row: WorkspaceCopyRow) -> Bool {
+        !row.isShared && canMove(row) && machineOwn(row) == nil
+    }
+
+    /// What of each machine's own `row` names, such as `.claude/settings.local.json` or an agent's whole settings
+    /// folder: it never goes to the files on every machine (``AgentRegistry/machineOwn(_:)``, which the agent's
+    /// tools refuse too); `nil` for any other line and `.drakkar/workspace/`.
+    func machineOwn(_ row: WorkspaceCopyRow) -> MachineOwnLine? {
+        row.kind == .line ? agents.machineOwn(row.pattern) : nil
+    }
+
+    /// Share with all machines: `row` of the machine's own list goes to the end of the shared lines, unless each
+    /// machine keeps it its own (``canShare(_:)``); Keep on this machine only: a shared `row` goes to the end of this
+    /// machine's own list, and the other machines stop copying it.
     ///
     /// Nothing is sent or overwritten: a line another machine keeps of the same name becomes this one there, and the
     /// shared line then says where it differs.
@@ -418,7 +447,7 @@ final class WorkspaceSettingsForm {
     ///   - row: The line, or `.drakkar/workspace/`.
     ///   - shared: True to share it, false to keep it on this machine only.
     func move(_ row: WorkspaceCopyRow, shared: Bool) {
-        guard canMove(row), row.isShared != shared else { return }
+        guard shared ? canShare(row) : row.isShared && canMove(row) else { return }
         if shared { draft.share(row.pattern) } else { draft.keepOwn(row.pattern) }
         copyListEdited()
         // It goes last in its new part.
@@ -440,7 +469,7 @@ final class WorkspaceSettingsForm {
     /// goes to the end of the shared lines, synced, a line of the machine's own list of its name with it; the settings
     /// folder stays the machine's own.
     func sharePart(_ path: String) {
-        guard canEditShared, !draft.isShared(path) else { return }
+        guard canEditShared, !draft.isShared(path), agents.machineOwn(path) == nil else { return }
         draft.share(path)
         if !draft.isShared(path) { draft.addRow(path, mode: .sync, shared: true) }
         copyListEdited()
@@ -522,7 +551,8 @@ final class WorkspaceSettingsForm {
     /// shared ones (``addPicked(_:root:to:shared:)``).
     func addCopy(_ urls: [URL], shared: Bool = false) {
         guard shared ? canEditShared : canEditCopy, let root = project?.project.root else { return }
-        Self.addPicked(urls, root: root, to: &draft, shared: shared)
+        let agents = agents
+        Self.addPicked(urls, root: root, to: &draft, shared: shared) { agents.machineOwn($0) != nil }
         copyListEdited()
         Task { await refreshFacts() }
     }

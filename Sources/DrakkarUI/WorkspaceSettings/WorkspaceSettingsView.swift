@@ -9,7 +9,7 @@ import SwiftUI
 /// inset track.
 ///
 /// The card is 880 wide in two columns, FILES and COMMANDS 340 wide, while the window holds it.
-enum WorkspaceSettingsMetrics {
+package enum WorkspaceSettingsMetrics {
     static let width = Scale.length(470)
     /// The wide card: the copy list at the left, a divider, the column of the machine's settings at the right.
     static let wideWidth = Scale.length(880)
@@ -86,9 +86,13 @@ enum WorkspaceSettingsMetrics {
     static let infoWidth = Scale.length(320)
     /// The menu of Send of a line, and the chevron of Send ▾ that opens it.
     static let sendMenuWidth = Scale.length(240)
+    /// The widest it grows to show an item whole with the note at its right: `nothing to share`.
+    static let sendMenuMaxWidth = Scale.length(360)
     /// A press moves this far before a line follows the pointer; its copy stands this far right of the pointer.
     static let dragThreshold: CGFloat = 4
     static let ghostOffset = Scale.length(10)
+    /// A line inside the folder of another line stands this far in under it, as the Files tree's steps.
+    package static let treeIndent = FilesMetrics.treeIndent
     static let sendChevron: CGFloat = 9
 }
 
@@ -160,6 +164,8 @@ struct WorkspaceSettingsView: View {
     @State private var menuRow: WorkspaceCopyRow.ID?
     /// The line being dragged to the other group, while it is.
     @State private var drag: CopyDrag?
+    /// The cursor pushed while a line is dragged: the closed hand, or not allowed over a group it cannot go to.
+    @State private var dragCursor: NSCursor?
     /// The boxes of the shared lines and of the machine's own, in ``filesSpace``.
     @State private var sharedBox: CGRect = .zero
     @State private var ownBox: CGRect = .zero
@@ -313,6 +319,8 @@ struct WorkspaceSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .coordinateSpace(.named(Self.filesSpace))
         .overlay(alignment: .topLeading) { dragGhost }
+        // Gone mid-drag, the card hears no end of it: the cursor and the held line go with it.
+        .onDisappear { endDrag() }
     }
 
     /// Where the machine's settings are, its commands and its language servers, under `COMMANDS`.
@@ -794,7 +802,7 @@ struct WorkspaceSettingsView: View {
     /// One group of lines in its box, with Add file or folder at its end; the box a dragged line would go to is lit.
     private func copyBox(_ rows: [WorkspaceCopyRow], shared: Bool) -> some View {
         let canAdd = shared ? form.canEditShared : form.canEditCopy
-        let isDropTarget = drag.map { $0.row.isShared != shared && $0.target == shared } ?? false
+        let isDropTarget = drag.map { $0.row.isShared != shared && $0.target == shared && $0.canDrop } ?? false
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 copyRow(row)
@@ -907,7 +915,11 @@ struct WorkspaceSettingsView: View {
                     .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
                     .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
             }
-            if let parts = machines.partsToShare(of: row) { sharePartsLine(row, parts) }
+            if let parts = machines.partsToShare(of: row) {
+                sharePartsLine(row, parts)
+            } else if let own = machines.nothingToShare(of: row) {
+                nothingToShareLine(own)
+            }
             if row.isVisibleToGit { visibleToGitLine(row) }
             if row.isAsked { askedLine(row) }
         }
@@ -975,6 +987,19 @@ struct WorkspaceSettingsView: View {
         .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
     }
 
+    /// `Nothing to share yet: settings.local.json and worktrees/ stay on each machine.` under `.claude/` of the
+    /// machine's own files, when all that lies in it is each machine's own.
+    private func nothingToShareLine(_ own: [String]) -> some View {
+        Text(WorkspaceSettingsForm.nothingToShareNote(own))
+            .font(fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize))
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, WorkspaceSettingsMetrics.copyRowInsets.leading)
+            .padding(.trailing, WorkspaceSettingsMetrics.copyRowInsets.trailing)
+            .padding(.bottom, WorkspaceSettingsMetrics.visibleBottom)
+    }
+
     /// The menu of `row` at `point` of `window`, the row lit while it is open: Choose… and Keep on this machine only for
     /// a shared line; Send to each other machine and Share with all machines for one of the machine's
     /// own.
@@ -1009,18 +1034,31 @@ struct WorkspaceSettingsView: View {
                 let parts = machines.partChoices(of: folder)
                 share.isEnabled = parts.contains { !$0.isShared }
                 if !parts.isEmpty, !share.isEnabled { share.note = WorkspaceSettingsForm.allPartsSharedNote }
+                if let own = machines.nothingToShare(of: row) {
+                    share.note = WorkspaceSettingsForm.nothingToShareItemNote
+                    share.hint = WorkspaceSettingsForm.nothingToShareNote(own)
+                }
             } else {
                 share = MenuItem(WorkspaceSettingsForm.shareTitle, hint: WorkspaceSettingsForm.shareHint) {
                     machines.askToShare(row)
                 }
-                share.isEnabled = form.canMove(row)
+                share.isEnabled = form.canShare(row)
+                if let own = form.machineOwn(row) {
+                    share.note = WorkspaceSettingsForm.machineOwnItemNote
+                    share.hint = WorkspaceSettingsForm.machineOwnHint(own, isFolder: row.namesFolder, path: row.pattern)
+                }
             }
             if !entries.isEmpty { entries.append(.divider) }
             entries.append(.item(share))
         }
         let menuRow = $menuRow
         menuRow.wrappedValue = row.id
-        PopupMenu(entries, width: WorkspaceSettingsMetrics.sendMenuWidth)
+        let items = entries.compactMap { entry -> MenuItem? in if case .item(let item) = entry { item } else { nil } }
+        let width = PopupMenu.width(
+            fitting: items,
+            in: WorkspaceSettingsMetrics.sendMenuWidth...WorkspaceSettingsMetrics.sendMenuMaxWidth
+        )
+        PopupMenu(entries, width: width)
             .show(in: window, anchor: nil, placement: .at(point)) { menuRow.wrappedValue = nil }
     }
 
@@ -1036,16 +1074,15 @@ struct WorkspaceSettingsView: View {
                 guard isSplit, form.canMove(row) else { return }
                 let target: Bool? =
                     sharedBox.contains(value.location) ? true : ownBox.contains(value.location) ? false : nil
-                // The closed hand while a line is held, as macOS shows a drag.
-                if drag == nil { NSCursor.closedHand.push() }
-                drag = CopyDrag(row: row, point: value.location, target: target)
+                let canDrop = machines.canDrop(row)
+                // The closed hand while a line is held, as macOS shows a drag; not allowed over the other group when
+                // a drop there would do nothing.
+                showDragCursor(target == !row.isShared && !canDrop ? .operationNotAllowed : .closedHand)
+                drag = CopyDrag(row: row, point: value.location, target: target, canDrop: canDrop)
             }
             .onEnded { value in
-                defer {
-                    if drag != nil { NSCursor.pop() }
-                    drag = nil
-                }
-                guard isSplit, form.canMove(row) else { return }
+                defer { endDrag() }
+                guard isSplit, form.canMove(row), machines.canDrop(row) else { return }
                 if !row.isShared, sharedBox.contains(value.location) {
                     machines.askToShare(row)
                 } else if row.isShared, ownBox.contains(value.location) {
@@ -1054,11 +1091,25 @@ struct WorkspaceSettingsView: View {
             }
     }
 
+    /// Shows `cursor` while a line is dragged in place of the one pushed before; `nil` takes it off.
+    private func showDragCursor(_ cursor: NSCursor?) {
+        guard cursor !== dragCursor else { return }
+        if dragCursor != nil { NSCursor.pop() }
+        cursor?.push()
+        dragCursor = cursor
+    }
+
+    /// Ends a drag of a line: its cursor goes, and the line stands where it was.
+    private func endDrag() {
+        showDragCursor(nil)
+        drag = nil
+    }
+
     /// The copy of the dragged line under the pointer, as a pane's while it is dragged.
     @ViewBuilder
     private var dragGhost: some View {
         if let drag {
-            Text(drag.row.title)
+            Text(drag.row.shownName)
                 .font(fonts.mono)
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .lineLimit(1)
@@ -1140,12 +1191,12 @@ struct WorkspaceSettingsView: View {
     private func copyLine(_ row: WorkspaceCopyRow, status: String?) -> some View {
         HStack(spacing: DesignTokens.Space.s10) {
             HStack(spacing: DesignTokens.Space.s10) {
-                Text(row.title)
+                Text(row.shownName)
                     .font(fonts.mono)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .help(machines.sameHint(of: row) ?? "")
+                    .help(nameHint(of: row))
                 // The name gives way first.
                 if let status { statusView(row, text: status).fixedSize() }
                 Spacer(minLength: 0)
@@ -1205,8 +1256,23 @@ struct WorkspaceSettingsView: View {
                 }
             }
         }
+        // A line inside another's folder stands a step in per level; its label, modes and × stay in their columns.
+        .padding(.leading, WorkspaceSettingsMetrics.treeIndent * CGFloat(row.depth))
         .padding(WorkspaceSettingsMetrics.copyRowInsets)
         .frame(height: WorkspaceSettingsMetrics.copyRowHeight)
+    }
+
+    /// The tooltip of a line's name: why each machine keeps it its own, else under its folder the whole path, and
+    /// where a shared one is the same.
+    private func nameHint(of row: WorkspaceCopyRow) -> String {
+        switch isSplit && !row.isShared ? form.machineOwn(row) : nil {
+        // The settings folder whole says under it what of it is the machine's own.
+        case .settingsFolder?, nil: break
+        case let own?: return WorkspaceSettingsForm.machineOwnHint(own, isFolder: row.namesFolder, path: row.pattern)
+        }
+        let same = machines.sameHint(of: row)
+        guard row.depth > 0 else { return same ?? "" }
+        return same.map { "\(row.title)\n\($0)" } ?? row.title
     }
 
     /// `copy | sync` of a line; sync is greyed out, with why on hover, for a line it cannot be.
@@ -1432,6 +1498,9 @@ struct CopyDrag: Equatable {
     var point: CGPoint
     /// The group a drop now goes to: true for the shared lines, false for the machine's own, `nil` for neither.
     var target: Bool?
+    /// True when a drop on the other group does something (``WorkspaceSettingsMachines/canDrop(_:)``): only then it
+    /// is lit.
+    var canDrop = true
 }
 
 /// Add file or folder at the end of a group of the files, its menu opening under it.

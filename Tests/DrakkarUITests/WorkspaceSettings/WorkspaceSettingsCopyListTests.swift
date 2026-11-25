@@ -90,14 +90,16 @@ struct WorkspaceSettingsCopyListTests {
     @Test("The presets the project keeps out of git are synced lines tagged claude; a copied folder says folder")
     func defaultPresets() {
         let rows = Self.rows([Self.copied("Vendor/")])
-        #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "Vendor/"])
-        #expect(rows.map(\.mode) == [.sync, .sync, .copy])
-        #expect(rows.map { $0.preset?.agent } == ["claude", "claude", nil])
-        #expect(rows.map(\.meta) == ["", "", "folder"])
+        #expect(rows.map(\.title) == [".claude/", "Vendor/", "CLAUDE.md"])
+        #expect(rows.map(\.mode) == [.sync, .copy, .sync])
+        #expect(rows.map { $0.preset?.agent } == ["claude", nil, "claude"])
+        #expect(rows.map(\.meta) == ["", "folder", ""])
         #expect(rows.map(\.canSync) == [true, true, true])
     }
 
-    @Test("Synced lines, .drakkar/workspace/, then the default rules that find something and the lines added")
+    @Test(
+        "Folders, .drakkar/workspace/ among them, then files, each by name; a default rule only if it finds something"
+    )
     func order() {
         let rows = Self.rows(
             [
@@ -106,8 +108,8 @@ struct WorkspaceSettingsCopyListTests {
             ],
             carries: true
         )
-        #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", ".drakkar/workspace/", ".env*", "Vendor/"])
-        #expect(rows.map(\.kind) == [.line, .line, .line, .scripts, .line, .line])
+        #expect(rows.map(\.title) == [".claude/", ".drakkar/workspace/", "docs/", "Vendor/", ".env*", "CLAUDE.md"])
+        #expect(rows.map(\.kind) == [.line, .scripts, .line, .line, .line, .line])
         #expect(rows[4].meta == "2 files")
     }
 
@@ -115,7 +117,7 @@ struct WorkspaceSettingsCopyListTests {
     func sharedFirst() {
         let shared = SharedCopyList(copy: [".env*"], sync: ["docs"], drakkarFolder: true)
         let rows = Self.rows([Self.copied(".env*"), Self.copied("Vendor/")], carries: true, shared: shared)
-        #expect(rows.map(\.title) == ["docs/", ".drakkar/workspace/", ".env*", "CLAUDE.md", ".claude/", "Vendor/"])
+        #expect(rows.map(\.title) == [".drakkar/workspace/", "docs/", ".env*", ".claude/", "Vendor/", "CLAUDE.md"])
         #expect(rows.map(\.isShared) == [true, true, true, false, false, false])
         // Shared, `.drakkar/workspace/` stands there only.
         #expect(rows.filter { $0.kind == .scripts }.count == 1)
@@ -125,16 +127,14 @@ struct WorkspaceSettingsCopyListTests {
     func keepsPlace() {
         let loaded = Self.rows([Self.copied("Vendor/"), Self.synced("docs")])
         let order = loaded.map(\.orderKey)
-        #expect(loaded.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", "Vendor/"])
-        let edited = Self.rows(
-            [Self.synced("Vendor"), Self.copied("docs/"), Self.copied(".claude"), Self.copied("notes/")],
-            order: order
-        )
-        #expect(edited.map(\.title) == ["CLAUDE.md", ".claude/", "docs/", "Vendor/", "notes/"])
-        #expect(edited.map(\.mode) == [.sync, .copy, .copy, .sync, .copy])
+        #expect(loaded.map(\.title) == [".claude/", "docs/", "Vendor/", "CLAUDE.md"])
+        let lines = [Self.synced("Vendor"), Self.copied("docs/"), Self.copied(".claude"), Self.copied("notes/")]
+        let edited = Self.rows(lines, order: order)
+        #expect(edited.map(\.title) == [".claude/", "docs/", "Vendor/", "CLAUDE.md", "notes/"])
+        #expect(edited.map(\.mode) == [.copy, .copy, .sync, .sync, .copy])
         // Reopened, the list is in the usual order again.
-        let reopened = Self.rows([Self.synced("Vendor"), Self.copied("docs/"), Self.copied(".claude")])
-        #expect(reopened.map(\.title) == ["CLAUDE.md", "Vendor/", "docs/", ".claude/"])
+        let reopened = Self.rows(lines)
+        #expect(reopened.map(\.title) == [".claude/", "docs/", "notes/", "Vendor/", "CLAUDE.md"])
     }
 
     @Test("Synced only for one path git ignores; the greyed-out segment says how to sync it")
@@ -164,9 +164,9 @@ struct WorkspaceSettingsCopyListTests {
         facts.presets[2] = PresetFacts(preset: facts.presets[2].preset, exists: true, isIgnored: false)
         facts.visibleToGit = ["CLAUDE.local.md", "notes"]
         let rows = Self.rows([Self.copied("Vendor/"), Self.synced("notes"), Self.copied("one*")], facts: facts)
-        #expect(rows.map(\.title) == ["CLAUDE.md", ".claude/", "CLAUDE.local.md", "notes/", "Vendor/", "one*"])
-        #expect(rows.map(\.isVisibleToGit) == [false, false, true, true, false, false])
-        #expect(rows[2].mode == .sync && !rows[2].canSync)
+        #expect(rows.map(\.title) == [".claude/", "notes/", "Vendor/", "CLAUDE.local.md", "CLAUDE.md", "one*"])
+        #expect(rows.map(\.isVisibleToGit) == [false, true, false, true, false, false])
+        #expect(rows[3].mode == .sync && !rows[3].canSync)
         // Copied, the line is asked about by the files it brings, which git does not see here.
         let copied = Self.rows([Self.copied("CLAUDE.local.md")], facts: facts)
         #expect(copied.first { $0.title == "CLAUDE.local.md" }?.isVisibleToGit == false)
@@ -307,6 +307,64 @@ struct WorkspaceSettingsCopyListTests {
         ]
         WorkspaceSettingsForm.addPicked(urls, root: root, to: &draft)
         #expect(draft.rows == [Self.copied("Vendor/"), Self.copied("docs/"), Self.copied(".env.local")])
+        // Of the shared lines, what each machine keeps its own is left out.
+        let own = [root.appending(path: ".claude/settings.local.json"), root.appending(path: "notes.md")]
+        WorkspaceSettingsForm.addPicked(own, root: root, to: &draft, shared: true) {
+            Self.agents.machineOwn($0) != nil
+        }
+        #expect(draft.sharedRows.map(\.path) == ["notes.md"])
+    }
+
+    /// A line of a group as ``WorkspaceSettingsForm/arranged(_:order:)`` takes it: a folder ends with `/`.
+    private static func line(_ path: String) -> WorkspaceCopyRow {
+        WorkspaceCopyRow(pattern: path, title: path, kind: path == ".drakkar/workspace/" ? .scripts : .line)
+    }
+
+    @Test("Folders, then files, by name ignoring case, dotted first; a line in another's folder stands under it")
+    func arranged() {
+        let shared = ["notes.md", "prompts/", "TODO.md", ".ai/", "prompts/review.md", "prompts/a/", "prompts/a/B.md"]
+        let rows = WorkspaceSettingsForm.arranged(shared.map(Self.line), order: nil)
+        #expect(
+            rows.map(\.title) == [
+                ".ai/", "prompts/", "prompts/a/", "prompts/a/B.md", "prompts/review.md", "notes.md", "TODO.md",
+            ]
+        )
+        #expect(rows.map(\.shownName) == [".ai/", "prompts/", "a/", "B.md", "review.md", "notes.md", "TODO.md"])
+        #expect(rows.map(\.depth) == [0, 0, 1, 2, 1, 0, 0])
+
+        let own = [
+            ".claude/", "CLAUDE.local.md", "docs/", ".drakkar/workspace/", ".claude/settings.local.json", "vendor/",
+            "node_modules/", ".env", ".env.testing", "Apps/",
+        ]
+        let ownRows = WorkspaceSettingsForm.arranged(own.map(Self.line), order: nil)
+        #expect(
+            ownRows.map(\.shownName) == [
+                ".claude/", "settings.local.json", ".drakkar/workspace/", "Apps/", "docs/", "node_modules/", "vendor/",
+                ".env", ".env.testing", "CLAUDE.local.md",
+            ]
+        )
+        #expect(ownRows.map(\.depth) == [0, 1, 0, 0, 0, 0, 0, 0, 0, 0])
+    }
+
+    @Test(
+        "While the card is open the lines keep their places: one added goes last, under its folder only right after it"
+    )
+    func arrangedKeepsPlaces() {
+        let lines = ["prompts/", "prompts/review.md", "notes.md"].map(Self.line)
+        let order = WorkspaceSettingsForm.arranged(lines, order: nil).map(\.orderKey)
+        let added = WorkspaceSettingsForm.arranged(
+            lines + [Self.line("prompts/new.md"), Self.line(".ai/")],
+            order: order
+        )
+        #expect(added.map(\.title) == ["prompts/", "prompts/review.md", "notes.md", "prompts/new.md", ".ai/"])
+        #expect(added.map(\.depth) == [0, 1, 0, 0, 0])
+        #expect(added.map(\.shortName) == [nil, "review.md", nil, nil, nil])
+        // Its folder gone, a line stands at the top by its whole path.
+        let removed = WorkspaceSettingsForm.arranged(Array(lines.dropFirst()), order: order)
+        #expect(removed.map(\.shownName) == ["prompts/review.md", "notes.md"])
+        // Opened again, each stands in its place.
+        let reopened = WorkspaceSettingsForm.arranged(lines + [Self.line("prompts/new.md")], order: nil)
+        #expect(reopened.map(\.shownName) == ["prompts/", "new.md", "review.md", "notes.md"])
     }
 
     @Test("What a line says: tag, what it finds, the modes and × on hover")
@@ -315,7 +373,7 @@ struct WorkspaceSettingsCopyListTests {
         #expect(WorkspaceSettingsForm.matchText(.files(1)) == "1 file")
         #expect(WorkspaceSettingsForm.matchText(.folder) == "folder")
         #expect(WorkspaceSettingsForm.matchText(.notFound) == "not found")
-        #expect(Self.rows([Self.copied("gone/")]).last?.meta == "not found")
+        #expect(Self.rows([Self.copied("gone/")]).first { $0.title == "gone/" }?.meta == "not found")
         #expect(
             WorkspaceSettingsForm.modeHint(.copy) == "Copied when a workspace or agent copy is made; edits stay there"
         )
@@ -330,10 +388,10 @@ struct WorkspaceSettingsCopyListTests {
         )
         let rows = Self.rows([Self.copied("Vendor/")])
         #expect(
-            WorkspaceSettingsForm.removeHint(rows[1])
+            WorkspaceSettingsForm.removeHint(rows[0])
                 == "Stop syncing .claude/: new workspaces won't get it unless it's in git"
         )
-        #expect(WorkspaceSettingsForm.removeHint(rows[2]) == "Stop copying Vendor/")
+        #expect(WorkspaceSettingsForm.removeHint(rows[1]) == "Stop copying Vendor/")
         #expect(WorkspaceSettingsForm.suggestionHint == "Adds it as sync")
         #expect(WorkspaceSettingsForm.chooseFilesTitle == "Choose file or folder…")
     }
