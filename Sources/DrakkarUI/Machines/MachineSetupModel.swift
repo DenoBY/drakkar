@@ -339,6 +339,7 @@ package final class MachineSetupModel {
     package var method: ClaudeSignInMethod = .account {
         didSet {
             guard method != oldValue else { return }
+            signingIn = false
             signInSecret = ""
             if choosesSignIn { setting?.prepareSignIn(method) }
         }
@@ -354,6 +355,8 @@ package final class MachineSetupModel {
     package private(set) var secretFieldID = 0
     /// Why the last sign-in did not take, in the words of the server's Claude Code; `nil` once one is under way.
     package private(set) var signInFailure: String?
+    /// A sign-in is under way: the pasted secret stays in its field, which waits with its button for the answer.
+    package private(set) var signingIn = false
     package var syncInstructions = true
     package var syncConnections = true
 
@@ -450,7 +453,9 @@ package final class MachineSetupModel {
 
     /// Whether an optional step was left undone: its circle stays empty and it says `skipped`.
     package func isSkipped(_ step: SetupStep) -> Bool {
-        step.isOptional && leftUndone.contains(step) && !isDone(step)
+        // Git access whose checks still run is not skipped yet: an answer may tick it.
+        let checking = step == .git && hostings.contains { $0.access == .checking }
+        return step.isOptional && leftUndone.contains(step) && !isDone(step) && !checking
     }
 
     /// Whether a step is out of reach yet: greyed in the list, with no hover.
@@ -497,7 +502,7 @@ package final class MachineSetupModel {
         switch step {
         case .requirements: "Install"
         case .install, .git: "Continue"
-        case .signIn: choosesSignIn ? "Sign in" : "Continue"
+        case .signIn: choosesSignIn ? (signingIn ? "Signing in…" : "Sign in") : "Continue"
         case .project: pickedProject == Self.anotherProject ? "Continue" : "Add \(pickedProject ?? "project")…"
         case .done: "Done"
         }
@@ -508,7 +513,7 @@ package final class MachineSetupModel {
         // A fix still running on the server, such as apt-get, would race the install.
         case .requirements: !isBlocked && !requirements.contains { $0.fix == .running }
         case .install: isInstalled
-        case .signIn: !choosesSignIn || !signInSecret.trimmingCharacters(in: .whitespaces).isEmpty
+        case .signIn: !choosesSignIn || (!signingIn && !signInSecret.trimmingCharacters(in: .whitespaces).isEmpty)
         case .git, .done: true
         case .project: pickedProject != nil
         }
@@ -574,11 +579,13 @@ package final class MachineSetupModel {
         setting.addProject(pickedProject)
     }
 
-    /// Continue on Git access: the commits' name and email go to the server, when both are there.
+    /// Continue on Git access: the commits' name and email go to the server, when both are there, and each hosting not
+    /// checked yet is, so a key added there without Check access ticks the step rather than leaving it skipped.
     private func leaveGit(_ setting: any MachineSetting) {
         let name = commitName.trimmingCharacters(in: .whitespaces)
         let email = commitEmail.trimmingCharacters(in: .whitespaces)
         if !name.isEmpty, !email.isEmpty { setting.setIdentity(name: name, email: email) }
+        for hosting in hostings where hosting.access == .unchecked { checkAccess(hosting.host) }
         advance(to: .project)
     }
 
@@ -674,6 +681,7 @@ package final class MachineSetupModel {
     /// Keep this sign-in.
     package func keepSignIn() {
         changingSignIn = false
+        signingIn = false
         signInSecret = ""
         signInFailure = nil
         setting?.prepareSignIn(nil)
@@ -683,6 +691,7 @@ package final class MachineSetupModel {
     package func signedIn(_ signIn: ClaudeSignedIn) {
         signedIn = signIn
         changingSignIn = false
+        signingIn = false
         signInFailure = nil
         signInURL = nil
         signInSecret = ""
@@ -695,6 +704,7 @@ package final class MachineSetupModel {
 
     /// The sign-in did not take: why, in the words of the server's Claude Code.
     package func signInFailed(_ reason: String) {
+        signingIn = false
         signInFailure = reason
     }
 
@@ -723,10 +733,11 @@ package final class MachineSetupModel {
     /// Sign in of the card of Claude sign-in, by its button or ↵ in its field.
     package func signInNow() {
         let secret = signInSecret.trimmingCharacters(in: .whitespaces)
-        guard !secret.isEmpty, let setting else { return }
+        guard !secret.isEmpty, !signingIn, let setting else { return }
         signInFailure = nil
+        // The secret stays in its field until the server answers: signed in clears it, a failure leaves it to fix.
+        signingIn = true
         setting.signIn(method, secret: secret)
-        signInSecret = ""
     }
 
     /// Whether Done of the card can be clicked: Commits as wants both a name and an email.

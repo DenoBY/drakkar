@@ -92,7 +92,7 @@ struct MachineSetupModelTests {
         model.commitName = "Novak.J"
         model.commitEmail = "deno@example.com"
         model.confirm()
-        #expect(setting.calls == ["identity Novak.J deno@example.com"])
+        #expect(setting.calls == ["identity Novak.J deno@example.com", "access github.com"])
         #expect(model.step == .project)
     }
 
@@ -151,17 +151,21 @@ struct MachineSetupModelTests {
         model.confirm()
         #expect(setting.calls.last == "signIn token sk-ant-oat01-x")
         #expect(model.step == .signIn)
+        // The pasted token stays while the server answers; the button waits.
+        #expect(model.signInSecret == " sk-ant-oat01-x " && model.signingIn)
+        #expect(model.actionTitle == "Signing in…" && !model.canConfirm)
         model.signInFailed("Invalid token")
         #expect(model.signInFailure == "Invalid token")
+        #expect(!model.signingIn && model.canConfirm && model.signInSecret == " sk-ant-oat01-x ")
         model.syncConnections = false
         model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .token))
-        #expect(model.signInFailure == nil)
+        #expect(model.signInFailure == nil && model.signInSecret.isEmpty && !model.signingIn)
         #expect(setting.calls.last == "sync true false")
         #expect(model.step == .git)
         model.commitName = " Me "
         model.commitEmail = "me@example.com"
         model.confirm()
-        #expect(setting.calls.last == "identity Me me@example.com")
+        #expect(setting.calls.contains("identity Me me@example.com"))
         model.close()
         #expect(setting.calls.last == "close")
     }
@@ -212,6 +216,22 @@ struct MachineSetupModelTests {
         #expect(model.skipTitle == "Skip")
         model.skip()
         #expect(model.step == .project)
+    }
+
+    @Test("Continue on Git access checks the hostings not checked yet: a key added there ticks the step")
+    func continueChecksTheHostings() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        for _ in 0..<3 { model.confirm() }
+        #expect(model.step == .git)
+        model.confirm()
+        #expect(model.step == .project)
+        #expect(model.hostings.allSatisfy { $0.access == .checking })
+        #expect(setting.calls.contains { $0.hasPrefix("access ") })
+        #expect(!model.isSkipped(.git))
+        let host = model.hostings[0].host
+        model.accessChecked(host, .keyAccepted)
+        #expect(model.isPassed(.git))
     }
 
     @Test func theFirstProjectGoesOnAndTheSetupIsDone() {

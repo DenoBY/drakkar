@@ -228,14 +228,15 @@ struct SetupSignInWays: View {
             .foregroundStyle(Theme.Color.textPrimary.color)
             .focused($typing)
             .onSubmit { model.confirm() }
+            .disabled(model.signingIn)
             .id(model.secretFieldID)
             .padding(.horizontal, DesignTokens.Space.s10)
             .frame(height: DesignTokens.Size.field)
             .modifier(SettingsFieldBackground(focused: typing))
             if signsInBeside {
                 MachineButton(
-                    title: "Sign in",
-                    isEnabled: !model.signInSecret.trimmingCharacters(in: .whitespaces).isEmpty,
+                    title: model.signingIn ? "Signing in…" : "Sign in",
+                    isEnabled: !model.signingIn && !model.signInSecret.trimmingCharacters(in: .whitespaces).isEmpty,
                     small: true
                 ) { model.signInNow() }
             }

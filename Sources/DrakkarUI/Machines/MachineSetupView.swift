@@ -17,9 +17,6 @@ enum MachineSetupMetrics {
         bottom: Scale.length(8),
         trailing: Scale.length(10)
     )
-    /// The tallest the projects of First project stand before they scroll: with the rest of the step, the body's
-    /// least height.
-    static let projectsMaxHeight = Scale.length(280)
     static let hostingWidth = Scale.length(196)
     static let hostingRowHeight = Scale.length(48)
     static let pageWidth = Scale.length(100)
@@ -256,15 +253,8 @@ struct MachineSetupView: View {
     private var project: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
             Text("Put a project on the server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-            // Welcome may list dozens: they scroll inside the card rather than grow it past the window.
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
-                    ForEach(model.projects) { choice in projectRow(choice) }
-                }
-                .chromeScrollers()
-            }
-            .frame(maxHeight: MachineSetupMetrics.projectsMaxHeight)
-            .fixedSize(horizontal: false, vertical: true)
+            // Welcome may list dozens: the card's body scrolls them with the rest, no list cut off in a box of its own.
+            ForEach(model.projects) { choice in projectRow(choice) }
             anotherProject
             SetupNote("How it gets there is the next sheet: clone, send from this Mac, or a folder that's there.")
         }
