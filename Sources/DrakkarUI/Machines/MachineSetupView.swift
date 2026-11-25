@@ -87,7 +87,8 @@ struct MachineSetupView: View {
                 ForEach(model.requirements) { requirement in requirementRow(requirement) }
             }
             ForEach(model.unmet) { requirement in SetupFixBlock(model: model, requirement: requirement) }
-            if !model.unmet.isEmpty {
+            // A fix that is done leaves nothing to run by hand.
+            if model.unmet.contains(where: { $0.fix != .fixed }) {
                 HStack(spacing: 0) {
                     Text("Or run the commands yourself, then ").font(fonts.field)
                         .foregroundStyle(Theme.Color.textMuted.color)
