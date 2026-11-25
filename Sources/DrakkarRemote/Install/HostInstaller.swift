@@ -3,6 +3,13 @@ import Foundation
 
 /// Puts this Mac's build of the host on a machine; `RemoteHostClient` calls it when the machine has none.
 package protocol HostInstalling: Sendable {
+    /// Reads which host the machine's host folder belongs to, before anything goes there.
+    ///
+    /// - Returns: The host there, by the id its daemon answers with; `.unreadable` when the command did not run, as
+    ///   under a `ForceCommand` or a restricted shell.
+    /// - Throws: `HostInstallFailure.ssh` when the machine cannot be reached.
+    func installedHost() async throws(HostInstallFailure) -> InstalledHost
+
     /// Installs this build's `drakkar-host` on the machine, unless the same binary is there already.
     ///
     /// - Throws: `HostInstallFailure` when it cannot.
@@ -58,6 +65,17 @@ package actor HostInstaller: HostInstalling {
         }
         guard let check = ServerCheck(parsing: run.output) else { throw .failed(Self.lastLines(run.errors)) }
         return check
+    }
+
+    package func installedHost() async throws(HostInstallFailure) -> InstalledHost {
+        let run: RemoteRun
+        do {
+            run = try await shell.run(InstalledHost.command, input: [], limit: Self.checkLimit)
+        } catch {
+            throw .ssh(error)
+        }
+        // A shell that does not run it tells nothing of the folder: the install goes on as before.
+        return InstalledHost(parsing: run.output) ?? .unreadable
     }
 
     package func install() async throws(HostInstallFailure) {

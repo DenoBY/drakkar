@@ -181,6 +181,9 @@ actor CheckingInstaller: HostInstalling, ServerChecking {
         await session.check
     }
 
+    /// Tells nothing of the host folder: an install goes on.
+    func installedHost() async throws(HostInstallFailure) -> InstalledHost { .unreadable }
+
     func install() async throws(HostInstallFailure) {
         installs += 1
         if let failure { throw failure }

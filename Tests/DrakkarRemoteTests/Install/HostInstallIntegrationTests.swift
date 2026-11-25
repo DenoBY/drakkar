@@ -47,6 +47,10 @@ actor CountingInstaller: HostInstalling {
         self.installer = installer
     }
 
+    func installedHost() async throws(HostInstallFailure) -> InstalledHost {
+        try await installer.installedHost()
+    }
+
     func install() async throws(HostInstallFailure) {
         installs += 1
         try await installer.install()
@@ -81,7 +85,12 @@ struct HostInstallIntegrationTests {
         )
     }
 
-    func remote(_ link: SSHConnection, installer: (any HostInstalling)?, build: String) -> RemoteHostClient {
+    func remote(
+        _ link: SSHConnection,
+        installer: (any HostInstalling)?,
+        build: String,
+        expectedHost: HostID? = nil
+    ) -> RemoteHostClient {
         var configuration = RemoteHostClient.Configuration()
         configuration.backoff = Backoff(first: .milliseconds(100))
         let client = HostClient(
@@ -93,6 +102,7 @@ struct HostInstallIntegrationTests {
         )
         return RemoteHostClient(
             client: client,
+            expectedHost: expectedHost,
             link: link,
             installer: installer,
             systemEvents: TestSystemEvents(),
@@ -233,6 +243,80 @@ struct HostInstallIntegrationTests {
         // The session still runs from the old version: its folder stays.
         #expect(try await server.processes(of: binary(old), running: "session").count == 1)
         _ = try await newRemote.client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+        await newRemote.stop()
+        await server.stop()
+    }
+
+    /// Waits until the machine is online, and tells the host that answered.
+    func onlineHost(_ remote: RemoteHostClient) async -> InitializeResult? {
+        var answer: InitializeResult?
+        _ = await eventually(looks: 600, every: .milliseconds(100)) {
+            if case .online(let result) = await remote.status { answer = result }
+            if case .needsAttention = await remote.status { return true }
+            return answer != nil
+        }
+        return answer
+    }
+
+    /// Prints `sent` once a binary of any build went to the server, `none` before.
+    static let anyBinary = "[ -e ~/.drakkar-host/bin ] && echo sent || echo none"
+
+    /// The server reinstalled: the next build reads whose the host folder is before it sends anything, says another
+    /// host is there, and installs only once the user takes that host.
+    @Test(HangGuard(looks: 1500))
+    func reinstalledServerGetsNothingUntilItsHostIsTaken() async throws {
+        let server = try await fixture.server()
+        let old = fixture.current.build
+        let new = fixture.next.build
+        let oldLink = try link(to: server, build: old)
+        let oldInstaller = HostInstaller(shell: oldLink, binaries: fixture.current)
+        let oldRemote = remote(oldLink, installer: oldInstaller, build: old)
+        await oldRemote.start()
+        let first = try #require(await onlineHost(oldRemote))
+        // The folder is read as the daemon reads it.
+        #expect(try await oldInstaller.installedHost() == .host(first.hostId))
+        await oldRemote.stop()
+        for daemon in try await server.processes(of: binary(old), running: "daemon") {
+            _ = try await server.run("kill -9 \(daemon)")
+        }
+        _ = try await server.run("rm -rf ~/.drakkar-host")
+
+        // A clean server: no host there yet.
+        let newLink = try link(to: server, build: new)
+        let newInstaller = CountingInstaller(HostInstaller(shell: newLink, binaries: fixture.next))
+        let newRemote = remote(newLink, installer: newInstaller, build: new, expectedHost: first.hostId)
+        var statuses = newRemote.statusChanges.makeAsyncIterator()
+        await newRemote.start()
+        #expect(await statuses.next() == .connecting)
+        #expect(await statuses.next() == .needsAttention(.wrongHost(.init(id: nil))))
+        #expect(await newInstaller.installs == 0)
+        #expect(try await server.run(Self.anyBinary).trimmingCharacters(in: .whitespacesAndNewlines) == "none")
+
+        // Another Drakkar installed its host there meanwhile.
+        let otherLink = try link(to: server, build: old)
+        let otherInstaller = HostInstaller(shell: otherLink, binaries: fixture.current)
+        let otherRemote = remote(otherLink, installer: otherInstaller, build: old)
+        await otherRemote.start()
+        let second = try #require(await onlineHost(otherRemote))
+        #expect(second.hostId != first.hostId)
+        await otherRemote.stop()
+        #expect(await newRemote.attemptNow() == false)
+        #expect(await newRemote.status == .needsAttention(.wrongHost(.init(id: second.hostId))))
+        #expect(await newInstaller.installs == 0)
+        #expect(try await server.processes(of: binary(new), running: "daemon").isEmpty)
+
+        // Use this server: its host is updated to this build and answers with the id it had.
+        #expect(await newRemote.takeHost(second.hostId))
+        #expect(await newRemote.attemptNow())
+        let answer = await onlineHost(newRemote)
+        let taken = try #require(answer)
+        #expect(taken.hostId == second.hostId && taken.build == new)
+        #expect(await newInstaller.installs == 1)
+        // A link in place of the file, which the daemon refuses: the folder tells nothing.
+        _ = try await server.run("cd ~/.drakkar-host/state && mv host-id kept-id && ln -s kept-id host-id")
+        #expect(try await newInstaller.installedHost() == .unreadable)
+        _ = try await server.run("cd ~/.drakkar-host/state && rm host-id && mv kept-id host-id")
+        #expect(try await newInstaller.installedHost() == .host(second.hostId))
         await newRemote.stop()
         await server.stop()
     }

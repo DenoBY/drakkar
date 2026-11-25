@@ -210,11 +210,15 @@ package final class MachineStore {
     /// Takes `host` for the server named `name` in place of the host it had, as Use this server asks once Drakkar was
     /// installed there again: the server keeps its name, how ssh reaches it and its Sync; what lived in the old install
     /// — its setup, Claude sign-in and the facts its host told — goes, and the app forgets the places there.
-    package func takeNewHost(_ host: HostID, for name: String) {
-        guard let server = server(named: name), server.hostId != host.rawValue else { return }
+    ///
+    /// - Parameters:
+    ///   - host: The new install's host; `nil` while it has no id yet: the server takes the first that answers.
+    ///   - name: The server.
+    package func takeNewHost(_ host: HostID?, for name: String) {
+        guard let server = server(named: name), server.hostId != host?.rawValue else { return }
         let old = server.hostId.map(HostID.init(rawValue:))
         update(name) { server in
-            server.hostId = host.rawValue
+            server.hostId = host?.rawValue
             server.signInMethod = nil
             server.tokenSince = nil
             server.setupFinished = false

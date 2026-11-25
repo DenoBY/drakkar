@@ -25,11 +25,27 @@ extension ServerMachinesTests {
         )
         saved.signInMethod = "account"
         saved.setupCardDone = true
+        saved.known = ServerFacts(
+            system: "Ubuntu 24.04",
+            architecture: "aarch64",
+            hostBuild: "0.0.0+2c7ef7f",
+            claudeVersion: "2.1.96",
+            account: "me@example.com",
+            hasGitKey: true,
+            commits: "Me · me@example.com"
+        )
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .failed(.reinstalled) })
         let server = try #require(machines.model.servers.first)
         #expect(server.health.word == "Drakkar reinstalled")
+        // What the old install told is not the server's any more: only the build of the host that answers.
+        let detail = try #require(machines.model.details["HardBox"])
+        #expect(detail.hostVersion == "100")
+        #expect(detail.system == nil && detail.architecture == nil && detail.claude == nil)
+        #expect(detail.signIn == nil && detail.git == nil && detail.commits == nil)
+        #expect(server.rows(detail).map(\.label) == ["Drakkar host"])
+        #expect(!server.headline(detail).contains("Ubuntu") && !server.headline(detail).contains("aarch64"))
         #expect(!server.takesActions)
         #expect(server.tooltip(MachineDetail()) == "Drakkar was installed again on this server")
         let banner = try #require(server.banner(machines.model.details["HardBox"] ?? MachineDetail()))
@@ -67,6 +83,21 @@ extension ServerMachinesTests {
         #expect(machines.setup?.model.step == .requirements)
         machines.closeSetup(startingLink: false)
         await store.stop()
+    }
+
+    @Test func aServerWhoseFolderWasOnlyReadShowsNoVersionOfItsHost() {
+        var kept = MachineDetail()
+        kept.port = 2200
+        kept.hostVersion = "0.0.0+2c7ef7f"
+        kept.system = "Ubuntu 24.04"
+        kept.uptime = "3 days"
+        kept.git = .noKey
+        kept.sync = SyncFacts(connections: true, synced: nil, instructions: true)
+        let shown = ServerMachines.facts(of: .init(id: nil), keeping: kept)
+        #expect(shown.hostVersion == nil && shown.system == nil && shown.uptime == nil && shown.git == nil)
+        #expect(shown.port == 2200 && shown.sync == kept.sync)
+        let server = MachineSummary(name: "HardBox", address: "root@203.0.113.148", health: .failed(.reinstalled))
+        #expect(server.rows(shown).isEmpty)
     }
 
     @Test func useThisServerOfAServerThatDoesNotReadAsInstalledAgainDoesNothing() async throws {

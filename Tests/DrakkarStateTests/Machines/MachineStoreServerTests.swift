@@ -216,4 +216,25 @@ struct MachineStoreServerTests {
         await machines.stop()
         #expect(await list.list.servers.first?.hostId == "new-install")
     }
+
+    @Test func aNewInstallWithoutAnIdYetLeavesTheServerToTheFirstHostThatAnswers() async throws {
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        var server = SavedServer(name: "HardBox", address: "root@203.0.113.148", hostId: "old-install")
+        server.setupFinished = true
+        server.known = ServerFacts(hostBuild: "0.0.0+2c7ef7f")
+        machines.add(server, link: CountingLink())
+        var replaced: [HostID] = []
+        machines.onHostReplaced = { replaced.append($0) }
+
+        machines.takeNewHost(nil, for: "HardBox")
+
+        let taken = try #require(machines.server(named: "HardBox"))
+        #expect(taken.hostId == nil && taken.known == nil && !taken.setupFinished)
+        #expect(replaced == [HostID(rawValue: "old-install")])
+        #expect(machines.serverName(of: HostID(rawValue: "old-install")) == nil)
+        await machines.stop()
+    }
 }

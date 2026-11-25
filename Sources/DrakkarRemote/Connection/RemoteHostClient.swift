@@ -12,9 +12,10 @@ import Foundation
 ///   not come back every few seconds. Only the first connect and the user's Reconnect may ask; an
 ///   automatic reconnect that would ask stops with `signInNeeded` instead.
 /// - A host that answers with another `hostId` than the machine's is never online, until the user takes it for the
-///   machine (``takeHost(_:)``).
+///   machine (``takeHost(_:)``); a machine without one takes the first host that answers.
 /// - With an installer, a machine without this build's host, or whose host answers with another build, gets it
-///   installed (`updating`), and the next connect runs it: its daemon takes over from the old one by handover.
+///   installed (`updating`), and the next connect runs it: its daemon takes over from the old one by handover. A
+///   machine whose host folder is another host's, or no host's yet, gets nothing before the user takes that host.
 /// - Calls go through `client` in any status: while disconnected they fail with `offline` at once.
 package actor RemoteHostClient {
     /// Where the machine is, for its status in the window.
@@ -41,10 +42,24 @@ package actor RemoteHostClient {
         case ssh(SSHFailure)
         /// The host refused the handshake.
         case refused(HostError)
-        /// Another host answered: the address now leads to another server, or it was reinstalled.
-        case wrongHost(HostID)
+        /// Another host answered, or its folder is another host's: the address now leads to another server, or it was
+        /// reinstalled.
+        case wrongHost(AnotherHost)
         /// This build's host could not be installed.
         case install(HostInstallFailure)
+    }
+
+    /// The host at a machine's address in place of the machine's own.
+    package struct AnotherHost: Sendable, Hashable {
+        /// Its id; `nil` when none was made there yet, so the first host to start there makes one.
+        package var id: HostID?
+        /// Its build; `nil` when only its folder was read, before an install.
+        package var build: String?
+
+        package init(id: HostID?, build: String? = nil) {
+            self.id = id
+            self.build = build
+        }
     }
 
     /// How the attempts to reach a machine that does not answer go, for the strip that tells it.
@@ -87,8 +102,9 @@ package actor RemoteHostClient {
 
     private enum Outcome {
         case connected(InitializeResult, any HostTransport)
-        /// The machine has no host of this build, or one of another build answered.
-        case install
+        /// The machine has no host of this build, or one of another build answered; `confirmed` once that host's
+        /// handshake told it is the machine's.
+        case install(confirmed: Bool)
         /// A failure that trying again may get past, with what ssh told of it; `nil` when it told nothing.
         case retry(SSHFailure?)
         case attention(Problem)
@@ -189,11 +205,11 @@ package actor RemoteHostClient {
     ///
     /// The next attempt connects to it: ``reconnectNow()`` makes it.
     ///
-    /// - Parameter host: The host the user agreed to.
+    /// - Parameter host: The host the user agreed to; `nil` for the first host to start there, where none was yet.
     /// - Returns: Whether it was taken: false once another host answered since, or the client moved on.
-    package func takeHost(_ host: HostID) -> Bool {
-        guard case .needsAttention(.wrongHost(let answered)) = status, answered == host else { return false }
-        Self.log.notice("Server \(machine): takes the host that answered, \(host.rawValue.prefix(8))")
+    package func takeHost(_ host: HostID?) -> Bool {
+        guard case .needsAttention(.wrongHost(let answered)) = status, answered.id == host else { return false }
+        Self.log.notice("Server \(machine): takes the host that answered, \(Self.words(of: host))")
         expectedHost = host
         return true
     }
@@ -295,8 +311,8 @@ package actor RemoteHostClient {
             switch outcome {
             case .cancelled:
                 return
-            case .install:
-                guard await install(&state) else { return }
+            case .install(let confirmed):
+                guard await install(&state, confirmed: confirmed) else { return }
             case .attention(let problem):
                 await needsUser(problem, &state)
             case .retry(let failure):
@@ -339,16 +355,29 @@ package actor RemoteHostClient {
         for waiter in ended { waiter.continuation.resume(returning: connected) }
     }
 
-    /// Installs this build's host after a connect found none there, or another build.
+    /// Installs this build's host after a connect found none there, or another build; on a machine with a host of its
+    /// own, only where its folder is still that host's.
     ///
+    /// - Parameters:
+    ///   - state: The loop's state.
+    ///   - confirmed: Whether the host there already answered as the machine's.
     /// - Returns: `false` when the loop was cancelled meanwhile.
-    private func install(_ state: inout LoopState) async -> Bool {
+    private func install(_ state: inout LoopState, confirmed: Bool) async -> Bool {
         guard let installer, !state.installed else {
             await needsUser(state.installed ? .install(.notTakenUp) : .ssh(.commandNotFound), &state)
             return true
         }
-        publish(.updating)
         do {
+            // Megabytes of the binary would go for nothing to an install the user has not taken.
+            if !confirmed, let expectedHost,
+                let another = Self.another(try await installer.installedHost(), than: expectedHost)
+            {
+                guard !Task.isCancelled else { return false }
+                await needsUser(.wrongHost(another), &state)
+                return true
+            }
+            guard !Task.isCancelled else { return false }
+            publish(.updating)
             try await installer.install()
             state.installed = true
             (state.attempts, state.lost) = (0, nil)
@@ -361,6 +390,16 @@ package actor RemoteHostClient {
             }
         }
         return true
+    }
+
+    /// The host a machine's folder belongs to when it is not `expected`; `nil` when it is, or when the folder does not
+    /// tell, and the install goes on as before.
+    private static func another(_ installed: InstalledHost, than expected: HostID) -> AnotherHost? {
+        switch installed {
+        case .host(let id): id == expected ? nil : AnotherHost(id: id)
+        case .newID: AnotherHost(id: nil)
+        case .unreadable: nil
+        }
     }
 
     /// Shows the attempt about to start; after an install the machine stays `updating` until the connect to the new
@@ -395,22 +434,16 @@ package actor RemoteHostClient {
         }
         let result: InitializeResult
         do {
-            // Another host is hung up on before the client counts as connected: nothing waiting goes to it.
-            let handshake: HostClient.Handshake
-            if let expectedHost {
-                handshake = try await client.connect(over: transport, expecting: expectedHost)
-            } else {
-                handshake = .connected(try await client.connect(over: transport))
-            }
-            switch handshake {
+            switch try await handshake(over: transport) {
             case .connected(let answer): result = answer
-            case .anotherHost(let answer): return .attention(.wrongHost(answer.hostId))
+            case .anotherHost(let answer):
+                return .attention(.wrongHost(AnotherHost(id: answer.hostId, build: answer.build)))
             }
         } catch {
             // The channel may tell more than the handshake: no drakkar-host there, a refused key.
             let reason = await link.ended(transport)
             guard !Task.isCancelled else { return .cancelled }
-            if reason == .commandNotFound { return .install }
+            if reason == .commandNotFound { return .install(confirmed: false) }
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
             return error == .offline ? .retry(reason) : .attention(.refused(error))
         }
@@ -418,9 +451,21 @@ package actor RemoteHostClient {
         // this build's folder.
         if installer != nil, case .connected(_, .hostUpdateNeeded) = await client.state {
             await client.disconnect()
-            return .install
+            return .install(confirmed: true)
         }
         return .connected(result, transport)
+    }
+
+    /// Runs the handshake with the machine's host; another host is hung up on before the client counts as connected,
+    /// so nothing waiting goes to it.
+    ///
+    /// The first host to answer a machine without one is the machine's from now on: another one later is not taken
+    /// unasked.
+    private func handshake(over transport: any HostTransport) async throws(HostError) -> HostClient.Handshake {
+        if let expectedHost { return try await client.connect(over: transport, expecting: expectedHost) }
+        let answer = try await client.connect(over: transport)
+        if expectedHost == nil { expectedHost = answer.hostId }
+        return .connected(answer)
     }
 
     /// Waits until the client's connection ends.
@@ -471,6 +516,8 @@ package actor RemoteHostClient {
     /// - Returns: `true`: the next attempt is the user's.
     private func attention(_ problem: Problem) async -> Bool {
         publish(.needsAttention(problem))
+        // An attempt that led to an install ends here when the install stops for the user.
+        endAttempts(connected: false, through: attemptsStarted)
         if missedKick == .user {
             missedKick = nil
             return true
@@ -553,7 +600,12 @@ package actor RemoteHostClient {
     /// The machine as the log names it: the start of its host id, which holds no user data, unlike its name and
     /// address; `new` before its first install.
     private var machine: String {
-        expectedHost.map { "host \($0.rawValue.prefix(8))" } ?? "new host"
+        Self.words(of: expectedHost)
+    }
+
+    /// A host as the log names it: the start of its id, `new host` before it has one.
+    private static func words(of host: HostID?) -> String {
+        host.map { "host \($0.rawValue.prefix(8))" } ?? "new host"
     }
 
     /// Writes a change of where the machine is: each one once, as `publish` drops a status that did not change.
@@ -599,7 +651,7 @@ package actor RemoteHostClient {
         switch problem {
         case .ssh(let failure): "\(failure)"
         case .refused(let error): "\(error)"
-        case .wrongHost(let host): "host \(host.rawValue.prefix(8))"
+        case .wrongHost(let host): words(of: host.id)
         case .install(let failure): "\(failure)"
         }
     }

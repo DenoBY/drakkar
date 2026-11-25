@@ -8,10 +8,11 @@ import Foundation
 
 /// A server where Drakkar was installed again: its host answers with another id than the one the machine keeps.
 ///
-/// With sundial placed on the server, its state goes and its host ends, as a reinstall leaves it: Settings › Machines
-/// says Drakkar reinstalled with the red box, Use this server… asks what the server keeps and names sundial, Esc
-/// changes nothing; Use this server takes the new install: the machine keeps its name, connects to the new host, opens
-/// the setup again, and sundial has no place there any more.
+/// With sundial placed on the server, its host folder goes with this build's binary and a new host id stays, as a
+/// reinstall and another build's install leave it: Settings › Machines says Drakkar reinstalled with the red box at
+/// once, with nothing sent there and no version of the old host, Use this server… asks what the server keeps and names
+/// sundial, Esc changes nothing; Use this server takes the new install: the machine keeps its name, installs this
+/// build there, connects to the new host, opens the setup again, and sundial has no place there any more.
 enum ServerReinstalledScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -26,12 +27,13 @@ enum ServerReinstalledScenario {
             "Sources/DrakkarMachineLink/ServerMachines.swift",
             "Sources/DrakkarMachineLink/ServerMachines+Actions.swift",
             "Sources/DrakkarRemote/Connection/RemoteHostClient.swift",
+            "Sources/DrakkarRemote/Install/InstalledHost.swift",
             "Sources/DrakkarState/Machines/MachineStore.swift",
             "Sources/DrakkarState/Machines/AppStore+Places.swift",
         ),
         summary:
-            "Drakkar installed again on a Docker server: Settings › Machines says Drakkar reinstalled with its box, "
-            + "Use this server… asks what the server keeps and names the project placed there, Esc changes nothing; "
+            "Drakkar installed again on a Docker server: Settings › Machines says Drakkar reinstalled with its box "
+            + "before anything is sent there, without the old host's version; Use this server… asks what the server keeps and names the project placed there, Esc changes nothing; "
             + "Use this server takes the new install by its host id, connects to it and opens the setup again, and "
             + "the project's place there is forgotten",
         launches: 2,
@@ -94,8 +96,13 @@ enum ServerReinstalledScenario {
         }
 
         let settings = try await ServerConnectScenario.openMachines(from: window, server: server, s: s)
-        try await s.prepare("Drakkar installed again on \(server.name)") { try await server.reinstallHost() }
-        var installed = ""
+        try await s.step("Look at \(server.name)'s host") {
+        } expect: {
+            try s.check(s.ui.showsText("Drakkar host", in: settings), "the host's row", got: "not there")
+        }
+        let installed = try await s.prepare("Drakkar installed again on \(server.name)") {
+            try await server.reinstallHost()
+        }
         try await s.step("Look at \(server.name)'s panel", within: .seconds(45)) {
         } expect: {
             let row = try s.ui.accessibleButton(server.name, in: settings)
@@ -107,10 +114,19 @@ enum ServerReinstalledScenario {
             )
             _ = try s.ui.accessibleButton("Use this server…", in: settings)
             _ = try s.ui.accessibleButton("Remove machine…", in: settings)
-            installed = try await server.run("head -n 1 ~/.drakkar-host/state/host-id")
             try s.check(installed != old.rawValue, "a new host id on the server", got: installed)
             let saved = try SavedMachines.read(in: s.root).servers.first
             try ScenarioCheckFailure.requireEqual(saved?.hostId ?? "", old.rawValue, "the old host id kept so far")
+            // Told before any update: no binary went there, and the old host's version and uptime are not shown.
+            let sent = try await server.run("[ -e ~/.drakkar-host/bin ] && echo sent || echo none")
+            try ScenarioCheckFailure.requireEqual(sent, "none", "this build's host on \(server.name) before the user")
+            let names = s.ui.accessibleElements(in: settings).map(\.name)
+            try s.check(!names.contains("Drakkar host"), "no row of the old host", got: "Drakkar host")
+            try s.check(
+                !names.contains { $0.contains(" · up ") || $0.contains("Alpine Linux") },
+                "nothing the old host told",
+                got: names.first { $0.contains(" · up ") || $0.contains("Alpine Linux") } ?? ""
+            )
         }
         await s.shot("reinstalled", of: settings)
 
@@ -133,6 +149,7 @@ enum ServerReinstalledScenario {
             try s.check(!s.ui.showsText("Use this server for \(server.name)?", in: settings), "closed", got: "up")
             let saved = try s.found(SavedMachines.read(in: s.root).servers.first, "\(server.name) saved")
             try ScenarioCheckFailure.requireEqual(saved.name, server.name, "the name kept")
+            // This build went there only now, and its host answers with the id the new install kept.
             try ScenarioCheckFailure.requireEqual(saved.hostId ?? "", installed, "the new install's host id")
             try s.check(!saved.setupFinished, "its setup to go again", got: "finished")
             let reach = try s.found(store.machines.reached[server.name], "\(server.name) answering")

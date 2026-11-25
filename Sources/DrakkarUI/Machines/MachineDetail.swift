@@ -336,7 +336,9 @@ extension MachineSummary {
             guard let update = detail.updating else { return nil }
             return MachineBanner(
                 look: .plain,
-                title: "Updating Drakkar on the server \(update.from) → \(update.to)",
+                // A new install's host has no version to come from.
+                title: "Updating Drakkar on the server "
+                    + (update.from.isEmpty ? "to \(update.to)" : "\(update.from) → \(update.to)"),
                 text: "Agents keep running: the new version takes their sessions over.",
                 share: update.share
             )

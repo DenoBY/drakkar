@@ -87,10 +87,12 @@ extension ServerMachines {
     /// connects to the new one, and the setup opens again, as when the server was added: Claude Code, its sign-in and
     /// git access lived in the old install.
     func useServer(_ name: String) {
-        guard case .needsAttention(.wrongHost(let host)) = statuses[name], let remote = remotes[name] else {
+        guard case .needsAttention(.wrongHost(let another)) = statuses[name], let remote = remotes[name] else {
             Self.log.notice("Use this server: the server no longer reads as installed again", detail: name)
             return
         }
+        // No id there yet: the first host to start there makes one, and the server keeps it once it answers.
+        let host = another.id
         Task {
             guard await remote.takeHost(host) else {
                 Self.log.notice("Use this server: another host answered meanwhile", detail: name)

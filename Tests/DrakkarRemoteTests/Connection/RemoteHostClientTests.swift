@@ -388,7 +388,8 @@ struct RemoteHostClientTests {
         var statuses = remote.statusChanges.makeAsyncIterator()
         await remote.start()
         #expect(await statuses.next() == .connecting)
-        #expect(await statuses.next() == .needsAttention(.wrongHost(HostID(rawValue: "someone-else"))))
+        let another = RemoteHostClient.AnotherHost(id: HostID(rawValue: "someone-else"), build: "100")
+        #expect(await statuses.next() == .needsAttention(.wrongHost(another)))
         #expect(await remote.client.state == .disconnected)
         await remote.stop()
     }
@@ -398,7 +399,8 @@ struct RemoteHostClientTests {
         await host.setHostId(reinstalled)
         let remote = remote(expectedHost: HostID(rawValue: "server-1"))
         await remote.start()
-        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(reinstalled)) })
+        let another = RemoteHostClient.AnotherHost(id: reinstalled, build: "100")
+        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(another)) })
         // Only the host that answered: one the user did not see is not taken.
         #expect(await !remote.takeHost(HostID(rawValue: "third")))
         #expect(await remote.takeHost(reinstalled))

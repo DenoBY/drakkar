@@ -9,6 +9,10 @@ import Testing
 /// An installer that installs as told.
 actor FakeInstaller: HostInstalling {
     private(set) var installs = 0
+    /// How many times the host folder was read.
+    private(set) var lookups = 0
+    /// Whose the host folder is.
+    private var folder: InstalledHost = .unreadable
     private var failures: [HostInstallFailure] = []
     private let installed: @Sendable () async -> Void
 
@@ -18,6 +22,15 @@ actor FakeInstaller: HostInstalling {
 
     func fail(_ failure: HostInstallFailure) {
         failures.append(failure)
+    }
+
+    func setFolder(_ folder: InstalledHost) {
+        self.folder = folder
+    }
+
+    func installedHost() async throws(HostInstallFailure) -> InstalledHost {
+        lookups += 1
+        return folder
     }
 
     func install() async throws(HostInstallFailure) {
@@ -37,7 +50,7 @@ struct RemoteHostClientInstallTests {
         link = FakeLink(host: host)
     }
 
-    func remote(installer: FakeInstaller?) -> RemoteHostClient {
+    func remote(installer: FakeInstaller?, expectedHost: HostID? = nil) -> RemoteHostClient {
         var configuration = RemoteHostClient.Configuration()
         configuration.backoff = Backoff(first: .milliseconds(10))
         let client = HostClient(
@@ -49,6 +62,7 @@ struct RemoteHostClientInstallTests {
         )
         return RemoteHostClient(
             client: client,
+            expectedHost: expectedHost,
             link: link,
             installer: installer,
             systemEvents: events,
@@ -123,6 +137,130 @@ struct RemoteHostClientInstallTests {
         await remote.start()
         #expect(await eventually { await remote.status == .needsAttention(.install(.notTakenUp)) })
         #expect(await installer.installs == 1)
+        await remote.stop()
+    }
+
+    @Test func anotherHostsFolderGetsNothingAndReadsAsReinstalled() async throws {
+        await withoutHost()
+        let installer = FakeInstaller {}
+        await installer.setFolder(.host(HostID(rawValue: "b96f8ed2")))
+        let remote = remote(installer: installer, expectedHost: HostID(rawValue: "74dcf748"))
+        var statuses = remote.statusChanges.makeAsyncIterator()
+        await remote.start()
+        #expect(await statuses.next() == .connecting)
+        // Straight to the user, never updating: nothing went to the server.
+        #expect(await statuses.next() == .needsAttention(.wrongHost(.init(id: HostID(rawValue: "b96f8ed2")))))
+        #expect(await installer.lookups == 1)
+        #expect(await installer.installs == 0)
+        await remote.stop()
+    }
+
+    @Test func folderOfTheMachinesOwnHostIsUpdatedAsBefore() async throws {
+        await withoutHost()
+        let host = host
+        let installer = FakeInstaller { await host.setRefuses(false) }
+        await installer.setFolder(.host(HostID(rawValue: "server-1")))
+        let remote = remote(installer: installer, expectedHost: HostID(rawValue: "server-1"))
+        var statuses = remote.statusChanges.makeAsyncIterator()
+        await remote.start()
+        #expect(await statuses.next() == .connecting)
+        #expect(await statuses.next() == .updating)
+        guard case .online(let result) = await statuses.next() else {
+            Issue.record("not online")
+            return
+        }
+        #expect(result.hostId == HostID(rawValue: "server-1"))
+        #expect(await installer.lookups == 1)
+        #expect(await installer.installs == 1)
+        await remote.stop()
+    }
+
+    @Test func aNewServerIsInstalledWithoutLookingAtItsFolder() async throws {
+        await withoutHost()
+        let host = host
+        let installer = FakeInstaller { await host.setRefuses(false) }
+        await installer.setFolder(.newID)
+        let remote = remote(installer: installer)
+        await remote.start()
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
+        #expect(await installer.lookups == 0)
+        #expect(await installer.installs == 1)
+        await remote.stop()
+    }
+
+    @Test func aFolderWithoutAHostIdWaitsForTheUserAndTheirHostIsInstalled() async throws {
+        await withoutHost()
+        let host = host
+        let installer = FakeInstaller { await host.setRefuses(false) }
+        await installer.setFolder(.newID)
+        let remote = remote(installer: installer, expectedHost: HostID(rawValue: "74dcf748"))
+        await remote.start()
+        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(.init(id: nil))) })
+        #expect(await installer.installs == 0)
+        // Reconnect alone reads the folder again and still installs nothing.
+        await link.endWith(.commandNotFound)
+        #expect(await remote.attemptNow() == false)
+        #expect(await remote.status == .needsAttention(.wrongHost(.init(id: nil))))
+        #expect(await installer.installs == 0)
+        // Use this server: the first host to start there is the machine's.
+        #expect(await !remote.takeHost(HostID(rawValue: "74dcf748")))
+        #expect(await remote.takeHost(nil))
+        await link.endWith(.commandNotFound)
+        await remote.reconnectNow()
+        #expect(
+            await eventually {
+                guard case .online(let result) = await remote.status else { return false }
+                return result.hostId == HostID(rawValue: "server-1")
+            }
+        )
+        #expect(await installer.installs == 1)
+        // That host is the machine's now: another one later is not taken unasked.
+        await host.setHostId(HostID(rawValue: "someone-else"))
+        await link.setHealthy(false)
+        events.send(.networkChanged)
+        let another = RemoteHostClient.AnotherHost(id: HostID(rawValue: "someone-else"), build: "100")
+        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(another)) })
+        await remote.stop()
+    }
+
+    @Test func aNewServersFirstHostIsItsHost() async throws {
+        let remote = remote(installer: FakeInstaller {})
+        await remote.start()
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
+        await host.setHostId(HostID(rawValue: "someone-else"))
+        await link.setHealthy(false)
+        events.send(.networkChanged)
+        let another = RemoteHostClient.AnotherHost(id: HostID(rawValue: "someone-else"), build: "100")
+        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(another)) })
+        await remote.stop()
+    }
+
+    @Test func hostOfAnotherBuildThatAnsweredAsTheMachinesIsUpdatedWithoutReadingItsFolder() async throws {
+        await host.setBuild("99")
+        let host = host
+        let installer = FakeInstaller { await host.setBuild("100") }
+        await installer.setFolder(.newID)
+        let remote = remote(installer: installer, expectedHost: HostID(rawValue: "server-1"))
+        await remote.start()
+        #expect(
+            await eventually {
+                if case .online(let result) = await remote.status { result.build == "100" } else { false }
+            }
+        )
+        #expect(await installer.lookups == 0)
+        #expect(await installer.installs == 1)
+        await remote.stop()
+    }
+
+    @Test func hostOfAnotherBuildAndAnotherIdIsNotReplaced() async throws {
+        await host.setBuild("99")
+        await host.setHostId(HostID(rawValue: "b96f8ed2"))
+        let installer = FakeInstaller {}
+        let remote = remote(installer: installer, expectedHost: HostID(rawValue: "74dcf748"))
+        await remote.start()
+        let another = RemoteHostClient.AnotherHost(id: HostID(rawValue: "b96f8ed2"), build: "99")
+        #expect(await eventually { await remote.status == .needsAttention(.wrongHost(another)) })
+        #expect(await installer.installs == 0)
         await remote.stop()
     }
 

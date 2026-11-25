@@ -865,6 +865,9 @@ package final class ServerMachines {
             detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
             detail.setupCardDone = server.setupCardDone == true
             detail.restarting = restarting.contains(server.name)
+            if case .needsAttention(.wrongHost(let another)) = statuses[server.name] {
+                detail = Self.facts(of: another, keeping: detail)
+            }
             details[server.name] = detail
             if answers { keepKnown(detail, of: server) }
         }
@@ -887,6 +890,21 @@ package final class ServerMachines {
             )
         }
         if marks.links != links { marks.links = links }
+    }
+
+    /// The panel of a server where another install answers: what the old install told is not the server's any more, so
+    /// only what this Mac keeps stays, with the build of the install that answers when it told one.
+    static func facts(of another: RemoteHostClient.AnotherHost, keeping detail: MachineDetail) -> MachineDetail {
+        var shown = MachineDetail()
+        shown.port = detail.port
+        shown.fromSSHConfig = detail.fromSSHConfig
+        shown.lastError = detail.lastError
+        shown.sync = detail.sync
+        shown.projects = detail.projects
+        shown.setupStep = detail.setupStep
+        shown.setupCardDone = detail.setupCardDone
+        shown.hostVersion = another.build
+        return shown
     }
 
     /// What the server's host told of its machine, and of its own run and update, as the panel and the list tell it.

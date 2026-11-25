@@ -162,11 +162,12 @@ struct ServerCheckTests {
     /// The scripts go in single quotes through the user's login shell, which may be fish, which reads `\` inside
     /// them, or csh, which reads `!` and takes no line break there.
     @Test func scriptsSurviveAnyLoginShell() {
-        for script in [ServerCheck.script, HostInstaller.installScript] {
+        for script in [ServerCheck.script, HostInstaller.installScript, InstalledHost.script] {
             #expect(!script.contains("\\") && !script.contains("!"))
         }
         let lines = [
             ServerCheck.command(build: "0.0.0+a"), HostInstaller.installCommand(build: "0.0.0+a", digest: "ab"),
+            InstalledHost.command,
         ]
         #expect(lines.allSatisfy { !$0.line.contains("\n") })
         #expect(
@@ -176,6 +177,40 @@ struct ServerCheckTests {
 }
 
 struct HostInstallerTests {
+    /// The host folder's id, as the daemon reads it: kept with the machine it was made on.
+    @Test func readsTheHostOfTheFolderAsTheDaemonDoes() {
+        let id = "b96f8ed2-0c1d-4e5f-8a9b-0c1d2e3f4a5b"
+        let marker = "motd of .bashrc\n" + InstalledHost.marker + "\n"
+        #expect(InstalledHost(parsing: "no marker") == nil)
+        #expect(InstalledHost(parsing: marker) == .newID)
+        #expect(
+            InstalledHost(parsing: marker + "id=\(id)\nkept=0a1b\netc=0a1b\ndbus=\n")
+                == .host(HostID(rawValue: id))
+        )
+        // No /etc/machine-id, as in many containers: the daemon takes the other file's, or none.
+        #expect(
+            InstalledHost(parsing: marker + "id=\(id)\nkept=77ff\netc=\ndbus=77ff\n") == .host(HostID(rawValue: id))
+        )
+        #expect(InstalledHost(parsing: marker + "id=\(id)\nkept=\netc=\ndbus=\n") == .host(HostID(rawValue: id)))
+        // Made on another machine, as a home that came back on a reinstalled system: the daemon makes a new id.
+        #expect(InstalledHost(parsing: marker + "id=\(id)\nkept=0a1b\netc=9c9c\ndbus=\n") == .newID)
+        #expect(InstalledHost(parsing: marker + "id=\nkept=\netc=0a1b\ndbus=\n") == .unreadable)
+        // A link, not a file, or another user's file: the daemon refuses it, and the script prints `id=` alone.
+        #expect(InstalledHost(parsing: marker + "id=\n") == .unreadable)
+        #expect(InstalledHost(parsing: marker + "id=\(id.uppercased())\nkept=\netc=\ndbus=\n") == .unreadable)
+    }
+
+    @Test func readsTheHostFolderOverTheMachinesShell() async throws {
+        let shell = FolderShell(output: InstalledHost.marker + "\n")
+        let folder = try BinaryFolder()
+        let installer = HostInstaller(shell: shell, binaries: folder.binaries)
+        #expect(try await installer.installedHost() == .newID)
+        #expect(await shell.commands == [InstalledHost.command])
+        // A shell that does not run the command, as under a ForceCommand: the folder tells nothing.
+        await shell.setOutput("This account is restricted.")
+        #expect(try await installer.installedHost() == .unreadable)
+    }
+
     @Test func uploadsTheBinaryInGzipWithItsDigest() async throws {
         for xz in [false, true] {
             let folder = try BinaryFolder(xz: xz)
@@ -276,5 +311,24 @@ struct HostInstallerTests {
         let reported = #"drakkar-install reported {"arch":"x86_64","build":"99","os":"linux","protocolVersion":1}"#
         #expect(outcome(reported + "\ndrakkar-install failed build 1048576") == .wrongBuild("99"))
         #expect(outcome("", errors: "gzip: not found") == .failed("gzip: not found"))
+    }
+}
+
+/// A machine's shell that prints what it is told, for any command.
+actor FolderShell: RemoteShell {
+    private var output: String
+    private(set) var commands: [RemoteCommand] = []
+
+    init(output: String) {
+        self.output = output
+    }
+
+    func setOutput(_ output: String) {
+        self.output = output
+    }
+
+    func run(_ command: RemoteCommand, input: [UInt8], limit: Duration?) async throws(SSHFailure) -> RemoteRun {
+        commands.append(command)
+        return RemoteRun(status: 0, output: output, errors: "")
     }
 }

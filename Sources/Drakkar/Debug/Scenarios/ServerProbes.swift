@@ -131,14 +131,25 @@ struct ScenarioServer {
         try await asRoot("pkill -9 -f '[d]rakkar-host'; true")
     }
 
-    /// Has Drakkar there start as a new install, as a reinstall of the server leaves it: its state with its host id
-    /// goes, then its host ends; the app's reconnect starts a new one, which answers with another id.
+    /// Has the server come back reinstalled, with Drakkar installed there again by another build.
     ///
-    /// - Throws: ``ScenarioCheckFailure`` when Docker does not run the command.
-    func reinstallHost() async throws {
+    /// Its host folder goes with this build's binary, a new host id stays in its state, then its host ends. The app's
+    /// reconnect finds no host of its build and reads the folder before it sends one.
+    ///
+    /// - Returns: The new host id.
+    /// - Throws: ``ScenarioCheckFailure`` when Docker or ssh does not run the commands.
+    func reinstallHost() async throws -> String {
+        let id = UUID().uuidString.lowercased()
         // Apart from the kill: a command line that names the folder would match its pattern and end itself.
-        try await asRoot("rm -rf /home/drakkar/.drakkar-host/state")
+        try await asRoot("rm -rf /home/drakkar/.drakkar-host")
+        // As the host keeps it, its own file: the id, then the machine it was made on.
+        _ = try await run(
+            "umask 077 && mkdir -p ~/.drakkar-host/state && m=$(cat /etc/machine-id 2>/dev/null);"
+                + " [ -n \"$m\" ] || m=$(cat /var/lib/dbus/machine-id 2>/dev/null);"
+                + " printf '%s\\n%s\\n' \(id) \"$m\" >~/.drakkar-host/state/host-id"
+        )
         try await restartHost()
+        return id
     }
 
     /// Runs `command` as root in the server's container, past its ssh (`docker exec`).
