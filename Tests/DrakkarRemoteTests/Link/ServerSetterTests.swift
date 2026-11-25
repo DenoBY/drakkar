@@ -171,6 +171,18 @@ struct ServerSetterTests {
         await remote.stop()
     }
 
+    @Test("Continue setup at the sign-in shows the server's key at Git access, as the first run does")
+    func resumeAtSignInShowsTheKey() async throws {
+        let setter = try setter()
+        let model = setter.makeModel()
+        model.confirm()
+        #expect(await eventually { model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4" })
+        model.serverKey = ""
+        await setter.resume(at: .signIn)
+        #expect(model.step == .signIn)
+        #expect(model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4")
+    }
+
     @Test func aFixRunsAtOnceWhereSudoAsksNoPassword() async throws {
         var check = ServerCheck.ready
         check.cLibrary = .glibc

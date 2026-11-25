@@ -461,7 +461,7 @@ package final class ServerSetter: MachineSetting {
     /// what the server has, Git access its key and identity.
     ///
     /// - Parameter step: The step the card opens at.
-    func resume(at step: SetupStep) async {
+    package func resume(at step: SetupStep) async {
         replacesIdentity = true
         if step > .install {
             let claudeVersion = try? await claude.status().current
@@ -481,7 +481,8 @@ package final class ServerSetter: MachineSetting {
         if step > .signIn, let status = try? await claude.authStatus(), status.signedIn {
             model?.signedIn = Self.signedIn(status)
         }
-        if step >= .git { await prepareGit() }
+        // A setup taken up before Git access still reaches it: its key is there to show once the sign-in is done.
+        if step >= .signIn { await prepareGit() }
         model?.resume(at: step)
     }
 
