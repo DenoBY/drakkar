@@ -79,7 +79,11 @@ struct ServerSetterTests {
             claudeVersion: ClaudeVersion("2.1.90"),
             instructions: { Self.instructions },
             settings: { .object(["model": .string("opus"), "hooks": .object([:])]) },
-            proxy: { $0 == "dev-4" ? AgentProxy(address: "http://proxy.example:3128", user: "u", password: "p") : nil },
+            giveProxy: { name, client in
+                let proxy =
+                    name == "dev-4" ? AgentProxy(address: "http://proxy.example:3128", user: "u", password: "p") : nil
+                try? await HostClaudeSetup(client: client).setProxy(proxy)
+            },
             origins: [
                 ProjectOrigin(project: "a", origin: "git@github.com:me/a.git"),
                 ProjectOrigin(project: "b", origin: "https://github.com/me/b"),

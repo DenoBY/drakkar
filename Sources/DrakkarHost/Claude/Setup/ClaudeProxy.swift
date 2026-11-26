@@ -9,9 +9,8 @@ import DrakkarProtocol
 
 /// The proxy the client gave a server's agents, kept in the host's secrets with its password, 0600.
 ///
-/// The agents and the downloads of Claude Code read it at each start; without one they go by the host's own
-/// environment. Proxy variables an older Drakkar carried into the agents' `settings.json` go when a proxy is given:
-/// Claude Code puts its settings' `env` over its environment, and they would win over the one given.
+/// The agents read it at each start through their settings file, the downloads of Claude Code and the sign-in through
+/// their environment; without one they go by the host's own environment.
 package struct ClaudeProxy: Sendable {
     let folders: ClaudeSetupFolders
 
@@ -38,19 +37,6 @@ package struct ClaudeProxy: Sendable {
         } catch {
             throw .diskFailed("\(error)")
         }
-        dropCarriedProxy()
-    }
-
-    /// Removes the proxy variables from `env` of the agents' `settings.json`.
-    private func dropCarriedProxy() {
-        guard let data = try? StoredFile.read(folders.settings),
-            case .object(var settings) = try? JSONDecoder().decode(JSONValue.self, from: data),
-            case .object(var env) = settings["env"],
-            env.keys.contains(where: ClaudeSettingsTransfer.proxyVariables.contains)
-        else { return }
-        env = env.filter { !ClaudeSettingsTransfer.proxyVariables.contains($0.key) }
-        settings["env"] = .object(env)
-        _ = try? StoredFile.write(try StoredFile.encode(JSONValue.object(settings)), to: folders.settings)
     }
 
     /// Asks the Anthropic API through the proxy of `variables`, as the agents would.
@@ -69,7 +55,7 @@ package struct ClaudeProxy: Sendable {
         environment["PATH"] = HostClaudeEnvironment.systemPath
         var request = ProcessRequest(
             executable: "curl",
-            arguments: AgentProxyProbe.arguments,
+            arguments: AgentProxyProbe.claude.arguments,
             environment: environment
         )
         request.inheritsEnvironment = false
@@ -77,11 +63,11 @@ package struct ClaudeProxy: Sendable {
         do {
             result = try await runner.run(request)
         } catch ProcessError.executableNotFound {
-            return AgentProxyProbe.result(status: 127, output: "", errorOutput: "", proxy: proxy)
+            return AgentProxyProbe.claude.result(status: 127, output: "", errorOutput: "", proxy: proxy)
         } catch {
             return .failed("\(error)")
         }
-        return AgentProxyProbe.result(
+        return AgentProxyProbe.claude.result(
             status: result.status,
             output: result.stdoutText,
             errorOutput: result.stderrText,

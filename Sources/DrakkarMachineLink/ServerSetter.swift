@@ -12,8 +12,9 @@ package struct MacSide: Sendable {
     package var instructions: @Sendable () async throws -> [ClaudeInstructionFile]
     /// The user's `settings.json` of Claude Code, `nil` without one.
     package var settings: @Sendable () async throws -> JSONValue?
-    /// The proxy the server of the name gets from Drakkar (Settings › Proxy), `nil` for none.
-    package var proxy: @Sendable (_ server: String) async -> AgentProxy?
+    /// Gives the server of the name, through its client, the proxy it gets from Drakkar (Settings › Proxy), after any
+    /// send under way to it; returns once its host took it or refused.
+    package var giveProxy: @Sendable (_ server: String, _ client: HostClient) async -> Void
     /// This Mac's projects with their origins: their hostings, with the common ones, are where the server's key goes.
     package var origins: [ProjectOrigin]
     /// The projects the setup offers to put on the server first.
@@ -26,7 +27,7 @@ package struct MacSide: Sendable {
         claudeVersion: ClaudeVersion?,
         instructions: @escaping @Sendable () async throws -> [ClaudeInstructionFile],
         settings: @escaping @Sendable () async throws -> JSONValue?,
-        proxy: @escaping @Sendable (_ server: String) async -> AgentProxy? = { _ in nil },
+        giveProxy: @escaping @Sendable (_ server: String, _ client: HostClient) async -> Void = { _, _ in },
         origins: [ProjectOrigin] = [],
         projects: [SetupProjectChoice] = [],
         commitName: String = "",
@@ -35,7 +36,7 @@ package struct MacSide: Sendable {
         self.claudeVersion = claudeVersion
         self.instructions = instructions
         self.settings = settings
-        self.proxy = proxy
+        self.giveProxy = giveProxy
         self.origins = origins
         self.projects = projects
         self.commitName = commitName
@@ -218,7 +219,7 @@ package final class ServerSetter: MachineSetting {
     /// Gives the server its proxy, installs Claude Code through it, and goes on to the sign-in and git once it is in.
     private func installClaudeAndGoOn() async {
         // The download of Claude Code and the sign-in go through the server's proxy.
-        await giveProxy()
+        await mac.giveProxy(server.target.name, remote.client)
         guard await installClaude() else { return }
         onClaudeInstalled?()
         await lookAtSignIn()
@@ -233,15 +234,6 @@ package final class ServerSetter: MachineSetting {
         installing = Task {
             await installClaudeAndGoOn()
             installing = nil
-        }
-    }
-
-    /// Gives the server the proxy its agents and downloads go through, as Settings › Proxy has it.
-    private func giveProxy() async {
-        do {
-            try await claude.setProxy(await mac.proxy(server.target.name))
-        } catch {
-            Self.log.error("A proxy to a server", detail: MachineWords.of(error))
         }
     }
 

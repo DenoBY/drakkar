@@ -1,8 +1,5 @@
 /// Options and environment variables of `claude` that Drakkar's launcher and its `claude` shim both use.
 package enum ClaudeCommandLine {
-    /// Hosts the agent's hooks reach without a proxy: Claude Code sends http hooks through `HTTPS_PROXY` unless
-    /// loopback is excepted.
-    package static let loopbackHosts = ["127.0.0.1", "localhost"]
     /// Adds a folder the agent may read and edit; takes several values.
     package static let addDirOption = "--add-dir"
     /// The MCP config files; takes several values, so an option after them ends the list.
@@ -30,22 +27,6 @@ package enum ClaudeCommandLine {
     package static let insideClaude = "CLAUDECODE"
     /// The rule of `permissions.allow` for Drakkar's MCP tools.
     package static let toolsPermission = "mcp__\(MCPProtocol.serverName)"
-
-    /// Returns the user's proxy exceptions with `hosts` added, without duplicates.
-    ///
-    /// - Parameters:
-    ///   - hosts: The hosts to add after the user's.
-    ///   - values: The values of `NO_PROXY` and `no_proxy`, `nil` for one that is not set.
-    /// - Returns: The exceptions, comma-separated.
-    package static func noProxy(adding hosts: [String], to values: [String?]) -> String {
-        var entries: [String] = []
-        let existing = values.compactMap(\.self).flatMap { $0.split(separator: ",") }
-        for entry in existing.map({ $0.trimming(.whitespaces) }) + hosts
-        where !entry.isEmpty && !entries.contains(entry) {
-            entries.append(entry)
-        }
-        return entries.joined(separator: ",")
-    }
 }
 
 extension ClaudeCommandLine {

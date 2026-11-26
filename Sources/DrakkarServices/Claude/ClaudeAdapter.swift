@@ -17,8 +17,7 @@ package struct ClaudeAdapter: AgentAdapter {
     package let flowDialect: any FlowDialect = ClaudeFlowDialect()
     package let timings = AgentTimings.claude
     package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
-    private let writeHookFiles: @Sendable (HookEndpoint) throws -> HookFiles
-    private let proxy: AgentProxyVariables?
+    private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles
     private let runner: any ProcessRunner
     private let versionTimeout: Duration
 
@@ -26,36 +25,40 @@ package struct ClaudeAdapter: AgentAdapter {
     ///
     /// - Parameters:
     ///   - locator: Finds `claude`.
-    ///   - writeHookFiles: Writes the `claude --settings` hook file for an endpoint, and the
-    ///     `--mcp-config` file when it can, and returns what it wrote; it throws only when the hook file
-    ///     was not written.
-    ///   - proxy: The proxy Drakkar sets for this Mac's agents, which a launcher made from now on starts them with;
-    ///     `writeHookFiles` puts the same into the hook file. `nil` sets none.
+    ///   - writeHookFiles: Writes the `claude --settings` hook file for an endpoint, `env` in it over the user's and
+    ///     the project's settings, and the `--mcp-config` file when it can, and returns what it wrote; it throws
+    ///     only when the hook file was not written.
     ///   - runner: Runs `claude` without a terminal.
     ///   - versionTimeout: How long `claude --version` may take before a run without a terminal is refused.
     package init(
         locator: any AgentLocator,
-        writeHookFiles: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
-        proxy: AgentProxyVariables? = nil,
+        writeHookFiles: @escaping @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles,
         runner: any ProcessRunner = SystemProcessRunner(),
         versionTimeout: Duration = .seconds(5)
     ) {
         self.locator = locator
         self.writeHookFiles = writeHookFiles
-        self.proxy = proxy
         self.runner = runner
         self.versionTimeout = versionTimeout
     }
 
-    package func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher {
-        let files = try writeHookFiles(endpoint)
+    /// Writes the hook files, the proxy in them, and returns the launcher of sessions with them.
+    ///
+    /// The proxy goes only into `env` of the `--settings` files, the shell's `claude` and Scratch included: settings
+    /// of the command line win over the user's and the project's, even with `--setting-sources ""`, and its
+    /// `NO_PROXY` keeps the hooks on loopback. The files are then 0600: the password is in the URL.
+    package func launcher(
+        for endpoint: HookEndpoint,
+        environment: [String: String],
+        proxy: AgentProxy?
+    ) throws -> any AgentLauncher {
+        let files = try writeHookFiles(endpoint, proxy?.variables ?? [:])
         return ClaudeLauncher(
             endpoint: endpoint,
             settingsFile: files.settings,
             mcpConfigFile: files.mcpConfig,
             cleanSettingsFile: files.cleanSettings,
-            environment: environment,
-            proxy: proxy?.value ?? [:]
+            environment: environment
         )
     }
 

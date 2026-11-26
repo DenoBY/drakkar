@@ -68,8 +68,11 @@ final class SampleAgentProxy: AgentProxyEditing {
         servers["dev-3"] = ServerProxySetting(mode: .none)
         checks[.thisMac] =
             state == "settings-proxy-checking"
-            ? .checking : .checked(.reached(milliseconds: 240, throughProxy: true), at: now)
-        checks[.server("dev-1")] = .checked(.reached(milliseconds: 310, throughProxy: true), at: now)
+            ? .checking : .checked(.reached(host: "api.anthropic.com", milliseconds: 240, throughProxy: true), at: now)
+        checks[.server("dev-1")] = .checked(
+            .reached(host: "api.anthropic.com", milliseconds: 310, throughProxy: true),
+            at: now
+        )
         checks[.server("dev-2")] = .checked(.proxyRefusedSignIn, at: now)
         if state == "machines-setup-install-proxy" {
             reached.insert("dev-4")

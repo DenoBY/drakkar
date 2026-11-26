@@ -118,7 +118,9 @@ extension AppStore {
         let startedEarlier = panes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
         let previous = launcher
         let attempt = Task { [weak self, services, flows] in
-            let made = await Self.makeLauncher(services, flows: flows, listeningAgain: true)
+            let made = await Self.makeLauncher(services, flows: flows, listeningAgain: true) {
+                self?.agentProxy?.macProxy
+            }
             if let made { self?.agentTokens.insert(made.token) }
             return made
         }
@@ -157,15 +159,21 @@ extension AppStore {
     func writeAgentFilesAgain() {
         let previous = launcher
         let services = services
-        launcher = Task { () -> AgentLaunchers? in
+        launcher = Task { [weak self] () -> AgentLaunchers? in
             guard let made = await previous?.value else { return nil }
             do {
                 // The endpoint the server listens on: a restart of listening writes its own files.
                 let endpoint = try await services.hookServer.start()
                 guard endpoint.token == made.token else { return made }
+                // Read after await: the proxy now, a later change waits for this.
+                let proxy = self?.agentProxy?.macProxy
                 var launchers: [AgentKind: any AgentLauncher] = [:]
                 for adapter in services.adapters.all {
-                    launchers[adapter.kind] = try adapter.launcher(for: endpoint, environment: services.environment)
+                    launchers[adapter.kind] = try adapter.launcher(
+                        for: endpoint,
+                        environment: services.environment,
+                        proxy: proxy
+                    )
                 }
                 return AgentLaunchers(token: endpoint.token, byAgent: launchers)
             } catch {

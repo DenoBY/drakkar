@@ -204,7 +204,13 @@ package actor HostDaemon: HostDaemonControl {
         } catch {
             log.error("The hook endpoint cannot be kept", error: error)
         }
-        if let files = writeAgentSupport() { await engine.useAgentFiles(files) }
+        if let write = agentSupportWriter() {
+            do throws(AgentFileFailure) {
+                try await engine.useAgentFiles(writing: write)
+            } catch {
+                log.error("The agents' settings file cannot be written", error: error)
+            }
+        }
         // The flows' plugins name the hook port too: rebuilt for it before a client meets the daemon.
         if let hooks { await engine.useFlowHookURL(hooks.endpoint.hookURL) }
         // The daemon given way to ends a moment after the handover: until then its version still runs.
@@ -262,34 +268,35 @@ package actor HostDaemon: HostDaemonControl {
         endProcess(0)
     }
 
-    /// Writes the files the agents start with for the hook endpoint now: the port is this machine's, so they are in
-    /// its own folder, `machines/<key>/support/`.
+    /// What writes the files the agents start with for the hook endpoint now, the proxy the client gave in their
+    /// settings: the port is this machine's, so they are in its own folder, `machines/<key>/support/`.
     ///
-    /// - Returns: What the agents the engine launches start with; `nil` when the hooks do not listen or the settings
-    ///   file cannot be written, which is logged.
-    private func writeAgentSupport() -> AgentLaunchFiles? {
+    /// - Returns: The writer; `nil` when the hooks do not listen or there is no support folder, which is logged.
+    private func agentSupportWriter() -> AgentFilesWriter? {
         guard let hooks else { return nil }
+        let support: URL
         do {
-            let support = try folder.machineSupportFolder()
-            let written = try ClaudeAgentSupport.write(
-                hookURL: hooks.endpoint.hookURL,
-                in: URL(filePath: support, directoryHint: .isDirectory),
-                user: ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: folder.home)
-            )
+            support = URL(filePath: try folder.machineSupportFolder(), directoryHint: .isDirectory)
+        } catch {
+            log.error("The agents' settings file cannot be written", error: error)
+            return nil
+        }
+        let endpoint = hooks.endpoint
+        let user = ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: folder.home)
+        let log = log
+        return { env throws(AgentFileFailure) in
+            let written = try ClaudeAgentSupport.write(hookURL: endpoint.hookURL, in: support, user: user, env: env)
             // The agents start without these, the shells without status.
             for failure in written.leftOut {
                 log.error("Not written: \(failure.reason)", detail: failure.path)
             }
             return AgentLaunchFiles(
-                hookURL: hooks.endpoint.hookURL,
-                token: hooks.endpoint.token,
+                hookURL: endpoint.hookURL,
+                token: endpoint.token,
                 settings: written.settings,
                 mcpConfig: written.mcpConfig,
                 cleanSettings: written.cleanSettings
             )
-        } catch {
-            log.error("The agents' settings file cannot be written", error: error)
-            return nil
         }
     }
 

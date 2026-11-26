@@ -30,6 +30,10 @@ package struct AgentLaunchFiles: Sendable, Hashable {
     }
 }
 
+/// Writes a server's agent files for its hook port, `env` in their settings over the project's and the user's: the
+/// proxy the client gave, empty for none.
+package typealias AgentFilesWriter = @Sendable (_ env: [String: String]) throws(AgentFileFailure) -> AgentLaunchFiles
+
 /// The terminal of an agent a server's host launches itself (`agent.run`): its own Claude Code, the files of its hook
 /// port, the project's flow plugins and an environment built from nothing, as the Mac's launcher starts its agents.
 enum HostAgentLaunch {
@@ -40,7 +44,8 @@ enum HostAgentLaunch {
         var files: AgentLaunchFiles
         /// The project's folder of flow plugins, `nil` for none.
         var pluginFolder: String?
-        /// The environment of the host's Claude Code: its config folder, sign-in and proxy (`ClaudeSetup`).
+        /// The environment of the host's Claude Code: its config folder, sign-in, and the host's own proxy when the
+        /// client gave none (`ClaudeSetup`).
         var environment: [String: String]
         /// True when the session to resume lies in the folder named after the workspace's id, where a move put it.
         var sessionByWorkspaceID: Bool
@@ -153,6 +158,37 @@ extension HostEngine {
     /// Gives the engine the files its agents start with, written for the hook port its daemon listens on now.
     package func useAgentFiles(_ files: AgentLaunchFiles) {
         agentFiles = files
+        agentFilesWriter = nil
+    }
+
+    /// Writes the files its agents start with by `write`, the proxy the client gave in their settings, and writes them
+    /// again when that proxy changes.
+    ///
+    /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
+    package func useAgentFiles(writing write: @escaping AgentFilesWriter) throws(AgentFileFailure) {
+        let env = claudeSetup?.agentSettingsEnvironment() ?? [:]
+        agentFiles = try write(env)
+        agentFilesEnvironment = env
+        agentFilesWriter = write
+    }
+
+    /// The agents' files with the proxy the client gave now, written again when it changed since: a proxy given to
+    /// another machine of the same home, which shares its secrets, too.
+    ///
+    /// - Throws: `internal` when they cannot be written: the files before would start the agent with the proxy before.
+    private func currentAgentFiles(_ files: AgentLaunchFiles, setup: ClaudeSetup) throws(HostError) -> AgentLaunchFiles
+    {
+        let env = setup.agentSettingsEnvironment()
+        guard let write = agentFilesWriter, env != agentFilesEnvironment else { return files }
+        do {
+            let written = try write(env)
+            agentFiles = written
+            agentFilesEnvironment = env
+            return written
+        } catch {
+            platform.log.error("The agents' settings file cannot be written", detail: error.path)
+            throw .internal
+        }
     }
 
     /// The terminal of the agent `params` asks the host to launch.
@@ -161,13 +197,14 @@ extension HostEngine {
     ///
     /// - Throws: `refused(.notOnThisMachine)` on a host that launches no agents of its own, such as this Mac's, or
     ///   before its hooks listen; `claude(.notInstalled)` before its Claude Code is installed; `internal` for a clean
-    ///   start without its settings, which would bring the agent the regular ones, and a Scratch folder the disk did
-    ///   not make.
+    ///   start without its settings, which would bring the agent the regular ones, a Scratch folder the disk did
+    ///   not make, and settings that could not be written for a new proxy.
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> TerminalOpenParams {
-        guard let claudeSetup, let files = agentFiles, params.agent == .claude else {
+        guard let claudeSetup, let given = agentFiles, params.agent == .claude else {
             throw .refused(.notOnThisMachine)
         }
         guard let program = claudeSetup.installer.current() else { throw .claude(.notInstalled) }
+        let files = try currentAgentFiles(given, setup: claudeSetup)
         if case .automationSession(let item) = params.profile {
             // Its settings only report its status: without them it would get the regular ones.
             guard files.cleanSettings != nil else { throw .internal }

@@ -101,11 +101,11 @@ package enum HostClaudeEnvironment {
         // Drakkar's hooks go to 127.0.0.1: a proxy must not take them.
         for name in ["NO_PROXY", "no_proxy"] {
             if let given = variables[name] {
-                variables[name] = ClaudeCommandLine.noProxy(adding: ClaudeCommandLine.loopbackHosts, to: [given])
+                variables[name] = NoProxy.adding(NoProxy.loopbackHosts, to: [given])
             }
         }
         if variables["NO_PROXY"] == nil {
-            variables["NO_PROXY"] = ClaudeCommandLine.loopbackHosts.joined(separator: ",")
+            variables["NO_PROXY"] = NoProxy.loopbackHosts.joined(separator: ",")
         }
         return variables
     }
@@ -118,6 +118,18 @@ package enum HostClaudeEnvironment {
     /// - Returns: The proxy variables to pass, by name.
     static func proxy(given: AgentProxy?, host: [String: String]) -> [String: String] {
         if let given, case let variables = given.variables, !variables.isEmpty { return variables }
+        return host.filter { proxyVariables.contains($0.key) }
+    }
+
+    /// The proxy variables of the agents' environment: none when the client gave a proxy, which their settings file
+    /// carries, else the host's own.
+    ///
+    /// - Parameters:
+    ///   - given: The proxy the client gave, `nil` for none.
+    ///   - host: The host's environment.
+    /// - Returns: The proxy variables to pass, by name.
+    static func agentProxy(given: AgentProxy?, host: [String: String]) -> [String: String] {
+        guard given?.variables.isEmpty ?? true else { return [:] }
         return host.filter { proxyVariables.contains($0.key) }
     }
 }

@@ -72,13 +72,20 @@ struct HookSettingsTests {
     func proxyEnvironment() throws {
         let folder = try TempFolder()
         let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s").variables
-        let profile = ClaudeAgentSupport.Profile(statusLine: .server(own: nil), tools: true, worktreeHooks: false, env: proxy)
+        let profile = ClaudeAgentSupport.Profile(
+            statusLine: .server(own: nil),
+            tools: true,
+            worktreeHooks: false,
+            env: proxy
+        )
         let written = try ClaudeAgentSupport.write(for: address, profile: profile, in: folder.url)
         for file in [written.settings, try #require(written.cleanSettings)] {
             let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
             #expect(object?["env"] as? [String: String] == proxy)
-            let mode = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[
-                .posixPermissions] as? Int
+            let mode =
+                try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[
+                    .posixPermissions
+                ] as? Int
             #expect(mode == 0o600)
         }
         let none = ClaudeAgentSupport.Profile(statusLine: .server(own: nil), tools: true, worktreeHooks: false)

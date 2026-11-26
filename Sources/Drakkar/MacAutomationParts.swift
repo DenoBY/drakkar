@@ -36,7 +36,7 @@ enum MacAutomationParts {
             agents: [
                 .claude: ClaudeHeadlessRunner(
                     runner: processes,
-                    proxy: { await MacAgentProxy.variables(settings: settings(), keychain: proxyKeychain) },
+                    proxy: { await MacAgentProxy.proxy(settings: settings(), keychain: proxyKeychain) },
                     locate: { await locator.locate(configuredPath: $0) }
                 )
             ],

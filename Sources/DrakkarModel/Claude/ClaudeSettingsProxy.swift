@@ -30,24 +30,15 @@ package enum ClaudeSettingsProxy {
         guard let url = candidates.first(where: { (try? AgentProxyAddress($0)) != nil }),
             let parts = try? AgentProxyAddress(url)
         else { return nil }
-        var user = ""
-        var password = ""
-        if let info = parts.userInfo {
-            if let colon = info.firstIndex(of: ":") {
-                user = AgentProxyAddress.percentDecoded(String(info[..<colon]))
-                password = AgentProxyAddress.percentDecoded(String(info[info.index(after: colon)...]))
-            } else {
-                user = AgentProxyAddress.percentDecoded(info)
-            }
-        }
+        let typed = parts.userInfo.map(AgentProxyAddress.credentials(of:))
         let noProxy = environment["NO_PROXY"] ?? environment["no_proxy"] ?? ""
         let bypass = noProxy.split(separator: ",")
             .map { $0.trimming(.whitespaces) }
             .filter { !$0.isEmpty && !AgentProxyAddress.isLoopback(host: $0) }
         return AgentProxy(
             address: "\(parts.scheme)://\(parts.endpoint)",
-            user: user,
-            password: password,
+            user: typed?.user ?? "",
+            password: typed?.password ?? "",
             bypass: bypass.joined(separator: ", ")
         )
     }

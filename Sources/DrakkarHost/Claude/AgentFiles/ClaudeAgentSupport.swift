@@ -68,10 +68,10 @@ package enum ClaudeAgentSupport {
             )
         }
 
-        /// A server's: Drakkar's tools and the status line, with the user's own `statusLine` command there; no
-        /// worktree hooks and no shim.
-        package static func server(own: String?) -> Profile {
-            Profile(statusLine: .server(own: own), tools: true, worktreeHooks: false)
+        /// A server's: Drakkar's tools and the status line, with the user's own `statusLine` command there, and the
+        /// proxy of `env`; no worktree hooks and no shim.
+        package static func server(own: String?, env: [String: String] = [:]) -> Profile {
+            Profile(statusLine: .server(own: own), tools: true, worktreeHooks: false, env: env)
         }
 
         /// The permissions of the files: a server's are its own, 0600 as every file of its host; this Mac's what
@@ -204,16 +204,21 @@ package enum ClaudeAgentSupport {
     ///   - support: The host's `support/` folder.
     ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
     ///     `settings.json` is what the line runs, as on the Mac; without one it prints nothing.
+    ///   - env: The variables the settings put over the project's and the user's: the proxy the client gave, empty
+    ///     for none.
     /// - Returns: The files written, the settings file for `--settings`, and what was left out, which the caller logs.
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
-    package static func write(hookURL: String, in support: URL, user: ClaudeFolders) throws(AgentFileFailure)
-        -> Written
-    {
+    package static func write(
+        hookURL: String,
+        in support: URL,
+        user: ClaudeFolders,
+        env: [String: String] = [:]
+    ) throws(AgentFileFailure) -> Written {
         let own = (try? StoredFile.read(user.settings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
         // A server's files hold no token: its agents get it from their environment, which the host launches them with.
         let mcpURL = String(hookURL.dropLast(HookRequest.Route.hook.rawValue.count)) + HookRequest.Route.mcp.rawValue
         let address = HookAddress(hookURL: hookURL, mcpURL: mcpURL, token: "")
-        return try write(for: address, profile: .server(own: own), in: support)
+        return try write(for: address, profile: .server(own: own, env: env), in: support)
     }
 
     /// The `statusLine.command` of a Claude Code settings file, `nil` when it names none.

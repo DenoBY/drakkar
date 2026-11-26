@@ -19,9 +19,15 @@ package protocol AgentAdapter: Sendable {
     /// - Parameters:
     ///   - endpoint: The running hook server.
     ///   - environment: The environment panes inherit.
+    ///   - proxy: The proxy Drakkar sets for this Mac's agents, `nil` for none: the adapter gives it to its agent
+    ///     the one way the agent reads it, over the agent's own settings.
     /// - Returns: The launcher that starts sessions reporting to `endpoint`.
     /// - Throws: When what the sessions need could not be written.
-    func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher
+    func launcher(
+        for endpoint: HookEndpoint,
+        environment: [String: String],
+        proxy: AgentProxy?
+    ) throws -> any AgentLauncher
 
     /// How the agent runs flows: its check calls and replies, and its words for Settings › Flows.
     var flowDialect: any FlowDialect { get }

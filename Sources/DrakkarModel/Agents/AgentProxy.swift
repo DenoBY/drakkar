@@ -57,6 +57,21 @@ package struct AgentProxy: Codable, Hashable, Sendable {
         return parts.url(userInfo: info)
     }
 
+    /// The proxy with a user and password typed into ``address`` moved into ``user`` and ``password``, the address
+    /// without them: Drakkar's settings keep the address in the clear, the password belongs in Keychain.
+    ///
+    /// The address's user replaces ``user``, its password ``password`` when it has one.
+    package var credentialsApart: AgentProxy {
+        guard let parts, let info = parts.userInfo else { return self }
+        let typed = AgentProxyAddress.credentials(of: info)
+        return AgentProxy(
+            address: parts.url(userInfo: nil),
+            user: typed.user,
+            password: typed.password ?? password,
+            bypass: bypass
+        )
+    }
+
     /// The URL with the password as dots, for what the user sees.
     package var maskedURL: String? {
         guard let parts else { return nil }
@@ -79,7 +94,7 @@ package struct AgentProxy: Codable, Hashable, Sendable {
 
     /// ``bypass`` with `extra` after it, comma-separated, each host once.
     package func bypassing(_ extra: [String]) -> String {
-        ClaudeCommandLine.noProxy(adding: extra, to: [bypass])
+        NoProxy.adding(extra, to: [bypass])
     }
 
     /// The variables an agent starts with, ``variableNames``; empty when ``address`` can't be used.
@@ -88,7 +103,7 @@ package struct AgentProxy: Codable, Hashable, Sendable {
     /// refuse them.
     package var variables: [String: String] {
         guard let url else { return [:] }
-        let noProxy = bypassing(ClaudeCommandLine.loopbackHosts)
+        let noProxy = bypassing(NoProxy.loopbackHosts)
         return [
             "HTTPS_PROXY": url, "https_proxy": url,
             "HTTP_PROXY": url, "http_proxy": url,
@@ -233,6 +248,15 @@ package struct AgentProxyAddress: Hashable, Sendable {
         case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
         default: nil
         }
+    }
+
+    /// The user and password of an address's user info, decoded; `nil` for a password it does not hold.
+    static func credentials(of userInfo: String) -> (user: String, password: String?) {
+        guard let colon = userInfo.firstIndex(of: ":") else { return (percentDecoded(userInfo), nil) }
+        return (
+            percentDecoded(String(userInfo[..<colon])),
+            percentDecoded(String(userInfo[userInfo.index(after: colon)...]))
+        )
     }
 
     /// The user info of an address with its password as dots.

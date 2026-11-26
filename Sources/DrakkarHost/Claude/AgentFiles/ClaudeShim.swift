@@ -78,7 +78,7 @@ package struct ClaudeShim: Sendable, Hashable {
             mcpConfigFile.map {
                 "\(ClaudeCommandLine.mcpConfigOption) \(quote($0.path(percentEncoded: false))) "
             } ?? ""
-        let loopback = ClaudeCommandLine.loopbackHosts.joined(separator: ",")
+        let loopback = NoProxy.loopbackHosts.joined(separator: ",")
         let addDir = ClaudeCommandLine.addDirOption
         let lookup =
             claude.map { "real=\(quote($0.path(percentEncoded: false)))" } ?? Self.pathLookup(fallbacks: fallbacks)

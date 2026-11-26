@@ -268,10 +268,10 @@ package enum ProxyWords {
         )
     }
 
-    /// The hint under Password: on a server, when it goes there.
+    /// The hint under Password: on a server, where its host keeps it too.
     package static func passwordHint(server: String?) -> String {
         guard let server else { return keychain }
-        return "Kept in Keychain on this Mac; Drakkar hands it to \(server) as it starts an agent there."
+        return "Kept in Keychain on this Mac and, for \(server)’s agents, in a file only your user there can read."
     }
 
     /// The hint under Bypass, `NO_PROXY` in backticks.

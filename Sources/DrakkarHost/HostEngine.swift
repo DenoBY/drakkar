@@ -110,6 +110,10 @@ package actor HostEngine {
     let claudeSetup: ClaudeSetup?
     /// The files the agents `agent.run` launches start with, from the daemon once its hooks listen.
     var agentFiles: AgentLaunchFiles?
+    /// Writes ``agentFiles`` again when the variables their settings carry change; `nil` for files given as they are.
+    var agentFilesWriter: AgentFilesWriter?
+    /// The variables ``agentFiles`` carry in their settings.
+    var agentFilesEnvironment: [String: String] = [:]
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
     /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.

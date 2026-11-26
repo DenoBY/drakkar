@@ -166,7 +166,7 @@ struct BenchProject {
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
-                    writeHookFiles: { _ in throw CocoaError(.featureUnsupported) }
+                    writeHookFiles: { _, _ in throw CocoaError(.featureUnsupported) }
                 )
             ]),
             hookServer: LocalHookServer(receiver: UnheardHooks()),

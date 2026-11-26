@@ -45,7 +45,7 @@ struct ClaudeService: CallService {
             let lines = await setup.auth.login(id)
             return await live(id) { stream in await Self.forward(lines, to: stream) }
         case .proxySet(let proxy):
-            try setup.proxyKeeper.keep(proxy)
+            try await setup.setProxy(proxy)
             return .value(Empty())
         case .proxyCheck:
             return .value(await setup.checkProxy())
@@ -136,9 +136,28 @@ package struct ClaudeSetup: Sendable {
         }
     }
 
-    /// The proxy the agents reach the network by: the one the client gave, else the host's own.
+    /// The proxy Drakkar's own programs reach the network by, the downloads of Claude Code and its sign-in among them:
+    /// the one the client gave, else the host's own.
     package func proxy() -> [String: String] {
         HostClaudeEnvironment.proxy(given: proxyKeeper.kept(), host: hostEnvironment)
+    }
+
+    /// The variables the agents' settings files carry over the project's and the user's: the proxy the client gave,
+    /// empty for none.
+    ///
+    /// Settings of the command line win over a project's `.claude/settings.json`, whose `env` would beat an
+    /// environment; `NO_PROXY` there keeps the hooks on loopback.
+    package func agentSettingsEnvironment() -> [String: String] {
+        proxyKeeper.kept()?.variables ?? [:]
+    }
+
+    /// Keeps `proxy` for the agents and the downloads, `nil` forgetting it, and takes out of the agents'
+    /// `settings.json` the proxy variables an older Drakkar carried there.
+    ///
+    /// - Throws: `ClaudeSetupFailure.diskFailed` when either file cannot be written.
+    package func setProxy(_ proxy: AgentProxy?) async throws(ClaudeSetupFailure) {
+        try proxyKeeper.keep(proxy)
+        try await sync.dropProxyVariables()
     }
 
     /// Asks the Anthropic API through the proxy the agents get, as they would.
@@ -146,12 +165,13 @@ package struct ClaudeSetup: Sendable {
         await ClaudeProxy.check(proxyKeeper.kept(), variables: proxy(), runner: processes)
     }
 
-    /// The environment of an agent the host starts: the sign-in's variable included.
+    /// The environment of an agent the host starts: the sign-in's variable included; the proxy the client gave is in
+    /// its settings file instead (``agentSettingsEnvironment()``).
     package func agentEnvironment() -> [String: String] {
         let language = hostEnvironment["LANG"]
         return HostClaudeEnvironment.variables(
             folders: folders,
-            proxy: proxy(),
+            proxy: HostClaudeEnvironment.agentProxy(given: proxyKeeper.kept(), host: hostEnvironment),
             signIn: auth.signInVariable(),
             language: language
         )

@@ -33,6 +33,25 @@ struct AgentProxyTests {
         #expect(AgentProxy(address: "socks5://p:1").url == nil)
     }
 
+    @Test("A user and password typed into the address go to their fields, decoded; the address keeps neither")
+    func credentialsApart() {
+        let typed = AgentProxy(address: "http://me%40corp:p%3Ass@p.example:3128", user: "old", password: "old")
+        #expect(
+            typed.credentialsApart
+                == AgentProxy(address: "http://p.example:3128", user: "me@corp", password: "p:ss", bypass: "")
+        )
+        // A user alone keeps the password typed in its field.
+        #expect(
+            AgentProxy(address: "p.example:1", password: "kept").credentialsApart
+                == AgentProxy(address: "p.example:1", password: "kept")
+        )
+        #expect(
+            AgentProxy(address: "https://u@p.example:1", password: "kept").credentialsApart
+                == AgentProxy(address: "https://p.example:1", user: "u", password: "kept")
+        )
+        #expect(AgentProxy(address: "socks5://a:b@p:1").credentialsApart == AgentProxy(address: "socks5://a:b@p:1"))
+    }
+
     @Test("The variables: both proxies in both spellings, and the bypass with loopback for Drakkar's hooks")
     func variables() {
         let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s", bypass: "corp, .internal")
@@ -52,7 +71,8 @@ struct AgentProxyTests {
         for address in ["http://127.0.0.1:7890", "127.1.2.3:1", "http://localhost:8080", "http://[::1]:3128"] {
             #expect(AgentProxyAddress.isLoopback(address), "\(address)")
         }
-        for address in ["http://10.0.0.1:3128", "http://proxy.example", "http://127.example.com", "socks5://localhost"] {
+        for address in ["http://10.0.0.1:3128", "http://proxy.example", "http://127.example.com", "socks5://localhost"]
+        {
             #expect(!AgentProxyAddress.isLoopback(address), "\(address)")
         }
         #expect(AgentProxy(address: "http://127.0.0.1:7890").isLoopback)
@@ -119,7 +139,10 @@ struct AgentProxyTests {
         for macMode in MacProxyMode.allCases {
             for found in [settings, nil] {
                 #expect(resolve(.none, mac: macMode, settings: found) == .none)
-                #expect(resolve(.custom, mac: macMode, settings: found) == ResolvedAgentProxy(proxy: own, source: .serverCustom))
+                #expect(
+                    resolve(.custom, mac: macMode, settings: found)
+                        == ResolvedAgentProxy(proxy: own, source: .serverCustom)
+                )
                 #expect(
                     resolve(.custom, own: AgentProxy(address: "socks5://s:1"), mac: macMode, settings: found)
                         == ResolvedAgentProxy(proxy: nil, source: .serverCustom)
@@ -143,39 +166,54 @@ struct AgentProxyTests {
     func check() {
         let proxy = AgentProxy(address: "http://p.example:3128")
         #expect(
-            AgentProxyProbe.result(status: 0, output: "200 404 0.2404", errorOutput: "", proxy: proxy)
-                == .reached(milliseconds: 240, throughProxy: true)
+            AgentProxyProbe.claude.result(status: 0, output: "200 404 0.2404", errorOutput: "", proxy: proxy)
+                == .reached(host: "api.anthropic.com", milliseconds: 240, throughProxy: true)
         )
         #expect(
-            AgentProxyProbe.result(status: 0, output: "000 404 0.1", errorOutput: "", proxy: nil)
-                == .reached(milliseconds: 100, throughProxy: false)
+            AgentProxyProbe.claude.result(status: 0, output: "000 404 0.1", errorOutput: "", proxy: nil)
+                == .reached(host: "api.anthropic.com", milliseconds: 100, throughProxy: false)
         )
         #expect(
-            AgentProxyProbe.result(status: 56, output: "407 000 0.05", errorOutput: "", proxy: proxy)
+            AgentProxyProbe.claude.result(status: 56, output: "407 000 0.05", errorOutput: "", proxy: proxy)
                 == .proxyRefusedSignIn
         )
         for status: Int32 in [5, 7, 28] {
             #expect(
-                AgentProxyProbe.result(status: status, output: "000 000 0", errorOutput: "", proxy: proxy)
+                AgentProxyProbe.claude.result(status: status, output: "000 000 0", errorOutput: "", proxy: proxy)
                     == .unreachable(endpoint: "p.example:3128")
             )
         }
         #expect(
-            AgentProxyProbe.result(status: 6, output: "000 000 0", errorOutput: "", proxy: nil)
+            AgentProxyProbe.claude.result(status: 6, output: "000 000 0", errorOutput: "", proxy: nil)
                 == .unreachable(endpoint: "api.anthropic.com:443")
         )
         #expect(
-            AgentProxyProbe.result(status: 56, output: "403 000 0", errorOutput: "x", proxy: proxy)
+            AgentProxyProbe.claude.result(status: 56, output: "403 000 0", errorOutput: "x", proxy: proxy)
                 == .failed("The proxy answered 403")
         )
         #expect(
-            AgentProxyProbe.result(status: 35, output: "000 000 0", errorOutput: "curl: (35) TLS failed\n", proxy: proxy)
+            AgentProxyProbe.claude.result(
+                status: 35,
+                output: "000 000 0",
+                errorOutput: "curl: (35) TLS failed\n",
+                proxy: proxy
+            )
                 == .failed("curl: (35) TLS failed")
         )
-        #expect(AgentProxyProbe.result(status: 127, output: "", errorOutput: "", proxy: nil) == .failed("curl is not installed"))
-        #expect(AgentProxyCheck.reached(milliseconds: 310, throughProxy: true).words(from: "dev-1")
-            == "Reaches api.anthropic.com from dev-1")
-        #expect(AgentProxyCheck.reached(milliseconds: 240, throughProxy: false).words() == "Reaches api.anthropic.com directly")
+        #expect(
+            AgentProxyProbe.claude.result(status: 127, output: "", errorOutput: "", proxy: nil)
+                == .failed("curl is not installed")
+        )
+        #expect(
+            AgentProxyCheck.reached(host: "api.anthropic.com", milliseconds: 310, throughProxy: true).words(
+                from: "dev-1"
+            )
+                == "Reaches api.anthropic.com from dev-1"
+        )
+        #expect(
+            AgentProxyCheck.reached(host: "api.anthropic.com", milliseconds: 240, throughProxy: false).words()
+                == "Reaches api.anthropic.com directly"
+        )
         #expect(AgentProxyCheck.proxyRefusedSignIn.words() == "Proxy refused the sign-in (407)")
         #expect(AgentProxyCheck.unreachable(endpoint: "p:1").words() == "Can't reach p:1")
     }
@@ -183,7 +221,7 @@ struct AgentProxyTests {
     @Test("The check's curl gets the proxy only by its environment, with nothing else but PATH")
     func probeEnvironment() {
         let proxy = AgentProxy(address: "http://p:1", user: "u", password: "secret")
-        #expect(!AgentProxyProbe.arguments.contains { $0.contains("secret") || $0.contains("p:1") })
+        #expect(!AgentProxyProbe.claude.arguments.contains { $0.contains("secret") || $0.contains("p:1") })
         let environment = AgentProxyProbe.environment(proxy: proxy, path: "/usr/bin")
         #expect(environment["HTTPS_PROXY"] == "http://u:secret@p:1" && environment["PATH"] == "/usr/bin")
         #expect(AgentProxyProbe.environment(proxy: nil, path: "/usr/bin") == ["PATH": "/usr/bin"])

@@ -1206,7 +1206,9 @@ struct Harness {
         var services = StoreServices(
             git: client ?? git,
             worktrees: worktrees,
-            adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
+            adapters: AgentAdapterSet([
+                ClaudeAdapter(locator: locator, writeHookFiles: { endpoint, _ in try writeHookSettings(endpoint) })
+            ]),
             hookServer: hookServer,
             sessions: sessions,
             settings: settings,

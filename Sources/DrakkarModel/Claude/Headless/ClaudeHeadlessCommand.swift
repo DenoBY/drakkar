@@ -87,6 +87,8 @@ package enum ClaudeHeadlessCommand {
     ///     needs them.
     ///   - mcpConfig: The path of the run's MCP config.
     ///   - plugin: The path of the run's plugin, `nil` when there are no skills.
+    ///   - settingsFile: The run's settings in a file of its own, which a proxy's password keeps off the command line;
+    ///     `nil` passes ``ClaudeHeadlessSettings/text(for:place:folderEntries:env:)`` without one as text.
     /// - Returns: The arguments.
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue` for a name that could read as an option.
     package static func arguments(
@@ -94,7 +96,8 @@ package enum ClaudeHeadlessCommand {
         place: ClaudeHeadlessPlace,
         folderEntries: [String]?,
         mcpConfig: String,
-        plugin: String?
+        plugin: String?,
+        settingsFile: String? = nil
     ) throws(AgentHeadlessRefusal) -> [String] {
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--setting-sources", ""]
         arguments += ["--strict-mcp-config", ClaudeCommandLine.mcpConfigOption, mcpConfig]
@@ -103,9 +106,13 @@ package enum ClaudeHeadlessCommand {
         for rule in allowedTools(of: request, place: place) { arguments += ["--allowedTools", rule] }
         if let project = place.project { arguments += [ClaudeCommandLine.addDirOption, project] }
         arguments += [ClaudeCommandLine.permissionModeOption, "dontAsk", "--permission-prompts", "none"]
-        arguments += [
-            "--settings", try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
-        ]
+        if let settingsFile {
+            arguments += ["--settings", settingsFile]
+        } else {
+            arguments += [
+                "--settings", try ClaudeHeadlessSettings.text(for: request, place: place, folderEntries: folderEntries),
+            ]
+        }
         if let model = request.model { arguments += ["--model", try checkedModel(model)] }
         if let session = request.resumeSessionID { arguments += ["--resume", try checkedSession(session)] }
         return arguments
@@ -279,10 +286,7 @@ package enum ClaudeHeadlessEnvironment {
         var variables = SessionVariables.cleaned(request.environment, sessions: sessions)
             .filter { !isLeftOut($0.key) }
         variables.merge(settings) { _, fromSettings in fromSettings }
-        let noProxy = ClaudeCommandLine.noProxy(
-            adding: ClaudeCommandLine.loopbackHosts,
-            to: [variables["NO_PROXY"], variables["no_proxy"]]
-        )
+        let noProxy = NoProxy.adding(NoProxy.loopbackHosts, to: [variables["NO_PROXY"], variables["no_proxy"]])
         variables["NO_PROXY"] = noProxy
         variables["no_proxy"] = noProxy
         // The secrets the user turned on for it go in as they are, a name that reads as a secret too.

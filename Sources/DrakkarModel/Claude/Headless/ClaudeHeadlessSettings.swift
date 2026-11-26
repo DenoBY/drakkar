@@ -23,15 +23,19 @@ package enum ClaudeHeadlessSettings {
     ///   - request: What the agent gets.
     ///   - place: The folders of `request`.
     ///   - folderEntries: The names in `place.folder`, `nil` when it can't be read.
+    ///   - env: The variables the settings put over the run's environment: the proxy Drakkar sets, its password in,
+    ///     so the text then goes into a file, never on the command line; empty for none.
     /// - Returns: The text for `--settings`.
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableFolder` when commands are on and the folders can't be
     ///   named to the sandbox exactly.
     package static func text(
         for request: AgentHeadlessRequest,
         place: ClaudeHeadlessPlace,
-        folderEntries: [String]?
+        folderEntries: [String]?,
+        env: [String: String] = [:]
     ) throws(AgentHeadlessRefusal) -> String {
         var settings = Settings()
+        if !env.isEmpty { settings.env = env }
         if request.tools.contains(where: \.runsCommands) {
             settings.sandbox = try sandbox(of: place, folderEntries: folderEntries)
         }
@@ -81,6 +85,7 @@ package enum ClaudeHeadlessSettings {
     private struct Settings: Encodable {
         var permissions = Permissions()
         var sandbox: Sandbox?
+        var env: [String: String]?
     }
 
     /// Reading and writing outside the run's folders, blocked for the tools of `claude` and inside the sandbox.

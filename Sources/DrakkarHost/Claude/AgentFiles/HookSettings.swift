@@ -19,10 +19,10 @@ import DrakkarModel
 /// `--worktree` branch from the workspace HEAD instead of `origin/<default>`, and
 /// `permissions.allow` for Drakkar's MCP tools: without it Claude Code refuses their calls in its
 /// default permission mode, and the tools themselves never do anything destructive. `statusLine` is
-/// Drakkar's proxy (``StatusLineScript``): it overrides the user's own, which it runs itself in the
-/// Mine mode. `env` holds the proxy Drakkar sets, when it sets one: settings of the command line win over the user's,
-/// so it overrides the proxy of their `env`. Everything else stays with the user's `~/.claude/settings.json`, which
-/// Claude Code merges with this file.
+/// Drakkar's proxy (``StatusLineScript``): it overrides the user's own, which it runs itself. `env` holds the proxy
+/// Drakkar sets, when it sets one, the only way the agent gets it: settings of the command line win over the user's
+/// and the project's, so it overrides the proxy of their `env`, and they are read even with `--setting-sources ""`.
+/// Everything else stays with the user's `~/.claude/settings.json`, which Claude Code merges with this file.
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) has a file of its own that only reports
 /// status: no reports of workspaces, no copies of subagents, no `worktree` and no rule for tools, so the user's own
@@ -54,7 +54,7 @@ package enum HookSettings {
     ///   - address: The hook server.
     ///   - worktreeHooks: The scripts `WorktreeHooks.write(in:)` wrote; `nil` leaves Claude Code's
     ///     own worktrees.
-    ///   - statusLine: The script `StatusLineScript.write(in:mode:)` wrote; `nil` leaves the user's own line.
+    ///   - statusLine: The status line script (``StatusLineScript``); `nil` leaves the user's own line.
     ///   - env: The variables over the user's, such as the proxy's; empty for none.
     /// - Returns: The JSON of the settings file.
     package static func json(
@@ -93,10 +93,11 @@ package enum HookSettings {
     ///
     /// - Parameters:
     ///   - address: The hook server.
-    ///   - statusLine: The script `StatusLineScript.write(in:mode:)` wrote; `nil` leaves the user's own line.
+    ///   - statusLine: The status line script (``StatusLineScript``); `nil` leaves the user's own line.
     ///   - env: The variables over the user's, such as the proxy's; empty for none.
     /// - Returns: The JSON of the settings file.
-    package static func cleanJSON(for address: HookAddress, statusLine: URL? = nil, env: [String: String] = [:]) -> Data {
+    package static func cleanJSON(for address: HookAddress, statusLine: URL? = nil, env: [String: String] = [:]) -> Data
+    {
         File(
             hooks: ClaudeHookSettings.statusHooks(hookURL: address.hookURL),
             statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) },

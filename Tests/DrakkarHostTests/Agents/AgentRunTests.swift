@@ -143,6 +143,82 @@ struct AgentRunTests {
         await client.disconnect()
     }
 
+    @Test(
+        "The proxy the client gave reaches the agents only in their settings files, 0600, written again as it changes"
+    )
+    func proxyInSettings() async throws {
+        let server = try Server()
+        defer { try? FileManager.default.removeItem(at: server.root) }
+        let support = server.root.appending(path: "support", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        let user = ClaudeFolders(root: server.root.appending(path: "user", directoryHint: .isDirectory))
+        try await server.engine.useAgentFiles(writing: { env throws(AgentFileFailure) in
+            let written = try ClaudeAgentSupport.write(
+                hookURL: "http://127.0.0.1:4100/hook",
+                in: support,
+                user: user,
+                env: env
+            )
+            return AgentLaunchFiles(
+                hookURL: "http://127.0.0.1:4100/hook",
+                token: "secret-token",
+                settings: written.settings,
+                mcpConfig: written.mcpConfig,
+                cleanSettings: written.cleanSettings
+            )
+        })
+        let client = try await server.client()
+        struct Started {
+            var environment: [String: String]
+            // `env` of the settings file and of the clean one.
+            var settings: JSONValue?
+            var clean: JSONValue?
+        }
+        // Launches an agent.
+        func launch() async throws -> Started {
+            let reply = try await client.call(.agentRun, Self.params(.new(sessionID: Self.session)))
+            guard case .direct(let direct) = reply else { throw HostError.internal }
+            let command = try #require(direct.command)
+            let index = try #require(command.firstIndex(of: "--settings"))
+            let settings = URL(filePath: command[index + 1])
+            #expect(settings == support.appending(path: HookSettings.fileName))
+            func env(_ file: URL) throws -> JSONValue? {
+                try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))["env"]
+            }
+            return Started(
+                environment: direct.environment,
+                settings: try env(settings),
+                clean: try env(support.appending(path: HookSettings.cleanFileName))
+            )
+        }
+
+        // None given: the host's own proxy in the environment, as a shell of the server has it.
+        var started = try await launch()
+        #expect(started.environment["HTTPS_PROXY"] == "http://proxy:3128")
+        #expect(started.settings == nil && started.clean == nil)
+
+        let given = AgentProxy(address: "http://p.example:3128", user: "u", password: "s3cret", bypass: "corp")
+        try await server.setup.setProxy(given)
+        started = try await launch()
+        let carried = JSONValue.object(given.variables.mapValues(JSONValue.string))
+        #expect(started.settings == carried && started.clean == carried)
+        #expect(started.settings?["NO_PROXY"] == "corp,127.0.0.1,localhost")
+        for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+            #expect(started.environment[name] == nil, "\(name)")
+        }
+        #expect(started.environment["NO_PROXY"] == "127.0.0.1,localhost")
+        for name in [HookSettings.fileName, HookSettings.cleanFileName] {
+            let path = support.appending(path: name).path(percentEncoded: false)
+            #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
+        }
+
+        try await server.setup.setProxy(nil)
+        started = try await launch()
+        #expect(started.settings == nil && started.clean == nil)
+        #expect(started.environment["HTTPS_PROXY"] == "http://proxy:3128")
+        await client.disconnect()
+    }
+
     @Test("A resume of a session a move laid in its workspace's folder of sessions names that folder")
     func resumeOfMovedSession() async throws {
         let server = try Server()

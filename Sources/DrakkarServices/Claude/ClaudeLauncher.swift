@@ -17,8 +17,6 @@ import Foundation
 /// takes that same file and what its run had instead, and starts without what reads as a secret in the
 /// environment: every server it starts would inherit it.
 package struct ClaudeLauncher: AgentLauncher {
-    /// Hosts that must not go through a proxy: the hook server listens on loopback.
-    static let loopbackHosts = ClaudeCommandLine.loopbackHosts
     private static let noProxyNames = ["NO_PROXY", "no_proxy"]
     /// The option that gives `claude` access to one more folder.
     static let addDirOption = ClaudeCommandLine.addDirOption
@@ -43,8 +41,6 @@ package struct ClaudeLauncher: AgentLauncher {
     private let paneNoProxy: [String: String]
     /// What the environment panes inherit holds under names that read as secrets.
     private let secretVariables: [String]
-    /// The proxy Drakkar sets, ``AgentProxy/variables``; empty for none.
-    private let proxy: [String: String]
 
     /// Creates a launcher.
     ///
@@ -56,22 +52,18 @@ package struct ClaudeLauncher: AgentLauncher {
     ///   - cleanSettingsFile: The file `HookSettings.writeClean(for:in:)` wrote for `endpoint`; `nil` makes
     ///     clean starts fail.
     ///   - environment: The environment panes inherit, for the user's proxy exceptions.
-    ///   - proxy: The proxy Drakkar sets for the agents, ``AgentProxy/variables``: it wins over the panes' and the
-    ///     user's settings', and the settings files carry it too. Empty leaves the agents theirs.
     package init(
         endpoint: HookEndpoint,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
         cleanSettingsFile: URL? = nil,
-        environment: [String: String] = SessionEnvironment.current,
-        proxy: [String: String] = [:]
+        environment: [String: String] = SessionEnvironment.current
     ) {
         self.endpoint = endpoint
         self.settingsFile = settingsFile
         self.mcpConfigFile = mcpConfigFile
         self.cleanSettingsFile = cleanSettingsFile
         paneNoProxy = environment.filter { Self.noProxyNames.contains($0.key) }
-        self.proxy = proxy
         // Drakkar's own the launch sets again: unset after that, the session's hooks would lose their token.
         secretVariables = environment.keys
             .filter { !$0.hasPrefix("DRAKKAR_") && ClaudeHeadlessEnvironment.holdsSecret($0) }
@@ -112,8 +104,8 @@ package struct ClaudeLauncher: AgentLauncher {
         var settingsVariables: [String: String] = [:]
         if case .automationSession(_, let files, _) = place.profile { settingsVariables = files.environment }
         // `claude` puts its settings' `env` over its own: a spelling there replaces the pane's.
-        let noProxy = ClaudeCommandLine.noProxy(
-            adding: Self.loopbackHosts,
+        let noProxy = NoProxy.adding(
+            NoProxy.loopbackHosts,
             to: Self.noProxyNames.map { settingsVariables[$0] ?? paneNoProxy[$0] }
         )
         var environment = settingsVariables.merging([
@@ -125,8 +117,6 @@ package struct ClaudeLauncher: AgentLauncher {
             "NO_PROXY": noProxy,
             "no_proxy": noProxy,
         ]) { _, own in own }
-        // Drakkar's proxy holds its own exceptions, loopback among them.
-        environment.merge(proxy) { _, drakkars in drakkars }
         // The secrets go under everything the launch sets itself.
         environment = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }.merging(environment) { _, own in own }
         var isSessionOfAutomation = false

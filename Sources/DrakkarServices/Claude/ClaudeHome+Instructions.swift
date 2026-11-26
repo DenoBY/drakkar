@@ -56,4 +56,17 @@ extension ClaudeHome {
         }
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
+
+    /// The bytes of Claude Code's user settings, `nil` without the file or when it does not read, which is logged.
+    @concurrent
+    package func settingsData() async -> Data? {
+        do {
+            return try Data(contentsOf: settingsFile)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        } catch {
+            DrakkarLog(.agents).error("Claude Code's settings do not read", error: error)
+            return nil
+        }
+    }
 }

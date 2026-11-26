@@ -1627,7 +1627,7 @@ private final class DemoServices: Sendable {
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: locator,
-                    writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
+                    writeHookFiles: { _, _ in HookFiles(settings: URL(filePath: "/dev/null")) }
                 )
             ]),
             hookServer: hookServer,

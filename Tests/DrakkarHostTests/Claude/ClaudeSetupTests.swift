@@ -98,47 +98,47 @@ struct ClaudeConfigSyncTests {
         #expect(written["skipDangerousModePermissionPrompt"] == true)
     }
 
-    @Test("The proxy the Mac gives is kept 0600, wins over the host's own, and drops one an older sync carried")
-    func proxy() throws {
+    @Test("The proxy the Mac gives is kept 0600, drops one an older sync carried, and goes to the agents' settings")
+    func proxy() async throws {
         let root = try LocalDisk().makeFolder(named: "drakkar-claude-proxy")
         defer { try? FileManager.default.removeItem(at: root) }
         let folders = folders(root)
         try FileManager.default.createDirectory(at: folders.config, withIntermediateDirectories: true)
         try Data(#"{"env":{"HTTPS_PROXY":"http://old:1","https_proxy":"http://old:1","DEBUG":"1"},"x":"y"}"#.utf8)
             .write(to: folders.settings)
-        let keeper = ClaudeProxy(folders: folders)
         let host = ["HTTPS_PROXY": "http://host:2", "PATH": "/bin"]
-        #expect(HostClaudeEnvironment.proxy(given: keeper.kept(), host: host) == ["HTTPS_PROXY": "http://host:2"])
+        let setup = ClaudeSetup(folders: folders, platform: RecordingPlatform(), hostEnvironment: host)
+        #expect(setup.proxy() == ["HTTPS_PROXY": "http://host:2"])
+        #expect(setup.agentSettingsEnvironment().isEmpty)
 
         let given = AgentProxy(address: "http://p.example:3128", user: "u", password: "p@ss", bypass: "corp")
-        try keeper.keep(given)
-        #expect(keeper.kept() == given)
-        let mode = try FileManager.default.attributesOfItem(atPath: folders.proxy.path(percentEncoded: false))[
-            .posixPermissions] as? Int
+        try await setup.setProxy(given)
+        #expect(setup.proxyKeeper.kept() == given)
+        let mode =
+            try FileManager.default.attributesOfItem(atPath: folders.proxy.path(percentEncoded: false))[
+                .posixPermissions
+            ] as? Int
         #expect(mode == 0o600)
         let settings = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: folders.settings))
         #expect(settings == ["env": ["DEBUG": "1"], "x": "y"])
-        let environment = HostClaudeEnvironment.variables(
-            folders: folders,
-            proxy: HostClaudeEnvironment.proxy(given: keeper.kept(), host: host),
-            signIn: ("CLAUDE_CODE_OAUTH_TOKEN", "t"),
-            language: nil
-        )
-        #expect(environment["HTTPS_PROXY"] == "http://u:p%40ss@p.example:3128")
-        #expect(environment["http_proxy"] == "http://u:p%40ss@p.example:3128")
-        #expect(environment["NO_PROXY"] == "corp,127.0.0.1,localhost")
-        #expect(environment["DISABLE_AUTOUPDATER"] == "1" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == "t")
+        // Drakkar's own downloads and sign-in go through it by their environment.
+        #expect(setup.proxy()["HTTPS_PROXY"] == "http://u:p%40ss@p.example:3128")
+        // The agents get it only in their settings file; their environment keeps loopback out of any proxy.
+        #expect(setup.agentSettingsEnvironment() == given.variables)
+        #expect(given.variables["NO_PROXY"] == "corp,127.0.0.1,localhost")
+        let environment = setup.agentEnvironment()
+        for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+            #expect(environment[name] == nil, "\(name)")
+        }
+        #expect(environment["NO_PROXY"] == "127.0.0.1,localhost")
+        #expect(environment["DISABLE_AUTOUPDATER"] == "1")
         #expect(environment["CLAUDE_CONFIG_DIR"] == folders.config.path(percentEncoded: false))
 
-        try keeper.keep(nil)
-        #expect(keeper.kept() == nil)
+        try await setup.setProxy(nil)
+        #expect(setup.proxyKeeper.kept() == nil)
         #expect(!FileManager.default.fileExists(atPath: folders.proxy.path(percentEncoded: false)))
-        let fallback = HostClaudeEnvironment.variables(
-            folders: folders,
-            proxy: HostClaudeEnvironment.proxy(given: keeper.kept(), host: host),
-            signIn: nil,
-            language: nil
-        )
+        #expect(setup.agentSettingsEnvironment().isEmpty)
+        let fallback = setup.agentEnvironment()
         #expect(fallback["HTTPS_PROXY"] == "http://host:2" && fallback["NO_PROXY"] == "127.0.0.1,localhost")
     }
 }

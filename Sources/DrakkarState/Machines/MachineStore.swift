@@ -43,6 +43,8 @@ package final class MachineStore {
     @ObservationIgnored var onSyncConnectionsChange: ((String) -> Void)?
     /// Told after a server was renamed, in the same turn: what the app keeps by the old name goes to the new one.
     @ObservationIgnored var onRename: ((_ old: String, _ new: String) -> Void)?
+    /// Told with a server once it left the list, whether it answered or not.
+    @ObservationIgnored var onRemove: ((SavedServer) -> Void)?
     /// Told with the host a server had once it took a new one (``takeNewHost(_:for:)``): the app forgets the places
     /// of the old one.
     @ObservationIgnored var onHostReplaced: ((_ old: HostID) -> Void)?
@@ -249,8 +251,10 @@ package final class MachineStore {
 
     /// Removes the server named `name` from the list and stops its link; nothing on the server is touched.
     package func remove(_ name: String) async {
+        let removed = server(named: name)
         servers.removeAll { $0.name == name }
         noteUnreached(name)
+        if let removed { onRemove?(removed) }
         let link = links.removeValue(forKey: name)
         save()
         await link?.stop()

@@ -163,7 +163,10 @@ struct ProxyPageTests {
 
     @Test func machinesTellsTheServersProxyAndItsLastCheck() {
         let proxy = macOnCustom()
-        proxy.states[.server("dev-1")] = .checked(.reached(milliseconds: 310, throughProxy: true), at: Date())
+        proxy.states[.server("dev-1")] = .checked(
+            .reached(host: "api.anthropic.com", milliseconds: 310, throughProxy: true),
+            at: Date()
+        )
         let row = ProxyWords.factRow(
             "dev-1",
             setting: proxy.setting(ofServer: "dev-1"),

@@ -13,7 +13,8 @@ struct ClaudeHeadlessRunnerTests {
     /// flag, and a set but empty one prints nothing and fails. A run reads the prompt from stdin to its end and
     /// answers in stream-json, as `claude` does:
     /// - FAKE_CLAUDE_RECORD=<folder> keeps what it got: `args` (one a line), `stdin`, `env`, `cwd`, and a copy of
-    ///   what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`;
+    ///   what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`, and `settings` with
+    ///   `settings-mode` when `--settings` names a file;
     /// - FAKE_CLAUDE_OUTPUT=<file> is printed in place of the usual init, text and successful result;
     /// - FAKE_CLAUDE_STATUS=<n> is its exit status, FAKE_CLAUDE_STDERR=<text> goes to stderr;
     /// - FAKE_CLAUDE_HANG=1 keeps it running after the output, until it is stopped.
@@ -25,8 +26,10 @@ struct ClaudeHeadlessRunnerTests {
         resume=
         mcp_config=
         plugin=
+        settings=
         for argument in "$@"; do
             [ "$previous" = --resume ] && resume=$argument
+            [ "$previous" = --settings ] && settings=$argument
             [ "$previous" = --mcp-config ] && mcp_config=$argument
             [ "$previous" = --plugin-dir ] && plugin=$argument
             if [ "$argument" = --version ]; then
@@ -48,6 +51,10 @@ struct ClaudeHeadlessRunnerTests {
                 cp "$mcp_config" "$FAKE_CLAUDE_RECORD/mcp-config"
                 # GNU stat on Linux, BSD stat on macOS.
                 { stat -c %a "$mcp_config" 2>/dev/null || stat -f %Lp "$mcp_config"; } >"$FAKE_CLAUDE_RECORD/mcp-config-mode"
+            fi
+            if [ -f "$settings" ]; then
+                cp "$settings" "$FAKE_CLAUDE_RECORD/settings"
+                { stat -c %a "$settings" 2>/dev/null || stat -f %Lp "$settings"; } >"$FAKE_CLAUDE_RECORD/settings-mode"
             fi
             if [ -n "$plugin" ]; then
                 (cd "$plugin" && find . -type f | LC_ALL=C sort) >"$FAKE_CLAUDE_RECORD/plugin-files"
@@ -183,26 +190,29 @@ struct ClaudeHeadlessRunnerTests {
         }
     }
 
-    private func runner(inherited: [String: String] = [:]) -> ClaudeHeadlessRunner {
+    private func runner(inherited: [String: String] = [:], proxy: AgentProxy? = nil) -> ClaudeHeadlessRunner {
         ClaudeHeadlessRunner(
             runner: Processes(inherited: inherited),
             // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
-            versionTimeout: .seconds(600)
-        ) { configuredPath in
-            guard let configuredPath, FileManager.default.isExecutableFile(atPath: configuredPath) else {
-                return .notFound(configuredPath: configuredPath)
+            versionTimeout: .seconds(600),
+            proxy: { proxy },
+            locate: { configuredPath in
+                guard let configuredPath, FileManager.default.isExecutableFile(atPath: configuredPath) else {
+                    return .notFound(configuredPath: configuredPath)
+                }
+                return .found(URL(filePath: configuredPath))
             }
-            return .found(URL(filePath: configuredPath))
-        }
+        )
     }
 
     /// The run's events up to its end; the last is what it finished with.
     private func run(
         _ request: AgentHeadlessRequest,
-        inherited: [String: String] = [:]
+        inherited: [String: String] = [:],
+        proxy: AgentProxy? = nil
     ) async throws -> (events: [AgentHeadlessEvent], result: AgentHeadlessResult) {
         var events: [AgentHeadlessEvent] = []
-        for try await event in runner(inherited: inherited).runHeadless(request) {
+        for try await event in runner(inherited: inherited, proxy: proxy).runHeadless(request) {
             events.append(event)
         }
         guard case .finished(let result)? = events.last else {
@@ -739,6 +749,26 @@ struct ClaudeHeadlessRunnerTests {
         request.environment = ["HOME": fixture.temp.url.appending(path: "home").path(percentEncoded: false)]
         _ = try await run(request)
         #expect(try fixture.variable("HTTPS_PROXY") == "http://home:1")
+    }
+
+    @Test("Drakkar's proxy goes only into the run's --settings, a file of 0600 off the command line, over the user's")
+    func drakkarsProxy() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write(#"{"env":{"HTTPS_PROXY":"http://settings:1"}}"#, to: "claude/settings.json")
+        let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s3cret", bypass: "corp")
+        _ = try await run(fixture.request(environment: ["PATH": "/usr/bin:/bin"]), proxy: proxy)
+        let settingsFile = try #require(try fixture.values(after: "--settings").first)
+        #expect(settingsFile.hasPrefix(fixture.files.path(percentEncoded: false)))
+        #expect(try !fixture.arguments().contains { $0.contains("s3cret") })
+        #expect(try fixture.recorded("settings-mode").trimmingCharacters(in: .whitespacesAndNewlines) == "600")
+        let settings = try JSONDecoder().decode(JSONValue.self, from: Data(fixture.recorded("settings").utf8))
+        #expect(settings["env"] == .object(proxy.variables.mapValues(JSONValue.string)))
+        #expect(settings.value(atPath: "permissions.blockReadsOutsideWorkingDirectories") == true)
+        // The environment has neither the user's proxy nor Drakkar's: the settings win over it anyway.
+        #expect(try fixture.variable("HTTPS_PROXY") == nil)
+        #expect(try fixture.variable("NO_PROXY") == "127.0.0.1,localhost")
+        // The file goes with the run.
+        #expect(!FileManager.default.fileExists(atPath: settingsFile))
     }
 
     @Test(

@@ -135,6 +135,25 @@ package actor ClaudeConfigSync {
         return ClaudeSettingsSyncResult(skipped: carried.skipped)
     }
 
+    /// Removes the proxy variables from `env` of the agents' `settings.json`: Claude Code puts its settings' `env` over
+    /// its environment, and those an older Drakkar carried there would win over the host's own on None.
+    ///
+    /// A file that is not a JSON object stays as it is: Claude Code reads no `env` from it either.
+    ///
+    /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written.
+    package func dropProxyVariables() throws(ClaudeSetupFailure) {
+        guard case var settings = (try? settings()) ?? [:], case .object(var env) = settings["env"],
+            env.keys.contains(where: ClaudeSettingsTransfer.proxyVariables.contains)
+        else { return }
+        env = env.filter { !ClaudeSettingsTransfer.proxyVariables.contains($0.key) }
+        settings["env"] = .object(env)
+        do {
+            try StoredFile.write(try StoredFile.encode(JSONValue.object(settings)), to: folders.settings)
+        } catch {
+            throw .diskFailed("\(error)")
+        }
+    }
+
     /// The agents' `settings.json`, empty when there is none.
     ///
     /// - Throws: When it is there and not a JSON object.

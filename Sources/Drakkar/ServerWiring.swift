@@ -63,8 +63,9 @@ struct ServerWiring {
         let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
         let claude = environment.claudeHome
         let places = PlaceSheets(app: store)
-        let proxyOf: @Sendable (String) async -> AgentProxy? = { @MainActor [weak store] name in
-            store?.agentProxy?.resolved(ofServer: name).proxy
+        // Through the store's queue of each server: what the host keeps is the last change sent.
+        let giveProxy: @Sendable (String, HostClient) async -> Void = { @MainActor [weak store] name, client in
+            await store?.agentProxy?.give(name, through: client)
         }
         var kit = ServerKit(
             build: build,
@@ -91,7 +92,7 @@ struct ServerWiring {
                     claudeVersion: await facts.claudeVersion(),
                     instructions: { try await claude.instructionFiles() },
                     settings: { try await claude.settings() },
-                    proxy: proxyOf,
+                    giveProxy: giveProxy,
                     origins: GitHostings.origins(of: known),
                     projects: places.setupChoices(of: known),
                     commitName: (try? await git.userName(in: home)) ?? "",

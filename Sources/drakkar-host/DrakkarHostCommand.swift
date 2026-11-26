@@ -231,9 +231,13 @@ enum DrakkarHostCommand {
         var parts = AutomationRunnerParts(
             folder: folder,
             agents: [
-                .claude: ClaudeHeadlessRunner(runner: processes) { _ in
-                    setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
-                }
+                .claude: ClaudeHeadlessRunner(
+                    runner: processes,
+                    proxy: { setup.proxyKeeper.kept() },
+                    locate: { _ in
+                        setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
+                    }
+                )
             ],
             sessions: [ClaudeAgent.sessionVariables],
             connections: ServerAutomationConnections(

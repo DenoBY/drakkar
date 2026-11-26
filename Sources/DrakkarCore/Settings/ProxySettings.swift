@@ -37,7 +37,11 @@ package struct ServerProxySetting: Codable, Hashable, Sendable {
     /// The Keychain account of its Custom's password, made with the first one: a rename keeps it.
     package var passwordKey: String?
 
-    package init(mode: ServerProxyMode = .same, fields: AgentProxyFields = AgentProxyFields(), passwordKey: String? = nil) {
+    package init(
+        mode: ServerProxyMode = .same,
+        fields: AgentProxyFields = AgentProxyFields(),
+        passwordKey: String? = nil
+    ) {
         self.mode = mode
         self.fields = fields
         self.passwordKey = passwordKey

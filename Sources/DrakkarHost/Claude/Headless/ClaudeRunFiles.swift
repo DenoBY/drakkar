@@ -50,6 +50,30 @@ struct ClaudeRunFiles {
         plugin = try Self.buildPlugin(from: skills, in: folder).map(Self.plainPath(of:))
     }
 
+    /// Writes the run's settings `text` beside its MCP config, 0600: it holds a proxy's password.
+    ///
+    /// - Parameters:
+    ///   - text: The settings, as ``ClaudeHeadlessSettings`` writes them.
+    ///   - files: The run's files folder at its real path.
+    /// - Returns: The path for `--settings`.
+    /// - Throws: ``AgentHeadlessRefusal``.
+    static func writeSettings(_ text: String, in files: String) throws(AgentHeadlessRefusal) -> String {
+        let file = URL(filePath: files, directoryHint: .isDirectory)
+            .appending(path: settingsName, directoryHint: .notDirectory)
+        do {
+            try StoredFile.write(Data(text.utf8), to: file, mode: 0o600)
+        } catch {
+            throw AgentHeadlessRefusal(
+                cause: .filesNotWritten,
+                description: "The run's files could not be written: \(Self.reason(of: error))"
+            )
+        }
+        return plainPath(of: file)
+    }
+
+    /// The name of the run's settings file, when it has one.
+    static let settingsName = "settings.json"
+
     /// Why writing failed, in words for the person.
     private static func reason(of error: any Error) -> String {
         switch error {

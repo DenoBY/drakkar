@@ -440,7 +440,7 @@ package final class AppStore {
         // Before the launchers: the agent files carry This Mac's proxy.
         await startAgentProxy()
         launcher = Task { [weak self, services, flows] in
-            let made = await Self.makeLauncher(services, flows: flows)
+            let made = await Self.makeLauncher(services, flows: flows) { self?.agentProxy?.macProxy }
             if let made { self?.agentTokens.insert(made.token) }
             return made
         }
@@ -532,21 +532,28 @@ package final class AppStore {
     ///   - services: The hook server and where the hook files go.
     ///   - flows: Rebuilds the flow plugins for the endpoint.
     ///   - listeningAgain: Restart listening: a new port and a new token.
+    ///   - proxy: The proxy Drakkar sets for this Mac's agents, read as the files are written.
     /// - Returns: The launchers of new agents; `nil` when the server cannot listen or an agent's hook
     ///   settings cannot be written.
     static func makeLauncher(
         _ services: StoreServices,
         flows: FlowsStore,
-        listeningAgain: Bool = false
+        listeningAgain: Bool = false,
+        proxy: () -> AgentProxy?
     ) async -> AgentLaunchers? {
         do {
             let endpoint =
                 listeningAgain ? try await services.hookServer.listenAgain() : try await services.hookServer.start()
             // Before the launchers are handed out: an agent started with them waits for this rebuild.
             await flows.useHookEndpoint(endpoint)
+            let proxy = proxy()
             var launchers: [AgentKind: any AgentLauncher] = [:]
             for adapter in services.adapters.all {
-                launchers[adapter.kind] = try adapter.launcher(for: endpoint, environment: services.environment)
+                launchers[adapter.kind] = try adapter.launcher(
+                    for: endpoint,
+                    environment: services.environment,
+                    proxy: proxy
+                )
             }
             return AgentLaunchers(token: endpoint.token, byAgent: launchers)
         } catch {
