@@ -93,8 +93,7 @@ final class SessionsHarness {
                         HookFiles(
                             settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: support, shim: nil).settings
                         )
-                    },
-                    statusLineCommand: homes.ownStatusLine
+                    }
                 )
             ]),
             hookServer: LocalHookServer(receiver: thisMacHooks),

@@ -56,20 +56,11 @@ package struct AgentProgram: Sendable, Hashable {
     /// Where the agent reads the rules and skills of the folder it starts in, such as
     /// `CLAUDE.md and .claude/skills`.
     package var folderRules: String
-    /// The agent's settings file that may name a status line of the user's, such as
-    /// `~/.claude/settings.json`; `nil` when Drakkar draws no status line for the agent.
-    package var statusLineSettings: String?
 
-    package init(
-        resumeCommand: String,
-        sessionsFolder: String,
-        folderRules: String,
-        statusLineSettings: String? = nil
-    ) {
+    package init(resumeCommand: String, sessionsFolder: String, folderRules: String) {
         self.resumeCommand = resumeCommand
         self.sessionsFolder = sessionsFolder
         self.folderRules = folderRules
-        self.statusLineSettings = statusLineSettings
     }
 }
 

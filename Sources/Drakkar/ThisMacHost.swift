@@ -26,8 +26,8 @@ enum ThisMacHost {
         )
     }
 
-    /// Writes the files this Mac's agents start with, as the host writes a server's: its profile has every file,
-    /// the status line's mode read from Drakkar's settings and the `claude` shim of the shells of `shim`.
+    /// Writes the files this Mac's agents start with, as the host writes a server's: its profile has every file and
+    /// the `claude` shim of the shells of `shim`.
     ///
     /// What could not be written besides the settings is logged and left out: agents then start without the tools,
     /// shells without status.

@@ -4,10 +4,22 @@ import DrakkarModel
 import DrakkarState
 import Observation
 
-/// A page of the Settings window.
+/// A page of the Settings window, in the order of the list.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
-    case general, appearance, terminal, agents, scratch, notifications, flows, automations, connections, machines, git,
-        files, languages, keymap
+    case general, appearance, keymap, notifications
+    case terminal, scratch, files, languages
+    case agents, flows, automations, connections
+    case git
+    case machines
+
+    /// The pages in the list's groups, drawn apart by a gap; together, every page in the order of `allCases`.
+    static let groups: [[SettingsPage]] = [
+        [.general, .appearance, .keymap, .notifications],
+        [.terminal, .scratch, .files, .languages],
+        [.agents, .flows, .automations, .connections],
+        [.git],
+        [.machines],
+    ]
 
     package var id: String { rawValue }
 
@@ -102,9 +114,6 @@ package final class SettingsModel {
     private(set) var keySearch = KeySearch()
     /// Where each agent's program is, once looked up.
     private(set) var programs: [AgentKind: AgentCheck] = [:]
-    /// The command of the user's own status line in each agent's settings: absent until looked up, an
-    /// empty string when there is none.
-    private(set) var ownStatusLines: [AgentKind: String] = [:]
 
     @ObservationIgnored let app: AppStore
     @ObservationIgnored let updates: UpdateChecker
@@ -191,40 +200,6 @@ package final class SettingsModel {
         }
     }
 
-    /// Looks up the user's own status lines again, for the Agents page.
-    func checkStatusLines() {
-        for agent in statusLineAgents {
-            Task {
-                ownStatusLines[agent] = await app.ownStatusLine(of: agent) ?? ""
-            }
-        }
-    }
-
-    /// The agents with a status line under their prompt, in the order of ``AgentKind/agents``.
-    var statusLineAgents: [AgentKind] {
-        AgentKind.agents.filter { app.agents[$0]?.program?.statusLineSettings != nil }
-    }
-
-    /// The agent's settings file that may name a status line of the user's, as the hints name it.
-    func statusLineSettings(of agent: AgentKind) -> String {
-        app.agents[agent]?.program?.statusLineSettings ?? ""
-    }
-
-    /// True when the agent's settings name a status line command of the user's.
-    func hasOwnStatusLine(_ agent: AgentKind) -> Bool {
-        !(ownStatusLines[agent] ?? "").isEmpty
-    }
-
-    /// The status line mode shown for the agent: Mine when chosen and the user has a line, else Off.
-    func statusLineMode(of agent: AgentKind) -> StatusLineMode {
-        settings.statusLineMode(of: agent, userHasOwn: hasOwnStatusLine(agent))
-    }
-
-    /// Uses the status line `mode` for the agent; its running sessions take it on their next update.
-    func useStatusLine(_ mode: StatusLineMode, for agent: AgentKind) {
-        update { $0.statusLines[agent] = mode }
-    }
-
     /// Shows or hides a part of the focused agent's usage in the window's status bar.
     func toggle(_ part: StatusBarPart) {
         update { $0.statusBarParts[part].toggle() }
@@ -267,9 +242,16 @@ package final class SettingsModel {
 
     /// Pages in the list: all of them, or the ones with a match while searching.
     var visiblePages: [SettingsPage] {
-        SettingsPage.allCases.filter { page in
-            (page != .machines || machines != nil) && results.contains { $0.page == page }
-        }
+        visibleGroups.flatMap(\.self)
+    }
+
+    /// The list's groups of ``visiblePages``; a group with no page shown is left out.
+    var visibleGroups: [[SettingsPage]] {
+        SettingsPage.groups.map { $0.filter(isVisible) }.filter { !$0.isEmpty }
+    }
+
+    private func isVisible(_ page: SettingsPage) -> Bool {
+        (page != .machines || machines != nil) && results.contains { $0.page == page }
     }
 
     /// Matches on `page` while searching, `nil` without a search.

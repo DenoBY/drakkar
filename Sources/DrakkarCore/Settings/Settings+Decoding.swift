@@ -26,12 +26,6 @@ extension Settings {
         agent.rawValue + "Path"
     }
 
-    /// The key of an agent's status line mode in the settings file: `claudeStatusLine`; the status line
-    /// proxy reads it too.
-    package static func statusLineKey(of agent: AgentKind) -> String {
-        agent.rawValue + "StatusLine"
-    }
-
     /// Decodes settings written by any version of Drakkar.
     ///
     /// A missing key, a value of the wrong type or an unknown enum case falls back to the default,
@@ -102,21 +96,15 @@ extension Settings {
         values.update(&agentProxy, .agentProxy)
         let agentValues = try decoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
-            // An explicit `null` reads as absent: the agent is looked up, and its line not chosen yet.
+            // An explicit `null` reads as absent: the agent is looked up.
             let pathKey = AnyKey(stringValue: Self.pathKey(of: agent))
             if let path = try? agentValues.decodeIfPresent(String.self, forKey: pathKey) {
                 agentPaths[agent] = path
             }
-            let modeKey = AnyKey(stringValue: Self.statusLineKey(of: agent))
-            if let stored = try? agentValues.decodeIfPresent(String.self, forKey: modeKey),
-                let mode = StatusLineMode(stored: stored)
-            {
-                statusLines[agent] = mode
-            }
         }
     }
 
-    /// Encodes the settings; an agent's path and status line mode go under keys named after it.
+    /// Encodes the settings; an agent's path goes under a key named after it.
     package func encode(to encoder: any Encoder) throws {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(onStart, forKey: .onStart)
@@ -155,10 +143,6 @@ extension Settings {
         var agentValues = encoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
             try agentValues.encodeIfPresent(agentPaths[agent], forKey: AnyKey(stringValue: Self.pathKey(of: agent)))
-            try agentValues.encodeIfPresent(
-                statusLines[agent],
-                forKey: AnyKey(stringValue: Self.statusLineKey(of: agent))
-            )
         }
     }
 }

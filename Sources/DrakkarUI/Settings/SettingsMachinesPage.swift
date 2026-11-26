@@ -135,7 +135,7 @@ struct SettingsMachinesPage: View {
             Text(SettingsPage.machines.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
             Text(
                 "Where agents run: this Mac and your Linux servers. Drakkar connects over ssh, installs and updates "
-                    + "Drakkar and Claude Code there. Agents on a server keep working while this Mac sleeps."
+                    + "Drakkar and agents there. Agents on a server keep working while this Mac sleeps."
             )
             .font(fonts.small)
             .lineSpacing(ConnectionsMetrics.headLineSpacing)
@@ -578,7 +578,7 @@ struct RemoveMachineView: View {
                     CheckLine(
                         title: "Delete Drakkar's files on the server",
                         note:
-                            "~/.drakkar-host: its Claude Code, Claude sign-in, secrets and session index. Only with Stop.",
+                            "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop.",
                         isOn: choice.deleteHostFolder,
                         isEnabled: choice.stopHost
                     ) { machines.toggleDeleteHostFolder() }

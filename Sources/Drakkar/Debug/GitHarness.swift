@@ -70,8 +70,7 @@ final class GitHarness {
                             HookFiles(
                                 settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings
                             )
-                        },
-                        statusLineCommand: homes.ownStatusLine
+                        }
                     )
                 ]),
                 hookServer: LocalHookServer(receiver: thisMacHooks),

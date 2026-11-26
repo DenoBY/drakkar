@@ -169,39 +169,14 @@ struct UsageTextTests {
     }
 }
 
-@Suite("Status line settings")
-struct StatusLineSettingsTests {
-    @Test("Off by default, with or without a line of the user's; Mine only when chosen and the user has one")
-    func defaultMode() {
-        var settings = Settings()
-        #expect(settings.statusLineMode(of: .claude, userHasOwn: true) == .off)
-        #expect(settings.statusLineMode(of: .claude, userHasOwn: false) == .off)
-        settings.statusLines[.claude] = .mine
-        #expect(settings.statusLineMode(of: .claude, userHasOwn: true) == .mine)
-        #expect(settings.statusLineMode(of: .claude, userHasOwn: false) == .off)
-        settings.statusLines[.claude] = .off
-        #expect(settings.statusLineMode(of: .claude, userHasOwn: true) == .off)
-    }
-
-    @Test("Drakkar's line of an older version reads as Off and is saved as Off; a value no version wrote is not chosen")
-    func drakkarBecomesOff() throws {
-        let old = try JSONDecoder().decode(Settings.self, from: Data(#"{"claudeStatusLine":"drakkar"}"#.utf8))
-        #expect(old.statusLines[.claude] == .off)
-        let saved = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(old)) as? [String: Any]
-        #expect(saved?["claudeStatusLine"] as? String == "off")
-        let mine = try JSONDecoder().decode(Settings.self, from: Data(#"{"claudeStatusLine":"mine"}"#.utf8))
-        #expect(mine.statusLines[.claude] == .mine)
-        let odd = try JSONDecoder().decode(Settings.self, from: Data(#"{"claudeStatusLine":"rainbow"}"#.utf8))
-        #expect(odd.statusLines[.claude] == nil)
-    }
-
+@Suite("Status bar settings")
+struct StatusBarSettingsTests {
     @Test("The status bar's parts decode by name from the status line's key; missing ones keep their default, cost off")
     func partsDecode() throws {
         let settings = try JSONDecoder().decode(
             Settings.self,
-            from: Data(#"{"claudeStatusLine":"off","statusLineSegments":{"model":false,"cost":"yes"}}"#.utf8)
+            from: Data(#"{"statusLineSegments":{"model":false,"cost":"yes"}}"#.utf8)
         )
-        #expect(settings.statusLines[.claude] == .off)
         #expect(!settings.statusBarParts.model)
         #expect(settings.statusBarParts.effort)
         #expect(!settings.statusBarParts.cost)

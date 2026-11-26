@@ -274,7 +274,7 @@ struct AppScreensTests {
     @Test(
         "Settings search finds the newer settings by the words on screen",
         arguments: [
-            ("status line", "statusLine"), ("context", "statusBarShow"), ("status bar", "statusBarShow"),
+            ("status line", "statusBarShow"), ("context", "statusBarShow"), ("status bar", "statusBarShow"),
             ("agent workspaces", "agentWorkspaces"),
             ("mcp", "agentWorkspaces"), ("branch types", "branchTypes"), ("location", "worktrees"),
             ("worktrees", "worktrees"),
@@ -298,16 +298,31 @@ struct AppScreensTests {
         #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }
 
-    @Test("Settings › Scratch follows Agents and opens by the ids a link names, as Settings › Agents does")
+    @Test("Settings lists its pages in groups: general, editing, agents, workspaces, machines; every page in one")
+    func settingsPageGroups() {
+        let titles = SettingsPage.groups.map { $0.map(\.title) }
+        #expect(
+            titles == [
+                ["General", "Appearance", "Keymap", "Notifications"],
+                ["Terminal", "Scratch", "Files", "Languages"],
+                ["Agents", "Flows", "Automations", "Connections"],
+                ["Workspaces & Git"],
+                ["Machines"],
+            ]
+        )
+        #expect(SettingsPage.groups.flatMap(\.self) == SettingsPage.allCases)
+    }
+
+    @Test("Settings › Scratch opens by the ids a link names, as Settings › Agents does")
     func scratchPageRoutes() async throws {
-        let pages = SettingsPage.allCases
-        #expect(pages.firstIndex(of: .scratch) == pages.firstIndex(of: .agents).map { $0 + 1 })
         #expect(SettingsPage.scratch.title == "Scratch")
         #expect(SettingsPage.scratch.icon == Icon.scratch.pathData)
 
         let bench = try BenchProject(name: "scratch-page")
         defer { bench.remove() }
         let model = Self.settingsModel(bench)
+        // Without servers to show, Machines and its group are left out.
+        #expect(model.visibleGroups == Array(SettingsPage.groups.dropLast()))
         model.show(try #require(SettingsPage(rawValue: "scratch")))
         #expect(model.page == .scratch)
         #expect(model.footerPath == Self.settingsPath)
@@ -315,7 +330,7 @@ struct AppScreensTests {
         #expect(model.page == .agents)
         model.query = "permission mode"
         #expect(model.page == .scratch)
-        #expect(model.visiblePages == [.scratch])
+        #expect(model.visibleGroups == [[.scratch]])
         #expect(model.isHighlighted(.scratchMode))
     }
 

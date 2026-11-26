@@ -1,10 +1,8 @@
-import DrakkarCore
 import DrakkarModel
 import Foundation
 
 extension MacAgentSetup {
-    /// This Mac's: the status line's mode in Drakkar's `settings.json` (Settings › Agents › STATUS LINE), the shim
-    /// in the shells of `shim`.
+    /// This Mac's: the shim in the shells of `shim`.
     ///
     /// - Parameters:
     ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.
@@ -17,8 +15,6 @@ extension MacAgentSetup {
         claude: URL? = nil
     ) -> MacAgentSetup {
         MacAgentSetup(
-            modeFile: FileSettingsStore.fileName,
-            modeKey: Settings.statusLineKey(of: .claude),
             shim: shim.map {
                 Shim(
                     file: $0.shim(of: ClaudeAdapter.shellCommand),

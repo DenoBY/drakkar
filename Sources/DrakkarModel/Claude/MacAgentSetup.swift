@@ -4,8 +4,7 @@
     import Foundation
 #endif
 
-/// What this Mac's agent files take from the app: where its status line reads its mode, and the `claude` shim of its
-/// shells.
+/// What this Mac's agent files take from the app: the `claude` shim of its shells.
 ///
 /// The app makes it (`MacAgentSetup.thisMac`), the host writes the files from it: one place for the composition root
 /// and the tests of the files.
@@ -26,16 +25,10 @@ package struct MacAgentSetup: Sendable, Hashable {
         }
     }
 
-    /// The name of Drakkar's settings file the status line reads its mode from.
-    package var modeFile: String
-    /// The key of the mode in it.
-    package var modeKey: String
     /// The shim; `nil` writes none.
     package var shim: Shim?
 
-    package init(modeFile: String, modeKey: String, shim: Shim?) {
-        self.modeFile = modeFile
-        self.modeKey = modeKey
+    package init(shim: Shim?) {
         self.shim = shim
     }
 }

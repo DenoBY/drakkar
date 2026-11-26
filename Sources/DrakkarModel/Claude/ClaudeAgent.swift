@@ -83,8 +83,7 @@ package enum ClaudeAgent {
         program: AgentProgram(
             resumeCommand: "claude --resume",
             sessionsFolder: "~/.claude/projects",
-            folderRules: "CLAUDE.md and .claude/skills",
-            statusLineSettings: "~/.claude/settings.json"
+            folderRules: "CLAUDE.md and .claude/skills"
         )
     )
 

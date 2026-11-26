@@ -548,17 +548,12 @@ enum HookFileSamples {
     /// `statusline`.
     static let statusLine = ###"""
 #!/bin/sh
-# Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar;
-# Settings > Agents > STATUS LINE picks whether your own line runs, read on every update.
+# Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar,
+# and the statusLine of your Claude Code settings, read on every update, runs under the prompt.
 [ -z "${DRAKKAR_STATUS_LINE_NESTED-}" ] || exit 0
 input=$(cat)
-here=$(dirname "$0")
-mode=$(/usr/bin/plutil -extract claudeStatusLine raw -o - "$here/../settings.json" 2>/dev/null) || mode=
-own=
-if [ "$mode" = mine ]; then
-  own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
-    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
-fi
+own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
+  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
 
 post() {
   [ -n "${DRAKKAR_HOOK_URL-}" ] || return 1

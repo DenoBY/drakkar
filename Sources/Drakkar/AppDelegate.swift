@@ -749,7 +749,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         proxy: proxy.value
                     )
                 },
-                statusLineCommand: environment.ownStatusLine,
                 proxy: proxy
             )
         ])

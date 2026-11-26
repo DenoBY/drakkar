@@ -1639,7 +1639,6 @@ struct AutomationRunnerTests {
         let adapter = ClaudeAdapter(
             locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
             writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
-            statusLineCommand: { nil },
             runner: FakeProcessRunner()
         )
         let environment = ["CLAUDE_CONFIG_DIR": home.root.path(percentEncoded: false)]

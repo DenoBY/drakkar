@@ -30,7 +30,7 @@ struct HookFileSamplesTests {
 
     @Test("The status line, the worktree hooks and the shim are the samples'")
     func scripts() {
-        #expect(StatusLineScript.script(mode: MacAgentFiles.mode, answerWithin: 2) == HookFileSamples.statusLine)
+        #expect(StatusLineScript.script(answerWithin: 2) == HookFileSamples.statusLine)
         #expect(WorktreeHooks.createScript == HookFileSamples.worktreeCreate)
         #expect(WorktreeHooks.removeScript == HookFileSamples.worktreeRemove)
         let integration = ShellIntegration(folder: AppSupportFolder(url: support))

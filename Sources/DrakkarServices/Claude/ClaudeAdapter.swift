@@ -18,7 +18,6 @@ package struct ClaudeAdapter: AgentAdapter {
     package let timings = AgentTimings.claude
     package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
     private let writeHookFiles: @Sendable (HookEndpoint) throws -> HookFiles
-    private let statusLineCommand: @Sendable () async -> String?
     private let proxy: AgentProxyVariables?
     private let runner: any ProcessRunner
     private let versionTimeout: Duration
@@ -30,8 +29,6 @@ package struct ClaudeAdapter: AgentAdapter {
     ///   - writeHookFiles: Writes the `claude --settings` hook file for an endpoint, and the
     ///     `--mcp-config` file when it can, and returns what it wrote; it throws only when the hook file
     ///     was not written.
-    ///   - statusLineCommand: Reads the command of the user's own `statusLine` from Claude Code's
-    ///     settings; `nil` when none.
     ///   - proxy: The proxy Drakkar sets for this Mac's agents, which a launcher made from now on starts them with;
     ///     `writeHookFiles` puts the same into the hook file. `nil` sets none.
     ///   - runner: Runs `claude` without a terminal.
@@ -39,14 +36,12 @@ package struct ClaudeAdapter: AgentAdapter {
     package init(
         locator: any AgentLocator,
         writeHookFiles: @escaping @Sendable (HookEndpoint) throws -> HookFiles,
-        statusLineCommand: @escaping @Sendable () async -> String? = { await ClaudeHome().statusLineCommand() },
         proxy: AgentProxyVariables? = nil,
         runner: any ProcessRunner = SystemProcessRunner(),
         versionTimeout: Duration = .seconds(5)
     ) {
         self.locator = locator
         self.writeHookFiles = writeHookFiles
-        self.statusLineCommand = statusLineCommand
         self.proxy = proxy
         self.runner = runner
         self.versionTimeout = versionTimeout
@@ -62,10 +57,6 @@ package struct ClaudeAdapter: AgentAdapter {
             environment: environment,
             proxy: proxy?.value ?? [:]
         )
-    }
-
-    package func ownStatusLine() async -> String? {
-        await statusLineCommand()
     }
 
     package func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {

@@ -6,14 +6,14 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The focused claude's usage in the window's status bar, none for a shell; Mine | Off and STATUS BAR in Settings.
+/// The focused claude's usage in the window's status bar, none for a shell; STATUS BAR in Settings.
 ///
 /// The model, effort, context and limits of the claude of a workspace stand before the shell, the tokens in the
 /// tooltip; a shell in focus leaves the bar as it was, with no count of panes. In the smallest window the copy's path
 /// is cut first and the shell gives way before the usage folds, its shares whole. Background tasks stand last in the
 /// right corner: one is a bar alone, three a bar and `3 tasks`, the user's Add to named first in the tooltip; the
-/// corner never gives way, in the smallest window too. Settings › Agents offers Mine | Off for the line under
-/// the prompt, Off by default, and STATUS BAR the parts, Cost not ticked.
+/// corner never gives way, in the smallest window too. Settings › Agents has no choice of the line under the prompt,
+/// only STATUS BAR with the parts, Cost not ticked.
 enum StatusBarUsageScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -21,14 +21,14 @@ enum StatusBarUsageScenario {
             "Sources/DrakkarUI/Sidebar/StatusBarUsage.swift",
             "Sources/DrakkarModel/Agents/UsageText.swift",
             "Sources/DrakkarModel/Agents/AgentUsage.swift",
-            "Sources/DrakkarUI/Settings/SettingsStatusLine.swift",
-            "Sources/DrakkarCore/Settings/Settings+StatusLine.swift",
+            "Sources/DrakkarUI/Settings/SettingsStatusBar.swift",
+            "Sources/DrakkarModel/Settings/StatusBarSettings.swift",
             "Sources/DrakkarUI/Sidebar/SidebarView.swift",
             "Sources/DrakkarUI/Components/ActivityCorner.swift",
             "Sources/DrakkarUI/Components/ActivityBar.swift",
         ),
         summary: "The focused claude's model and limits in the status bar, none for a shell; folded in a narrow "
-            + "window with the shares whole; Settings › Agents: Mine | Off, STATUS BAR parts"
+            + "window with the shares whole; Settings › Agents: STATUS BAR parts, no STATUS LINE"
     ) { s in
         let repo = try await s.prepare("Make shop") {
             try await s.disk.makeGitRepository("shop")
@@ -235,13 +235,11 @@ enum StatusBarUsageScenario {
         } expect: {
             try s.ui.requireSettingsPage("Agents", in: settings)
             let elements = s.ui.accessibleElements(in: settings)
-            for heading in ["STATUS LINE", "STATUS BAR"] {
-                try s.check(elements.contains { $0.name == heading }, "the group \(heading)", got: "none")
+            try s.check(elements.contains { $0.name == "STATUS BAR" }, "the group STATUS BAR", got: "none")
+            try s.check(!elements.contains { $0.name == "STATUS LINE" }, "no group STATUS LINE", got: "one")
+            for mode in ["Mine", "Off", "Drakkar"] {
+                try s.check(s.ui.accessibleButtons(mode, in: settings).isEmpty, "no \(mode) mode", got: "one")
             }
-            try s.check(s.ui.accessibleButtons("Drakkar", in: settings).isEmpty, "no Drakkar mode", got: "one")
-            _ = try s.ui.accessibleButton("Mine", in: settings)
-            let off = try s.ui.accessibleButton("Off", in: settings)
-            try s.check(off.isSelected, "Off chosen by default", got: "not chosen")
             for (part, on) in [("Model", true), ("Context", true), ("Cost", false)] {
                 try ScenarioCheckFailure.requireEqual(try s.ui.accessibleSwitch(part, in: settings).isOn, on, part)
             }

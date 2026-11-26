@@ -25,8 +25,8 @@ package enum ClaudeAgentSupport {
     package struct Profile: Sendable, Hashable {
         /// The status line a machine's agents run.
         package enum StatusLine: Sendable, Hashable {
-            /// This Mac's, in the hooks folder: it reads its mode from Drakkar's settings on every update.
-            case mac(StatusLineScript.ModeSetting)
+            /// This Mac's, in the hooks folder: it reads the user's own command on every update.
+            case mac
             /// A server's, beside the settings file: the user's own command there written in, or no line.
             case server(own: String?)
         }
@@ -57,10 +57,10 @@ package enum ClaudeAgentSupport {
             self.env = env
         }
 
-        /// This Mac's: everything, the status line's mode and the shim as `setup` has them, and the proxy of `env`.
+        /// This Mac's: everything, the shim as `setup` has it, and the proxy of `env`.
         package static func mac(_ setup: MacAgentSetup, env: [String: String] = [:]) -> Profile {
             Profile(
-                statusLine: .mac(StatusLineScript.ModeSetting(file: setup.modeFile, key: setup.modeKey)),
+                statusLine: .mac,
                 tools: true,
                 worktreeHooks: true,
                 shim: setup.shim.map { Shim(file: $0.file, fallbacks: $0.fallbacks, claude: $0.claude) },
@@ -203,7 +203,7 @@ package enum ClaudeAgentSupport {
     ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`; Drakkar's MCP server is its `/mcp`.
     ///   - support: The host's `support/` folder.
     ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
-    ///     `settings.json` is what the line runs, as Mine does on the Mac; without one it prints nothing.
+    ///     `settings.json` is what the line runs, as on the Mac; without one it prints nothing.
     /// - Returns: The files written, the settings file for `--settings`, and what was left out, which the caller logs.
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
     package static func write(hookURL: String, in support: URL, user: ClaudeFolders) throws(AgentFileFailure)
@@ -230,8 +230,8 @@ package enum ClaudeAgentSupport {
         in folder: URL
     ) throws(AgentFileFailure) -> URL {
         switch kind {
-        case .mac(let mode):
-            return try StatusLineScript.write(in: folder, mode: mode)
+        case .mac:
+            return try StatusLineScript.write(in: folder)
         case .server(let own):
             let file = folder.appending(path: StatusLineScript.fileName, directoryHint: .notDirectory)
             try AgentFileFailure.write(Data(StatusLineScript.serverScript(own: own).utf8), to: file, mode: 0o700)

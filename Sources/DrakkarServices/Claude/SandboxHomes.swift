@@ -35,12 +35,4 @@ package struct SandboxHomes: Sendable {
             home: home
         )
     }
-
-    /// The reader of the `statusLine` command in the settings of the sandbox's Claude Code folder.
-    ///
-    /// It goes to the `statusLineCommand` of the harness's `ClaudeAdapter`.
-    package var ownStatusLine: @Sendable () async -> String? {
-        let claude = claude
-        return { await claude.statusLineCommand() }
-    }
 }

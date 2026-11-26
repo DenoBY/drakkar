@@ -2,8 +2,8 @@ import DrakkarCore
 import DrakkarModel
 import SwiftUI
 
-/// Sizes of the STATUS LINE and STATUS BAR groups.
-private enum StatusLineMetrics {
+/// Sizes of the STATUS BAR group.
+private enum StatusBarMetrics {
     /// The checkboxes: 16-point boxes with 4-point corners, the label 8 after, rows 24 tall.
     static let box: CGFloat = 16
     static let boxRadius: CGFloat = 4
@@ -21,57 +21,6 @@ private enum StatusLineMetrics {
     static let sampleLineHeight: CGFloat = 1.55
 }
 
-/// Mine / Off, the user's command under Mine, and the hint.
-struct StatusLineModeControl: View {
-    var model: SettingsModel
-    var agent: AgentKind
-    @Environment(\.settingsFonts) private var fonts
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            SettingsSegmented(
-                options: [
-                    SettingsSegment(
-                        id: StatusLineMode.mine.rawValue,
-                        label: "Mine",
-                        isEnabled: model.hasOwnStatusLine(agent)
-                    ),
-                    SettingsSegment(id: StatusLineMode.off.rawValue, label: "Off"),
-                ],
-                selected: model.statusLineMode(of: agent).rawValue
-            ) { id in
-                if let mode = StatusLineMode(rawValue: id) { model.useStatusLine(mode, for: agent) }
-            }
-            if model.statusLineMode(of: agent) == .mine, let command = model.ownStatusLines[agent] {
-                SettingsMonoLine(text: command)
-                    .frame(maxWidth: SettingsMetrics.pathWidth, alignment: .leading)
-            }
-            Text(hint)
-                .font(fonts.small)
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
-        }
-    }
-
-    /// The hint, the agent's settings file in mono.
-    private var hint: AttributedString {
-        let statusBar = " Model and limits are in the window’s status bar."
-        let (before, after): (String, String) =
-            switch model.statusLineMode(of: agent) {
-            case .mine: ("Your own statusLine from ", ", as \(agent.name) shows it everywhere.")
-            case .off:
-                model.hasOwnStatusLine(agent) || model.ownStatusLines[agent] == nil
-                    ? ("No line under \(agent.name)’s prompt. Your ", " is not changed." + statusBar)
-                    : ("No line under \(agent.name)’s prompt. Mine: no statusLine in ", "." + statusBar)
-            }
-        var path = AttributedString(model.statusLineSettings(of: agent))
-        path.font = fonts.monoSmall
-        path.foregroundColor = Theme.Color.textBody.color
-        return AttributedString(before) + path + AttributedString(after)
-    }
-}
-
 /// The parts of the focused agent's usage in the window's status bar, and a sample that follows them as the bar
 /// shows it.
 struct StatusBarShowControl: View {
@@ -80,9 +29,9 @@ struct StatusBarShowControl: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
-            FlowLayout(columnGap: StatusLineMetrics.columnGap, rowGap: StatusLineMetrics.rowGap) {
+            FlowLayout(columnGap: StatusBarMetrics.columnGap, rowGap: StatusBarMetrics.rowGap) {
                 ForEach(StatusBarPart.allCases, id: \.self) { part in
-                    StatusLineCheckbox(label: part.label, isOn: model.settings.statusBarParts.contains(part)) {
+                    StatusBarCheckbox(label: part.label, isOn: model.settings.statusBarParts.contains(part)) {
                         model.toggle(part)
                     }
                 }
@@ -101,9 +50,9 @@ struct StatusBarShowControl: View {
         let size = DesignTokens.Text.monoSmall.size
         return Text(line)
             .font(fonts.monoSmall)
-            .lineSpacing(size * (StatusLineMetrics.sampleLineHeight - 1))
+            .lineSpacing(size * (StatusBarMetrics.sampleLineHeight - 1))
             .fixedSize(horizontal: false, vertical: true)
-            .padding(StatusLineMetrics.samplePadding)
+            .padding(StatusBarMetrics.samplePadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTitlebar.color))
             .overlay(
@@ -113,7 +62,7 @@ struct StatusBarShowControl: View {
 }
 
 /// A checkbox of the Show row: accent box with a dark tick when on.
-private struct StatusLineCheckbox: View {
+private struct StatusBarCheckbox: View {
     var label: String
     var isOn: Bool
     var toggle: () -> Void
@@ -123,17 +72,17 @@ private struct StatusLineCheckbox: View {
         Button(action: toggle) {
             HStack(spacing: DesignTokens.Space.s8) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: StatusLineMetrics.boxRadius).fill(fill)
-                    RoundedRectangle(cornerRadius: StatusLineMetrics.boxRadius).strokeBorder(border.color)
+                    RoundedRectangle(cornerRadius: StatusBarMetrics.boxRadius).fill(fill)
+                    RoundedRectangle(cornerRadius: StatusBarMetrics.boxRadius).strokeBorder(border.color)
                     if isOn {
                         Text("✓")
-                            .font(.system(size: StatusLineMetrics.tick, weight: .bold))
+                            .font(.system(size: StatusBarMetrics.tick, weight: .bold))
                             .foregroundStyle(Theme.Color.backdrop.color)
                             // The value says on or off; the tick is not part of the name.
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(width: StatusLineMetrics.box, height: StatusLineMetrics.box)
+                .frame(width: StatusBarMetrics.box, height: StatusBarMetrics.box)
                 Text(label)
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textBody.color)

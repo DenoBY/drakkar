@@ -43,9 +43,6 @@ package struct Settings: Sendable, Hashable, Codable {
     /// Where each category of notifications shows and its sound.
     package var notifications = NotificationSettings()
     package var dockBadge = true
-    /// What each agent shows under its prompt; an agent left out has no choice yet, see
-    /// ``statusLineMode(of:userHasOwn:)``.
-    package var statusLines: [AgentKind: StatusLineMode] = [:]
     /// The parts of the focused agent's usage in the window's status bar.
     package var statusBarParts = StatusBarParts()
     /// Slug of the flow projects use unless they pick another one.

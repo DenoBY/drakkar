@@ -17,10 +17,7 @@ struct SettingsRootView: View {
                 if model.page == .flows {
                     // Flows lays out its own head, tree and editor down to the window's bottom.
                     SettingsFlowsPage(model: model)
-                        .onAppear {
-                            model.checkAgents()
-                            model.checkStatusLines()
-                        }
+                        .onAppear { model.checkAgents() }
                 } else if model.page == .automations {
                     // Automations has the same frame as Flows: its head, its tree, what is selected in it.
                     SettingsAutomationsPage(model: model)
@@ -74,9 +71,15 @@ struct SettingsRootView: View {
             )
             .disabled(model.isDialogShown)
             .padding(.bottom, DesignTokens.Space.s8)
-            ForEach(model.visiblePages) { page in
-                NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {
-                    model.show(page)
+            ForEach(model.visibleGroups, id: \.self) { group in
+                if group != model.visibleGroups.first {
+                    // The gap between groups is 12 with the list's own gap on each side; no line, no title.
+                    Color.clear.frame(height: DesignTokens.Space.s12 - 2 * DesignTokens.Space.s2)
+                }
+                ForEach(group) { page in
+                    NavItem(page: page, isCurrent: page == model.page, count: model.matchCount(on: page)) {
+                        model.show(page)
+                    }
                 }
             }
             if model.hasNoMatch {
@@ -253,10 +256,7 @@ struct SettingsPageView: View {
             case .keymap: KeymapPage(model: model)
             }
         }
-        .onAppear {
-            model.checkAgents()
-            model.checkStatusLines()
-        }
+        .onAppear { model.checkAgents() }
     }
 
     private var settings: DrakkarCore.Settings { model.settings }
@@ -541,21 +541,6 @@ struct SettingsPageView: View {
                         highlighted: lit(.agentPath)
                     ) {
                         AgentPathField(model: model, agent: agent)
-                    }
-                }
-            }
-            let statusLineAgents = model.statusLineAgents
-            if !statusLineAgents.isEmpty {
-                SettingsGroup(title: "STATUS LINE") {
-                    ForEach(statusLineAgents, id: \.self) { agent in
-                        SettingsRow(
-                            .statusLine,
-                            label: agent.name,
-                            mark: agent,
-                            highlighted: lit(.statusLine)
-                        ) {
-                            StatusLineModeControl(model: model, agent: agent)
-                        }
                     }
                 }
             }

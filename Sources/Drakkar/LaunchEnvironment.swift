@@ -124,12 +124,6 @@ struct LaunchEnvironment {
             )
     }
 
-    /// The reader of the user's own `statusLine` command in Claude Code's settings.
-    var ownStatusLine: @Sendable () async -> String? {
-        if let homes { return homes.ownStatusLine }
-        return { await ClaudeHome().statusLineCommand() }
-    }
-
     /// Finds the language servers of Files and Settings › Languages: the user's `lsp.json` and caches in
     /// their Library, a scenario's inside its data folder.
     var languageServerLocator: LanguageServerLocator {

@@ -7,38 +7,22 @@ import DrakkarModel
 #endif
 
 /// The `statusLine` command in Drakkar's `--settings`: a proxy that hands every update to Drakkar's status bar and
-/// follows Settings › Agents › STATUS LINE for what shows under the prompt, so a new choice reaches running agents at
-/// once.
+/// runs the user's own line under the prompt.
 ///
-/// On this Mac it reads the mode from Drakkar's `settings.json` (``ModeSetting``) and:
-/// - **mine** runs the user's command from Claude Code's own `settings.json` with the same stdin and prints its
-///   output unchanged;
-/// - **off**, absent, or Mine without a command of the user's prints nothing.
+/// On this Mac it reads the `statusLine` command of Claude Code's own `settings.json` on every update, so a line the
+/// user adds or removes reaches running agents at once: it runs that command with the same stdin and prints its
+/// output unchanged, or prints nothing without one.
 ///
-/// In every mode the input goes to `POST /statusline` in the background, so it never holds up the user's line.
-/// Requests carry the token and pane like the `SessionStart` hook (a curl config on descriptor 3, never in the
-/// argument list) and give up after ``answerLimit`` seconds. POSIX `sh`; JSON is read with `/usr/bin/plutil`. The
-/// user's `~/.claude` is only read.
+/// The input always goes to `POST /statusline` in the background, so it never holds up the user's line. Requests
+/// carry the token and pane like the `SessionStart` hook (a curl config on descriptor 3, never in the argument list)
+/// and give up after ``answerLimit`` seconds. POSIX `sh`; JSON is read with `/usr/bin/plutil`. The user's
+/// `~/.claude` is only read.
 ///
-/// A server's line (``serverScript(own:)``) has no `plutil` and no settings of Drakkar: the user's own command is
-/// written into it, and it runs that or prints nothing.
+/// A server's line (``serverScript(own:)``) has no `plutil`: the user's own command is written into it, and it runs
+/// that or prints nothing.
 package enum StatusLineScript {
     /// Name of the script in the hooks folder.
     static let fileName = "statusline"
-
-    /// Where this Mac's line reads its mode on every update: a key of Drakkar's settings file one folder up from
-    /// the script.
-    package struct ModeSetting: Sendable, Hashable {
-        /// The name of Drakkar's settings file.
-        package var file: String
-        /// The key of the mode in it.
-        package var key: String
-
-        package init(file: String, key: String) {
-            self.file = file
-            self.key = key
-        }
-    }
 
     /// The script inside `folder`.
     package static func path(in folder: URL) -> URL {
@@ -53,35 +37,25 @@ package enum StatusLineScript {
     ///
     /// - Parameters:
     ///   - folder: Drakkar's data folder.
-    ///   - mode: Where the line reads its mode.
     ///   - seconds: How long a post to Drakkar may take.
     /// - Returns: Its path.
     /// - Throws: ``AgentFileFailure`` when the script cannot be written.
-    package static func write(
-        in folder: URL,
-        mode: ModeSetting,
-        answerWithin seconds: Int = answerLimit
-    ) throws(AgentFileFailure) -> URL {
+    package static func write(in folder: URL, answerWithin seconds: Int = answerLimit) throws(AgentFileFailure) -> URL {
         let file = path(in: folder)
-        try AgentFileFailure.write(Data(script(mode: mode, answerWithin: seconds).utf8), to: file, mode: 0o700)
+        try AgentFileFailure.write(Data(script(answerWithin: seconds).utf8), to: file, mode: 0o700)
         return file
     }
 
-    /// The script, its post taking at most `seconds`; it finds Drakkar's settings file one folder up from itself.
-    package static func script(mode setting: ModeSetting, answerWithin seconds: Int) -> String {
+    /// The script, its post taking at most `seconds`.
+    package static func script(answerWithin seconds: Int) -> String {
         #"""
         #!/bin/sh
-        # Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar;
-        # Settings > Agents > STATUS LINE picks whether your own line runs, read on every update.
+        # Drakkar's statusLine for claude, written on every launch: the input goes to Drakkar's status bar,
+        # and the statusLine of your Claude Code settings, read on every update, runs under the prompt.
         [ -z "${\#(DrakkarEnvironment.statusLineNested)-}" ] || exit 0
         input=$(cat)
-        here=$(dirname "$0")
-        mode=$(/usr/bin/plutil -extract \#(setting.key) raw -o - "$here/../\#(setting.file)" 2>/dev/null) || mode=
-        own=
-        if [ "$mode" = mine ]; then
-          own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
-            "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
-        fi
+        own=$(/usr/bin/plutil -extract statusLine.command raw -o - \
+          "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" 2>/dev/null) || own=
 
         post() {
           [ -n "${\#(DrakkarEnvironment.hookURL)-}" ] || return 1

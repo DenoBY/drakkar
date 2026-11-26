@@ -43,14 +43,13 @@ struct SettingsDecodingTests {
         #expect(try JSONDecoder().decode(Settings.self, from: data) == settings)
     }
 
-    @Test("An agent's path and status line go under keys named after it, as the file always had them")
+    @Test("An agent's path goes under a key named after it; an older version's status line mode is dropped")
     func agentKeys() throws {
         let saved = try decode(#"{"claudePath": "/opt/claude", "claudeStatusLine": "off"}"#)
         #expect(saved.agentPaths == [.claude: "/opt/claude"])
-        #expect(saved.statusLines == [.claude: .off])
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as? [String: Any]
         #expect(object?["claudePath"] as? String == "/opt/claude")
-        #expect(object?["claudeStatusLine"] as? String == "off")
+        #expect(object?["claudeStatusLine"] == nil)
         #expect(object?["agentPaths"] == nil && object?["statusLines"] == nil)
     }
 

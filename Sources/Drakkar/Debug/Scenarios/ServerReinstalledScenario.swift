@@ -204,8 +204,7 @@ enum ServerReinstalledScenario {
             }
             try s.check(
                 s.ui.showsText(
-                    "Set up again on the new install: Claude Code, its sign-in and git access. The setup opens for "
-                        + "them.",
+                    "Set up again on the new install: agents, their sign-in and git access. The setup opens for them.",
                     in: settings
                 ),
                 "what the setup does again",

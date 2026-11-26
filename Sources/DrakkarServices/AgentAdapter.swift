@@ -32,11 +32,6 @@ package protocol AgentAdapter: Sendable {
     /// How the hook server reads the agent's hooks and answers them.
     var hookDialect: any AgentHookDialect { get }
 
-    /// Reads the command of the user's own status line from the agent's settings.
-    ///
-    /// - Returns: The command, `nil` when there is none or the agent has no status line.
-    func ownStatusLine() async -> String?
-
     /// Runs the agent once without a terminal, with nothing but what `request` names.
     ///
     /// Ending the iteration stops the run. Files the run needs go into the request's `filesFolder` and go away
@@ -90,9 +85,6 @@ package protocol AgentAdapter: Sendable {
 }
 
 extension AgentAdapter {
-    /// An agent without a status line has no line of the user's either.
-    package func ownStatusLine() async -> String? { nil }
-
     /// An agent with no format of its own prints for people.
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
         [RunOutputLine(line.lossyUTF8)]

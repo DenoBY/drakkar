@@ -37,8 +37,8 @@ struct UseServerView: View {
                             .fixedSize(horizontal: false, vertical: true)
                         // What lived in the old install's ~/.drakkar-host, or may have: the setup does it again.
                         Text(
-                            "Set up again on the new install: Claude Code, its sign-in and git access. The setup "
-                                + "opens for them."
+                            "Set up again on the new install: agents, their sign-in and git access. The setup opens "
+                                + "for them."
                         )
                         .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
                         .fixedSize(horizontal: false, vertical: true)

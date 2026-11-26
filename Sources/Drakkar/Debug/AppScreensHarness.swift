@@ -20,7 +20,7 @@ import Foundation
 /// settings-key-search (the shortcuts filtered by the keys in `DRAKKAR_HARNESS_QUERY`, ⌘K without it),
 /// settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
-/// settings-statusline (Agents with the Drakkar status line chosen), settings-flows (Mine, the default);
+/// settings-flows (Mine, the default);
 /// over Strict review: settings-flows-skill (its release-notes skill, SKILL.md open), -skill-file (its
 /// scripts/collect.sh open), -role (Worker), -command (Worker's "when it finishes"), -finish (the
 /// Reviewer's check before finishing), -check (swift test, waiting for Allow), -check-tool (the plan
@@ -125,8 +125,7 @@ final class AppScreensHarness {
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: locator,
-                        writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) },
-                        statusLineCommand: homes.ownStatusLine
+                        writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/dev/null")) }
                     )
                 ]),
                 hookServer: LocalHookServer(receiver: thisMacHooks),
@@ -198,20 +197,12 @@ final class AppScreensHarness {
         // The run's Interface font size, so the Settings text, which follows the setting, matches the rest.
         let size = #""interfaceFontSize":\#(InterfaceScale.fontSize(InterfaceScale.baseFontSize))"#
         let settings = Data(
-            (state == "settings-statusline"
-                ? #"{"onStart":"welcome","claudeStatusLine":"drakkar",\#(size)}"#
-                : state.hasPrefix("settings-flows")
-                    ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"#
-                    : state == "settings-general-awake-off"
-                        ? #"{"onStart":"welcome","keepAwakeWhileWorking":false,\#(size)}"#
-                        : #"{"onStart":"welcome",\#(size)}"#).utf8
+            (state.hasPrefix("settings-flows")
+                ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"#
+                : state == "settings-general-awake-off"
+                    ? #"{"onStart":"welcome","keepAwakeWhileWorking":false,\#(size)}"#
+                    : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
-        if state == "settings-statusline" {
-            // The user's own statusLine, so Mine can be picked.
-            try? manager.createDirectory(at: homes.claude.root, withIntermediateDirectories: true)
-            let own = #"{"statusLine":{"type":"command","command":"~/.claude/statusline.sh"}}"#
-            manager.createFile(atPath: homes.claude.settingsFile.path(percentEncoded: false), contents: Data(own.utf8))
-        }
         if state.hasPrefix("settings-flows") {
             FlowsHarnessFixture.write(into: flowsFolder, plugin: pluginCopy)
         }
@@ -682,8 +673,6 @@ final class AppScreensHarness {
             screens.openSettings(page: "keymap")
             let keys = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_QUERY"] ?? "⌘K"
             if let shortcut = Shortcut(keys) { model.pressInKeySearch(shortcut) }
-        case "settings-statusline":
-            screens.openSettings(page: "agents")
         case "settings-search":
             screens.openSettings(page: "general")
             model.query = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_QUERY"] ?? "font"

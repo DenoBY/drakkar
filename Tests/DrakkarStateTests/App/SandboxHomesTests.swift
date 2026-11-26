@@ -33,21 +33,6 @@ struct SandboxHomesTests {
         #expect(workspaces.hasPrefix(root.path(percentEncoded: false)))
         #expect(homes.claude.root.path(percentEncoded: false).hasPrefix(root.path(percentEncoded: false)))
     }
-
-    @Test("The user's own status line is read from the sandbox's settings")
-    func ownStatusLineFromSandbox() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appending(path: "drakkar-sandbox-\(UUID().uuidString)", directoryHint: .isDirectory)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let homes = SandboxHomes(root: root)
-        #expect(await homes.ownStatusLine() == nil)
-
-        try FileManager.default.createDirectory(at: homes.claude.root, withIntermediateDirectories: true)
-        let settings = #"{"statusLine":{"type":"command","command":"sandbox-line"}}"#
-        try Data(settings.utf8).write(to: homes.claude.settingsFile)
-
-        #expect(await homes.ownStatusLine() == "sandbox-line")
-    }
 }
 
 /// Lays workspaces out where the Location says, as a host would for a repository whose common dir is its `.git`;

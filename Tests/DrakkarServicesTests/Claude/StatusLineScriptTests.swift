@@ -13,8 +13,7 @@ private let input = #"{"session_id":"s-1","model":{"display_name":"Opus 5.5"},"e
 
 /// The status line proxy run as Claude Code runs it.
 ///
-/// The input on stdin, Drakkar's settings next to the hooks folder, the user's Claude Code settings in
-/// `CLAUDE_CONFIG_DIR`, a real hook server.
+/// The input on stdin, the user's Claude Code settings in `CLAUDE_CONFIG_DIR`, a real hook server.
 @Suite("Status line proxy", .hangGuard)
 struct StatusLineScriptTests {
     private final class Setup: Sendable {
@@ -28,22 +27,14 @@ struct StatusLineScriptTests {
         init() throws {
             temp = try TempFolder()
             support = AppSupportFolder(url: try temp.folder("support dir"))
-            script = try StatusLineScript.write(in: support.url, mode: MacAgentFiles.mode)
+            script = try StatusLineScript.write(in: support.url)
             claudeConfig = try temp.folder("claude config")
             server = LocalHookServer(receiver: receiver, token: "t0k")
         }
 
-        /// Saves Drakkar's settings with `mode`; `nil` leaves the key out, as a user who never chose.
-        func choose(_ mode: StatusLineMode?) async throws {
-            var settings = Settings()
-            settings.statusLines[.claude] = mode
-            try await FileSettingsStore(folder: support).save(settings)
-        }
-
-        /// Writes Drakkar's settings as an older version left them with its own line under the prompt.
-        func chooseOldDrakkarLine() throws {
-            let mode = MacAgentFiles.mode
-            try temp.write(#"{"\#(mode.key)":"drakkar"}"#, to: "support dir/\(mode.file)")
+        /// Writes Drakkar's settings with the status line mode an older version saved: `off` there hid the user's line.
+        func keepOldOffMode() throws {
+            try temp.write(#"{"claudeStatusLine":"off"}"#, to: "support dir/\(FileSettingsStore.fileName)")
         }
 
         /// Gives the user a `statusLine` of their own: an inline command that prints its stdin's model.
@@ -90,11 +81,9 @@ struct StatusLineScriptTests {
         }
     }
 
-    @Test("Off prints nothing, and the input goes to Drakkar's status bar with the pane")
-    func offMode() async throws {
+    @Test("Without a line of the user's it prints nothing, and the input goes to Drakkar's status bar with the pane")
+    func withoutUserLine() async throws {
         let setup = try Setup()
-        try await setup.choose(.off)
-        try setup.giveUserLine()
         #expect(try await setup.run().isEmpty)
         #expect(await eventually { setup.requests() == 1 })
         #expect(setup.receiver.statusLines.withLock { $0 } == [Data(input.utf8)])
@@ -102,47 +91,37 @@ struct StatusLineScriptTests {
         await setup.server.stop()
     }
 
-    @Test("Mine runs the user's own line with the same input and still reports to Drakkar")
-    func mineMode() async throws {
+    @Test("Runs the user's own line with the same input and still reports to Drakkar")
+    func userLine() async throws {
         let setup = try Setup()
-        try await setup.choose(.mine)
         try setup.giveUserLine()
         #expect(try await setup.run() == "mine: Opus 5.5")
         #expect(await eventually { setup.requests() == 1 })
         await setup.server.stop()
     }
 
-    @Test("Never chosen, Drakkar's line of an older version, or Mine without a line of the user's: nothing printed")
-    func offByDefault() async throws {
+    @Test("Off saved by an older version no longer hides the user's line")
+    func oldOffIgnored() async throws {
         let setup = try Setup()
-        try await setup.choose(.mine)
-        #expect(try await setup.run().isEmpty)
+        try setup.keepOldOffMode()
         try setup.giveUserLine()
-        try await setup.choose(nil)
-        #expect(try await setup.run().isEmpty)
-        try setup.chooseOldDrakkarLine()
-        #expect(try await setup.run().isEmpty)
-        #expect(await eventually { setup.requests() == 3 })
+        #expect(try await setup.run() == "mine: Opus 5.5")
         await setup.server.stop()
     }
 
-    @Test("Without Drakkar: Mine still prints the user's line, Off nothing, neither hangs")
+    @Test("Without Drakkar: the user's line still prints and nothing hangs")
     func drakkarGone() async throws {
         let setup = try Setup()
-        try setup.giveUserLine()
-        let closed = "http://127.0.0.1:1/hook"
-        try await setup.choose(.mine)
-        #expect(try await setup.run(hookURL: closed) == "mine: Opus 5.5")
-        try await setup.choose(.off)
-        #expect(try await setup.run(hookURL: closed).isEmpty)
         #expect(try await setup.run(hookURL: "").isEmpty)
+        try setup.giveUserLine()
+        #expect(try await setup.run(hookURL: "http://127.0.0.1:1/hook") == "mine: Opus 5.5")
+        #expect(try await setup.run(hookURL: "") == "mine: Opus 5.5")
         #expect(setup.requests() == 0)
     }
 
     @Test("A user's line that is the proxy itself prints nothing instead of calling itself")
     func nested() async throws {
         let setup = try Setup()
-        try await setup.choose(.mine)
         try setup.giveUserLine()
         #expect(try await setup.run(extra: ["DRAKKAR_STATUS_LINE_NESTED": "1"]).isEmpty)
         #expect(setup.requests() == 0)

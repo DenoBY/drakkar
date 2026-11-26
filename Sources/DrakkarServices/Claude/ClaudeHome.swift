@@ -57,20 +57,6 @@ package struct ClaudeHome: Sendable, Hashable {
         root.appending(path: "settings.json", directoryHint: .notDirectory)
     }
 
-    /// The command of the user's own `statusLine`, `nil` when there is none or the file is unreadable.
-    ///
-    /// The Mine mode of the status line runs it (`StatusLineScript` reads the same key).
-    @concurrent
-    package func statusLineCommand() async -> String? {
-        guard let data = try? Data(contentsOf: settingsFile),
-            let settings = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let statusLine = settings["statusLine"] as? [String: Any],
-            let command = statusLine["command"] as? String,
-            !command.trimmingCharacters(in: .whitespaces).isEmpty
-        else { return nil }
-        return command
-    }
-
     /// Transcript folders of sessions that ran in `directory`.
     ///
     /// Claude Code names the folder after the real path of its working directory (`/private/tmp`,

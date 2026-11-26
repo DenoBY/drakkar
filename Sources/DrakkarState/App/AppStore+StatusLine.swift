@@ -35,11 +35,6 @@ extension AppStore {
             pane.usage = status
         }
     }
-
-    /// The command of the user's own status line in an agent's settings, `nil` when there is none.
-    package func ownStatusLine(of kind: AgentKind) async -> String? {
-        await services.adapters[kind]?.ownStatusLine()
-    }
 }
 
 extension ProjectStore {

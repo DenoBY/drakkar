@@ -412,7 +412,7 @@ struct SettingsSegment: Identifiable {
     var label: String
     var mark: String?
     var markColor: RGBA = Theme.Color.textMuted
-    /// False greys the label out and ignores clicks, such as Mine without a status line of the user's.
+    /// False greys the label out and ignores clicks, such as Hand to a role in a flow without roles.
     var isEnabled = true
     /// What the choice means, shown on hover.
     var hint: String?

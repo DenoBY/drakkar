@@ -4,12 +4,20 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// The Settings window: ⌘, opens it, each page in the list shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes; Keep this Mac awake reaches this Mac's host, and the line under it tells why the Mac is kept awake now.
+/// The Settings window: ⌘, opens it, the list holds its pages in groups a gap apart, each page shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes; Keep this Mac awake reaches this Mac's host, and the line under it tells why the Mac is kept awake now.
 enum SettingsScenario {
     /// The pages walked, as the list names them; Flows has a scenario of its own.
     static let pages = [
-        "General", "Appearance", "Terminal", "Agents", "Scratch", "Notifications", "Workspaces & Git", "Languages",
-        "Keymap",
+        "General", "Appearance", "Keymap", "Notifications", "Terminal", "Scratch", "Languages", "Agents",
+        "Workspaces & Git",
+    ]
+    /// The list's groups, top to bottom, a gap between each two.
+    static let groups = [
+        ["General", "Appearance", "Keymap", "Notifications"],
+        ["Terminal", "Scratch", "Files", "Languages"],
+        ["Agents", "Flows", "Automations", "Connections"],
+        ["Workspaces & Git"],
+        ["Machines"],
     ]
     /// General › CLOSING › Close pane.
     static let closePane = "Ask before closing a pane or tab with a running program"
@@ -31,7 +39,7 @@ enum SettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsMenu.swift",
             "Sources/DrakkarUI/Settings/SettingsKeymapPage.swift",
             "Sources/DrakkarUI/Settings/SettingsLanguagesPage.swift",
-            "Sources/DrakkarUI/Settings/SettingsStatusLine.swift",
+            "Sources/DrakkarUI/Settings/SettingsStatusBar.swift",
             "Sources/DrakkarUI/Settings/SettingsWorkspaces.swift",
             "Sources/DrakkarUI/Settings/SettingsNotificationsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsScratch.swift",
@@ -44,8 +52,8 @@ enum SettingsScenario {
             "Sources/DrakkarHost/HostEngine+Awake.swift",
             "Sources/DrakkarHost/Power/",
         ),
-        summary: "Settings: ⌘, walks nine pages by their titles; a switch flipped is saved and outlives the window; "
-            + "Keep this Mac awake reaches this Mac's host and tells why under it"
+        summary: "Settings: ⌘, lists the pages in groups and walks nine by their titles; a switch flipped is saved "
+            + "and outlives the window; Keep this Mac awake reaches this Mac's host and tells why under it"
     ) { s in
         let repo = try await s.prepare("Make the repository shop") { try await s.disk.makeRepository("shop") }
         let projectWindow = try await s.openProject(repo)
@@ -59,6 +67,11 @@ enum SettingsScenario {
         }
         let window = try s.found(settings, "the Settings window")
         s.ui.exposeSwiftUIAccessibility()
+
+        try await s.step("Look at the list of pages") {
+        } expect: {
+            try requireGroups(in: window, s: s)
+        }
 
         for (index, page) in pages.enumerated() {
             try await s.step("Click \(page) in the list") {
@@ -162,6 +175,30 @@ enum SettingsScenario {
             )
         }
         await s.shot("reopened", of: try s.ui.settingsWindow())
+    }
+
+    /// Fails unless the list holds ``groups`` in order, 2 between the pages of a group and 12 between groups.
+    private static func requireGroups(in window: NSWindow, s: ScenarioContext) throws {
+        let titles = groups.flatMap(\.self)
+        var items: [(name: String, frame: NSRect)] = []
+        for element in s.ui.accessibleElements(in: window) where element.role == .button {
+            guard let title = titles.first(where: element.reads), !items.contains(where: { $0.name == title }),
+                let frame = element.object.accessibilityFrame?()
+            else { continue }
+            items.append((title, frame))
+        }
+        try ScenarioCheckFailure.requireEqual(items.map(\.name), titles, "the pages in the list")
+        let first = Set(groups.dropFirst().compactMap(\.first))
+        for (above, below) in zip(items, items.dropFirst()) {
+            // Screen coordinates: the item above has the greater y.
+            let gap = above.frame.minY - below.frame.maxY
+            let wanted = first.contains(below.name) ? DesignTokens.Space.s12 : DesignTokens.Space.s2
+            try s.check(
+                abs(gap - wanted) < 1,
+                "\(wanted) between \(above.name) and \(below.name)",
+                got: "\(gap)"
+            )
+        }
     }
 
     /// `askBeforeClosingRunningPane` as `settings.json` holds it; `nil` when the file leaves it out.
