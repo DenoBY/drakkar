@@ -1,12 +1,13 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Files panel's content: its header row with `Project | Changes` and the tree buttons, the copy the tree shows
 /// under it (only with workspaces, on its own row: the copy of the tab in front), and the tree of the copy.
 package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
-    private let store: FilesStore
-    private let actions: FilesActions
+    let store: FilesStore
+    let actions: FilesActions
     private let copyButton = CopyLabel()
     private let filter = SegmentedControl(
         [
@@ -21,6 +22,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     private let table = TreeTableView()
     private var items: [TreeItem] = []
     private var menuRow: String?
+    /// The rule git ignores the menu's row by, once git said, which Git › names on its greyed Adds.
+    package internal(set) var menuIgnoreRule: (row: String, rule: IgnoreRule?)?
     /// The row the keyboard is on, by id; `nil` puts it on the file of the active tab.
     private var cursor: String?
     /// The file the store asked to show, scrolled to once its row is in the table: another copy lists first.
@@ -372,6 +375,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
         // The menu's row is the one its shortcuts act on afterwards.
         cursor = row.id
         render()
+        askIgnoreRule(of: row)
         menu.show(in: window, anchor: nil, placement: .at(point)) { [weak self] in
             self?.menuRow = nil
             self?.render()
@@ -437,10 +441,11 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             .item(item(.copyPath, "Copy path", .copy, hint: store.absolutePath(row.path))),
             .item(item(.copyReference, TreeCommand.copyReference.command.name, .at, hint: atHint)),
             .item(item(.reveal, "Reveal in Finder", .reveal, hint: nil)),
-        ] + sendEntries(row) + exclusionEntries(row) + [
+        ] + sendEntries(row) + exclusionEntries(row) + gitEntries(row) + [
             .divider,
             .item(item(.rename, "Rename…", .pencil, hint: nil)),
-        ] + (rollbackItem(row).map { [.item($0)] } ?? []) + [.item(delete)]
+            .item(delete),
+        ]
     }
 
     /// Mark as excluded on a folder, Cancel exclusion on an excluded one, in a group of their own; none on a file or a
@@ -530,7 +535,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
 
     /// Rollback… of a row, as on CHANGED FILES in Review: greyed with the reason when there is nothing
     /// uncommitted to take back or the place's server does not answer; `nil` outside git, where nothing goes back.
-    private func rollbackItem(_ row: FileTreeRow) -> MenuItem? {
+    func rollbackItem(_ row: FileTreeRow) -> MenuItem? {
         guard store.isInRepository(row.path, in: store.copyPath) else { return nil }
         let state = store.rollback(of: row.path, isFolder: row.isFolder)
         var item = MenuItem("Rollback…", icon: .rollback, key: "⌥⌘Z") { [weak self] in self?.rollback(row) }

@@ -54,15 +54,26 @@ APP_NAME=${APP_NAME:-Drakkar}
 # meanwhile (a notification, LaunchServices) would find a half-written bundle whose signature does not match, and macOS
 # kills such a process (Code Signature Invalid). The .new suffix keeps LaunchServices from taking it for an app.
 STAGE=$(dirname "$APP")/.$(basename "$APP").new
-OLD=$(dirname "$APP")/.$(basename "$APP").old
+# The bundle $APP was, set aside for the new one: each build has its own, as one a Drakkar still runs from stays.
+OLDS=$(dirname "$APP")/.$(basename "$APP").old
+OLD=$OLDS.$$
 trap 'rm -rf "$STAGE"' EXIT
+
+# Whether a process runs from the bundle at $1. macOS finds a running app's code by the path of its executable: deleted,
+# the open and save panel's service fails the app's signature check and exits, so the app's NSOpenPanel never shows.
+runs_from() {
+    lsof -t -- "$1/Contents/MacOS/Drakkar" >/dev/null 2>&1
+}
 
 Scripts/build_ghosttykit.sh
 swift build -c "$CONFIG" --product Drakkar
 swift build -c "$CONFIG" --product drakkar-remote
 BIN=$(swift build -c "$CONFIG" --show-bin-path)
 
-rm -rf "$STAGE" "$OLD"
+rm -rf "$STAGE"
+for old in "$OLDS"*; do
+    if [ -e "$old" ] && ! runs_from "$old"; then rm -rf "$old"; fi
+done
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp "$BIN/Drakkar" "$STAGE/Contents/MacOS/Drakkar"
 # The command a surface of a server's terminal runs to attach to its session through the app.
@@ -186,9 +197,13 @@ codesign --verify --strict "$STAGE"
 
 # Into place by two renames on one volume, the old bundle set aside first, then deleted: rename(2) does not replace a
 # folder that holds files, and mv onto one moves the new bundle into it. Between the renames $APP is missing for a
-# moment, which a launch then reports as such; it never finds a bundle that fails its signature. A running Drakkar
-# keeps the files it opened, and finds the new bundle at its path.
+# moment, which a launch then reports as such; it never finds a bundle that fails its signature. A Drakkar running from
+# the old bundle keeps it (runs_from) until a build after it quits.
 if [ -e "$APP" ]; then mv "$APP" "$OLD"; fi
 mv "$STAGE" "$APP"
-rm -rf "$OLD"
+if [ -e "$OLD" ] && runs_from "$OLD"; then
+    echo "Kept $OLD: a Drakkar runs from it; a build after it quits deletes it."
+else
+    rm -rf "$OLD"
+fi
 echo "Built $APP ($BUILD, $CONFIG)"

@@ -35,7 +35,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     /// The notices of the window's stack.
     private var notices: NoticeStack?
     private var loop: ObservationLoop?
-    /// Set once `beforeClose` agreed, so the close it starts goes through.
+    /// Set once Workspace settings and `beforeClose` agreed, so the close it starts goes through.
     private var closeConfirmed = false
     /// Opens a folder in a project tab of this window.
     package var onOpenFolder: (() -> Void)?
@@ -429,17 +429,32 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     }
 
     package func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard let beforeClose = hooks.beforeClose, !closeConfirmed else { return true }
+        let settings = workspaceSettingsSheet
+        let beforeClose = hooks.beforeClose
+        guard !closeConfirmed, settings != nil || beforeClose != nil else { return true }
         let projects = model.projects
         Task { [weak self] in
+            // Edits in Workspace settings first: Keep editing keeps the window and the card.
+            if let settings, !(await settings.mayCloseWindow()) { return }
             // One answer for the whole window: a Cancel keeps every project of it open.
-            guard await beforeClose(projects) else { return }
+            if let beforeClose, !(await beforeClose(projects)) { return }
             // Re-check after await: the window may have closed meanwhile.
             guard let self, let window = self.window, window.isVisible else { return }
             self.closeConfirmed = true
             window.performClose(nil)
         }
         return false
+    }
+
+    /// The question a quit asks of the window's Workspace settings card with edits: "Discard changes?" with the
+    /// window in front, true for Discard; `nil` while no card has edits.
+    var quitQuestion: (() async -> Bool)? {
+        guard let settings = workspaceSettingsSheet, settings.hasEdits else { return nil }
+        return { [weak self, weak settings] in
+            guard let settings else { return true }
+            self?.window?.makeKeyAndOrderFront(nil)
+            return await settings.mayCloseWindow()
+        }
     }
 
     package func windowWillClose(_ notification: Notification) {

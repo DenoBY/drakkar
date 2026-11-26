@@ -397,6 +397,73 @@ struct WorkspaceSettingsMachinesTests {
             ) == "In api/.drakkar/workspace/workspace.json on dev-1 — commit it in api."
         )
     }
+
+    // MARK: - Ignore
+
+    /// The lines of `.git/info/exclude` of the repository of `project`; none while it has no such file.
+    private func excluded(in project: ProjectStore) -> [String] {
+        let file = project.project.root.appending(path: ".git/info/exclude")
+        return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
+
+    @Test("Ignore everywhere under a shared line git sees writes it on every machine that answers, not an offline one")
+    func ignoreEverywhere() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        for bench in fixture.benches { try await bench.run(["init", "-q", "-b", "main"]) }
+        for store in [fixture.mac, fixture.dev, fixture.home] {
+            try Data("notes\n".utf8).write(to: store.project.root.appending(path: "notes.md"))
+            // Copied: the bench's settings disk has no git to tell a synced line's facts.
+            store.saveSharedCopyList(SharedCopyList(copy: ["notes.md"]))
+        }
+        let card = fixture.card(showing: fixture.mac)
+        await card.firstRead()
+        let row = try #require(card.form.sharedRows.first { $0.title == "notes.md" })
+        #expect(row.isVisibleToGit)
+        #expect(card.ignoreTitle(for: row) == "Ignore everywhere")
+        #expect(
+            card.ignoreHint(for: row)
+                == "Adds it to .git/info/exclude on This Mac and dev-1, not on home-server, which is offline; "
+                + "nothing is committed"
+        )
+        await card.ignore(row)
+        #expect(excluded(in: fixture.mac).contains("/notes.md"))
+        #expect(excluded(in: fixture.dev).contains("/notes.md"))
+        #expect(!excluded(in: fixture.home).contains("/notes.md"))
+        #expect(card.form.sharedRows.first { $0.title == "notes.md" }?.isVisibleToGit == false)
+    }
+
+    @Test("Ignore under a line of a machine's own files names that machine and writes only there")
+    func ignoreOnOneMachine() async throws {
+        let fixture = try fixture()
+        defer { fixture.remove() }
+        for bench in fixture.benches { try await bench.run(["init", "-q", "-b", "main"]) }
+        for store in [fixture.mac, fixture.dev] {
+            try Data("todo\n".utf8).write(to: store.project.root.appending(path: "todo.txt"))
+            let shown = store.workspaceSettings()
+            store.saveWorkspaceSettings(setup: nil, teardown: nil, copy: shown.copy + ["todo.txt"], shown: shown)
+        }
+        let card = fixture.card(showing: fixture.dev)
+        await card.firstRead()
+        let row = try #require(card.form.ownRows.first { $0.title == "todo.txt" })
+        #expect(row.isVisibleToGit && !row.isShared)
+        #expect(card.ignoreTitle(for: row) == "Ignore on dev-1")
+        #expect(card.ignoreHint(for: row) == "Adds it to .git/info/exclude on dev-1; nothing is committed")
+        await card.ignore(row)
+        #expect(excluded(in: fixture.dev).contains("/todo.txt"))
+        #expect(!excluded(in: fixture.mac).contains("/todo.txt"))
+
+        let mac = fixture.card(showing: fixture.mac)
+        await mac.firstRead()
+        let own = try #require(mac.form.ownRows.first { $0.title == "todo.txt" })
+        #expect(mac.ignoreTitle(for: own) == "Ignore on This Mac")
+        // A project only on this Mac keeps its words; one only on a server names the server.
+        let alone = WorkspaceSettingsMachines(project: fixture.mac, machines: [fixture.machines[0]])
+        #expect(alone.ignoreTitle(for: own) == "Ignore on this Mac")
+        #expect(alone.ignoreHint(for: own) == "Adds it to .git/info/exclude on this Mac; nothing is committed")
+        let server = WorkspaceSettingsMachines(project: fixture.dev, machines: [fixture.machines[1]])
+        #expect(server.ignoreTitle(for: own) == "Ignore on dev-1")
+    }
 }
 
 /// The entries of the projects' places, each root a machine of its own with its replica of the shared settings, as

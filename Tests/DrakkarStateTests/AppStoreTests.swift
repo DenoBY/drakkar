@@ -512,6 +512,25 @@ struct ProjectStoreTests {
         #expect(again.store.snapshot().panels == PanelSizes(gitLogHeight: 200))
     }
 
+    @Test("Hidden branches of the Git log are saved and restored; shown again, they keep their dragged width")
+    func gitTreeHidden() async throws {
+        let harness = Harness()
+        await harness.store.start(launchDirectory: nil)
+        #expect(!harness.store.gitTreeHidden)
+        harness.store.resizeGitTree(to: 240)
+        harness.store.hideGitTree(true)
+        let state = harness.store.snapshot()
+        #expect(state.panels == PanelSizes(gitTreeWidth: 240, gitTreeHidden: true))
+
+        let again = Harness()
+        again.appState.saved.withLock { $0 = state }
+        await again.store.start(launchDirectory: nil)
+        #expect(again.store.gitTreeHidden)
+
+        again.store.hideGitTree(false)
+        #expect(again.store.snapshot().panels == PanelSizes(gitTreeWidth: 240))
+    }
+
     @Test("The dragged width of the Session screen's PROMPTS column is saved, restored, and reset to the default")
     func sessionPromptsWidth() async throws {
         let harness = Harness()

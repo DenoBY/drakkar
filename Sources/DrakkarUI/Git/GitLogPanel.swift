@@ -23,6 +23,8 @@ private enum LogPanelMetrics {
     static let searchHeight = Scale.length(26)
     static let searchIcon: CGFloat = 12
     static let chipHeight = Scale.length(26)
+    /// How long the branches column takes to close or open.
+    static let treeSlide: TimeInterval = 0.2
     static let tableTop = Scale.length(2)
     /// The "No commits match" row: 40 tall, `padding: 0 16px`.
     static let emptyRow = Scale.length(40)
@@ -61,6 +63,8 @@ final class GitLogPanel: FlippedView {
     private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// Fetch and refresh, flush right on the bar's first line.
     private let fetchButton = FetchRefreshButton()
+    /// Hide branches / Show branches, first in the bar: lit while the branches column shows.
+    private let treeToggle = ChromeButton(icon: .branch, style: .statusIcon)
     private let table = GitLogTable()
     private let tableScroll = ChromeScrollView()
     private let noMatch = FlippedView()
@@ -108,6 +112,12 @@ final class GitLogPanel: FlippedView {
     /// Come from the app state, and from the edge itself while it is dragged.
     private var wantedTreeWidth: Double?
     private var wantedDetailsWidth: Double?
+    /// True while the branches column is hidden or closing; its width stays in ``wantedTreeWidth``.
+    private var isTreeHidden = false
+    /// True once the branches column finished closing: it and its edge are off screen.
+    private var isTreeClosed = false
+    /// The edge right of the branches column.
+    private let treeEdge = Surface()
 
     init(store: GitLogStore, project: ProjectStore, feature: GitFeature) {
         self.store = store
@@ -125,6 +135,9 @@ final class GitLogPanel: FlippedView {
         wantedTreeWidth = project.app?.gitTreeWidth
         wantedDetailsWidth = project.app?.gitDetailsWidth
         details.filesShare = project.app?.gitCommitFilesShare
+        isTreeHidden = project.app?.gitTreeHidden ?? false
+        isTreeClosed = isTreeHidden
+        showTreeToggle()
         loop = ObservationLoop { [weak self] in self?.render() }
         // Apart from `render`: the sizes change alone, when a drag in any window ends.
         sizeLoop = ObservationLoop { [weak self] in
@@ -132,6 +145,9 @@ final class GitLogPanel: FlippedView {
             wantedTreeWidth = self.project?.app?.gitTreeWidth
             wantedDetailsWidth = self.project?.app?.gitDetailsWidth
             details.filesShare = self.project?.app?.gitCommitFilesShare
+            // Hidden or shown in another window: this one follows, sliding too, out of this loop's tracking.
+            let hidden = self.project?.app?.gitTreeHidden ?? false
+            if hidden != isTreeHidden { Task { [weak self] in self?.hideTree(hidden) } }
             needsLayout = true
         }
         Task { await store.reload() }
@@ -177,6 +193,14 @@ final class GitLogPanel: FlippedView {
         userChip.onClear = { [weak self] in self?.store.filters.author = nil }
         dateChip.onClear = { [weak self] in self?.store.filters.date = nil }
         pathsChip.onClear = { [weak self] in self?.store.filters.paths = [] }
+        bar.addSubview(treeToggle)
+        treeToggle.iconSize = TreeControlsMetrics.icon
+        treeToggle.onPress = { [weak self] in
+            guard let self else { return }
+            let hidden = !isTreeHidden
+            hideTree(hidden)
+            project?.app?.hideGitTree(hidden)
+        }
         bar.addSubview(search)
         bar.addSubview(count)
         bar.addSubview(fetchButton)
@@ -196,7 +220,6 @@ final class GitLogPanel: FlippedView {
             guard let self, let operation = project?.inProgress else { return }
             finishOperation { await $0.continueOperation(operation) }
         }
-        let treeEdge = Surface()
         treeEdge.dividers = [.right]
         treeEdge.identifier = NSUserInterfaceItemIdentifier("treeEdge")
         let detailsEdge = Surface()
@@ -318,6 +341,48 @@ final class GitLogPanel: FlippedView {
         PanelLimits.gitColumns(tree: wantedTreeWidth, details: wantedDetailsWidth, totalWidth: bounds.width)
     }
 
+    // MARK: - Hide branches
+
+    /// Closes or opens the branches column, sliding when the window shows it; the log takes or gives back its width.
+    private func hideTree(_ hidden: Bool) {
+        guard hidden != isTreeHidden else { return }
+        isTreeHidden = hidden
+        showTreeToggle()
+        if !hidden { isTreeClosed = false }
+        render()
+        let slides = window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard slides else {
+            isTreeClosed = hidden
+            render()
+            return
+        }
+        // The column shows from no width: lay it out closed, then let the layout open it.
+        if !hidden {
+            layoutTree(width: 0)
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = LogPanelMetrics.treeSlide
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            context.allowsImplicitAnimation = true
+            layoutSubtreeIfNeeded()
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                // Re-check: shown again while it slid.
+                guard let self, self.isTreeHidden == hidden, hidden else { return }
+                self.isTreeClosed = true
+                self.render()
+            }
+        }
+    }
+
+    /// Lights the toggle while the branches show; its tooltip says what a click does.
+    private func showTreeToggle() {
+        treeToggle.isOn = !isTreeHidden
+        let tip = isTreeHidden ? "Show branches" : "Hide branches"
+        treeToggle.toolTip = tip
+        treeToggle.setAccessibilityLabel(tip)
+    }
+
     // MARK: - Render
 
     private func render() {
@@ -325,10 +390,12 @@ final class GitLogPanel: FlippedView {
         let hasCommits = store.hasCommits
         empty.isHidden = hasCommits
         commitLink.toolTip = Keymap.tip("Commit…", command: "commit", in: project?.app?.settings.keymap ?? [:])
-        treeHandle.isHidden = !hasCommits
+        treeHandle.isHidden = !hasCommits || isTreeHidden
         detailsHandle.isHidden = !hasCommits
-        [treeScroll, bar, tableScroll].forEach { $0.isHidden = !hasCommits }
+        [bar, tableScroll].forEach { $0.isHidden = !hasCommits }
         subviews.filter { $0.identifier != nil }.forEach { $0.isHidden = !hasCommits }
+        treeScroll.isHidden = !hasCommits || isTreeClosed
+        if isTreeClosed { treeEdge.isHidden = true }
         let operation = hasCommits ? project?.inProgress : nil
         if let operation { operationBar.show(operation, isBusy: isFinishingOperation) }
         operationBar.isHidden = operation == nil
@@ -1174,7 +1241,8 @@ final class GitLogPanel: FlippedView {
         operationBar.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
         let height = bounds.height - top
         empty.frame = bounds
-        let (treeWidth, detailsWidth) = columnWidths
+        let (shownTreeWidth, detailsWidth) = columnWidths
+        let treeWidth = isTreeHidden ? 0 : shownTreeWidth
         let thickness = Metrics.resizeHandleThickness
         treeHandle.frame = NSRect(x: treeWidth - (thickness + 1) / 2, y: top, width: thickness, height: height)
         detailsHandle.frame = NSRect(
@@ -1186,19 +1254,12 @@ final class GitLogPanel: FlippedView {
         let logX = treeWidth
         let logWidth = max(0, bounds.width - treeWidth - detailsWidth)
         logBackground.frame = empty.isHidden ? NSRect(x: logX, y: top, width: logWidth, height: height) : bounds
-        for edge in subviews where edge.identifier != nil {
-            edge.frame =
-                edge.identifier?.rawValue == "treeEdge"
-                ? NSRect(x: 0, y: top, width: treeWidth, height: height)
-                : NSRect(x: bounds.width - detailsWidth, y: top, width: detailsWidth, height: height)
+        for edge in subviews where edge.identifier != nil && edge !== treeEdge {
+            edge.frame = NSRect(x: bounds.width - detailsWidth, y: top, width: detailsWidth, height: height)
         }
-        treeScroll.frame = NSRect(
-            x: 0,
-            y: top + Dims.treePadding,
-            width: treeWidth - 1,
-            height: height - Dims.treePadding * 2
-        )
-        tree.resize(width: treeScroll.contentSize.width)
+        layoutTree(width: treeWidth)
+        // Closing, the branches keep their width and the column cuts them off, as it slides.
+        if !isTreeHidden { tree.resize(width: treeScroll.contentSize.width) }
         let barHeight = layoutBar(width: logWidth)
         bar.frame = NSRect(x: logX, y: top, width: logWidth, height: barHeight)
         let tableY = top + barHeight + Dims.tableTop
@@ -1215,15 +1276,31 @@ final class GitLogPanel: FlippedView {
         details.frame = NSRect(x: bounds.width - detailsWidth + 1, y: top, width: detailsWidth - 1, height: height)
     }
 
-    /// Places the search, the chips, the count and Fetch and refresh in the bar; returns the bar's height.
+    /// Places the branches column and its edge `width` wide, under the operation bar.
+    private func layoutTree(width: CGFloat) {
+        let top = operationBarHeight
+        let height = bounds.height - top
+        treeEdge.frame = NSRect(x: 0, y: top, width: width, height: height)
+        treeScroll.frame = NSRect(
+            x: 0,
+            y: top + LogPanelMetrics.treePadding,
+            width: max(0, width - 1),
+            height: height - LogPanelMetrics.treePadding * 2
+        )
+    }
+
+    /// Places Hide branches, the search, the chips, the count and Fetch and refresh in the bar; returns the bar's
+    /// height.
     private func layoutBar(width: CGFloat) -> CGFloat {
         let chips = (projectChip.isHidden ? [] : [projectChip]) + [branchChip, userChip, dateChip, pathsChip]
         let frames = Self.filterBar(
             width: width,
             chips: chips.map(\.fittingWidth),
             count: count.stringValue.isEmpty ? nil : count.fittingWidth,
+            toggle: TreeControlsMetrics.button,
             button: FetchRefreshButton.side
         )
+        treeToggle.frame = frames.toggle ?? .zero
         search.frame = frames.search
         for (chip, frame) in zip(chips, frames.chips) { chip.frame = frame }
         if let line = frames.count {
@@ -1235,6 +1312,8 @@ final class GitLogPanel: FlippedView {
 
     /// Frames of the filter bar's parts in a log `width` wide, and the bar's height.
     struct FilterBarFrames: Equatable {
+        /// Hide branches, first on the first line; `nil` without it.
+        var toggle: NSRect?
         var search: NSRect
         var chips: [NSRect]
         /// The count of matching commits, flush right on its line, left of the button on the first; `nil` while no
@@ -1248,22 +1327,30 @@ final class GitLogPanel: FlippedView {
     /// Lays out the filter bar as a wrapping row.
     ///
     /// The search gives up room down to its least width, then the chips and the count that still do not fit move to
-    /// lines below, so none reaches the details. The button keeps the right end of the first line, 8 from what
-    /// stands before it.
+    /// lines below, so none reaches the details. The toggle starts the first line, 4 before the search; the button
+    /// keeps its right end, 8 from what stands before it.
     ///
     /// - Parameters:
     ///   - width: The log column's width.
     ///   - chips: The chips' fitting widths, in order.
     ///   - count: The count's fitting width, `nil` without a count.
+    ///   - toggle: The side of Hide branches, `0` without it.
     ///   - button: The side of Fetch and refresh, `0` without it.
     /// - Returns: Frames in the bar's flipped coordinates and its height, 34 per line.
-    static func filterBar(width: CGFloat, chips: [CGFloat], count: CGFloat?, button: CGFloat = 0) -> FilterBarFrames {
+    static func filterBar(
+        width: CGFloat,
+        chips: [CGFloat],
+        count: CGFloat?,
+        toggle: CGFloat = 0,
+        button: CGFloat = 0
+    ) -> FilterBarFrames {
         typealias Dims = LogPanelMetrics
         let pad = DesignTokens.Space.s8
-        // The first line ends before the button and its gap; it never wraps.
-        let reserved = button > 0 ? min(button + Dims.countGap, max(0, width - pad * 2)) : 0
         let inner = max(0, width - pad * 2)
-        let firstInner = inner - reserved
+        // The first line starts after the toggle and ends before the button, each with its gap; it never wraps.
+        let lead = toggle > 0 ? min(toggle + Dims.filterGap, inner) : 0
+        let reserved = button > 0 ? min(button + Dims.countGap, max(0, inner - lead)) : 0
+        let firstInner = inner - lead - reserved
         let searchLeast = min(Dims.searchMinimum, firstInner)
         // The line of each chip, then of the count, with the search at its least width on line 0.
         let items =
@@ -1287,7 +1374,9 @@ final class GitLogPanel: FlippedView {
         let margin = (Dims.filterBar - Dims.chipHeight) / 2
         let pitch = Dims.chipHeight + Dims.filterGap
         var frames = FilterBarFrames(
-            search: NSRect(x: pad, y: margin, width: searchWidth, height: Dims.searchHeight),
+            toggle: toggle > 0
+                ? NSRect(x: pad, y: (Dims.filterBar - toggle) / 2, width: toggle, height: toggle) : nil,
+            search: NSRect(x: pad + lead, y: margin, width: searchWidth, height: Dims.searchHeight),
             chips: [],
             count: nil,
             button: button > 0
@@ -1295,7 +1384,7 @@ final class GitLogPanel: FlippedView {
                 : nil,
             height: Dims.filterBar + CGFloat(line) * pitch
         )
-        var x = pad + searchWidth
+        var x = pad + lead + searchWidth
         for (index, item) in items.enumerated() {
             let isFirst = lineOf[index] > 0 && (index == 0 || lineOf[index - 1] != lineOf[index])
             x = isFirst ? pad : x + item.gap

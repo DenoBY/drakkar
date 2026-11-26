@@ -103,6 +103,11 @@ final class WorkspaceSettingsMachines {
         shownSelections.flatMap(\.selection.shownForms)
     }
 
+    /// True when a form of any project shown on any machine has edits Done would keep.
+    var hasEdits: Bool {
+        shownForms.contains(where: \.hasEdits)
+    }
+
     /// The machines as the list offers them: a machine that does not answer is grey, `offline`, and not picked.
     var options: [SettingsOption] {
         machines.indices.map { index in

@@ -114,4 +114,39 @@ struct RealDiskTreeTests {
             Set(search.hits.map(\.path)) == [".env", ".claude/skills/a.md", "app/needle.txt", "vendor/laravel/x.php"]
         )
     }
+
+    @Test("Git › Add to .git/info/exclude ignores a new file with its own line, says so, and colours its row ignored")
+    func addToExclude() async throws {
+        let root = try await Self.makeRepository()
+        defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent()) }
+        let harness = Harness(root: root, client: CLIGitClient(runner: Self.runner))
+        let project = await harness.open()
+        let services = FilesServices(
+            files: DiskFiles(runner: Self.runner),
+            languageServers: { _ in NoLanguageServers() }
+        )
+        let store = FilesStore(project: project, services: services)
+        store.start()
+        #expect(await eventually { store.listings[store.copyPath]?.isLoaded == true && !store.rows.isEmpty })
+        #expect(store.ignore(of: "NEW.md", isFolder: false) == .available)
+        #expect(store.ignore(of: "README.md", isFolder: false) == .tracked)
+        #expect(store.ignore(of: "app", isFolder: true) == .tracked)
+        #expect(store.ignore(of: "vendor", isFolder: true) == .ignored)
+        #expect(await store.ignoreRule(of: "vendor") == IgnoreRule(source: ".gitignore", line: 1, pattern: "/vendor"))
+        #expect(store.ignoreLine(of: "NEW.md", isFolder: false) == "/NEW.md")
+
+        await store.addToIgnore("NEW.md", isFolder: false, file: .exclude)
+        let exclude = try String(contentsOf: root.appending(path: ".git/info/exclude"), encoding: .utf8)
+        #expect(exclude.hasSuffix("\n/NEW.md\n"))
+        let branch = try #require(project.main.branch)
+        #expect(project.notice == .ignoreAdded(IgnoreAddedNotice(file: .exclude, branch: branch, line: "/NEW.md")))
+        #expect(store.rows.first { $0.name == "NEW.md" }?.mark == .ignored)
+        #expect(store.ignore(of: "NEW.md", isFolder: false) == .ignored)
+        #expect(await store.ignoreRule(of: "NEW.md")?.source == ".git/info/exclude")
+
+        // A tracked file is refused, with nothing written.
+        await store.addToIgnore("README.md", isFolder: false, file: .gitignore)
+        #expect(project.notice == .failure(title: "Not added to .gitignore", detail: IgnoreWords.tracked))
+        #expect(try String(contentsOf: root.appending(path: ".gitignore"), encoding: .utf8) == "/vendor\n")
+    }
 }

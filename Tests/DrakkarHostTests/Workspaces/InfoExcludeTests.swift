@@ -94,6 +94,17 @@ struct InfoExcludeTests {
         #expect(seen.split(separator: "\n").sorted() == ["abbbc", "app/s/x.local.ts"])
     }
 
+    @Test("A folder path keeps its / in the line; x, /x, x/ and /x/ are one line, whichever wrote it first")
+    func excludePathEntries() async throws {
+        let exclude = try folder().appending(path: "info/exclude")
+        try await InfoExclude.apply(.path("notes/"), to: exclude)
+        // Workspace settings names the folder without its slash; the Files tree's line is there already.
+        try await InfoExclude.apply(.path("notes"), to: exclude)
+        try await InfoExclude.apply(.folder("notes"), to: exclude)
+        try await InfoExclude.apply(.path("CLAUDE.local.md"), to: exclude)
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/notes/\n/CLAUDE.local.md\n")
+    }
+
     @Test("A path with a line break is not written to info/exclude")
     func excludePathLineBreak() async throws {
         let exclude = try folder().appending(path: "info/exclude")

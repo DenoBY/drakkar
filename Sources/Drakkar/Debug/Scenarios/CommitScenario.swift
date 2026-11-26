@@ -197,7 +197,7 @@ enum CommitScenario {
     }
 
     /// The row of `file` in the file tree of the Commit window, scrolled into sight or not.
-    private static func fileRow(_ file: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
+    static func fileRow(_ file: String, in dialog: DialogView, s: ScenarioContext) throws -> NSView {
         try s.found(
             UIProbe.subtree(dialog).first { $0.accessibilityRole() == .checkBox && $0.accessibilityLabel() == file },
             "the row of \(file) in the file tree"
@@ -205,7 +205,7 @@ enum CommitScenario {
     }
 
     /// What VoiceOver reads of the box of `file`: 1 ticked, 0 clear.
-    private static func tick(of file: String, in dialog: DialogView, s: ScenarioContext) throws -> Int {
+    static func tick(of file: String, in dialog: DialogView, s: ScenarioContext) throws -> Int {
         let value = try fileRow(file, in: dialog, s: s).accessibilityValue()
         return try s.found(value as? Int, "a value of the box of \(file)", got: "\(String(describing: value))")
     }

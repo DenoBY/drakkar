@@ -24,6 +24,8 @@ package enum GitError: Error, Codable, Sendable, Hashable {
     case cherryPickInProgress
     /// Bringing the upstream in stopped on conflicts in `paths`; it was undone, nothing changed.
     case updateConflicted(paths: [String])
+    /// A fast-forward found commits of the branch's own the other side lacks; nothing changed.
+    case notFastForward
     /// `paths` still hold conflict markers, so they cannot be marked resolved or committed.
     case unresolvedConflicts(paths: [String])
     /// The stopped merge, rebase or cherry-pick (`noun`, as ``GitOperation/Kind/noun`` says) is no longer the one
@@ -145,10 +147,13 @@ package struct PushRequest: Codable, Sendable, Hashable {
     }
 }
 
-/// How `pull` combines the remote branch with local commits.
+/// How `pull` or an update combines the remote branch with local commits.
 package enum PullMode: Codable, Sendable, Hashable {
     case merge
     case rebase
+    /// Only moves the branch forward (`--ff-only`): with commits of its own it fails, changing nothing, with
+    /// ``GitError/notFastForward``.
+    case fastForward
 }
 
 /// How a branch goes into the checked-out branch.

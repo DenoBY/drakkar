@@ -154,6 +154,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     package var gitLogHeight: Double?
     /// Width of the branches column of the Git log panel in points.
     package var gitTreeWidth: Double?
+    /// True while the user keeps the branches column of the Git log panel hidden; showing it brings back its width.
+    package var gitTreeHidden: Bool
     /// Width of the commit details column of the Git log panel in points.
     package var gitDetailsWidth: Double?
     /// Share of the commit details column's height its files take, from 0 to 1; the message has the rest.
@@ -169,7 +171,8 @@ package struct PanelSizes: Sendable, Hashable, Codable {
 
     // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
     private enum CodingKeys: String, CodingKey {
-        case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitDetailsWidth, gitCommitFilesShare
+        case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitTreeHidden, gitDetailsWidth
+        case gitCommitFilesShare
         case pushCommitsWidth
         case sessionPromptsWidth, dialogs, scratchWindow
     }
@@ -179,6 +182,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         filesPanelWidth: Double? = nil,
         gitLogHeight: Double? = nil,
         gitTreeWidth: Double? = nil,
+        gitTreeHidden: Bool = false,
         gitDetailsWidth: Double? = nil,
         gitCommitFilesShare: Double? = nil,
         pushCommitsWidth: Double? = nil,
@@ -190,6 +194,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         self.filesPanelWidth = filesPanelWidth
         self.gitLogHeight = gitLogHeight
         self.gitTreeWidth = gitTreeWidth
+        self.gitTreeHidden = gitTreeHidden
         self.gitDetailsWidth = gitDetailsWidth
         self.gitCommitFilesShare = gitCommitFilesShare
         self.pushCommitsWidth = pushCommitsWidth
@@ -205,6 +210,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         filesPanelWidth = try? container.decodeIfPresent(Double.self, forKey: .filesPanelWidth)
         gitLogHeight = try? container.decodeIfPresent(Double.self, forKey: .gitLogHeight)
         gitTreeWidth = try? container.decodeIfPresent(Double.self, forKey: .gitTreeWidth)
+        gitTreeHidden = (try? container.decodeIfPresent(Bool.self, forKey: .gitTreeHidden)) == true
         gitDetailsWidth = try? container.decodeIfPresent(Double.self, forKey: .gitDetailsWidth)
         gitCommitFilesShare = try? container.decodeIfPresent(Double.self, forKey: .gitCommitFilesShare)
         pushCommitsWidth = try? container.decodeIfPresent(Double.self, forKey: .pushCommitsWidth)
@@ -212,6 +218,22 @@ package struct PanelSizes: Sendable, Hashable, Codable {
         let dialogs = try? container.decodeIfPresent([String: ReadableSize].self, forKey: .dialogs)
         self.dialogs = (dialogs ?? nil)?.compactMapValues(\.size) ?? [:]
         scratchWindow = try? container.decodeIfPresent(ScratchWindowSavedFrame.self, forKey: .scratchWindow)
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(sidebarWidth, forKey: .sidebarWidth)
+        try container.encodeIfPresent(filesPanelWidth, forKey: .filesPanelWidth)
+        try container.encodeIfPresent(gitLogHeight, forKey: .gitLogHeight)
+        try container.encodeIfPresent(gitTreeWidth, forKey: .gitTreeWidth)
+        // Written only when hidden, as the sizes only when dragged: a file of the default reads as before.
+        if gitTreeHidden { try container.encode(true, forKey: .gitTreeHidden) }
+        try container.encodeIfPresent(gitDetailsWidth, forKey: .gitDetailsWidth)
+        try container.encodeIfPresent(gitCommitFilesShare, forKey: .gitCommitFilesShare)
+        try container.encodeIfPresent(pushCommitsWidth, forKey: .pushCommitsWidth)
+        try container.encodeIfPresent(sessionPromptsWidth, forKey: .sessionPromptsWidth)
+        try container.encode(dialogs, forKey: .dialogs)
+        try container.encodeIfPresent(scratchWindow, forKey: .scratchWindow)
     }
 
     /// A dialog's size, or `nil` when this Drakkar cannot read it: one bad size costs only its dialog.

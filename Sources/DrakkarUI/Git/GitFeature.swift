@@ -218,6 +218,8 @@ package final class GitFeature {
     // MARK: - Commit
 
     /// Opens the Commit window; resolves to its model once it is shown, `nil` when it is not.
+    ///
+    /// A copy with nothing to commit gets the notice Nothing to commit instead of the window.
     @discardableResult
     package func showCommit(_ project: ProjectStore, request: CommitRequest) async -> CommitStore? {
         guard project.repository.hasRepositories, !state(of: project).isBusy else {
@@ -231,7 +233,14 @@ package final class GitFeature {
             allFiles: request.allFiles,
             message: request.message
         )
+        // Opened once read, so it never shows empty lists that fill a moment later.
         await store.load()
+        guard !store.hasNothingToCommit else {
+            request.completion(false)
+            let message = NoticeMessage(.done, title: "Nothing to commit", detail: "No changes on \(store.branch)")
+            post(.message(message), category: nil, for: project)
+            return nil
+        }
         let made = CommitDialog.make(store: store) { [weak self, weak project] committed, push in
             guard let self, let project else { return }
             self.dismissed(project)
@@ -377,19 +386,45 @@ package final class GitFeature {
         focusDialog(dialog, focus: nil, in: window)
     }
 
-    /// Opens Update project; resolves to its model once it is shown with the counts of the last fetch, while a
-    /// fresh fetch goes on.
+    /// Update project ⌥⌘T: fetches, then moves a branch with no commits of its own to its upstream at once, or opens
+    /// the window to choose Merge or Rebase when both sides have commits, a commit of its own came before the
+    /// fast-forward, or to say why Update cannot run.
     ///
-    /// Update closes the window at once: the fetch and the merge or rebase run under a notice that becomes their
-    /// outcome. While one runs the window does not open again.
+    /// The fetch, and the update with no window, run in the corner of the status bar and end in a notice. Update in
+    /// the window closes it at once, and the update runs the same way. While one runs ⌥⌘T does nothing.
+    /// - Returns: The window's model once it is shown, `nil` when the update ran without it or nothing was shown.
     @discardableResult
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isBusy else { return nil }
         let store = UpdateStore(project: project, details: services(for: project).details, mode: state.updateMode)
-        // Made once the local read is done: shown before, it would grow by the note on uncommitted changes.
-        await DialogOpening.wait(for: Task { await store.load() })
-        Task { await store.refresh() }
+        // Set before the fetch: ⌥⌘T pressed meanwhile must not start another.
+        state.isUpdating = true
+        let activity = Self.begin("Updating \(project.mainName)", of: project, detail: "fetching")
+        switch await store.start() {
+        case .failed:
+            activity?.end()
+            await finishUpdate(project, of: store, report: nil)
+            return nil
+        case .fastForward:
+            activity?.update { $0.detail = store.upstream.map { "fast-forwarding to \($0)" } ?? "" }
+            let outcome = await store.fastForward()
+            activity?.end()
+            switch outcome {
+            case .updated(let report):
+                await finishUpdate(project, of: store, report: report)
+                return nil
+            case .failed:
+                await finishUpdate(project, of: store, report: nil)
+                return nil
+            case .diverged:
+                // Commits of the branch's own came meanwhile: Merge or Rebase is the user's to choose.
+                state.isUpdating = false
+            }
+        case .choose:
+            activity?.end()
+            state.isUpdating = false
+        }
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
@@ -415,16 +450,22 @@ package final class GitFeature {
     /// Runs the update of a closed Update project in the corner of the status bar, then tells its outcome; the caller
     /// set `isUpdating`, and this clears it.
     private func update(_ project: ProjectStore, with store: UpdateStore) async {
-        let state = state(of: project)
-        defer { state.isUpdating = false }
         let activity = Self.begin(
             "Updating \(store.branch ?? "HEAD")",
             of: project,
             detail: store.upstream.map { store.mode == .merge ? "merging \($0)" : "rebasing onto \($0)" } ?? ""
         )
-        defer { activity?.end() }
+        let report = await store.update()
+        activity?.end()
+        await finishUpdate(project, of: store, report: report)
+    }
+
+    /// Tells the outcome of an update, `report` or the failure ``UpdateStore/error`` says, and clears `isUpdating`.
+    private func finishUpdate(_ project: ProjectStore, of store: UpdateStore, report: GitActionReport?) async {
+        let state = state(of: project)
+        state.isUpdating = false
         let outcome: NoticeContent =
-            if let report = await store.update() {
+            if let report {
                 .gitAction(report)
             } else {
                 .message(

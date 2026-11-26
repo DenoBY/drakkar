@@ -126,6 +126,9 @@ package final class AppStore {
     package internal(set) var gitLogHeight: Double?
     /// Width the user dragged the Git log's branches column to, the same in every window; `nil` for the default.
     package internal(set) var gitTreeWidth: Double?
+    /// True while the user keeps the Git log's branches column hidden, the same in every window; showing it again
+    /// brings back ``gitTreeWidth``.
+    package internal(set) var gitTreeHidden = false
     /// Width the user dragged the Git log's details column to, the same in every window; `nil` for the default.
     package internal(set) var gitDetailsWidth: Double?
     /// Share of the Git log's details height the user dragged the commit's files to, the same in every window;
@@ -752,6 +755,14 @@ package final class AppStore {
     package func resizeGitTree(to width: Double?) {
         guard gitTreeWidth != width else { return }
         gitTreeWidth = width
+        scheduleSave()
+    }
+
+    /// Hides or shows the Git log's branches column, for every window and the next launch; its width stays for
+    /// when it shows again.
+    package func hideGitTree(_ hidden: Bool) {
+        guard gitTreeHidden != hidden else { return }
+        gitTreeHidden = hidden
         scheduleSave()
     }
 
@@ -1437,6 +1448,7 @@ package final class AppStore {
                 filesPanelWidth: filesPanelWidth,
                 gitLogHeight: gitLogHeight,
                 gitTreeWidth: gitTreeWidth,
+                gitTreeHidden: gitTreeHidden,
                 gitDetailsWidth: gitDetailsWidth,
                 gitCommitFilesShare: gitCommitFilesShare,
                 pushCommitsWidth: pushCommitsWidth,
@@ -1651,6 +1663,7 @@ package final class AppStore {
         filesPanelWidth = state.panels.filesPanelWidth
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth
+        gitTreeHidden = state.panels.gitTreeHidden
         gitDetailsWidth = state.panels.gitDetailsWidth
         gitCommitFilesShare = state.panels.gitCommitFilesShare
         pushCommitsWidth = state.panels.pushCommitsWidth

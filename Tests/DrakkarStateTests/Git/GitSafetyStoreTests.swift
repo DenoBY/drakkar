@@ -421,10 +421,9 @@ struct GitSafetyStoreTests {
         try pushed.disk.write("shared.txt", "uncommitted\n", in: pushed.repo)
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
-        await store.load()
-        await store.refresh()
+        #expect(await store.start() == .fastForward)
         #expect(store.behind == 1)
-        let report = await store.update()
+        let report = await store.fastForward().report
         let stash = try await pushed.disk.git("rev-parse", "refs/stash", in: pushed.repo)
         #expect(report?.title == "Updated main · your changes stay in stash \(stash.prefix(7))")
         #expect(report?.detail == "They conflict with the update: the clashing files have conflict markers.")
@@ -443,12 +442,12 @@ struct GitSafetyStoreTests {
         try pushed.disk.write("logs/access.log", "line\n", in: pushed.repo)
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
-        await store.load()
-        await store.refresh()
+        #expect(await store.start() == .fastForward)
         #expect(store.behind == 1)
         #expect(store.uncommitted == 0)
-        let report = await store.update()
-        #expect(report?.title == "Updated main: 1 commit, 1 file")
+        let report = await store.fastForward().report
+        #expect(report?.title == "Updated main: 1 commit")
+        #expect(report?.detail == "Fast-forwarded to origin/main")
         #expect(report?.keptStash == nil)
         #expect(store.error == nil)
         let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
@@ -460,23 +459,86 @@ struct GitSafetyStoreTests {
         #expect(untracked.split(separator: "\n").count == 2)
     }
 
-    @Test("Update project opens on what the last fetch brought, with no network; refresh brings the rest")
-    func updateLoadsWithoutFetch() async throws {
+    @Test("With no commits of its own the branch fast-forwards after the fetch, no merge commit whatever merge.ff says")
+    func noCommitsOfItsOwnFastForward() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try await pushed.disk.git("config", "merge.ff", "false", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        // The counts come after the fetch: before it the branch is not behind.
+        #expect(await store.start() == .fastForward)
+        #expect(store.behind == 1)
+        #expect(store.ahead == 0)
+        let report = await store.fastForward().report
+        #expect(report?.title == "Updated main: 1 commit")
+        #expect(report?.showsCommits == true)
+        let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
+        #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
+    }
+
+    @Test("A commit of the branch's own made after ⌥⌘T read asks for the window: nothing replayed, nothing changed")
+    func commitAfterTheReadChooses() async throws {
         let pushed = try await Pushed()
         try await pushed.theyPush("shared.txt", "theirs\n")
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
-        await store.load()
-        #expect(store.phase == .ready)
-        #expect(store.behind == 0)
-        #expect(store.canUpdate)
-        await store.refresh()
-        #expect(store.isFetching == false)
-        #expect(store.behind == 1)
+        #expect(await store.start() == .fastForward)
+        // An agent commits between the read and the fast-forward.
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        let head = try await pushed.disk.commitAll("mine", in: pushed.repo)
+        #expect(await store.fastForward() == .diverged)
         #expect(store.error == nil)
+        #expect(store.ahead == 1)
+        #expect(store.behind == 1)
+        #expect(store.canUpdate)
+        #expect(try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo) == head)
     }
 
-    @Test("A fetch that fails leaves Update on, and Update itself stops at it with nothing changed")
+    @Test("Up to date after the fetch: no window, and the notice says so")
+    func upToDateNeedsNoWindow() async throws {
+        let pushed = try await Pushed()
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        #expect(await store.start() == .fastForward)
+        let report = await store.fastForward().report
+        #expect(report?.title == "main is up to date")
+    }
+
+    @Test(
+        "Commits on both sides ask for the window, with the branch, its upstream and the counts read, through the host too",
+        arguments: [false, true]
+    )
+    func commitsOnBothSidesChoose(throughHost: Bool) async throws {
+        let pushed = try await Pushed(gitThroughHost: throughHost)
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("mine.txt", "mine\n", in: pushed.repo)
+        let head = try await pushed.disk.commitAll("mine", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        #expect(await store.start() == .choose)
+        #expect(store.branch == "main")
+        #expect(store.upstream == "origin/main")
+        #expect(store.behind == 1)
+        #expect(store.ahead == 1)
+        #expect(store.error == nil)
+        #expect(store.canUpdate)
+        #expect(try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo) == head)
+    }
+
+    @Test("A branch with no upstream asks for the window, which says why, with no fetch")
+    func noUpstreamChoosesToSayWhy() async throws {
+        let pushed = try await Pushed()
+        try await pushed.disk.git("switch", "--quiet", "-c", "loose", in: pushed.repo)
+        await pushed.project.refreshGit()
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        #expect(await store.start() == .choose)
+        #expect(store.canUpdate == false)
+        #expect(store.error == "loose has no upstream branch to update from.")
+    }
+
+    @Test("A fetch that fails stops ⌥⌘T before the window, and Update itself stops at it with nothing changed")
     func updateStopsAtFailedFetch() async throws {
         let pushed = try await Pushed()
         try await pushed.theyPush("shared.txt", "theirs\n")
@@ -486,10 +548,9 @@ struct GitSafetyStoreTests {
         try await pushed.disk.git("remote", "set-url", "origin", gone, in: pushed.repo)
 
         let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
-        await store.load()
-        await store.refresh()
-        #expect(store.behind == 1)
+        #expect(await store.start() == .failed)
         #expect(store.error?.hasPrefix("Fetch failed: ") == true)
+        #expect(store.phase == .ready)
         #expect(store.canUpdate)
         #expect(await store.update() == nil)
         #expect(store.error?.hasPrefix("Fetch failed: ") == true)
@@ -572,5 +633,13 @@ struct GitSafetyStoreTests {
                 + "with git add in a terminal."
         )
         #expect(try await pushed.disk.git("status", "--porcelain", in: pushed.repo) == "UU shared.txt")
+    }
+}
+
+extension UpdateStore.FastForward {
+    /// The notice of a fast-forward that updated; `nil` otherwise.
+    fileprivate var report: GitActionReport? {
+        guard case .updated(let report) = self else { return nil }
+        return report
     }
 }

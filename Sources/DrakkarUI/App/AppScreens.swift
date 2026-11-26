@@ -137,6 +137,41 @@ package final class AppScreens {
 
     // MARK: - Quit
 
+    /// Asks the questions of a quit in turn: `first`, such as "Discard changes?" of Workspace settings cards with
+    /// edits, then ``confirmQuit(_:)``; the first answer to stay ends it.
+    ///
+    /// - Parameters:
+    ///   - first: The questions before the quit confirmation, each true to go on.
+    ///   - answer: Gets true to quit, false to stay, when a question is a dialog in a window.
+    /// - Returns: The decision when it is known at once; `.asking` when `answer` will get it later.
+    package func confirmQuit(
+        asking first: [() async -> Bool],
+        _ answer: @escaping (Bool) -> Void
+    ) -> QuitDecision {
+        Self.confirmQuit(asking: first, then: { [weak self] in self?.confirmQuit($0) ?? .quit }, answer)
+    }
+
+    /// ``confirmQuit(asking:_:)`` with the quit confirmation `then`.
+    static func confirmQuit(
+        asking first: [() async -> Bool],
+        then confirm: @escaping (@escaping (Bool) -> Void) -> QuitDecision,
+        _ answer: @escaping (Bool) -> Void
+    ) -> QuitDecision {
+        guard !first.isEmpty else { return confirm(answer) }
+        Task { @MainActor in
+            for question in first where !(await question()) {
+                answer(false)
+                return
+            }
+            switch confirm(answer) {
+            case .quit: answer(true)
+            case .stay: answer(false)
+            case .asking: break
+            }
+        }
+        return .asking
+    }
+
     /// Asks before quitting while agents work or background activities run, when Settings says so.
     ///
     /// - Parameter answer: Gets true to quit, false to stay, when the question is a dialog in a window.

@@ -70,7 +70,8 @@ enum WorkspaceSettingsScenario {
         summary:
             "⌘N asks Set up workspaces for shop? with Not copied yet: vendor; the sheet shows the files beside the "
             + "fields, over them in the smallest window; Set up… and Done make the workspace "
-            + "with vendor/; Esc in Setup closes the sheet unsaved; Project writes .drakkar/workspace/workspace.json, "
+            + "with vendor/; Esc in Setup with an edit asks Discard changes?, Keep editing keeps the edit, Discard "
+            + "closes the sheet unsaved and Esc without edits closes it at once; Project writes .drakkar/workspace/workspace.json, "
             + "Only me › Move deletes it; claude's "
             + "save_workspace_settings shows a notice, Show has the box with Allow, Allow makes it the setup; "
             + "claude reads workspace_settings and reruns it with run_workspace_setup; "
@@ -237,7 +238,9 @@ enum WorkspaceSettingsScenario {
         }
     }
 
-    /// Esc with the caret in the Setup editor closes the sheet as Cancel does: the typed line is not kept.
+    /// Esc with the caret in the Setup editor cancels the sheet: with the typed line it asks "Discard changes?" first;
+    /// Keep editing leaves the line in the field, Discard closes the sheet without it, and the sheet opened again has
+    /// no edits, so Esc closes it at once.
     private static func escapeInSetup(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
         let setup = project.workspaceSettings().setup
         try await openSheet(in: window, s: s)
@@ -260,11 +263,70 @@ enum WorkspaceSettingsScenario {
             try s.check(text.contains("echo draft"), "echo draft in the Setup field", got: text)
         }
 
+        try await pressEscapeToAsk(in: window, s: s)
+        await s.shot("discard", of: window)
+
+        try await s.step("Click Keep editing") {
+            let dialog = try s.ui.requireDialog(discardTitle, in: window)
+            try s.user.press(try s.ui.button("Keep editing", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(discardTitle, in: window) == nil, "the question gone", got: "shown")
+            try requireSheet("Only you see these settings.", in: window, s: s)
+            let text = try setupEditor(in: window, s: s).string
+            try s.check(text.contains("echo draft"), "echo draft still in the Setup field", got: text)
+        }
+
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try setupEditor(in: window, s: s))
+        } expect: {
+            let editor = try setupEditor(in: window, s: s)
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
+        try await pressEscapeToAsk(in: window, s: s)
+
+        try await s.step("Click Discard") {
+            let dialog = try s.ui.requireDialog(discardTitle, in: window)
+            try s.user.press(try s.ui.button("Discard", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog(discardTitle, in: window) == nil, "the question gone", got: "shown")
+            try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
+            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, setup, "the setup, not saved")
+        }
+
+        try await openSheet(in: window, s: s)
+        try await s.step("Look at the Setup field") {
+        } expect: {
+            let text = try setupEditor(in: window, s: s).string
+            try s.check(!text.contains("echo draft"), "no echo draft in the Setup field", got: text)
+        }
+        try await s.step("Click the Setup field") {
+            try s.user.focus(try setupEditor(in: window, s: s))
+        } expect: {
+            let editor = try setupEditor(in: window, s: s)
+            try s.check(window.firstResponder === editor, "the Setup field focused", got: s.ui.focus(in: window))
+        }
         try await s.step("Press Esc") {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
+            try s.check(s.ui.dialog(discardTitle, in: window) == nil, "no question", got: "asked")
             try s.check(!s.ui.showsText("Only you see these settings.", in: window), "the sheet closed", got: "open")
-            try ScenarioCheckFailure.requireEqual(project.workspaceSettings().setup, setup, "the setup, not saved")
+        }
+    }
+
+    /// The question before the sheet's edits are dropped.
+    private static let discardTitle = "Discard changes?"
+
+    /// Esc in the Setup field with an edit there: "Discard changes?" over the sheet, which stays open.
+    private static func pressEscapeToAsk(in window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            let dialog = try s.ui.requireDialog(discardTitle, in: window)
+            try s.ui.requireDialogFits(dialog, in: window)
+            let line = "Your edits to Workspace settings of shop aren't saved."
+            try s.check(s.ui.showsText(line, in: window), line, got: "no such line")
+            _ = try s.ui.button("Keep editing", in: window, inside: dialog)
+            try requireSheet("Only you see these settings.", in: window, s: s)
         }
     }
 

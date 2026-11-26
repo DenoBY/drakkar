@@ -464,8 +464,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard store != nil else { return .terminateNow }
+        // Edits in Workspace settings first, then the questions of the whole app.
         let decision =
-            screens?.confirmQuit { [weak self] quit in
+            screens?.confirmQuit(asking: coordinator?.quitQuestions ?? []) { [weak self] quit in
                 if quit {
                     self?.finish(sender)
                 } else {

@@ -94,6 +94,7 @@ extension NoticeContent {
         case .removedCopies(let title, let detail, _): (title, detail)
         case .fileRename(let outcome): (outcome.title, outcome.text)
         case .filesSent(let notice): (notice.title, notice.text)
+        case .ignoreAdded(let notice): (notice.title, notice.line)
         }
     }
 

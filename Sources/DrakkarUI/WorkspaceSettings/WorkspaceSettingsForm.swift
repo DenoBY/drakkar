@@ -27,8 +27,8 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     var canSync = false
     /// True for a line whose files the main checkout has and git neither tracks nor ignores.
     ///
-    /// Synced, new workspaces do not get it; copied, they show it as uncommitted. The row offers Ignore on
-    /// this Mac.
+    /// Synced, new workspaces do not get it; copied, they show it as uncommitted. The row offers Ignore
+    /// (``WorkspaceSettingsMachines/ignoreTitle(for:)``).
     var isVisibleToGit = false
     /// True for a line ``isVisibleToGit`` an agent saved: it waits for the user's Allow.
     var awaitsAllow = false
@@ -37,7 +37,7 @@ struct WorkspaceCopyRow: Identifiable, Hashable {
     /// True for a line an agent asked every machine to keep the same: it stands with the shared lines and waits for
     /// the user's Allow, neither shared nor synced until then.
     var isAsked = false
-    /// The files of a copied line git sees, which Ignore on this Mac hides; empty for a synced line.
+    /// The files of a copied line git sees, which Ignore hides; empty for a synced line.
     var visiblePaths: [String] = []
     /// True for a line that names a folder, though its title may lack the `/`.
     var isFolder = false
@@ -172,6 +172,10 @@ final class WorkspaceSettingsForm {
 
     /// True when the fields are shown, not edited.
     var isReadOnly: Bool { isFromRepository || isOverridden }
+
+    /// True when a command or the copy list differs from what was read: closing the card unsaved loses it, also
+    /// while the repository's file took over.
+    var hasEdits: Bool { draft.isEdited }
 
     /// True when the machine's own list can be changed here.
     var canEditCopy: Bool { !isReadOnly && !snapshot.copyFromRepository }
@@ -525,18 +529,16 @@ final class WorkspaceSettingsForm {
         project.dismissSharedLine(CopyRow(path: row.pattern, mode: row.mode))
     }
 
-    /// Ignore on this Mac: adds a synced line git sees, or the files of a copied one the row shows, to the
-    /// repository's `info/exclude`; the row turns plain once the facts are read again.
-    func ignoreOnThisMac(_ row: WorkspaceCopyRow) {
+    /// Ignore on the machine shown: adds a synced line git sees, or the files of a copied one the row shows, to the
+    /// repository's `info/exclude` there; the row turns plain once the facts are read again.
+    func ignore(_ row: WorkspaceCopyRow) async {
         guard let project, row.isVisibleToGit else { return }
-        Task {
-            switch row.mode {
-            case .sync: await project.ignoreOnThisMac(row.pattern)
-            case .copy: await project.ignoreOnThisMac(copyLine: row.pattern, paths: row.visiblePaths)
-            }
-            // Read even after a failure: a copied line may have hidden some of its files.
-            await refreshFacts()
+        switch row.mode {
+        case .sync: await project.ignoreOnThisMac(row.pattern)
+        case .copy: await project.ignoreOnThisMac(copyLine: row.pattern, paths: row.visiblePaths)
         }
+        // Read even after a failure: a copied line may have hidden some of its files.
+        await refreshFacts()
     }
 
     /// Adds a preset Add file or folder suggested as a synced line, at the end of the machine's own list; a folder
@@ -633,6 +635,16 @@ final class WorkspaceSettingsForm {
     }
 
     // MARK: - Texts
+
+    /// The title of the question before Cancel, Esc or closing the window drops the card's edits.
+    static let discardTitle = "Discard changes?"
+
+    /// The line of the question before the card's edits are dropped, naming what is lost.
+    ///
+    /// `Your edits to Workspace settings of shop aren't saved.`
+    static func discardLine(project: String) -> String {
+        "Your edits to Workspace settings of \(project) aren't saved."
+    }
 
     /// What the line under Stored in of a project on several machines begins with.
     static let machineLead = "Its own on each machine."

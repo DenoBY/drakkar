@@ -6,8 +6,8 @@ import SwiftUI
 
 /// The Workspace settings of a project, as a card over its window.
 ///
-/// Drakkar's own settings are saved when the card closes, by Done or Ask the agent to set up; Cancel and
-/// Esc discard the edits. Done (Close in Project) also marks the project set up and runs `onDone`, such
+/// Drakkar's own settings are saved when the card closes, by Done or Ask the agent to set up. Cancel, Esc and
+/// closing the window drop the edits, asking "Discard changes?" first while any form shown has some. Done (Close in Project) also marks the project set up and runs `onDone`, such
 /// as the New workspace that "Set up workspaces for …?" held back. This Mac → Project asks "Move settings
 /// to the project?" first when `.drakkar/workspace/` has scripts git does not track. Project → This Mac asks "Move
 /// settings back to this Mac?" over the card first. Edits `.drakkar/workspace/workspace.json` took over from keep
@@ -48,6 +48,12 @@ final class WorkspaceSettingsSheet {
     /// One per entry of the list of each machine shown: what its project waits for and its form follow its
     /// settings.
     private var waitLoops: [ObjectIdentifier: [ObservationLoop]] = [:]
+    /// "Discard changes?" over the card, while it waits for the answer.
+    private(set) var discardQuestion: DialogView?
+    /// Gets the answer to ``discardQuestion``: true for Discard.
+    private var discardAnswer: ((Bool) -> Void)?
+    /// The project, or the folder of several repositories, whose window the card is over.
+    private let projectName: String
     /// The caller does not hold the sheet, yet its buttons run through it until it closes.
     private var openSelf: WorkspaceSettingsSheet?
     private let askAgent: (ProjectStore) -> Void
@@ -76,7 +82,10 @@ final class WorkspaceSettingsSheet {
         card = WorkspaceSettingsCard()
         self.askAgent = askAgent
         self.onDone = onDone
-        card.onCancel = { [weak self] in self?.close(saving: false) }
+        projectName = (project.owner ?? project).project.name
+        card.onCancel = { [weak self] in self?.cancel() }
+        // The window asked before it closed (``mayCloseWindow()``), or it closes without a question, as at a quit.
+        card.onWindowClose = { [weak self] in self?.close(saving: false) }
         // A window narrowed or widened past the wide card's room changes its layout.
         card.onResize = { [weak self] in self?.render(measuring: false) }
         self.machines.onShow = { [weak self] selection in self?.followWaits(of: selection) }
@@ -86,7 +95,7 @@ final class WorkspaceSettingsSheet {
     private var selection: WorkspaceSettingsSelection { machines.selection }
 
     /// The form shown.
-    private var form: WorkspaceSettingsForm { machines.form }
+    var form: WorkspaceSettingsForm { machines.form }
 
     /// True from ``show(in:)`` until the card appears.
     var isAboutToAppear: Bool { host != nil && loop == nil }
@@ -282,7 +291,7 @@ final class WorkspaceSettingsSheet {
                 scrolls: scrolls,
                 isWide: wide,
                 done: { [weak self] in self?.done() },
-                cancel: { [weak self] in self?.close(saving: false) },
+                cancel: { [weak self] in self?.cancel() },
                 askAgent: { [weak self] in self?.ask() },
                 addFiles: { [weak self] shared in self?.addFiles(shared: shared) },
                 moveToProject: { [weak self] in self?.moveToProject() },
@@ -307,6 +316,7 @@ final class WorkspaceSettingsSheet {
     @discardableResult
     private func close(saving: Bool) -> Bool {
         if saving, !machines.save() { return false }
+        answerDiscard(false)
         loop = nil
         reloadLoop = nil
         sendLoop = nil
@@ -324,6 +334,72 @@ final class WorkspaceSettingsSheet {
         machines.stopCounting()
         openSelf = nil
         return true
+    }
+
+    /// Cancel and Esc: closes the card at once without edits; with edits in any form shown, on any machine, asks
+    /// "Discard changes?" first, and Keep editing leaves the card as it is.
+    func cancel() {
+        guard machines.hasEdits else {
+            close(saving: false)
+            return
+        }
+        askToDiscard { [weak self] discard in
+            if discard { self?.close(saving: false) }
+        }
+    }
+
+    /// Whether a form shown, on any machine, has edits not saved.
+    var hasEdits: Bool { machines.hasEdits }
+
+    /// Asks "Discard changes?" before the window closes while the card has edits; true when it may close, the card
+    /// going with it unsaved.
+    func mayCloseWindow() async -> Bool {
+        guard machines.hasEdits else { return true }
+        return await withCheckedContinuation { continuation in
+            // The question already on screen gets the answer; the window waits for another close.
+            if !askToDiscard({ continuation.resume(returning: $0) }) { continuation.resume(returning: false) }
+        }
+    }
+
+    /// Shows "Discard changes?" over the card: Discard (⌘↵) answers true, Keep editing (Esc) false.
+    ///
+    /// - Returns: False when it could not ask: the question is on screen already, or the card is not.
+    @discardableResult
+    private func askToDiscard(_ answer: @escaping (Bool) -> Void) -> Bool {
+        guard discardQuestion == nil, let window = card.window else { return false }
+        let line = TextLabel(
+            WorkspaceSettingsForm.discardLine(project: projectName),
+            style: DesignTokens.Text.body,
+            color: Theme.Color.textBody
+        ).wraps()
+        let keep = ChromeButton("Keep editing", style: .plain)
+        let discard = ChromeButton("Discard", style: .destructive)
+        let dialog = DialogView(
+            title: WorkspaceSettingsForm.discardTitle,
+            width: WorkspaceSettingsMetrics.moveWidth,
+            body: TextDialogBody([line]),
+            hint: [.confirm("discard"), .keys("Esc", "keep editing")],
+            buttons: [keep, discard]
+        )
+        // Dropping the edits cannot be undone: ⌘↵, not ↵.
+        dialog.requiresCommandForDefault = true
+        keep.onPress = { [weak self] in self?.answerDiscard(false) }
+        dialog.onCancel = { [weak self] in self?.answerDiscard(false) }
+        discard.onPress = { [weak self] in self?.answerDiscard(true) }
+        dialog.onDefault = { [weak self] in self?.answerDiscard(true) }
+        discardQuestion = dialog
+        discardAnswer = answer
+        dialog.show(in: window)
+        return true
+    }
+
+    /// Closes "Discard changes?" and hands its answer on, once.
+    func answerDiscard(_ discard: Bool) {
+        let answer = discardAnswer
+        discardAnswer = nil
+        discardQuestion?.close()
+        discardQuestion = nil
+        answer?(discard)
     }
 
     /// This Mac → Project: with scripts in `.drakkar/workspace/` git does not track, "Move settings to the project?"
@@ -459,9 +535,11 @@ extension WorkspaceSettingsSheet {
     }
 }
 
-/// The card's frame: chrome surface, control border, large corners; Esc closes it.
+/// The card's frame: chrome surface, control border, large corners; Esc cancels it.
 private final class WorkspaceSettingsCard: Surface {
     var onCancel: (() -> Void)?
+    /// Told when the window under the card closes.
+    var onWindowClose: (() -> Void)?
     /// Told when the window under the card changes size.
     var onResize: (() -> Void)?
 
@@ -492,7 +570,7 @@ private final class WorkspaceSettingsCard: Surface {
         onCancel?()
     }
 
-    // Closing the window discards the edits as Cancel does; the sheet holds itself until it closes.
+    // Closing the window drops the edits, asked about before it closed; the sheet holds itself until it closes.
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
         guard let window else { return }
@@ -511,6 +589,6 @@ private final class WorkspaceSettingsCard: Surface {
     }
 
     @objc private func windowWillClose() {
-        onCancel?()
+        onWindowClose?()
     }
 }

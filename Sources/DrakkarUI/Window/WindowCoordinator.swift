@@ -101,6 +101,12 @@ package final class WindowCoordinator {
     /// The Scratch window, once started: the connection gives it its machine.
     package var scratch: ScratchWindowController? { scratchWindow }
 
+    /// The questions a quit asks first, a window at a time: "Discard changes?" of each Workspace settings card with
+    /// edits.
+    package var quitQuestions: [() async -> Bool] {
+        store.windows.compactMap { controllers[$0.id]?.quitQuestion }
+    }
+
     /// Starts following the store's windows.
     package func start() {
         scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)

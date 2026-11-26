@@ -14,7 +14,7 @@ import Foundation
 /// ticked; a click on an empty spot of either panel keeps it open; code nested
 /// in code — a template string in JSX — is coloured by what it is; ⇧⌘O in a project without files says what
 /// to type; a dropped final line break is a removal under the last line and a note in Review's diff;
-/// Rollback… in the tree's menu takes a file back; Rename… there opens a popup over the window, says in red when the
+/// Rollback… in Git › of the tree's menu takes a file back; Rename… there opens a popup over the window, says in red when the
 /// name is taken and renames on disk with ↵, the tree's rows keeping their height; Esc leaves the name alone and the
 /// keyboard goes back to the tree; New file… on a folder creates a file on its typed path and opens it, the keyboard in its editor.
 enum FilesEditorScenario {
@@ -416,11 +416,21 @@ enum FilesEditorScenario {
         try await s.step("Right-click \(dotenv) in the tree") {
             try s.user.rightClick(try s.ui.treeRow(row, in: window))
         } expect: {
+            let item = try s.ui.menuItem("Git", in: window)
+            try s.check(item.isAccessibilityEnabled(), "Git enabled", got: "disabled")
+            // In a group of its own right before Rename… and Delete….
+            let below = try s.ui.menuItem("Rename…", in: window).convert(NSPoint.zero, to: nil).y
+            try s.check(item.convert(NSPoint.zero, to: nil).y > below, "Git above Rename…", got: "below it")
+            let rollback = try? s.ui.menuItem("Rollback…", in: window)
+            try s.check(rollback == nil, "Rollback… only in Git ›", got: "in the menu")
+        }
+
+        try await s.step("Click Git") {
+            try s.user.press(try s.ui.menuItem("Git", in: window))
+        } expect: {
             let item = try s.ui.menuItem("Rollback…", in: window)
             try s.check(item.isAccessibilityEnabled(), "Rollback… enabled", got: "disabled")
-            // Right before Delete…, in the group that changes the file on disk.
-            let below = try s.ui.menuItem("Delete…", in: window).convert(NSPoint.zero, to: nil).y
-            try s.check(item.convert(NSPoint.zero, to: nil).y > below, "Rollback… above Delete…", got: "below it")
+            try s.check(item.window !== window, "Rollback… in the submenu's window", got: "in the menu")
         }
         await s.shot("tree-rollback-menu", of: window)
 
@@ -460,6 +470,12 @@ enum FilesEditorScenario {
 
         try await s.step("Right-click \(dotenv) in the tree again") {
             try s.user.rightClick(try s.ui.treeRow(dotenv, in: window))
+        } expect: {
+            _ = try s.ui.menuItem("Git", in: window)
+        }
+
+        try await s.step("Click Git") {
+            try s.user.press(try s.ui.menuItem("Git", in: window))
         } expect: {
             let item = try s.ui.menuItem("Rollback…", in: window)
             try s.check(!item.isAccessibilityEnabled(), "Rollback… greyed: nothing uncommitted", got: "enabled")

@@ -32,6 +32,15 @@ extension NoticePresenter {
 
     func projectFace(_ outcome: ProjectNotice, of notice: Notice, inHistory: Bool) -> NoticeFace {
         let project = project(of: notice)
+        var face = projectFace(outcome, in: project, of: notice, inHistory: inHistory)
+        if let project { face.onClick = showsProject(project) }
+        return face
+    }
+
+    /// What an outcome of `project` shows, without the click that shows the project.
+    private func projectFace(_ outcome: ProjectNotice, in project: ProjectStore?, of notice: Notice, inHistory: Bool)
+        -> NoticeFace
+    {
         var face: NoticeFace
         switch outcome {
         case .gitInitialized(let branch):
@@ -58,8 +67,17 @@ extension NoticePresenter {
             face.alert = outcome.alert
         case .filesSent(let sent):
             face = sentFace(sent, in: project, of: notice, inHistory: inHistory)
+        case .ignoreAdded(let added):
+            face = Self.ignoredFace(added)
         }
-        if let project { face.onClick = showsProject(project) }
+        return face
+    }
+
+    /// `Added to .gitignore`, under it the branch and the line written.
+    private static func ignoredFace(_ added: IgnoreAddedNotice) -> NoticeFace {
+        var face = NoticeFace(mark: .dot(.done), title: added.title)
+        face.tab = added.branch
+        face.code = added.line
         return face
     }
 

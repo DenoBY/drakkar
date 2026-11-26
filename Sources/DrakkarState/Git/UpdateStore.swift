@@ -14,10 +14,18 @@ package final class UpdateStore {
         case updating
     }
 
+    /// What ⌥⌘T does once the fetch is done and the counts are read.
+    package enum Start: Sendable, Hashable {
+        /// No commits of the branch's own, or none incoming: it moves to the upstream at once, with no window.
+        case fastForward
+        /// The window: commits on both sides to merge or rebase, or why Update cannot run.
+        case choose
+        /// The fetch failed; ``error`` says why.
+        case failed
+    }
+
     package let project: ProjectStore
     package private(set) var phase = Phase.loading
-    /// A fetch runs, so the counts may still change; Update does not wait for it.
-    package private(set) var isFetching = false
     package private(set) var branch: String?
     package private(set) var upstream: String?
     /// Commits the upstream has that the branch lacks.
@@ -38,7 +46,7 @@ package final class UpdateStore {
 
     private static let incomingLimit = 500
 
-    /// Creates the window's model; ``load()`` reads it from the disk and ``refresh()`` fetches.
+    /// Creates the model of ⌥⌘T; ``start()`` fetches and reads it, ``load()`` reads it with no fetch.
     package init(project: ProjectStore, details: any GitDetails, mode: UpdateMode = .merge) {
         self.project = project
         self.details = details
@@ -46,8 +54,8 @@ package final class UpdateStore {
     }
 
     @ObservationIgnored private let details: any GitDetails
-    /// Why the fetch of ``refresh()`` failed, kept apart so a later read does not hide it.
-    @ObservationIgnored private var fetchError: String?
+    /// True when the last fast-forward met commits of the branch's own.
+    @ObservationIgnored private var diverged = false
 
     /// True when Update can run.
     package var canUpdate: Bool {
@@ -64,20 +72,23 @@ package final class UpdateStore {
         if phase == .loading { phase = .ready }
     }
 
-    /// Fetches, then reads the counts again; a fetch that fails says so and leaves Update to what was fetched
-    /// before.
-    package func refresh() async {
-        isFetching = true
-        defer { isFetching = false }
+    /// Reads the branch, fetches, and reads the counts again to tell whether there is anything to choose.
+    ///
+    /// A branch that cannot update (no upstream, a merge or rebase stopped) asks for the window, which says why, with
+    /// no fetch; a fetch that fails stops here.
+    package func start() async -> Start {
+        await load()
+        guard canUpdate, error == nil else { return .choose }
+        phase = .loading
         do {
             try await project.services.fetcher.fetch(project.project.root)
-            fetchError = nil
         } catch {
-            fetchError = "Fetch failed: \(ProjectStore.message(of: error))"
+            _ = failed(with: "Fetch failed: \(ProjectStore.message(of: error))")
+            return .failed
         }
-        // Update may have started meanwhile; it reads what it needs itself.
-        guard phase == .ready else { return }
         await load()
+        guard canUpdate, error == nil else { return .choose }
+        return ahead > 0 && behind > 0 ? .choose : .fastForward
     }
 
     /// Reads the branch, its upstream, the counts and why Update cannot run.
@@ -86,14 +97,15 @@ package final class UpdateStore {
         let git = project.services.git
         error = nil
         let status = try await git.status(in: root)
-        let operation = try await git.operationInProgress(in: root)
-        self.operation = operation
+        // Kept before the stop is read: a read of it that fails, as over a server's link, still names the branch.
         branch = status.branch
         // A gone upstream has no commits to compare with or pull: the window offers no update.
         upstream = status.existingUpstream
         behind = status.behind
         ahead = status.ahead
         uncommitted = status.stashablePaths.count
+        let operation = try await git.operationInProgress(in: root, status: status)
+        self.operation = operation
         if status.branch == nil, let rebased = operation?.branch {
             // A rebase runs on a detached HEAD; the branch it rebases is the one the window is about.
             try await readCounts(of: rebased)
@@ -106,8 +118,6 @@ package final class UpdateStore {
             error = "\(gone), the upstream of \(status.branch ?? "the branch"), is gone from the remote."
         } else if status.upstream == nil {
             error = "\(status.branch ?? "The branch") has no upstream branch to update from."
-        } else {
-            error = fetchError
         }
     }
 
@@ -136,14 +146,47 @@ package final class UpdateStore {
         phase = .updating
         error = nil
         errorOutput = []
-        let root = project.project.root
-        let git = project.services.git
         do {
-            try await project.services.fetcher.fetch(root)
-            fetchError = nil
+            try await project.services.fetcher.fetch(project.project.root)
         } catch {
             return failed(with: "Fetch failed: \(ProjectStore.message(of: error))")
         }
+        return await bringIn(fastForward: false)
+    }
+
+    /// What came of ``fastForward()``.
+    package enum FastForward: Sendable, Hashable {
+        /// The notice to show: the branch moved, was up to date, or its changes stay in stash.
+        case updated(GitActionReport)
+        /// The update failed; ``error`` says why.
+        case failed
+        /// The branch has commits of its own now, as an agent's commit made after ``start()`` read: nothing changed,
+        /// and the window offers Merge or Rebase.
+        case diverged
+    }
+
+    /// Moves the branch forward to the upstream ``start()`` fetched with `merge --ff-only`: no merge commit whatever
+    /// `merge.ff` says, and nothing replayed, as git refuses a branch that went its own way meanwhile.
+    package func fastForward() async -> FastForward {
+        guard canUpdate else { return .failed }
+        phase = .updating
+        error = nil
+        errorOutput = []
+        return switch await bringIn(fastForward: true) {
+        case .some(let report): .updated(report)
+        case nil where diverged: .diverged
+        case nil: .failed
+        }
+    }
+
+    /// Brings in what was fetched: the chosen mode, or a fast-forward.
+    ///
+    /// - Returns: The notice; `nil` when it failed and ``error`` says why, or when a fast-forward met commits of the
+    ///   branch's own and ``diverged`` says so.
+    private func bringIn(fastForward: Bool) async -> GitActionReport? {
+        let root = project.project.root
+        let git = project.services.git
+        diverged = false
         do {
             // The fetch may have pruned the upstream, and a merge or rebase may have started meanwhile.
             try await read()
@@ -151,6 +194,7 @@ package final class UpdateStore {
             if let error { return failed(with: error) }
             guard let upstream else { return failed(with: "Nothing to update from") }
             let branch = self.branch ?? "HEAD"
+            if fastForward, ahead > 0, behind > 0 { return divergedSince() }
             let incoming = try await git.log(
                 LogQuery(scope: .revisions(["HEAD..\(upstream)"]), limit: Self.incomingLimit),
                 in: root
@@ -160,27 +204,46 @@ package final class UpdateStore {
                 await project.refreshGit()
                 return GitActionReport(title: "\(branch) is up to date", detail: "Nothing new on \(upstream)")
             }
-            let paths = try await details.numstat(from: "HEAD", to: upstream, in: root)
-            let restore = try await git.update(mode.pullMode, onto: upstream, in: root)
+            let paths = fastForward ? [] : try await details.numstat(from: "HEAD", to: upstream, in: root)
+            let restore = try await git.update(fastForward ? .fastForward : mode.pullMode, onto: upstream, in: root)
             await project.refreshGit()
             phase = .ready
-            let done = mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)"
             if case .keptInStash(let stash) = restore {
                 // The branch moved, but the uncommitted changes are not back: that is no plain "Updated".
                 return GitActionReport.keptInStash(stash, updated: branch)
             }
+            let commits = GitText.count(incoming.count, "commit")
+            if fastForward {
+                return GitActionReport(
+                    title: "Updated \(branch): \(commits)",
+                    detail: "Fast-forwarded to \(upstream)",
+                    showsCommits: true
+                )
+            }
             return GitActionReport(
-                title:
-                    "Updated \(branch): \(GitText.count(incoming.count, "commit")), \(GitText.count(paths.count, "file"))",
-                detail: done,
+                title: "Updated \(branch): \(commits), \(GitText.count(paths.count, "file"))",
+                detail: mode == .merge ? "Merged \(upstream)" : "Rebased onto \(upstream)",
                 showsCommits: true
             )
+        } catch GitError.notFastForward where fastForward {
+            // A commit came after the read above; git refused, and the counts are read again for the window.
+            try? await read()
+            await project.refreshGit()
+            return divergedSince()
         } catch {
             errorOutput = ProjectStore.longFailure(of: error)?.lines ?? []
             let message = failed(with: ProjectStore.message(of: error))
             await project.refreshGit()
             return message
         }
+    }
+
+    /// Ends a fast-forward that met commits of the branch's own, with the window left to choose.
+    private func divergedSince() -> GitActionReport? {
+        diverged = true
+        error = nil
+        phase = .ready
+        return nil
     }
 
     /// Ends a failed update with `message` as its ``error``.

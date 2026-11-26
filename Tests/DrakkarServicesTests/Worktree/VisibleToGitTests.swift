@@ -60,11 +60,12 @@ struct VisibleToGitTests {
         let repo = try await project()
         let workspace = repo.sibling("ws-1")
         try await repo.git("worktree", "add", "--quiet", "-b", "ws-1", workspace.path(percentEncoded: false), "HEAD")
-        try repo.write("notes", "mine\n")
+        try repo.write("notes/a.md", "mine\n")
 
+        // A folder, as git lists it, keeps its `/`: the line the Files tree writes for it.
         try await tools.ignoreOnThisMac("notes/", in: workspace)
         let exclude = repo.url.appending(path: ".git/info/exclude")
-        #expect(try String(contentsOf: exclude, encoding: .utf8).split(separator: "\n").last == "/notes")
+        #expect(try String(contentsOf: exclude, encoding: .utf8).split(separator: "\n").last == "/notes/")
         #expect(await tools.visibleToGit(["notes"], in: repo.url) == [])
     }
 }

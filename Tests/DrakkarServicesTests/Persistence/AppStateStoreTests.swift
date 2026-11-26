@@ -349,6 +349,23 @@ struct AppStateStoreTests {
         #expect(try await FileAppStateStore(file: older).load()?.panels == PanelSizes(gitDetailsWidth: 300))
     }
 
+    @Test("Hidden branches of the Git log survive a save and load with their width; a file without it shows them")
+    func gitTreeHidden() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        var state = Self.state
+        state.panels = PanelSizes(gitTreeWidth: 240, gitTreeHidden: true)
+        try await FileAppStateStore(folder: app).save(state)
+        let loaded = try #require(try await FileAppStateStore(folder: app).load())
+        #expect(loaded.panels == PanelSizes(gitTreeWidth: 240, gitTreeHidden: true))
+
+        let older = try folder.write(
+            #"{"version": 4, "projects": [], "groups": [], "windows": [], "panels": {"gitTreeWidth": 240}}"#,
+            to: "older.json"
+        )
+        #expect(try await FileAppStateStore(file: older).load()?.panels.gitTreeHidden == false)
+    }
+
     @Test("The width of Push's commits column survives a save and load; a file without it has none")
     func pushCommitsWidth() async throws {
         let folder = try TempFolder()

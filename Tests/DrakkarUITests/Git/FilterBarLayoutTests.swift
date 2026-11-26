@@ -86,4 +86,28 @@ struct FilterBarLayoutTests {
             }
         }
     }
+
+    @Test("Hide branches starts the first line, 4 before the search, the rest after it as before")
+    func treeToggle() {
+        let plain = GitLogPanel.filterBar(width: 900, chips: chips, count: 120, button: 24)
+        let frames = GitLogPanel.filterBar(width: 900, chips: chips, count: 120, toggle: 24, button: 24)
+        #expect(plain.toggle == nil)
+        #expect(frames.toggle == NSRect(x: 8, y: 5, width: 24, height: 24))
+        #expect(frames.search.minX == 36)
+        #expect(frames.height == 34)
+        #expect(frames.button == plain.button && frames.count == plain.count)
+
+        for width in stride(from: CGFloat(120), through: 1200, by: 10) {
+            let frames = GitLogPanel.filterBar(width: width, chips: chips + [230], count: 130, toggle: 24, button: 24)
+            let all =
+                [frames.toggle, frames.search].compactMap { $0 } + frames.chips
+                + [frames.count, frames.button].compactMap { $0 }
+            for (index, frame) in all.enumerated() {
+                #expect(frame.minX >= 8 && frame.maxX <= width - 8, "width \(width), part \(index): \(frame)")
+                for other in all[(index + 1)...] {
+                    #expect(!frame.intersects(other), "width \(width): \(frame) and \(other)")
+                }
+            }
+        }
+    }
 }

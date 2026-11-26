@@ -688,3 +688,45 @@ struct TreeRollbackTests {
         #expect(FilesStore.rollback(of: "conf", isFolder: true, marks: marks) == .clean)
     }
 }
+
+@Suite("Files tree Git › Add to ignore")
+struct TreeIgnoreTests {
+    private let marks: [String: GitMark] = [
+        "Package.swift": .modified,
+        "scratch.py": .untracked,
+        "notes/ideas.md": .untracked,
+        "mixed/new.md": .untracked,
+    ]
+    private let files = [
+        "Package.swift", "README.md", "scratch.py", "notes/ideas.md", "Sources/a.swift", "Sources/b/c.swift",
+        "mixed/old.md", "mixed/new.md",
+    ]
+    private let ignored = IgnoredPaths(["vendor/", "build.log"])
+
+    private func ignore(_ path: String, isFolder: Bool = false) -> TreeIgnore {
+        FilesStore.ignore(of: path, isFolder: isFolder, marks: marks, files: files, ignored: ignored)
+    }
+
+    @Test("A new file can be ignored; a tracked one cannot; one ignored, or in an ignored folder, is already")
+    func ignoringFiles() {
+        #expect(ignore("scratch.py") == .available)
+        #expect(ignore("Package.swift") == .tracked)
+        #expect(ignore("README.md") == .tracked)
+        #expect(ignore("build.log") == .ignored)
+        #expect(ignore("vendor/lib.php") == .ignored)
+        // One git does not list yet is left to the host.
+        #expect(ignore("just-made.txt") == .available)
+    }
+
+    @Test("A folder is off only while all in it is tracked; a new file inside, or nothing listed, lets it be ignored")
+    func ignoringFolders() {
+        #expect(ignore("Sources", isFolder: true) == .tracked)
+        #expect(ignore("Sources/b", isFolder: true) == .tracked)
+        #expect(ignore("notes", isFolder: true) == .available)
+        #expect(ignore("mixed", isFolder: true) == .available)
+        #expect(ignore("vendor", isFolder: true) == .ignored)
+        #expect(ignore("empty", isFolder: true) == .available)
+        // A name alike is not inside.
+        #expect(ignore("Source", isFolder: true) == .available)
+    }
+}

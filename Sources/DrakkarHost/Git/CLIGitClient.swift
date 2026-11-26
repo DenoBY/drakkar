@@ -754,7 +754,12 @@ package struct CLIGitClient: GitClient {
         let status = try await status(in: repository)
         let hasStashable = !status.stashablePaths.isEmpty
         let stashBefore = try await stashTop(in: repository)
-        let modeFlag = mode == .rebase ? "--rebase" : "--no-rebase"
+        let modeFlag =
+            switch mode {
+            case .merge: "--no-rebase"
+            case .rebase: "--rebase"
+            case .fastForward: "--ff-only"
+            }
         // A branch without an upstream names what to bring in: plain `git pull` has nothing to go by.
         let from = source.map { [$0.remote, "refs/heads/\($0.branch)"] } ?? []
         do {
@@ -783,11 +788,8 @@ package struct CLIGitClient: GitClient {
             throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(upstream) is not a commit")
         }
         let status = try await status(in: repository)
-        let fastForward = try await git(
-            ["merge-base", "--is-ancestor", "HEAD", target],
-            in: repository,
-            accepting: [0, 1]
-        ).succeeded
+        let fastForward = try await isAncestor("HEAD", of: target, in: repository)
+        if mode == .fastForward, !fastForward { throw GitError.notFastForward }
         // A branch with no commits of its own has nothing to replay: Rebase moves it forward like a merge.
         let rebases = mode == .rebase && !fastForward
         let stashes =
@@ -800,8 +802,8 @@ package struct CLIGitClient: GitClient {
         let command =
             rebases
             ? ["rebase"]
-            : mode == .rebase
-                ? ["merge", "--ff-only"] : ["merge", "--no-edit", "-m", "Merge remote-tracking branch '\(upstream)'"]
+            : mode == .merge
+                ? ["merge", "--no-edit", "-m", "Merge remote-tracking branch '\(upstream)'"] : ["merge", "--ff-only"]
         let stashBefore = try await stashTop(in: repository)
         do {
             // The flag either way: the user's `merge.autoStash` or `rebase.autoStash` must not decide it.
@@ -809,6 +811,10 @@ package struct CLIGitClient: GitClient {
         } catch {
             if case GitError.commandFailed(_, 1, _, _) = error {
                 try await undoStoppedUpdate(rebases ? .rebase : .merge, of: target, in: repository)
+            }
+            // A commit that came after the check above: `--ff-only` refused it and changed nothing.
+            if mode == .fastForward, try await !isAncestor("HEAD", of: target, in: repository) {
+                throw GitError.notFastForward
             }
             throw error
         }

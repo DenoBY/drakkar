@@ -79,7 +79,7 @@ private final class UpdateBody: FlippedView, DialogBody {
         let upstream = store.upstream ?? "upstream"
         let counts =
             store.phase == .loading
-            ? "" : "↓\(store.behind) incoming · ↑\(store.ahead) yours" + (store.isFetching ? " · fetching…" : "")
+            ? "" : "↓\(store.behind) incoming · ↑\(store.ahead) yours"
         title.show(
             branch: branch,
             arrow: " ← ",

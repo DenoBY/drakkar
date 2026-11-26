@@ -275,6 +275,44 @@ struct GitSafetyTests {
         #expect(try await mine.git("log", "-1", "--format=%s") == "theirs")
     }
 
+    @Test("A fast-forward moves a branch with no commits of its own; with some it refuses and changes nothing")
+    func fastForwardOnly() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        try await mine.git("config", "merge.ff", "false")
+        #expect(try await git.update(.fastForward, onto: "origin/main", in: mine.url) == .nothingToRestore)
+        #expect(try await mine.git("rev-parse", "HEAD") == mine.git("rev-parse", "origin/main"))
+
+        try mine.write("c.txt", "mine\n")
+        let head = try await mine.commitAll("mine")
+        try await theyPush("d.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        await #expect(throws: GitError.notFastForward) {
+            try await git.update(.fastForward, onto: "origin/main", in: mine.url)
+        }
+        #expect(try await mine.git("rev-parse", "HEAD") == head)
+    }
+
+    @Test("A commit that lands after the fast-forward's check is refused by git, not replayed")
+    func fastForwardRefusesLateCommit() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        let folder = mine.url
+        let late = CLIGitClient(
+            runner: FastForwardStandIn {
+                try await TempRepository.git(["commit", "--quiet", "--allow-empty", "-m", "agent's"], in: folder)
+            }
+        )
+
+        await #expect(throws: GitError.notFastForward) {
+            try await late.update(.fastForward, onto: "origin/main", in: mine.url)
+        }
+        #expect(try await mine.git("log", "--format=%s", "-2") == "agent's\ninit")
+        #expect(try await mine.git("stash", "list").isEmpty)
+    }
+
     @Test("Rebase of a branch without commits of its own moves it forward; with some, it replays them")
     func updateRebases() async throws {
         let (mine, theirs) = try await clones()
@@ -425,6 +463,21 @@ private struct PullStandIn: ProcessRunner {
 
     func run(_ request: ProcessRequest) async throws -> ProcessResult {
         request.arguments.contains("pull") ? try await pull(request) : try await TempRepository.runner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        TempRepository.runner.stream(request)
+    }
+}
+
+/// Runs git as the tests do, with `before` first when `merge --ff-only` is about to run: an agent's commit landing
+/// right after the update's check.
+private struct FastForwardStandIn: ProcessRunner {
+    let before: @Sendable () async throws -> Void
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        if request.arguments.contains("--ff-only") { try await before() }
+        return try await TempRepository.runner.run(request)
     }
 
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {

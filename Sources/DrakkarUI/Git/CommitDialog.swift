@@ -212,6 +212,9 @@ enum CommitDialog {
             push.isEnabled = store.canCommit
             dialog?.needsLayout = true
         }
+        // The body's first render ran before `onRender` was set: without this the title has no branch and the
+        // buttons stay on until the store changes.
+        body.renderNow()
         return (dialog, body.firstField)
     }
 
@@ -350,6 +353,11 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     }
 
     private var listEdgeView: Surface?
+
+    /// Renders again now, for what was hooked up after the first render.
+    func renderNow() {
+        loop?.renderNow()
+    }
 
     /// Counts what Abort or Skip loses besides the resolutions, with the bar's buttons grey, then asks.
     private func countChangesThenAsk(_ exit: OperationExit) {

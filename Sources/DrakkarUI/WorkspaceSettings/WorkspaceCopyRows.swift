@@ -233,6 +233,13 @@ extension WorkspaceSettingsForm {
             : "Stop syncing \(row.title): new workspaces won't get it unless it's in git"
     }
 
+    /// Whether a line parts the row at `index` of a group's `rows` from the next one: not when the next stands inside
+    /// a folder's line above it, so a folder and the lines in it read as one block.
+    static func partsFromNext(_ index: Int, of rows: [WorkspaceCopyRow]) -> Bool {
+        let next = index + 1
+        return !rows.indices.contains(next) || rows[next].depth == 0
+    }
+
     /// Says what is wrong under a line git sees (``WorkspaceCopyRow/isVisibleToGit``).
     ///
     /// One an agent saved waits for the user; the user's own synced line does not reach new workspaces, a
@@ -255,24 +262,44 @@ extension WorkspaceSettingsForm {
     /// The tooltip of Allow under a line an agent asked every machine to keep the same.
     static let allowSharedHint = "Keeps it the same on every machine: Drakkar starts syncing it"
 
-    /// The link after ``visibleToGitWarning(_:)``.
+    /// The link after ``visibleToGitWarning(_:)`` of a project only on this Mac.
     static let ignoreTitle = "Ignore on this Mac"
+    /// The link after ``visibleToGitWarning(_:)`` under a line kept the same on every machine.
+    static let ignoreEverywhereTitle = "Ignore everywhere"
     /// The tooltip of Ignore on this Mac.
     static let ignoreHint = "Adds it to .git/info/exclude on this Mac; nothing is committed"
 
-    /// The tooltip of Ignore on this Mac under `row`: a copied pattern names the files it hides, the first
-    /// ``ignoreHintNames`` of them.
-    static func ignoreHint(for row: WorkspaceCopyRow) -> String {
-        guard row.mode == .copy, !WorkspaceCopyList.namesOnePath(row.pattern), !row.visiblePaths.isEmpty else {
-            return ignoreHint
+    /// The link after ``visibleToGitWarning(_:)`` under a line of one machine, which it hides there: `Ignore on
+    /// HardBox`, `Ignore on This Mac`.
+    static func ignoreTitle(on machine: String) -> String {
+        "Ignore on \(machine)"
+    }
+
+    /// The tooltip of Ignore under `row`: a copied pattern names the files it hides, the first ``ignoreHintNames`` of
+    /// them.
+    ///
+    /// - Parameters:
+    ///   - row: The line git sees.
+    ///   - machines: The machines it writes on, as a sentence names them: `this Mac`, `This Mac` and `HardBox`.
+    ///   - offline: The machines of a shared line it cannot write on now: `Adds it to .git/info/exclude on This Mac,
+    ///     not on HardBox, which is offline; nothing is committed`.
+    /// - Returns: `Adds it to .git/info/exclude on This Mac and HardBox; nothing is committed`.
+    static func ignoreHint(for row: WorkspaceCopyRow, on machines: [String] = ["this Mac"], offline: [String] = [])
+        -> String
+    {
+        var listed = "it"
+        if row.mode == .copy, !WorkspaceCopyList.namesOnePath(row.pattern), !row.visiblePaths.isEmpty {
+            let paths = row.visiblePaths
+            let named = paths.prefix(ignoreHintNames)
+            listed =
+                paths.count > named.count
+                ? named.joined(separator: ", ") + " and \(paths.count - named.count) more"
+                : named.dropLast().joined(separator: ", ") + (named.count > 1 ? " and " : "") + (named.last ?? "")
         }
-        let paths = row.visiblePaths
-        let named = paths.prefix(ignoreHintNames)
-        let listed =
-            paths.count > named.count
-            ? named.joined(separator: ", ") + " and \(paths.count - named.count) more"
-            : named.dropLast().joined(separator: ", ") + (named.count > 1 ? " and " : "") + (named.last ?? "")
-        return "Adds \(listed) to .git/info/exclude on this Mac; nothing is committed"
+        let verb = offline.count == 1 ? "is" : "are"
+        let skipped = offline.isEmpty ? "" : ", not on \(SharedFilesRunner.sentence(offline)), which \(verb) offline"
+        let places = SharedFilesRunner.sentence(machines)
+        return "Adds \(listed) to .git/info/exclude on \(places)\(skipped); nothing is committed"
     }
 
     /// How many files the tooltip of Ignore on this Mac names before `and 3 more`.

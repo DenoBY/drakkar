@@ -626,16 +626,41 @@ package final class TabStripView: Surface {
 
     func showNewTabMenu() {
         guard let project, let window else { return }
-        let (title, icon) = placeName(project)
-        let place = project.repository.isGit ? project.mainName : project.project.name
-        let rows = Self.agentRows { [weak project] kind in project?.newTab(kind) }
-        let menu = PopupMenu(
-            [.header(title, trailingIcon: icon, trailing: place)] + rows,
-            width: Metrics.newTabMenuWidth
-        )
+        let entries: [MenuEntry]
+        if let machines = newTabSections(of: project) {
+            entries = NewTabMenu.entries(machines.sections, order: machines.order)
+        } else {
+            let (title, icon) = placeName(project)
+            let place = project.repository.isGit ? project.mainName : project.project.name
+            let rows = Self.agentRows { [weak project] kind in project?.newTab(kind) }
+            entries = [.header(title, trailingIcon: icon, trailing: place)] + rows
+        }
+        let menu = PopupMenu(entries, width: Metrics.newTabMenuWidth)
         newButton.isOn = true
         let anchor = newButton.convert(newButton.bounds, to: nil)
         menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in self?.newButton.isOn = false }
+    }
+
+    /// The machines of the "+" menu of `project` and their order in Settings › Machines; `nil` while the project
+    /// lives only on this Mac, as then the menu has no machines.
+    private func newTabSections(of project: ProjectStore) -> (sections: [NewTabSection], order: [String])? {
+        let places = project.placeGroup
+        guard let marks = hooks.machines, places.contains(where: \.isServerPlace) else { return nil }
+        let sections = places.map { store in
+            let root = store.project.root.path
+            return NewTabSection(
+                machine: marks.machineName(of: .branch(root)),
+                branch: store.repository.isGit ? store.mainName : store.project.name,
+                icon: store.repository.isGit ? .branch : .folder,
+                refusal: marks.offline(place: root)?.refusal,
+                isHere: store === project
+            ) { [weak store] kind in
+                // As New … tab of a row without tabs: the place shown, the tab in front.
+                guard let store else { return }
+                store.openNewTab(kind, in: store.main)
+            }
+        }
+        return (sections, marks.machines.all.map(\.name))
     }
 
     func showSplitMenu(_ axis: SplitAxis) {

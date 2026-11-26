@@ -367,7 +367,17 @@ enum ServerOfflineScenario {
         try await s.step("Right-click \(file) in the tree") {
             try s.user.rightClick(try s.ui.treeRow(startingWith: file, in: window))
         } expect: {
+            _ = try s.ui.menuItem("Git", in: window)
+        }
+        try await s.step("Click Git") {
+            try s.user.press(try s.ui.menuItem("Git", in: window))
+        } expect: {
             try offlineRollback(in: window, server: server.name, s: s)
+        }
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(!menuLabels(in: window, s: s).contains("Rollback…"), "Git › closed", got: "still open")
         }
         try await s.step("Press Esc") {
             s.user.pressInFocus("\u{1b}", [], in: window)
@@ -441,17 +451,19 @@ enum ServerOfflineScenario {
             .filter { $0.accessibilityRole() == .menuItem }.compactMap { $0.accessibilityLabel() }
     }
 
-    /// Checks the open menu's Rollback… is off, saying since when `server` does not answer.
+    /// Checks the open Git ›'s Rollback… and Adds are off, saying since when `server` does not answer.
     private static func offlineRollback(in window: NSWindow, server: String, s: ScenarioContext) throws {
         let rows = s.ui.views(in: window).compactMap { $0 as? PopupMenu }.flatMap { UIProbe.subtree($0) }
             .filter { $0.accessibilityRole() == .menuItem }
-        let rollback = try s.found(rows.first { $0.accessibilityLabel() == "Rollback…" }, "Rollback… in the menu")
-        try s.check(!rollback.isAccessibilityEnabled(), "Rollback… off", got: "on")
-        try s.check(
-            rollback.toolTip?.hasPrefix("\(server) is offline since") == true,
-            "Rollback… saying \(server) is offline",
-            got: rollback.toolTip ?? "no tip"
-        )
+        for title in ["Rollback…", "Add to .gitignore", "Add to .git/info/exclude"] {
+            let item = try s.found(rows.first { $0.accessibilityLabel() == title }, "\(title) in the menu")
+            try s.check(!item.isAccessibilityEnabled(), "\(title) off", got: "on")
+            try s.check(
+                item.toolTip?.hasPrefix("\(server) is offline since") == true,
+                "\(title) saying \(server) is offline",
+                got: item.toolTip ?? "no tip"
+            )
+        }
     }
 
     private static func editor(in window: NSWindow, s: ScenarioContext) throws -> NoteEditorView {

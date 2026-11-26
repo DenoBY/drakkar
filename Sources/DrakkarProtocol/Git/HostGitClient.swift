@@ -440,6 +440,19 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.trackedFilesUnder(paths: paths, repository: repository), as: [String].self)
     }
 
+    package func ignoreRule(of path: String, in repository: URL) async throws -> IgnoreRule? {
+        try await perform(.ignoreRule(path: path, repository: repository), as: IgnoreRule?.self)
+    }
+
+    package func ignore(_ path: String, isFolder: Bool, in file: IgnoreFile, repository: URL) async throws
+        -> IgnoreOutcome
+    {
+        try await perform(
+            .ignore(path: path, isFolder: isFolder, file: file, repository: repository),
+            as: IgnoreOutcome.self
+        )
+    }
+
     package func worktreeTree(in repository: URL) async throws -> String {
         try await perform(.worktreeTree(repository: repository), as: String.self)
     }

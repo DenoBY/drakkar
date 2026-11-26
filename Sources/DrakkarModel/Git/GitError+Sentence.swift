@@ -19,6 +19,7 @@ extension GitError {
         case .gitNotFound: "git is not installed"
         case .noCommits: "The repository has no commits yet"
         case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
+        case .notFastForward: "The branch has commits of its own now; nothing changed. Merge or rebase it."
         case .mergeInProgress, .rebaseInProgress, .cherryPickInProgress, .updateConflicted, .operationChanged,
             .unresolvedConflicts,
             .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout, .holdsRepository, .trashFailed:

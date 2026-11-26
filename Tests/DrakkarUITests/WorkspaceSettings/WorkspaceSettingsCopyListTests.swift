@@ -186,6 +186,21 @@ struct WorkspaceSettingsCopyListTests {
         )
     }
 
+    @Test("No line parts a folder from the lines inside it, nor those from each other; the next top line is parted")
+    func folderBlock() {
+        func row(_ title: String, depth: Int) -> WorkspaceCopyRow {
+            var row = WorkspaceCopyRow(pattern: title, title: title, kind: .line)
+            row.depth = depth
+            return row
+        }
+        let rows = [
+            row(".claude/", depth: 0), row("settings.local.json", depth: 1), row("skills/", depth: 1),
+            row("docs/", depth: 0), row(".env", depth: 0),
+        ]
+        let parted = rows.indices.map { WorkspaceSettingsForm.partsFromNext($0, of: rows) }
+        #expect(parted == [false, false, true, true, true])
+    }
+
     @Test("A synced line an agent saved while git sees it waits for the user; the user's own line does not")
     func awaitsAllow() throws {
         var facts = Self.presets

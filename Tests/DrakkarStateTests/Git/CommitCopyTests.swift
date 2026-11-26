@@ -146,6 +146,34 @@ private final class DiskRepository {
 @Suite("Commit in a copy", .serialized)
 @MainActor
 struct CommitCopyTests {
+    @Test("A clean copy has nothing to commit, so Commit… does not open; an edit or a new file gives it something")
+    func nothingToCommit() async throws {
+        let repo = try await DiskRepository()
+        let (project, workspace) = try await repo.open()
+        let read = { (copy: WorkspaceModel) in
+            let store = CommitStore(
+                project: project,
+                copy: copy,
+                services: repo.services,
+                allFiles: false,
+                message: nil
+            )
+            #expect(!store.hasNothingToCommit, "not read yet")
+            await store.load()
+            return store
+        }
+
+        let clean = await read(project.main)
+        #expect(clean.hasNothingToCommit)
+        #expect(clean.branch == "main")
+        #expect(clean.lastCommit != nil)
+
+        try repo.write("shared.txt", "edited\n")
+        #expect(await read(project.main).hasNothingToCommit == false)
+        try repo.write("new.txt", "new\n", in: workspace.path)
+        #expect(await read(workspace).hasNothingToCommit == false)
+    }
+
     @Test("A commit in a workspace goes to its branch; main's branch and working tree stay as they were")
     func commitsInWorkspace() async throws {
         let repo = try await DiskRepository()

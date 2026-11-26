@@ -63,6 +63,9 @@ enum FilesMetrics {
     static let sendDialogWidth = Scale.length(440)
     /// Send to › with the project's machines: `width: 200px`.
     static let sendMenuWidth = Scale.length(200)
+    /// Git › with Add to .gitignore, Add to .git/info/exclude and Rollback…: as wide as its longest row
+    /// (`width: max-content`).
+    static let gitMenuWidths = Scale.length(160)...Scale.length(360)
     /// The "can't be read" label in the middle of the work area.
     static let emptyTitleHeight = Scale.length(20)
 

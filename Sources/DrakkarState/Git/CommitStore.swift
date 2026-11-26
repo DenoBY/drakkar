@@ -134,6 +134,15 @@ package final class CommitStore {
             && !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (!included.isEmpty || isAmending)
     }
 
+    /// True once read with nothing the window could commit or finish.
+    ///
+    /// No changed or untracked file, no stopped merge or rebase and no failed read to show: Commit… says so
+    /// instead of opening an empty window.
+    package var hasNothingToCommit: Bool {
+        phase == .ready && changes.isEmpty && unversioned.isEmpty && operation == nil && stoppedProjects.isEmpty
+            && error == nil
+    }
+
     /// The files of the stopped merge or rebase not resolved yet, with the tooltip of their Resolve…: Merge…
     /// for a text file, the choices of Resolve conflict for any other kind.
     package var resolveHints: [String: String] {

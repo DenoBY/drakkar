@@ -582,6 +582,20 @@ package protocol GitClient: Sendable {
     /// Returns the files git tracks at or under `paths`, by path from the root.
     func trackedFiles(under paths: [String], in repository: URL) async throws -> [String]
 
+    // MARK: - Ignore files
+
+    /// Returns the rule that makes git ignore `path`, its own or a folder's above it (`check-ignore -v`); `nil` when
+    /// none does, or git tracks the path.
+    func ignoreRule(of path: String, in repository: URL) async throws -> IgnoreRule?
+
+    /// Adds the line that names exactly `path` (``IgnoreLine/exact(_:isFolder:)``) at the end of `file`:
+    /// `.gitignore` at the root of `repository`, or `info/exclude` of the git directory its worktrees share; a file
+    /// not there yet is made, a line there already is not written again.
+    ///
+    /// Refused, with nothing written, while git tracks the path (a folder: every file in it, none new) or ignores
+    /// it already.
+    func ignore(_ path: String, isFolder: Bool, in file: IgnoreFile, repository: URL) async throws -> IgnoreOutcome
+
     /// Returns the id of a tree of the working copy as it is now: tracked and untracked files,
     /// ignored ones left out.
     ///

@@ -226,6 +226,10 @@ struct GitService: CallService {
             return .streamed(try await git.ignoredPaths(paths, in: repository))
         case .trackedFilesUnder(let paths, let repository):
             return .streamed(try await git.trackedFiles(under: paths, in: repository))
+        case .ignoreRule(let path, let repository):
+            return .value(try await git.ignoreRule(of: path, in: repository))
+        case .ignore(let path, let isFolder, let file, let repository):
+            return .value(try await git.ignore(path, isFolder: isFolder, in: file, repository: repository))
         case .commonDir(let repository):
             return .value(try await git.commonDir(in: repository))
         case .worktreeTree(let repository):

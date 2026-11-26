@@ -366,7 +366,7 @@ enum PushManyScenario {
             let note =
                 "Uncommitted changes in \(branch) (1 file) are stashed first and put back after if the update touches them."
             _ = try s.ui.label(note, in: window, inside: dialog)
-            // The fetch from the local origin ends within the wait: the note is in before the dialog shows.
+            // ⌥⌘T fetches and reads before the window shows: the note is in from the start.
             try s.check(
                 updateResizes.changes.isEmpty,
                 "Update project open at its full size",

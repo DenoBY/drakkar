@@ -806,7 +806,7 @@ struct WorkspaceSettingsView: View {
         return VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 copyRow(row)
-                if index < rows.count - 1 || canAdd || (shared && rows.isEmpty) {
+                if index < rows.count - 1 ? WorkspaceSettingsForm.partsFromNext(index, of: rows) : canAdd {
                     Theme.Color.borderDivider.color.frame(height: 1)
                 }
             }
@@ -1130,11 +1130,12 @@ struct WorkspaceSettingsView: View {
 
     /// `⚠ Waits for you: git sees it · Ignore on this Mac` under a line an agent saved,
     /// `⚠ Visible to git: new workspaces don't get it · Ignore on this Mac` under the user's own synced one
-    /// (``WorkspaceSettingsForm/visibleToGitWarning(_:)``); a link, not a button, so nothing stands out of the
-    /// row's columns.
+    /// (``WorkspaceSettingsForm/visibleToGitWarning(_:)``), `Ignore everywhere` or `Ignore on HardBox` on several
+    /// machines (``WorkspaceSettingsMachines/ignoreTitle(for:)``); a link, not a button, so nothing stands out of
+    /// the row's columns.
     private func visibleToGitLine(_ row: WorkspaceCopyRow) -> some View {
         let font = fonts.font(DesignTokens.Text.caption, size: WorkspaceSettingsMetrics.visibleCaptionSize)
-        let form = form
+        let machines = machines
         return HStack(spacing: DesignTokens.Space.s6) {
             SettingsIcon(data: Icon.warning.pathData)
                 .icon(size: WorkspaceSettingsMetrics.visibleIcon, color: Theme.Color.statusWaiting.color)
@@ -1142,12 +1143,12 @@ struct WorkspaceSettingsView: View {
                 .foregroundStyle(Theme.Color.statusWaiting.color)
                 .lineLimit(1)
             Text("·").foregroundStyle(Theme.Color.textMuted.color)
-            SettingsLink(title: WorkspaceSettingsForm.ignoreTitle, font: font, hovers: true) {
-                form.ignoreOnThisMac(row)
+            SettingsLink(title: machines.ignoreTitle(for: row), font: font, hovers: true) {
+                Task { await machines.ignore(row) }
             }
             .lineLimit(1)
             .fixedSize()
-            .help(WorkspaceSettingsForm.ignoreHint(for: row))
+            .help(machines.ignoreHint(for: row))
             Spacer(minLength: 0)
         }
         .font(font)

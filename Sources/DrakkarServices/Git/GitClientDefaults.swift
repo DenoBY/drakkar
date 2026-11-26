@@ -52,6 +52,16 @@ extension GitClient {
     /// None: clients without `check-ignore`, such as test fakes, ignore nothing.
     package func ignoredPaths(_ paths: [String], in repository: URL) async throws -> [String] { [] }
 
+    /// None: clients without `check-ignore`, such as test fakes, ignore nothing.
+    package func ignoreRule(of path: String, in repository: URL) async throws -> IgnoreRule? { nil }
+
+    /// Not written: clients without ignore files, such as test fakes, have none to add to.
+    package func ignore(_ path: String, isFolder: Bool, in file: IgnoreFile, repository: URL) async throws
+        -> IgnoreOutcome
+    {
+        .failed(file: repository, reason: "there is no ignore file here")
+    }
+
     /// Already in: clients without merge or rebase, such as test fakes, take nothing in.
     package func integrate(_ mode: PullMode, _ target: String, in repository: URL) async throws
         -> IntegrationOutcome

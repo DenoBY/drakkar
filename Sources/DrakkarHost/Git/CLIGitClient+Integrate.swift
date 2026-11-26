@@ -28,7 +28,7 @@ extension CLIGitClient {
         // By name, so a merge commit names the branch as git's own message does. A fast-forward goes as
         // `merge --ff-only` for Rebase too: `git rebase` refuses any unstaged change, while the merge moves past those
         // the target does not touch, so only the ones it does are set aside.
-        let command = rebases ? ["rebase"] : (mode == .rebase ? ["merge", "--ff-only"] : ["merge", "--no-edit"])
+        let command = rebases ? ["rebase"] : (mode == .merge ? ["merge", "--no-edit"] : ["merge", "--ff-only"])
         let arguments =
             command
             // The flag either way: the user's `merge.autoStash` or `rebase.autoStash` must not decide it.

@@ -456,6 +456,30 @@ extension ProjectStore {
         return true
     }
 
+    /// Ignore everywhere on this place's machine: hides the shared line `line` from git there, as
+    /// ``ignoreOnThisMac(_:)`` does for a synced line and ``ignoreOnThisMac(copyLine:paths:)`` for the files of a
+    /// copied one git sees on this machine, which may differ from those of the machine the list showed.
+    ///
+    /// - Parameters:
+    ///   - line: The shared line, as the list keeps it.
+    ///   - mode: Its mode.
+    /// - Returns: False, with a notice, when git could not tell the files of a copied line or a path could not be
+    ///   written.
+    @discardableResult
+    package func ignoreSharedLine(_ line: String, mode: CopyMode) async -> Bool {
+        switch mode {
+        case .sync:
+            return await ignoreOnThisMac(line)
+        case .copy:
+            let copied = workspaceSettings().copy
+            guard let visible = await services.workspaceFiles.visibleCopyPaths(copied, in: project.root) else {
+                notice = .failure(title: "Not ignored", detail: "Git could not tell which files \(line) brings.")
+                return false
+            }
+            return await ignoreOnThisMac(copyLine: line, paths: visible[line] ?? [])
+        }
+    }
+
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.
     package func copyMatches(_ patterns: [String]) async -> [String: CopyMatch] {
         // A machine that cannot be asked finds nothing: the list shows no counts.
