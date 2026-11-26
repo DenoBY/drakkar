@@ -76,7 +76,7 @@ struct ClaudeConfigSyncTests {
         #expect(await sync.instructions().keys.sorted() == ["CLAUDE.md"])
     }
 
-    @Test("Settings: the Mac's carried keys in, its skipped listed, the server's own keys kept")
+    @Test("Settings: the Mac's carried keys in but its proxy, its skipped listed, the server's own keys kept")
     func settings() async throws {
         let root = try LocalDisk().makeFolder(named: "drakkar-claude-sync")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -85,26 +85,61 @@ struct ClaudeConfigSyncTests {
         try FileManager.default.createDirectory(at: folders.config, withIntermediateDirectories: true)
         try Data(#"{"theme":"light","skipDangerousModePermissionPrompt":true}"#.utf8).write(to: folders.settings)
         let result = try await sync.syncSettings([
-            "env": ["HTTPS_PROXY": "http://p:1"], "theme": "dark", "hooks": [:], "permissions": ["defaultMode": "plan"],
+            "env": ["HTTPS_PROXY": "http://p:1", "no_proxy": "a", "ALL_PROXY": "socks5://s:1", "DEBUG": "1"],
+            "theme": "dark", "hooks": [:], "permissions": ["defaultMode": "plan"],
         ])
         #expect(result.skipped == [ClaudeSettingsSkip(key: "hooks", reason: .macProgram)])
         var written = try sync.settings()
         #expect(written["theme"] == "dark" && written["skipDangerousModePermissionPrompt"] == true)
-        #expect(written["env"] == ["HTTPS_PROXY": "http://p:1"])
-        _ = try await sync.syncSettings(["env": ["HTTPS_PROXY": "http://p:1"]])
+        #expect(written["env"] == ["DEBUG": "1"])
+        _ = try await sync.syncSettings(["env": ["DEBUG": "1"]])
         written = try sync.settings()
         #expect(written["theme"] == nil && written["permissions"] == nil)
         #expect(written["skipDangerousModePermissionPrompt"] == true)
+    }
+
+    @Test("The proxy the Mac gives is kept 0600, wins over the host's own, and drops one an older sync carried")
+    func proxy() throws {
+        let root = try LocalDisk().makeFolder(named: "drakkar-claude-proxy")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = folders(root)
+        try FileManager.default.createDirectory(at: folders.config, withIntermediateDirectories: true)
+        try Data(#"{"env":{"HTTPS_PROXY":"http://old:1","https_proxy":"http://old:1","DEBUG":"1"},"x":"y"}"#.utf8)
+            .write(to: folders.settings)
+        let keeper = ClaudeProxy(folders: folders)
+        let host = ["HTTPS_PROXY": "http://host:2", "PATH": "/bin"]
+        #expect(HostClaudeEnvironment.proxy(given: keeper.kept(), host: host) == ["HTTPS_PROXY": "http://host:2"])
+
+        let given = AgentProxy(address: "http://p.example:3128", user: "u", password: "p@ss", bypass: "corp")
+        try keeper.keep(given)
+        #expect(keeper.kept() == given)
+        let mode = try FileManager.default.attributesOfItem(atPath: folders.proxy.path(percentEncoded: false))[
+            .posixPermissions] as? Int
+        #expect(mode == 0o600)
+        let settings = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: folders.settings))
+        #expect(settings == ["env": ["DEBUG": "1"], "x": "y"])
         let environment = HostClaudeEnvironment.variables(
             folders: folders,
-            proxy: HostClaudeEnvironment.proxy(settings: written, host: ["HTTPS_PROXY": "http://host:2"]),
+            proxy: HostClaudeEnvironment.proxy(given: keeper.kept(), host: host),
             signIn: ("CLAUDE_CODE_OAUTH_TOKEN", "t"),
             language: nil
         )
-        #expect(environment["HTTPS_PROXY"] == "http://p:1")
-        #expect(environment["NO_PROXY"] == "127.0.0.1,localhost")
+        #expect(environment["HTTPS_PROXY"] == "http://u:p%40ss@p.example:3128")
+        #expect(environment["http_proxy"] == "http://u:p%40ss@p.example:3128")
+        #expect(environment["NO_PROXY"] == "corp,127.0.0.1,localhost")
         #expect(environment["DISABLE_AUTOUPDATER"] == "1" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == "t")
         #expect(environment["CLAUDE_CONFIG_DIR"] == folders.config.path(percentEncoded: false))
+
+        try keeper.keep(nil)
+        #expect(keeper.kept() == nil)
+        #expect(!FileManager.default.fileExists(atPath: folders.proxy.path(percentEncoded: false)))
+        let fallback = HostClaudeEnvironment.variables(
+            folders: folders,
+            proxy: HostClaudeEnvironment.proxy(given: keeper.kept(), host: host),
+            signIn: nil,
+            language: nil
+        )
+        #expect(fallback["HTTPS_PROXY"] == "http://host:2" && fallback["NO_PROXY"] == "127.0.0.1,localhost")
     }
 }
 

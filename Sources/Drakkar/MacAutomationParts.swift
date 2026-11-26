@@ -16,13 +16,16 @@ enum MacAutomationParts {
     ///   - trash: Where a deleted folder or Inbox item goes: the Finder's Trash, or a scenario's own.
     ///   - banners: Posts the runs' banners; the app's host runs nothing and posts none.
     ///   - settings: The user's settings, read afresh.
+    ///   - proxyKeychain: The passwords of the proxies, for This Mac's that a run's agent starts with; nobody may be
+    ///     at the Mac, so it never asks.
     /// - Returns: The parts, for the engine's `automations`.
     static func make(
         folder: AppSupportFolder,
         connections: ConnectionsConfig,
         trash: @escaping AutomationTrash,
         banners: @escaping @Sendable (AutomationBanner) async -> Void,
-        settings: @escaping @Sendable () async -> Settings
+        settings: @escaping @Sendable () async -> Settings,
+        proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .refused)
     ) -> AutomationRunnerParts {
         let processes = SystemProcessRunner()
         let environment = ProcessInfo.processInfo.environment
@@ -31,7 +34,11 @@ enum MacAutomationParts {
         return AutomationRunnerParts(
             folder: folder.url,
             agents: [
-                .claude: ClaudeHeadlessRunner(runner: processes) { await locator.locate(configuredPath: $0) }
+                .claude: ClaudeHeadlessRunner(
+                    runner: processes,
+                    proxy: { await MacAgentProxy.variables(settings: settings(), keychain: proxyKeychain) },
+                    locate: { await locator.locate(configuredPath: $0) }
+                )
             ],
             sessions: AgentAdapters.sessionVariables,
             connections: MacAutomationConnections(folder: folder, connections: connections, program: program),

@@ -12,6 +12,8 @@ package struct MacSide: Sendable {
     package var instructions: @Sendable () async throws -> [ClaudeInstructionFile]
     /// The user's `settings.json` of Claude Code, `nil` without one.
     package var settings: @Sendable () async throws -> JSONValue?
+    /// The proxy the server of the name gets from Drakkar (Settings › Proxy), `nil` for none.
+    package var proxy: @Sendable (_ server: String) async -> AgentProxy?
     /// This Mac's projects with their origins: their hostings, with the common ones, are where the server's key goes.
     package var origins: [ProjectOrigin]
     /// The projects the setup offers to put on the server first.
@@ -24,6 +26,7 @@ package struct MacSide: Sendable {
         claudeVersion: ClaudeVersion?,
         instructions: @escaping @Sendable () async throws -> [ClaudeInstructionFile],
         settings: @escaping @Sendable () async throws -> JSONValue?,
+        proxy: @escaping @Sendable (_ server: String) async -> AgentProxy? = { _ in nil },
         origins: [ProjectOrigin] = [],
         projects: [SetupProjectChoice] = [],
         commitName: String = "",
@@ -32,6 +35,7 @@ package struct MacSide: Sendable {
         self.claudeVersion = claudeVersion
         self.instructions = instructions
         self.settings = settings
+        self.proxy = proxy
         self.origins = origins
         self.projects = projects
         self.commitName = commitName
@@ -72,6 +76,8 @@ package final class ServerSetter: MachineSetting {
     private let claude: HostClaudeSetup
     private let git: HostGitAccess
     private var installing: Task<Void, Never>?
+    /// Whether the last install of Claude Code failed to download it, which a new proxy may fix.
+    private var claudeDownloadFailed = false
     private var login: (id: UUID, task: Task<Void, Never>)?
     /// How long the host may take to answer after the install: it may install itself too.
     static let onlineLimit: Duration = .seconds(180)
@@ -201,16 +207,42 @@ package final class ServerSetter: MachineSetting {
             return
         }
         set(.start, .done)
-        // The download of Claude Code goes through the proxy of this Mac's settings.json, when it has one.
         do {
             try await syncSettings()
         } catch {
             Self.log.error("settings.json to a server", detail: MachineWords.of(error))
         }
+        await installClaudeAndGoOn()
+    }
+
+    /// Gives the server its proxy, installs Claude Code through it, and goes on to the sign-in and git once it is in.
+    private func installClaudeAndGoOn() async {
+        // The download of Claude Code and the sign-in go through the server's proxy.
+        await giveProxy()
         guard await installClaude() else { return }
         onClaudeInstalled?()
         await lookAtSignIn()
         await prepareGit()
+    }
+
+    /// Installs Claude Code again after the server's proxy changed, when its install failed to download.
+    ///
+    /// The proxy is what likely failed it. Nothing while an install runs or once it went.
+    package func proxyChanged() {
+        guard installing == nil, claudeDownloadFailed else { return }
+        installing = Task {
+            await installClaudeAndGoOn()
+            installing = nil
+        }
+    }
+
+    /// Gives the server the proxy its agents and downloads go through, as Settings › Proxy has it.
+    private func giveProxy() async {
+        do {
+            try await claude.setProxy(await mac.proxy(server.target.name))
+        } catch {
+            Self.log.error("A proxy to a server", detail: MachineWords.of(error))
+        }
     }
 
     /// Starts the machine's client and waits for its host to answer.
@@ -247,6 +279,7 @@ package final class ServerSetter: MachineSetting {
     ///
     /// - Returns: Whether the server has it now.
     private func installClaude() async -> Bool {
+        claudeDownloadFailed = false
         set(.claude, .running(0))
         if let wanted = mac.claudeVersion, let current = try? await claude.status().current, current >= wanted {
             set(.claude, .done, detail: "already there")
@@ -262,6 +295,7 @@ package final class ServerSetter: MachineSetting {
                 set(.claude, .done)
                 return true
             case .failed(let failure):
+                if case .downloadFailed = failure { claudeDownloadFailed = true }
                 set(.claude, .failed(failure.words))
                 return false
             }

@@ -25,6 +25,7 @@ extension AppStore {
             self?.syncAutomationMachines()
             self?.moveCleanup.reachChanged()
             self?.sharedFiles.reachChanged()
+            self?.agentProxy?.reachChanged()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         machines.onHostReplaced = { [weak self] old in self?.forgetPlaces(on: old) }
@@ -33,6 +34,7 @@ extension AppStore {
             self?.hostShells.renamed(old, to: new)
             self?.connectionsSync?.renamed(old, to: new)
             self?.moveCleanup.renamed(old, to: new)
+            self?.agentProxy?.renamed(old, to: new)
         }
         let cache = services.machineCache
         tasks.append(

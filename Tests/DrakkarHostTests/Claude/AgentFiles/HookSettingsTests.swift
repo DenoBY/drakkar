@@ -68,6 +68,25 @@ struct HookSettingsTests {
         #expect(command.hasSuffix("exit 2"))
     }
 
+    @Test("This Mac's proxy goes into env of both settings files, which are 0600 then; without one there is no env")
+    func proxyEnvironment() throws {
+        let folder = try TempFolder()
+        let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s").variables
+        let profile = ClaudeAgentSupport.Profile(statusLine: .server(own: nil), tools: true, worktreeHooks: false, env: proxy)
+        let written = try ClaudeAgentSupport.write(for: address, profile: profile, in: folder.url)
+        for file in [written.settings, try #require(written.cleanSettings)] {
+            let object = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+            #expect(object?["env"] as? [String: String] == proxy)
+            let mode = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[
+                .posixPermissions] as? Int
+            #expect(mode == 0o600)
+        }
+        let none = ClaudeAgentSupport.Profile(statusLine: .server(own: nil), tools: true, worktreeHooks: false)
+        let plain = try ClaudeAgentSupport.write(for: address, profile: none, in: folder.url)
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: plain.settings)) as? [String: Any]
+        #expect(object?["env"] == nil)
+    }
+
     @Test("Without the proxy script the file holds only hooks, worktree and permissions: the user's statusLine stays")
     func onlyHooksAndWorktree() throws {
         #expect(try settings().keys.sorted() == ["hooks", "permissions", "worktree"])

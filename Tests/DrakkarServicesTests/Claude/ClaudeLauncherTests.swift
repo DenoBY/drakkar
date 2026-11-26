@@ -140,6 +140,39 @@ struct ClaudeLauncherTests {
         #expect(regular.environment["NO_PROXY"] == "pane.example,lower.example,127.0.0.1,localhost")
     }
 
+    @Test("Drakkar's proxy wins over the pane's and the settings' in every start, its bypass with loopback")
+    func drakkarsProxy() throws {
+        let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s", bypass: "corp")
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            cleanSettingsFile: URL(filePath: "/Users/dev/claude-hooks-clean.json"),
+            environment: ["NO_PROXY": "pane.example"],
+            proxy: proxy.variables
+        )
+        let files = AgentSessionFiles(
+            mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"),
+            plugin: nil,
+            environment: ["HTTPS_PROXY": "http://settings:1", "https_proxy": "http://settings:1"]
+        )
+        let places = [
+            AgentLaunchPlace(directory: directory),
+            AgentLaunchPlace(directory: directory, profile: .clean(permissionMode: .manual)),
+            AgentLaunchPlace(directory: directory, profile: .automationSession(tools: [], files: files, model: nil)),
+        ]
+        for place in places {
+            let environment = try launcher.launch(.new(sessionID: UUID()), program: claude, agentID: "p", in: place)
+                .environment
+            for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
+                #expect(environment[name] == "http://u:s@p.example:3128")
+            }
+            #expect(environment["NO_PROXY"] == "corp,127.0.0.1,localhost")
+            #expect(environment["no_proxy"] == "corp,127.0.0.1,localhost")
+            #expect(environment[DrakkarEnvironment.token] == "t0k")
+        }
+    }
+
     @Test("A session of an automation has the run's own tools: Bash once for its commands, and no rule for them")
     func automationSessionTools() throws {
         let files = AgentSessionFiles(mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"), plugin: nil)

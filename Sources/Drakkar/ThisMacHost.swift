@@ -38,6 +38,8 @@ enum ThisMacHost {
     ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.
     ///   - home: The home folder whose install folders the shim tries when `claude` is not on `PATH`.
     ///   - claude: The program the shim runs in place of the user's `claude`; `nil` looks for theirs.
+    ///   - proxy: The proxy Drakkar sets for the agents, ``AgentProxy/variables``, which the settings files put over the
+    ///     user's; empty for none.
     /// - Returns: The files written.
     /// - Throws: ``AgentFileFailure`` when the hook settings could not be written.
     nonisolated static func writeAgentFiles(
@@ -45,9 +47,10 @@ enum ThisMacHost {
         in folder: AppSupportFolder,
         shim: ShellIntegration?,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        claude: URL? = nil
+        claude: URL? = nil,
+        proxy: [String: String] = [:]
     ) throws -> HookFiles {
-        let profile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: shim, home: home, claude: claude))
+        let profile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: shim, home: home, claude: claude), env: proxy)
         let written = try ClaudeAgentSupport.write(for: endpoint.address, profile: profile, in: folder.url)
         for failure in written.leftOut {
             agentLog.error(

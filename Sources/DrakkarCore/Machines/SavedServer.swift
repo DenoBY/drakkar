@@ -34,6 +34,8 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     /// What its host last told of the server: its panel shows it while the server does not answer, also on a launch
     /// that has not reached it yet.
     package var known: ServerFacts?
+    /// The proxy of its agents; `nil` is Same as This Mac.
+    package var proxy: ServerProxySetting?
 
     package var id: String { name }
 

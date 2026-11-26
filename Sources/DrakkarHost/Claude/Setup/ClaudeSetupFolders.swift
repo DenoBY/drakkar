@@ -15,6 +15,7 @@ import DrakkarModel
 /// <claude>/instructions.json     the user's instructions the client sent, path → SHA-256
 /// <claude>/settings-carried.json the keys of settings.json the client carried the last time
 /// <secrets>/claude-token.json    the token or API key the agents sign in with, 0600
+/// <secrets>/claude-proxy.json    the proxy the client gave the agents, its password in, 0600
 /// ```
 package struct ClaudeSetupFolders: Sendable, Hashable {
     /// `~/.drakkar-host/claude`.
@@ -59,6 +60,8 @@ package struct ClaudeSetupFolders: Sendable, Hashable {
     var settings: URL { config.appending(path: "settings.json", directoryHint: .notDirectory) }
     /// The sign-in the agents get by a variable.
     var token: URL { secrets.appending(path: "claude-token.json", directoryHint: .notDirectory) }
+    /// The proxy the client gave the agents.
+    var proxy: URL { secrets.appending(path: "claude-proxy.json", directoryHint: .notDirectory) }
 
     /// The folders of the agents' Claude Code, for its sessions.
     package var claudeFolders: ClaudeFolders { ClaudeFolders(root: config) }
@@ -67,7 +70,7 @@ package struct ClaudeSetupFolders: Sendable, Hashable {
 /// The environment of the Claude Code a server's host runs, built from nothing: a variable of the server's shell,
 /// such as an `ANTHROPIC_API_KEY` in `~/.bashrc`, must not change how the agents sign in or pay.
 package enum HostClaudeEnvironment {
-    /// The proxy variables taken from the agents' `settings.json` or the host's own environment.
+    /// The proxy variables taken from the host's own environment when the client gave no proxy.
     static let proxyVariables = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"]
     /// What `PATH` the programs get: the system's folders; the agents add Drakkar's own in front.
     static let systemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -96,29 +99,25 @@ package enum HostClaudeEnvironment {
         variables[noUpdater] = "1"
         if let signIn { variables[signIn.name] = signIn.value }
         // Drakkar's hooks go to 127.0.0.1: a proxy must not take them.
-        let local = "127.0.0.1,localhost"
         for name in ["NO_PROXY", "no_proxy"] {
             if let given = variables[name] {
-                variables[name] = given.isEmpty ? local : given + "," + local
+                variables[name] = ClaudeCommandLine.noProxy(adding: ClaudeCommandLine.loopbackHosts, to: [given])
             }
         }
-        if variables["NO_PROXY"] == nil { variables["NO_PROXY"] = local }
+        if variables["NO_PROXY"] == nil {
+            variables["NO_PROXY"] = ClaudeCommandLine.loopbackHosts.joined(separator: ",")
+        }
         return variables
     }
 
-    /// The proxy variables: those of the `env` of `settings`, the user's from the Mac, else the host's own.
+    /// The proxy variables: those of the proxy the client gave, else the host's own.
     ///
     /// - Parameters:
-    ///   - settings: The agents' `settings.json`.
+    ///   - given: The proxy the client gave (``ClaudeProxy``), `nil` for none.
     ///   - host: The host's environment.
     /// - Returns: The proxy variables to pass, by name.
-    static func proxy(settings: [String: JSONValue], host: [String: String]) -> [String: String] {
-        let env = settings["env"]?.objectValue ?? [:]
-        var fromSettings: [String: String] = [:]
-        for name in proxyVariables {
-            if let value = env[name]?.stringValue { fromSettings[name] = value }
-        }
-        if !fromSettings.isEmpty { return fromSettings }
+    static func proxy(given: AgentProxy?, host: [String: String]) -> [String: String] {
+        if let given, case let variables = given.variables, !variables.isEmpty { return variables }
         return host.filter { proxyVariables.contains($0.key) }
     }
 }

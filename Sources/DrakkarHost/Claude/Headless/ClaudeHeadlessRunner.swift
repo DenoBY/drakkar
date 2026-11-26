@@ -18,21 +18,26 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
     private let runner: any ProcessRunner
     private let versionTimeout: Duration
     private let locate: @Sendable (_ configuredPath: String?) async -> AgentLocation
+    private let proxy: @Sendable () async -> [String: String]
 
     /// Creates the runner.
     ///
     /// - Parameters:
     ///   - runner: Runs `claude`.
     ///   - versionTimeout: How long `claude --version` may take before the run is refused.
+    ///   - proxy: The proxy variables Drakkar sets for this machine's agents (``AgentProxy/variables``), read at
+    ///     each run; they win over the proxy of the user's settings. Empty leaves the run that one.
     ///   - locate: Finds `claude` by the path from Settings, or where the machine keeps it when that is `nil`;
     ///     asked only after the `PATH` of the run.
     package init(
         runner: any ProcessRunner,
         versionTimeout: Duration = .seconds(5),
+        proxy: @escaping @Sendable () async -> [String: String] = { [:] },
         locate: @escaping @Sendable (_ configuredPath: String?) async -> AgentLocation
     ) {
         self.runner = runner
         self.versionTimeout = versionTimeout
+        self.proxy = proxy
         self.locate = locate
     }
 
@@ -63,10 +68,15 @@ package struct ClaudeHeadlessRunner: AgentHeadlessRunning {
     }
 
     private func run(_ request: AgentHeadlessRequest, emit: @Sendable (AgentHeadlessEvent) -> Void) async throws {
+        var settings = Self.settingsVariables(environment: request.environment)
+        let proxy = await proxy()
+        if !proxy.isEmpty {
+            settings = settings.filter { !ClaudeSettingsEnvironment.proxyNames.contains($0.key) }.merging(proxy) { $1 }
+        }
         let variables = ClaudeHeadlessEnvironment.variables(
             of: request,
             sessions: [ClaudeAgent.sessionVariables],
-            settings: Self.settingsVariables(environment: request.environment)
+            settings: settings
         )
         let program = try await findProgram(for: request, variables: variables)
         try await checkVersion(of: program, variables: variables)

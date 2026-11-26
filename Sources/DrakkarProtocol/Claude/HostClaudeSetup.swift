@@ -74,6 +74,17 @@ package struct HostClaudeSetup: Sendable {
         _ = try await call(.authLogout, as: Empty.self)
     }
 
+    /// Makes `proxy` the one the host's agents and its downloads of Claude Code go through; `nil` leaves them the
+    /// host's own environment.
+    package func setProxy(_ proxy: AgentProxy?) async throws(HostError) {
+        _ = try await call(.proxySet(proxy: proxy), as: Empty.self)
+    }
+
+    /// Asks the Anthropic API from the server through the proxy its agents get.
+    package func checkProxy() async throws(HostError) -> AgentProxyCheck {
+        try await call(.proxyCheck, as: AgentProxyCheck.self)
+    }
+
     private func call<Result: Codable & Sendable>(_ call: ClaudeCall, as type: Result.Type) async throws(HostError)
         -> Result
     {

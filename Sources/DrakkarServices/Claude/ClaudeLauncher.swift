@@ -43,6 +43,8 @@ package struct ClaudeLauncher: AgentLauncher {
     private let paneNoProxy: [String: String]
     /// What the environment panes inherit holds under names that read as secrets.
     private let secretVariables: [String]
+    /// The proxy Drakkar sets, ``AgentProxy/variables``; empty for none.
+    private let proxy: [String: String]
 
     /// Creates a launcher.
     ///
@@ -54,18 +56,22 @@ package struct ClaudeLauncher: AgentLauncher {
     ///   - cleanSettingsFile: The file `HookSettings.writeClean(for:in:)` wrote for `endpoint`; `nil` makes
     ///     clean starts fail.
     ///   - environment: The environment panes inherit, for the user's proxy exceptions.
+    ///   - proxy: The proxy Drakkar sets for the agents, ``AgentProxy/variables``: it wins over the panes' and the
+    ///     user's settings', and the settings files carry it too. Empty leaves the agents theirs.
     package init(
         endpoint: HookEndpoint,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
         cleanSettingsFile: URL? = nil,
-        environment: [String: String] = SessionEnvironment.current
+        environment: [String: String] = SessionEnvironment.current,
+        proxy: [String: String] = [:]
     ) {
         self.endpoint = endpoint
         self.settingsFile = settingsFile
         self.mcpConfigFile = mcpConfigFile
         self.cleanSettingsFile = cleanSettingsFile
         paneNoProxy = environment.filter { Self.noProxyNames.contains($0.key) }
+        self.proxy = proxy
         // Drakkar's own the launch sets again: unset after that, the session's hooks would lose their token.
         secretVariables = environment.keys
             .filter { !$0.hasPrefix("DRAKKAR_") && ClaudeHeadlessEnvironment.holdsSecret($0) }
@@ -119,6 +125,8 @@ package struct ClaudeLauncher: AgentLauncher {
             "NO_PROXY": noProxy,
             "no_proxy": noProxy,
         ]) { _, own in own }
+        // Drakkar's proxy holds its own exceptions, loopback among them.
+        environment.merge(proxy) { _, drakkars in drakkars }
         // The secrets go under everything the launch sets itself.
         environment = place.secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }.merging(environment) { _, own in own }
         var isSessionOfAutomation = false

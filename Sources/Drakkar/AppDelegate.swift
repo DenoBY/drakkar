@@ -228,7 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
                 trash: environment.flowTrash,
                 banners: { _ in },
-                settings: { [settingsStore] in await settingsStore.load() }
+                settings: { [settingsStore] in await settingsStore.load() },
+                proxyKeychain: environment.proxyKeychain.refusingDialogs()
             )
         )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
@@ -733,6 +734,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in play(sound) }
         }
         let claudeLocator = environment.claudeLocator(runner: runner)
+        // This Mac's proxy for its agents, which Settings › Proxy sets and the launchers and agent files read.
+        let proxy = AgentProxyVariables()
         let adapters = AgentAdapterSet([
             ClaudeAdapter(
                 locator: claudeLocator,
@@ -742,10 +745,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         in: folder,
                         shim: integration,
                         home: home,
-                        claude: shellClaude
+                        claude: shellClaude,
+                        proxy: proxy.value
                     )
                 },
-                statusLineCommand: environment.ownStatusLine
+                statusLineCommand: environment.ownStatusLine,
+                proxy: proxy
             )
         ])
         let automations = makeAutomationServices(
@@ -804,6 +809,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         // What the servers that sync connections get: the same files and Keychain as the page's.
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
+        let claudeSettings = environment.claudeHome.root.appending(path: "settings.json")
+        services.agentProxy = AgentProxyServices(
+            keychain: environment.proxyKeychain,
+            claudeFolder: environment.claudeHome.root,
+            readClaudeSettings: { try? Data(contentsOf: claudeSettings) },
+            check: { await MacAgentProxy.check($0, runner: runner) },
+            variables: proxy
+        )
         // A move to or from this Mac checks and updates the claude its agents start, in their environment.
         let agentEnvironment = services.environment
         services.thisMacClaude = { path in

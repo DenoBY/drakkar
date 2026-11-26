@@ -138,6 +138,43 @@ extension AppStore {
         postHookNotice(.listeningAgain)
     }
 
+    /// Starts the proxy of the agents: This Mac's setting from the settings, saved through them, and the agent files
+    /// written again whenever This Mac's proxy changes.
+    func startAgentProxy() async {
+        guard let agentProxy else { return }
+        agentProxy.save = { [weak self] setting in
+            guard let self else { return }
+            settings.agentProxy = setting
+            let updated = settings
+            Task { await self.saveSettings(updated) }
+        }
+        agentProxy.onMacProxyChange = { [weak self] in self?.writeAgentFilesAgain() }
+        await agentProxy.start(settings.agentProxy)
+    }
+
+    /// Writes the agent files for the hook server's endpoint again, as This Mac's proxy changed: agents started from
+    /// now on take the new one; those at work keep theirs.
+    func writeAgentFilesAgain() {
+        let previous = launcher
+        let services = services
+        launcher = Task { () -> AgentLaunchers? in
+            guard let made = await previous?.value else { return nil }
+            do {
+                // The endpoint the server listens on: a restart of listening writes its own files.
+                let endpoint = try await services.hookServer.start()
+                guard endpoint.token == made.token else { return made }
+                var launchers: [AgentKind: any AgentLauncher] = [:]
+                for adapter in services.adapters.all {
+                    launchers[adapter.kind] = try adapter.launcher(for: endpoint, environment: services.environment)
+                }
+                return AgentLaunchers(token: endpoint.token, byAgent: launchers)
+            } catch {
+                DrakkarLog(.agents).error("Agent files not written again for a new proxy", error: error)
+                return made
+            }
+        }
+    }
+
     private func postHookNotice(_ kind: HookServerNotice.Kind) {
         noticeCenter.post(.hookServer(kind), category: .app, in: appNoticeWindow)
     }

@@ -6,7 +6,10 @@ import Testing
 struct ClaudeSettingsTransferTests {
     /// The shape of a real user's file: a proxy, permissions, plain keys, and keys bound to the Mac.
     private let mac: [String: JSONValue] = [
-        "env": ["HTTPS_PROXY": "http://proxy.example:3128", "ANTHROPIC_API_KEY": "sk-…", "TOOL": "/Users/me/bin/tool"],
+        "env": [
+            "HTTPS_PROXY": "http://proxy.example:3128", "no_proxy": "corp", "ALL_PROXY": "socks5://s:1",
+            "ANTHROPIC_API_KEY": "sk-…", "TOOL": "/Users/me/bin/tool", "DEBUG": "1",
+        ],
         "permissions": [
             "allow": ["Bash(npm test:*)", "Read(/Users/me/notes/**)"],
             "defaultMode": "acceptEdits",
@@ -25,10 +28,10 @@ struct ClaudeSettingsTransferTests {
         "editor": "/Applications/Zed.app/Contents/MacOS/cli",
     ]
 
-    @Test("The proxy, permissions and plain keys go; the Mac's programs, paths and sign-in stay, each listed")
+    @Test("Permissions and plain keys go; the Mac's programs, paths and sign-in stay, each listed; the proxy stays")
     func carried() {
         let carried = ClaudeSettingsTransfer.carried(from: mac)
-        #expect(carried.settings["env"] == ["HTTPS_PROXY": "http://proxy.example:3128"])
+        #expect(carried.settings["env"] == ["DEBUG": "1"])
         #expect(
             carried.settings["permissions"]
                 == ["allow": ["Bash(npm test:*)"], "defaultMode": "acceptEdits", "additionalDirectories": []]

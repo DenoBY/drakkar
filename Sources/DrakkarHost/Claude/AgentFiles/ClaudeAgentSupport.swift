@@ -40,21 +40,31 @@ package enum ClaudeAgentSupport {
         package var worktreeHooks: Bool
         /// The `claude` shim of the machine's shells; `nil` writes none.
         package var shim: Shim?
+        /// Variables the settings files put over the user's: the proxy Drakkar sets, empty for none.
+        package var env: [String: String]
 
-        package init(statusLine: StatusLine, tools: Bool, worktreeHooks: Bool, shim: Shim? = nil) {
+        package init(
+            statusLine: StatusLine,
+            tools: Bool,
+            worktreeHooks: Bool,
+            shim: Shim? = nil,
+            env: [String: String] = [:]
+        ) {
             self.statusLine = statusLine
             self.tools = tools
             self.worktreeHooks = worktreeHooks
             self.shim = shim
+            self.env = env
         }
 
-        /// This Mac's: everything, the status line's mode and the shim as `setup` has them.
-        package static func mac(_ setup: MacAgentSetup) -> Profile {
+        /// This Mac's: everything, the status line's mode and the shim as `setup` has them, and the proxy of `env`.
+        package static func mac(_ setup: MacAgentSetup, env: [String: String] = [:]) -> Profile {
             Profile(
                 statusLine: .mac(StatusLineScript.ModeSetting(file: setup.modeFile, key: setup.modeKey)),
                 tools: true,
                 worktreeHooks: true,
-                shim: setup.shim.map { Shim(file: $0.file, fallbacks: $0.fallbacks, claude: $0.claude) }
+                shim: setup.shim.map { Shim(file: $0.file, fallbacks: $0.fallbacks, claude: $0.claude) },
+                env: env
             )
         }
 
@@ -140,9 +150,9 @@ package enum ClaudeAgentSupport {
             // Only the status hooks: the settings of a clean start, under the settings' own name.
             let settings = folder.appending(path: HookSettings.fileName, directoryHint: .notDirectory)
             try AgentFileFailure.write(
-                HookSettings.cleanJSON(for: address, statusLine: statusLine),
+                HookSettings.cleanJSON(for: address, statusLine: statusLine, env: profile.env),
                 to: settings,
-                mode: profile.fileMode
+                mode: profile.env.isEmpty ? profile.fileMode : 0o600
             )
             return Written(settings: settings, leftOut: leftOut)
         }
@@ -151,6 +161,7 @@ package enum ClaudeAgentSupport {
             in: folder,
             worktreeHooks: worktreeHooks,
             statusLine: statusLine,
+            env: profile.env,
             mode: profile.fileMode
         )
         var written = Written(settings: settings, leftOut: leftOut)
@@ -159,6 +170,7 @@ package enum ClaudeAgentSupport {
                 for: address,
                 in: folder,
                 statusLine: statusLine,
+                env: profile.env,
                 mode: profile.fileMode
             )
         } catch {

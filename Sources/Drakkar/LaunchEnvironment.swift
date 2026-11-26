@@ -39,6 +39,8 @@ struct LaunchEnvironment {
     var gitTrash: DarwinPlatform.Trash = DarwinPlatform.finderTrash
     /// Where the values of connections go: the user's Keychain, or a scenario's memory.
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
+    /// Where the passwords of the agents' proxies go: the user's Keychain, or a scenario's memory.
+    var proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .allowed)
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -75,7 +77,8 @@ struct LaunchEnvironment {
                 ],
                 flowTrash: trash,
                 gitTrash: { _ = try trash($0) },
-                connectionsKeychain: ThrowawayKeychain()
+                connectionsKeychain: ThrowawayKeychain(),
+                proxyKeychain: ThrowawayKeychain()
             )
         }
     #endif

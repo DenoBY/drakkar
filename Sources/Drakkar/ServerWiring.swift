@@ -63,6 +63,9 @@ struct ServerWiring {
         let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
         let claude = environment.claudeHome
         let places = PlaceSheets(app: store)
+        let proxyOf: @Sendable (String) async -> AgentProxy? = { @MainActor [weak store] name in
+            store?.agentProxy?.resolved(ofServer: name).proxy
+        }
         var kit = ServerKit(
             build: build,
             makeSession: { target, keyFile, prompts throws(SSHTargetError) in
@@ -88,6 +91,7 @@ struct ServerWiring {
                     claudeVersion: await facts.claudeVersion(),
                     instructions: { try await claude.instructionFiles() },
                     settings: { try await claude.settings() },
+                    proxy: proxyOf,
                     origins: GitHostings.origins(of: known),
                     projects: places.setupChoices(of: known),
                     commitName: (try? await git.userName(in: home)) ?? "",
@@ -128,6 +132,7 @@ struct ServerWiring {
             }
         }
         machines.connectionsSync = store.connectionsSync
+        store.agentProxy?.onServerProxyChange = { [weak machines] name in machines?.proxyChanged(of: name) }
         store.hostNotices.onAway = { [weak machines] host, summary in machines?.cameBack(host: host, summary) }
         store.hostNotices.onNotices = { [weak machines] host, posted, dismissed in
             machines?.noticesChanged(of: host, posted: posted, dismissed: dismissed)

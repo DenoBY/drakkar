@@ -37,6 +37,11 @@ package enum ClaudeCall: Codable, Hashable, Sendable {
     case authLogout
     /// Ends the live stream the client named `id`.
     case stop(id: UUID)
+    /// Makes `proxy` the one the host's agents and downloads of Claude Code go through, kept in its secrets; `nil`
+    /// leaves them the host's own environment. Agents at work keep the proxy they started with.
+    case proxySet(proxy: AgentProxy?)
+    /// Asks the Anthropic API through the proxy the host's agents get, ``AgentProxyCheck``.
+    case proxyCheck
 
     /// The method's name.
     package var method: String {
@@ -52,14 +57,16 @@ package enum ClaudeCall: Codable, Hashable, Sendable {
         case .authSetToken: "claude.auth.setToken"
         case .authLogout: "claude.auth.logout"
         case .stop: "claude.stop"
+        case .proxySet: "claude.proxy.set"
+        case .proxyCheck: "claude.proxy.check"
         }
     }
 
     /// True for a call that changes what the host keeps: it carries a `requestKey`.
     package var changesState: Bool {
         switch self {
-        case .instructionsSync, .settingsSync, .authSetToken, .authLogout: true
-        case .status, .install, .instructionsList, .authStatus, .authLogin, .authSubmitCode, .stop: false
+        case .instructionsSync, .settingsSync, .authSetToken, .authLogout, .proxySet: true
+        case .status, .install, .instructionsList, .authStatus, .authLogin, .authSubmitCode, .stop, .proxyCheck: false
         }
     }
 }

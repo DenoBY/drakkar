@@ -181,6 +181,8 @@ package final class AppStore {
     package let machines: MachineStore
     /// Brings the servers' copies of the connections to what this Mac allowed; `nil` without a source of them.
     package let connectionsSync: ConnectionsSyncRunner?
+    /// The proxy each machine's agents start with, Settings › Proxy; `nil` without its services.
+    package let agentProxy: AgentProxyStore?
     /// Brings the calls of connections on the servers into this Mac's journal of calls.
     let serverCalls = ServerConnectionCallFeeds()
     /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
@@ -363,6 +365,9 @@ package final class AppStore {
         )
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
         connectionsSync = services.connectionsSource.map { ConnectionsSyncRunner(machines: machines, source: $0) }
+        agentProxy = services.agentProxy.map {
+            AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
+        }
         replicas = ReplicaRunner(machines: machines)
         moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
@@ -432,6 +437,8 @@ package final class AppStore {
         settings = await services.settings.load()
         settingsLoaded()
         followAwake()
+        // Before the launchers: the agent files carry This Mac's proxy.
+        await startAgentProxy()
         launcher = Task { [weak self, services, flows] in
             let made = await Self.makeLauncher(services, flows: flows)
             if let made { self?.agentTokens.insert(made.token) }
@@ -501,6 +508,7 @@ package final class AppStore {
         automations.stop()
         connections.stop()
         connectionsSync?.stop()
+        agentProxy?.stop()
         serverCalls.stop()
         replicas.stop()
         inbox.stop()
@@ -1350,7 +1358,9 @@ package final class AppStore {
                     guard self.settingsEchoes.shouldApply(settings) else { continue }
                     let fetchChanged = settings.fetchIntervalMinutes != self.settings.fetchIntervalMinutes
                     let flowChanged = settings.defaultFlow != self.settings.defaultFlow
+                    let proxyChanged = settings.agentProxy != self.settings.agentProxy
                     self.settings = settings
+                    if proxyChanged { self.agentProxy?.settingChanged(settings.agentProxy) }
                     if fetchChanged { self.restartFetch() }
                     if flowChanged { self.flows.scheduleSync() }
                 }

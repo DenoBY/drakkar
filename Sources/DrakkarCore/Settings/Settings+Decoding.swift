@@ -18,6 +18,7 @@ extension Settings {
         case agentsCanCreateWorkspaces
         case reviewOpenMode, autosave, updateReferencesOnRename, shortcutsFollowKeyPosition
         case keymap, excludedFolders
+        case agentProxy
     }
 
     /// The key of an agent's program path in the settings file: `claudePath`.
@@ -98,6 +99,7 @@ extension Settings {
         values.update(&shortcutsFollowKeyPosition, .shortcutsFollowKeyPosition)
         values.update(&keymap, .keymap)
         values.update(&excludedFolders, .excludedFolders)
+        values.update(&agentProxy, .agentProxy)
         let agentValues = try decoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
             // An explicit `null` reads as absent: the agent is looked up, and its line not chosen yet.
@@ -149,6 +151,7 @@ extension Settings {
         try values.encode(shortcutsFollowKeyPosition, forKey: .shortcutsFollowKeyPosition)
         try values.encode(keymap, forKey: .keymap)
         try values.encode(excludedFolders, forKey: .excludedFolders)
+        try values.encodeIfPresent(agentProxy, forKey: .agentProxy)
         var agentValues = encoder.container(keyedBy: AnyKey.self)
         for agent in AgentKind.agents {
             try agentValues.encodeIfPresent(agentPaths[agent], forKey: AnyKey(stringValue: Self.pathKey(of: agent)))

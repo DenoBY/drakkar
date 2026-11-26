@@ -61,17 +61,21 @@ package enum ClaudeHookSettings {
         /// Rules Claude Code adds to the user's own; `allow` runs a tool without asking.
         package var permissions: [String: [String]]?
         package var statusLine: StatusLine?
+        /// Variables Claude Code puts over those of the user's settings, such as the proxy Drakkar sets.
+        package var env: [String: String]?
 
         package init(
             hooks: [String: [Matcher]],
             worktree: [String: String]? = nil,
             permissions: [String: [String]]? = nil,
-            statusLine: StatusLine? = nil
+            statusLine: StatusLine? = nil,
+            env: [String: String]? = nil
         ) {
             self.hooks = hooks
             self.worktree = worktree
             self.permissions = permissions
             self.statusLine = statusLine
+            self.env = env
         }
 
         /// The JSON of the file, keys sorted.

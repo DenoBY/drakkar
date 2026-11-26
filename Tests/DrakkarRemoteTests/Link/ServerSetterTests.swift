@@ -57,6 +57,7 @@ struct ServerSetterTests {
             with: ClaudeInstructionsSyncResult(written: 1, removed: 0, missing: [], refused: [])
         )
         try await host.answer("claude.settings.sync", with: ClaudeSettingsSyncResult(skipped: []))
+        try await host.answer("claude.proxy.set", with: Empty())
         try await host.answer(
             "gitAccess.status",
             with: GitAccessStatus(key: nil, identity: GitIdentity(name: nil, email: "srv@example.com"), remote: nil),
@@ -78,6 +79,7 @@ struct ServerSetterTests {
             claudeVersion: ClaudeVersion("2.1.90"),
             instructions: { Self.instructions },
             settings: { .object(["model": .string("opus"), "hooks": .object([:])]) },
+            proxy: { $0 == "dev-4" ? AgentProxy(address: "http://proxy.example:3128", user: "u", password: "p") : nil },
             origins: [
                 ProjectOrigin(project: "a", origin: "git@github.com:me/a.git"),
                 ProjectOrigin(project: "b", origin: "https://github.com/me/b"),
@@ -115,9 +117,15 @@ struct ServerSetterTests {
         #expect(await installer.installs == 1)
         #expect(await eventually { model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4" })
         #expect(model.commitName == "Me" && model.commitEmail == "srv@example.com")
-        // settings.json goes before Claude Code: its proxy is what the download goes through.
-        let order = await host.calls.map(\.method).filter { $0 == "claude.settings.sync" || $0 == "claude.status" }
-        #expect(order == ["claude.settings.sync", "claude.status"])
+        // The server's proxy goes before Claude Code: the download goes through it.
+        let order = await host.calls.map(\.method)
+            .filter { ["claude.settings.sync", "claude.proxy.set", "claude.status"].contains($0) }
+        #expect(order == ["claude.settings.sync", "claude.proxy.set", "claude.status"])
+        let proxy = try #require(await host.params(of: "claude.proxy.set").first ?? nil)
+        #expect(
+            proxy.objectValue?["proxySet"]?.objectValue?["proxy"]?.objectValue?["address"]
+                == .string("http://proxy.example:3128")
+        )
         let settings = try #require(await host.params(of: "claude.settings.sync").first ?? nil)
         #expect(settings.objectValue?["settingsSync"]?.objectValue?["settings"] == .object(["model": .string("opus")]))
 

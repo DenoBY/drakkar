@@ -48,6 +48,8 @@ package struct SystemKeychain: KeychainStore {
     private static let sharedQueue = DispatchQueue(label: "dev.drakkar.keychain", qos: .userInitiated)
 
     private let service: String
+    /// What an item's label says before its account, as Keychain Access shows it.
+    private let label: String
     private let interaction: KeychainInteraction
     /// How long a call that refuses dialogs may take; a call that allows them waits for the user.
     private let deadline: Duration
@@ -65,14 +67,29 @@ package struct SystemKeychain: KeychainStore {
         )
     }
 
+    /// Makes the store of the passwords of this app's proxies for agents, named after the bundle id as
+    /// ``connections(interaction:)``.
+    ///
+    /// - Parameter interaction: `.refused` for anything that can run with nobody at the Mac.
+    /// - Returns: The store.
+    package static func proxies(interaction: KeychainInteraction) -> SystemKeychain {
+        SystemKeychain(
+            service: "\(Bundle.main.bundleIdentifier ?? "dev.drakkar").proxy",
+            label: "Drakkar proxy",
+            interaction: interaction
+        )
+    }
+
     init(
         service: String,
+        label: String = "Drakkar connection",
         interaction: KeychainInteraction,
         deadline: Duration = .seconds(10),
         calls: KeychainCalls = .system,
         queue: DispatchQueue? = nil
     ) {
         self.service = service
+        self.label = label
         self.interaction = interaction
         self.deadline = deadline
         self.calls = calls
@@ -117,9 +134,10 @@ package struct SystemKeychain: KeychainStore {
         let data = Data(value.utf8)
         let calls = calls
         let interaction = interaction
+        let label = "\(label) \(account)"
         try await run { () throws(KeychainError) in
             var item = base.dictionary
-            item[kSecAttrLabel as String] = "Drakkar connection \(account)"
+            item[kSecAttrLabel as String] = label
             item[kSecValueData as String] = data
             var status = calls.add(item)
             if status == errSecDuplicateItem {
@@ -160,7 +178,14 @@ package struct SystemKeychain: KeychainStore {
     }
 
     package func refusingDialogs() -> any KeychainStore {
-        SystemKeychain(service: service, interaction: .refused, deadline: deadline, calls: calls, queue: queue)
+        SystemKeychain(
+            service: service,
+            label: label,
+            interaction: .refused,
+            deadline: deadline,
+            calls: calls,
+            queue: queue
+        )
     }
 
     private func itemQuery(_ account: String) -> SendableQuery {

@@ -806,6 +806,12 @@ package final class ServerMachines {
         }
     }
 
+    /// The server named `name` took a new proxy: its setup's install of Claude Code that failed to download goes again.
+    package func proxyChanged(of name: String) {
+        guard setup?.name == name else { return }
+        setup?.setter.proxyChanged()
+    }
+
     /// Takes the server's Claude sign-in as its host read it.
     func updateClaude(_ name: String, _ claude: ClaudeAuthStatus?) {
         var known = concerns[name] ?? MachineConcerns()

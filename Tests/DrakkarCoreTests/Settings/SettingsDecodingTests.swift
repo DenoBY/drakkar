@@ -167,6 +167,32 @@ struct SettingsDecodingTests {
         #expect(saved == migrated)
     }
 
+    @Test("The agents' proxy: none before the first start took it, then kept without its password; bad values default")
+    func agentProxy() throws {
+        #expect(try decode("{}").agentProxy == nil)
+        var settings = Settings()
+        settings.agentProxy = MacProxySetting(
+            mode: .custom,
+            fields: AgentProxyFields(address: "http://p:1", user: "u", bypass: "corp"),
+            imported: true
+        )
+        let data = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(Settings.self, from: data).agentProxy == settings.agentProxy)
+        #expect(String(bytes: data, encoding: .utf8)?.contains("password") == false)
+        let odd = try decode(#"{"agentProxy":{"mode":"socks","fields":{"address":"http://p:1"}}}"#)
+        #expect(odd.agentProxy == MacProxySetting(fields: AgentProxyFields(address: "http://p:1")))
+        let server = try JSONDecoder().decode(
+            SavedServer.self,
+            from: Data(
+                #"""
+                {"name": "dev-1", "address": "a@b", "port": 22, "syncInstructions": true, "syncConnections": false,
+                 "setupFinished": true, "proxy": {"mode": "later"}}
+                """#.utf8
+            )
+        )
+        #expect(server.proxy == ServerProxySetting())
+    }
+
     @Test("Data that is not an object fails")
     func notAnObject() {
         #expect(throws: DecodingError.self) { try decode("[1, 2]") }

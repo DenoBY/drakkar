@@ -20,8 +20,9 @@ import DrakkarModel
 /// `permissions.allow` for Drakkar's MCP tools: without it Claude Code refuses their calls in its
 /// default permission mode, and the tools themselves never do anything destructive. `statusLine` is
 /// Drakkar's proxy (``StatusLineScript``): it overrides the user's own, which it runs itself in the
-/// Mine mode. Everything else stays with the user's `~/.claude/settings.json`, which Claude Code
-/// merges with this file.
+/// Mine mode. `env` holds the proxy Drakkar sets, when it sets one: settings of the command line win over the user's,
+/// so it overrides the proxy of their `env`. Everything else stays with the user's `~/.claude/settings.json`, which
+/// Claude Code merges with this file.
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) has a file of its own that only reports
 /// status: no reports of workspaces, no copies of subagents, no `worktree` and no rule for tools, so the user's own
@@ -54,11 +55,13 @@ package enum HookSettings {
     ///   - worktreeHooks: The scripts `WorktreeHooks.write(in:)` wrote; `nil` leaves Claude Code's
     ///     own worktrees.
     ///   - statusLine: The script `StatusLineScript.write(in:mode:)` wrote; `nil` leaves the user's own line.
+    ///   - env: The variables over the user's, such as the proxy's; empty for none.
     /// - Returns: The JSON of the settings file.
     package static func json(
         for address: HookAddress,
         worktreeHooks: WorktreeHooks.Paths? = nil,
-        statusLine: URL? = nil
+        statusLine: URL? = nil,
+        env: [String: String] = [:]
     ) -> Data {
         var hooks = ClaudeHookSettings.statusHooks(hookURL: address.hookURL)
         let http = Handler.http(url: address.hookURL, timeout: timeoutSeconds)
@@ -80,7 +83,8 @@ package enum HookSettings {
             hooks: hooks,
             worktree: ["baseRef": "head"],
             permissions: ["allow": [MCPConfig.permission]],
-            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
+            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) },
+            env: env.isEmpty ? nil : env
         )
         .json
     }
@@ -90,11 +94,13 @@ package enum HookSettings {
     /// - Parameters:
     ///   - address: The hook server.
     ///   - statusLine: The script `StatusLineScript.write(in:mode:)` wrote; `nil` leaves the user's own line.
+    ///   - env: The variables over the user's, such as the proxy's; empty for none.
     /// - Returns: The JSON of the settings file.
-    package static func cleanJSON(for address: HookAddress, statusLine: URL? = nil) -> Data {
+    package static func cleanJSON(for address: HookAddress, statusLine: URL? = nil, env: [String: String] = [:]) -> Data {
         File(
             hooks: ClaudeHookSettings.statusHooks(hookURL: address.hookURL),
-            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
+            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) },
+            env: env.isEmpty ? nil : env
         )
         .json
     }
@@ -131,6 +137,7 @@ package enum HookSettings {
     ///   - folder: The folder of the agents' files.
     ///   - worktreeHooks: The worktree hook scripts; `nil` leaves Claude Code's own worktrees.
     ///   - statusLine: The status line proxy; `nil` leaves the user's own line.
+    ///   - env: The variables over the user's, such as the proxy's, its password in; the file is then 0600.
     ///   - mode: The file's permissions; `nil`, as the app always wrote it, gives what the umask gives: the token is
     ///     in the agents' environment only.
     /// - Returns: The path to pass to `claude --settings`.
@@ -140,13 +147,14 @@ package enum HookSettings {
         in folder: URL,
         worktreeHooks: WorktreeHooks.Paths? = nil,
         statusLine: URL? = nil,
+        env: [String: String] = [:],
         mode: mode_t? = nil
     ) throws(AgentFileFailure) -> URL {
         let file = folder.appending(path: fileName, directoryHint: .notDirectory)
         try AgentFileFailure.write(
-            json(for: address, worktreeHooks: worktreeHooks, statusLine: statusLine),
+            json(for: address, worktreeHooks: worktreeHooks, statusLine: statusLine, env: env),
             to: file,
-            mode: mode
+            mode: env.isEmpty ? mode : 0o600
         )
         return file
     }
@@ -157,6 +165,7 @@ package enum HookSettings {
     ///   - address: The hook server.
     ///   - folder: The folder of the agents' files.
     ///   - statusLine: The status line proxy; `nil` leaves the user's own line.
+    ///   - env: The variables over the user's, such as the proxy's, its password in; the file is then 0600.
     ///   - mode: The file's permissions; `nil` gives what the umask gives.
     /// - Returns: The path to pass to `claude --settings`.
     /// - Throws: ``AgentFileFailure`` when the file cannot be written.
@@ -164,10 +173,15 @@ package enum HookSettings {
         for address: HookAddress,
         in folder: URL,
         statusLine: URL? = nil,
+        env: [String: String] = [:],
         mode: mode_t? = nil
     ) throws(AgentFileFailure) -> URL {
         let file = folder.appending(path: cleanFileName, directoryHint: .notDirectory)
-        try AgentFileFailure.write(cleanJSON(for: address, statusLine: statusLine), to: file, mode: mode)
+        try AgentFileFailure.write(
+            cleanJSON(for: address, statusLine: statusLine, env: env),
+            to: file,
+            mode: env.isEmpty ? mode : 0o600
+        )
         return file
     }
 

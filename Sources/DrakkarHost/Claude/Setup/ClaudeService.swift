@@ -44,6 +44,11 @@ struct ClaudeService: CallService {
         case .authLogin(let id):
             let lines = await setup.auth.login(id)
             return await live(id) { stream in await Self.forward(lines, to: stream) }
+        case .proxySet(let proxy):
+            try setup.proxyKeeper.keep(proxy)
+            return .value(Empty())
+        case .proxyCheck:
+            return .value(await setup.checkProxy())
         case .authSubmitCode, .authSetToken, .authLogout, .stop:
             try await act(request)
             return .value(Empty())
@@ -103,22 +108,27 @@ package struct ClaudeSetup: Sendable {
     package let installer: ClaudeInstaller
     package let sync: ClaudeConfigSync
     package let auth: ClaudeAuth
+    /// The proxy the client gave the agents.
+    package let proxyKeeper: ClaudeProxy
     private let hostEnvironment: [String: String]
+    private let processes: any ProcessRunner
 
     /// The host's Claude Code in `folders`, on `platform`.
     ///
     /// - Parameters:
     ///   - folders: Where it keeps everything.
     ///   - platform: The machine.
-    ///   - hostEnvironment: The host's own environment, for its proxy and language.
+    ///   - hostEnvironment: The host's own environment, for its proxy when the client gave none, and its language.
     package init(folders: ClaudeSetupFolders, platform: any HostPlatform, hostEnvironment: [String: String]) {
         self.folders = folders
-        let sync = ClaudeConfigSync(folders: folders)
+        let keeper = ClaudeProxy(folders: folders)
         let proxy: @Sendable () -> [String: String] = {
-            HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
+            HostClaudeEnvironment.proxy(given: keeper.kept(), host: hostEnvironment)
         }
         installer = ClaudeInstaller(folders: folders, platform: platform, proxy: proxy)
-        self.sync = sync
+        sync = ClaudeConfigSync(folders: folders)
+        proxyKeeper = keeper
+        processes = platform.processes
         self.hostEnvironment = hostEnvironment
         let language = hostEnvironment["LANG"]
         auth = ClaudeAuth(folders: folders, installer: installer, runner: platform.processes) {
@@ -126,18 +136,22 @@ package struct ClaudeSetup: Sendable {
         }
     }
 
-    /// The proxy the agents reach the network by: the one of the Mac's `settings.json`, else the host's own.
+    /// The proxy the agents reach the network by: the one the client gave, else the host's own.
     package func proxy() -> [String: String] {
-        HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
+        HostClaudeEnvironment.proxy(given: proxyKeeper.kept(), host: hostEnvironment)
+    }
+
+    /// Asks the Anthropic API through the proxy the agents get, as they would.
+    package func checkProxy() async -> AgentProxyCheck {
+        await ClaudeProxy.check(proxyKeeper.kept(), variables: proxy(), runner: processes)
     }
 
     /// The environment of an agent the host starts: the sign-in's variable included.
     package func agentEnvironment() -> [String: String] {
         let language = hostEnvironment["LANG"]
-        let proxy = HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
         return HostClaudeEnvironment.variables(
             folders: folders,
-            proxy: proxy,
+            proxy: proxy(),
             signIn: auth.signInVariable(),
             language: language
         )

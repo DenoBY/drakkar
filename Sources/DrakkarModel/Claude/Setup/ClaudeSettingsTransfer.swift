@@ -1,10 +1,10 @@
 /// What of the Mac's Claude Code `settings.json` a server's Claude Code takes, and how it lands in the server's own.
 ///
-/// What goes is what does not need the Mac: `env` (the proxy above all: without it Claude Code on a server behind
-/// one reaches nothing), `permissions`, `model` and the other plain keys. What stays names the Mac's programs and
-/// files: hooks, the status line, credential helpers, plugins installed on the Mac, and any value with a Mac path.
-/// Drakkar puts its own hooks and status line in each agent's `--settings`, and the sign-in is chosen per machine,
-/// so no variable of a sign-in goes either.
+/// What goes is what does not need the Mac: `env`, `permissions`, `model` and the other plain keys. What stays names
+/// the Mac's programs and files: hooks, the status line, credential helpers, plugins installed on the Mac, and any
+/// value with a Mac path. Drakkar puts its own hooks and status line in each agent's `--settings`, the sign-in is
+/// chosen per machine, and the proxy is each server's own (Settings › Proxy, `claude.proxy.set`), so neither a
+/// variable of a sign-in nor one of a proxy goes either.
 package enum ClaudeSettingsTransfer {
     /// Keys that run a program or name a file of the Mac, or name plugins installed in the Mac's `~/.claude`.
     static let macBoundKeys: Set<String> = [
@@ -17,6 +17,9 @@ package enum ClaudeSettingsTransfer {
         "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR",
         "CLAUDE_CODE_PROJECT_DIR_NAME",
     ]
+
+    /// Variables of `env` that set a proxy: the host gives its agents the proxy the client chose for the server.
+    package static let proxyVariables = ClaudeSettingsEnvironment.proxyNames
 
     /// Lists of `permissions` whose items may name paths: an item with a Mac path stays, the rest go.
     static let permissionLists: Set<String> = ["allow", "deny", "ask", "additionalDirectories"]
@@ -61,14 +64,15 @@ package enum ClaudeSettingsTransfer {
         return Carried(settings: settings, skipped: skipped)
     }
 
-    /// The variables of `env` that go: neither a sign-in's nor naming a path of the Mac.
+    /// The variables of `env` that go: neither a sign-in's nor naming a path of the Mac; a proxy's stays without a word,
+    /// as Settings › Proxy says what each server gets.
     private static func carried(
         env variables: [String: JSONValue],
         skipping skipped: inout [ClaudeSettingsSkip]
     ) -> [String: JSONValue] {
         var kept: [String: JSONValue] = [:]
         for name in variables.keys.sorted() {
-            guard let variable = variables[name] else { continue }
+            guard let variable = variables[name], !proxyVariables.contains(name) else { continue }
             if machineVariables.contains(name) {
                 skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .signIn))
             } else if namesMacPath(variable) {
