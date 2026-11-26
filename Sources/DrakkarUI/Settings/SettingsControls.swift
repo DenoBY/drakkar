@@ -232,6 +232,8 @@ struct SettingsFieldBackground: ViewModifier {
     var focused = false
     /// `prompt-border` around a field whose text waits for Allow, before the keyboard's accent.
     var waits = false
+    /// `status-error` around a field whose text can't be used, before the keyboard's accent.
+    var problem = false
 
     func body(content: Content) -> some View {
         content
@@ -245,6 +247,7 @@ struct SettingsFieldBackground: ViewModifier {
     }
 
     private var border: RGBA {
+        if problem { return Theme.Color.statusError }
         if waits { return Theme.Color.promptBorder }
         return focused ? Theme.Color.accent : Theme.Color.borderControl
     }

@@ -52,8 +52,12 @@ struct SettingsMachinesPage: View {
                     list(machines)
                     Group {
                         if machines.hasServers || machines.selected == machines.thisMac.name {
-                            MachinePane(machines: machines, machine: machines.shown)
-                                .id(machines.shown.name)
+                            MachinePane(
+                                machines: machines,
+                                machine: machines.shown,
+                                proxy: proxyRow(of: machines.shown)
+                            ) { model.showProxy(of: $0) }
+                            .id(machines.shown.name)
                         } else {
                             empty(machines)
                         }
@@ -66,6 +70,17 @@ struct SettingsMachinesPage: View {
             .coordinateSpace(.named(Self.space))
             .background(Theme.Color.surfaceChrome.color)
         }
+    }
+
+    /// The Proxy row of a server's panel, as Settings › Proxy has it.
+    private func proxyRow(of machine: MachineSummary) -> MachineFactRow? {
+        guard machine.kind == .server, let source = model.agentProxy else { return nil }
+        return ProxyWords.factRow(
+            machine.name,
+            setting: source.setting(ofServer: machine.name),
+            resolved: source.resolved(ofServer: machine.name),
+            check: source.checkState(of: .server(machine.name))
+        )
     }
 
     // MARK: - Menu at the pointer
@@ -270,6 +285,10 @@ private struct MachineListRow: View {
 private struct MachinePane: View {
     var machines: MachinesModel
     var machine: MachineSummary
+    /// A server's Proxy row, after Claude sign-in.
+    var proxy: MachineFactRow?
+    /// Change… of the Proxy row: Settings › Proxy with the server picked.
+    var openProxy: (String) -> Void
     @Environment(\.settingsFonts) private var fonts
 
     private var detail: MachineDetail { machines.details[machine.name] ?? MachineDetail() }
@@ -297,7 +316,7 @@ private struct MachinePane: View {
                 if let banner = machine.banner(detail) { bannerView(banner) }
                 VStack(spacing: 0) {
                     // Lines only between rows: the last one closes nothing.
-                    let rows = machine.rows(detail)
+                    let rows = machine.rows(detail, proxy: proxy)
                     ForEach(rows) { row in factRow(row, divided: row.id != rows.last?.id || detail.sync != nil) }
                     // A setup not finished has the row too: turned on there, the connections go once the host
                     // is up.
@@ -433,6 +452,7 @@ private struct MachinePane: View {
                         spans(line)
                     }
                 }
+                if let status = row.status { ProxyStatusLine(status: status) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: DesignTokens.Space.s12) {
@@ -443,17 +463,21 @@ private struct MachinePane: View {
         .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: divided ? 1 : 0) }
     }
 
-    /// A link of the panel: grey and still while the machine's host is not connected.
+    /// A link of the panel: grey and still while the machine's host is not connected, but Change… of the proxy,
+    /// which This Mac keeps.
     private func linkButton(_ link: MachineFactRow.Link) -> some View {
-        Button {
-            machines.perform(link.action)
+        var proxyOf: String?
+        if case .changeProxy(let name) = link.action { proxyOf = name }
+        let works = takesActions || proxyOf != nil
+        return Button {
+            if let proxyOf { openProxy(proxyOf) } else { machines.perform(link.action) }
         } label: {
             Text(link.title).font(fonts.small).foregroundStyle(
-                (takesActions ? Theme.Color.accentText : Theme.Color.textFaint).color
+                (works ? Theme.Color.accentText : Theme.Color.textFaint).color
             )
         }
-        .settingsButtonStyle(enabled: takesActions)
-        .disabled(!takesActions)
+        .settingsButtonStyle(enabled: works)
+        .disabled(!works)
     }
 
     /// A value line; a piece with a tooltip of its own is laid out apart, so the tooltip shows only over it.

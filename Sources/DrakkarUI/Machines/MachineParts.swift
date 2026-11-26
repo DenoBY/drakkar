@@ -375,7 +375,7 @@ struct MachineCheckbox: View {
     }
 }
 
-/// A ticked line: the box, a title and a note under it.
+/// A ticked line: the box, a title and a note under it, a part of the note in backticks in mono.
 struct CheckLine: View {
     var title: String
     var note: String?
@@ -394,7 +394,8 @@ struct CheckLine: View {
                     (isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color
                 )
                 if let note {
-                    Text(note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    MachineText.rich(note, fonts: fonts, base: fonts.small, mono: fonts.monoSmall)
+                        .foregroundStyle(Theme.Color.textMuted.color)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

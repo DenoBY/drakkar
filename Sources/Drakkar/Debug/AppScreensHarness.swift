@@ -45,7 +45,8 @@ import Foundation
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
 /// real support folder or projects is read or written. machines-* and settings-machines-*: the machine screens
 /// (``MachinesHarnessFixture``); settings-automations-where*, settings-connections-sync*, settings-general-awake*:
-/// Settings with servers (``RemoteSettingsHarness``).
+/// Settings with servers (``RemoteSettingsHarness``); settings-proxy* and the proxy of the machine screens
+/// (``ProxyHarnessFixture``).
 @MainActor
 final class AppScreensHarness {
     private static let log = DrakkarLog(.app)
@@ -64,6 +65,8 @@ final class AppScreensHarness {
     private var machineCard: MachineCard?
     private var connectModel: ConnectServerModel?
     private var setupModel: MachineSetupModel?
+    /// The agents' proxy of the proxy states (``ProxyHarnessFixture``).
+    private var agentProxy: SampleAgentProxy?
     private let connector = SampleConnector()
     private let setting = SampleSetting()
 
@@ -315,13 +318,19 @@ final class AppScreensHarness {
 
     /// The sample machines for Welcome and Settings › Machines, on the machine states only.
     private func makeMachines() {
-        guard state.hasPrefix("machines") || state.hasPrefix("settings-machines") else { return }
+        guard state.hasPrefix("machines") || state.hasPrefix("settings-machines") || state.hasPrefix("settings-proxy")
+        else { return }
         let projects = FileManager.default.homeDirectoryForCurrentUser.appending(
             path: "Projects",
             directoryHint: .isDirectory
         )
         machines = MachinesHarnessFixture.machines(for: state, projects: projects)
         screens.settingsModel.machines = machines
+        guard SampleAgentProxy.covers(state) else { return }
+        let proxy = SampleAgentProxy(state: state)
+        agentProxy = proxy
+        screens.settingsModel.agentProxy = proxy
+        screens.settingsModel.proxyPage.selected = ProxyHarnessFixture.selected(in: state)
     }
 
     /// Shows Connect a server or the setup of a server over Welcome, for their states.
@@ -338,7 +347,8 @@ final class AppScreensHarness {
         } else if state.hasPrefix("machines-setup-loading") {
             card = .setup(MachinesHarnessFixture.opening(for: state))
         } else if state.hasPrefix("machines-setup") {
-            let model = MachinesHarnessFixture.setup(for: state, setting: setting)
+            let model = MachinesHarnessFixture.setup(for: ProxyHarnessFixture.setupState(state), setting: setting)
+            ProxyHarnessFixture.dress(model, state: state, source: agentProxy)
             setupModel = model
             card = .setup(model)
         } else {

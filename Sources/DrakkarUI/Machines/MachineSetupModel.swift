@@ -327,6 +327,11 @@ package final class MachineSetupModel {
     /// The requirement whose fix asks for the sudo password.
     package var sudoPassword = ""
     package var installItems: [InstallItem] = []
+    /// The last install of Claude Code failed to download it: its line offers to change the proxy it went through.
+    package var claudeDownloadFailed = false
+    /// The server's proxy: Use This Mac's proxy on Requirements, Change… of a failed download; `nil` without the
+    /// proxy's settings.
+    package var proxy: SetupProxy?
     /// Where everything goes on the server.
     package var hostFolder = "~/.drakkar-host"
 

@@ -22,13 +22,13 @@ enum MachineText {
         var font: Font?
     }
 
-    /// `text` with each span between backticks in the mono font.
+    /// `text` with each span between backticks in the mono font, `mono` or the field's.
     @MainActor
-    static func rich(_ text: String, fonts: SettingsFonts, base: Font? = nil) -> Text {
+    static func rich(_ text: String, fonts: SettingsFonts, base: Font? = nil, mono: Font? = nil) -> Text {
         var result = AttributedString()
         for (index, part) in text.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
             var run = AttributedString(String(part))
-            run.font = index.isMultiple(of: 2) ? (base ?? fonts.field) : fonts.mono
+            run.font = index.isMultiple(of: 2) ? (base ?? fonts.field) : (mono ?? fonts.mono)
             result.append(run)
         }
         return Text(result)

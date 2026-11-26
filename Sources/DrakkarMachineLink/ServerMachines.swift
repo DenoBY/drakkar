@@ -147,6 +147,8 @@ package final class ServerMachines {
     package var onOpenLogs: ((_ server: String) -> Bool)?
     /// Add <project> to <server>… of the project rooted at the URL on this Mac.
     package var onAddTo: ((_ project: URL, _ server: String) -> Void)?
+    /// The agents' proxy, which a setup offers to choose for the server.
+    package var agentProxy: (any AgentProxyEditing)?
     /// Remove <project> from <server>… of the project rooted at the URL on this Mac.
     package var onRemoveFrom: ((_ project: URL, _ server: String) -> Void)?
     /// Open in a tab of the setup's setup-token: a shell tab on this Mac with the command typed at its prompt.
@@ -1016,7 +1018,8 @@ package final class ServerMachines {
             store.update(name) { $0.syncInstructions = on }
             refresh()
         case .rename, .remove, .restartHost, .logs, .showKey, .changeCommitIdentity, .addProject, .fixSandbox,
-            .retrySync, .askToRemove, .askToUseServer, .useServer:
+            .retrySync, .askToRemove, .askToUseServer, .useServer, .changeProxy:
+            // Change… of the proxy: the Settings window opens its Proxy page itself.
             performInPanel(action)
         }
     }

@@ -45,6 +45,7 @@ enum SettingsKey: String, CaseIterable {
     case flowList, flowProjects, flowLines
     case connectionList
     case machineList
+    case proxyList, proxyAddress, proxySignIn, proxyBypass, proxyCheck
     case automationMode, automationList
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
     case excludedFolders
@@ -233,6 +234,24 @@ enum SettingsKey: String, CaseIterable {
                     "Remove machine", "Sync connections", "Sync Claude instructions", "Logs", "Restart host",
                 ]
             )
+        case .proxyList:
+            row(
+                .proxy,
+                nil,
+                "Proxy",
+                words: [
+                    "This Mac", "server", "None", "Custom", "Same as This Mac", "HTTPS_PROXY", "HTTP_PROXY", "agents",
+                    "network", "Claude Code settings", "settings.json", "loopback",
+                ]
+            )
+        case .proxyAddress:
+            row(.proxy, nil, "Address", words: ["HTTP", "HTTPS", "host", "port", "SOCKS", "http://host:port"])
+        case .proxySignIn:
+            row(.proxy, nil, "User", words: ["Password", "Keychain", "sign-in", "407", "authentication"])
+        case .proxyBypass:
+            row(.proxy, nil, "Bypass", words: ["NO_PROXY", "exceptions", "localhost", "127.0.0.1"])
+        case .proxyCheck:
+            row(.proxy, nil, "Check", words: ["api.anthropic.com", "reach", "test"])
         case .automationMode:
             row(
                 .automations,

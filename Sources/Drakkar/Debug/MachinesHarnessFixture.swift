@@ -15,6 +15,7 @@ import Foundation
 /// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
 /// done, loading, loading-failed, card-git, card-signin, card-commits, card-project, card-fix (the cards of one task
 /// the links of a server's page open)>; machines-reconnect-<password, code, jump, refused> (Connect a server of a saved server whose ssh asks);
+/// The proxy states (machines-setup-req-proxy…, settings-proxy…) — ``ProxyHarnessFixture``.
 /// settings-machines-<dev, left (setup card not ended, no key, no project yet, host restarting), home, dev2, dev3, dev4 (setup not finished),
 /// mac, empty, remove, remove-stopping, remove-failed, remove-offline>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.

@@ -281,6 +281,8 @@ struct AppScreensTests {
             ("lsp", "languageServers"), ("keyboard layout", "layout"), ("keymap", "layout"), ("awake", "sleep"),
             ("scratch folder", "scratchFolder"), ("use default", "scratchFolder"), ("skills", "scratchFolder"),
             ("permission mode", "scratchMode"), ("bypass", "scratchMode"), ("unsafe", "scratchMode"),
+            ("proxy", "proxyList"), ("socks", "proxyAddress"), ("no_proxy", "proxyBypass"), ("keychain", "proxySignIn"),
+            ("api.anthropic.com", "proxyCheck"),
         ]
     )
     func settingsSearchFindsNewerSettings(query: String, id: String) {
@@ -298,7 +300,9 @@ struct AppScreensTests {
         #expect(SettingsCatalog.page(for: [], current: .terminal) == .terminal)
     }
 
-    @Test("Settings lists its pages in groups: general, editing, agents, workspaces, machines; every page in one")
+    @Test(
+        "Settings lists its pages in groups: general, editing, agents, workspaces, machines and proxy; every page in one"
+    )
     func settingsPageGroups() {
         let titles = SettingsPage.groups.map { $0.map(\.title) }
         #expect(
@@ -307,7 +311,7 @@ struct AppScreensTests {
                 ["Terminal", "Scratch", "Files", "Languages"],
                 ["Agents", "Flows", "Automations", "Connections"],
                 ["Workspaces & Git"],
-                ["Machines"],
+                ["Machines", "Proxy"],
             ]
         )
         #expect(SettingsPage.groups.flatMap(\.self) == SettingsPage.allCases)
@@ -321,7 +325,7 @@ struct AppScreensTests {
         let bench = try BenchProject(name: "scratch-page")
         defer { bench.remove() }
         let model = Self.settingsModel(bench)
-        // Without servers to show, Machines and its group are left out.
+        // Without servers to show and the agents' proxy, Machines, Proxy and their group are left out.
         #expect(model.visibleGroups == Array(SettingsPage.groups.dropLast()))
         model.show(try #require(SettingsPage(rawValue: "scratch")))
         #expect(model.page == .scratch)

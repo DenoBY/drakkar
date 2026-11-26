@@ -25,6 +25,8 @@ struct SettingsRootView: View {
                     SettingsConnectionsPage(model: model)
                 } else if model.page == .machines {
                     SettingsMachinesPage(model: model)
+                } else if model.page == .proxy {
+                    SettingsProxyPage(model: model)
                 } else {
                     ScrollViewReader { scroller in
                         ScrollView {
@@ -249,7 +251,7 @@ struct SettingsPageView: View {
             case .agents: agents
             case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
-            case .flows, .automations, .connections, .machines: EmptyView()
+            case .flows, .automations, .connections, .machines, .proxy: EmptyView()
             case .git: git
             case .files: FilesPage(model: model)
             case .languages: LanguagesPage(model: model)

@@ -251,6 +251,8 @@ package enum MachineAction: Hashable, Sendable {
     case retrySync(String)
     /// Fix on server… of a machine whose commands cannot run without a sandbox: the sudo sheet of the setup.
     case fixSandbox(String)
+    /// Change… of the server's proxy: Settings › Proxy with the server picked.
+    case changeProxy(String)
     /// Set up… of a server pane that did not start as its Claude Code is not installed: the setup at Install.
     case installClaude(String)
     case remove(String, RemoveMachineChoice)

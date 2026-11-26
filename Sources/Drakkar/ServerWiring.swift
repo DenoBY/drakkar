@@ -133,6 +133,7 @@ struct ServerWiring {
         }
         machines.connectionsSync = store.connectionsSync
         store.agentProxy?.onServerProxyChange = { [weak machines] name in machines?.proxyChanged(of: name) }
+        machines.agentProxy = store.agentProxy
         store.hostNotices.onAway = { [weak machines] host, summary in machines?.cameBack(host: host, summary) }
         store.hostNotices.onNotices = { [weak machines] host, posted, dismissed in
             machines?.noticesChanged(of: host, posted: posted, dismissed: dismissed)

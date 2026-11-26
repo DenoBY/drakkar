@@ -280,6 +280,7 @@ package final class ServerSetter: MachineSetting {
     /// - Returns: Whether the server has it now.
     private func installClaude() async -> Bool {
         claudeDownloadFailed = false
+        model?.claudeDownloadFailed = false
         set(.claude, .running(0))
         if let wanted = mac.claudeVersion, let current = try? await claude.status().current, current >= wanted {
             set(.claude, .done, detail: "already there")
@@ -295,7 +296,10 @@ package final class ServerSetter: MachineSetting {
                 set(.claude, .done)
                 return true
             case .failed(let failure):
-                if case .downloadFailed = failure { claudeDownloadFailed = true }
+                if case .downloadFailed = failure {
+                    claudeDownloadFailed = true
+                    model?.claudeDownloadFailed = true
+                }
                 set(.claude, .failed(failure.words))
                 return false
             }

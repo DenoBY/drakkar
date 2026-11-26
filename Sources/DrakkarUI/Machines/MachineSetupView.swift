@@ -93,6 +93,8 @@ struct MachineSetupView: View {
                     Text(".").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
                 }
             }
+            // Downloading Claude Code and the sign-in go through it: it is chosen before Install.
+            if let proxy = model.proxy, proxy.offersChoice { SetupProxyChoice(proxy: proxy) }
         }
     }
 
@@ -172,6 +174,10 @@ struct MachineSetupView: View {
             if case .failed(let output) = item.progress {
                 CommandBox(text: output).padding(.leading, MachineMetrics.icon + DesignTokens.Space.s10)
                     .padding(.top, MachineMetrics.commandGap - DesignTokens.Space.s4)
+                // A download the proxy may have failed: it changes here, and the install goes again.
+                if model.claudeDownloadFailed, item.id == model.installItems.last?.id, let proxy = model.proxy {
+                    SetupProxyInstallLine(proxy: proxy).padding(.top, DesignTokens.Space.s4)
+                }
             }
         }
     }

@@ -215,6 +215,7 @@ extension ServerMachines {
         model.onCancelSetup = { [weak self] in self?.cancelSetup() }
         model.onOpenInTab = { [weak self] command in self?.onOpenInTab?(command) }
         model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
+        model.proxy = agentProxy.map { SetupProxy(source: $0, server: name, isNew: resumed == nil) }
         if let resumed {
             switch resumed {
             case .step(let step, _): await setter.resume(at: step)

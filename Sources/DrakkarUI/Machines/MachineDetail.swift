@@ -223,6 +223,8 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
     package var links: [Link]
     /// A link after each value line, by the line's index; none for a line without one.
     package var lineLinks: [Link?] = []
+    /// A status line under the value lines, a dot and words, such as the last check of the proxy.
+    package var status: ProxyStatus?
 
     package var id: String { label }
 
@@ -375,8 +377,13 @@ extension MachineSummary {
     }
 
     /// The lines of the machine's panel, in order.
-    package func rows(_ detail: MachineDetail) -> [MachineFactRow] {
-        kind == .thisMac ? macRows(detail) : serverRows(detail)
+    ///
+    /// - Parameters:
+    ///   - detail: What is known of the machine.
+    ///   - proxy: A server's Proxy row, after Claude sign-in: This Mac's setting, so as it is now, not as last known.
+    /// - Returns: The rows.
+    package func rows(_ detail: MachineDetail, proxy: MachineFactRow? = nil) -> [MachineFactRow] {
+        kind == .thisMac ? macRows(detail) : serverRows(detail, proxy: proxy)
     }
 
     private func macRows(_ detail: MachineDetail) -> [MachineFactRow] {
@@ -396,7 +403,7 @@ extension MachineSummary {
         return rows
     }
 
-    private func serverRows(_ detail: MachineDetail) -> [MachineFactRow] {
+    private func serverRows(_ detail: MachineDetail, proxy: MachineFactRow?) -> [MachineFactRow] {
         guard health != .attention(.setupUnfinished) else { return unfinishedRows(detail) }
         var rows: [MachineFactRow] = []
         let failed = health.tone == .error
@@ -433,7 +440,18 @@ extension MachineSummary {
         // Shown with none yet too: Add a project… is where a server set up without one gets its first.
         if !failed { rows.append(projectsRow(detail.projects)) }
         // Not connected, the page keeps its rows as they were last known.
-        return health.isConnected ? rows : rows.map(\.asLastKnown)
+        return Self.inserting(proxy, into: health.isConnected ? rows : rows.map(\.asLastKnown))
+    }
+
+    /// `rows` with the Proxy row after Claude sign-in, else after what stands before it.
+    private static func inserting(_ proxy: MachineFactRow?, into rows: [MachineFactRow]) -> [MachineFactRow] {
+        guard let proxy else { return rows }
+        let before = ["Claude sign-in", "Claude Code", "Drakkar host"].compactMap { label in
+            rows.firstIndex { $0.label == label }
+        }
+        var rows = rows
+        rows.insert(proxy, at: before.first.map { $0 + 1 } ?? 0)
+        return rows
     }
 
     /// Each project's place there with Remove… after it, `drakkar ~/projects/drakkar · 2 workspaces`, and Add a

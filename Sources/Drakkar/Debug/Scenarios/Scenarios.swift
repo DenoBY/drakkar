@@ -61,6 +61,7 @@ enum Scenarios {
         ("find-in-files", FindInFilesScenario.scenario),
         ("sessions", SessionsScenario.scenario),
         ("settings", SettingsScenario.scenario),
+        ("proxy-settings", ProxySettingsScenario.scenario),
         ("keymap-search", KeymapSearchScenario.scenario),
         ("agent-copies", AgentCopiesScenario.scenario),
         ("tab-rows", TabRowsScenario.scenario),
