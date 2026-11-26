@@ -58,18 +58,21 @@ package struct ClaudeInstallation: Sendable {
     ///   - configuredPath: The claude of Settings, `nil` for the one the lookup finds.
     ///   - runner: Runs claude.
     ///   - environment: The environment the agents start with: their sign-in may come from it.
+    ///   - proxy: The proxy Drakkar sets for this Mac's agents, `nil` for none: claude runs here as Drakkar's own
+    ///     program, its download and sign-in through it, so it gets it in its environment.
     ///   - realPath: The path a program's symbolic links lead to; replaced in tests.
     package init(
         locator: any AgentLocator,
         configuredPath: String?,
         runner: any ProcessRunner,
         environment: [String: String],
+        proxy: AgentProxy? = nil,
         realPath: @escaping @Sendable (URL) -> String = { $0.resolvingSymlinksInPath().path(percentEncoded: false) }
     ) {
         self.locator = locator
         self.configuredPath = configuredPath
         self.runner = runner
-        self.environment = environment
+        self.environment = environment.merging(proxy?.variables ?? [:]) { _, proxy in proxy }
         self.realPath = realPath
     }
 

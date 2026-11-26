@@ -60,6 +60,8 @@ package final class ServerSetter: MachineSetting {
     package var onAddProject: ((String) -> Void)?
     /// Runs once the install put Claude Code on the server, or found it there.
     package var onClaudeInstalled: (() -> Void)?
+    /// The name the server goes by now, which a rename during the setup changes; `nil` once it left the list.
+    var currentName: (() -> String?)?
     /// Runs once a Check access found how the server's git reaches a hosting: Settings › Machines shows it too.
     var onAccessChecked: ((_ hosting: String, GitHosting.Access) -> Void)?
     /// Runs once the server's git took the commits' name and email: what it has after.
@@ -219,7 +221,7 @@ package final class ServerSetter: MachineSetting {
     /// Gives the server its proxy, installs Claude Code through it, and goes on to the sign-in and git once it is in.
     private func installClaudeAndGoOn() async {
         // The download of Claude Code and the sign-in go through the server's proxy.
-        await mac.giveProxy(server.target.name, remote.client)
+        await mac.giveProxy(currentName?() ?? server.target.name, remote.client)
         guard await installClaude() else { return }
         onClaudeInstalled?()
         await lookAtSignIn()

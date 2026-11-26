@@ -143,12 +143,13 @@ package struct ClaudeSetup: Sendable {
     }
 
     /// The variables the agents' settings files carry over the project's and the user's: the proxy the client gave,
-    /// empty for none.
+    /// else the host's own `NO_PROXY` with loopback.
     ///
     /// Settings of the command line win over a project's `.claude/settings.json`, whose `env` would beat an
-    /// environment; `NO_PROXY` there keeps the hooks on loopback.
+    /// environment; `NO_PROXY` there keeps the hooks on loopback, also from a proxy such a file sets.
     package func agentSettingsEnvironment() -> [String: String] {
-        proxyKeeper.kept()?.variables ?? [:]
+        if let given = proxyKeeper.kept()?.variables, !given.isEmpty { return given }
+        return NoProxy.keepingLoopback(settings: [:], environment: hostEnvironment)
     }
 
     /// Keeps `proxy` for the agents and the downloads, `nil` forgetting it, and takes out of the agents'

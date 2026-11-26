@@ -951,10 +951,22 @@ final class FakeSessions: SessionStore, Sendable {
 
 final class FakeSettings: SettingsStore, Sendable {
     let current = Mutex(Settings())
+    private let listeners = Mutex<[AsyncStream<Settings>.Continuation]>([])
 
     func load() async -> Settings { current.withLock { $0 } }
     func save(_ settings: Settings) async throws(PersistenceError) { current.withLock { $0 = settings } }
-    func changes() async -> AsyncStream<Settings> { AsyncStream { _ in } }
+
+    /// Changes only ``echo(_:)`` gives: a save does not come back by itself.
+    func changes() async -> AsyncStream<Settings> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Settings.self)
+        listeners.withLock { $0.append(continuation) }
+        return stream
+    }
+
+    /// Gives every listener `settings`, as the settings file's change after a save comes back.
+    func echo(_ settings: Settings) {
+        for listener in listeners.withLock({ $0 }) { listener.yield(settings) }
+    }
 }
 
 final class FakeAppState: AppStateStore, Sendable {
@@ -1147,6 +1159,7 @@ struct Harness {
     ///   - workspaceSettings: Reads and writes the projects' workspace settings; the disk by default.
     ///   - servers: What the stores of servers' places are built over; none by default, so no place opens.
     ///   - connectionsSource: What the servers that sync connections get; none by default, so nothing syncs.
+    ///   - agentProxy: What the proxy of the agents takes; none by default, so the store has no proxy.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1171,7 +1184,8 @@ struct Harness {
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
         workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: DrakkarLog.silent),
         servers: ServerParts? = nil,
-        connectionsSource: (any ConnectionsSourceReading)? = nil
+        connectionsSource: (any ConnectionsSourceReading)? = nil,
+        agentProxy: AgentProxyServices? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1248,6 +1262,7 @@ struct Harness {
         services.serverTerminals = servers?.terminals
         services.machineCache = servers?.cache
         services.connectionsSource = connectionsSource
+        services.agentProxy = agentProxy
         store = AppStore(services: services, thisMac: thisMac)
         store.playHooks(into: hooks)
         store.now = { clock.date }

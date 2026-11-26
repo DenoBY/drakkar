@@ -39,6 +39,7 @@ struct HookFileSamplesTests {
             address: endpoint.address,
             settingsFile: support.appending(path: "claude-hooks.json"),
             mcpConfigFile: support.appending(path: "claude-mcp.json"),
+            proxyFile: support.appending(path: ClaudeShim.proxyFileName),
             fallbacks: ["/Users/someone/.local/bin/claude", "/opt/homebrew/bin/claude"]
         )
         #expect(script == HookFileSamples.shim)

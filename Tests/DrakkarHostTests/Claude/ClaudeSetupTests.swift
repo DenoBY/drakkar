@@ -106,10 +106,12 @@ struct ClaudeConfigSyncTests {
         try FileManager.default.createDirectory(at: folders.config, withIntermediateDirectories: true)
         try Data(#"{"env":{"HTTPS_PROXY":"http://old:1","https_proxy":"http://old:1","DEBUG":"1"},"x":"y"}"#.utf8)
             .write(to: folders.settings)
-        let host = ["HTTPS_PROXY": "http://host:2", "PATH": "/bin"]
+        let host = ["HTTPS_PROXY": "http://host:2", "no_proxy": "corp.host", "PATH": "/bin"]
         let setup = ClaudeSetup(folders: folders, platform: RecordingPlatform(), hostEnvironment: host)
-        #expect(setup.proxy() == ["HTTPS_PROXY": "http://host:2"])
-        #expect(setup.agentSettingsEnvironment().isEmpty)
+        #expect(setup.proxy() == ["HTTPS_PROXY": "http://host:2", "no_proxy": "corp.host"])
+        // None given: the settings keep the host's exceptions with loopback, over a proxy a project's settings set.
+        let none = ["NO_PROXY": "corp.host,127.0.0.1,localhost", "no_proxy": "corp.host,127.0.0.1,localhost"]
+        #expect(setup.agentSettingsEnvironment() == none)
 
         let given = AgentProxy(address: "http://p.example:3128", user: "u", password: "p@ss", bypass: "corp")
         try await setup.setProxy(given)
@@ -130,16 +132,16 @@ struct ClaudeConfigSyncTests {
         for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"] {
             #expect(environment[name] == nil, "\(name)")
         }
-        #expect(environment["NO_PROXY"] == "127.0.0.1,localhost")
+        #expect(environment["NO_PROXY"] == "127.0.0.1,localhost" && environment["no_proxy"] == nil)
         #expect(environment["DISABLE_AUTOUPDATER"] == "1")
         #expect(environment["CLAUDE_CONFIG_DIR"] == folders.config.path(percentEncoded: false))
 
         try await setup.setProxy(nil)
         #expect(setup.proxyKeeper.kept() == nil)
         #expect(!FileManager.default.fileExists(atPath: folders.proxy.path(percentEncoded: false)))
-        #expect(setup.agentSettingsEnvironment().isEmpty)
+        #expect(setup.agentSettingsEnvironment() == none)
         let fallback = setup.agentEnvironment()
-        #expect(fallback["HTTPS_PROXY"] == "http://host:2" && fallback["NO_PROXY"] == "127.0.0.1,localhost")
+        #expect(fallback["HTTPS_PROXY"] == "http://host:2" && fallback["no_proxy"] == "corp.host,127.0.0.1,localhost")
     }
 }
 

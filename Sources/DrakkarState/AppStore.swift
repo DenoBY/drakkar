@@ -259,6 +259,8 @@ package final class AppStore {
     ///
     /// A process carrying one in `DRAKKAR_TOKEN` was started by an agent of this Drakkar. Never logged or shown.
     @ObservationIgnored var agentTokens: Set<String> = []
+    /// Counts the Restart listening of this launch: a restart that a newer one overtook leaves it the notices.
+    @ObservationIgnored var listeningRestarts = 0
     /// True from an outage of the hook server until Restart listening brings it back: an unsolved problem.
     package internal(set) var isHookServerDown = false
     /// The agent the outage of the hook server speaks of; `nil` when agents of several kinds run.
@@ -555,7 +557,7 @@ package final class AppStore {
                     proxy: proxy
                 )
             }
-            return AgentLaunchers(token: endpoint.token, byAgent: launchers)
+            return AgentLaunchers(endpoint: endpoint, byAgent: launchers)
         } catch {
             log.error("Hook server failed to start", error: error)
             return nil
@@ -873,7 +875,7 @@ package final class AppStore {
     func stopAskingBeforeClosingTab() {
         var updated = settings
         updated.askBeforeClosingWorkingAgent = false
-        Task { await saveSettings(updated) }
+        saveSettingsSoon(updated)
     }
 
     /// Stops asking before panes and tabs with a running program close.
@@ -882,13 +884,25 @@ package final class AppStore {
     func stopAskingBeforeClosingPane() {
         var updated = settings
         updated.askBeforeClosingRunningPane = false
-        Task { await saveSettings(updated) }
+        saveSettingsSoon(updated)
     }
 
     /// Saves new settings; listeners, this store included, get them through the settings stream.
     package func saveSettings(_ updated: Settings) async {
         settings = updated
         settingsEchoes.saved(updated)
+        await writeSettings(updated)
+    }
+
+    /// Takes new settings at once and saves them in a task: until the store notes them, the stream's echo of an
+    /// earlier save would put back what they replace.
+    func saveSettingsSoon(_ updated: Settings) {
+        settings = updated
+        settingsEchoes.saved(updated)
+        Task { await writeSettings(updated) }
+    }
+
+    private func writeSettings(_ updated: Settings) async {
         do {
             try await services.settings.save(updated)
         } catch {

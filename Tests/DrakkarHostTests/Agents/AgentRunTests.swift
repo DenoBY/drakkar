@@ -192,10 +192,12 @@ struct AgentRunTests {
             )
         }
 
-        // None given: the host's own proxy in the environment, as a shell of the server has it.
+        // None given: the host's own proxy in the environment, as a shell of the server has it; the settings keep
+        // loopback out of any proxy, a project's too.
         var started = try await launch()
         #expect(started.environment["HTTPS_PROXY"] == "http://proxy:3128")
-        #expect(started.settings == nil && started.clean == nil)
+        let loopback: JSONValue = ["NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"]
+        #expect(started.settings == loopback && started.clean == loopback)
 
         let given = AgentProxy(address: "http://p.example:3128", user: "u", password: "s3cret", bypass: "corp")
         try await server.setup.setProxy(given)
@@ -214,7 +216,7 @@ struct AgentRunTests {
 
         try await server.setup.setProxy(nil)
         started = try await launch()
-        #expect(started.settings == nil && started.clean == nil)
+        #expect(started.settings == loopback && started.clean == loopback)
         #expect(started.environment["HTTPS_PROXY"] == "http://proxy:3128")
         await client.disconnect()
     }

@@ -1,4 +1,8 @@
 import DrakkarCore
+import DrakkarModel
+import DrakkarServices
+import DrakkarTestSupport
+import Foundation
 import Testing
 
 @testable import DrakkarState
@@ -31,5 +35,36 @@ struct SettingsEchoesTests {
     @Test("Settings this app did not save are applied, also while its own echoes are due")
     func changeFromElsewhere() {
         #expect(applied(saved: ["a"], received: ["outside", "a"]) == [true, true])
+    }
+}
+
+@MainActor
+@Suite("Settings echoes in the store", .hangGuard)
+struct StoreSettingsEchoesTests {
+    @Test("A change of the agents' proxy is not put back by the echo of the save before it, come before its own save")
+    func proxyChangeOutlivesEarlierEcho() async throws {
+        let harness = Harness(
+            agentProxy: AgentProxyServices(
+                keychain: MemoryKeychain(),
+                claudeFolder: URL(filePath: "/nowhere/.claude", directoryHint: .isDirectory),
+                readClaudeSettings: { nil },
+                check: { _ in .failed("none") }
+            )
+        )
+        _ = await harness.open()
+        let proxy = try #require(harness.store.agentProxy)
+        proxy.setMacMode(.custom)
+        let earlier = harness.store.settings
+        #expect(await eventually { harness.settings.current.withLock { $0 } == earlier })
+        // Its echo reaches the store's stream before the next change, which is made before that one's save.
+        harness.settings.echo(earlier)
+        proxy.setMac(fields: AgentProxyFields(address: "http://p.example:1"), password: "")
+        #expect(
+            await eventually {
+                harness.settings.current.withLock { $0.agentProxy?.fields.address } == "http://p.example:1"
+            }
+        )
+        #expect(proxy.mac.fields.address == "http://p.example:1")
+        #expect(harness.store.settings.agentProxy?.fields.address == "http://p.example:1")
     }
 }

@@ -234,6 +234,7 @@ extension ServerMachines {
 
     /// Takes what the setup tells of the server by its client, not its name: it may be renamed while the card is up.
     private func wire(_ setter: ServerSetter, to remote: RemoteHostClient) {
+        setter.currentName = { [weak self] in self?.currentName(of: remote) }
         setter.onSignedIn = { [weak self] method, date in
             guard let self, let name = currentName(of: remote) else { return }
             store.update(name) { saved in

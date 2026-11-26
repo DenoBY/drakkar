@@ -8,7 +8,7 @@ extension ClaudeSettingsEnvironment {
     ///
     /// - Parameter environment: The environment the start runs with.
     /// - Returns: The variables; empty when the file is missing, unreadable or not a settings object.
-    static func variables(environment: [String: String]) -> [String: String] {
+    package static func variables(environment: [String: String]) -> [String: String] {
         let home = environment["HOME"].flatMap { URL(absolutePath: $0, isDirectory: true) }
         let folder = ClaudeHome(environment: environment, home: home ?? FileManager.default.homeDirectoryForCurrentUser)
         guard let data = try? Data(contentsOf: folder.settingsFile) else { return [:] }

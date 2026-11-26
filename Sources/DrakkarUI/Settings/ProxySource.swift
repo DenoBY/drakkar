@@ -254,7 +254,7 @@ package enum ProxyWords {
                 return "Same as This Mac · no proxy: Drakkar sets none on \(name); its agents use the server’s own "
                     + "settings and environment."
             }
-            return "Same as This Mac · \(source): `\(proxy.maskedURL ?? proxy.address)`"
+            return "Same as This Mac · \(source): `\(proxy.shownAddress)`"
         }
     }
 
@@ -301,6 +301,8 @@ package enum ProxyWords {
         case nil: return nil
         case .checking: return ProxyStatus(.working, "Checking…")
         case .waitsForConnection: return ProxyStatus(.idle, "Checked when \(server ?? "the server") is back")
+        case .notApplied(let reason):
+            return ProxyStatus(.error, "Not applied" + (server.map { " on \($0)" } ?? "") + ": " + reason)
         case .checked(let check, _):
             return ProxyStatus(check.isReached ? .ok : .error, check.words(from: server), meta: check.meta)
         }
@@ -326,22 +328,27 @@ package enum ProxyWords {
         case .same:
             line = [.init("Same as This Mac · ")]
             if let proxy = resolved.proxy, let source = source(resolved) {
-                line += [.init("\(source): "), .init(proxy.maskedURL ?? proxy.address, .mono)]
+                line += [.init("\(source): "), .init(proxy.shownAddress, .mono)]
             } else {
                 line.append(.init("no proxy"))
             }
         case .custom:
             let address = setting.fields.address.trimmingCharacters(in: .whitespaces)
             line = [.init(address.isEmpty ? "Custom" : "Custom · ")]
-            if !address.isEmpty { line.append(.init(resolved.proxy?.maskedURL ?? address, .mono)) }
+            if !address.isEmpty {
+                line.append(.init(resolved.proxy?.shownAddress ?? AgentProxy(address: address).shownAddress, .mono))
+            }
         case .none:
             line = [.init("None")]
         }
         var row = MachineFactRow("Proxy", lines: [line], links: [.init("Change…", .changeProxy(name))])
         // Words without the server's name: the panel is the server's.
         row.status = status(check, server: name).map { status in
-            guard case .checked(let result, _) = check else { return status }
-            return ProxyStatus(status.dot, result.words(), meta: nil)
+            switch check {
+            case .checked(let result, _): ProxyStatus(status.dot, result.words(), meta: nil)
+            case .notApplied: self.status(check, server: nil) ?? status
+            default: status
+            }
         }
         return row
     }

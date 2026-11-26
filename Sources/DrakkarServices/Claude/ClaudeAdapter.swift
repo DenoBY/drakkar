@@ -18,6 +18,7 @@ package struct ClaudeAdapter: AgentAdapter {
     package let timings = AgentTimings.claude
     package let hookDialect: any AgentHookDialect = ClaudeHookDialect()
     private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles
+    private let userSettings: @Sendable (_ environment: [String: String]) -> [String: String]
     private let runner: any ProcessRunner
     private let versionTimeout: Duration
 
@@ -28,16 +29,20 @@ package struct ClaudeAdapter: AgentAdapter {
     ///   - writeHookFiles: Writes the `claude --settings` hook file for an endpoint, `env` in it over the user's and
     ///     the project's settings, and the `--mcp-config` file when it can, and returns what it wrote; it throws
     ///     only when the hook file was not written.
+    ///   - userSettings: The proxy variables of `env` in the user's own `settings.json`, as `claude` started in an
+    ///     environment finds it (``ClaudeSettingsEnvironment/variables(environment:)``); none by default.
     ///   - runner: Runs `claude` without a terminal.
     ///   - versionTimeout: How long `claude --version` may take before a run without a terminal is refused.
     package init(
         locator: any AgentLocator,
         writeHookFiles: @escaping @Sendable (HookEndpoint, _ env: [String: String]) throws -> HookFiles,
+        userSettings: @escaping @Sendable (_ environment: [String: String]) -> [String: String] = { _ in [:] },
         runner: any ProcessRunner = SystemProcessRunner(),
         versionTimeout: Duration = .seconds(5)
     ) {
         self.locator = locator
         self.writeHookFiles = writeHookFiles
+        self.userSettings = userSettings
         self.runner = runner
         self.versionTimeout = versionTimeout
     }
@@ -46,13 +51,18 @@ package struct ClaudeAdapter: AgentAdapter {
     ///
     /// The proxy goes only into `env` of the `--settings` files, the shell's `claude` and Scratch included: settings
     /// of the command line win over the user's and the project's, even with `--setting-sources ""`, and its
-    /// `NO_PROXY` keeps the hooks on loopback. The files are then 0600: the password is in the URL.
+    /// `NO_PROXY` keeps the hooks on loopback. The files are then 0600: the password is in the URL. Without a proxy
+    /// they still carry `NO_PROXY`, the user's own with loopback added: their `settings.json` goes over the
+    /// environment, and a proxy there would take the hooks.
     package func launcher(
         for endpoint: HookEndpoint,
         environment: [String: String],
         proxy: AgentProxy?
     ) throws -> any AgentLauncher {
-        let files = try writeHookFiles(endpoint, proxy?.variables ?? [:])
+        let env =
+            proxy?.variables
+            ?? NoProxy.keepingLoopback(settings: userSettings(environment), environment: environment)
+        let files = try writeHookFiles(endpoint, env)
         return ClaudeLauncher(
             endpoint: endpoint,
             settingsFile: files.settings,

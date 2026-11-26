@@ -746,7 +746,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         claude: shellClaude,
                         env: env
                     )
-                }
+                },
+                userSettings: { ClaudeSettingsEnvironment.variables(environment: $0) }
             )
         ])
         let automations = makeAutomationServices(
@@ -810,17 +811,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keychain: environment.proxyKeychain,
             claudeFolder: claudeHome.root,
             readClaudeSettings: { await claudeHome.settingsData() },
-            check: { await MacAgentProxy.check($0, probe: .claude, runner: runner) }
+            check: { await MacAgentProxy.check($0, probe: .claude, runner: runner) },
+            environment: services.environment
         )
-        // A move to or from this Mac checks and updates the claude its agents start, in their environment.
+        // A move to or from this Mac checks and updates the claude its agents start, in their environment, its
+        // download through This Mac's proxy.
         let agentEnvironment = services.environment
-        services.thisMacClaude = { path in
+        services.thisMacClaude = { path, proxy in
             LocalClaude(
                 ClaudeInstallation(
                     locator: claudeLocator,
                     configuredPath: path,
                     runner: runner,
-                    environment: agentEnvironment
+                    environment: agentEnvironment,
+                    proxy: proxy
                 )
             )
         }

@@ -15,7 +15,7 @@ import DrakkarModel
 
 /// The files a machine's agents start with: the settings file of `--settings` with Drakkar's hooks, the status line
 /// command it names, and as the machine's ``Profile`` has them, the settings of a clean start, the MCP config, the
-/// worktree hooks and the `claude` shim of its shells.
+/// worktree hooks and the `claude` shim of its shells with the proxy variables its runs without the settings take.
 ///
 /// Written each time the machine's hook server starts listening: the port may have changed. Only the shim holds the
 /// token; every other file reads it from the agent's environment (`DRAKKAR_TOKEN`). This Mac writes them through the
@@ -40,7 +40,8 @@ package enum ClaudeAgentSupport {
         package var worktreeHooks: Bool
         /// The `claude` shim of the machine's shells; `nil` writes none.
         package var shim: Shim?
-        /// Variables the settings files put over the user's: the proxy Drakkar sets, empty for none.
+        /// Variables the settings files put over the user's: the proxy Drakkar sets, else the exceptions that keep the
+        /// hooks out of the user's own; the shim's runs without the settings take them from a file.
         package var env: [String: String]
 
         package init(
@@ -182,11 +183,21 @@ package enum ClaudeAgentSupport {
             written.leftOut.append(error)
         }
         if let shim = profile.shim {
+            // The shim's runs without the settings file take its proxy from beside it; without the file, none.
+            let proxyFile = folder.appending(path: ClaudeShim.proxyFileName, directoryHint: .notDirectory)
+            var shimProxy: URL?
+            do {
+                try ClaudeShim.writeProxy(profile.env, to: proxyFile)
+                shimProxy = proxyFile
+            } catch {
+                written.leftOut.append(error)
+            }
             do {
                 try ClaudeShim(file: shim.file).write(
                     address: address,
                     settingsFile: settings,
                     mcpConfigFile: written.mcpConfig,
+                    proxyFile: shimProxy,
                     fallbacks: shim.fallbacks,
                     claude: shim.claude
                 )
@@ -204,8 +215,8 @@ package enum ClaudeAgentSupport {
     ///   - support: The host's `support/` folder.
     ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
     ///     `settings.json` is what the line runs, as on the Mac; without one it prints nothing.
-    ///   - env: The variables the settings put over the project's and the user's: the proxy the client gave, empty
-    ///     for none.
+    ///   - env: The variables the settings put over the project's and the user's: the proxy the client gave, else
+    ///     the exceptions that keep the hooks out of any other (`ClaudeSetup.agentSettingsEnvironment()`).
     /// - Returns: The files written, the settings file for `--settings`, and what was left out, which the caller logs.
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
     package static func write(

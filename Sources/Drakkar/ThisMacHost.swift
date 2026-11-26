@@ -38,8 +38,8 @@ enum ThisMacHost {
     ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.
     ///   - home: The home folder whose install folders the shim tries when `claude` is not on `PATH`.
     ///   - claude: The program the shim runs in place of the user's `claude`; `nil` looks for theirs.
-    ///   - env: The variables the settings files put over the user's and the project's: the proxy Drakkar sets, empty
-    ///     for none.
+    ///   - env: The variables the settings files put over the user's and the project's: the proxy Drakkar sets, else
+    ///     the exceptions that keep the hooks out of the user's own.
     /// - Returns: The files written.
     /// - Throws: ``AgentFileFailure`` when the hook settings could not be written.
     nonisolated static func writeAgentFiles(

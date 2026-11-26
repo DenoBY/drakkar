@@ -186,6 +186,32 @@ struct ProxyPageTests {
         #expect(offline.status == ProxyStatus(.idle, "Checked when dev-1 is back"))
     }
 
+    @Test func aProxyTheServerRefusedIsToldInPlaceOfItsCheck() {
+        let refused = AgentProxyCheckState.notApplied(reason: "The server's disk refused: full.")
+        #expect(
+            ProxyWords.status(refused, server: "dev-1")
+                == ProxyStatus(.error, "Not applied on dev-1: The server's disk refused: full.")
+        )
+        let row = ProxyWords.factRow(
+            "dev-1",
+            setting: ServerProxySetting(mode: .none),
+            resolved: .none,
+            check: refused
+        )
+        #expect(row.status == ProxyStatus(.error, "Not applied: The server's disk refused: full."))
+    }
+
+    @Test func noLineShowsAUserOrPasswordTypedIntoTheAddress() {
+        var mac = MacProxySetting(mode: .custom, fields: AgentProxyFields(address: "socks5://u:s3cret@p:1"))
+        #expect(ProxyWords.listLine(mac: mac) == "Custom · socks5://p:1")
+        mac.fields.address = "http://u:s3cret@p.example"
+        #expect(ProxyWords.listLine(mac: mac) == "Custom · p.example:80")
+        let server = ServerProxySetting(mode: .custom, fields: AgentProxyFields(address: "socks5://u:s3cret@p:1"))
+        #expect(ProxyWords.listLine(server: server, same: .none).text == "Custom · socks5://p:1")
+        let row = ProxyWords.factRow("dev-1", setting: server, resolved: .none, check: nil)
+        #expect(row.lines.first?.map(\.text) == ["Custom · ", "socks5://p:1"])
+    }
+
     @Test func theProxyRowStandsAfterTheSignInAndIsNotMutedOffline() {
         var detail = MachineDetail()
         detail.hostVersion = "0.1.0"

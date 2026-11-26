@@ -163,8 +163,8 @@ extension AppStore {
     }
 
     /// This Mac's Claude Code as a move of a workspace to or from this Mac reaches it: the claude of Settings, else the
-    /// one the lookup finds; `nil` when the window has none to give.
+    /// one the lookup finds, run through This Mac's proxy; `nil` when the window has none to give.
     package var thisMacMoveClaude: (any MoveClaude)? {
-        services.thisMacClaude?(settings.agentPaths[.claude])
+        services.thisMacClaude?(settings.agentPaths[.claude], agentProxy?.macProxy)
     }
 }

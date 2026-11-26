@@ -151,7 +151,8 @@ struct ClaudeLauncherTests {
             writeHookFiles: { [settingsFile] _, env in
                 written.withLock { $0.append(env) }
                 return HookFiles(settings: settingsFile, cleanSettings: clean)
-            }
+            },
+            userSettings: { _ in ["HTTPS_PROXY": "http://own:1", "NO_PROXY": "settings.example"] }
         )
         let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
         let endpoint = HookEndpoint(url: url, token: "t0k")
@@ -174,9 +175,11 @@ struct ClaudeLauncherTests {
                 )
             )
         }
-        // None: the files carry nothing.
-        _ = try adapter.launcher(for: endpoint, environment: [:], proxy: nil)
-        #expect(written.withLock { $0.last } == [:])
+        // None: no proxy, only the exceptions the agent would have, its settings' over the environment's, with
+        // loopback: a proxy of the user's settings would take the hooks.
+        _ = try adapter.launcher(for: endpoint, environment: ["no_proxy": "pane.example"], proxy: nil)
+        let exceptions = "settings.example,pane.example,127.0.0.1,localhost"
+        #expect(written.withLock { $0.last } == ["NO_PROXY": exceptions, "no_proxy": exceptions])
     }
 
     @Test("A session of an automation has the run's own tools: Bash once for its commands, and no rule for them")

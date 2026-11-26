@@ -90,7 +90,7 @@ package final class SetupProxy {
     package var note: String {
         guard let proxy = same.proxy else { return "" }
         let from = same.source == .claudeSettings ? " · from Claude Code settings" : ""
-        return "`\(proxy.maskedURL ?? proxy.address)`\(from) · downloading Claude Code and the sign-in go through it"
+        return "`\(proxy.shownAddress)`\(from) · downloading Claude Code and the sign-in go through it"
     }
 
     /// The warning when This Mac's proxy listens on its loopback; `nil` for another.
@@ -107,7 +107,7 @@ package final class SetupProxy {
     package var installLine: String {
         let resolved = source.resolved(ofServer: server)
         guard let proxy = resolved.proxy else { return "Downloads go without a proxy" }
-        let url = proxy.maskedURL ?? proxy.address
+        let url = proxy.shownAddress
         return resolved.source == .serverCustom
             ? "Downloads go through the proxy `\(url)`" : "Downloads go through This Mac’s proxy `\(url)`"
     }

@@ -227,4 +227,30 @@ struct HookServerNoticeTests {
         _ = await harness.store.open(harness.root)
         #expect(harness.store.noticeCenter.problems == [.hookServerLost(agent: .claude)])
     }
+
+    @Test("Files written again for a new proxy leave a lost server as it is, and Restart listening its notices")
+    func filesWrittenAgainWhileLost() async throws {
+        let harness = harness()
+        _ = await lost(harness)
+        harness.store.writeAgentFilesAgain()
+        _ = await harness.store.launcher?.value
+        #expect(server.endpoints.withLock { $0.count } == 1)
+        #expect(written.urls.withLock { $0.map(\.port) } == [5000, 5000])
+        #expect(harness.store.isHookServerDown)
+
+        // A restart that cannot listen, the files written again while it waits, still brings the lost notice back.
+        server.canListen.withLock { $0 = false }
+        let gate = Latch()
+        let before = harness.store.launcher
+        harness.store.launcher = Task {
+            await gate.wait()
+            return await before?.value
+        }
+        let restart = Task { await harness.store.restartListening() }
+        #expect(await eventually { harness.store.hookNotice == nil })
+        harness.store.writeAgentFilesAgain()
+        gate.open()
+        await restart.value
+        #expect(harness.store.hookNotice?.kind == .lost(agent: .claude))
+    }
 }

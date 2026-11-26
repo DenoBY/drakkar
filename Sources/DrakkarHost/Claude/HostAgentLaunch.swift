@@ -31,7 +31,7 @@ package struct AgentLaunchFiles: Sendable, Hashable {
 }
 
 /// Writes a server's agent files for its hook port, `env` in their settings over the project's and the user's: the
-/// proxy the client gave, empty for none.
+/// proxy the client gave, else the exceptions that keep the hooks out of any other.
 package typealias AgentFilesWriter = @Sendable (_ env: [String: String]) throws(AgentFileFailure) -> AgentLaunchFiles
 
 /// The terminal of an agent a server's host launches itself (`agent.run`): its own Claude Code, the files of its hook

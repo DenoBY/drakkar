@@ -90,9 +90,10 @@ package struct StoreServices: Sendable {
     package var connectionsSource: (any ConnectionsSourceReading)?
     /// What the proxy of the agents takes; `nil` leaves the machines' agents without one from Drakkar.
     package var agentProxy: AgentProxyServices?
-    /// This Mac's Claude Code as a move of a workspace reaches it, given the claude of Settings; `nil` leaves this
-    /// Mac's Claude Code out of moves, which then check only a server's.
-    package var thisMacClaude: (@Sendable (_ configuredPath: String?) -> any MoveClaude)?
+    /// This Mac's Claude Code as a move of a workspace reaches it, given the claude of Settings and the proxy Drakkar
+    /// sets for this Mac's agents, which its update downloads through; `nil` leaves this Mac's Claude Code out of
+    /// moves, which then check only a server's.
+    package var thisMacClaude: (@Sendable (_ configuredPath: String?, _ proxy: AgentProxy?) -> any MoveClaude)?
 
     package init(
         git: any GitClient,

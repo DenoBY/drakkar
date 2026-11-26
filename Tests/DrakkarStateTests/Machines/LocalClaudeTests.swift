@@ -16,6 +16,8 @@ struct LocalClaudeTests {
     /// Answers each run of claude by its arguments, and keeps what ran.
     private final class Claude: ProcessRunner {
         let ran = Mutex<[[String]]>([])
+        /// The environment of each run.
+        let environments = Mutex<[[String: String]]>([])
         let version = Mutex("2.1.94")
         let signedIn = Mutex(true)
         /// What `install` does.
@@ -30,6 +32,7 @@ struct LocalClaudeTests {
 
         func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
             ran.withLock { $0.append(request.arguments) }
+            environments.withLock { $0.append(request.environment) }
             let result = answer(request.arguments)
             return AsyncThrowingStream { continuation in
                 continuation.yield(.stdout(result.stdout))
@@ -71,13 +74,19 @@ struct LocalClaudeTests {
         func version(of program: URL) async -> String? { nil }
     }
 
-    private static func local(_ claude: Claude, found: Bool = true, realPath: String? = nil) -> LocalClaude {
+    private static func local(
+        _ claude: Claude,
+        found: Bool = true,
+        realPath: String? = nil,
+        proxy: AgentProxy? = nil
+    ) -> LocalClaude {
         LocalClaude(
             ClaudeInstallation(
                 locator: Locator(found: found),
                 configuredPath: nil,
                 runner: claude,
-                environment: ["HOME": "/Users/dev"]
+                environment: ["HOME": "/Users/dev", "HTTPS_PROXY": "http://shell:1"],
+                proxy: proxy
             ) { realPath ?? $0.path(percentEncoded: false) }
         )
     }
@@ -108,6 +117,17 @@ struct LocalClaudeTests {
         let claude = Claude()
         try await Self.local(claude).update(to: try Self.wanted())
         #expect(claude.ran.withLock { $0 } == [["install", "2.1.96"], ["--version"]])
+        #expect(claude.environments.withLock { $0.first?["HTTPS_PROXY"] } == "http://shell:1")
+    }
+
+    @Test("Its download goes through This Mac's proxy, which Drakkar gives its own run of claude in the environment")
+    func updateThroughProxy() async throws {
+        let claude = Claude()
+        let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "s", bypass: "corp")
+        try await Self.local(claude, proxy: proxy).update(to: try Self.wanted())
+        let install = try #require(claude.environments.withLock { $0.first })
+        #expect(install["HTTPS_PROXY"] == "http://u:s@p.example:3128" && install["http_proxy"] == proxy.url)
+        #expect(install["NO_PROXY"] == "corp,127.0.0.1,localhost" && install["HOME"] == "/Users/dev")
     }
 
     @Test("A failed install tells its command and claude's words; one that leaves the agents' version older fails too")

@@ -49,7 +49,42 @@ struct AgentProxyTests {
             AgentProxy(address: "https://u@p.example:1", password: "kept").credentialsApart
                 == AgentProxy(address: "https://p.example:1", user: "u", password: "kept")
         )
-        #expect(AgentProxy(address: "socks5://a:b@p:1").credentialsApart == AgentProxy(address: "socks5://a:b@p:1"))
+        // Out of any address, one Drakkar can't use too; an unencoded / or @ stays in the password.
+        #expect(
+            AgentProxy(address: "socks5://a:b@p:1").credentialsApart
+                == AgentProxy(address: "socks5://p:1", user: "a", password: "b")
+        )
+        #expect(
+            AgentProxy(address: " u:pa/ss@word@p.example:port ").credentialsApart
+                == AgentProxy(address: "p.example:port", user: "u", password: "pa/ss@word")
+        )
+        #expect(AgentProxy(address: "http://u:s3cret@").credentialsApart.address == "http://")
+    }
+
+    @Test("What the screens show of an address holds no user or password, whether it can be used or not")
+    func shownWithoutCredentials() {
+        #expect(AgentProxy(address: "socks5://u:s3cret@p:1").endpoint == "socks5://p:1")
+        #expect(AgentProxy(address: "socks5://u:s3cret@p:1").shownAddress == "socks5://p:1")
+        #expect(AgentProxy(address: "http://u:s3cret@p.example:1").shownAddress == "http://u:••••@p.example:1")
+        #expect(AgentProxy(address: "http://u:s3cret@p.example:1").endpoint == "p.example:1")
+        #expect(AgentProxy(address: "http://u:s3cret@:1").shownAddress == "http://:1")
+    }
+
+    @Test("A URL without a port names the scheme's, 80 or 443: curl and the agents go to the same one")
+    func defaultPort() {
+        #expect(AgentProxy(address: "http://p.example").url == "http://p.example:80")
+        #expect(AgentProxy(address: "https://p.example", user: "u").url == "https://u@p.example:443")
+        #expect(AgentProxy(address: "p.example").variables["HTTPS_PROXY"] == "http://p.example:80")
+        #expect(AgentProxy(address: "https://[::1]").endpoint == "[::1]:443")
+        #expect(AgentProxy(address: "http://p.example:3128").url == "http://p.example:3128")
+        #expect(
+            AgentProxyProbe.claude.result(
+                status: 7,
+                output: "000 000 0",
+                errorOutput: "",
+                proxy: AgentProxy(address: "http://p.example")
+            ) == .unreachable(endpoint: "p.example:80")
+        )
     }
 
     @Test("The variables: both proxies in both spellings, and the bypass with loopback for Drakkar's hooks")

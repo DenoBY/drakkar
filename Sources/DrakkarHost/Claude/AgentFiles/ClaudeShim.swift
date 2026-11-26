@@ -13,6 +13,12 @@ package struct ClaudeShim: Sendable, Hashable {
     static let insideClaude = ClaudeCommandLine.insideClaude
     /// Seconds the shim waits for the secrets of the pane before it runs `claude` without them.
     static let environmentWaitSeconds = 10
+    /// The file of the proxy variables beside the settings file, which the runs without those settings take.
+    package static let proxyFileName = "proxy.env"
+    /// The commands of `claude` that start no session: they take no settings of the command line.
+    static let subcommands = [
+        "mcp", "plugin", "config", "update", "install", "doctor", "setup-token", "auth", "migrate-installer",
+    ]
 
     /// Path of the shim.
     package var file: URL
@@ -27,6 +33,8 @@ package struct ClaudeShim: Sendable, Hashable {
     ///   - address: The hook server; its token goes into the script, never into the shell's environment.
     ///   - settingsFile: The file `HookSettings.write(for:in:worktreeHooks:statusLine:)` wrote.
     ///   - mcpConfigFile: The file `MCPConfig.write(for:in:)` wrote; `nil` adds no MCP server.
+    ///   - proxyFile: The proxy variables of the settings file as `export` lines (``writeProxy(_:to:)``), which the
+    ///     runs without that file take; `nil` gives them none.
     ///   - fallbacks: The install folders' `claude` tried when `claude` is not on `PATH`.
     ///   - claude: The program the shim runs whatever `PATH` holds, such as a scenario's stand-in;
     ///     `nil` looks for the user's `claude`.
@@ -35,6 +43,7 @@ package struct ClaudeShim: Sendable, Hashable {
         address: HookAddress,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
+        proxyFile: URL? = nil,
         fallbacks: [String],
         claude: URL? = nil
     ) throws(AgentFileFailure) {
@@ -42,6 +51,7 @@ package struct ClaudeShim: Sendable, Hashable {
             address: address,
             settingsFile: settingsFile,
             mcpConfigFile: mcpConfigFile,
+            proxyFile: proxyFile,
             fallbacks: fallbacks,
             claude: claude
         )
@@ -65,10 +75,16 @@ package struct ClaudeShim: Sendable, Hashable {
     /// given more than once) while their folder exists, and the plain secrets bound to the pane's project in
     /// its environment, as Drakkar's `/env` gives them; a Drakkar that does not answer gives none. A shim given its
     /// `claude` runs that one and looks for no other.
+    ///
+    /// A run that gets no settings file of Drakkar's, a print or background run, one with the user's own `--settings`,
+    /// a command such as `mcp` that ignores them, a nested run or one outside a pane, takes Drakkar's proxy from
+    /// `proxyFile` into its environment instead, the password never in the shell's; a `claude` that Claude Code runs
+    /// has it from the session already.
     package func script(
         address: HookAddress,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
+        proxyFile: URL? = nil,
         fallbacks: [String],
         claude: URL? = nil
     ) -> String {
@@ -83,6 +99,10 @@ package struct ClaudeShim: Sendable, Hashable {
         let lookup =
             claude.map { "real=\(quote($0.path(percentEncoded: false)))" } ?? Self.pathLookup(fallbacks: fallbacks)
         let shell = ShellVariables.self
+        let loadProxy =
+            proxyFile.map {
+                "proxy_env=\(quote($0.path(percentEncoded: false)))\n  if [ -r \"$proxy_env\" ]; then . \"$proxy_env\"; fi\n  "
+            } ?? ""
         return """
             #!/bin/sh
             # Written by Drakkar on every launch; do not edit. Runs your claude with Drakkar's hooks
@@ -100,14 +120,21 @@ package struct ClaudeShim: Sendable, Hashable {
               unset \(DrakkarEnvironment.agentID) \(DrakkarEnvironment.token) \(DrakkarEnvironment.hookURL)
               exec "$real" "$@"
             fi
+            # Runs without Drakkar's settings file, whose env carries its proxy, take it from the environment.
+            run_alone() {
+              \(loadProxy)exec "$real" "$@"
+            }
             if [ -z "${\(shell.paneID)-}" ] || [ -n "${\(DrakkarEnvironment.agentID)-}" ]; then
-              exec "$real" "$@"
+              run_alone "$@"
             fi
+            case ${1-} in
+              \(Self.subcommands.joined(separator: " | "))) run_alone "$@" ;;
+            esac
             add_dirs=${\(shell.addDirs)-}
             for arg in "$@"; do
               case $arg in
                 --) break ;;
-                --settings | --settings=* | -p | --print | --bg | --background) exec "$real" "$@" ;;
+                --settings | --settings=* | -p | --print | --bg | --background) run_alone "$@" ;;
                 \(addDir) | \(addDir)=*) add_dirs= ;;
               esac
             done
@@ -149,6 +176,25 @@ package struct ClaudeShim: Sendable, Hashable {
             exec "$real" "$@"
 
             """
+    }
+
+    /// Writes the proxy variables of the settings file as `export` lines into `file`, 0600, or removes it for none.
+    ///
+    /// - Parameters:
+    ///   - variables: The variables, a proxy's password in its URL.
+    ///   - file: The file the shim reads, ``proxyFileName`` beside the settings file.
+    /// - Throws: ``AgentFileFailure`` when it cannot be written or removed: a file left would give the proxy before.
+    package static func writeProxy(_ variables: [String: String], to file: URL) throws(AgentFileFailure) {
+        guard !variables.isEmpty else {
+            do {
+                try StoredFile.remove(file)
+            } catch {
+                throw AgentFileFailure(path: file.path(percentEncoded: false), reason: error.reason)
+            }
+            return
+        }
+        let lines = variables.sorted { $0.key < $1.key }.map { "export \($0.key)=\(ShellQuote.word($0.value))\n" }
+        try AgentFileFailure.write(Data(lines.joined().utf8), to: file, mode: 0o600)
     }
 
     /// The part of the shim that sets `real` to the first `claude` on `PATH` that is not a Drakkar shim,

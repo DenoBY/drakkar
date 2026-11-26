@@ -60,12 +60,14 @@ package struct AgentProxy: Codable, Hashable, Sendable {
     /// The proxy with a user and password typed into ``address`` moved into ``user`` and ``password``, the address
     /// without them: Drakkar's settings keep the address in the clear, the password belongs in Keychain.
     ///
-    /// The address's user replaces ``user``, its password ``password`` when it has one.
+    /// The address's user replaces ``user``, its password ``password`` when it has one. They come out of any address,
+    /// one of another scheme or one that can't be used too: the address is kept even then.
     package var credentialsApart: AgentProxy {
-        guard let parts, let info = parts.userInfo else { return self }
+        let split = AgentProxyAddress.userInfoApart(address)
+        guard let info = split.userInfo else { return self }
         let typed = AgentProxyAddress.credentials(of: info)
         return AgentProxy(
-            address: parts.url(userInfo: nil),
+            address: split.address,
             user: typed.user,
             password: typed.password ?? password,
             bypass: bypass
@@ -80,9 +82,15 @@ package struct AgentProxy: Codable, Hashable, Sendable {
         return parts.url(userInfo: password.isEmpty ? user : user + ":••••")
     }
 
-    /// `host:port` of the proxy, as Can't reach names it; the address as typed when it can't be used.
+    /// `host:port` of the proxy, as Can't reach names it; the address as typed, without a user and password, when
+    /// it can't be used.
     package var endpoint: String {
-        parts?.endpoint ?? address.trimming(.whitespacesAndNewlines)
+        parts?.endpoint ?? AgentProxyAddress.userInfoApart(address).address
+    }
+
+    /// The address for the screens: ``maskedURL``, else the address as typed without a user and password.
+    package var shownAddress: String {
+        maskedURL ?? AgentProxyAddress.userInfoApart(address).address
     }
 
     /// Whether the proxy listens on the machine it is set on: 127.0.0.0/8, `localhost` or `::1`.
@@ -137,7 +145,7 @@ package struct AgentProxyAddress: Hashable, Sendable {
     package var scheme: String
     /// The host, an IPv6 one in brackets.
     package var host: String
-    /// The port, `nil` when none is typed.
+    /// The port as typed, `nil` when none is.
     package var port: String?
     /// The user and password typed in the address itself, still percent-encoded.
     package var userInfo: String?
@@ -186,14 +194,33 @@ package struct AgentProxyAddress: Hashable, Sendable {
         return (String(host), port)
     }
 
-    /// `host:port`, or the host alone when no port is typed.
+    /// The port the proxy is asked on: the one typed, else the scheme's, 80 or 443.
+    ///
+    /// Written out in every URL: tools differ in the port of a proxy URL without one, curl takes 1080.
+    package var portInUse: String {
+        port ?? (scheme == "https" ? "443" : "80")
+    }
+
+    /// `host:port`, the port ``portInUse``.
     package var endpoint: String {
-        port.map { "\(host):\($0)" } ?? host
+        "\(host):\(portInUse)"
     }
 
     /// The URL with `userInfo` before the host.
     func url(userInfo: String?) -> String {
         "\(scheme)://" + (userInfo.map { "\($0)@" } ?? "") + endpoint
+    }
+
+    /// `address` without the user and password before its host, whatever its scheme and whether it can be used, and
+    /// that user info, still percent-encoded; `nil` for none.
+    ///
+    /// Everything before the last `@` after the scheme is taken for them: a password may hold `/` or `@` unencoded.
+    package static func userInfoApart(_ address: String) -> (address: String, userInfo: String?) {
+        let trimmed = address.trimming(.whitespacesAndNewlines)
+        let start = trimmed.firstRange(of: "://")?.upperBound ?? trimmed.startIndex
+        let rest = trimmed[start...]
+        guard let at = rest.lastIndex(of: "@") else { return (trimmed, nil) }
+        return (String(trimmed[..<start]) + String(rest[rest.index(after: at)...]), String(rest[..<at]))
     }
 
     /// Whether `host` is this machine: 127.0.0.0/8, `localhost` or `::1`.

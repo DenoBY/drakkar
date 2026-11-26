@@ -120,6 +120,45 @@ struct ShellIntegrationTests {
         #expect(outside.arguments == ["x"])
     }
 
+    @Test(
+        "Runs without Drakkar's settings file take its proxy from the 0600 file beside it; a session gets it only there"
+    )
+    func proxyOfRunsWithoutSettings() async throws {
+        let proxy = AgentProxy(address: "http://p.example:3128", user: "u", password: "it's $HOME", bypass: "corp")
+        let url = try #require(proxy.url)
+        let setup = try ShimSetup(proxy: proxy.variables)
+        let file = setup.temp.url.appending(path: "support/\(ClaudeShim.proxyFileName)")
+        let mode = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions]
+        #expect(mode as? Int == 0o600)
+        let script = try String(contentsOf: setup.integration.shim(of: ClaudeAdapter.shellCommand), encoding: .utf8)
+        #expect(!script.contains("it's"))
+        // The test's own proxy, if it runs with one, is not what is looked for.
+        let blank = Dictionary(
+            uniqueKeysWithValues: ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"].map { ($0, "") }
+        )
+        let alone = [["-p", "hi"], ["--bg"], ["--settings", "mine.json"], ["mcp", "add", "x", "https://x.example"]]
+        for arguments in alone {
+            let run = try await setup.run(arguments, environment: blank)
+            #expect(run.arguments == arguments)
+            #expect(run.environment["HTTPS_PROXY"] == url && run.environment["http_proxy"] == url, "\(arguments)")
+            #expect(run.environment["NO_PROXY"] == "corp,127.0.0.1,localhost")
+        }
+        let nested = try await setup.run(["hi"], environment: blank.merging(["DRAKKAR_AGENT_ID": "outer"]) { $1 })
+        #expect(nested.arguments == ["hi"] && nested.environment["HTTPS_PROXY"] == url)
+        // A session has it in the settings file; a claude that Claude Code runs, from the session's environment.
+        let session = try await setup.run(["hi"], environment: blank)
+        #expect(session.arguments == ["--settings", setup.settingsFile, "hi"])
+        #expect(session.environment["HTTPS_PROXY"] == nil)
+        let inside = try await setup.run(["-p", "hi"], environment: blank.merging(["CLAUDECODE": "1"]) { $1 })
+        #expect(inside.environment["HTTPS_PROXY"] == nil)
+
+        // None: the file goes, and the runs get nothing.
+        try ClaudeShim.writeProxy([:], to: file)
+        #expect(!FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+        let print = try await setup.run(["-p", "hi"], environment: blank)
+        #expect(print.environment["HTTPS_PROXY"] == nil && print.environment["NO_PROXY"] == "corp.example")
+    }
+
     @Test("A background session (--bg) is not the pane's: the shim adds no hooks and no pane id (claude 2.1.319)")
     func backgroundUntouched() async throws {
         let setup = try ShimSetup()
@@ -400,8 +439,14 @@ private struct ShimSetup {
     let realBin: URL
 
     /// Writes the shim; with `mcpConfig` it also adds Drakkar's MCP server, with `claude` it runs that, with `endpoint`
-    /// it reaches that hook server instead of none.
-    init(mcpConfig: String? = nil, claude: Place? = nil, endpoint: HookEndpoint? = nil) throws {
+    /// it reaches that hook server instead of none, with `proxy` its runs without the settings file take those
+    /// variables from the file beside it.
+    init(
+        mcpConfig: String? = nil,
+        claude: Place? = nil,
+        endpoint: HookEndpoint? = nil,
+        proxy: [String: String]? = nil
+    ) throws {
         temp = try TempFolder()
         integration = ShellIntegration(folder: AppSupportFolder(url: temp.url.appending(path: "support")))
         self.endpoint =
@@ -413,10 +458,13 @@ private struct ShimSetup {
         settingsFile = temp.url.appending(path: "support/claude hooks.json").path(percentEncoded: false)
         home = try temp.folder("home")
         realBin = try temp.folder("real bin")
+        let proxyFile = temp.url.appending(path: "support/\(ClaudeShim.proxyFileName)")
+        if let proxy { try ClaudeShim.writeProxy(proxy, to: proxyFile) }
         try ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand)).write(
             address: self.endpoint.address,
             settingsFile: URL(filePath: settingsFile),
             mcpConfigFile: mcpConfig.map { URL(filePath: $0) },
+            proxyFile: proxy == nil ? nil : proxyFile,
             fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
             claude: claude.map { fake(at: $0) }
         )

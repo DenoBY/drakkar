@@ -20,15 +20,31 @@ struct AgentProxyStoreTests {
         let list = Mutex<[AgentProxy?]>([])
     }
 
-    /// Keychain in memory whose reads take the value, then wait at `gate`, as a read Keychain answers late.
+    /// Keychain in memory whose reads take the value, then wait at `gate`, as a read Keychain answers late; one that
+    /// `asks` refuses the reads without a dialog, as Keychain does a signature it has to ask for.
     final class HeldKeychain: KeychainStore {
         let items = MemoryKeychain()
         let gate: Latch
+        let asks: Bool
         /// The reads that came, held or not.
         let reads = Mutex(0)
 
-        init(gate: Latch) {
+        init(gate: Latch, asks: Bool = false) {
             self.gate = gate
+            self.asks = asks
+        }
+
+        func refusingDialogs() -> any KeychainStore {
+            asks ? Refusing() : self
+        }
+
+        /// The reads without a dialog of a Keychain that would ask.
+        struct Refusing: KeychainStore {
+            func value(of account: String) async throws(KeychainError) -> String? { throw .needsPermission }
+            func contains(_ account: String) async throws(KeychainError) -> Bool { throw .needsPermission }
+            func store(_ value: String, for account: String) async throws(KeychainError) { throw .needsPermission }
+            func remove(_ account: String) async throws(KeychainError) { throw .needsPermission }
+            func accounts() async throws(KeychainError) -> [String] { throw .needsPermission }
         }
 
         func value(of account: String) async throws(KeychainError) -> String? {
@@ -55,8 +71,25 @@ struct AgentProxyStoreTests {
         }
     }
 
+    /// Tells the store of a change to the Claude Code folder when the test says.
+    final class TellingWatcher: FolderWatcher {
+        private let sink = Mutex<AsyncStream<[FileEvent]>.Continuation?>(nil)
+
+        func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+            let (stream, continuation) = AsyncStream.makeStream(of: [FileEvent].self)
+            sink.withLock { $0 = continuation }
+            return stream
+        }
+
+        /// Tells that `file` changed.
+        func changed(_ file: URL) {
+            _ = sink.withLock { $0?.yield([FileEvent(path: file.path(percentEncoded: false), flags: .modified)]) }
+        }
+    }
+
     /// A store over a Claude Code folder whose `settings.json` holds `settings`, a Keychain in memory whose reads wait
-    /// at `gate`, and a check that answers `checked`.
+    /// at `gate` and, when it `asks`, refuse without a dialog, the agents' `environment`, and a check that answers
+    /// `checked`.
     @MainActor
     final class Bench {
         let folder: TempFolder
@@ -71,8 +104,14 @@ struct AgentProxyStoreTests {
         private(set) var serverChanges: [String] = []
         let checked = CheckedProxies()
 
-        init(settings: String?, gate: Latch = Latch(isOpen: true)) throws {
-            held = HeldKeychain(gate: gate)
+        init(
+            settings: String?,
+            gate: Latch = Latch(isOpen: true),
+            asks: Bool = false,
+            environment: [String: String] = [:],
+            watcher: TellingWatcher? = nil
+        ) throws {
+            held = HeldKeychain(gate: gate, asks: asks)
             folder = try TempFolder()
             if let settings {
                 try Data(settings.utf8).write(to: folder.url.appending(path: "settings.json"))
@@ -91,9 +130,10 @@ struct AgentProxyStoreTests {
                     check: { proxy in
                         checked.list.withLock { $0.append(proxy) }
                         return .reached(host: "api.anthropic.com", milliseconds: 1, throughProxy: proxy != nil)
-                    }
+                    },
+                    environment: environment
                 ),
-                watcher: nil
+                watcher: watcher
             )
             store.save = { [weak self] in self?.saved.append($0) }
             store.onMacProxyChange = { [weak self] in self?.macChanges += 1 }
@@ -103,6 +143,21 @@ struct AgentProxyStoreTests {
 
         /// The variables This Mac's agents get from Drakkar.
         var variables: [String: String] { store.macProxy?.variables ?? [:] }
+
+        /// Writes This Mac's Claude Code settings.
+        func writeSettings(_ text: String) throws {
+            try Data(text.utf8).write(to: settingsFile)
+        }
+
+        var settingsFile: URL { folder.url.appending(path: "settings.json") }
+
+        /// The result of a check of `machine` once it ended; `nil` when none did.
+        func checkResult(of machine: ProxyMachine) async -> AgentProxyCheck? {
+            await eventuallyRead { () -> AgentProxyCheck? in
+                guard case .checked(let result, _) = self.store.checkState(of: machine) else { return nil }
+                return result
+            }
+        }
     }
 
     /// A server's host in this process with its Claude Code set up in `folder`, as a server's daemon has it.
@@ -345,6 +400,170 @@ struct AgentProxyStoreTests {
         #expect(await eventually { (try? await bench.keychain.value(of: account)) == "pw" })
         await bench.machines.remove("dev-2")
         #expect(await eventually { (try? await bench.keychain.value(of: account)) == nil })
+        bench.store.stop()
+        await bench.machines.stop()
+    }
+
+    @Test("A password Keychain would ask for does not hold the start: files without it, again with it; servers wait")
+    func macPasswordAfterTheStart() async throws {
+        let gate = Latch()
+        let bench = try Bench(settings: nil, gate: gate, asks: true)
+        bench.machines.start()
+        let server = try await ProxyServer(adding: bench.machines, named: "dev-1", in: bench.folder.url)
+        try await bench.keychain.store("pw", for: MacAgentProxy.macAccount)
+        await bench.store.start(
+            MacProxySetting(mode: .custom, fields: AgentProxyFields(address: "http://mac:1", user: "u"))
+        )
+        #expect(bench.store.macPassword == "")
+        #expect(bench.variables["HTTPS_PROXY"] == "http://u@mac:1")
+        // The read that may ask goes on after the start; until it ends, no server gets a proxy without it.
+        #expect(await eventually { bench.held.reads.withLock { $0 } == 1 })
+        server.answer(bench.machines)
+        bench.store.reachChanged()
+        #expect(server.kept == nil)
+        gate.open()
+        #expect(await eventually { bench.macChanges == 1 })
+        #expect(bench.variables["HTTPS_PROXY"] == "http://u:pw@mac:1")
+        #expect(await eventually { server.kept == AgentProxy(address: "http://mac:1", user: "u", password: "pw") })
+        bench.store.stop()
+        await bench.machines.stop()
+    }
+
+    @Test("A server whose host refuses its proxy says so instead of its check, and takes it on its next connect")
+    func refusedProxy() async throws {
+        let bench = try Bench(settings: nil)
+        bench.machines.start()
+        let root = try TempFolder()
+        let server = try await ProxyServer(adding: bench.machines, named: "dev-1", in: root.url)
+        // A file where the host keeps its secrets: the proxy can't be written.
+        let secrets = root.url.appending(path: "secrets")
+        try? FileManager.default.removeItem(at: secrets)
+        try Data().write(to: secrets)
+        await bench.store.start(MacProxySetting(mode: .custom, fields: AgentProxyFields(address: "http://127.0.0.1:9")))
+        server.answer(bench.machines)
+        bench.store.reachChanged()
+        let reason = await eventuallyRead { () -> String? in
+            guard case .notApplied(let reason) = bench.store.checkState(of: .server("dev-1")) else { return nil }
+            return reason
+        }
+        #expect(reason?.hasPrefix("The server's disk refused") == true)
+        #expect(server.kept == nil)
+
+        try FileManager.default.removeItem(at: secrets)
+        bench.machines.noteUnreached("dev-1")
+        bench.store.reachChanged()
+        server.answer(bench.machines)
+        bench.store.reachChanged()
+        #expect(await eventually { server.kept == AgentProxy(address: "http://127.0.0.1:9") })
+        #expect(await bench.checkResult(of: .server("dev-1")) == .unreachable(endpoint: "127.0.0.1:9"))
+        bench.store.stop()
+        await bench.machines.stop()
+    }
+
+    @Test("Check of a server goes after the sends before it: right after a change it checks the new proxy")
+    func checkAfterChange() async throws {
+        let bench = try Bench(settings: nil)
+        bench.machines.start()
+        let root = try TempFolder()
+        let server = try await ProxyServer(adding: bench.machines, named: "dev-1", in: root.url)
+        await bench.store.start(MacProxySetting(mode: .custom, fields: AgentProxyFields(address: "http://127.0.0.1:9")))
+        server.answer(bench.machines)
+        bench.store.reachChanged()
+        #expect(await bench.checkResult(of: .server("dev-1")) == .unreachable(endpoint: "127.0.0.1:9"))
+
+        bench.store.setMac(fields: AgentProxyFields(address: "http://127.0.0.1:8"), password: "")
+        bench.store.check(.server("dev-1"))
+        #expect(bench.store.checkState(of: .server("dev-1")) == .checking)
+        let first = await eventuallyRead { () -> AgentProxyCheckState? in
+            let state = bench.store.checkState(of: .server("dev-1"))
+            return state == .checking ? nil : state
+        }
+        guard case .checked(let result, _) = first else {
+            Issue.record("No check: \(String(describing: first))")
+            return
+        }
+        #expect(result == .unreachable(endpoint: "127.0.0.1:8"))
+
+        // A host that refused it is sent it again by Check, which then checks.
+        let secrets = root.url.appending(path: "secrets")
+        try FileManager.default.removeItem(at: secrets)
+        try Data().write(to: secrets)
+        bench.store.setMac(fields: AgentProxyFields(address: "http://127.0.0.1:7"), password: "")
+        #expect(
+            await eventually {
+                if case .notApplied = bench.store.checkState(of: .server("dev-1")) { true } else { false }
+            }
+        )
+        try FileManager.default.removeItem(at: secrets)
+        bench.store.check(.server("dev-1"))
+        #expect(await bench.checkResult(of: .server("dev-1")) == .unreachable(endpoint: "127.0.0.1:7"))
+        #expect(server.kept == AgentProxy(address: "http://127.0.0.1:7"))
+        bench.store.stop()
+        await bench.machines.stop()
+    }
+
+    @Test("This Mac's check is dropped when Claude Code's settings or another window change what its agents use")
+    func macCheckDropped() async throws {
+        let watcher = TellingWatcher()
+        let bench = try Bench(settings: #"{"env":{"HTTPS_PROXY":"http://a:1"}}"#, watcher: watcher)
+        await bench.store.start(MacProxySetting())
+        bench.store.check(.thisMac)
+        #expect(await bench.checkResult(of: .thisMac) != nil)
+
+        try bench.writeSettings(#"{"env":{"HTTPS_PROXY":"http://b:2"}}"#)
+        watcher.changed(bench.settingsFile)
+        #expect(await eventually { bench.store.claudeSettingsProxy == AgentProxy(address: "http://b:2") })
+        #expect(bench.store.checks[.thisMac] == nil)
+        // On None the agents' files keep the exceptions of those settings: a change of them writes the files again.
+        #expect(bench.macChanges == 0)
+        try bench.writeSettings(#"{"env":{"HTTPS_PROXY":"http://b:2","NO_PROXY":"corp"}}"#)
+        watcher.changed(bench.settingsFile)
+        #expect(await eventually { bench.macChanges == 1 })
+
+        bench.store.check(.thisMac)
+        #expect(await bench.checkResult(of: .thisMac) != nil)
+        bench.store.settingChanged(MacProxySetting(mode: .none, fields: AgentProxyFields(address: "http://c:3")))
+        #expect(bench.store.checks[.thisMac] == nil)
+        bench.store.stop()
+    }
+
+    @Test("None checks the way the agents go: their Claude Code settings' proxy, else their environment's")
+    func noneChecksTheEnvironment() async throws {
+        let environment = ["https_proxy": "http://env:7", "no_proxy": "corp"]
+        let bench = try Bench(settings: #"{"env":{"DEBUG":"1"}}"#, environment: environment)
+        await bench.store.start(MacProxySetting())
+        bench.store.check(.thisMac)
+        #expect(await bench.checkResult(of: .thisMac) != nil)
+        #expect(bench.checked.list.withLock { $0 } == [AgentProxy(address: "http://env:7", bypass: "corp")])
+
+        let settings = try Bench(settings: #"{"env":{"HTTP_PROXY":"http://own:1"}}"#, environment: environment)
+        await settings.store.start(MacProxySetting())
+        settings.store.check(.thisMac)
+        #expect(await settings.checkResult(of: .thisMac) != nil)
+        #expect(settings.checked.list.withLock { $0 } == [AgentProxy(address: "http://own:1")])
+        bench.store.stop()
+        settings.store.stop()
+    }
+
+    @Test("A server renamed during its send and check gets both under its new name; a setup's give finds it too")
+    func renamedDuringSend() async throws {
+        let bench = try Bench(settings: nil)
+        bench.machines.onRename = { [weak store = bench.store] in store?.renamed($0, to: $1) }
+        bench.machines.start()
+        let root = try TempFolder()
+        let server = try await ProxyServer(adding: bench.machines, named: "dev-1", in: root.url)
+        await bench.store.start(MacProxySetting(mode: .custom, fields: AgentProxyFields(address: "http://127.0.0.1:9")))
+        server.answer(bench.machines)
+        bench.store.reachChanged()
+        #expect(bench.machines.rename("dev-1", to: "dev-2") == nil)
+        #expect(await eventually { server.kept == AgentProxy(address: "http://127.0.0.1:9") })
+        #expect(await bench.checkResult(of: .server("dev-2")) == .unreachable(endpoint: "127.0.0.1:9"))
+        #expect(bench.store.checks[.server("dev-1")] == nil)
+
+        bench.store.setServerMode("dev-2", .none)
+        // The setup still knows the server by the name it had.
+        await bench.store.give("dev-1", through: server.client)
+        #expect(server.kept == nil)
         bench.store.stop()
         await bench.machines.stop()
     }

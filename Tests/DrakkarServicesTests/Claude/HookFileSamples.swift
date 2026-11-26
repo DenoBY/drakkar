@@ -1305,14 +1305,23 @@ if [ -n "${CLAUDECODE-}" ]; then
   unset DRAKKAR_AGENT_ID DRAKKAR_TOKEN DRAKKAR_HOOK_URL
   exec "$real" "$@"
 fi
-if [ -z "${DRAKKAR_PANE_ID-}" ] || [ -n "${DRAKKAR_AGENT_ID-}" ]; then
+# Runs without Drakkar's settings file, whose env carries its proxy, take it from the environment.
+run_alone() {
+  proxy_env='/Users/someone/Library/Application Support/Drakkar/proxy.env'
+  if [ -r "$proxy_env" ]; then . "$proxy_env"; fi
   exec "$real" "$@"
+}
+if [ -z "${DRAKKAR_PANE_ID-}" ] || [ -n "${DRAKKAR_AGENT_ID-}" ]; then
+  run_alone "$@"
 fi
+case ${1-} in
+  mcp | plugin | config | update | install | doctor | setup-token | auth | migrate-installer) run_alone "$@" ;;
+esac
 add_dirs=${DRAKKAR_ADD_DIRS-}
 for arg in "$@"; do
   case $arg in
     --) break ;;
-    --settings | --settings=* | -p | --print | --bg | --background) exec "$real" "$@" ;;
+    --settings | --settings=* | -p | --print | --bg | --background) run_alone "$@" ;;
     --add-dir | --add-dir=*) add_dirs= ;;
   esac
 done

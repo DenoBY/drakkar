@@ -118,6 +118,8 @@ extension AppStore {
         let startedEarlier = panes.contains { $0.kind.isAgent && $0.exit == nil && $0.command != nil }
         let previous = launcher
         let attempt = Task { [weak self, services, flows] in
+            // After the files written before: theirs would replace those of the new port.
+            _ = await previous?.value
             let made = await Self.makeLauncher(services, flows: flows, listeningAgain: true) {
                 self?.agentProxy?.macProxy
             }
@@ -129,9 +131,12 @@ extension AppStore {
             return await previous?.value
         }
         launcher = rebuilt
+        listeningRestarts += 1
+        let restart = listeningRestarts
         let made = await attempt.value
-        // Re-check after await: an outage or another restart may have come meanwhile.
-        guard launcher == rebuilt, !isHookServerDown else { return }
+        // Re-check after await: an outage or another restart may have come meanwhile; files written again for a new
+        // proxy leave the restart its say.
+        guard listeningRestarts == restart, !isHookServerDown else { return }
         guard made != nil else {
             hookServerLost()
             return
@@ -146,36 +151,36 @@ extension AppStore {
         guard let agentProxy else { return }
         agentProxy.save = { [weak self] setting in
             guard let self else { return }
-            settings.agentProxy = setting
-            let updated = settings
-            Task { await self.saveSettings(updated) }
+            var updated = settings
+            updated.agentProxy = setting
+            saveSettingsSoon(updated)
         }
         agentProxy.onMacProxyChange = { [weak self] in self?.writeAgentFilesAgain() }
         await agentProxy.start(settings.agentProxy)
     }
 
-    /// Writes the agent files for the hook server's endpoint again, as This Mac's proxy changed: agents started from
-    /// now on take the new one; those at work keep theirs.
+    /// Writes the agent files for the endpoint of the launchers again, as This Mac's proxy changed: agents started
+    /// from now on take the new one; those at work keep theirs.
+    ///
+    /// The hook server is left as it is: a lost one waits for Restart listening, which writes the files for its new
+    /// port after these.
     func writeAgentFilesAgain() {
         let previous = launcher
         let services = services
         launcher = Task { [weak self] () -> AgentLaunchers? in
             guard let made = await previous?.value else { return nil }
             do {
-                // The endpoint the server listens on: a restart of listening writes its own files.
-                let endpoint = try await services.hookServer.start()
-                guard endpoint.token == made.token else { return made }
                 // Read after await: the proxy now, a later change waits for this.
                 let proxy = self?.agentProxy?.macProxy
                 var launchers: [AgentKind: any AgentLauncher] = [:]
                 for adapter in services.adapters.all {
                     launchers[adapter.kind] = try adapter.launcher(
-                        for: endpoint,
+                        for: made.endpoint,
                         environment: services.environment,
                         proxy: proxy
                     )
                 }
-                return AgentLaunchers(token: endpoint.token, byAgent: launchers)
+                return AgentLaunchers(endpoint: made.endpoint, byAgent: launchers)
             } catch {
                 DrakkarLog(.agents).error("Agent files not written again for a new proxy", error: error)
                 return made

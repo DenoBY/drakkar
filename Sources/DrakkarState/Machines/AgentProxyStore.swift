@@ -16,17 +16,22 @@ package struct AgentProxyServices: Sendable {
     package var readClaudeSettings: @Sendable () async -> Data?
     /// Asks the host the agents talk to from This Mac through a proxy, `nil` for none.
     package var check: @Sendable (AgentProxy?) async -> AgentProxyCheck
+    /// The environment This Mac's agents start in, as the panes inherit it: on None its proxy is theirs unless their
+    /// Claude Code settings have one.
+    package var environment: [String: String]
 
     package init(
         keychain: any KeychainStore,
         claudeFolder: URL,
         readClaudeSettings: @escaping @Sendable () async -> Data?,
-        check: @escaping @Sendable (AgentProxy?) async -> AgentProxyCheck
+        check: @escaping @Sendable (AgentProxy?) async -> AgentProxyCheck,
+        environment: [String: String] = [:]
     ) {
         self.keychain = keychain
         self.claudeFolder = claudeFolder
         self.readClaudeSettings = readClaudeSettings
         self.check = check
+        self.environment = environment
     }
 
     /// The `settings.json` of ``claudeFolder``.
@@ -50,6 +55,9 @@ package enum AgentProxyCheckState: Hashable, Sendable {
     case checked(AgentProxyCheck, at: Date)
     /// The server does not answer: Drakkar checks once it does.
     case waitsForConnection
+    /// The server's host refused the proxy, for `reason`: its agents start with the one before until it takes it,
+    /// which it is sent again on its next connect, or by Check.
+    case notApplied(reason: String)
 }
 
 /// The proxy every machine's agents start with: This Mac's in Drakkar's settings, each server's in the machine list,
@@ -58,8 +66,9 @@ package enum AgentProxyCheckState: Hashable, Sendable {
 /// This Mac's proxy (``macProxy``) goes to the agents' adapters, which give it to their agents, and
 /// ``onMacProxyChange`` has the app write their files again. A server gets its proxy (``resolved(ofServer:)``) once the
 /// passwords are read, when it connects and whenever that changes, This Mac's Claude Code settings included, which
-/// the store follows; one send to a server at a time. Its host keeps it, and Drakkar checks it from there. Agents at
-/// work keep the proxy they started with.
+/// the store follows; one send to a server at a time, its checks in the same queue. Its host keeps it, and Drakkar
+/// checks it from there; one that refused it is not applied until it takes one. Agents at work keep the proxy they
+/// started with.
 @MainActor
 @Observable
 package final class AgentProxyStore {
@@ -71,12 +80,15 @@ package final class AgentProxyStore {
     package private(set) var claudeSettingsProxy: AgentProxy?
     /// The last check of each machine, as it stands.
     package private(set) var checks: [ProxyMachine: AgentProxyCheckState] = [:]
+    /// The servers whose host refused the last proxy sent, by name.
+    private var undelivered: [String: Undelivered] = [:]
     /// The passwords of the servers' Custom, by their setting's ``ServerProxySetting/passwordKey``.
     private var serverPasswords: [String: String] = [:]
 
     /// Saves This Mac's setting in Drakkar's settings.
     @ObservationIgnored package var save: (MacProxySetting) -> Void = { _ in }
-    /// Told after This Mac's proxy changed, ``macProxy`` already the new one: the app writes the agent files again.
+    /// Told after what This Mac's agents start with changed, ``macProxy`` already the new one, or on None the exceptions
+    /// of its Claude Code settings: the app writes the agent files again.
     @ObservationIgnored package var onMacProxyChange: (() -> Void)?
     /// Told with a server's name once its host took the proxy after a change of it, the user's or of This Mac's Claude
     /// Code settings, when it is not the one the host took before: an install of Claude Code that failed for the
@@ -106,12 +118,38 @@ package final class AgentProxyStore {
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// Counts the changes of This Mac's password: a read from Keychain that a newer one overtook is dropped.
     @ObservationIgnored private var macPasswordVersion = 0
-    /// What ``macProxy`` was when the app was last told.
-    @ObservationIgnored private var appliedMacProxy: AgentProxy?
+    /// What This Mac's agents started with when the app was last told.
+    @ObservationIgnored private var appliedMac: AppliedMac?
+    /// `NO_PROXY` and `no_proxy` of This Mac's Claude Code settings, which its agents' files keep on None.
+    @ObservationIgnored private var claudeSettingsNoProxy: [String: String] = [:]
     /// The last change of Keychain: they go one at a time, in the order they were made.
     @ObservationIgnored private var keeping: Task<Void, Never>?
 
     private static let log = DrakkarLog(.machines)
+
+    /// A proxy a server's host refused.
+    private struct Undelivered {
+        /// Its words.
+        var reason: String
+        /// Whether it was a change, rather than a connect: once taken, an install that failed for the proxy goes again.
+        var changed: Bool
+    }
+
+    /// What This Mac's agents start with from Drakkar: its proxy, or on None the exceptions of the Claude Code settings
+    /// their files keep.
+    private struct AppliedMac: Equatable {
+        var proxy: AgentProxy?
+        var noProxy: [String: String]
+    }
+
+    /// How a read of This Mac's password from Keychain went.
+    private enum PasswordRead {
+        case taken
+        /// A password typed or a setting taken meanwhile is newer.
+        case overtaken
+        /// Keychain would ask the user.
+        case needsDialog
+    }
 
     /// - Parameters:
     ///   - machines: The servers, their settings and their clients.
@@ -136,21 +174,29 @@ package final class AgentProxyStore {
     /// reads its password; then follows its Claude Code settings, reads the servers' passwords once the servers are
     /// loaded, and sends each server that answers its proxy.
     ///
+    /// This Mac's password is read without a dialog: the start goes on, the agents' files are written without it, and
+    /// a password Keychain asks the user for comes after, the files written again then. No server gets its proxy
+    /// before the passwords are read.
+    ///
     /// - Parameter setting: This Mac's setting in Drakkar's settings; `nil` before the first start of the feature.
     package func start(_ setting: MacProxySetting?) async {
         guard !isStarted else { return }
         isStarted = true
-        claudeSettingsProxy = await readClaudeSettingsProxy()
+        await takeClaudeSettings()
+        var asksForMacPassword = false
         if let setting {
             mac = setting
             // Read on None too: a switch to Custom takes it at once.
-            if !setting.fields.user.isEmpty { await loadMacPassword() }
+            if !setting.fields.user.isEmpty {
+                asksForMacPassword = await loadMacPassword(dialogs: false) == .needsDialog
+            }
         } else {
             await importClaudeSettingsProxy()
         }
         applyMac(notify: false)
         follow()
         loading = Task { [weak self] in
+            if asksForMacPassword, await self?.loadMacPassword(dialogs: true) == .taken { self?.applyMac(notify: true) }
             await self?.machines.serversLoaded()
             await self?.loadServerPasswords()
             // Re-check after await: stopped meanwhile, nothing goes.
@@ -191,15 +237,23 @@ package final class AgentProxyStore {
 
     /// Reads This Mac's password from Keychain.
     ///
-    /// - Returns: Whether it was taken: a password typed or a setting taken meanwhile is newer.
-    @discardableResult
-    private func loadMacPassword() async -> Bool {
+    /// - Parameter dialogs: Whether Keychain may ask the user; without, a read that would ask leaves the password.
+    /// - Returns: How the read went.
+    private func loadMacPassword(dialogs: Bool) async -> PasswordRead {
         let version = macPasswordVersion
-        let password = await MacAgentProxy.password(of: MacAgentProxy.macAccount, in: services.keychain)
+        let keychain = dialogs ? services.keychain : services.keychain.refusingDialogs()
+        let password: String
+        do throws(KeychainError) {
+            password = try await keychain.value(of: MacAgentProxy.macAccount) ?? ""
+        } catch {
+            if !dialogs, error != .notText { return .needsDialog }
+            Self.log.error("A proxy's password was not read", error: error, context: MacAgentProxy.macAccount)
+            password = ""
+        }
         // Re-check after await: a newer password wins over the one read.
-        guard version == macPasswordVersion else { return false }
+        guard version == macPasswordVersion else { return .overtaken }
         macPassword = password
-        return true
+        return .taken
     }
 
     private func loadServerPasswords() async {
@@ -226,10 +280,11 @@ package final class AgentProxyStore {
         AgentProxyResolution.mac(mode: mac.mode, custom: macCustom)
     }
 
-    /// What This Mac's agents use: Drakkar's, else on None the one of its Claude Code settings; what This Mac's check
-    /// goes through.
+    /// What This Mac's agents use: Drakkar's, else on None the one of its Claude Code settings, else the one of the
+    /// environment they start in; what This Mac's check goes through.
     package var macAgentsProxy: AgentProxy? {
-        mac.mode == .none ? claudeSettingsProxy : macProxy
+        guard mac.mode == .none else { return macProxy }
+        return claudeSettingsProxy ?? ClaudeSettingsProxy.proxy(fromEnvironment: services.environment)
     }
 
     /// The server's setting; Same as This Mac when it has none.
@@ -258,11 +313,12 @@ package final class AgentProxyStore {
         )
     }
 
-    /// Where the check of `machine` stands; a server that does not answer waits for its connection.
+    /// Where the check of `machine` stands: a server whose host refused its proxy says so until it takes one, and
+    /// one that does not answer waits for its connection.
     package func checkState(of machine: ProxyMachine) -> AgentProxyCheckState? {
-        if case .server(let name) = machine, machines.reached[name] == nil, checks[machine] != .checking {
-            return machines.server(named: name) == nil ? nil : .waitsForConnection
-        }
+        guard case .server(let name) = machine, checks[machine] != .checking else { return checks[machine] }
+        if let failure = undelivered[name] { return .notApplied(reason: failure.reason) }
+        if machines.reached[name] == nil { return machines.server(named: name) == nil ? nil : .waitsForConnection }
         return checks[machine]
     }
 
@@ -339,6 +395,7 @@ package final class AgentProxyStore {
         guard let setting, setting != mac else { return }
         let userChanged = setting.fields.user != mac.fields.user
         mac = setting
+        forgetMacCheck()
         guard userChanged else {
             applyMac(notify: true)
             sendToSame()
@@ -347,7 +404,7 @@ package final class AgentProxyStore {
         // Another user has another password: what Keychain holds now, unless a newer one comes first.
         macPasswordVersion += 1
         Task { [weak self] in
-            guard let self, await loadMacPassword() else { return }
+            guard let self, await loadMacPassword(dialogs: true) == .taken else { return }
             applyMac(notify: true)
             sendToSame()
         }
@@ -355,11 +412,15 @@ package final class AgentProxyStore {
 
     private func macChanged() {
         save(mac)
-        // The last check was of another proxy.
-        checking.removeValue(forKey: .thisMac)?.cancel()
-        checks[.thisMac] = nil
+        forgetMacCheck()
         applyMac(notify: true)
         sendToSame()
+    }
+
+    /// Drops This Mac's last check: it was of another proxy.
+    private func forgetMacCheck() {
+        checking.removeValue(forKey: .thisMac)?.cancel()
+        checks[.thisMac] = nil
     }
 
     private func serverChanged(_ name: String) {
@@ -368,11 +429,13 @@ package final class AgentProxyStore {
         send(name, changed: true)
     }
 
-    /// Takes ``macProxy`` as what This Mac's agents start with, telling the app when it changed.
+    /// Takes ``macProxy`` as what This Mac's agents start with, telling the app when it changed; on None, the
+    /// exceptions of its Claude Code settings, which their files keep, too.
     private func applyMac(notify: Bool) {
         let proxy = macProxy
-        guard proxy != appliedMacProxy else { return }
-        appliedMacProxy = proxy
+        let applied = AppliedMac(proxy: proxy, noProxy: proxy == nil ? claudeSettingsNoProxy : [:])
+        guard applied != appliedMac else { return }
+        appliedMac = applied
         if notify { onMacProxyChange?() }
     }
 
@@ -410,6 +473,7 @@ package final class AgentProxyStore {
             keep("", for: MacAgentProxy.serverAccount(key))
         }
         for name in delivered.keys where !kept.contains(name) { delivered[name] = nil }
+        for name in undelivered.keys where !kept.contains(name) { undelivered[name] = nil }
         for machine in checks.keys {
             if case .server(let name) = machine, !kept.contains(name) { checks[machine] = nil }
         }
@@ -429,17 +493,21 @@ package final class AgentProxyStore {
             keep("", for: MacAgentProxy.serverAccount(key))
         }
         delivered[server.name] = nil
+        undelivered[server.name] = nil
         reached.remove(server.name)
         checking.removeValue(forKey: .server(server.name))?.cancel()
         checks[.server(server.name)] = nil
     }
 
-    /// The server named `old` is named `new` now.
+    /// The server named `old` is named `new` now: the sends and checks under way go on under the new name.
     package func renamed(_ old: String, to new: String) {
         if let key = passwordKeys.removeValue(forKey: old) { passwordKeys[new] = key }
         if let value = delivered.removeValue(forKey: old) { delivered[new] = value }
+        if let value = undelivered.removeValue(forKey: old) { undelivered[new] = value }
+        if let task = sending.removeValue(forKey: old) { sending[new] = task }
         if reached.remove(old) != nil { reached.insert(new) }
         if let state = checks.removeValue(forKey: .server(old)) { checks[.server(new)] = state }
+        if let task = checking.removeValue(forKey: .server(old)) { checking[.server(new)] = task }
     }
 
     /// Gives the server named `name` its proxy through `client`, after the reading of the passwords and any send under
@@ -449,7 +517,9 @@ package final class AgentProxyStore {
     /// the server answers in the list.
     package func give(_ name: String, through client: HostClient) async {
         await loading?.value
-        await enqueue(name) { [weak self] in await self?.deliver(name, through: client, changed: false) }.value
+        // Re-check after await: the server may have been renamed meanwhile.
+        let name = serverName(of: client) ?? name
+        await enqueue(name) { [weak self] in _ = await self?.deliver(name, through: client, changed: false) }.value
     }
 
     /// Sends the server named `name` its proxy now, after any send under way, then checks it there.
@@ -458,8 +528,8 @@ package final class AgentProxyStore {
     ///   - name: The server.
     ///   - changed: Whether the proxy changed, rather than the server connected.
     private func send(_ name: String, changed: Bool) {
-        guard isReady, machines.reached[name] != nil else { return }
-        enqueue(name) { [weak self] in await self?.deliver(name, through: nil, changed: changed) }
+        guard isReady, let client = answering(name) else { return }
+        enqueue(name) { [weak self] in _ = await self?.deliver(name, through: client, changed: changed) }
     }
 
     /// Runs `work` after the send under way to the server named `name`: the host takes the proxies in the order they
@@ -475,27 +545,45 @@ package final class AgentProxyStore {
         return task
     }
 
-    /// Sends the server named `name` what it gets now.
+    /// Sends the server what it gets now through `client`, then checks it there while its host answers.
+    ///
+    /// A host that refuses it leaves the server ``AgentProxyCheckState/notApplied(reason:)`` until one is taken.
     ///
     /// - Parameters:
-    ///   - name: The server.
-    ///   - given: The client to send through; `nil` takes the server's while its host answers.
+    ///   - name: The server's name when the send was asked; the client's server goes by its name now.
+    ///   - client: The client of the server's host.
     ///   - changed: Whether the proxy changed, rather than the server connected.
-    private func deliver(_ name: String, through given: HostClient?, changed: Bool) async {
-        guard !Task.isCancelled, let client = given ?? answering(name) else { return }
+    /// - Returns: Whether the host took it and the check started.
+    private func deliver(_ name: String, through client: HostClient, changed: Bool) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        let name = serverName(of: client) ?? name
         let proxy = resolved(ofServer: name).proxy
+        let changed = changed || undelivered[name]?.changed == true
+        let refusal: HostError?
         do throws(HostError) {
             try await HostClaudeSetup(client: client).setProxy(proxy)
+            refusal = nil
         } catch {
-            Self.log.error("A server did not take its proxy: \(error.kind)", detail: name)
-            return
+            refusal = error
         }
         // Re-check after await: the server may have gone, been renamed or connected anew.
-        guard answering(name) === client else { return }
-        let before = delivered[name]
-        delivered[name] = .some(proxy)
-        if changed, before != .some(proxy) { onServerProxyChange?(name) }
-        check(.server(name))
+        let now = serverName(of: client) ?? name
+        guard machines.server(named: now) != nil else { return false }
+        if let refusal {
+            Self.log.error("A server did not take its proxy: \(refusal.kind)", detail: now)
+            guard refusal != .cancelled else { return false }
+            undelivered[now] = Undelivered(reason: refusal.words, changed: changed)
+            checks[.server(now)] = nil
+            checking[.server(now)] = nil
+            return false
+        }
+        undelivered[now] = nil
+        guard answering(now) === client else { return false }
+        let before = delivered[now]
+        delivered[now] = .some(proxy)
+        if changed, before != .some(proxy) { onServerProxyChange?(now) }
+        runCheck(.server(now))
+        return true
     }
 
     /// The client of the server named `name` while its host answers.
@@ -504,10 +592,51 @@ package final class AgentProxyStore {
         return machines.link(of: name)?.client
     }
 
+    /// The name the server of `client` goes by now; `nil` when it is not in the list.
+    private func serverName(of client: HostClient) -> String? {
+        machines.servers.first { machines.link(of: $0.name)?.client === client }?.name
+    }
+
     // MARK: - Checks
 
     /// Checks the proxy of `machine` where its agents run: This Mac's here, a server's from its host.
+    ///
+    /// A server's check goes in its queue after the sends asked before it, and sends the proxy first when its host
+    /// does not hold what it gets now: a check right after a change is of the new proxy.
     package func check(_ machine: ProxyMachine) {
+        guard case .server(let name) = machine else {
+            runCheck(machine)
+            return
+        }
+        checking[machine]?.cancel()
+        guard let client = answering(name) else {
+            checks[machine] = nil
+            checking[machine] = nil
+            return
+        }
+        checks[machine] = .checking
+        checking[machine] = enqueue(name) { [weak self] in await self?.checkInQueue(name, through: client) }
+    }
+
+    /// The check of a server in its queue: the proxy sent first unless its host holds it, then the check.
+    private func checkInQueue(_ name: String, through client: HostClient) async {
+        await loading?.value
+        guard !Task.isCancelled, isReady, let name = serverName(of: client) else { return }
+        let held = undelivered[name] == nil && delivered[name] == .some(resolved(ofServer: name).proxy)
+        if held {
+            runCheck(.server(name))
+            return
+        }
+        // Re-check after await: a newer check or change took over meanwhile and leaves its own state.
+        guard !(await deliver(name, through: client, changed: false)), !Task.isCancelled,
+            let now = serverName(of: client), checks[.server(now)] == .checking
+        else { return }
+        checks[.server(now)] = nil
+        checking[.server(now)] = nil
+    }
+
+    /// Runs the check of `machine` now.
+    private func runCheck(_ machine: ProxyMachine) {
         checking[machine]?.cancel()
         checks[machine] = .checking
         let task: Task<Void, Never>
@@ -523,19 +652,25 @@ package final class AgentProxyStore {
         case .server(let name):
             guard let client = answering(name) else {
                 checks[machine] = nil
+                checking[machine] = nil
                 return
             }
             task = Task { [weak self] in
+                let result: AgentProxyCheck?
                 do throws(HostError) {
-                    let result = try await HostClaudeSetup(client: client).checkProxy()
-                    guard !Task.isCancelled else { return }
-                    self?.checked(machine, result)
+                    result = try await HostClaudeSetup(client: client).checkProxy()
                 } catch {
-                    guard !Task.isCancelled else { return }
-                    // A server that dropped checks once it is back.
-                    self?.checks[machine] = nil
-                    self?.checking[machine] = nil
+                    result = nil
                 }
+                // Re-check after await: the server may have been renamed or removed meanwhile.
+                guard !Task.isCancelled, let self, let name = serverName(of: client) else { return }
+                guard let result else {
+                    // A server that dropped checks once it is back.
+                    checks[.server(name)] = nil
+                    checking[.server(name)] = nil
+                    return
+                }
+                checked(.server(name), result)
             }
         }
         checking[machine] = task
@@ -548,8 +683,19 @@ package final class AgentProxyStore {
 
     // MARK: - This Mac's Claude Code settings
 
-    private func readClaudeSettingsProxy() async -> AgentProxy? {
-        await services.readClaudeSettings().flatMap(ClaudeSettingsProxy.proxy(fromSettings:))
+    /// Reads This Mac's Claude Code settings: their proxy, and their exceptions.
+    ///
+    /// - Returns: Whether either changed.
+    @discardableResult
+    private func takeClaudeSettings() async -> Bool {
+        let data = await services.readClaudeSettings()
+        let proxy = data.flatMap(ClaudeSettingsProxy.proxy(fromSettings:))
+        let noProxy = (data.map(ClaudeSettingsEnvironment.variables(fromSettings:)) ?? [:])
+            .filter { NoProxy.names.contains($0.key) }
+        guard proxy != claudeSettingsProxy || noProxy != claudeSettingsNoProxy else { return false }
+        claudeSettingsProxy = proxy
+        claudeSettingsNoProxy = noProxy
+        return true
     }
 
     /// Follows This Mac's Claude Code settings: a proxy there that changed goes to the servers it reaches.
@@ -568,10 +714,10 @@ package final class AgentProxyStore {
     }
 
     private func claudeSettingsChanged() async {
-        let proxy = await readClaudeSettingsProxy()
-        guard proxy != claudeSettingsProxy else { return }
-        claudeSettingsProxy = proxy
-        guard mac.mode == .none else { return }
+        guard await takeClaudeSettings(), mac.mode == .none else { return }
+        // This Mac's agents went by them: its check was of the way before, and their files keep the exceptions.
+        forgetMacCheck()
+        applyMac(notify: true)
         sendToSame()
     }
 }
