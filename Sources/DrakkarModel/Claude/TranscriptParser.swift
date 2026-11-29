@@ -69,7 +69,7 @@ package struct TranscriptParser: Sendable {
     /// Feeds one complete line.
     package mutating func consume(line: Data) {
         guard let record = JSONDecoder.decodeLine(TranscriptRecord.self, from: line) else { return }
-        // Subagent records live in their own files now; older versions mixed them into the main one.
+        // Subagent records live in their own files; older Claude Code versions mixed them into the main one.
         guard !record.isSidechain else { return }
         if let uuid = record.uuid {
             if positions[uuid] != nil || unresolved.remove(uuid) != nil {

@@ -674,7 +674,7 @@ final class HitList: FlippedView {
             rowElements = nil
             NSAccessibility.post(element: self, notification: .layoutChanged)
             // Rows are coloured when first drawn and kept until the hits change: a broad search
-            // finds thousands, and colouring them all at once held up typing.
+            // finds thousands, and colouring them all at once holds up typing.
             rendered = [:]
             selectedRow = nil
         }

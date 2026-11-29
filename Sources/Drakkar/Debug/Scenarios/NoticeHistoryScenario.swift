@@ -114,7 +114,6 @@ enum NoticeHistoryScenario {
         try ScenarioCheckFailure.requireEqual(scroll.contentView.bounds.minY, 0, "the scroll position")
 
         let lines = content.subviews.filter { $0 is Surface && !($0 is NoticeView) }
-        // A line between each two rows.
         try ScenarioCheckFailure.requireEqual(lines.count, rows.count - 1, "the lines between the rows")
 
         // form's claude finished too, in a tab of its own.

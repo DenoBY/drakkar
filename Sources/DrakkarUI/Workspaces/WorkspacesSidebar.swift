@@ -474,7 +474,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 ? Theme.Color.statusWaiting : (isCurrent ? Theme.Color.textBody : Theme.Color.textMuted),
             isCurrent: isCurrent,
             diff: workspace.isMerged ? (0, 0) : (workspace.additions, workspace.deletions),
-            // No tooltip on a workspace row.
             hint: nil
         )
         content.context = project.contextMeter(for: workspace)

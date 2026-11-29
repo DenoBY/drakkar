@@ -169,7 +169,7 @@ package struct PanelSizes: Sendable, Hashable, Codable {
     /// Where the user left the Scratch window and how large they made it; `nil` keeps its default frame.
     package var scratchWindow: ScratchWindowSavedFrame?
 
-    // `reviewFilesWidth` of the Review tab's column is gone with the tab and ignored when read.
+    // A `reviewFilesWidth` in older files sizes no column and is ignored when read.
     private enum CodingKeys: String, CodingKey {
         case sidebarWidth, filesPanelWidth, gitLogHeight, gitTreeWidth, gitTreeHidden, gitDetailsWidth
         case gitCommitFilesShare

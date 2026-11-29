@@ -230,7 +230,6 @@ enum WorkspaceScenario {
             let row = try s.ui.workspaceRow(name, in: window)
             try s.check(row.isAccessibilitySelected(), "the \(name) row lit, its tab in front", got: "not lit")
             try s.check(!(try mainRow(in: window, s: s).isAccessibilitySelected()), "the main row not lit", got: "lit")
-            // No tooltip on a workspace row.
             try s.check(row.toolTip == nil, "no tooltip on the row", got: row.toolTip ?? "")
         }
 

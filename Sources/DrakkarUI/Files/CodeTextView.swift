@@ -794,7 +794,6 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         if Self.isCommandOnly(flags), let offset = character(under: convert(event.locationInWindow, from: nil)),
             commands?.codeViewCommandClick(at: offset) == true
         {
-            // The caret goes to the click.
             setSelectedRange(NSRange(location: offset, length: 0))
             return
         }

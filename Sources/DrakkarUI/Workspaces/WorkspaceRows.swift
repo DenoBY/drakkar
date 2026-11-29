@@ -423,7 +423,7 @@ package final class WorkspaceRowView: Surface {
 
     // Only a press that starts here as a single click opens the row. A double-click on a picker
     // row or Welcome's Open opens the project on its first click; the second one lands on this
-    // project's rows, drawn under the pointer meanwhile, and opened a tab nobody asked for.
+    // project's rows, drawn under the pointer meanwhile, and would open a tab nobody asked for.
     // ⌃-click is a right click on the Mac: it opens the menu instead.
     override package func mouseDown(with event: NSEvent) {
         let isMenuClick = event.modifierFlags.contains(.control)

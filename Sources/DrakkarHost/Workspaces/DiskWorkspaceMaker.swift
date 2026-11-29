@@ -187,7 +187,7 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
         guard let parent, let file = try? await git.gitPath(DrakkarWorktreeMarker.fileName, in: parent) else {
             return nil
         }
-        // Without the id the child is matched by path, as before markers kept it; not worth failing for.
+        // Without the id the child is matched by path; not worth failing for.
         return WorktreeMarkers.read(at: file, log: platform.log)?.id
     }
 

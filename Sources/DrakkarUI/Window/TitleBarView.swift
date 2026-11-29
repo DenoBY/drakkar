@@ -192,7 +192,6 @@ package final class TitleBarView: Surface {
         // The bottom divider is not part of the bar.
         let height = bounds.height - 1
         let buttonTop = (height - Dims.button) / 2
-        // Native full screen hides the window buttons, so their room is dropped.
         let isFullScreen = window?.styleMask.contains(.fullScreen) ?? false
         // Full screen hides the window buttons: the first tab starts at the edge.
         let lightsWidth =

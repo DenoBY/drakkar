@@ -215,7 +215,7 @@ extension ProjectStore {
         } catch {
             Self.log.error("Renaming a marker's branch failed", error: error)
         }
-        // Re-check after await: a list read during the write holds the old marker.
+        // Again after the marker's write: a list read during it holds the old marker.
         workspaceGeneration += 1
         scheduleRefresh()
     }

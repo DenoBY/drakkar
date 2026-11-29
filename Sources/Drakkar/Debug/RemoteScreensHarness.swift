@@ -492,7 +492,7 @@ final class RemoteScreensHarness {
         let items = store.inbox.visibleItems
         for item in items.prefix(2) { marks.places[.inboxItem(item.id.uuidString)] = "dev-1" }
         if let last = items.last, items.count > 2 { marks.places[.inboxItem(last.id.uuidString)] = "home-server" }
-        // The card shows a server's item, as block 16 of the draft: its machine after the project.
+        // The card shows a server's item: its machine after the project.
         if let first = items.first { store.inbox.select(first.id) }
         if state == "remote-inbox-filter" {
             marks.filters[.inbox] = "dev-1"

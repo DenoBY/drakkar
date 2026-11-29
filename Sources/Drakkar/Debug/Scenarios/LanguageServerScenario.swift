@@ -310,7 +310,7 @@ enum LanguageServerScenario {
         }
         await s.shot("long", of: window)
 
-        // The whole class and the right margin after column 120 on screen, as in the approved design.
+        // The whole class and the right margin after column 120 on screen.
         try await s.useWholeScreen(window)
         try await s.step("Click \(phpFile) in the tree") {
             try s.user.press(try s.ui.treeRow(phpFile, in: window))

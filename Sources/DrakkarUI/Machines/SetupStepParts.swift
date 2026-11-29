@@ -252,8 +252,8 @@ struct SetupGitKey: View {
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
-        // The name over the key's block, which takes the whole width: beside it the name floated at the block's top
-        // edge, above the key's first line.
+        // The name over the key's block, which takes the whole width: beside it, the name would float at the block's
+        // top edge, above the key's first line.
         VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
             HStack(spacing: DesignTokens.Space.s6) {
                 MachineIcon(icon: .key)
@@ -291,7 +291,8 @@ struct SetupGitKey: View {
     private func hostingRow(_ hosting: GitHosting) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             hostingLine(hosting)
-            // Why git refused, under the row at its whole width: in the row's column it broke into a narrow tower.
+            // Why git refused, under the row at its whole width: in the row's column it would break into a narrow
+            // tower.
             if case .denied(let reason) = hosting.access, !reason.isEmpty {
                 CommandBox(text: reason)
                     .padding(.horizontal, DesignTokens.Space.s12)

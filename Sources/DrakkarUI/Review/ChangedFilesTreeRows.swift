@@ -347,7 +347,8 @@ final class TreeRowPainter {
     private func parts(_ look: TreeRowLook, width: CGFloat, height: CGFloat) -> [Part] {
         var x = Self.rowStart(look.depth)
         let widths = widths(look)
-        // UNVERSIONED starts where the section's heading does, its chevron at the right: in front, it read as a folder.
+        // UNVERSIONED starts where the section's heading does, its chevron at the right: in front, it would read
+        // as a folder.
         if look.kind == .group {
             let chevronX = width - ReviewMetrics.fileRowTrailing - ReviewMetrics.chevron
             let chevron = look.folds.map { [Part.chevron(open: $0, x: chevronX)] } ?? []

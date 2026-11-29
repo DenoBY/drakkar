@@ -483,7 +483,7 @@ package final class AutomationsStore {
     /// - Throws: `AutomationActionError.refused` when the request could not be written.
     package func stop(_ run: UUID) async throws(AutomationActionError) {
         guard let services else { throw .noSuchAutomation }
-        // A run not listed is this Mac's, as before servers.
+        // A run not listed is this Mac's.
         var host = services.host
         if let listed = running.first(where: { $0.id == run }) {
             host = try home(ofAutomation: listed.automationID).host

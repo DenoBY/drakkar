@@ -263,7 +263,7 @@ enum AgentFileCopies {
                 platform.log.error("Copying the agent files failed", detail: result.stderrText)
             }
         } catch {
-            // The agent in the workspace then runs without the ignored instructions, as before the copies.
+            // The agent in the workspace then runs without the ignored instructions.
             platform.log.error("Copying the agent files failed", detail: String(describing: error))
         }
     }

@@ -29,7 +29,6 @@ final class AgentFileConflictBar: Surface {
     func show(_ conflict: AgentFileConflict, base: String, copy: String) {
         let sentence = AgentFileWording.notCarried(conflict, base: base)
         let small = DesignTokens.Text.small.nsFont
-        // The file in mono at the sentence's size.
         let mono = DesignTokens.Text.monoSmall.resized(to: DesignTokens.Text.small.size)
         let text = NSMutableAttributedString(
             attributedString: GitFormat.text(sentence.lead, small, Theme.Color.textPrimary)

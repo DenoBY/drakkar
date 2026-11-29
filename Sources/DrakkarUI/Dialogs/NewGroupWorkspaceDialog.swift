@@ -494,7 +494,6 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         }
         y += Dims.groupGap
 
-        // Projects.
         set(projectsLabel, NSRect(x: inset, y: y, width: Dims.branchLabelWidth, height: Dims.line))
         let countWidth = min(projectsCount.fittingWidth, inner - Dims.branchLabelWidth)
         set(projectsCount, NSRect(x: width - inset - countWidth, y: y, width: countWidth, height: Dims.line))

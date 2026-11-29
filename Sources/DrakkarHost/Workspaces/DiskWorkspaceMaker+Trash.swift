@@ -58,7 +58,7 @@ extension DiskWorkspaceMaker {
                 branchChoices: choices
             )
         } catch {
-            // Without the gitdirs nothing can be put back; Delete erases as it did before the trash.
+            // Without the gitdirs nothing can be put back: Delete erases the folder.
             platform.log.error("Trash unavailable, erasing", detail: String(describing: error))
             return nil
         }

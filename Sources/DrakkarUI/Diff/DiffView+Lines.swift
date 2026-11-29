@@ -650,7 +650,7 @@ extension DiffView {
     private func mouseUp(at point: NSPoint) {
         guard let current = drag else { return }
         drag = nil
-        // A plain click on a line number starts a note, as before the cursor existed.
+        // A plain click on a line number starts a note.
         guard current.inGutter, !current.picksRows, options.lines == .review, lineRow(at: point) == current.row,
             let line = rows[current.row].line
         else { return }

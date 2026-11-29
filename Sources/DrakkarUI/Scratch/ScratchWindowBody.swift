@@ -101,7 +101,6 @@ final class ScratchWindowBody: FlippedView {
             return
         }
         guard view.superview !== self else { return }
-        // Under the scroller.
         addSubview(view, positioned: .below, relativeTo: scroller)
         view.onScroll = { [weak self, weak view] byUser in
             guard let self, let view, self.terminal === view else { return }

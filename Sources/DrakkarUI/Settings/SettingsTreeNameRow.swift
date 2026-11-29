@@ -72,7 +72,7 @@ struct SettingsTreeNameRow: View {
         .frame(height: FlowsSettingsMetrics.treeNameHeight)
         .overlay(alignment: .bottom) { Theme.Color.accent.color.frame(height: 1) }
         // Not on appear: SwiftUI calls that before the field's AppKit view is in the window and drops the focus asked
-        // for then, so it stayed where it was, in Search settings.
+        // for then.
         .overlay { WindowArrival { isFocused = true } }
         .onSubmit {
             give()

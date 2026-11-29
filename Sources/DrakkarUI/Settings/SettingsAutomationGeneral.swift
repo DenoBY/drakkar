@@ -172,7 +172,6 @@ struct AutomationGeneralFields: View {
                     }()
                 )
             }
-        // A line between the machines and Connect a server….
         options[options.count - 1].isSeparated = true
         options.append(SettingsOption(id: Self.connectServer, label: "Connect a server…"))
         return AutomationFieldRow(label: "Where to run") {

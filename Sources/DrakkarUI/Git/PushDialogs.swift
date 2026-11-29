@@ -451,8 +451,8 @@ private final class PushBody: FlippedView, DialogBody {
         filesHeader.place(filesWhat, x: left, height: lineHeight, width: filesWhat.fittingWidth)
         left += filesWhat.fittingWidth + gap
         filesHeader.place(filesCount, x: left, height: lineHeight, width: filesCount.fittingWidth)
-        // The lines follow the count of files: right-aligned they stood short of the column of the files'
-        // counts, the buttons being in its way.
+        // The lines follow the count of files: right-aligned, they would stand short of the column of the
+        // files' counts, the buttons being in its way.
         left += filesCount.fittingWidth + gap
         filesHeader.place(filesTotals, x: left, height: lineHeight, width: filesTotals.fittingWidth)
         // The buttons pad themselves: they reach 6 points into the header's padding.

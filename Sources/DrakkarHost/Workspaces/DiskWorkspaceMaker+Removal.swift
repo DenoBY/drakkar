@@ -181,7 +181,7 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
         if let first = unconfirmed.first(where: { !DrakkarFolder.isSetAside($0) }) {
             return refusal(first, tornDown)
         }
-        // A rename that fails, such as across volumes, erases the folder as before: no Undo.
+        // A rename that fails, such as across volumes, erases the folder: no Undo.
         if var current = session, moveToTrash(worktree, session: &current) {
             session = current
             return .done
