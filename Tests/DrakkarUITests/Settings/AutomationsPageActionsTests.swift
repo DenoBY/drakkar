@@ -1,9 +1,11 @@
+import AppKit
 import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import DrakkarState
@@ -462,4 +464,62 @@ struct AutomationsPageActionsTests {
         #expect(store.entry(named: "API_KEY") != nil)
     }
 
+}
+
+@MainActor
+@Suite("⌘S in the editor of a file of Settings › Automations", .hangGuard)
+struct AutomationFileSaveKeyTests {
+    @Test("⌘S saves the typed text at once, the editor keeping the keys; over a file changed on disk it writes nothing")
+    func commandSSaves() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let prompt = AutomationsPage.promptFile
+        let entry = try #require(rig.automations.entry(slug: rig.slug))
+        rig.state.open(file: prompt, in: rig.slug)
+        let host = NSHostingView(
+            rootView: AutomationFileEditor(model: rig.ui.model, ui: rig.ui, entry: entry, path: prompt)
+        )
+        let window = Bench.window(with: host, size: NSSize(width: 620, height: 400))
+        let editor = await eventuallyRead { () -> CodeTextView? in
+            Bench.settle(window)
+            return FlowCodeEditorRig.find(CodeTextView.self, in: host).flatMap { $0.string == "Read." ? $0 : nil }
+        }
+        let text = try #require(editor)
+        window.makeFirstResponder(text)
+
+        text.insertText("Mine. ", replacementRange: NSRange(location: 0, length: 0))
+        #expect(window.performKeyEquivalent(with: try Self.commandS()))
+        #expect(await eventually { await rig.text(prompt) == "Mine. Read." })
+        #expect(window.firstResponder === text)
+
+        try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
+        text.insertText("More. ", replacementRange: NSRange(location: 0, length: 0))
+        #expect(window.performKeyEquivalent(with: try Self.commandS()))
+        #expect(await eventually { rig.conflict(prompt) != nil })
+        #expect(rig.conflict(prompt)?.kind == .changed("Theirs."))
+        let barShown = await eventually {
+            Bench.settle(window)
+            return FlowCodeEditorRig.find(ConflictBanner.self, in: host).map { !$0.isHidden } == true
+        }
+        #expect(barShown)
+        #expect(await rig.text(prompt) == "Theirs.")
+        #expect(text.string == "More. Mine. Read.")
+    }
+
+    private static func commandS() throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: .command,
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                characters: "s",
+                charactersIgnoringModifiers: "s",
+                isARepeat: false,
+                keyCode: 1
+            )
+        )
+    }
 }

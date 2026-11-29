@@ -7,7 +7,7 @@ import SwiftUI
 /// long lines wrapped, greyed `placeholder` while empty; with a `preview`, the switch between the code and its
 /// rendered Markdown.
 ///
-/// It saves its text through `save` as it loses focus and as it goes (another selection, the
+/// It saves its text through `save` on ⌘S, as it loses focus and as it goes (another selection, the
 /// page closing), never while typing; the caller gives it an `.id` per file, so a save always
 /// reaches the file it was opened for. With `disk`, it saves through that instead.
 struct FlowCodeEditor: View {
@@ -113,7 +113,7 @@ struct FlowCodeDisk {
 }
 
 /// A code view in a scroll view with the gutter, as the Files editor lays them out.
-final class FlowCodeView: NSView, NSTextViewDelegate {
+final class FlowCodeView: NSView, NSTextViewDelegate, CodeTextViewSaving {
     let textView = CodeTextView.make()
     var language: SyntaxLanguage?
     var save: ((String) -> Void)?
@@ -170,6 +170,7 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         // The text stops short of the scroller, which lies over the view; the caret line's band goes on to the edge.
         textView.textContainer?.widthTracksTextView = false
         textView.delegate = self
+        textView.commands = self
         for change in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
             NotificationCenter.default.addObserver(
                 self,
@@ -232,7 +233,8 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         coloring.reset(storage, language: language, semantic: [])
     }
 
-    /// Saves what the user typed since the last save; while the bar waits for an answer, nothing.
+    /// Saves what the user typed since the last save, as leaving the editor or ⌘S does; while the bar waits for an
+    /// answer, nothing.
     func saveIfChanged() {
         let text = textView.string
         guard textView.isEditable, text != known, disk?.conflict == nil else { return }
@@ -245,6 +247,10 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
             save?(text)
         }
         noteEdited()
+    }
+
+    func codeViewSave() {
+        saveIfChanged()
     }
 
     // MARK: - Disk

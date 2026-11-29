@@ -1,11 +1,17 @@
 import AppKit
 import DrakkarState
 
-/// Commands of the code view that its owner carries out.
+/// The command of the code view that every owner carries out.
 @MainActor
-protocol CodeTextViewCommands: AnyObject {
-    /// ⌘S.
+protocol CodeTextViewSaving: AnyObject {
+    /// ⌘S, as File › Save has it.
     func codeViewSave()
+}
+
+/// The rest of the code view's commands, which a file's editor carries out: an owner that only saves, as an editor
+/// of Settings, leaves the view's find, completion, definitions and the context menu's file items off.
+@MainActor
+protocol CodeTextViewCommands: CodeTextViewSaving {
     /// ⌘F; with `replace`, ⌘R.
     func codeViewFind(replace: Bool)
     /// ⌘G and ⇧⌘G.
@@ -84,7 +90,9 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         case rect(NSRect)
     }
 
-    weak var commands: (any CodeTextViewCommands)?
+    weak var commands: (any CodeTextViewSaving)?
+    /// The owner's commands besides saving; `nil` for an owner that only saves.
+    var fileCommands: (any CodeTextViewCommands)? { commands as? any CodeTextViewCommands }
     /// Controls floating over the text, such as the Markdown mode switch: the I-beam stays off them.
     var controlsOnTop: [NSView] = [] {
         didSet { window?.invalidateCursorRects(for: self) }
@@ -642,7 +650,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         let accepted = super.resignFirstResponder()
         if accepted {
             updateSelectionCaret(focused: false)
-            commands?.codeViewFocusLost()
+            fileCommands?.codeViewFocusLost()
         }
         return accepted
     }
@@ -673,12 +681,12 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     /// Edit › Find… (⌘F).
     package func findInFile(_ sender: Any?) {
-        commands?.codeViewFind(replace: false)
+        fileCommands?.codeViewFind(replace: false)
     }
 
     /// Edit › Replace… (⌘R).
     package func replaceInFile(_ sender: Any?) {
-        commands?.codeViewFind(replace: true)
+        fileCommands?.codeViewFind(replace: true)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -689,11 +697,11 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         case ("s", .command):
             commands?.codeViewSave()
         case ("f", .command):
-            commands?.codeViewFind(replace: false)
+            fileCommands?.codeViewFind(replace: false)
         case ("g", .command):
-            commands?.codeViewFindNext(backwards: false)
+            fileCommands?.codeViewFindNext(backwards: false)
         case ("g", [.command, .shift]):
-            commands?.codeViewFindNext(backwards: true)
+            fileCommands?.codeViewFindNext(backwards: true)
         default:
             return super.performKeyEquivalent(with: event)
         }
@@ -703,25 +711,25 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     override func keyDown(with event: NSEvent) {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         if flags == .control, event.charactersIgnoringModifiers == " " {
-            commands?.codeViewRequestCompletion()
+            fileCommands?.codeViewRequestCompletion()
             return
         }
         super.keyDown(with: event)
     }
 
     override func moveUp(_ sender: Any?) {
-        if commands?.codeViewCompletionKey(.up) == true { return }
+        if fileCommands?.codeViewCompletionKey(.up) == true { return }
         super.moveUp(sender)
     }
 
     override func moveDown(_ sender: Any?) {
-        if commands?.codeViewCompletionKey(.down) == true { return }
+        if fileCommands?.codeViewCompletionKey(.down) == true { return }
         super.moveDown(sender)
     }
 
     override func cancelOperation(_ sender: Any?) {
-        if commands?.codeViewCompletionKey(.cancel) == true { return }
-        if commands?.codeViewCancel() == true { return }
+        if fileCommands?.codeViewCompletionKey(.cancel) == true { return }
+        if fileCommands?.codeViewCancel() == true { return }
         // Not `super`: NSTextView's Esc starts autocompletion.
         if let caret = SelectionCaret.collapsed(selectedRange(), caret: selectionCaretOffset) {
             setSelectedRange(NSRange(location: caret, length: 0))
@@ -729,7 +737,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     override func insertNewline(_ sender: Any?) {
-        if commands?.codeViewCompletionKey(.accept) == true { return }
+        if fileCommands?.codeViewCompletionKey(.accept) == true { return }
         let text = string as NSString
         let caret = selectedRange().location
         let lineRange = text.lineRange(for: NSRange(location: caret, length: 0))
@@ -741,8 +749,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
 
     override func insertTab(_ sender: Any?) {
-        if commands?.codeViewCompletionKey(.tab) == true { return }
-        if commands?.codeViewNextPlaceholder() == true { return }
+        if fileCommands?.codeViewCompletionKey(.tab) == true { return }
+        if fileCommands?.codeViewNextPlaceholder() == true { return }
         let selection = selectedRange()
         if selection.length > 0, (string as NSString).substring(with: selection).contains("\n") {
             shiftLines(by: 1)
@@ -792,7 +800,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             return
         }
         if Self.isCommandOnly(flags), let offset = character(under: convert(event.locationInWindow, from: nil)),
-            commands?.codeViewCommandClick(at: offset) == true
+            fileCommands?.codeViewCommandClick(at: offset) == true
         {
             setSelectedRange(NSRange(location: offset, length: 0))
             return
@@ -838,10 +846,10 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     private func reportHover(flags: NSEvent.ModifierFlags, at windowPoint: NSPoint? = nil) {
         // Finding the character lays the text out on every move, and sizes a view without a
         // `minSize` down to the text: only an owner or a mark needs it.
-        guard commands != nil || !marks.isEmpty else { return }
+        guard fileCommands != nil || !marks.isEmpty else { return }
         let offset = character(underMouseAt: windowPoint)
         updateToolTip(at: offset)
-        commands?.codeViewHover(at: offset, isCommandDown: Self.isCommandOnly(flags))
+        fileCommands?.codeViewHover(at: offset, isCommandDown: Self.isCommandOnly(flags))
     }
 
     /// Finds the character under the mouse.
@@ -1057,7 +1065,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 
     /// Rows of the context menu: editing, finding, then the file.
     func contextMenuEntries() -> [MenuEntry] {
-        let context = commands?.codeViewMenuWillOpen()
+        let context = fileCommands?.codeViewMenuWillOpen()
         let hasSelection = selectedRange().length > 0
         let canPaste = NSPasteboard.general.canReadObject(forClasses: [NSString.self], options: nil)
         var entries: [MenuEntry] = [
@@ -1069,14 +1077,14 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
         if context?.hasDefinition == true {
             entries.append(
                 menuItem("Go to definition") {
-                    $0.commands?.codeViewGoToDefinition(at: $0.selectedRange().location)
+                    $0.fileCommands?.codeViewGoToDefinition(at: $0.selectedRange().location)
                 }
             )
         }
         entries += [
-            menuItem("Find…", key: "⌘F") { $0.commands?.codeViewFind(replace: false) },
+            menuItem("Find…", key: "⌘F") { $0.fileCommands?.codeViewFind(replace: false) },
             menuItem("Replace…", key: context?.replaceKeys, isEnabled: isEditable) {
-                $0.commands?.codeViewFind(replace: true)
+                $0.fileCommands?.codeViewFind(replace: true)
             },
         ]
         guard let context else { return entries }
@@ -1086,7 +1094,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             let hint = changed ? nil : "No changes in this file"
             entries.append(
                 menuItem("Open in Review", hint: hint, isEnabled: changed) {
-                    $0.commands?.codeViewOpenInReview()
+                    $0.fileCommands?.codeViewOpenInReview()
                 }
             )
         }
@@ -1115,7 +1123,7 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
 package extension NSTextView {
     /// Reports ⌘ held over a character as the mouse would, for the Files harness's `link` state.
     func reportCommandHover(at offset: Int) {
-        (self as? CodeTextView)?.commands?.codeViewHover(at: offset, isCommandDown: true)
+        (self as? CodeTextView)?.fileCommands?.codeViewHover(at: offset, isCommandDown: true)
     }
 
     /// The text ranges the code view strikes through as deprecated, for the scenarios: the line is

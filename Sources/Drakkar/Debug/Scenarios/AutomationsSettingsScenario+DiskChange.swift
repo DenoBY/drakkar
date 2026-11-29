@@ -12,8 +12,8 @@ extension AutomationsSettingsScenario {
 
     /// A file of the automation typed in while another program changes it.
     ///
-    /// The editor's save as it gives up the keys writes nothing, and the yellow bar of Files shows over it without
-    /// Show difference; Keep mine writes the typed text, Take the disk version shows the file on disk. Deleted under
+    /// The editor's save, by ⌘S or as it gives up the keys, writes nothing, and the yellow bar of Files shows over it
+    /// without Show difference; Keep mine writes the typed text, Take the disk version shows the file on disk. Deleted under
     /// the typed text, the file stays open with the bar, and Keep mine brings it back.
     static func fileChangedOnDisk(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
         let file = folder.appending(path: newFile)
@@ -34,7 +34,17 @@ extension AutomationsSettingsScenario {
             try requireNoBar(in: settings, s: s)
         }
 
-        try await clickRowToSave(s: s, settings: settings)
+        try await s.step("Press ⌘S", within: .seconds(30)) {
+            try s.user.press("s", .command, in: settings)
+        } expect: {
+            try s.check(
+                barMessage(in: settings, s: s) != nil,
+                "the yellow bar over the editor",
+                got: s.ui.summary(of: settings)
+            )
+            let editor = try s.ui.editorText(in: settings)
+            try s.check(settings.firstResponder === editor, "the keys still in the editor", got: "elsewhere")
+        }
         try await s.step("Look at the bar and the notices") {
         } expect: {
             try requireBar(changedOnDisk, buttons: ["Take the disk version", "Keep mine"], in: settings, s: s)
