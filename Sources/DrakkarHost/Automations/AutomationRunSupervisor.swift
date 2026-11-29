@@ -34,6 +34,7 @@ package struct AutomationRunSupervisor: Sendable {
     /// Runs the run to its end and settles it: its record, its Inbox items, and the notices of them for a scheduler.
     ///
     /// The run stops at its limit as in the scheduler's process, and at the first element of `stops`, for its cause.
+    /// The limit counts awake time from this process's start, and the time before it whole (``AutomationRunBudget``).
     ///
     /// - Parameters:
     ///   - id: The run.
@@ -50,10 +51,11 @@ package struct AutomationRunSupervisor: Sendable {
             return false
         }
         let state = RunState(context.run)
+        let budget = AutomationRunBudget(of: context.run, now: parts.now(), awake: parts.awake)
         let steps = steps
         let end = end
         let work = Task {
-            await steps.perform(context) { session in
+            await steps.perform(context, budget: budget) { session in
                 end.write(state.started(session))
             }
         }
@@ -64,9 +66,12 @@ package struct AutomationRunSupervisor: Sendable {
                 return
             }
         }
-        let spent = parts.now().timeIntervalSince(context.run.startedAt)
         let limit = Task {
-            try await Task.sleep(for: AutomationRunner.runLimit - .seconds(spent))
+            var left = budget.remaining
+            while left > .zero {
+                try await Task.sleep(for: left, clock: .suspending)
+                left = budget.remaining
+            }
             state.stop(.timeout)
             work.cancel()
         }

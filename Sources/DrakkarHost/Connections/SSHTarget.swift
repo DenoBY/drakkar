@@ -45,10 +45,13 @@ struct SSHTarget: Sendable, Hashable {
                 "-o", "UserKnownHostsFile=\"\(knownHosts)\"",
                 "-o", "GlobalKnownHostsFile=/dev/null",
                 "-o", "ConnectTimeout=\(Self.answerSeconds)",
-                "-p", "\(port)",
-                "-l", user,
-                "--", host, command,
-            ],
+            ]
+                + SSHExecTool.keepAliveOptions
+                + [
+                    "-p", "\(port)",
+                    "-l", user,
+                    "--", host, command,
+                ],
             environment: [
                 "PATH": "/usr/local/bin:/usr/bin:/bin",
                 "HOME": ProcessInfo.processInfo.environment["HOME"] ?? "/",

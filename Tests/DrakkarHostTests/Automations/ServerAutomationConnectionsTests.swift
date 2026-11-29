@@ -132,6 +132,8 @@ struct ServerAutomationConnectionsTests {
         )
         #expect(request.arguments.contains("/home/dev/.ssh/logs_ed25519"))
         #expect(request.arguments.contains("BatchMode=yes") && request.arguments.contains("StrictHostKeyChecking=yes"))
+        #expect(request.arguments.contains("ServerAliveInterval=15"))
+        #expect(request.arguments.contains("ServerAliveCountMax=3"))
         #expect(Array(request.arguments.suffix(3)) == ["--", "logs.example.com", "tail -n 5 app.log"])
         #expect(!request.inheritsEnvironment)
     }

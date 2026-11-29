@@ -186,11 +186,25 @@ final class FakeLaunchControl: LaunchControl {
     }
 }
 
+/// A machine whose wake the test sets: full until it says otherwise.
+final class FakeWakeState: WakeState {
+    private let full = Mutex(true)
+
+    var isFullyAwake: Bool {
+        get { full.withLock { $0 } }
+        set { full.withLock { $0 = newValue } }
+    }
+}
+
 /// A data folder with automations, a fake agent and a clock, on which the real runner and files work.
 final class AutomationRunnerFixture: Sendable {
     let temp: TempFolder
     let support: AppSupportFolder
     let clock = HandDateClock()
+    /// The machine's awake time, which the wall clock moves past while it sleeps.
+    let awakeClock = HandClock()
+    private let awakeStart: ContinuousClock.Instant
+    let wake = FakeWakeState()
     let agent = FakeHeadlessAgent()
     let banners = FakeBanners()
     let hold = RecordingSleepHold()
@@ -206,6 +220,7 @@ final class AutomationRunnerFixture: Sendable {
     init() throws {
         temp = try TempFolder()
         support = AppSupportFolder(url: try temp.folder("support"))
+        awakeStart = awakeClock.now
     }
 
     /// The automations' folders, as the host reads and writes them.
@@ -268,6 +283,8 @@ final class AutomationRunnerFixture: Sendable {
             agentPrograms: { [self] in settingsValue.withLock { $0.agentPaths } },
             program: program,
             now: { [self] in clock.now },
+            awake: { [self] in awakeClock.now - awakeStart },
+            wake: wake,
             timeZone: TimeZone(identifier: "UTC") ?? .current,
             log: DrakkarLog.silent
         )
@@ -354,6 +371,12 @@ final class AutomationRunnerFixture: Sendable {
     func items(of entry: AutomationEntry) throws -> [InboxItem] {
         let id = try id(of: entry)
         return inbox.all().filter { $0.automationID == id }
+    }
+
+    /// Moves both clocks on by `seconds` the machine was awake.
+    func passAwake(_ seconds: Int) {
+        clock.move(by: TimeInterval(seconds))
+        awakeClock.advance(by: .seconds(seconds))
     }
 
     /// Ticks at a whole hour after the start, past its first firing: the first tick only remembers the moment.

@@ -80,6 +80,7 @@ struct AutomationRunSteps: Sendable {
         var data: URL
         /// The user's environment, as the agent gets it; a script gets less.
         var environment: [String: String]
+        var budget: AutomationRunBudget
     }
 
     /// What the agent is told to do.
@@ -100,15 +101,17 @@ struct AutomationRunSteps: Sendable {
     ///
     /// - Parameters:
     ///   - context: What the run starts from.
+    ///   - budget: What the run has left of its limit, which each step's own timeout takes.
     ///   - onSession: Told the agent's session as soon as it is known.
     /// - Returns: How the steps ended.
     func perform(
         _ context: AutomationRunContext,
+        budget: AutomationRunBudget,
         onSession: @escaping @Sendable (String) async -> Void
     ) async -> AutomationRunOutcome {
         var outcome = AutomationRunOutcome()
         do {
-            try await run(context, into: &outcome, onSession: onSession)
+            try await run(context, budget: budget, into: &outcome, onSession: onSession)
         } catch StepEnd.nothingToDo {
             outcome.end = .nothingToDo
         } catch StepEnd.failed(let reason, let code) {
@@ -123,6 +126,7 @@ struct AutomationRunSteps: Sendable {
 
     private func run(
         _ context: AutomationRunContext,
+        budget: AutomationRunBudget,
         into outcome: inout AutomationRunOutcome,
         onSession: @escaping @Sendable (String) async -> Void
     ) async throws {
@@ -140,7 +144,7 @@ struct AutomationRunSteps: Sendable {
         }
         let environment = shell.merging([Self.bytecodeVariable: "1"]) { _, new in new }
         outcome.environment = environment
-        let place = Place(context: context, data: data, environment: environment)
+        let place = Place(context: context, data: data, environment: environment, budget: budget)
 
         var firstOutput: String?
         if resume == nil {
@@ -234,7 +238,7 @@ struct AutomationRunSteps: Sendable {
         let extra = try await scriptVariables(place, sshNames: await parts.connections.sshNames(of: automation))
         let result = try await runScript(
             script,
-            place.context,
+            place,
             environment: AutomationScriptEnvironment.variables(from: place.environment, sessions: parts.sessions)
                 .merging(extra) { _, new in new }
                 .merging(secrets.variables) { _, secret in secret },
@@ -264,7 +268,7 @@ struct AutomationRunSteps: Sendable {
             .merging(extra) { _, new in new }
         let result = try await runScript(
             script,
-            place.context,
+            place,
             environment: variables.merging(secrets.variables) { _, secret in secret },
             hiding: secrets.hidden.isEmpty ? nil : secrets,
             into: &outcome
@@ -304,11 +308,12 @@ struct AutomationRunSteps: Sendable {
     /// Runs one of the folder's scripts in the folder, by the path Allow covered.
     private func runScript(
         _ script: String,
-        _ context: AutomationRunContext,
+        _ place: Place,
         environment: [String: String],
         hiding secrets: AutomationScriptSecrets?,
         into outcome: inout AutomationRunOutcome
     ) async throws -> ProcessResult {
+        let context = place.context
         var variables = environment
         if let bin = variables.removeValue(forKey: AutomationScriptEnvironment.pathPrefix) {
             variables["PATH"] = [bin, variables["PATH"]].compactMap { $0 }.joined(separator: ":")
@@ -320,7 +325,7 @@ struct AutomationRunSteps: Sendable {
         request.environment = variables
         request.inheritsEnvironment = false
         request.stopsProcessGroup = true
-        request.timeout = remainingTime(of: context.run)
+        request.timeout = Self.timeout(of: place.budget)
 
         var result = ProcessResult(status: -1)
         do {
@@ -418,7 +423,7 @@ struct AutomationRunSteps: Sendable {
             environment: place.environment,
             secrets: try await secrets(of: automation, step: "The agent").variables,
             marks: [DrakkarEnvironment.automationRun: run.id.uuidString.lowercased()],
-            timeout: remainingTime(of: run)
+            timeout: Self.timeout(of: place.budget)
         )
     }
 
@@ -489,9 +494,11 @@ struct AutomationRunSteps: Sendable {
         }
     }
 
-    private func remainingTime(of run: AutomationRun) -> Duration {
-        let spent = parts.now().timeIntervalSince(run.startedAt)
-        return max(.seconds(1), AutomationRunner.runLimit - .seconds(spent))
+    /// The timeout of a step's process: what the run has left.
+    ///
+    /// The process's own clock stops while the Mac sleeps, as the budget's does.
+    private static func timeout(of budget: AutomationRunBudget) -> Duration {
+        max(.seconds(1), budget.remaining)
     }
 
     private static func plainPath(of folder: URL) -> String {

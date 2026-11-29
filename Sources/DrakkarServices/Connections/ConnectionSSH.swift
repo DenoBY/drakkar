@@ -581,6 +581,9 @@ package struct SSHConnectionRunner: Sendable {
                     "-o", "UserKnownHostsFile=\(hosts)",
                     "-o", "GlobalKnownHostsFile=/dev/null",
                     "-o", "ConnectTimeout=\(SSHKnownHosts.answerSeconds)",
+                ]
+                + SSHExecTool.keepAliveOptions
+                + [
                     "-p", "\(server.port)",
                     "-l", server.user,
                     "--", server.host, command,

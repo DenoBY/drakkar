@@ -90,7 +90,9 @@ package struct SpawnRunner: ProcessRunner {
         let stopper = Stopper(target: target, grace: request.terminationGrace)
         let timer = request.timeout.map { timeout in
             Task {
-                try await Task.sleep(for: timeout)
+                // Awake time, as a Mac's deadline of dispatch counts it: the time the machine was suspended is not the
+                // program's.
+                try await Task.sleep(for: timeout, clock: .suspending)
                 await stopper.stop(timedOut: true)
             }
         }

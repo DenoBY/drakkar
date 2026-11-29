@@ -60,6 +60,7 @@ enum MacAutomationParts {
             schedulerIsAlive: { AutomationBackgroundLock.isHeld(folder) },
             agentPrograms: { await settings().agentPaths },
             program: program,
+            wake: MacWakeState(),
             log: DarwinPlatform.log
         )
     }

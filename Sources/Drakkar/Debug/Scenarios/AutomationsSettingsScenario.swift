@@ -73,6 +73,7 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
             "Sources/DrakkarServices/Automations/",
             "Sources/DrakkarHost/Automations/",
+            "Sources/Drakkar/MacAutomationParts.swift",
             "Sources/DrakkarServices/Claude/Headless/",
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now (an icon) with the fake agent, "

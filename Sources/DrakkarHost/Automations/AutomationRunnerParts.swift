@@ -53,6 +53,11 @@ package struct AutomationRunnerParts: Sendable {
     /// The path of Drakkar's own program, which the agents' subcommands start from.
     package var program: String
     package var now: @Sendable () -> Date
+    /// The time the machine has been awake since a moment of its own, by a clock that stops while it sleeps: the runs'
+    /// limit counts it.
+    package var awake: @Sendable () -> Duration
+    /// Whether the machine is fully awake: a scheduled run waits out a Mac's dark wake.
+    package var wake: any WakeState
     package var calendar: Calendar
     /// The zone the schedules read when no Mac's clock is kept: the machine's own.
     package var timeZone: TimeZone
@@ -82,6 +87,8 @@ package struct AutomationRunnerParts: Sendable {
         agentPrograms: @escaping @Sendable () async -> [AgentKind: String] = { [:] },
         program: String,
         now: @escaping @Sendable () -> Date = { Date() },
+        awake: @escaping @Sendable () -> Duration = AutomationRunnerParts.suspendingAwake,
+        wake: any WakeState = AlwaysAwake(),
         calendar: Calendar = Calendar(identifier: .gregorian),
         timeZone: TimeZone = .current,
         log: DrakkarLog
@@ -106,10 +113,19 @@ package struct AutomationRunnerParts: Sendable {
         self.agentPrograms = agentPrograms
         self.program = program
         self.now = now
+        self.awake = awake
+        self.wake = wake
         self.calendar = calendar
         self.timeZone = timeZone
         self.log = log
     }
+
+    /// The awake time of the system's `SuspendingClock`, which stops while the machine sleeps.
+    package static let suspendingAwake: @Sendable () -> Duration = {
+        awakeOrigin.duration(to: SuspendingClock.now)
+    }
+
+    private static let awakeOrigin = SuspendingClock.now
 
     var places: AutomationPlaces { AutomationPlaces(folder: folder) }
 

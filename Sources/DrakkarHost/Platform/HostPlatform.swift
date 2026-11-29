@@ -177,6 +177,19 @@ package protocol SleepHold: Sendable {
     func release()
 }
 
+/// Tells whether the machine is up for the user's work, or only woke for a moment of the system's own.
+package protocol WakeState: Sendable {
+    /// False while a Mac is in a dark wake: it woke with its lid closed for maintenance and sleeps again in seconds.
+    var isFullyAwake: Bool { get }
+}
+
+/// A machine that is awake whenever it runs anything, as a server is.
+package struct AlwaysAwake: WakeState {
+    package init() {}
+
+    package var isFullyAwake: Bool { true }
+}
+
 /// The creation date of an item as `FileManager` reads it: on a Mac the file system's; on Linux Foundation may tell
 /// none, and the Linux platform reads the birth time itself.
 package enum FileCreationDate {

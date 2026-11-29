@@ -29,6 +29,8 @@ package actor AutomationRunner {
 
     private struct ActiveRun {
         var context: AutomationRunContext
+        /// What the run has left of its limit; `nil` for a run in its own process, which keeps its limit there.
+        var budget: AutomationRunBudget?
         /// The run's steps in this process, or the following of its own process.
         var task: Task<Void, Never>?
         var stopCause: AutomationRunStopCause?
@@ -371,6 +373,9 @@ package actor AutomationRunner {
         case .run(let moment):
             // Due until it ran: one that came during a run starts after it ends, if still within its limit.
             guard !isActive(automation.id), await !parts.connections.stands(automation) else { return }
+            // A Mac in a dark wake sleeps again within a minute and its network goes with it: the run waits, due,
+            // for the first tick of a full wake.
+            guard parts.wake.isFullyAwake else { return }
             await fire(entry, automation, firing: moment)
         }
     }
@@ -601,11 +606,12 @@ package actor AutomationRunner {
             await startProcess(of: context, automation, processes)
             return
         }
-        active[run.id] = ActiveRun(context: context)
+        let budget = AutomationRunBudget(of: run, now: parts.now(), awake: parts.awake)
+        active[run.id] = ActiveRun(context: context, budget: budget)
         let steps = steps
         let id = run.id
         active[run.id]?.task = Task {
-            let outcome = await steps.perform(context) { session in
+            let outcome = await steps.perform(context, budget: budget) { session in
                 await self.sessionStarted(session, of: id)
             }
             await self.runEnded(id, outcome: outcome)
@@ -666,12 +672,10 @@ package actor AutomationRunner {
         for id in active.keys { stop(id, cause) }
     }
 
-    /// Stops the runs of this process at their limit; a run's own process keeps its limit itself.
+    /// Stops the runs of this process at their limit, in awake time; a run's own process keeps its limit itself.
     private func stopOverdueRuns() {
-        let now = parts.now()
-        let limit = TimeInterval(Self.runLimit.components.seconds)
-        for (id, entry) in active where !entry.hasOwnProcess {
-            guard now.timeIntervalSince(entry.context.run.startedAt) >= limit else { continue }
+        for (id, entry) in active {
+            guard let budget = entry.budget, budget.remaining <= .zero else { continue }
             stop(id, .timeout)
         }
     }

@@ -310,10 +310,10 @@ struct AutomationRunnerTests {
         #expect(await eventually { fixture.agent.requests.count == 1 })
         #expect(fixture.agent.requests.first?.timeout == AutomationRunner.runLimit)
 
-        fixture.clock.move(by: 3599)
+        fixture.passAwake(3599)
         await runner.tick()
         #expect(await runner.activeRunIDs.count == 1)
-        fixture.clock.move(by: 2)
+        fixture.passAwake(2)
         await runner.tick()
         await runner.waitForRuns()
 
@@ -330,6 +330,55 @@ struct AutomationRunnerTests {
         #expect(reason == AutomationRunner.timeoutReason)
         #expect(code == RunFailureCode.timeout)
         #expect(code.flatMap(RunFailureExplanation.ofDrakkar)?.title == "Stopped: no result after 1 hour")
+    }
+
+    @Test("The time the Mac slept through a run does not count toward its limit")
+    func sleepIsNotCounted() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        fixture.agent.plan(FakeHeadlessAgent.hanging)
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        #expect(await eventually { fixture.agent.requests.count == 1 })
+        let run = try #require(await runner.activeRunIDs.first)
+
+        // Two hours with the lid closed, a few minutes of them awake.
+        fixture.clock.move(by: 7200)
+        fixture.awakeClock.advance(by: .seconds(300))
+        await runner.tick()
+        #expect(await runner.activeRunIDs == [run])
+        #expect(fixture.agent.requests.count == 1)
+
+        fixture.passAwake(3299)
+        await runner.tick()
+        #expect(await runner.activeRunIDs == [run])
+        fixture.passAwake(2)
+        await runner.tick()
+        await runner.waitForRuns()
+        let record = try #require(try fixture.records(of: entry).last)
+        #expect(record.id == run)
+        #expect(record.status == .failed)
+        #expect(record.reason == AutomationRunner.timeoutReason)
+    }
+
+    @Test("A scheduled run that falls due in a dark wake starts at the first tick of a full one")
+    func darkWake() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        let runner = fixture.runner()
+        fixture.wake.isFullyAwake = false
+        await fixture.tickUntilFiring(runner)
+        fixture.passAwake(30)
+        await runner.tick()
+        #expect(fixture.agent.requests.isEmpty)
+        #expect(try fixture.records(of: entry).isEmpty)
+
+        fixture.wake.isFullyAwake = true
+        fixture.passAwake(60)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.agent.requests.count == 1)
+        #expect(try fixture.records(of: entry).first?.status == .done)
     }
 
     @Test("The agent's own timeout reads the same, with the same code")

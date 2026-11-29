@@ -17,15 +17,41 @@ package enum SSHExecTool {
     /// The most of a command's output an agent gets back, its end.
     private static let outputLimit = 1 << 20
 
+    /// The keepalives of every `ssh` that runs a command.
+    ///
+    /// A connection that died while the Mac slept, or the network went, ends about 45 s into awake time with 255,
+    /// instead of hanging on a socket nothing answers until the agent's own limit drops the call. The host answers
+    /// keepalives for a command that prints nothing, so a slow one stays.
+    package static let keepAliveOptions = ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"]
+
+    /// What `ssh` writes when the connection broke under a command it had started.
+    private static let lostConnectionSigns = [
+        "Timeout, server ", "Connection reset by", "Broken pipe", "closed by remote host", "client_loop: ",
+    ]
+
+    /// What the agent is told of a command whose connection broke.
+    package static let lostConnectionWords =
+        "The SSH connection was lost before the command ended, so it may have run only in part. Try again."
+
     /// The text an agent gets from a command: its output, cut to the end when long, and its status when not 0.
     package static func answer(to result: ProcessResult) -> MCPToolResult {
         var output = (result.stdout + result.stderr)
         if output.count > outputLimit { output = Data(output.suffix(outputLimit)) }
         let text = output.lossyUTF8
         guard result.succeeded else {
-            return .error(text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status).")
+            var words = text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status)."
+            if lostConnection(result) { words += "\n\(lostConnectionWords)" }
+            return .error(words)
         }
         return MCPToolResult(text: text)
+    }
+
+    /// Returns whether `ssh` ended because its connection broke, not because the command failed: it ends with 255
+    /// then, and says so on stderr.
+    package static func lostConnection(_ result: ProcessResult) -> Bool {
+        guard result.status == 255 else { return false }
+        let stderr = result.stderrText
+        return lostConnectionSigns.contains { stderr.contains($0) }
     }
 
     /// Returns the most time an agent may give a command, when it drops a tool call silent for `agentIdleLimit`.

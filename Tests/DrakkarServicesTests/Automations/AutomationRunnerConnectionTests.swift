@@ -202,6 +202,7 @@ struct AutomationRunnerConnectionTests {
         #expect(seen.arguments.contains("StrictHostKeyChecking=yes"))
         #expect(seen.arguments.contains("IdentitiesOnly=yes"))
         #expect(seen.arguments.contains("BatchMode=yes"))
+        #expect(seen.arguments.contains("ServerAliveInterval=15") && seen.arguments.contains("ServerAliveCountMax=3"))
         let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner()).file
         #expect(seen.arguments.contains("UserKnownHostsFile=\"\(hosts.path(percentEncoded: false))\""))
         #expect(Array(seen.arguments.suffix(3)) == ["--", "prod.example", "uptime"])
@@ -474,6 +475,34 @@ struct AutomationRunnerConnectionTests {
 
         #expect(result.isError)
         #expect(result.text.contains("1200 seconds"))
+    }
+
+    @Test("A connection lost under a command says so to the agent; a command's own 255 does not")
+    func sshLostConnection() async throws {
+        let fixture = try Fixture()
+        try await fixture.keychain.store("KEY", for: "prod/\(ConnectionSecrets.sshKeyName)")
+        _ = try await fixture.config.saveFromForm(Connection(name: "prod", kind: .ssh(stored)), replacing: nil)
+        let hosts = SSHKnownHosts(folder: fixture.support, processes: FakeProcessRunner())
+        try hosts.confirm([SSHHostKey(line: "[prod.example]:2222 ssh-ed25519 AAAA", fingerprint: "SHA256:x")])
+        let stderr = Mutex("Timeout, server prod.example not responding.\n")
+        let processes = FakeProcessRunner { _ in
+            ProcessResult(status: 255, stderr: Data(stderr.withLock { $0 }.utf8))
+        }
+        let runner = SSHConnectionRunner(folder: fixture.support, connections: fixture.config, processes: processes)
+
+        let lost = await Self.responder(of: runner).call("exec", ["command": "tail -f app.log"])
+        #expect(lost.isError)
+        #expect(lost.text.contains("not responding"))
+        #expect(lost.text.contains(SSHExecTool.lostConnectionWords))
+
+        stderr.withLock { $0 = "Connection reset by 203.0.113.7 port 10241\n" }
+        let reset = await Self.responder(of: runner).call("exec", ["command": "uptime"])
+        #expect(reset.text.contains(SSHExecTool.lostConnectionWords))
+
+        stderr.withLock { $0 = "deploy failed\n" }
+        let own = await Self.responder(of: runner).call("exec", ["command": "./deploy"])
+        #expect(own.isError)
+        #expect(!own.text.contains(SSHExecTool.lostConnectionWords))
     }
 
     @Test("ssh carries the run's label when its process has one, and nothing else from that environment")
