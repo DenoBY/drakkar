@@ -294,7 +294,7 @@ final class ConnectionsDialogs {
     }
 
     /// Whether `dialog` is still up: Cancel closes it at once, also while its action waits for Keychain, and then
-    /// nothing more is saved.
+    /// the store takes back what it wrote.
     private func isShown(_ dialog: ConnectionsDialog) -> Bool {
         shown?.dialog == dialog
     }
@@ -312,19 +312,20 @@ final class ConnectionsDialogs {
             connection.environment = input.environment
             return connection
         }
+        let isWanted = { [weak self] in self?.isShown(dialog) == true }
         if let folder { state.collapsedFolders.remove(folder) }
         switch input.mode {
         case .mcp:
-            var added: [Connection] = []
-            for server in input.servers.map(filed) {
-                for secret in server.secretNames {
-                    try await store.setValue(input.secretValues[secret] ?? "", for: secret, in: server.name)
-                }
-                guard isShown(dialog) else { break }
-                try await store.save(server, replacing: nil)
-                added.append(server)
+            let added = input.servers.map(filed).map { server in
+                ConnectionsStore.Addition(
+                    server,
+                    values: Dictionary(
+                        server.secretNames.map { ($0, input.secretValues[$0] ?? "") },
+                        uniquingKeysWith: { first, _ in first }
+                    )
+                )
             }
-            guard let first = added.first else { return }
+            guard let first = added.first?.connection, try await store.add(added, while: isWanted) else { return }
             state.select(first.name)
             let title = added.count > 1 ? "Added \(added.count)" : "\(first.name) added"
             tell(title, detail: ConnectionsPage.noticeOfTools)
@@ -332,9 +333,8 @@ final class ConnectionsDialogs {
             let made = try Self.checked { () throws(ConnectionConfigError) in try Connection.secret(name: input.name) }
             let secret = filed(made)
             // The value goes by the name the scripts see it under, the folder left out.
-            try await store.setValue(input.value, for: made.name, in: secret.name)
-            guard isShown(dialog) else { return }
-            try await store.save(secret, replacing: nil)
+            let addition = ConnectionsStore.Addition(secret, values: [made.name: input.value])
+            guard try await store.add([addition], while: isWanted) else { return }
             state.select(secret.name)
             tell("\(secret.name) added", detail: "Pick it for a script in an automation.")
         case .ssh:
@@ -350,13 +350,12 @@ final class ConnectionsDialogs {
                     )
                 }
             )
-            try await store.setSSHKey(
-                key == .pasted ? input.keyText : nil,
-                passphrase: input.passphrase,
-                in: server.name
+            let addition = ConnectionsStore.Addition.ssh(
+                server,
+                key: key == .pasted ? input.keyText : nil,
+                passphrase: input.passphrase
             )
-            guard isShown(dialog) else { return }
-            try await store.save(server, replacing: nil)
+            guard try await store.add([addition], while: isWanted) else { return }
             state.select(server.name)
             tell("\(server.name) added", detail: ConnectionsPage.noticeOfTools)
             // A host nobody trusted yet asks for its key now, while the user is here, not on an automation's first call.
@@ -374,12 +373,14 @@ final class ConnectionsDialogs {
         let key = input.key ?? .pasted
         var changed = server
         changed.key = Self.serverKey(key)
-        try await store.setSSHKey(key == .pasted ? input.keyText : nil, passphrase: input.passphrase, in: connection)
-        guard isShown(dialog) else { return }
         let saved = Connection(name: connection, kind: .ssh(changed), environment: shown?.environment)
-        try await store.save(saved, replacing: shown)
-        // What a test found was about the key before.
-        store.forgetTest(connection)
+        _ = try await store.changeKey(
+            key == .pasted ? input.keyText : nil,
+            passphrase: input.passphrase,
+            of: saved,
+            replacing: shown,
+            while: { [weak self] in self?.isShown(dialog) == true }
+        )
     }
 
     private static func serverKey(_ choice: ConnectionKeyChoice) -> SSHServer.Key {

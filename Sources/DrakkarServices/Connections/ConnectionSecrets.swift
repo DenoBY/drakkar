@@ -226,7 +226,7 @@ package struct ConnectionSecrets: Sendable {
     ///   - asking: Whether Keychain may ask the user; nobody asked for a read that runs by itself.
     /// - Returns: The values, by name.
     /// - Throws: `KeychainError` for the first value Keychain did not give.
-    func values(of names: [String], in connection: String, asking: Bool) async throws(KeychainError)
+    package func values(of names: [String], in connection: String, asking: Bool) async throws(KeychainError)
         -> [String: String]
     {
         let keychain = asking ? keychain : keychain.refusingDialogs()

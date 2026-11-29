@@ -6,7 +6,8 @@ import DrakkarUI
 import Foundation
 
 /// The branch button and git actions of a folder of several repositories: Update all projects ⌥⌘T pulls each
-/// project and tells how each went; New branch in all projects… makes one branch everywhere and the button
+/// project and tells how each went, the projects' other Git actions off while it runs and on as soon as it tells;
+/// New branch in all projects… makes one branch everywhere and the button
 /// names it; a project's submenu acts on that project alone, so the button reads `release +1`; the Git log
 /// opens a commit of a project in Review at the file clicked, read from that project's repository.
 enum MultiRepoGitScenario {
@@ -15,6 +16,8 @@ enum MultiRepoGitScenario {
     static let teammateSubject = "Describe web"
     static let allBranch = "release"
     static let webBranch = "hotfix"
+    /// A branch of web's besides main, whose actions Update all projects turns off.
+    static let webSideBranch = "docs"
 
     static let scenario = Scenario(
         block: .git,
@@ -33,13 +36,14 @@ enum MultiRepoGitScenario {
         ).adding(Scenarios.notices),
         summary:
             "A folder of api, infra and web, each with an origin: the button reads main; ⌥⌘T pulls web's new "
-            + "commit and the notice says Updated 1 of 3 projects with a line per project; New branch in all "
-            + "projects… makes \(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
+            + "commit, Checkout, Rebase and Merge of web's docs off while it runs, and the notice says Updated 1 of 3 "
+            + "projects with a line per project; ⌥⌘N opens right after; New branch in all projects… makes "
+            + "\(allBranch) everywhere; web's submenu makes \(webBranch) in web alone and the button "
             + "reads \(allBranch) +1; the Git log opens web's commit in Review at its file"
     ) { s in
         let (root, webOrigin) = try await s.prepare(
-            "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin; a "
-                + "teammate pushes “\(teammateSubject)” to web's"
+            "Make \(rootName) without git, holding \(projects.joined(separator: ", ")), each with an origin, web with a "
+                + "branch \(webSideBranch) too; a teammate pushes “\(teammateSubject)” to web's"
         ) {
             var origins: [String: URL] = [:]
             var made: [URL] = []
@@ -48,6 +52,7 @@ enum MultiRepoGitScenario {
                 origins[name] = try await s.disk.addOrigin("\(name)-origin.git", to: repo)
                 made.append(repo)
             }
+            if let web = made.last { _ = try await s.disk.git(["branch", webSideBranch], in: web) }
             let root = try s.found(made.first?.deletingLastPathComponent(), "the folder of the repositories")
             let webOrigin = try s.found(origins["web"], "web's origin")
             let teammate = try await s.disk.clone(webOrigin, as: "web-teammate")
@@ -84,34 +89,74 @@ enum MultiRepoGitScenario {
     }
 
     /// ⌥⌘T: Update project in each; web gets the teammate's commit, the others are up to date.
+    ///
+    /// While it runs, the actions of web's branch docs are off; ⌥⌘N opens New branch in all projects… the moment its
+    /// notice shows.
     private static func updateAll(root: URL, webOrigin: URL, window: NSWindow, s: ScenarioContext) async throws {
         let web = root.appending(path: "web", directoryHint: .isDirectory)
-        var title = false
-        var webLine = false
-        try await s.step("Press ⌥⌘T (Update all projects)", within: .seconds(40)) {
+        try await s.prepare("web's origin holds its answer to a fetch until the scenario lets it go") {
+            try await s.disk.holdFetches(of: web)
+        }
+        try await s.step("Press ⌥⌘T (Update all projects)") {
             try s.user.press("t", [.command, .option], in: window)
         } expect: {
-            title = title || !s.ui.labels("Updated 1 of 3 projects", in: window).isEmpty
+            let told = try s.ui.activityCorner(in: window).accessibilityValue() as? String ?? ""
+            try s.check(told.hasPrefix("Updating 3 projects"), "the update in the corner", got: told)
+        }
+        try await s.step("Click the branch in the title bar") {
+            try s.user.press(try s.ui.titleBranch(in: window).button)
+        } expect: {
+            _ = try s.ui.menuItem("web", in: window)
+        }
+        try await s.step("Click web") {
+            try s.user.press(try s.ui.menuItem("web", in: window))
+        } expect: {
+            _ = try s.ui.menuItem(webSideBranch, in: window)
+        }
+        try await s.step("Click \(webSideBranch)") {
+            try s.user.press(try s.ui.menuItem(webSideBranch, in: window))
+        } expect: {
+            // The update holds web's branch and git's index: another action would race it.
+            for title in ["Checkout", "Rebase 'main' onto '\(webSideBranch)'", "Merge '\(webSideBranch)' into 'main'"] {
+                let item = try s.ui.menuItem(title, in: window)
+                try s.check(!item.isAccessibilityEnabled(), "\(title) off", got: "on")
+            }
+        }
+        await s.shot("update-running", of: window)
+        try await s.step("Press Esc three times") {
+            for _ in 0..<3 { s.user.pressInFocus("\u{1b}", [], in: window) }
+        } expect: {
+            let menus = s.ui.views(in: window).count { $0 is PopupMenu }
+            try s.check(menus == 0, "the menus closed", got: "\(menus) open")
+        }
+
+        try await s.prepare("web's origin answers") {
+            try await s.disk.openGate(of: web)
+        }
+        let title = "Updated 1 of 3 projects"
+        var webLine = false
+        try await s.step("Press ⌥⌘N (New branch in all projects…) as soon as the notice “\(title)” shows") {
+            try await s.whenShown(title, in: window, within: .seconds(40))
+            let texts = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
+            webLine = texts.contains { $0.contains("web: Updated main: 1 commit, 1 file") }
+            try s.user.press("n", [.command, .option], in: window)
+        } expect: {
+            // The update lets go of the Git actions before its notice, not after the log reads again.
+            _ = try s.ui.requireDialog("New branch in all projects", in: window)
+            try s.check(window.firstResponder is NSTextView, "the name field focused", got: "\(s.ui.focus(in: window))")
             let texts = s.ui.views(in: window).compactMap { ($0 as? NSTextField)?.stringValue }
             webLine = webLine || texts.contains { $0.contains("web: Updated main: 1 commit, 1 file") }
+            try s.check(webLine, "the notice's line “web: Updated main: 1 commit, 1 file”", got: "none")
             let head = try await s.disk.hash(in: web)
             let pushed = try await s.disk.hash(in: webOrigin)
             try ScenarioCheckFailure.requireEqual(head, pushed, "web's main after the update")
-            try s.check(title, "the notice “Updated 1 of 3 projects”", got: "none seen")
-            try s.check(webLine, "its line “web: Updated main: 1 commit, 1 file”", got: "none seen")
         }
         await s.shot("updated", of: window)
     }
 
-    /// ⌥⌘N: one name, a branch in every project, each switched to it.
+    /// New branch in all projects…, open: one name, a branch in every project, each switched to it.
     private static func newBranchEverywhere(root: URL, window: NSWindow, s: ScenarioContext) async throws {
         let title = "New branch in all projects"
-        try await s.step("Press ⌥⌘N (New branch in all projects…)") {
-            try s.user.press("n", [.command, .option], in: window)
-        } expect: {
-            _ = try s.ui.requireDialog(title, in: window)
-            try s.check(window.firstResponder is NSTextView, "the name field focused", got: "\(s.ui.focus(in: window))")
-        }
         try await s.step("Type \(allBranch)") {
             s.user.type(allBranch, in: window)
         } expect: {

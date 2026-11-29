@@ -11,12 +11,18 @@ package final class NotificationSoundPlayer {
     /// Plays `sound` once, stopping the one before; `none` and a file that cannot be read play nothing.
     package func play(_ sound: NotificationSound) {
         playing?.stop()
-        playing =
-            switch sound {
-            case .none: nil
-            case .system(let name): NSSound(named: name)
-            case .file(let path): NSSound(contentsOf: URL(filePath: path), byReference: true)
-            }
+        playing = NSSound.player(of: sound)
         playing?.play()
+    }
+}
+
+extension NSSound {
+    /// The player of `sound`; `nil` for `none` and for a file that cannot be read.
+    nonisolated static func player(of sound: NotificationSound) -> NSSound? {
+        switch sound {
+        case .none: nil
+        case .system(let name): NSSound(named: name)
+        case .file(let path): NSSound(contentsOf: URL(filePath: path), byReference: true)
+        }
     }
 }

@@ -142,6 +142,19 @@ final class ScenarioContext {
         recorder.pass(index)
     }
 
+    /// Returns the moment `text` shows in `window`, as a user who acts on it at once.
+    ///
+    /// For an action that has to come before what the app does right after showing it. Looks every 10 ms, not at each try of a step's `expect`.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when it does not show within `limit`.
+    func whenShown(_ text: String, in window: NSWindow, within limit: Duration = .seconds(30)) async throws {
+        let failure = await ScenarioWait.until(within: limit, every: .milliseconds(10)) {
+            guard ui.labels(text, in: window).isEmpty else { return }
+            throw ScenarioCheckFailure(expected: "“\(text)” shown", actual: "not yet")
+        }
+        if let failure { throw failure }
+    }
+
     /// Adds `text` to the report's notes: something the run could not check on this machine, not a failure.
     func note(_ text: String) {
         recorder.note(text)

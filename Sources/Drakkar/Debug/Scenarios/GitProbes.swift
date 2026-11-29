@@ -64,6 +64,41 @@ extension DiskProbe {
         return exists(URL(filePath: path))
     }
 
+    /// Makes git's `hook` in `repo` wait until ``openGate(of:)``: git did its work by then, so the app's action that
+    /// ran it stays under way while the scenario looks at the window.
+    func holdHook(_ hook: String, in repo: URL) async throws {
+        let path = try await git(["rev-parse", "--path-format=absolute", "--git-path", "hooks"], in: repo)
+        let hooks = URL(filePath: path, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
+        try writeScript(hooks.appending(path: hook), waitingFor: try await gate(of: repo), then: "exit 0")
+    }
+
+    /// Makes origin answer the fetches of `repo` only after ``openGate(of:)``: an update stays under way till then.
+    func holdFetches(of repo: URL) async throws {
+        let gate = try await gate(of: repo)
+        let script = gate.deletingLastPathComponent().appending(path: "scenario-upload-pack")
+        try writeScript(script, waitingFor: gate, then: "exec git upload-pack \"$@\"")
+        _ = try await git(["config", "remote.origin.uploadpack", script.path(percentEncoded: false)], in: repo)
+    }
+
+    /// Lets go what ``holdHook(_:in:)`` and ``holdFetches(of:)`` hold in `repo`.
+    func openGate(of repo: URL) async throws {
+        try Data().write(to: try await gate(of: repo))
+    }
+
+    private func gate(of repo: URL) async throws -> URL {
+        URL(filePath: try await git(["rev-parse", "--absolute-git-dir"], in: repo)).appending(path: "scenario-gate")
+    }
+
+    private func writeScript(_ script: URL, waitingFor gate: URL, then last: String) throws {
+        let text = "#!/bin/sh\nwhile [ ! -e '\(gate.path(percentEncoded: false))' ]; do sleep 0.1; done\n\(last)\n"
+        try Data(text.utf8).write(to: script)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: script.path(percentEncoded: false)
+        )
+    }
+
     /// The branch checked out in `repo`; empty on a detached HEAD.
     func currentBranch(of repo: URL) async throws -> String {
         try await git(["branch", "--show-current"], in: repo)

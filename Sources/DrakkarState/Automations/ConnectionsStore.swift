@@ -51,6 +51,9 @@ package final class ConnectionsStore {
     @ObservationIgnored private let madeAt = Date()
     /// Connections deleted whose Undo still works, by name.
     @ObservationIgnored private var deleted: [String: PendingDeletion] = [:]
+    /// Erasures of deleted connections' values under way, by name, with why one failed: a new connection of that name
+    /// waits for its end, so no value set for it goes with them.
+    @ObservationIgnored private var erasures: [String: Task<ConnectionSecretError?, Never>] = [:]
     /// The one look for values a delete left in Keychain, which never holds up the start.
     @ObservationIgnored private(set) var leftValues: Task<Void, Never>?
     /// What the servers got as of the last read; a read that changes it syncs them.
@@ -847,13 +850,13 @@ package final class ConnectionsStore {
         replacing shown: Connection?
     ) async throws(AutomationActionError) -> ConnectionSaveResult {
         guard let config = services?.connections else { throw .noSuchAutomation }
+        if shown == nil { try await endDeletion(of: connection.name) }
         let result: ConnectionSaveResult
         do throws(ConnectionsConfigError) {
             result = try await config.saveFromForm(connection, replacing: shown)
         } catch {
             throw .refused(reason: error.description)
         }
-        if shown == nil { keepValues(of: connection.name) }
         await refresh()
         return result
     }
@@ -907,12 +910,13 @@ package final class ConnectionsStore {
     {
         guard let services else { throw .noSuchAutomation }
         let before = entry(named: connection.name)?.current
+        // A deleted connection's values must never reach what an agent wrote under its name, even once allowed.
+        if before == nil { try await endDeletion(of: connection.name) }
         do throws(ConnectionsConfigError) {
             try await services.connections.propose(connection)
         } catch {
             throw .refused(reason: error.description)
         }
-        if before == nil { keepValues(of: connection.name) }
         // The same settings again: whatever waits was not this agent's doing.
         if before != connection {
             let known = Set(snapshot.entries.map(\.name)).union([connection.name])
@@ -970,7 +974,7 @@ package final class ConnectionsStore {
             entry: entry,
             place: place,
             binding: snapshot.bindings.own(name),
-            forget: forgetValues(of: name, config: config)
+            forget: forgetValues(of: name)
         )
         // A listing or a test under way would write the status of a name that is gone.
         checks[name]?.cancel()
@@ -998,16 +1002,46 @@ package final class ConnectionsStore {
         return stopped
     }
 
-    private func forgetValues(of name: String, config: ConnectionsConfig) -> Task<Void, Never> {
+    private func forgetValues(of name: String) -> Task<Void, Never> {
         Task { [weak self] in
             try? await Task.sleep(for: Self.undoWindow)
-            guard !Task.isCancelled else { return }
-            self?.deleted[name] = nil
-            do throws(ConnectionSecretError) {
-                try await config.secrets.removeAll(of: name)
+            guard !Task.isCancelled, let self else { return }
+            do throws(AutomationActionError) {
+                try await endDeletion(of: name)
             } catch {
                 Self.log.error("A deleted connection's values stayed", error: error)
             }
+        }
+    }
+
+    /// The task that erases a deleted connection's values when its Undo window ends; `nil` once nothing waits.
+    func pendingErase(of name: String) -> Task<Void, Never>? {
+        deleted[name]?.forget
+    }
+
+    /// Ends the pending deletion of `name` now: its Undo goes and the deleted connection's values are erased.
+    ///
+    /// A new connection of that name calls it before it is written, so it starts with none of those values, and no
+    /// value set for it later goes when the old Undo window ends. An erase under way already is waited for.
+    ///
+    /// - Throws: `AutomationActionError.refused` when Keychain kept the values; the name is not to be used then.
+    private func endDeletion(of name: String) async throws(AutomationActionError) {
+        if let pending = deleted.removeValue(forKey: name), let config = services?.connections {
+            pending.forget.cancel()
+            erasures[name] = Task { () -> ConnectionSecretError? in
+                do throws(ConnectionSecretError) {
+                    try await config.secrets.removeAll(of: name)
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+        }
+        guard let erasure = erasures[name] else { return }
+        let failure = await erasure.value
+        if erasures[name] == erasure { erasures[name] = nil }
+        if let failure {
+            throw .refused(reason: "The values of the deleted \(name) are still in Keychain: \(failure.description)")
         }
     }
 
@@ -1045,6 +1079,7 @@ package final class ConnectionsStore {
         whenRenamed: () -> Void = {}
     ) async throws(AutomationActionError) {
         guard let services else { throw .noSuchAutomation }
+        try await endDeletion(of: newName)
         let before = snapshot
         do throws(ConnectionsConfigError) {
             try await services.connections.rename(name, to: newName)
@@ -1142,7 +1177,7 @@ package final class ConnectionsStore {
         return isFollowed
     }
 
-    /// Drops the pending removal of a deleted connection's values: `name` is in use again, with values of its own.
+    /// Drops the pending removal of a deleted connection's values: a rename gave `name` to one with values of its own.
     private func keepValues(of name: String) {
         deleted[name]?.forget.cancel()
         deleted[name] = nil
@@ -1363,6 +1398,165 @@ package final class ConnectionsStore {
 
     // MARK: - Secrets
 
+    /// A connection the user adds, with the values they typed for it by `${NAME}`.
+    package struct Addition: Sendable {
+        package var connection: Connection
+        package var values: [String: String]
+
+        package init(_ connection: Connection, values: [String: String] = [:]) {
+            self.connection = connection
+            self.values = values
+        }
+
+        /// An SSH server with the key the user pasted, `nil` for a key in a file, and the passphrase, empty for none.
+        package static func ssh(_ connection: Connection, key: String?, passphrase: String) -> Addition {
+            Addition(connection, values: ConnectionsStore.sshValues(key: key, passphrase: passphrase))
+        }
+    }
+
+    private static func sshValues(key: String?, passphrase: String) -> [String: String] {
+        var values: [String: String] = [:]
+        if let key { values[ConnectionSecrets.sshKeyName] = key }
+        if !passphrase.isEmpty { values[ConnectionSecrets.sshPassphraseName] = passphrase }
+        return values
+    }
+
+    /// Adds new connections with the values the user typed, as one step: Keychain keeps them only with the settings.
+    ///
+    /// `isWanted` is asked before anything is written and again once Keychain answered, which may take a dialog: a
+    /// form closed meanwhile takes every value back, as does a save that fails, and Keychain holds what it held.
+    ///
+    /// - Parameters:
+    ///   - additions: The connections, under names nothing has.
+    ///   - isWanted: Whether the user still wants them.
+    /// - Returns: Whether they were added; `false` when the user gave up before the save.
+    /// - Throws: `AutomationActionError`.
+    package func add(_ additions: [Addition], while isWanted: () -> Bool) async throws(AutomationActionError) -> Bool {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        guard isWanted() else { return false }
+        let names = additions.map(\.connection.name)
+        // Values are written before the settings: those of a connection that has the name would be overwritten.
+        let current = await config.snapshot()
+        if let taken = names.first(where: { current.entry(named: $0) != nil }) {
+            throw .refused(reason: ConnectionsConfigError.nameTaken(taken).description)
+        }
+        for name in names { try await endDeletion(of: name) }
+        try await writeValues(of: additions, config: config)
+        guard isWanted() else {
+            await takeBackValues(of: names, config: config)
+            return false
+        }
+        for (index, addition) in additions.enumerated() {
+            do throws(AutomationActionError) {
+                try await save(addition.connection, replacing: nil)
+            } catch {
+                await takeBackValues(of: Array(names[index...]), config: config)
+                throw error
+            }
+        }
+        if additions.contains(where: { !$0.values.isEmpty }) { app?.connectionsSync?.connectionsChanged() }
+        return true
+    }
+
+    /// Writes the values of `additions`; when Keychain refuses one, takes back those written.
+    private func writeValues(of additions: [Addition], config: ConnectionsConfig) async throws(AutomationActionError) {
+        do throws(ConnectionSecretError) {
+            for addition in additions {
+                for (secret, value) in addition.values.sorted(by: { $0.key < $1.key }) {
+                    try await config.secrets.set(value, for: secret, in: addition.connection.name)
+                }
+            }
+        } catch {
+            await takeBackValues(of: additions.map(\.connection.name), config: config)
+            throw .refused(reason: error.description)
+        }
+    }
+
+    /// Removes every value of connections that were never added: nothing else has their names.
+    private func takeBackValues(of names: [String], config: ConnectionsConfig) async {
+        for name in names {
+            do throws(ConnectionSecretError) {
+                try await config.secrets.removeAll(of: name)
+            } catch {
+                // The next start removes values no connection names.
+                Self.log.error("Values of a connection not added stayed", error: error)
+            }
+        }
+    }
+
+    /// Gives an SSH connection a new key, as one step: Keychain keeps it only with the settings that use it.
+    ///
+    /// `isWanted` is asked before anything is written and again once Keychain answered: a form closed meanwhile, or a
+    /// save that fails, puts back the values the connection had.
+    ///
+    /// - Parameters:
+    ///   - key: The pasted private key, `nil` for a key in a file.
+    ///   - passphrase: The passphrase; empty when the key has none.
+    ///   - connection: The settings with the new key.
+    ///   - shown: What the form showed for that name.
+    ///   - isWanted: Whether the user still wants the change.
+    /// - Returns: Whether it was saved; `false` when the user gave up before the save.
+    /// - Throws: `AutomationActionError`.
+    package func changeKey(
+        _ key: String?,
+        passphrase: String,
+        of connection: Connection,
+        replacing shown: Connection?,
+        while isWanted: () -> Bool
+    ) async throws(AutomationActionError) -> Bool {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        guard isWanted() else { return false }
+        let name = connection.name
+        let values = Self.sshValues(key: key, passphrase: passphrase)
+        let before: [String: String]
+        do throws(KeychainError) {
+            before = try await config.secrets.values(of: Array(values.keys), in: name, asking: true)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        do throws(ConnectionSecretError) {
+            for (secret, value) in values.sorted(by: { $0.key < $1.key }) {
+                try await config.secrets.set(value, for: secret, in: name)
+            }
+        } catch {
+            await putBack(before, of: Array(values.keys), in: name, config: config)
+            throw .refused(reason: error.description)
+        }
+        guard isWanted() else {
+            await putBack(before, of: Array(values.keys), in: name, config: config)
+            return false
+        }
+        do throws(AutomationActionError) {
+            try await save(connection, replacing: shown)
+        } catch {
+            await putBack(before, of: Array(values.keys), in: name, config: config)
+            throw error
+        }
+        // What a test found was about the key before.
+        forgetTest(name)
+        return true
+    }
+
+    /// Gives `secrets` of `connection` the values they had, removing those that had none.
+    private func putBack(
+        _ before: [String: String],
+        of secrets: [String],
+        in connection: String,
+        config: ConnectionsConfig
+    ) async {
+        do throws(ConnectionSecretError) {
+            for secret in secrets {
+                if let value = before[secret] {
+                    try await config.secrets.set(value, for: secret, in: connection)
+                } else {
+                    try await config.secrets.remove(secret, in: connection)
+                }
+            }
+        } catch {
+            Self.log.error("A key the user gave up on stayed", error: error)
+        }
+    }
+
     /// Keeps a value the user typed, in Keychain.
     ///
     /// - Parameters:
@@ -1446,12 +1640,12 @@ package final class ConnectionsStore {
     /// - Throws: `AutomationActionError`.
     package func add(_ imported: ImportedConnection) async throws(AutomationActionError) {
         guard let config = services?.connections else { throw .noSuchAutomation }
+        try await endDeletion(of: imported.connection.name)
         do throws(ConnectionsConfigError) {
             try await config.add(imported)
         } catch {
             throw .refused(reason: error.description)
         }
-        keepValues(of: imported.connection.name)
         await refresh()
     }
 

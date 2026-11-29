@@ -145,33 +145,114 @@ struct ConnectionsStoreTests {
         fixture.connections.stop()
     }
 
-    @Test("A new connection under a deleted one's name keeps its values when the Undo window ends")
+    @Test("A new connection under a deleted one's name gets none of its values and keeps its own")
     func nameUsedAgain() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         try await store.save(Self.tracker, replacing: nil)
+        try await store.setValue("deleted one's", for: "OLD", in: "tracker")
         try await store.delete("tracker")
         #expect(store.canUndoDelete("tracker"))
+        let lateErase = try #require(store.pendingErase(of: "tracker"))
 
-        try await store.save(Self.changed, replacing: nil)
+        let typed = ConnectionsStore.Addition(Self.changed, values: ["KEY": "typed"])
+        #expect(try await store.add([typed], while: { true }))
 
         #expect(store.canUndoDelete("tracker") == false)
+        await lateErase.value
+        #expect(try await fixture.keychain.accounts() == ["tracker/KEY"])
         store.stop()
     }
 
-    @Test("An agent's new connection under a deleted one's name keeps its values when the Undo window ends")
+    @Test("An agent's new connection under a deleted one's name gets none of its values and keeps those set later")
     func nameProposedAgain() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
         let store = fixture.connections
         try await store.save(Self.tracker, replacing: nil)
+        try await store.setValue("deleted one's", for: "KEY", in: "tracker")
         try await store.delete("tracker")
-        #expect(store.canUndoDelete("tracker"))
+        let lateErase = try #require(store.pendingErase(of: "tracker"))
 
         _ = try await store.propose(Self.changed, by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()))
 
         #expect(store.canUndoDelete("tracker") == false)
+        #expect(try await fixture.keychain.accounts().isEmpty)
+        await #expect(throws: AutomationActionError.self) { try await store.undoDelete("tracker") }
+        #expect(store.entry(named: "tracker")?.current == Self.changed)
+        try await store.setValue("new one's", for: "KEY", in: "tracker")
+        await lateErase.value
+        #expect(try await fixture.keychain.value(of: "tracker/KEY") == "new one's")
+        store.stop()
+    }
+
+    @Test("Add given up while Keychain answered keeps no value and adds nothing")
+    func addGivenUp() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        let other = Connection(name: "other", kind: .mcpHTTP(MCPHTTPServer(url: "http://127.0.0.1:3/mcp")))
+        var asked = 0
+
+        let added = try await store.add(
+            [ConnectionsStore.Addition(Self.tracker, values: ["KEY": "typed"]), ConnectionsStore.Addition(other)],
+            while: {
+                asked += 1
+                return asked == 1
+            }
+        )
+
+        #expect(added == false)
+        #expect(try await fixture.keychain.accounts().isEmpty)
+        #expect(store.entry(named: "tracker") == nil)
+        #expect(store.entry(named: "other") == nil)
+        store.stop()
+    }
+
+    @Test("Add under a name in use writes no value")
+    func addTaken() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.setValue("kept", for: "KEY", in: "tracker")
+
+        let typed = ConnectionsStore.Addition(Self.changed, values: ["KEY": "typed"])
+        await #expect(throws: AutomationActionError.self) { _ = try await store.add([typed], while: { true }) }
+
+        #expect(try await fixture.keychain.value(of: "tracker/KEY") == "kept")
+        store.stop()
+    }
+
+    @Test("Change key given up while Keychain answered keeps the key and settings there were")
+    func changeKeyGivenUp() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        let box = Connection(name: "box", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored)))
+        #expect(try await store.add([.ssh(box, key: "old key", passphrase: "")], while: { true }))
+        let filed = Connection(name: "box", kind: .ssh(SSHServer(host: "h", user: "u", key: .file("~/.ssh/id"))))
+        var asked = 0
+
+        let changed = try await store.changeKey(
+            "new key",
+            passphrase: "new passphrase",
+            of: filed,
+            replacing: box,
+            while: {
+                asked += 1
+                return asked == 1
+            }
+        )
+
+        #expect(changed == false)
+        #expect(try await fixture.keychain.value(of: "box/SSH_PRIVATE_KEY") == "old key")
+        #expect(try await fixture.keychain.contains("box/SSH_KEY_PASSPHRASE") == false)
+        #expect(store.entry(named: "box")?.current == box)
+
+        #expect(try await store.changeKey("new key", passphrase: "", of: box, replacing: box, while: { true }))
+        #expect(try await fixture.keychain.value(of: "box/SSH_PRIVATE_KEY") == "new key")
         store.stop()
     }
 
