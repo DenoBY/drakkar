@@ -170,17 +170,22 @@ package actor PlaceKeeper {
         let line: PlaceLine
         do {
             let path = try resolve(text)
-            try claim(path, for: project)
+            let before = try claim(path, for: project)
             let run = Task { try await work(path) }
             making[Self.key(path)] = run
             defer { making[Self.key(path)] = nil }
-            line = .done(
-                try await withTaskCancellationHandler {
-                    try await run.value
-                } onCancel: {
-                    run.cancel()
-                }
-            )
+            do {
+                line = .done(
+                    try await withTaskCancellationHandler {
+                        try await run.value
+                    } onCancel: {
+                        run.cancel()
+                    }
+                )
+            } catch {
+                Self.discardMade(at: path, before: before)
+                throw error
+            }
         } catch {
             line = .failed(Self.hostError(error))
         }
@@ -201,14 +206,9 @@ package actor PlaceKeeper {
             Self.networkOnly
             + ["clone", "--progress", "--filter=blob:none", "--", origin, path.path(percentEncoded: false)]
         let place = HostPlace(project: project, path: path)
-        do {
-            try await runShowingProgress(arguments, in: parent, environment: environment, stream: stream)
-            // Re-check after await: the project may have got another place on the machine meanwhile.
-            try keep(place)
-        } catch {
-            try? FileManager.default.removeItem(at: path)
-            throw error
-        }
+        try await runShowingProgress(arguments, in: parent, environment: environment, stream: stream)
+        // Re-check after await: the project may have got another place on the machine meanwhile.
+        try keep(place)
         return place
     }
 
@@ -356,7 +356,6 @@ package actor PlaceKeeper {
             // Re-check after await: the project may have got another place on the machine meanwhile.
             try keep(place)
         } catch {
-            try? FileManager.default.removeItem(at: path)
             if let error = error as? GitError { throw PlaceRefusal.failed(String(describing: error)) }
             throw error
         }
@@ -479,17 +478,46 @@ package actor PlaceKeeper {
 
     // MARK: - Book
 
+    /// What was at the path of a place before its making, so a failed one takes away only what it made.
+    private enum FolderBefore {
+        case nothing
+        case emptyFolder
+    }
+
     /// Notes that a place is being made at `path` for `project`.
     ///
-    /// - Throws: `PlaceRefusal` when something is in the folder, another making is under way there, or the project
-    ///   has a place elsewhere on the machine.
-    private func claim(_ path: URL, for project: ProjectID) throws {
+    /// - Returns: What is at `path` now.
+    /// - Throws: `PlaceRefusal` when something other than an empty folder is at the path, another making is under way
+    ///   there, or the project has a place elsewhere on the machine.
+    private func claim(_ path: URL, for project: ProjectID) throws -> FolderBefore {
         if let other = loaded().places.first(where: { $0.project == project }) {
             throw PlaceRefusal.projectHasPlace(other.path)
         }
-        let contents = (try? FileManager.default.contentsOfDirectory(atPath: path.path(percentEncoded: false))) ?? []
-        let exists = FileManager.default.fileExists(atPath: path.path(percentEncoded: false))
-        guard !exists || contents.isEmpty, making[Self.key(path)] == nil else { throw PlaceRefusal.folderTaken }
+        guard making[Self.key(path)] == nil else { throw PlaceRefusal.folderTaken }
+        // Without the `/` at the end: through it, a file does not read as one.
+        let text = Self.key(path)
+        var info = stat()
+        guard lstat(text, &info) == 0 else {
+            guard errno == ENOENT else { throw PlaceRefusal.folderTaken }
+            return .nothing
+        }
+        guard info.st_mode & S_IFMT == S_IFDIR,
+            (try? FileManager.default.contentsOfDirectory(atPath: text))?.isEmpty == true
+        else { throw PlaceRefusal.folderTaken }
+        return .emptyFolder
+    }
+
+    /// Takes away what a failed making left at `path`: the folder it made, or what it put into a folder already there.
+    private static func discardMade(at path: URL, before: FolderBefore) {
+        switch before {
+        case .nothing:
+            try? FileManager.default.removeItem(at: path)
+        case .emptyFolder:
+            let text = path.path(percentEncoded: false)
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: text)) ?? [] {
+                try? FileManager.default.removeItem(at: path.appending(path: name))
+            }
+        }
     }
 
     /// Adds `place` to the list.

@@ -16,7 +16,11 @@ enum TerminalLink {
         var path = (link as NSString).expandingTildeInPath
         if !path.hasPrefix("/") { path = directory.appendingPathComponent(path).path }
         let trimmed = String(path.reversed().drop(while: { ".;!?".contains($0) }).reversed())
-        return [path, trimmed].lazy.compactMap { existing($0) ?? existing(withoutPosition($0)) }.first
+        // A loop, not `.lazy.compactMap(_:).first`: that reads the disk twice, and a file gone in between crashes.
+        for candidate in [path, trimmed] {
+            if let url = existing(candidate) ?? existing(withoutPosition(candidate)) { return url }
+        }
+        return nil
     }
 
     /// The web page `link` names, or nil for anything else.

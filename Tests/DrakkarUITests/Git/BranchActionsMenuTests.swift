@@ -231,6 +231,24 @@ struct BranchActionsMenuTests {
         #expect(Self.items(remote).contains { $0.title == "Merge 'origin/main' into 'main'" })
     }
 
+    @Test("Update all projects and a Checkout keep Checkout, Rebase and Merge off while they run")
+    func offWhileGitRuns() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.bench.remove() }
+        let git = fixture.feature.state(of: fixture.project)
+        let titles = ["Checkout", "Rebase 'main' onto 'feature/a'", "Merge 'feature/a' into 'main'"]
+        for running in [\ProjectGit.isUpdatingAll, \ProjectGit.isCheckingOut] {
+            git[keyPath: running] = true
+            #expect(git.isBusy)
+            let entries = fixture.feature.branchEntries(fixture.project, ref: fixture.ref("feature/a"), in: .branchMenu)
+            for title in titles {
+                #expect(try Self.item(title, in: entries).isEnabled == false, "\(title)")
+            }
+            git[keyPath: running] = false
+        }
+        #expect(!git.isBusy)
+    }
+
     @Test("A merge stopped in the main checkout turns Rebase and Merge off with the stop as their note")
     func integrationOffOnStop() async throws {
         let fixture = try await Fixture()

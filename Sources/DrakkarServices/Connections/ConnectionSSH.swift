@@ -226,7 +226,8 @@ package struct SSHKnownHosts: Sendable {
     /// - Throws: `PersistenceError.writeFailed`.
     package func confirm(_ keys: [SSHHostKey]) throws(PersistenceError) {
         let existing = (try? Data(contentsOf: file))?.lossyUTF8 ?? ""
-        let lines = keys.map(\.line).filter { !existing.contains($0) }
+        let have = Set(existing.split(separator: "\n").map(String.init))
+        let lines = keys.map(\.line).filter { !have.contains($0) }
         let text = existing + lines.map { "\($0)\n" }.joined()
         try JSONFile.write(Data(text.utf8), to: file, permissions: 0o600)
     }

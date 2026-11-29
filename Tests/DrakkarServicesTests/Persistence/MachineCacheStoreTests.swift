@@ -153,4 +153,26 @@ struct MachineCacheStoreTests {
         // An overlay keeps the moves told of that the newer cache does not name.
         #expect(read.overlaid(with: MachineCache()).toldStayedMoves == [move])
     }
+
+    @Test func aCacheOfAnotherLayoutThatDoesNotDecodeIsLeftAsItIsAndABrokenOneIsSetAside() async throws {
+        let folder = try TempFolder()
+        let host = HostID(rawValue: "6f1c")
+        let file = folder.url.appending(path: "machines/6f1c/cache.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let newer = #"{"version":6,"places":{"sundial":{"heldNotes":[]}}}"#
+        try Data(newer.utf8).write(to: file)
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        #expect(await store.load(host) == nil)
+        await store.save(MachineCache(), for: host)
+        #expect(try Data(contentsOf: file) == Data(newer.utf8))
+
+        let broken = #"{"version":5,"places":"#
+        try Data(broken.utf8).write(to: file)
+        let next = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        #expect(await next.load(host) == nil)
+        let aside = folder.url.appending(path: "machines/6f1c/cache.broken.json")
+        #expect(try Data(contentsOf: aside) == Data(broken.utf8))
+        await next.save(MachineCache(), for: host)
+        #expect(await next.load(host) == MachineCache())
+    }
 }

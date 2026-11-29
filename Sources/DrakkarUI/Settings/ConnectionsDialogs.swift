@@ -109,7 +109,7 @@ final class ConnectionsDialogs {
             FormLook(title: "Add connection", width: ConnectionDialogMetrics.addWidth, actionWord: "add"),
             body: body
         ) { [weak self] (input: ConnectionFormInput) async throws(AutomationActionError) in
-            try await self?.add(input, in: folder)
+            try await self?.add(input, in: folder, from: dialog)
         }
         Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
     }
@@ -130,7 +130,7 @@ final class ConnectionsDialogs {
             FormLook(title: "Change key", width: ConnectionDialogMetrics.formWidth, actionWord: "save"),
             body: body
         ) { [weak self] (input: ConnectionFormInput) async throws(AutomationActionError) in
-            try await self?.changeKey(of: connection, server: server, shown: entry.current, input)
+            try await self?.changeKey(of: connection, server: server, shown: entry.current, input, from: dialog)
         }
         Task { [weak body, store] in body?.use(keys: await store.keyFiles()) }
     }
@@ -293,8 +293,18 @@ final class ConnectionsDialogs {
         view.show(in: window, focus: focus)
     }
 
+    /// Whether `dialog` is still up: Cancel closes it at once, also while its action waits for Keychain, and then
+    /// nothing more is saved.
+    private func isShown(_ dialog: ConnectionsDialog) -> Bool {
+        shown?.dialog == dialog
+    }
+
     /// Adds what the form holds, in `folder` when one is given; the folder opens to show it.
-    private func add(_ input: ConnectionFormInput, in folder: String?) async throws(AutomationActionError) {
+    private func add(
+        _ input: ConnectionFormInput,
+        in folder: String?,
+        from dialog: ConnectionsDialog
+    ) async throws(AutomationActionError) {
         // `connection` under its full name in the folder, of the environment chosen.
         func filed(_ connection: Connection) -> Connection {
             var connection = connection
@@ -305,22 +315,25 @@ final class ConnectionsDialogs {
         if let folder { state.collapsedFolders.remove(folder) }
         switch input.mode {
         case .mcp:
-            let servers = input.servers.map(filed)
-            for server in servers {
+            var added: [Connection] = []
+            for server in input.servers.map(filed) {
                 for secret in server.secretNames {
                     try await store.setValue(input.secretValues[secret] ?? "", for: secret, in: server.name)
                 }
+                guard isShown(dialog) else { break }
                 try await store.save(server, replacing: nil)
+                added.append(server)
             }
-            guard let first = servers.first else { return }
+            guard let first = added.first else { return }
             state.select(first.name)
-            let title = servers.count > 1 ? "Added \(servers.count)" : "\(first.name) added"
+            let title = added.count > 1 ? "Added \(added.count)" : "\(first.name) added"
             tell(title, detail: ConnectionsPage.noticeOfTools)
         case .secret:
             let made = try Self.checked { () throws(ConnectionConfigError) in try Connection.secret(name: input.name) }
             let secret = filed(made)
             // The value goes by the name the scripts see it under, the folder left out.
             try await store.setValue(input.value, for: made.name, in: secret.name)
+            guard isShown(dialog) else { return }
             try await store.save(secret, replacing: nil)
             state.select(secret.name)
             tell("\(secret.name) added", detail: "Pick it for a script in an automation.")
@@ -342,6 +355,7 @@ final class ConnectionsDialogs {
                 passphrase: input.passphrase,
                 in: server.name
             )
+            guard isShown(dialog) else { return }
             try await store.save(server, replacing: nil)
             state.select(server.name)
             tell("\(server.name) added", detail: ConnectionsPage.noticeOfTools)
@@ -354,12 +368,14 @@ final class ConnectionsDialogs {
         of connection: String,
         server: SSHServer,
         shown: Connection?,
-        _ input: ConnectionFormInput
+        _ input: ConnectionFormInput,
+        from dialog: ConnectionsDialog
     ) async throws(AutomationActionError) {
         let key = input.key ?? .pasted
         var changed = server
         changed.key = Self.serverKey(key)
         try await store.setSSHKey(key == .pasted ? input.keyText : nil, passphrase: input.passphrase, in: connection)
+        guard isShown(dialog) else { return }
         let saved = Connection(name: connection, kind: .ssh(changed), environment: shown?.environment)
         try await store.save(saved, replacing: shown)
         // What a test found was about the key before.

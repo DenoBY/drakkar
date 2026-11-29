@@ -208,7 +208,7 @@ struct AutomationFileTests {
         "Run first and Run after refuse what Allow does not check or what leaves the folder",
         arguments: [
             "data/x.sh", "Data/x.sh", "DATA/sub/x.sh", "/bin/sh", "~/x.sh", "../x.sh", "a/../../x.sh", "a//b.sh",
-            "./x.sh", "",
+            "./x.sh", "", ".DS_Store", "scripts/.DS_Store", ".ds_store",
         ]
     )
     func refusedScripts(path: String) throws {

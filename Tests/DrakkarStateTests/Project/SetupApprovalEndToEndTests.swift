@@ -528,7 +528,7 @@ struct SetupApprovalEndToEndTests {
         #expect(root.tabs(for: model).isEmpty)
         #expect(try ran("api", in: model, of: root) == nil)
 
-        await root.approveGroupSetup(at: model.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApproval))
         #expect(root.groupSetupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\n")
         #expect(try ran("web", in: model, of: root) == "web\n")
@@ -569,6 +569,27 @@ struct SetupApprovalEndToEndTests {
         #expect(try ran("docs", in: next, of: root) == "docs\n")
     }
 
+    @Test("Run on a folder's question that changed since it was shown approves nothing; the question waits to be shown")
+    func groupAnswerToChangedQuestion() async throws {
+        let (disk, root) = try await folder()
+        let model = try await groupWorkspace("login", in: disk, root)
+        let current = try #require(root.groupSetupApproval)
+        var shown = current
+        shown.projects.removeLast()
+
+        await root.approveGroupSetup(shown)
+        #expect(root.groupSetupApproval == current)
+        #expect(try ran("api", in: model, of: root) == nil)
+        for name in ["api", "web"] {
+            let store = try #require(root.members.first { $0.project.name == name })
+            #expect(!store.workspaceSettings().isApproved)
+        }
+
+        await root.approveGroupSetup(current)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(try ran("api", in: model, of: root) == "api\n")
+    }
+
     @Test("Two workspaces waiting on the same commands: Run on the first runs the second too, without asking it")
     func groupAnswerSettlesOthers() async throws {
         let (disk, root) = try await folder()
@@ -576,7 +597,7 @@ struct SetupApprovalEndToEndTests {
         let second = try await groupWorkspace("signup", in: disk, root)
         #expect(root.groupSetupApprovals.map(\.workspace) == [first.path, second.path])
 
-        await root.approveGroupSetup(at: first.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApprovals.first))
         #expect(root.groupSetupApprovals.isEmpty)
         #expect(try ran("web", in: second, of: root) == "web\n")
         #expect(root.tabs(for: second).count == 1)
@@ -588,7 +609,7 @@ struct SetupApprovalEndToEndTests {
     func groupAsksWhenScriptsChange() async throws {
         let (disk, root) = try await folder()
         let model = try await groupWorkspace("login", in: disk, root)
-        await root.approveGroupSetup(at: model.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApproval))
         #expect(root.tabs(for: model).count == 1)
         let group = try #require(root.workspaceGroup(of: model))
         let targets = await root.groupSetupTargets(of: group)
@@ -610,7 +631,7 @@ struct SetupApprovalEndToEndTests {
         // The agent waits for the answer.
         #expect(root.tabs(for: model).count == 1)
 
-        await root.approveGroupSetup(at: model.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApproval))
         #expect(root.groupSetupApprovals.isEmpty)
         #expect(try ran("api", in: model, of: root) == "api\napi\n")
         #expect(try ran("web", in: model, of: root) == "web\nweb\n")

@@ -121,11 +121,15 @@ extension ProjectStore {
     ///
     /// Another question still waiting for the same commands no longer asks about them. An answer to a
     /// question no longer pending approves nothing, nor does one about a project's commands replaced since it
-    /// was asked.
+    /// was asked. Nor does one to a question that changed since it was shown, as when another project joined it:
+    /// the question stays, and the dialog shows it anew.
     ///
-    /// - Parameter folder: The workspace's folder, as ``GroupSetupApproval/workspace`` names it.
-    package func approveGroupSetup(at folder: URL) async {
-        guard let question = takeGroupQuestion(at: folder) else { return }
+    /// - Parameter shown: The question as the dialog showed it.
+    package func approveGroupSetup(_ shown: GroupSetupApproval) async {
+        let key = PathKey.normalized(shown.workspace)
+        guard groupSetupApprovals.first(where: { PathKey.normalized($0.workspace) == key }) == shown,
+            let question = takeGroupQuestion(at: shown.workspace)
+        else { return }
         for project in question.projects {
             let commands = project.commands
             guard let store = projectStore(at: project.root), store.holdsTexts(of: commands) else { continue }

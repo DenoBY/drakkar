@@ -1014,7 +1014,9 @@ struct WorkspaceReportsTests {
         #expect(waiting.isPreparing)
         #expect((await disk.played.reports()).isEmpty)
 
-        await root.approveGroupSetup(at: model.path)
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.workspace == model.path)
+        await root.approveGroupSetup(question)
         // Its agent is placed with its start; the window tells it ready once the host answered that start.
         #expect(
             await eventually {

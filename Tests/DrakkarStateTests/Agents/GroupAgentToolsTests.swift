@@ -376,7 +376,7 @@ struct GroupAgentToolsTests {
         let status = await fixture.call(DrakkarMCPTools.workspaceStatus, ["workspace": "form"])
         #expect(status.text.contains("waiting_for_approval"), "\(status.text)")
 
-        await fixture.root.approveGroupSetup(at: model.path)
+        await fixture.root.approveGroupSetup(try #require(fixture.root.groupSetupApproval))
         #expect(try runs(of: "api", in: group, fixture) == ["ran"])
         #expect(!fixture.root.tabs(for: model).isEmpty)
         #expect(fixture.root.agentStage(of: model) == .agentStarted)

@@ -107,6 +107,27 @@ struct ReviewSavedNotesTests {
         withExtendedLifetime(harness) {}
     }
 
+    @Test("A note held for the server while the notes are read again stays after the read")
+    func heldDuringReload() async throws {
+        let kept = KeptNotes()
+        let harness = ReviewHarness(Self.repository, notes: kept)
+        let opened = try await opened(harness)
+        kept.reads.hold("load")
+        let reload = Task { await opened.review.reloadNotes() }
+        #expect(await eventually { kept.reads.waiting == 1 })
+
+        // The server stopped answering mid-read: the note waits on this Mac.
+        opened.review.holdNotes()
+        let note = try #require(
+            opened.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        )
+        kept.reads.release()
+        await reload.value
+
+        #expect(opened.review.notes(of: opened.fix).map(\.id) == [note.id])
+        withExtendedLifetime(harness) {}
+    }
+
     @Test("Notes kept from the last launch are checked against the files on the first load")
     func checkedOnFirstLoad() async throws {
         let kept = KeptNotes()

@@ -302,6 +302,23 @@ struct RemoteHostClientTests {
         #expect(await remote.attemptNow() == false)
     }
 
+    @Test func tryingAgainDuringAnAutomaticAttemptThatConnectsEndsOnline() async throws {
+        await link.fail(.unreachable("Network is unreachable"))
+        let remote = remote(backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)))
+        await remote.start()
+        #expect(await eventually { if case .reconnecting = await remote.status { true } else { false } })
+        await link.hold()
+        events.send(.didWake)
+        #expect(await eventually { await link.waitingOpens == 1 })
+        let tried = Task { await remote.attemptNow() }
+        #expect(await eventually { await remote.hasMissedKick })
+        await link.release()
+        #expect(await tried.value)
+        #expect(await isOnline(remote))
+        #expect(await !remote.hasMissedKick)
+        await remote.stop()
+    }
+
     @Test func refusedHandshakeNeedsTheUser() async throws {
         await host.setRefuses(true)
         let remote = remote()

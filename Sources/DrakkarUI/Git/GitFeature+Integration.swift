@@ -55,7 +55,7 @@ extension GitFeature {
         }
         let git = state(of: project)
         let stop = project.inProgress
-        guard stop != nil || git.isBusy || git.isCheckingOut else { return [rebase, merge] }
+        guard stop != nil || git.isBusy else { return [rebase, merge] }
         return [rebase, merge].map { item in
             var item = item
             item.isEnabled = false
@@ -110,7 +110,7 @@ extension GitFeature {
     ///   - project: Its repository.
     func integrate(_ mode: PullMode, _ branch: String, in project: ProjectStore) {
         let git = state(of: project)
-        guard !git.isBusy, !git.isCheckingOut, project.inProgress == nil else { return }
+        guard !git.isBusy, project.inProgress == nil else { return }
         git.isIntegrating = true
         let current = project.main.branch ?? "HEAD"
         let activity = Self.begin(
@@ -161,7 +161,7 @@ extension GitFeature {
             item.isEnabled = false
             item.note = "in \(current)"
             item.hint = "Already in \(current)"
-        } else if git.isBusy || git.isCheckingOut {
+        } else if git.isBusy {
             item.isEnabled = false
         }
         return item
@@ -170,7 +170,7 @@ extension GitFeature {
     /// Runs Cherry-pick in the corner of the status bar, then tells its outcome as Merge does.
     func cherryPick(_ commit: String, in project: ProjectStore) {
         let git = state(of: project)
-        guard !git.isBusy, !git.isCheckingOut, project.inProgress == nil else { return }
+        guard !git.isBusy, project.inProgress == nil else { return }
         git.isIntegrating = true
         let activity = Self.begin(
             "Cherry-picking \(GitText.short(commit))",

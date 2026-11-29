@@ -382,16 +382,17 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         }
     }
 
-    /// Stops Drakkar's master, if one is in use; the user's master is left alone.
+    /// Stops Drakkar's master, if this connection started the one in use; the user's master, and one another
+    /// connection to the same target started on the same socket, are left alone.
     private func stopOwnControl() async {
         guard let path = controlPath, !usesUsersControl else { return }
         controlPath = nil
-        let control = ownControl
+        guard let control = ownControl else { return }
         ownControl = nil
         ownWatcher?.terminate()
         ownWatcher = nil
         _ = try? await Self.run(options.executable, SSHArguments.control("exit", target, options, controlPath: path))
-        control?.terminate()
+        control.terminate()
         unlink(path)
     }
 

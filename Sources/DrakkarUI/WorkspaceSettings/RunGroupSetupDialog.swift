@@ -51,7 +51,7 @@ extension RunSetupDialog {
         let folder = approval.workspace
         let approve = { [weak project] in
             guard let project else { return }
-            Task { await project.approveGroupSetup(at: folder) }
+            Task { await project.approveGroupSetup(approval) }
         }
         let skipAll = { [weak project] in
             guard let project else { return }

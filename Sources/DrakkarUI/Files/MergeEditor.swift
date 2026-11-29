@@ -435,12 +435,7 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         guard let storage = textView.textStorage else { return }
         let old = Array(storage.string.utf16)
         let new = Array(model.resultText.utf16)
-        var prefix = 0
-        while prefix < min(old.count, new.count), old[prefix] == new[prefix] { prefix += 1 }
-        var suffix = 0
-        while suffix < min(old.count, new.count) - prefix, old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
-            suffix += 1
-        }
+        let (prefix, suffix) = SharedEnds.of(old, new)
         guard prefix + suffix < max(old.count, new.count) else { return }
         let replaced = NSRange(location: prefix, length: old.count - prefix - suffix)
         let piece = String(decoding: new[prefix..<(new.count - suffix)], as: UTF16.self)
@@ -2082,4 +2077,21 @@ private final class FoldStrip: PressControl {
     override func isAccessibilityElement() -> Bool { isAccessible }
 
     override func accessibilityLabel() -> String? { "Show \(fold.hiddenCount) unchanged lines" }
+}
+
+/// What two texts share at their start and at their end, so only the middle is replaced.
+enum SharedEnds {
+    /// Counts the UTF-16 units `old` and `new` share at their start and at their end, never splitting a surrogate
+    /// pair: half an emoji would go into the text as U+FFFD.
+    static func of(_ old: [UInt16], _ new: [UInt16]) -> (prefix: Int, suffix: Int) {
+        var prefix = 0
+        while prefix < min(old.count, new.count), old[prefix] == new[prefix] { prefix += 1 }
+        if prefix > 0, UTF16.isLeadSurrogate(new[prefix - 1]) { prefix -= 1 }
+        var suffix = 0
+        while suffix < min(old.count, new.count) - prefix, old[old.count - 1 - suffix] == new[new.count - 1 - suffix] {
+            suffix += 1
+        }
+        if suffix > 0, UTF16.isTrailSurrogate(new[new.count - suffix]) { suffix -= 1 }
+        return (prefix, suffix)
+    }
 }

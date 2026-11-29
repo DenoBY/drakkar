@@ -163,10 +163,18 @@ final class EditorPane: FlippedView, NSTextViewDelegate {
         let selection = codeView.selectedRange()
         if loaded, storage.string != replacement.text {
             let whole = NSRange(location: 0, length: storage.length)
-            if codeView.shouldChangeText(in: whole, replacementString: replacement.text) {
+            // The store's text goes in while the place's server is offline too: a read-only view refuses
+            // every change, and the tab would show text the store no longer holds.
+            let wasEditable = codeView.isEditable
+            codeView.isEditable = true
+            let accepted = codeView.shouldChangeText(in: whole, replacementString: replacement.text)
+            if accepted {
                 storage.replaceCharacters(in: whole, with: replacement.text)
                 codeView.didChangeText()
             }
+            codeView.isEditable = wasEditable
+            // Kept for the next render: the editor and the store must not disagree on the text.
+            guard accepted else { return }
             // Take and Apply are one undo step. A reload of a clean buffer is none:
             // undoing it would put the old text back and the next autosave would write it over the
             // agent's edit. The steps before it point into the old text, so they go too.

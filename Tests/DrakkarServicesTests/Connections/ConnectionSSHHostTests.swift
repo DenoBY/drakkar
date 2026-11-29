@@ -108,6 +108,16 @@ struct ConnectionSSHHostTests {
         #expect(processes.scans.withLock { $0 }.isEmpty)
     }
 
+    @Test("A host whose key line is part of another host's line still becomes confirmed")
+    func keyLineInsideAnother() throws {
+        let (known, temp) = try hosts(HostProcesses(lines: []))
+        defer { withExtendedLifetime(temp) {} }
+        try known.confirm([SSHHostKey(line: "www.example.com ssh-ed25519 firstkey", fingerprint: "SHA256:firstkey")])
+        try known.confirm([SSHHostKey(line: Self.first, fingerprint: "SHA256:firstkey")])
+
+        #expect(known.isConfirmed(Self.server))
+    }
+
     @Test("A key ssh refused is asked for by the trusted type, and the new key replaces the one trusted")
     func changedKey() async throws {
         let processes = HostProcesses(lines: [Self.rsa, Self.second])

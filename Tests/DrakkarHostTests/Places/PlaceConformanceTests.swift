@@ -152,6 +152,24 @@ extension HostSuites.HostConformanceTests {
                 _ = try await places.clone(ProjectID(), origin: origin, at: target, progress: ignored)
             }
             #expect(try await side.disk.exists(notes))
+            // A file at the path is no folder to clone into: it is refused, not taken away by the failed clone.
+            await #expect(throws: HostError.place(.folderTaken)) {
+                let origin = "git://127.0.0.1:9/sundial.git"
+                _ = try await places.clone(ProjectID(), origin: origin, at: notes.path, progress: ignored)
+            }
+            #expect(try await side.disk.read(notes) == Data("mine\n".utf8))
+
+            // A clone into an empty folder already there leaves the folder when it fails.
+            let empty = parent.appending(path: "empty", directoryHint: .isDirectory)
+            try await side.disk.makeFolders(empty)
+            do {
+                let origin = "git://127.0.0.1:9/sundial.git"
+                _ = try await places.clone(ProjectID(), origin: origin, at: empty.path, progress: ignored)
+                Issue.record("A clone of an origin nobody serves made a place")
+            } catch HostError.place(.originUnreachable), HostError.place(.failed) {
+            }
+            #expect(try await side.disk.exists(empty))
+            #expect(try await side.shell("ls -A", in: empty).isEmpty)
         }
     }
 }

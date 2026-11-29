@@ -368,11 +368,17 @@ package final class GitFeature {
             store: store,
             onUpdate: { [weak self, weak project] andPush in
                 Task {
-                    guard let self, let project, let report = await store.update(andPush: andPush) else { return }
-                    self.state(of: project).updateMode = store.updateMode
+                    guard let self, let project else { return }
+                    let state = self.state(of: project)
+                    // Cancel closes the window while git pulls: other Git actions wait for the update all the same.
+                    state.isUpdating = true
+                    let report = await store.update(andPush: andPush)
+                    state.isUpdating = false
+                    guard let report else { return }
+                    state.updateMode = store.updateMode
                     close()
                     self.report(report, for: project)
-                    await self.state(of: project).log.reload()
+                    await state.log.reload()
                 }
             },
             onCancel: close
@@ -383,6 +389,8 @@ package final class GitFeature {
             onEnd?()
             return
         }
+        // It stands in for Push: the project's other Git dialogs and actions wait for it.
+        state(of: project).presented = dialog
         focusDialog(dialog, focus: nil, in: window)
     }
 
@@ -585,9 +593,8 @@ package final class GitFeature {
     /// status bar while it runs, then a notice with a line per project.
     package func updateAllProjects(_ root: ProjectStore) async {
         let git = state(of: root)
-        guard root.repository.isMultiRepo, !git.isUpdatingAll, !git.isBusy else { return }
+        guard root.repository.isMultiRepo, !git.isBusy else { return }
         git.isUpdatingAll = true
-        defer { git.isUpdatingAll = false }
         let repositories = root.rootRepositories
         let activity = Self.begin(
             "Updating \(GitText.count(repositories.count, "project"))",
@@ -595,6 +602,8 @@ package final class GitFeature {
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
         let report = await ProjectsUpdate.run(repositories, details: services(for: root).details, mode: git.updateMode)
+        // Off before the notice: an action picked as soon as it shows would be refused while the log reloads.
+        git.isUpdatingAll = false
         activity?.end()
         post(.projectsReport(report), category: .gitReview, for: root)
         await git.log.reload()
@@ -657,7 +666,7 @@ package final class GitFeature {
             Task { await self.checkOut(ref, in: project) }
         }
         let git = state(of: project)
-        checkout.isEnabled = !ref.isCurrent && holder == nil && !git.isCheckingOut && !git.isBusy
+        checkout.isEnabled = !ref.isCurrent && holder == nil && !git.isBusy
         checkout.note = holder.map { project.checkedOutNote(holder: $0) }
         let newBranch = MenuItem("New branch from \(ref.name)…", icon: .plus) { [weak self, weak project] in
             guard let self, let project else { return }
@@ -818,17 +827,21 @@ package final class GitFeature {
     /// index lock.
     private func checkOut(_ ref: BranchRef, in project: ProjectStore) async {
         let git = state(of: project)
-        guard !git.isCheckingOut, !git.isBusy else { return }
+        guard !git.isBusy else { return }
         git.isCheckingOut = true
-        defer { git.isCheckingOut = false }
+        let report: GitActionReport
         do {
-            let report = try await CheckoutStore.checkout(ref, in: project, details: services(for: project).details)
-            self.report(report, for: project)
-            await git.log.reload()
+            report = try await CheckoutStore.checkout(ref, in: project, details: services(for: project).details)
         } catch {
+            git.isCheckingOut = false
             let message = NoticeMessage(.error, title: "Checkout failed", detail: GitText.message(of: error))
             post(.message(message), category: .gitReview, for: project)
+            return
         }
+        // Off before the notice: an action picked as soon as it shows would be refused while the log reloads.
+        git.isCheckingOut = false
+        self.report(report, for: project)
+        await git.log.reload()
     }
 
     /// Add to favourites or Remove from favourites, the star from the keyboard and the right click.
@@ -859,15 +872,15 @@ final class ProjectGit {
     var isCheckingOut = false
     /// True while Update all projects runs.
     var isUpdatingAll = false
-    /// True while the update of a closed Update project runs.
+    /// True while an update runs: Update project's with its window closed, or Push rejected's.
     var isUpdating = false
     /// True while a push runs, its window closed or not.
     var isPushing = false
     /// True while Merge or Rebase of a branch's menu runs.
     var isIntegrating = false
-    /// True while a Git dialog is open, an update, a push, a merge or a rebase runs: another Git action would race
-    /// it for the branch and git's index lock.
-    var isBusy: Bool { isPresenting || isUpdating || isPushing || isIntegrating }
+    /// True while a Git dialog is open, an update, a push, a checkout, a merge or a rebase runs: another Git action
+    /// would race it for the branch and git's index lock.
+    var isBusy: Bool { isPresenting || isUpdating || isUpdatingAll || isPushing || isCheckingOut || isIntegrating }
 
     init(project: ProjectStore, services: GitScreenServices) {
         self.project = project

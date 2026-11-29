@@ -104,22 +104,14 @@ package nonisolated struct ServerSession: Sendable {
     package func foreground(within limit: Duration = foregroundWait) async -> PaneForeground? {
         let client = client
         let params = TerminalForegroundParams(sessionId: id)
-        return await withTaskGroup(of: PaneForeground?.self) { group in
-            group.addTask {
-                guard let told = try? await client.call(.terminalForeground, params) else { return nil }
-                switch told {
-                case .prompt: return .prompt
-                case .program(let program): return .serverProgram(ProcessArguments.commandLine(program.arguments))
-                }
+        let told = await TimeLimit.run(within: limit) { () async -> PaneForeground? in
+            guard let told = try? await client.call(.terminalForeground, params) else { return nil }
+            switch told {
+            case .prompt: return .prompt
+            case .program(let program): return .serverProgram(ProcessArguments.commandLine(program.arguments))
             }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
+        return told ?? nil
     }
 }
 

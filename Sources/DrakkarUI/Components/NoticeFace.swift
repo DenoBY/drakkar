@@ -34,6 +34,9 @@ package struct NoticeAction {
     /// The words in its place while the work it started goes on, such as `Retrying…`; `nil` for a link whose
     /// work is over at the click.
     package var runningTitle: String?
+    /// True for a link shown only while the notice's title is drawn uncut, such as Allow, which approves the
+    /// command the title shows.
+    package var needsWholeTitle = false
 
     package init(_ title: String, role: Role, toolTip: String? = nil, run: @escaping () -> Void) {
         self.title = title
@@ -106,7 +109,8 @@ package struct NoticeFace {
         ]
         for item in links {
             switch item {
-            case .link(let action, let left): parts += ["link", action.title, action.toolTip ?? "", left ?? ""]
+            case .link(let action, let left):
+                parts += ["link", action.title, action.toolTip ?? "", left ?? "", "\(action.needsWholeTitle)"]
             case .note(let words): parts += ["note", words]
             }
         }

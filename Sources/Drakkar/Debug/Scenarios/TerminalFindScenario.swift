@@ -21,6 +21,7 @@ enum TerminalFindScenario {
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Tabs/TerminalFindCard.swift",
             "Sources/DrakkarUI/Tabs/TerminalScroller.swift",
+            "Sources/DrakkarUI/Tabs/TerminalLink.swift",
             "Sources/DrakkarUI/Files/FilesControls.swift",
             "Sources/DrakkarUI/Sessions/SessionsControls.swift",
         ).adding(Scenarios.tabs),

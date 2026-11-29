@@ -625,6 +625,32 @@ struct NoticeViewTests {
         #expect(!NoticeView.titleFits("claude added a check · " + String(repeating: "W", count: 30)))
     }
 
+    @Test("Allow goes when ×N, the server's label or a history row's time cut the title it approves")
+    func allowNeedsWholeTitle() throws {
+        var title = "claude added a check · "
+        for letter in ["m", "i"] {
+            while NoticeView.titleFits(title + letter) { title += letter }
+        }
+        #expect(NoticeView.titleFits(title))
+        var face = NoticeFace(mark: .agent(.defaultAgent), title: title)
+        var allow = NoticeAction("Allow", role: .change) {}
+        allow.needsWholeTitle = true
+        face.links = [.link(allow), .link(NoticeAction("Show", role: .open) {})]
+        let row = NoticeView.Style.historyRow(time: "yesterday", isMissed: false, isPinned: false)
+
+        let whole = laidOut(face)
+        #expect(try !link("Allow", in: whole).isHidden)
+        var joined = face
+        joined.count = 2
+        let counted = laidOut(joined)
+        #expect(try link("Allow", in: counted).isHidden)
+        #expect(try !link("Show", in: counted).isHidden)
+        var remote = face
+        remote.machine = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        #expect(try link("Allow", in: laidOut(remote)).isHidden)
+        #expect(try link("Allow", in: laidOut(face, style: row)).isHidden)
+    }
+
     @Test("Notices lie under a menu shown before them, and under one shown after them")
     func underMenus() throws {
         let window = OffscreenWindow(size: NSSize(width: 800, height: 600))

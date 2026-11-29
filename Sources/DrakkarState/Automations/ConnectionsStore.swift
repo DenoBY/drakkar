@@ -912,6 +912,7 @@ package final class ConnectionsStore {
         } catch {
             throw .refused(reason: error.description)
         }
+        if before == nil { keepValues(of: connection.name) }
         // The same settings again: whatever waits was not this agent's doing.
         if before != connection {
             let known = Set(snapshot.entries.map(\.name)).union([connection.name])

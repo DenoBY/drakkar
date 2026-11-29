@@ -129,7 +129,7 @@ extension GroupMergeResult {
             lines = ["Not merged: \(refusal)" + (refusal.hasSuffix(".") ? "" : ".")]
         } else if isMerged {
             lines = ["Merged \(workspace), every project:"]
-        } else if conflicted != nil {
+        } else if conflicted != nil, !projects.contains(where: \.isKept) {
             lines = ["Not merged: a project of \(workspace) can't merge cleanly; every project is as it was:"]
         } else {
             lines = ["Not merged: \(workspace) stopped; projects merged before were put back where they could be:"]

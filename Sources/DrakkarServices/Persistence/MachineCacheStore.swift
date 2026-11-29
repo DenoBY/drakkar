@@ -199,19 +199,26 @@ package actor FileMachineCache: MachineCacheStoring {
 
     package func load(_ host: HostID) -> MachineCache? {
         guard let url = url(of: host), let data = try? Data(contentsOf: url) else { return nil }
-        do {
-            let cache = try JSONDecoder().decode(MachineCache.self, from: data)
-            guard cache.version == MachineCache.currentVersion else {
-                Self.log.error("A server's cache is of layout \(cache.version); left as it is")
-                keptFiles.insert(host)
-                return nil
-            }
-            return cache
-        } catch {
-            // Only a copy: the server's answer makes a new one.
-            Self.log.error("A server's cache does not read", error: error)
+        // The layout first: the rest of a file of another layout may not decode at all.
+        if let header = try? JSONDecoder().decode(Header.self, from: data),
+            header.version != MachineCache.currentVersion
+        {
+            Self.log.error("A server's cache is of layout \(header.version); left as it is")
+            keptFiles.insert(host)
             return nil
         }
+        do {
+            return try JSONDecoder().decode(MachineCache.self, from: data)
+        } catch {
+            // The server's answer makes a new copy, but the notes it may hold have no other.
+            Self.log.error("A server's cache does not read", error: error)
+            if JSONFile.setAside(url) == nil { keptFiles.insert(host) }
+            return nil
+        }
+    }
+
+    private struct Header: Decodable {
+        var version: Int
     }
 
     package func save(_ cache: MachineCache, for host: HostID) {

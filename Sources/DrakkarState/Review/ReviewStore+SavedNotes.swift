@@ -58,7 +58,8 @@ extension ReviewStore {
         while true {
             let before = keptNotes
             let read = await store.load(project: root)
-            // Re-check after await: a change made meanwhile went out after the read began.
+            // Re-check after await: a change made meanwhile went out after the read began, or waits for the server.
+            guard heldBase == nil else { return }
             guard keptNotes == before else { continue }
             guard let read else {
                 return Self.log.error("Reading Review's notes again failed; they stay as they are")

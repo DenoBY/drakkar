@@ -414,6 +414,7 @@ struct AutomationFormEditTests {
             .settings(invalid),
             .write(path: "../outside", data: Data()),
             .write(path: "data/x", data: Data()),
+            .write(path: "scripts/.DS_Store", data: Data()),
             .write(path: "automation.json", data: Data()),
             .delete(path: "/etc/hosts"),
         ]

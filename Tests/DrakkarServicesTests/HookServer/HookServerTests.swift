@@ -553,6 +553,10 @@ struct HTTPRequestReaderTests {
         #expect(read(["POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n"]) == .failed(.badRequest))
         #expect(read(["POST / HTTP/1.1\r\nContent-Length: 999999999\r\n\r\n"]) == .failed(.payloadTooLarge))
         #expect(
+            read(["POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nA\r\n7fffffffffffffff\r\n"])
+                == .failed(.payloadTooLarge)
+        )
+        #expect(
             read([String(repeating: "x", count: HTTPRequestReader.maxHeaderBytes + 1)]) == .failed(.payloadTooLarge)
         )
     }

@@ -68,7 +68,7 @@ package final class NoticeView: Surface {
     /// Red lines under the text, before the links: what went wrong, such as a branch git refused.
     private var alert: TextLabel?
     /// The links, each with the time it has left on a history row, and the notes in place of links.
-    private var links: [(view: NSView, timeLeft: TextLabel?)] = []
+    private var links: [LinkView] = []
     /// Runs when × is clicked.
     package var onClose: (() -> Void)?
     /// Runs after a link ran, such as to close the history after one that leads somewhere.
@@ -158,9 +158,10 @@ package final class NoticeView: Surface {
                 let timeLeft = left.map {
                     TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
                 }
-                return (button, timeLeft)
+                return LinkView(view: button, timeLeft: timeLeft, needsWholeTitle: action.needsWholeTitle)
             case .note(let words):
-                return (TextLabel(words, style: DesignTokens.Text.small, color: Theme.Color.textMuted), nil)
+                let note = TextLabel(words, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+                return LinkView(view: note, timeLeft: nil, needsWholeTitle: false)
             }
         }
         rebindLinks()
@@ -268,21 +269,22 @@ package final class NoticeView: Surface {
             width: NoticeMarkView.side,
             height: NoticeMarkView.side
         )
-        var right = bounds.width - pad.right
         if isRow {
             let width = time.stringValue.isEmpty ? 0 : time.fittingWidth
-            place(time, x: right - width, top: pad.top, height: lineHeight, width: width)
-            if width > 0 { right -= width + Dims.titleGap }
+            place(time, x: bounds.width - pad.right - width, top: pad.top, height: lineHeight, width: width)
         } else {
-            closeButton.frame = NSRect(x: right - Dims.close, y: pad.top, width: Dims.close, height: Dims.close)
-            right = closeButton.frame.minX - Dims.titleGap
+            closeButton.frame = NSRect(
+                x: bounds.width - pad.right - Dims.close,
+                y: pad.top,
+                width: Dims.close,
+                height: Dims.close
+            )
         }
         let titleX = pad.left + Dims.textX
         let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
         let labelWidth = machineLabel.isHidden ? 0 : machineLabel.fittingWidth
         let labelRoom = labelWidth == 0 ? 0 : labelWidth + DesignTokens.Space.s6
-        let titleRoom = max(0, right - titleX - (countWidth > 0 ? countWidth + Dims.titleGap : 0) - labelRoom)
-        let titleWidth = min(title.fittingWidth, titleRoom)
+        let titleWidth = min(title.fittingWidth, titleRoom(width: bounds.width))
         place(title, x: titleX, top: pad.top, height: lineHeight, width: titleWidth)
         var countX = titleX + titleWidth + Dims.titleGap
         if labelWidth > 0 {
@@ -300,16 +302,46 @@ package final class NoticeView: Surface {
         if let text, let frame = arranged.text { text.frame = frame }
         if let alert, let frame = arranged.alert { alert.frame = frame }
         for (link, frames) in zip(links, arranged.links) {
+            link.view.isHidden = frames == nil
+            link.timeLeft?.isHidden = frames == nil
+            guard let frames else { continue }
             link.view.frame = frames.link
             if let timeLeft = link.timeLeft, let frame = frames.timeLeft { timeLeft.frame = frame }
         }
+    }
+
+    /// Where the title line ends at `width`: before × in the stack, before the time on a history row.
+    private func titleLineEnd(width: CGFloat) -> CGFloat {
+        let right = width - padding.right
+        guard isRow else { return right - NoticeMetrics.close - NoticeMetrics.titleGap }
+        let time = time.stringValue.isEmpty ? 0 : time.fittingWidth
+        return time > 0 ? right - time - NoticeMetrics.titleGap : right
+    }
+
+    /// The width the title gets at `width`, after its server's label and ×N have theirs.
+    private func titleRoom(width: CGFloat) -> CGFloat {
+        let countWidth = count.stringValue.isEmpty ? 0 : count.fittingWidth
+        let labelWidth = machineLabel.isHidden ? 0 : machineLabel.fittingWidth
+        let labelRoom = labelWidth == 0 ? 0 : labelWidth + DesignTokens.Space.s6
+        let titleX = padding.left + NoticeMetrics.textX
+        let countRoom = countWidth > 0 ? countWidth + NoticeMetrics.titleGap : 0
+        return max(0, titleLineEnd(width: width) - titleX - countRoom - labelRoom)
+    }
+
+    /// A link or a note under the title, with the time a history row's link has left.
+    private struct LinkView {
+        let view: NSView
+        let timeLeft: TextLabel?
+        /// Left out while the title is cut: see `NoticeAction.needsWholeTitle`.
+        let needsWholeTitle: Bool
     }
 
     /// Frames under the title and the height they make.
     private struct Arrangement {
         var text: NSRect?
         var alert: NSRect?
-        var links: [(link: NSRect, timeLeft: NSRect?)] = []
+        /// `nil` for a link left out: one that needs the whole title while the title is cut.
+        var links: [(link: NSRect, timeLeft: NSRect?)?] = []
         var height: CGFloat
     }
 
@@ -336,7 +368,12 @@ package final class NoticeView: Surface {
         // A link starts with the text's inset text, not with its frame.
         let lineStart = x + Dims.labelInset
         var lineEnd: CGFloat?
+        let titleIsWhole = title.fittingWidth <= titleRoom(width: width)
         for link in links {
+            if link.needsWholeTitle, !titleIsWhole {
+                result.links.append(nil)
+                continue
+            }
             let linkWidth = min(Self.width(of: link.view), max(0, room - Dims.labelInset))
             let leftWidth = link.timeLeft.map { $0.fittingWidth + Dims.timeLeftGap } ?? 0
             if let end = lineEnd, end + Dims.linkGap + linkWidth + leftWidth > x + room {

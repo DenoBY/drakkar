@@ -89,8 +89,8 @@ package struct Automation: Sendable, Hashable, Codable {
 
     /// Why `path` cannot be `runFirst` or `runAfter`, `nil` when it can.
     ///
-    /// A script must be inside the folder and outside `data/`: Allow does not check that folder, so what
-    /// runs from there would run unchecked. The name is compared without case, as on a default macOS volume.
+    /// A script must be inside the folder, outside `data/` and not a `.DS_Store`: Allow checks neither, so what
+    /// runs from there would run unchecked. The names are compared without case, as on a default macOS volume.
     package static func scriptProblem(_ path: String) -> String? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
         let hasOddPart = parts.contains { ["", ".", ".."].contains($0) }
@@ -100,6 +100,9 @@ package struct Automation: Sendable, Hashable, Codable {
         }
         if parts[0].lowercased() == AutomationHashParts.dataFolder {
             return "can't be in \(AutomationHashParts.dataFolder)/: Allow does not check that folder"
+        }
+        if parts.last?.lowercased() == ".ds_store" {
+            return "can't be a .DS_Store file: Allow does not check it"
         }
         return nil
     }

@@ -335,6 +335,29 @@ struct NoticePresenterTests {
         #expect(told)
     }
 
+    @Test("A connection binding's Undo the store refuses tells why, not only Undone")
+    func refusedBindingUndo() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let change = ConnectionBindingChange(
+            target: .folder("work"),
+            binding: ConnectionBinding(projects: ["/p"]),
+            names: ["p"],
+            was: ConnectionBinding(),
+            stopped: []
+        )
+        // With no connections file here the store refuses the Undo.
+        let notice = try #require(fixture.post(.automation(.bound(change))))
+        try fixture.run("Undo", of: notice)
+        let told = await eventually {
+            fixture.center.history.contains { row in
+                guard case .message(let message) = row.content else { return false }
+                return message.title == "work not restored" && message.tone == .error && message.detail != nil
+            }
+        }
+        #expect(told)
+    }
+
     private static func renamed(_ origin: BranchRenameOrigin) -> BranchRenameResult {
         BranchRenameResult(
             oldName: "feature/a",

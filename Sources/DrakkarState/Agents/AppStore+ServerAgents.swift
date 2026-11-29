@@ -173,30 +173,18 @@ extension AppStore {
             .filter { !$0.kind.isAgent || $0.persistedState.serverSession == nil }
             .compactMap(\.serverSession) + (scratchSession.map { [$0] } ?? [])
         guard !sessions.isEmpty else { return }
-        await withTaskGroup(of: Bool.self) { group in
-            for session in sessions {
-                group.addTask {
-                    _ = try? await session.client.call(.terminalClose, TerminalCloseParams(sessionId: session.id))
-                    return true
+        let ended = await TimeLimit.run(within: Self.shellEndLimit) { () async -> Bool in
+            await withTaskGroup(of: Void.self) { group in
+                for session in sessions {
+                    group.addTask {
+                        _ = try? await session.client.call(.terminalClose, TerminalCloseParams(sessionId: session.id))
+                    }
                 }
             }
-            group.addTask {
-                try? await Task.sleep(for: Self.shellEndLimit)
-                return false
-            }
-            var ended = 0
-            for await closed in group {
-                guard closed else {
-                    serverAgentLog.error("Servers did not end \(sessions.count - ended) shells before quit.")
-                    group.cancelAll()
-                    return
-                }
-                ended += 1
-                if ended == sessions.count {
-                    group.cancelAll()
-                    return
-                }
-            }
+            return true
+        }
+        if ended != true {
+            serverAgentLog.error("Servers did not end all of \(sessions.count) shells before quit.")
         }
     }
 

@@ -6,6 +6,7 @@ import DrakkarModel
 import DrakkarRemote
 import DrakkarServices
 import Foundation
+import Synchronization
 
 /// The subcommands of the binary: the composition root of what runs without the app.
 ///
@@ -96,11 +97,15 @@ enum BackgroundCommands {
             keepsFlows: false,
             keepAwake: await settings().keepAwakeWhileWorking
         )
+        let sounds = BannerSounds()
         let parts = MacAutomationParts.make(
             folder: folder,
             connections: connections,
             trash: FileFlowStore.systemTrash,
-            banners: AutomationBackgroundProgram.banners(banners(folder, processes, environment), settings: settings),
+            banners: AutomationBackgroundProgram.banners(
+                banners(folder, processes, environment, sounds: sounds),
+                settings: settings
+            ),
             settings: settings
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
@@ -111,6 +116,8 @@ enum BackgroundCommands {
             terminate: { await runner.receivedTermination() }
         )
         following.cancel()
+        // The program exits right after its last post, which would cut that banner's sound off.
+        await sounds.played()
         return withExtendedLifetime(engine) { status }
     }
 
@@ -175,10 +182,11 @@ enum BackgroundCommands {
     private static func banners(
         _ folder: AppSupportFolder,
         _ processes: SystemProcessRunner,
-        _ environment: [String: String]
+        _ environment: [String: String],
+        sounds: BannerSounds
     ) -> any AutomationBanners {
         guard UserNotifier.canPost, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
-        let notifier = UserNotifier(playSound: playToTheEnd)
+        let notifier = UserNotifier(playSound: sounds.play)
         Task {
             // A click that comes here while this copy lives: the app shows the item.
             for await activation in notifier.activations {
@@ -189,23 +197,6 @@ enum BackgroundCommands {
         }
         return NotifierAutomationBanners(notifier: notifier)
     }
-
-    /// Plays a banner's sound and returns when it ends: the program may exit right after a post, which would cut it off.
-    private nonisolated static func playToTheEnd(_ sound: NotificationSound) {
-        let player: NSSound? =
-            switch sound {
-            case .none: nil
-            case .system(let name): NSSound(named: name)
-            case .file(let path): NSSound(contentsOf: URL(filePath: path), byReference: true)
-            }
-        guard let player, player.play() else { return }
-        let deadline = Date(timeIntervalSinceNow: soundLimit)
-        while player.isPlaying, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-        player.stop()
-    }
-
-    /// The longest a banner's sound holds the program: a user's file can be a whole song.
-    private nonisolated static let soundLimit: TimeInterval = 5
 
     /// Starts the app without taking the screen, or with it for a click.
     ///
@@ -231,5 +222,57 @@ enum BackgroundCommands {
 
     private static var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+}
+
+/// The sounds of the background program's banners: each starts without holding the notifier, stops at ``limit``, and
+/// the program waits for them before it exits.
+private nonisolated final class BannerSounds: Sendable {
+    private struct Playing {
+        /// Kept until they end: a sound no one holds may stop.
+        var players: [(player: NSSound, end: ContinuousClock.Instant)] = []
+        var end = ContinuousClock.now
+    }
+
+    private let playing = Mutex(Playing())
+    /// The longest a sound plays: a user's file can be a whole song.
+    private static let limit: Duration = .seconds(5)
+
+    /// Starts `sound`.
+    func play(_ sound: NotificationSound) {
+        let player: NSSound? =
+            switch sound {
+            case .none: nil
+            case .system(let name): NSSound(named: name)
+            case .file(let path): NSSound(contentsOf: URL(filePath: path), byReference: true)
+            }
+        guard let player, player.play() else { return }
+        let end = ContinuousClock.now + min(.seconds(player.duration), Self.limit)
+        playing.withLock {
+            $0.players.removeAll { !$0.player.isPlaying }
+            $0.players.append((player, end))
+            $0.end = max($0.end, end)
+        }
+        Task {
+            try? await Task.sleep(until: end, clock: .continuous)
+            stopOverdue()
+        }
+    }
+
+    /// Returns once every sound started ended, or played for ``limit``.
+    func played() async {
+        let end = playing.withLock { $0.end }
+        try? await Task.sleep(until: end, clock: .continuous)
+    }
+
+    private func stopOverdue() {
+        let now = ContinuousClock.now
+        playing.withLock {
+            $0.players.removeAll { playing in
+                guard playing.end <= now else { return false }
+                playing.player.stop()
+                return true
+            }
+        }
     }
 }

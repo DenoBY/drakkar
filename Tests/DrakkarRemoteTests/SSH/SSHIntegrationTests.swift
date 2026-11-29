@@ -188,6 +188,25 @@ struct SSHIntegrationTests {
         await link.close()
     }
 
+    @Test func aSecondConnectionToTheSameTargetLeavesTheFirstsControlConnectionRunning() async throws {
+        let first = try connection(DockerSSHServer.keyHost)
+        let firstClient = Self.client()
+        _ = try await firstClient.connect(over: try await first.open(interactive: true))
+        let second = try connection(DockerSSHServer.keyHost)
+        let secondClient = Self.client()
+        _ = try await secondClient.connect(over: try await second.open(interactive: true))
+
+        let socket = try controlSocket(of: DockerSSHServer.keyHost)
+        await secondClient.disconnect()
+        await second.close()
+        #expect(try await controlAnswers(socket, host: DockerSSHServer.keyHost))
+        #expect(try await firstClient.call(.echo, Echo(text: "still")) == Echo(text: "still"))
+
+        await firstClient.disconnect()
+        await first.close()
+        #expect(try await !controlAnswers(socket, host: DockerSSHServer.keyHost))
+    }
+
     @Test func usersOwnControlConnectionIsReusedAndLeftRunning() async throws {
         let userControl = Process()
         userControl.executableURL = URL(filePath: "/usr/bin/ssh")

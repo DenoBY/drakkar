@@ -203,7 +203,7 @@ struct HTTPRequestReader: Sendable {
         guard let size = Int(field.trimmingCharacters(in: .whitespaces), radix: 16), size >= 0 else {
             return .failed(.badRequest)
         }
-        guard body.count + size <= Self.maxBodyBytes else { return .failed(.payloadTooLarge) }
+        guard size <= Self.maxBodyBytes - body.count else { return .failed(.payloadTooLarge) }
         phase = size == 0 ? .trailers : .chunkData(remaining: size)
         return .progress
     }

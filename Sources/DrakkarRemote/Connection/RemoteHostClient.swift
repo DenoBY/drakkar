@@ -338,11 +338,13 @@ package actor RemoteHostClient {
     }
 
     /// Tells the callers of ``attemptNow()`` waiting for attempt `number` or an earlier one how it ended; an attempt
-    /// that leads to an install ends with the attempt after it.
+    /// that leads to an install ends with the attempt after it, and one that connected ends every wait.
     private func attemptEnded(_ number: Int, _ outcome: Outcome) {
         if case .install = outcome { return }
         if case .connected = outcome {
-            endAttempts(connected: true, through: number)
+            // A kick that came during the attempt asked for what it did: no attempt follows while online.
+            missedKick = nil
+            endAttempts(connected: true)
         } else {
             endAttempts(connected: false, through: number)
         }

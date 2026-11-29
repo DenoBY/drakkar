@@ -152,16 +152,12 @@ package final class NoticePresenter {
         case .filesDeleted(let deletion):
             action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
         case .connectionDeleted(let name, _):
-            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.connections.undoDelete(name) }
-            }
+            action = undo(name, of: notice) { [store] in try await store.connections.undoDelete(name) }
         case .bound(let change):
-            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.connections.undoBinding(change) }
-            }
+            action = undo(change.shownName, of: notice) { [store] in try await store.connections.undoBinding(change) }
         case .movedIntoBound(let move):
-            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.connections.move(.connection(move.connection), to: move.back) }
+            action = undo(ConnectionName.short(of: move.connection), of: notice) { [store] in
+                try await store.connections.move(.connection(move.connection), to: move.back)
             }
         }
         face.links = links([action], of: notice, inHistory)
@@ -447,12 +443,15 @@ package final class NoticePresenter {
         // A server's agent has no tab in the window: its place is the agent and its machine, `claude on dev-1`.
         if last.machine != nil, !last.isProblem { face.tab = last.detail }
         var actions: [NoticeAction] = []
-        // Allow approves the command the title shows, so the title must show it uncut.
+        // Allow approves the command the title shows, so the title must show it uncut: the view also leaves Allow out
+        // when ×N, the server's label or a history row's time take the room it needs.
         if last.awaitsAllow, NoticeView.titleFits(last.title) {
             let tip = "Turns it on: Drakkar will run this command in every project with this flow"
-            actions.append(
-                action("Allow", .change, tip: tip, of: notice) { [store] in Task { await store.flows.allow(last) } }
-            )
+            var allow = action("Allow", .change, tip: tip, of: notice) { [store] in
+                Task { await store.flows.allow(last) }
+            }
+            allow.needsWholeTitle = true
+            actions.append(allow)
         }
         actions.append(open("Show", of: notice) { [weak hooks] in hooks?.showFlow?(last.flow, last.line) })
         if changes.contains(where: { $0.change != nil }) {

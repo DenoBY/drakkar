@@ -160,6 +160,21 @@ struct ConnectionsStoreTests {
         store.stop()
     }
 
+    @Test("An agent's new connection under a deleted one's name keeps its values when the Undo window ends")
+    func nameProposedAgain() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.delete("tracker")
+        #expect(store.canUndoDelete("tracker"))
+
+        _ = try await store.propose(Self.changed, by: AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Date()))
+
+        #expect(store.canUndoDelete("tracker") == false)
+        store.stop()
+    }
+
     @Test("A rename takes the automations' tools and secret along")
     func renameFollowed() async throws {
         let fixture = try AutomationsFixture()

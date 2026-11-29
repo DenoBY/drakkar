@@ -418,7 +418,7 @@ struct GroupWorkspaceTests {
         let shown = try #require(root.groupSetupApproval?.projects.first).commands
 
         #expect(await api.allowWorkspaceCommands(shown: shown, edited: [.setup: "true # mine"]))
-        await root.approveGroupSetup(at: model.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApproval))
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
@@ -510,7 +510,7 @@ struct GroupWorkspaceTests {
         let tab = try #require(root.tab(for: model))
         #expect(tab.orderedPanes.map(\.kind) == [.shell])
 
-        await root.approveGroupSetup(at: model.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApproval))
         let worktree = try #require(root.workspaceGroup(of: model)?.member(of: disk.repo("ivroshe/api"))).worktree
         #expect(disk.exists(worktree.appending(path: "fixed.txt")))
         #expect(root.groupSetupApprovals.isEmpty)
@@ -539,7 +539,7 @@ struct GroupWorkspaceTests {
         let key = PathKey.normalized(worktree)
         api.runningSetups[key] = "busy"
 
-        await root.approveGroupSetup(at: model.path)
+        await root.approveGroupSetup(try #require(root.groupSetupApproval))
         #expect(!disk.exists(worktree.appending(path: "ran")))
         #expect(root.groupSetup(at: model.path)?.failures.map(\.project) == ["api"])
         guard case .failed(let failure) = root.setupStatus(at: model.path) else {

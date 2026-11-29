@@ -804,7 +804,7 @@ extension ProjectStore {
                 Self.log.info("Kept the branch of a removed subagent's copy: its parent's branch lacks its commits")
                 return
             }
-            try await git.deleteBranch(marker.branch, force: true, in: root)
+            try await git.deleteBranch(marker.branch, at: tip, in: root)
         } catch {
             Self.log.info("Kept the branch of a removed subagent's copy", error: error)
         }
