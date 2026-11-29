@@ -51,8 +51,8 @@ struct FakeRepository: Sendable {
     var stageBlobs: [Int: [String: String]] = [:]
     /// `abort`, `continue` and `skip`, in the order they ran.
     var operationCalls: [String] = []
-    /// What `changesSinceStop` answers.
-    var changesSinceStop: [String] = []
+    /// What `changesSinceStop` answers; `nil` fails as git would.
+    var changesSinceStop: [String]? = []
     /// What a merge or rebase started in a folder stops on; `nil` when it goes through.
     var operationAfterStart: GitOperation?
     /// What each unmerged file's sides did, by path; both modified for a path not set.
@@ -240,7 +240,10 @@ final class FakeGit: GitClient, Sendable {
     }
 
     func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
-        self.repository.withLock { $0.changesSinceStop }
+        guard let changes = self.repository.withLock({ $0.changesSinceStop }) else {
+            throw GitError.commandFailed(command: "diff", status: 128, message: "fatal: unable to read index")
+        }
+        return changes
     }
 
     func abort(_ operation: GitOperation, in repository: URL) async throws {

@@ -340,6 +340,13 @@ package struct ExternalChange: Sendable, Hashable {
     /// The agent working in the copy, `nil` when nothing runs there.
     package var agent: AgentKind?
 
+    package init(kind: Kind, snapshot: DiskSnapshot, date: Date, agent: AgentKind?) {
+        self.kind = kind
+        self.snapshot = snapshot
+        self.date = date
+        self.agent = agent
+    }
+
     /// The text on disk, when there is text.
     package var text: String? {
         if case .changed(let text) = kind { return text }

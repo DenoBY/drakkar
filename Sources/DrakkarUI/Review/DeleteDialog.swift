@@ -73,10 +73,10 @@ final class DeleteDialog {
         summary?.entries.filter { $0.uncommittedFiles > 0 || $0.lostCommits > 0 } ?? []
     }
 
-    /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, or the
-    /// agent-file edits of any worktree it removes, which git does not see.
+    /// True when Delete loses work only "Delete this work too" agrees to: the lost entries, the
+    /// agent-file edits of any worktree it removes, which git does not see, or the edits in the editor not on disk.
     private var needsWorkTick: Bool {
-        !lostEntries.isEmpty || !facts.lostAgentFiles.isEmpty
+        !lostEntries.isEmpty || !facts.lostAgentFiles.isEmpty || !facts.unsavedFiles.isEmpty
     }
 
     /// True when the branch is in the main branch, or at the tip a squash merge took: it goes as Settings say.
@@ -496,6 +496,7 @@ final class DeleteDialog {
                 )
             )
         }
+        rows += unsavedRows(font: font)
         for entry in lostEntries {
             let name = entry.worktree.lastPathComponent
             if entry.uncommittedFiles > 0 {
@@ -530,6 +531,51 @@ final class DeleteDialog {
         return rows
     }
 
+    /// `⚠ 2 unsaved files in ws-4: app/Routes.php, README.md   Save`, one row a worktree, and under them why the last
+    /// Save left some unsaved.
+    private func unsavedRows(font: NSFont) -> [NSView] {
+        var copies: [URL] = []
+        for file in facts.unsavedFiles where !copies.contains(where: { Self.same($0, file.copy) }) {
+            copies.append(file.copy)
+        }
+        var rows: [NSView] = copies.map { copy in
+            let paths = facts.unsavedFiles.filter { Self.same($0.copy, copy) }.map(\.path)
+            let shown = paths.prefix(2).joined(separator: ", ") + (paths.count > 2 ? ", …" : "")
+            let text = RichText()
+                .add(
+                    ReviewNaming.plural(paths.count, "unsaved file", "unsaved files")
+                        + " in \(copy.lastPathComponent): ",
+                    font,
+                    Theme.Color.textBody
+                )
+                .add(shown, DesignTokens.Text.monoSmall.nsFont, Theme.Color.textMuted)
+            let save = ChromeButton("Save", style: .link) { [weak self] in self?.saveUnsaved() }
+            save.textFont = DesignTokens.Text.small.nsFont
+            save.toolTip = "Write the files: they become uncommitted files, which Undo brings back"
+            return BoxRow([
+                .init(
+                    view: PathIconView(
+                        PathIconView.warning,
+                        size: ReviewMetrics.dialogIcon,
+                        color: Theme.Color.statusWaiting
+                    ),
+                    width: ReviewMetrics.iconColumn
+                ),
+                .init(view: text.label(), stretches: true),
+                .init(view: save),
+            ])
+        }
+        if let failure = facts.unsavedFailure {
+            let label = TextLabel(failure, style: DesignTokens.Text.small, color: Theme.Color.statusError)
+            label.lineBreakMode = .byTruncatingTail
+            label.toolTip = failure
+            rows.append(
+                BoxRow([.init(view: NSView(), width: ReviewMetrics.iconColumn), .init(view: label, stretches: true)])
+            )
+        }
+        return rows
+    }
+
     private func agentFilesText(_ lost: LostAgentFiles, font: NSFont) -> RichText {
         let shown = lost.paths.prefix(2).joined(separator: ", ") + (lost.paths.count > 2 ? ", …" : "")
         let text = RichText().add(lost.summary + (shown.isEmpty ? "" : ": "), font, Theme.Color.textBody)
@@ -543,6 +589,16 @@ final class DeleteDialog {
         guard let store else { return }
         store.closeDialog()
         store.review(copy)
+    }
+
+    /// Save in the row of unsaved files: a dialog with what the host reads after it replaces this one.
+    private func saveUnsaved() {
+        guard let store, !store.isRunning else { return }
+        run.isEnabled = false
+        Task { [weak self] in
+            await store.saveUnsavedFiles()
+            self?.enableButtons()
+        }
     }
 
     private func delete() {

@@ -41,7 +41,7 @@ enum PushManyScenario {
         ).adding(Scenarios.hostGit),
         summary:
             "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog opens at "
-            + "most half its height, not growing as the commits come, and they scroll; in a 800×420 window the "
+            + "most half its height, not growing as the commits come, and they scroll; in a 860×420 window the "
             + "dialog fits, Push is whole, All changes shows every file in the tree, "
             + "the commits keep the width their edge is dragged to when Push opens again, a double click on it "
             + "puts the default back, "

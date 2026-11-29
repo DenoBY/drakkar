@@ -220,6 +220,7 @@ extension ProjectStore {
             return "A project is being added to it. Try again once that is done."
         }
         guard onlyIdleAgents(in: workspace) else { return "An agent in it is working, or a tab holds a shell." }
+        if let reason = app?.unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
         let stores = app?.allStores ?? [self]
         if retiring.folders.contains(where: { folder in stores.contains { $0.runsCommand(at: folder) } }) {
             return "Its setup is running. Try again once it ends."

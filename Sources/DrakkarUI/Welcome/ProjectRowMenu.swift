@@ -189,9 +189,12 @@ final class ProjectRowMenu {
             let dialog = trash.dialog
             var shown = facts
             let cancel: () -> Void = { [weak dialog] in dialog?.close() }
+            let refusals = trash.refusals
             let confirm: () -> Void = { [weak self, weak dialog] in
-                dialog?.close()
                 guard let self else { return }
+                // What refused it in the menu may have started while the dialog showed.
+                guard refusals.allows({ [weak self] in self?.refusal(root, server: facts.server) }) else { return }
+                dialog?.close()
                 let trash: () -> Void = { [weak self] in
                     guard let self else { return }
                     app.moveProjectToTrash(shown, noticeIn: noticeWindow)

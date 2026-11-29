@@ -15,7 +15,11 @@ extension ReviewStore {
     static let dialogClosed = "The Delete dialog closed before its Delete started."
 
     /// Opens the Delete dialog of a workspace with what this Mac's host reads of it.
-    func beginDeleteInHost(_ workspace: WorkspaceModel) async {
+    ///
+    /// - Parameters:
+    ///   - workspace: The workspace to delete.
+    ///   - unsavedFailure: Why the dialog's Save left files unsaved, which the dialog shows under them.
+    func beginDeleteInHost(_ workspace: WorkspaceModel, unsavedFailure: String? = nil) async {
         guard let project, let app = project.app else { return }
         // The window's own check of the synced agent files there first, as before every Delete dialog: it carries
         // what was merged, with its notice, and keeps what the rows and Review show of them up to date.
@@ -37,7 +41,8 @@ extension ReviewStore {
         switch answer {
         case .facts(let read):
             showCarried(read.carried, of: workspace)
-            guard let facts = deleteFacts(read, of: workspace) else { return }
+            guard var facts = deleteFacts(read, of: workspace) else { return }
+            if !facts.unsavedFiles.isEmpty { facts.unsavedFailure = unsavedFailure }
             show(.delete(facts))
         case .refused(let refusal):
             notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.reason)
@@ -78,7 +83,12 @@ extension ReviewStore {
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
         let id = UUID()
         askedInHost.insert(id)
-        deletingInHost[id] = DeletingInHost(workspace: workspace, dialog: generation, shown: facts)
+        deletingInHost[id] = DeletingInHost(
+            workspace: workspace,
+            dialog: generation,
+            shown: facts,
+            agreedUnsaved: Set(facts.unsavedFiles.map(\.id))
+        )
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
         let confirmed = DeleteConfirmation(
@@ -186,8 +196,38 @@ extension ReviewStore {
             defaultChoice: read.defaultChoice,
             snapshot: snapshot,
             lostAgentFiles: read.lostAgentFiles,
+            unsavedFiles: project.unsavedFiles(at: Set(snapshot.members.map { PathKey.normalized($0.path) })),
             hostKey: read.key
         )
+    }
+
+    /// Writes the files the Delete dialog lists as unsaved, then shows the dialog with what the host reads now.
+    ///
+    /// It writes also over a version an agent wrote, as Save of the question on closing a project does; the files are
+    /// then uncommitted files there, which Undo brings back. A file not written stays listed with why.
+    package func saveUnsavedFiles() async {
+        guard case .delete(let facts) = dialog, !isRunning, let files = project?.files else { return }
+        let generation = dialogGeneration
+        let listed = Set(facts.unsavedFiles.map(\.id))
+        let documents = files.tabs.filter { listed.contains($0.id) }
+        await files.saveOverDisk(documents)
+        // Re-check after await: the dialog may have closed, or the workspace gone, meanwhile.
+        guard dialogGeneration == generation, isCurrent(facts.workspace) else { return }
+        let left = Set(files.unsavedTabs.map(\.id))
+        let reasons = documents.filter { left.contains($0.id) }.map {
+            "\($0.path) not saved: \(Self.unsavedReason($0))"
+        }
+        await beginDeleteInHost(facts.workspace, unsavedFailure: reasons.isEmpty ? nil : reasons.joined(separator: " "))
+    }
+
+    /// Why the editor's `document` is still not on disk after a save.
+    private static func unsavedReason(_ document: EditorDocument) -> String {
+        if case .unreadable(let reason) = document.conflict?.kind { return reason }
+        switch document.saveState {
+        case .failed(let reason): return reason
+        case .offline: return "its machine does not answer."
+        case .saved, .unsaved, .saving: return "it could not be written."
+        }
     }
 
     /// Announces what the host carried of the workspace's synced agent files to their base, as a carry of the window's

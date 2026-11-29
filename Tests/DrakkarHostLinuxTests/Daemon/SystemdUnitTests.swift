@@ -12,6 +12,15 @@ struct SystemdUnitTests {
         #expect(!SystemdUnit.isInstance("drakkar-host@.service"))
     }
 
+    @Test func stopForGoodDisablesNothingOnAHomeOtherMachinesShare() {
+        let enabled = ["drakkar-host@1.0.service", "drakkar-host@0.9.service", "other.service"]
+        #expect(
+            DaemonLauncher.unitsToDisable(enabled: enabled, sharedHome: false)
+                == ["drakkar-host@1.0.service", "drakkar-host@0.9.service"]
+        )
+        #expect(DaemonLauncher.unitsToDisable(enabled: enabled, sharedHome: true).isEmpty)
+    }
+
     @Test func folderIsQuotedForExecStart() throws {
         let unit = try #require(SystemdUnit.template(hostFolder: "/home/a b/100%/$x\"y\\z/.drakkar-host"))
         #expect(

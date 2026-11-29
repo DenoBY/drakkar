@@ -111,8 +111,8 @@ struct ReviewRepository: Sendable {
     /// The work tree's files as `workTreeContents` reads them, by path; `resolve` writes only over the bytes
     /// the caller read.
     var workTree: [String: Data] = [:]
-    /// What `changesSinceStop` answers.
-    var changesSinceStop: [String] = []
+    /// What `changesSinceStop` answers; `nil` fails as git would.
+    var changesSinceStop: [String]? = []
     /// The files git's trial merge finds in conflict.
     var trialConflicts: [String] = []
     /// What `merge` throws before it merges anything; `nil` merges.
@@ -290,7 +290,10 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {
-        state.withLock { $0.changesSinceStop }
+        guard let changes = state.withLock({ $0.changesSinceStop }) else {
+            throw GitError.commandFailed(command: "diff", status: 128, message: "fatal: unable to read index")
+        }
+        return changes
     }
 
     func abort(_ operation: GitOperation, in repository: URL) async throws {

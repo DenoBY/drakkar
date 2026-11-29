@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -101,6 +102,23 @@ struct DeleteWorkspaceToolTests {
     }
 
     private static let deleted = "with its branch; the user can undo it in Drakkar for 2 minutes."
+
+    /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
+    private func unsavedFile(in fixture: Fixture) async throws -> (files: FilesStore, document: EditorDocument) {
+        fixture.disk.app.settings.autosave = false
+        let files = FilesStore(
+            project: fixture.project,
+            services: FilesServices(
+                files: DiskFiles(runner: fixture.disk.runner),
+                languageServers: { _ in NoLanguageServers() }
+            )
+        )
+        let document = files.open("shared.txt", in: fixture.workspace.path)
+        #expect(await eventually { document.content == .text })
+        files.edited(document, text: "typed\n")
+        #expect(document.isDirty)
+        return (files, document)
+    }
 
     // MARK: - Deleted
 
@@ -637,6 +655,84 @@ struct DeleteWorkspaceToolTests {
                 == "Deleted cart \(Self.deleted)\nStopped what agents left running in it: ugrep (pid 2).\n"
                 + "Did not stop, and runs on in Drakkar's trash: tail (pid 1)."
         )
+    }
+
+    @Test("A file unsaved in the editor there keeps it, and the answer says so")
+    func unsavedRefused() async throws {
+        let fixture = try await fixture()
+        let (files, document) = try await unsavedFile(in: fixture)
+        expectRefused(await deleteByName(fixture), fixture, "It has 1 unsaved file.")
+        #expect(files.tabs.contains { $0 === document })
+        #expect(document.isDirty)
+    }
+
+    @Test(
+        "Review's Delete lists the files unsaved in the editor; Save writes them, and they are uncommitted files then"
+    )
+    func unsavedSavedFromDialog() async throws {
+        let fixture = try await fixture()
+        let (files, document) = try await unsavedFile(in: fixture)
+        let review = fixture.review
+        await review.beginDelete(fixture.workspace)
+        guard case .delete(let facts)? = review.dialog else {
+            Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(facts.unsavedFiles.map(\.path) == ["shared.txt"])
+        #expect(facts.uncommitted.isEmpty)
+
+        await review.saveUnsavedFiles()
+        guard case .delete(let fresh)? = review.dialog else {
+            Issue.record("expected the Delete dialog again, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(fresh.unsavedFiles.isEmpty)
+        #expect(fresh.unsavedFailure == nil)
+        #expect(fresh.uncommitted == ["shared.txt"])
+        #expect(!document.isDirty)
+        #expect(read("shared.txt", in: fixture.workspace.path) == "typed\n")
+        _ = files
+    }
+
+    @Test("Review's Delete with the work tick takes the unsaved files it listed with their tabs, and only those")
+    func unsavedAgreedInDialog() async throws {
+        let fixture = try await fixture()
+        let (files, document) = try await unsavedFile(in: fixture)
+        let review = fixture.review
+        await review.beginDelete(fixture.workspace)
+        guard case .delete(let facts)? = review.dialog else {
+            Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
+            return
+        }
+        var choice = facts.defaultChoice
+        choice.confirmedLosingWork = true
+
+        // Text typed in another tab after the dialog read is no part of what the user agreed to lose.
+        let later = files.open("shared.txt", in: fixture.workspace.path, mode: .newTab)
+        #expect(await eventually { later.content == .text })
+        files.edited(later, text: "typed later\n")
+        await review.runDelete(choice: choice)
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(
+            review.notice == .failure(title: "\(fixture.workspace.name) not deleted", detail: "It has 1 unsaved file.")
+        )
+        #expect(files.tabs.contains { $0 === document })
+
+        files.edited(later, text: "one\n")
+        await review.beginDelete(fixture.workspace)
+        guard case .delete(let again)? = review.dialog else {
+            Issue.record("expected the Delete dialog, got \(String(describing: review.dialog))")
+            return
+        }
+        var agreed = again.defaultChoice
+        agreed.confirmedLosingWork = true
+        await review.runDelete(choice: agreed)
+        #expect(!fixture.disk.exists(fixture.workspace.path))
+        #expect(!files.tabs.contains { $0 === document })
+    }
+
+    private func read(_ path: String, in folder: URL) -> String? {
+        try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
     }
 
     @Test("Review's Delete asks nothing for what an agent left running there, lists it and stops it first")

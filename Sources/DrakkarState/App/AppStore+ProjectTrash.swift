@@ -40,6 +40,9 @@ package struct ProjectTrashFacts: Sendable, Hashable {
     package var working: [BusyPlace] = []
     package var uncommitted: [Uncommitted] = []
     package var unpushed: [Unpushed] = []
+    /// Why reads of the workspaces, uncommitted files or branches failed, one line each: what was not read goes too,
+    /// with no warning of its own.
+    package var unread: [String] = []
     /// The bytes of the folder, of the workspaces and of the copies, once counted; `nil` before, or when unknown.
     package var folderBytes: Int64?
     package var workspaceBytes: Int64?
@@ -114,29 +117,32 @@ extension AppStore {
             facts.isOpen = true
             facts.working = busyPlaces(in: open)
         }
+        let places = HostPlaces(client: client)
+        let rootRead: PlaceFacts?
+        do {
+            rootRead = try await places.info(root.path(percentEncoded: false))
+        } catch {
+            rootRead = nil
+            facts.unread.append(Self.unreadReason(error))
+        }
         let preferences = await loadPreferences(of: root, on: machine, services: services)
         facts.hasTeardown = !(preferences.teardownCommand ?? "").trimmingCharacters(in: .whitespaces).isEmpty
-        if let (layout, entries) = await worktrees(of: root, services: services) {
-            facts.workspaces = entries.filter(\.kind.isWorkspace).map(\.worktree.path)
-            facts.copies = entries.filter(Self.isCopy).map(\.worktree.path)
-            facts.workspacesFolder =
-                layout.root.map { $0.appending(path: layout.repoKey, directoryHint: .isDirectory) }
-                ?? root.appending(path: layout.legacyFolder, directoryHint: .isDirectory)
-        }
+        await readWorkspaces(of: root, isRepository: rootRead?.repository != nil, services: services, into: &facts)
         facts.hasData =
             facts.isOpen || savedLayout(for: root) != nil || !preferences.isEmpty || !facts.workspaces.isEmpty
             || !facts.copies.isEmpty
-        let places = HostPlaces(client: client)
-        for copy in [root] + facts.workspaces + facts.copies {
-            guard let read = try? await places.info(copy.path(percentEncoded: false)), let repository = read.repository,
-                repository.uncommitted > 0
-            else { continue }
-            let name =
-                PathKey.normalized(copy) == PathKey.normalized(root)
-                ? (repository.branch ?? known.name) : copy.lastPathComponent
-            facts.uncommitted.append(ProjectTrashFacts.Uncommitted(copy: name, files: repository.uncommitted))
+        if let repository = rootRead?.repository, repository.uncommitted > 0 {
+            facts.uncommitted.append(
+                ProjectTrashFacts.Uncommitted(copy: repository.branch ?? known.name, files: repository.uncommitted)
+            )
         }
-        facts.unpushed = await unpushed(in: root, client: client)
+        let git = HostGitClient(client: client)
+        for copy in facts.workspaces + facts.copies {
+            await Self.readUncommitted(of: copy, places: places, git: git, into: &facts)
+        }
+        if let branches = rootRead?.repository?.branchesOnlyHere {
+            await Self.readUnpushed(branches, in: root, git: git, into: &facts)
+        }
         return facts
     }
 
@@ -395,7 +401,7 @@ extension AppStore {
             notePurge(purged)
             guard Self.erased(waiting, by: purged) else { return .over }
         }
-        guard let (layout, entries) = await worktrees(of: root, services: services) else { return nil }
+        guard case .success(let (layout, entries)) = await worktrees(of: root, services: services) else { return nil }
         let going = entries.filter(\.kind.isWorkspace) + entries.filter(Self.isCopy)
         guard !going.isEmpty else { return nil }
         let preferences = await loadPreferences(of: root, on: record.machine, services: services)
@@ -616,36 +622,116 @@ extension AppStore {
             ?? ProjectPreferences(root: root)
     }
 
-    /// The layout and worktrees of the repository at `root`, the main checkout and others' worktrees left out; `nil`
-    /// for a folder without git.
+    /// The layout and worktrees of the repository at `root`, the main checkout and others' worktrees left out; a
+    /// failure for a folder without git too.
     private func worktrees(of root: URL, services: StoreServices) async
-        -> (WorktreeLayout, [ClassifiedWorktree])?
+        -> Result<(WorktreeLayout, [ClassifiedWorktree]), any Error>
     {
-        guard let layout = try? await services.worktrees.layout(for: root, settings: settings),
-            let inventory = try? await services.inventory.workspaces(of: root, layout: layout)
-        else { return nil }
+        let layout: WorktreeLayout
+        let inventory: Inventory
+        do {
+            layout = try await services.worktrees.layout(for: root, settings: settings)
+            inventory = try await services.inventory.workspaces(of: root, layout: layout)
+        } catch {
+            return .failure(error)
+        }
         // The open project follows its list itself; a closed one is not followed on.
         if project(at: root) == nil { await services.inventory.unfollow(root) }
-        return (layout, inventory.entries.filter { $0.kind != .main && $0.kind != .external })
+        return .success((layout, inventory.entries.filter { $0.kind != .main && $0.kind != .external }))
     }
 
     private static func isCopy(_ entry: ClassifiedWorktree) -> Bool {
         if case .agent = entry.kind { true } else { false }
     }
 
-    /// The local branches of the repository at `root` with commits origin does not have.
-    private func unpushed(in root: URL, client: HostClient) async -> [ProjectTrashFacts.Unpushed] {
-        guard let read = try? await HostPlaces(client: client).info(root.path(percentEncoded: false)),
-            let branches = read.repository?.branchesOnlyHere
-        else { return [] }
-        let git = HostGitClient(client: client)
-        var unpushed: [ProjectTrashFacts.Unpushed] = []
-        for branch in branches {
-            let onOrigin = (try? await git.remoteBranchExists(branch, remote: "origin", in: root)) ?? false
-            let commits = onOrigin ? (try? await git.unpushedCommits(of: branch, in: root))?.count : nil
-            unpushed.append(ProjectTrashFacts.Unpushed(branch: branch, commits: commits))
+    /// Reads the workspaces and agents' copies of the project at `root`, and where new workspaces go; a failed read of
+    /// a repository is noted in `facts.unread`.
+    private func readWorkspaces(
+        of root: URL,
+        isRepository: Bool,
+        services: StoreServices,
+        into facts: inout ProjectTrashFacts
+    ) async {
+        switch await worktrees(of: root, services: services) {
+        case .success(let (layout, entries)):
+            facts.workspaces = entries.filter(\.kind.isWorkspace).map(\.worktree.path)
+            facts.copies = entries.filter(Self.isCopy).map(\.worktree.path)
+            facts.workspacesFolder =
+                layout.root.map { $0.appending(path: layout.repoKey, directoryHint: .isDirectory) }
+                ?? root.appending(path: layout.legacyFolder, directoryHint: .isDirectory)
+        case .failure(let error):
+            // A folder without git has no workspaces to read; a root not read at all is noted already.
+            if isRepository { facts.unread.append(Self.unreadReason(error)) }
         }
-        return unpushed
+    }
+
+    /// Reads the files not committed in the workspace or copy at `copy`; a failed read is noted in `facts.unread`.
+    private static func readUncommitted(
+        of copy: URL,
+        places: HostPlaces,
+        git: HostGitClient,
+        into facts: inout ProjectTrashFacts
+    ) async {
+        let read: PlaceFacts
+        do {
+            read = try await places.info(copy.path(percentEncoded: false))
+        } catch {
+            facts.unread.append(unreadReason(error))
+            return
+        }
+        guard let repository = read.repository else {
+            // A workspace's folder git cannot read as a repository: git's own words say why.
+            if read.exists, let why = await whyUnread(copy, git: git) { facts.unread.append(why) }
+            return
+        }
+        guard repository.uncommitted > 0 else { return }
+        facts.uncommitted.append(
+            ProjectTrashFacts.Uncommitted(copy: copy.lastPathComponent, files: repository.uncommitted)
+        )
+    }
+
+    /// Reads which of `branches`, local ones with commits no remote-tracking branch has, origin has at all, and how
+    /// many commits it lacks; a read that fails is noted in `facts.unread`.
+    private static func readUnpushed(
+        _ branches: [String],
+        in root: URL,
+        git: HostGitClient,
+        into facts: inout ProjectTrashFacts
+    ) async {
+        for branch in branches {
+            var commits: Int?
+            do {
+                if try await git.remoteBranchExists(branch, remote: "origin", in: root) {
+                    commits = try await git.unpushedCommits(of: branch, in: root).count
+                }
+            } catch {
+                facts.unread.append(Self.unreadReason(error))
+            }
+            facts.unpushed.append(ProjectTrashFacts.Unpushed(branch: branch, commits: commits))
+        }
+    }
+
+    /// Why git cannot read the folder at `copy` as a repository, `nil` when it can.
+    private static func whyUnread(_ copy: URL, git: HostGitClient) async -> String? {
+        do {
+            _ = try await git.status(in: copy)
+            return nil
+        } catch {
+            return unreadReason(error)
+        }
+    }
+
+    /// The first line of why a read failed, git's own words after `git: `.
+    static func unreadReason(_ error: any Error) -> String {
+        let gitError: GitError? =
+            switch error {
+            case let error as GitError: error
+            case WorktreeError.git(let error): error
+            case HostError.git(let error): error
+            default: nil
+            }
+        let message = gitError.map { "git: " + $0.sentence } ?? ProjectStore.message(of: error)
+        return String(message.split(whereSeparator: \.isNewline).first ?? "")
     }
 
     private static func seconds(_ duration: Duration) -> TimeInterval {

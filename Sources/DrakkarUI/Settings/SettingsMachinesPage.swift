@@ -601,8 +601,7 @@ struct RemoveMachineView: View {
                     }
                     CheckLine(
                         title: "Delete Drakkar's files on the server",
-                        note:
-                            "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop.",
+                        note: Self.deleteNote(homeSharedWith: detail.homeSharedWith),
                         isOn: choice.deleteHostFolder,
                         isEnabled: choice.stopHost
                     ) { machines.toggleDeleteHostFolder() }
@@ -680,6 +679,17 @@ struct RemoveMachineView: View {
                     .keyboardShortcut(.return, modifiers: .command)
             }
         }
+    }
+
+    /// What Delete Drakkar's files deletes: all of `~/.drakkar-host`, or only the server's part of it on a home
+    /// `homeSharedWith` other servers share.
+    static func deleteNote(homeSharedWith others: Int) -> String {
+        guard others > 0 else {
+            return "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop."
+        }
+        let servers = others == 1 ? "1 other server" : "\(others) other servers"
+        return "Only this server's part of ~/.drakkar-host: its runs, Inbox and caches. The home is shared with "
+            + "\(servers), so the agents' sign-in, secrets and session index stay. Only with Stop."
     }
 
     private var intro: String {

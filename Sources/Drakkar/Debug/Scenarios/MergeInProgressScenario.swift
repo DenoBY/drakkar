@@ -7,7 +7,8 @@ import DrakkarUI
 import Foundation
 
 /// A merge stopped on a conflict: `main · merging` in the title bar, the yellow bar in the Git log with Continue grey while the conflict
-/// stays; Abort merge asks and puts main back; a second merge resolved and staged goes on with Continue.
+/// stays; Abort merge asks, saying so when git cannot count the changes since the stop, and puts main back; a second
+/// merge resolved and staged goes on with Continue.
 ///
 /// A third one opens Merge… from the bar over the file in Files, where Cancel writes nothing, and from Resolve… in
 /// Commit, where » and Apply resolve and stage the file and Continue commits the merge.
@@ -47,7 +48,8 @@ enum MergeInProgressScenario {
             "Sources/DrakkarState/Git/CommitStore.swift",
         ),
         summary:
-            "A merge stopped on a conflict: main · merging, the bar, Abort merge; then resolved and Continue; "
+            "A merge stopped on a conflict: main · merging, the bar, Abort merge (its question says when the changes since "
+            + "the stop could not be counted); then resolved and Continue; "
             + "Merge… over the file in Files, Cancel writes nothing; Resolve… in Commit opens Merge…, » and × of the "
             + "other side, Apply stages the file, Continue commits the merge"
     ) { s in
@@ -87,12 +89,40 @@ enum MergeInProgressScenario {
         }
         await s.shot("merge-bar", of: window)
 
+        let index = repo.appending(path: ".git/index", directoryHint: .notDirectory).path(percentEncoded: false)
+        try await s.prepare("Make the index unreadable: git cannot count the changes since the stop") {
+            try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: index)
+        }
+        try await s.step("Click Abort merge while git cannot read the index") {
+            let bar = try s.ui.requireOperationBar(conflicted, in: window)
+            try s.user.press(try s.ui.button("Abort merge", in: window, inside: bar))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Abort the merge?", in: window)
+            _ = try s.ui.label(
+                "Resolutions in 1 file are lost. Files changed since the stop could not be counted; they may be lost "
+                    + "too.",
+                in: window,
+                inside: dialog
+            )
+        }
+        await s.shot("abort-question-uncounted", of: window)
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Abort the merge?", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Abort the merge?", in: window) == nil, "the question closed", got: "still open")
+        }
+        try await s.prepare("Make the index readable again") {
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: index)
+        }
+
         try await s.step("Click Abort merge") {
             let bar = try s.ui.requireOperationBar(conflicted, in: window)
             try s.user.press(try s.ui.button("Abort merge", in: window, inside: bar))
         } expect: {
             let dialog = try s.ui.requireDialog("Abort the merge?", in: window)
             _ = try s.ui.label("main goes back to where it was before the merge.", in: window, inside: dialog)
+            _ = try s.ui.label("Resolutions in 1 file are lost.", in: window, inside: dialog)
         }
         await s.shot("abort-question", of: window)
 

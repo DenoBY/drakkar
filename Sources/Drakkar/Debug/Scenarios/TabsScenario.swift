@@ -27,7 +27,7 @@ enum TabsScenario {
             "Sources/DrakkarUI/Tabs/PaneMoving.swift",
         ).adding(Scenarios.tabs),
         summary:
-            "Three shell tabs: the middle one closed comes back to its place with ⇧⌘T; "
+            "Three shell tabs: the middle one closed comes back to its place with ⇧⌘T; a long name ends in … at 240 points; "
             + "Close other tabs asks about sleep 300; a full strip scrolls and ▾ lists every tab; ⇧⌃⌘T lists the "
             + "tabs to move a pane to under ↵ right half · ⇧↵ bottom half · Esc close, and 1 moves it into the first"
     ) { s in
@@ -279,6 +279,39 @@ enum TabsScenario {
         }
 
         try await movePane(of: notes, project: project, window: window, s: s)
+        try await renameLong(project: project, window: window, s: s)
+    }
+
+    /// A long name ends in "…" at the most a name takes, the whole of it in the tab's tooltip.
+    private static func renameLong(project: ProjectStore, window: NSWindow, s: ScenarioContext) async throws {
+        let long = "П12. The form after sign-up fails with 500 when the field other is filled in without its tick"
+        try await s.step("Right-click the first tab") {
+            try s.user.rightClick(try s.ui.tabStrip(in: window).tabs[0])
+        } expect: {
+            _ = try s.ui.menuItem("Rename tab…", in: window)
+        }
+        try await s.step("Click Rename tab…") {
+            try s.user.press(try s.ui.menuItem("Rename tab…", in: window))
+        } expect: {
+            try s.check(
+                window.firstResponder is NSTextView,
+                "the name field focused",
+                got: "\(window.firstResponder as Any)"
+            )
+        }
+        try await s.step("Type a long name and press Return") {
+            s.user.type("\(long)\n", in: window)
+        } expect: {
+            let shown = try tab(long, in: window, s: s)
+            let name = try s.found(
+                UIProbe.subtree(shown).compactMap { $0 as? NSTextField }.first { $0.stringValue == long },
+                "the tab's name"
+            )
+            try s.check(name.frame.width <= 240.5, "the name at most 240 points wide", got: "\(name.frame.width)")
+            try s.check(shown.frame.width < 400, "the tab under 400 points wide", got: "\(shown.frame.width)")
+            try ScenarioCheckFailure.requireEqual(shown.toolTip, long, "the tab's tooltip")
+        }
+        await s.shot("long-name", of: window)
     }
 
     /// ⇧⌃⌘T lists the other tabs under its key hint line; 1 moves the only pane of `source` right of the
@@ -317,6 +350,14 @@ enum TabsScenario {
             )
             try ScenarioCheckFailure.requireEqual(project.openTabs.count, tabs - 1, "the open tabs")
             try s.check(project.activeTabID == target.id, "the first tab in front", got: "another tab")
+            // The strip draws its tabs anew a moment after the store: a click before that lands on the closed tab.
+            let strip = try s.ui.tabStrip(in: window)
+            try ScenarioCheckFailure.requireEqual(strip.tabs.count, tabs - 1, "the tabs in the strip")
+            try ScenarioCheckFailure.requireEqual(
+                strip.tabs.first.map(s.ui.title),
+                project.title(of: target),
+                "the strip's first tab"
+            )
         }
     }
 

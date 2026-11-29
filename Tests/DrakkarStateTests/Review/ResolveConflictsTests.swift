@@ -543,6 +543,18 @@ struct ResolveConflictsTests {
         #expect(opened.calls.last == "abort")
     }
 
+    @Test("Abort asks with the changes since the stop unknown when git could not count them")
+    func abortQuestionUncounted() async throws {
+        let stop = Self.mergeStop(["a.py"])
+        let opened = try await open {
+            $0.operations["fix"] = stop
+            $0.changesSinceStop = nil
+        }
+        await opened.project.refreshGit()
+        let question = try #require(await opened.review.stoppedAbortQuestion(of: opened.workspace))
+        #expect(question.changes == nil)
+    }
+
     @Test("Abort on the bar undoes only the stop it asked about: a rebase the agent moved on meanwhile stays")
     func abortFromTheBarKeepsAnotherStop() async throws {
         let opened = try await open { $0.operations["fix"] = Self.rebaseStop(2, of: 3, ["a.py"]) }

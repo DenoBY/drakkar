@@ -150,10 +150,10 @@ enum OperationSkipQuestion {
     ///
     /// - Parameters:
     ///   - operation: The rebase stopped on the commit to leave out.
-    ///   - changes: Files changed since the stop beyond its own, counted as for Abort.
+    ///   - changes: Files changed since the stop beyond its own, counted as for Abort; `nil` when not counted.
     ///   - window: The window to show it over.
     ///   - onSkip: Runs when the user confirms.
-    static func ask(_ operation: GitOperation, changes: Int, in window: NSWindow, onSkip: @escaping () -> Void) {
+    static func ask(_ operation: GitOperation, changes: Int?, in window: NSWindow, onSkip: @escaping () -> Void) {
         let effect = OperationText.skipEffect(operation)
         let sentence = NSMutableAttributedString(
             attributedString: GitFormat.text(effect.hash, Typography.monoRow, Theme.Color.textPrimary)
@@ -196,10 +196,10 @@ enum OperationAbortQuestion {
     ///
     /// - Parameters:
     ///   - operation: The stop to undo.
-    ///   - changes: Files changed since the stop beyond its own, which the abort loses too.
+    ///   - changes: Files changed since the stop beyond its own, which the abort loses too; `nil` when not counted.
     ///   - window: The window to show it over.
     ///   - onAbort: Runs when the user confirms.
-    static func ask(_ operation: GitOperation, changes: Int, in window: NSWindow, onAbort: @escaping () -> Void) {
+    static func ask(_ operation: GitOperation, changes: Int?, in window: NSWindow, onAbort: @escaping () -> Void) {
         var parts: [NSView] = [
             TextLabel(
                 OperationText.confirmEffect(operation),

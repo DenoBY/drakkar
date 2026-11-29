@@ -230,10 +230,11 @@ struct MergeSides {
 }
 
 /// What the question before Abort or Skip of the Conflicts dialog names, for ``OperationText``: the stop
-/// with the files resolved so far as its unmerged ones, and the files changed since it beyond them.
+/// with the files resolved so far as its unmerged ones, and the files changed since it beyond them (`nil` when
+/// they could not be counted).
 package struct ConflictsQuestion: Sendable, Hashable {
     package var operation: GitOperation
-    package var changes: Int
+    package var changes: Int?
 }
 
 /// What the Conflicts dialog shows: the files a merge or rebase of the target into a workspace stopped

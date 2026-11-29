@@ -33,6 +33,9 @@ package struct MachineDetail: Hashable, Sendable {
     package var sync: SyncFacts?
     /// The server has no systemd: the host runs by itself and does not outlive the logout.
     package var noSystemd = false
+    /// How many other servers share the server's home: Remove machine deletes only the server's part of
+    /// `~/.drakkar-host` then.
+    package var homeSharedWith = 0
     /// Why automations' commands can't run in a sandbox there; `nil` while they can.
     package var sandbox: SandboxFacts?
     /// The step its setup was closed at, for a setup not finished.

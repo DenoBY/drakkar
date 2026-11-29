@@ -781,7 +781,15 @@ enum WorkspaceSettingsScenario {
     /// Fails unless the Workspace settings sheet is open and shows `text`.
     static func requireSheet(_ text: String, in window: NSWindow, s: ScenarioContext) throws {
         try s.check(s.ui.showsText("Workspace settings", in: window), "Workspace settings open", got: "closed")
-        try s.check(s.ui.showsText(text, in: window), "“\(text)” on the sheet", got: s.ui.buttonSummary(in: window))
+        guard !s.ui.showsText(text, in: window) else { return }
+        // The line under Stored in, as the sheet reads it now.
+        let lines = s.ui.accessibleElements(in: window).map(\.name).filter {
+            $0.hasPrefix("Its own on each machine") || $0.hasPrefix("Only you see") || $0.hasPrefix("In ")
+        }
+        throw ScenarioCheckFailure(
+            expected: "“\(text)” on the sheet",
+            actual: lines.isEmpty ? s.ui.buttonSummary(in: window) : lines.joined(separator: " | ")
+        )
     }
 
     /// Calls Drakkar's MCP tool `tool` as the claude of `pane` does: a `tools/call` to the app's MCP server

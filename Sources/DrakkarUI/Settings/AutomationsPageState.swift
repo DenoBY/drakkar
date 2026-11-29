@@ -184,6 +184,15 @@ package final class AutomationsPageState {
     package private(set) var unreadable: [String: String] = [:]
     /// Each automation's records, newest first.
     package private(set) var runs: [UUID: [AutomationRun]] = [:]
+    /// The files whose editor found them changed on disk, by ``textKey(_:_:)``: nothing of them is written until the
+    /// bar over the editor is answered, also after the page closes.
+    package private(set) var conflicts: [String: ExternalChange] = [:]
+    /// The files whose editor holds text typed since its last save, by ``textKey(_:_:)``.
+    @ObservationIgnored package private(set) var unsaved: Set<String> = []
+    /// Saves on their way to disk, by ``textKey(_:_:)``.
+    @ObservationIgnored private var saving: [String: Int] = [:]
+    /// When a version of a file the editor held text over turned up on disk, by ``textKey(_:_:)``.
+    @ObservationIgnored private var changedOnDisk: [String: Date] = [:]
 
     var shown: AutomationShown { AutomationShown(selection: selection, openFile: openFile) }
 
@@ -569,8 +578,14 @@ package final class AutomationsPageState {
 
     /// Keeps the files of an automation; what is shown of them and is gone gives way to the settings of its parent.
     ///
-    /// The rule stands here and not in Delete, as a file may go from outside the page too.
-    package func keep(files rows: [AutomationFileRow], of slug: String) {
+    /// The rule stands here and not in Delete, as a file may go from outside the page too. An open file gone while
+    /// its editor holds text of its own stays open, its bar saying the file went.
+    ///
+    /// - Parameters:
+    ///   - rows: The files in the folder now.
+    ///   - slug: The automation's folder.
+    ///   - agent: The agent whose save made the folder wait for Allow, which the bar names.
+    package func keep(files rows: [AutomationFileRow], of slug: String, changedBy agent: AgentKind? = nil) {
         if files[slug] != rows { files[slug] = rows }
         guard let selection, selection.slug == slug else { return }
         if let skill = selection.skill, !AutomationsPage.skills(in: rows).contains(skill) {
@@ -579,10 +594,16 @@ package final class AutomationsPageState {
         }
         guard let openFile else { return }
         let path = AutomationsPage.pathInFolder(openFile, skill: selection.skill)
-        if !rows.contains(where: { $0.path == path }) {
-            self.openFile = nil
-            section = .general
+        guard !rows.contains(where: { $0.path == path }) else { return }
+        let key = Self.textKey(slug, path)
+        if holdsText(at: key) {
+            if conflicts[key] == nil {
+                conflicts[key] = ExternalChange(kind: .deleted, snapshot: .missing, date: .now, agent: agent)
+            }
+            return
         }
+        self.openFile = nil
+        section = .general
     }
 
     /// Keeps what a file holds.
@@ -595,6 +616,76 @@ package final class AutomationsPageState {
     package func keep(unreadable reason: String, at key: String) {
         texts[key] = nil
         unreadable[key] = reason
+    }
+
+    /// Keeps what a file holds as read for its editor; while the editor holds text of its own, that text stays and the
+    /// version read waits for its save.
+    package func keep(read text: Data, at key: String) {
+        guard !holdsText(at: key) else {
+            if texts[key] != text, changedOnDisk[key] == nil { changedOnDisk[key] = .now }
+            return
+        }
+        changedOnDisk[key] = nil
+        keep(text: text, at: key)
+    }
+
+    /// Keeps why a file could not be read for its editor, unless the editor holds text of its own.
+    package func keep(unreadableRead reason: String, at key: String) {
+        guard !holdsText(at: key) else { return }
+        keep(unreadable: reason, at: key)
+    }
+
+    /// True while the editor of the file `key` holds text the disk may not have: typed, on its way, or waiting for the
+    /// bar's answer.
+    package func holdsText(at key: String) -> Bool {
+        unsaved.contains(key) || saving[key] != nil || conflicts[key] != nil
+    }
+
+    /// Notes whether the editor of the file `key` holds text typed since its last save.
+    package func note(edited: Bool, at key: String) {
+        if edited { unsaved.insert(key) } else { unsaved.remove(key) }
+    }
+
+    /// Notes a save of the file `key` on its way: the text the editor shows stands for the file meanwhile.
+    package func startSaving(_ text: Data, at key: String) {
+        saving[key, default: 0] += 1
+        keep(text: text, at: key)
+    }
+
+    /// Notes the end of a save of the file `key`.
+    package func endSaving(at key: String) {
+        guard let count = saving[key] else { return }
+        saving[key] = count > 1 ? count - 1 : nil
+    }
+
+    /// Notes what a save of the file `key` found on disk instead of the version its editor grew from.
+    ///
+    /// - Parameters:
+    ///   - kind: What is on disk now.
+    ///   - snapshot: The bytes on disk.
+    ///   - key: The file.
+    ///   - agent: The agent whose save made the folder wait for Allow, `nil` when none did.
+    package func found(_ kind: ExternalChange.Kind, snapshot: DiskSnapshot, at key: String, agent: AgentKind?) {
+        let date = changedOnDisk[key] ?? .now
+        conflicts[key] = ExternalChange(kind: kind, snapshot: snapshot, date: date, agent: agent)
+    }
+
+    /// Ends the bar over the editor of the file `key`: its text and the disk agree again, or the editor let go of it.
+    package func resolve(_ key: String) {
+        conflicts[key] = nil
+        changedOnDisk[key] = nil
+        unsaved.remove(key)
+    }
+
+    /// Closes the file `key` shown without writing it, as the bar's Close does for a file gone from disk.
+    package func closeConflicted(_ key: String, of slug: String) {
+        resolve(key)
+        guard let selection, selection.slug == slug, let openFile,
+            Self.textKey(slug, AutomationsPage.pathInFolder(openFile, skill: selection.skill)) == key,
+            files[slug]?.contains(where: { Self.textKey(slug, $0.path) == key }) != true
+        else { return }
+        self.openFile = nil
+        section = .general
     }
 
     /// Keeps the records of an automation.

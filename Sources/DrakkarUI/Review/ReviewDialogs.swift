@@ -232,18 +232,23 @@ private final class MergeDialog {
         if facts.unsentNotes > 0 {
             losses.append(ReviewNaming.plural(facts.unsentNotes, "unsent note", "unsent notes"))
         }
+        if !facts.unsavedInWorkspace.isEmpty {
+            losses.append(facts.unsavedInWorkspace.map(\.path).joined(separator: ", ") + " (unsaved)")
+        }
         if !facts.uncommittedInWorkspace.isEmpty {
             losses.append(facts.uncommittedInWorkspace.joined(separator: ", ") + " (uncommitted)")
         }
         let name = facts.workspace.name
         let agent = AgentKind.defaultAgent
         if deleteAfter {
-            return losses.isEmpty
-                ? (
+            guard let last = losses.last else {
+                return (
                     "Removes the folder and the branch; \(agent.mark) \(name) keeps its last screen.",
                     Theme.Color.textMuted
                 )
-                : ("Lost after the merge: " + losses.joined(separator: " and ") + ".", Theme.Color.statusWaiting)
+            }
+            let listed = losses.count > 1 ? losses.dropLast().joined(separator: ", ") + " and " + last : last
+            return ("Lost after the merge: " + listed + ".", Theme.Color.statusWaiting)
         }
         // Drakkar removes an agent's workspace whose branch is wholly merged once nothing there can be
         // lost (SEC-5); a squash leaves the branch's own commits outside the target.

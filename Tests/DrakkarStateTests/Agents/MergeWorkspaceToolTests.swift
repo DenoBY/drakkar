@@ -225,6 +225,50 @@ struct MergeWorkspaceToolTests {
         #expect(detail == "It has 1 unsent review note.")
     }
 
+    /// Opens `shared.txt` of the workspace in the editor and types in it, autosave off: its edits are not on disk.
+    private func unsavedFile(in fixture: Fixture) async throws -> (files: FilesStore, document: EditorDocument) {
+        fixture.disk.app.settings.autosave = false
+        let files = FilesStore(
+            project: fixture.project,
+            services: FilesServices(
+                files: DiskFiles(runner: fixture.disk.runner),
+                languageServers: { _ in NoLanguageServers() }
+            )
+        )
+        let document = files.open("shared.txt", in: fixture.workspace.path)
+        #expect(await eventually { document.content == .text })
+        files.edited(document, text: "typed\n")
+        return (files, document)
+    }
+
+    @Test("delete: true keeps a workspace with a file unsaved in the editor, merges it and says why")
+    func keptForUnsavedFile() async throws {
+        let fixture = try await fixture()
+        let (files, document) = try await unsavedFile(in: fixture)
+        let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
+        #expect(!result.isError, "\(result.text)")
+        #expect(result.text.contains("\(fixture.workspace.name) was kept, not deleted: It has 1 unsaved file."))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        #expect(files.tabs.contains { $0 === document })
+        #expect(document.isDirty)
+    }
+
+    @Test("The Merge dialog lists the files unsaved there, and Delete workspace after merge takes them as it said")
+    func unsavedInMergeDialog() async throws {
+        let fixture = try await fixture()
+        let (files, document) = try await unsavedFile(in: fixture)
+        let review = fixture.review
+        await review.beginMerge(fixture.workspace)
+        guard case .merge(let facts)? = review.dialog else {
+            Issue.record("expected the Merge dialog, got \(String(describing: review.dialog))")
+            return
+        }
+        #expect(facts.unsavedInWorkspace.map(\.path) == ["shared.txt"])
+        await review.runMerge(.mergeCommit, deleteAfter: true)
+        #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
+        #expect(!files.tabs.contains { $0 === document })
+    }
+
     @Test("Uncommitted changes in the workspace refuse the merge: nothing goes in")
     func uncommittedRefused() async throws {
         let fixture = try await fixture()

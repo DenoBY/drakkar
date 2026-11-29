@@ -6,9 +6,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Move to Trash… from the row's menu in the project menu under "+": the dialog tells what goes, Undo gives the
-/// project back whole, and after Undo the purge runs the workspace's teardown, puts the folder in the Trash (the
-/// scenario's own) and erases what Drakkar kept of it.
+/// Move to Trash… from the row's menu in the project menu under "+": the dialog tells what goes, refuses while work
+/// of the project that started after it opened runs, Undo gives the project back whole; a workspace git cannot read
+/// is warned of, and after Undo the purge runs the workspace's teardown, puts the folder in the Trash (the scenario's
+/// own) and erases what Drakkar kept of it.
 enum ProjectTrashScenario {
     static let scenario = Scenario(
         block: .workspaces,
@@ -26,9 +27,11 @@ enum ProjectTrashScenario {
         ).adding(Scenarios.notices, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "Two projects in one window, doomed with a workspace and a teardown: its row's menu under \"+\", Move to "
-            + "Trash… shows the folder, the workspace and Drakkar's data with sizes; confirmed, doomed leaves the list "
-            + "with Undo, which brings it back; moved again, the purge runs the teardown, the folder lands in the "
-            + "Trash and the saved tabs and settings are erased"
+            + "Trash… shows the folder, the workspace and Drakkar's data with sizes; confirmed while Add to runs, it stays "
+            + "with the reason in red and the button grey until Add to ends; confirmed, doomed leaves the list with "
+            + "Undo, which brings it back; with the workspace's .git broken, a warning says what could not be read; "
+            + "moved again, the purge runs the teardown, the folder lands in the Trash and the saved tabs and settings "
+            + "are erased"
     ) { s in
         let (keep, doomed) = try await s.prepare("Make the repositories keep and doomed") {
             (try await s.disk.makeGitRepository("keep"), try await s.disk.makeGitRepository("doomed"))
@@ -78,6 +81,37 @@ enum ProjectTrashScenario {
             )
         }
         await s.shot("trash-dialog", of: window)
+        let adding = try await s.prepare("Add to dev-1 of doomed starts while the dialog shows") {
+            s.app.store.activities.begin(
+                "Add to dev-1",
+                on: .thisMac,
+                place: "doomed",
+                by: .user,
+                afterQuit: .startsOver,
+                cancel: ActivityCancel(title: "Add to dev-1 cancelled") {}
+            )
+        }
+        let refused = "Add to dev-1 runs; try again once it ends"
+        try await s.step("Click Move to Trash") {
+            let dialog = try s.ui.requireDialog("Move doomed to the Trash?", in: window)
+            try s.user.press(try s.ui.button("Move to Trash", in: window, inside: dialog))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Move doomed to the Trash?", in: window)
+            try s.ui.requireDialogFits(dialog, in: window)
+            _ = try s.ui.label(refused, in: window, inside: dialog)
+            let button = try s.ui.button("Move to Trash", in: window, inside: dialog)
+            try s.check(!button.isEnabled, "Move to Trash grey", got: "enabled")
+            try s.check(s.app.store.knownProject(at: doomed) != nil, "doomed still listed", got: "gone")
+        }
+        await s.shot("trash-refused", of: window)
+        try await s.prepare("Add to dev-1 ends") { adding.end() }
+        try await s.step("Look at the dialog") {
+        } expect: {
+            let dialog = try s.ui.requireDialog("Move doomed to the Trash?", in: window)
+            try s.check(s.ui.labels(refused, in: window).isEmpty, "the reason gone", got: "still shown")
+            let button = try s.ui.button("Move to Trash", in: window, inside: dialog)
+            try s.check(button.isEnabled, "Move to Trash enabled", got: "grey")
+        }
         try await confirm(in: window, s: s)
         try await s.step("Look at the list and the notice") {
         } expect: {
@@ -98,6 +132,45 @@ enum ProjectTrashScenario {
             try s.check(s.app.store.knownProject(at: doomed) != nil, "doomed back on the list", got: "not listed")
             try s.check(s.app.store.trashedProjects.isEmpty, "no purge waiting", got: "one waits")
             try s.check(s.disk.exists(workspace), "the workspace still there", got: "gone")
+        }
+
+        let gitFile = workspace.appending(path: ".git", directoryHint: .notDirectory)
+        let link = try await s.prepare("Point the workspace's .git at a folder that is not there") {
+            let link = try String(contentsOf: gitFile, encoding: .utf8)
+            try "gitdir: \(s.root.url.path(percentEncoded: false))gone/.git/worktrees/ws-1\n"
+                .write(to: gitFile, atomically: true, encoding: .utf8)
+            return link
+        }
+        try await openTrashDialog(of: "doomed", in: window, s: s)
+        try await s.step("Wait for the sizes") {
+        } expect: {
+            let dialog = try s.ui.requireDialog("Move doomed to the Trash?", in: window)
+            try s.ui.requireDialogFits(dialog, in: window)
+            _ = try s.ui.label(
+                "Some workspaces or changes could not be read — they go to the Trash too",
+                in: window,
+                inside: dialog
+            )
+            let reason = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+                .first { $0.isDescendant(of: dialog) && $0.stringValue.hasPrefix("git: ") }
+            try s.check(
+                reason?.stringValue.hasPrefix("git: fatal: not a git repository") == true,
+                "git's reason under it",
+                got: reason?.stringValue ?? "none"
+            )
+            let button = try s.ui.button("Move to Trash", in: window, inside: dialog)
+            try s.check(button.isEnabled, "Move to Trash enabled", got: "grey")
+            try s.check(s.ui.labels("counting…", in: window).isEmpty, "the sizes counted", got: "still counting")
+        }
+        await s.shot("trash-unread", of: window)
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Move doomed to the Trash?", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Move doomed to the Trash?", in: window) == nil, "the dialog closed", got: "open")
+        }
+        try await s.prepare("Point the workspace's .git back") {
+            try link.write(to: gitFile, atomically: true, encoding: .utf8)
         }
 
         try await s.prepare("Undo lasts 3 s") {

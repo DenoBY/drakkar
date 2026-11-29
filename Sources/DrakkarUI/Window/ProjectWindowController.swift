@@ -2,11 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the project window: 1440×900 by default; below 800×420 the sidebar and a pane no
-/// longer fit side by side, nor does Review's header beside the right rail.
+/// Sizes of the project window: 1440×900 by default; below 860×420 the sidebar and a pane no
+/// longer fit side by side, nor does Review's header beside the right rail: its compare switch at its shortest
+/// keeps a branch of any length to four characters at each end (`feat…ents`) before Whole file / Changes / Final.
 private enum WindowMetrics {
     static let defaultSize = NSSize(width: 1440, height: 900)
-    static let minimumSize = NSSize(width: 800, height: 420)
+    static let minimumSize = NSSize(width: 860, height: 420)
 }
 
 /// A project window: title bar with project tabs over the selected project's view.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarState
 import SwiftUI
 
 /// The editor of Settings › Flows: a file of a line or skill with line numbers and syntax colours,
@@ -8,16 +9,18 @@ import SwiftUI
 ///
 /// It saves its text through `save` as it loses focus and as it goes (another selection, the
 /// page closing), never while typing; the caller gives it an `.id` per file, so a save always
-/// reaches the file it was opened for.
+/// reaches the file it was opened for. With `disk`, it saves through that instead.
 struct FlowCodeEditor: View {
     var text: String
     var language: SyntaxLanguage?
     var isEditable: Bool
     var placeholder: String
     var preview: FlowCodePreview?
-    var save: (String) -> Void
+    var save: (String) -> Void = { _ in }
     /// Esc gives up what was typed and shows the text this returns; `nil` leaves Esc alone.
     var revert: (() -> String)?
+    /// A file that may change on disk while it is edited, `nil` for text only the page writes.
+    var disk: FlowCodeDisk?
     @State private var isEmpty = false
     @State private var isPreviewOnly = false
     @Environment(\.settingsFonts) private var fonts
@@ -30,6 +33,7 @@ struct FlowCodeEditor: View {
             preview: preview,
             save: save,
             revert: revert,
+            disk: disk,
             emptied: { isEmpty = $0 },
             previewOnly: { isPreviewOnly = $0 }
         )
@@ -55,6 +59,7 @@ private struct FlowCodeArea: NSViewRepresentable {
     var preview: FlowCodePreview?
     var save: (String) -> Void
     var revert: (() -> String)?
+    var disk: FlowCodeDisk?
     var emptied: (Bool) -> Void
     var previewOnly: (Bool) -> Void
 
@@ -74,6 +79,7 @@ private struct FlowCodeArea: NSViewRepresentable {
     private func update(_ view: FlowCodeView) {
         view.save = save
         view.revert = revert
+        view.setDisk(disk)
         view.emptied = emptied
         view.previewOnly = previewOnly
         view.textView.isEditable = isEditable
@@ -89,12 +95,34 @@ private struct FlowCodeArea: NSViewRepresentable {
     }
 }
 
+/// What an editor of a file the disk may change under needs: its saves name the text they grew from, and the yellow
+/// bar of Files shows over it when a save found another version on disk.
+struct FlowCodeDisk {
+    /// What a save found on disk, `nil` while nothing waits for an answer.
+    var conflict: ExternalChange?
+    /// Saves the text typed over `base`, the text the editor last loaded or saved.
+    var save: (_ text: String, _ base: String) -> Void
+    /// Tells whether the editor holds text typed since its last save.
+    var edited: (Bool) -> Void
+    /// Take the disk version: the editor shows the text of ``conflict`` already.
+    var takeDisk: () -> Void
+    /// Keep mine, with the editor's text.
+    var keepMine: (String) -> Void
+    /// Close, of a file gone or no longer text: the editor lets go of its text.
+    var close: () -> Void
+}
+
 /// A code view in a scroll view with the gutter, as the Files editor lays them out.
 final class FlowCodeView: NSView, NSTextViewDelegate {
     let textView = CodeTextView.make()
     var language: SyntaxLanguage?
     var save: ((String) -> Void)?
     var revert: (() -> String)?
+    private var disk: FlowCodeDisk?
+    /// The bar over the code once a save found another version on disk.
+    private var banner: ConflictBanner?
+    /// The last ``FlowCodeDisk/edited`` told.
+    private var wasEdited = false
     var emptied: ((Bool) -> Void)?
     /// Runs as the code goes out of sight behind the page or comes back.
     var previewOnly: ((Bool) -> Void)?
@@ -165,9 +193,15 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
 
     override func layout() {
         super.layout()
-        let width = markdown?.layout(in: bounds) ?? bounds.width
+        var area = bounds
+        if let banner, !banner.isHidden {
+            let height = banner.fittingHeight(width: bounds.width)
+            banner.frame = NSRect(x: 0, y: bounds.height - height, width: bounds.width, height: height)
+            area.size.height = max(0, bounds.height - height)
+        }
+        let width = markdown?.layout(in: area) ?? area.width
         scroll.isHidden = markdown?.mode == .preview
-        scroll.frame = NSRect(x: 0, y: 0, width: width, height: bounds.height)
+        scroll.frame = NSRect(x: 0, y: 0, width: width, height: area.height)
         fitCodeView()
     }
 
@@ -183,9 +217,10 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
     }
 
     /// Takes the file's text as the page passes it: a change saved elsewhere or on disk replaces what
-    /// is shown, unless the user typed since the last save — that stays until it is saved.
+    /// is shown, unless the user typed since the last save — that stays until it is saved — or the bar waits for an
+    /// answer.
     func follow(_ text: String) {
-        guard text != known else { return }
+        guard text != known, disk?.conflict == nil else { return }
         if text == replaced { return }
         replaced = nil
         guard textView.string == known else { return }
@@ -197,13 +232,83 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         coloring.reset(storage, language: language, semantic: [])
     }
 
-    /// Saves what the user typed since the last save.
+    /// Saves what the user typed since the last save; while the bar waits for an answer, nothing.
     func saveIfChanged() {
         let text = textView.string
-        guard textView.isEditable, text != known else { return }
+        guard textView.isEditable, text != known, disk?.conflict == nil else { return }
+        let base = known
         replaced = known
         known = text
-        save?(text)
+        if let disk {
+            disk.save(text, base)
+        } else {
+            save?(text)
+        }
+        noteEdited()
+    }
+
+    // MARK: - Disk
+
+    /// Takes what the page says of the file on disk: the bar comes and goes with its conflict.
+    func setDisk(_ disk: FlowCodeDisk?) {
+        self.disk = disk
+        guard let conflict = disk?.conflict else {
+            if let banner, !banner.isHidden {
+                banner.isHidden = true
+                needsLayout = true
+            }
+            return
+        }
+        let banner = banner ?? makeBanner()
+        if banner.isHidden || banner.frame.isEmpty { needsLayout = true }
+        banner.isHidden = false
+        banner.show(conflict)
+    }
+
+    private func makeBanner() -> ConflictBanner {
+        let banner = ConflictBanner()
+        // Merge… opens on a file of a project only.
+        banner.offersDifference = false
+        banner.wrapsMessage = true
+        banner.onTakeTheirs = { [weak self] in self?.takeDiskVersion() }
+        banner.onKeepMine = { [weak self] in self?.keepMine() }
+        banner.onClose = { [weak self] in self?.closeUnwritten() }
+        addSubview(banner)
+        self.banner = banner
+        return banner
+    }
+
+    private func takeDiskVersion() {
+        guard let disk, let text = disk.conflict?.text else { return }
+        replaced = nil
+        load(text)
+        noteEdited()
+        disk.takeDisk()
+    }
+
+    private func keepMine() {
+        guard let disk else { return }
+        let text = textView.string
+        replaced = nil
+        known = text
+        noteEdited()
+        disk.keepMine(text)
+    }
+
+    private func closeUnwritten() {
+        guard let disk else { return }
+        known = textView.string
+        noteEdited()
+        disk.close()
+    }
+
+    /// Tells the page whether the text differs from what was last loaded or saved.
+    private func noteEdited() {
+        guard let disk else { return }
+        let edited = textView.string != known
+        guard edited != wasEdited else { return }
+        wasEdited = edited
+        disk.edited(edited)
     }
 
     /// Sizes the text view to the visible area's width, its lines wrapping there, and to the height of all of them.
@@ -269,6 +374,7 @@ final class FlowCodeView: NSView, NSTextViewDelegate {
         wrapAnchor = nil
         lines.rebuild(textView.string)
         gutter.lines = lines
+        noteEdited()
         let isEmpty = textView.string.isEmpty
         if isEmpty != wasEmpty, let emptied {
             wasEmpty = isEmpty

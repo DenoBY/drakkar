@@ -256,9 +256,9 @@ private final class CommitBody: FlippedView, DialogBody, NSTextViewDelegate {
     /// Runs with a conflicted file whose Resolve… was clicked.
     var onResolve: ((String) -> Void)?
     /// Runs when the bar's Abort is clicked, to ask first, with the files changed since the stop.
-    var onAbort: ((GitOperation, Int) -> Void)?
+    var onAbort: ((GitOperation, Int?) -> Void)?
     /// Runs when the bar's Skip is clicked, to ask first, with the files changed since the stop.
-    var onSkip: ((GitOperation, Int) -> Void)?
+    var onSkip: ((GitOperation, Int?) -> Void)?
     /// True while Abort or Skip counts the changes since the stop: the bar's buttons wait.
     private var isCountingChanges = false
     private let store: CommitStore

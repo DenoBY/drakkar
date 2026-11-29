@@ -27,12 +27,22 @@ package struct HostMachine: Codable, Hashable, Sendable {
     package var timeZone: String?
     /// What the machine is, such as `MacBook Pro`; `nil` when it does not tell, as a server.
     package var model: String?
+    /// How many other machines share its home, over NFS say: Remove machine then deletes only this machine's part of
+    /// the host's folder; `nil` where the host does not look, as on a Mac.
+    package var homeSharedWith: Int?
 
-    package init(system: String? = nil, systemd: Bool? = nil, timeZone: String? = nil, model: String? = nil) {
+    package init(
+        system: String? = nil,
+        systemd: Bool? = nil,
+        timeZone: String? = nil,
+        model: String? = nil,
+        homeSharedWith: Int? = nil
+    ) {
         self.system = system
         self.systemd = systemd
         self.timeZone = timeZone
         self.model = model
+        self.homeSharedWith = homeSharedWith
     }
 }
 

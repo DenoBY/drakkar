@@ -110,11 +110,7 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     /// Writes every unsaved tab, also over the agent's version (the dialog's Save).
     private func saveOverDisk(_ closing: [FilesStore]) async {
         for store in closing {
-            // A file that is no longer text is overwritten only by Keep mine in its own tab.
-            for document in store.unsavedTabs where document.conflict.map({ !$0.kind.isUnreadable }) == true {
-                await store.keepMyVersion(document)
-            }
-            await store.saveAll()
+            await store.saveOverDisk(store.unsavedTabs)
         }
     }
 

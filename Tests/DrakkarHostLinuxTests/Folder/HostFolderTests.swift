@@ -51,6 +51,28 @@ struct HostFolderTests {
         #expect(try await folder.hostID() == id)
     }
 
+    @Test func otherMachinesOfTheHomeAreTheirFoldersAndTheirMarksOfTheLastDay() throws {
+        #expect(folder.otherMachineKeys().isEmpty)
+        _ = try folder.machineFolder()
+        let marks = try folder.subfolder("marks")
+        let claudeMarks = try folder.subfolder("claude") + "/marks"
+        try FileManager.default.createDirectory(atPath: claudeMarks, withIntermediateDirectories: true)
+        try "".write(toFile: marks + "/0.1.0@" + folder.machineKey, atomically: false, encoding: .utf8)
+        #expect(folder.otherMachineKeys().isEmpty)
+        try FileManager.default.createDirectory(
+            atPath: folder.path + "/machines/aaaa1111",
+            withIntermediateDirectories: true
+        )
+        try "".write(toFile: claudeMarks + "/2.1.96-linux-x64@bbbb2222", atomically: false, encoding: .utf8)
+        let old = marks + "/0.1.0@cccc3333"
+        try "".write(toFile: old, atomically: false, encoding: .utf8)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.now.addingTimeInterval(-2 * 24 * 60 * 60)],
+            ofItemAtPath: old
+        )
+        #expect(folder.otherMachineKeys() == ["aaaa1111", "bbbb2222"])
+    }
+
     @Test func fileThatHoldsNoIDIsRefused() async throws {
         _ = try folder.subfolder("state")
         try "Not-A-UUID\n".write(toFile: idFile, atomically: false, encoding: .utf8)

@@ -37,7 +37,7 @@ final class AutomationsPageUI {
         for entry in entries {
             let rows = try? await automations.files(of: entry.slug)
             guard current == reads else { return }
-            if let rows { state.keep(files: rows, of: entry.slug) }
+            if let rows { keep(rows, of: entry.slug) }
         }
         await reloadRuns()
     }
@@ -50,18 +50,28 @@ final class AutomationsPageUI {
         }
     }
 
-    /// Reads a file for its editor.
+    /// Reads a file for its editor; the text typed there and not yet saved stays.
     func loadText(_ path: String, in slug: String) async {
         let key = AutomationsPageState.textKey(slug, path)
         do throws(AutomationActionError) {
-            state.keep(text: try await automations.read(path, in: slug), at: key)
+            state.keep(read: try await automations.read(path, in: slug), at: key)
         } catch {
-            state.keep(unreadable: error.description, at: key)
+            state.keep(unreadableRead: error.description, at: key)
         }
     }
 
     private func refreshFiles(of slug: String) async {
-        if let rows = try? await automations.files(of: slug) { state.keep(files: rows, of: slug) }
+        if let rows = try? await automations.files(of: slug) { keep(rows, of: slug) }
+    }
+
+    /// Keeps the files of `slug` as read; the bar over the editor of an open file gone names the agent that saved last.
+    private func keep(_ rows: [AutomationFileRow], of slug: String) {
+        state.keep(files: rows, of: slug, changedBy: changer(of: slug))
+    }
+
+    /// The agent whose save makes the automation `slug` wait for Allow, `nil` when anything else changed it.
+    private func changer(of slug: String) -> AgentKind? {
+        automations.entry(slug: slug).flatMap(automations.author(of:))?.agent
     }
 
     // MARK: - Doing
@@ -196,12 +206,113 @@ final class AutomationsPageUI {
         skill.map { "\(AutomationsPage.skillsPrefix)\($0)/" } ?? ""
     }
 
-    /// Saves the text of a file typed in its editor; an editor saves as it closes, and a file gone by then stays gone.
-    func saveText(_ text: String, path: String, in slug: String) {
-        guard state.files[slug]?.contains(where: { $0.path == path }) != false else { return }
-        let data = Data(text.utf8)
-        state.keep(text: data, at: AutomationsPageState.textKey(slug, path))
-        perform { [automations] in try await automations.apply([.write(path: path, data: data)], in: slug) }
+    /// Saves the text typed in a file's editor, unless the file on disk is no longer the version the editor grew from:
+    /// then nothing is written, and the bar over the editor asks which version to keep.
+    ///
+    /// While the bar stands, nothing the editor does by itself writes the file.
+    ///
+    /// - Parameters:
+    ///   - text: The editor's text.
+    ///   - base: The text the editor last loaded or saved.
+    ///   - file: The file the editor shows.
+    func saveText(_ text: String, base: String, of file: AutomationEditedFile) {
+        let key = file.key
+        guard state.conflicts[key] == nil else { return }
+        state.startSaving(shownData(text, of: file), at: key)
+        perform { [self] in
+            defer { state.endSaving(at: key) }
+            // Re-check after await: a save before this one may have found the disk changed.
+            guard state.conflicts[key] == nil else { return }
+            let disk = await diskVersion(of: file)
+            guard disk.kind == .changed(base) else {
+                state.found(disk.kind, snapshot: disk.snapshot, at: key, agent: changer(of: file.slug))
+                return
+            }
+            try await write(text, of: file)
+        }
+    }
+
+    /// Keep mine of the bar: writes the editor's text over the version on disk the bar showed; when the disk changed
+    /// again meanwhile, nothing is written and the bar shows the newer version.
+    func keepMine(_ text: String, of file: AutomationEditedFile) {
+        let key = file.key
+        guard let shown = state.conflicts[key], shown.canKeepMine else { return }
+        state.startSaving(shownData(text, of: file), at: key)
+        perform { [self] in
+            defer { state.endSaving(at: key) }
+            // Re-check after await: the bar may have been answered meanwhile.
+            guard state.conflicts[key] == shown else { return }
+            let disk = await diskVersion(of: file)
+            // Take the disk version clicked during the read wins: nothing is written over it.
+            guard state.conflicts[key] == shown else { return }
+            guard disk.kind == shown.kind else {
+                state.found(disk.kind, snapshot: disk.snapshot, at: key, agent: changer(of: file.slug))
+                return
+            }
+            try await write(text, of: file, over: shown.kind)
+            state.resolve(key)
+        }
+    }
+
+    /// Take the disk version of the bar: the editor shows the version on disk the bar showed, the typed text gone.
+    func takeDiskVersion(of file: AutomationEditedFile) {
+        let key = file.key
+        guard let text = state.conflicts[key]?.text else { return }
+        state.resolve(key)
+        state.keep(text: shownData(text, of: file), at: key)
+        Task { await loadText(file.path, in: file.slug) }
+    }
+
+    /// Close of the bar over a file gone from disk or no longer text: the editor lets go of its text unwritten.
+    func closeConflicted(_ file: AutomationEditedFile) {
+        state.closeConflicted(file.key, of: file.slug)
+        Task { await loadText(file.path, in: file.slug) }
+    }
+
+    /// What is on disk of `file` now, as its editor would show it.
+    private func diskVersion(of file: AutomationEditedFile) async -> (kind: ExternalChange.Kind, snapshot: DiskSnapshot)
+    {
+        if let rows = try? await automations.files(of: file.slug), !rows.contains(where: { $0.path == file.path }) {
+            return (.deleted, .missing)
+        }
+        let data: Data
+        do throws(AutomationActionError) {
+            data = try await automations.read(file.path, in: file.slug)
+        } catch {
+            return (.unreadable(error.description), .missing)
+        }
+        if let why = FlowsPage.unreadable(data) {
+            return (.unreadable(why.sentence(name: file.name, use: "edit")), .bytes(data))
+        }
+        let text = String(bytes: data, encoding: .utf8) ?? ""
+        return (.changed(file.skill != nil ? AutomationSkillFile(text: text).body : text), .bytes(data))
+    }
+
+    /// The bytes of the file whose editor shows `text`: a `SKILL.md` keeps the header the page last read.
+    private func shownData(_ text: String, of file: AutomationEditedFile) -> Data {
+        guard file.skill != nil else { return Data(text.utf8) }
+        var whole = AutomationSkillFile(
+            text: state.texts[file.key].flatMap { String(bytes: $0, encoding: .utf8) } ?? ""
+        )
+        whole.body = text
+        return Data(whole.text.utf8)
+    }
+
+    /// Writes the editor's `text` to `file`: a `SKILL.md` keeps its header as it is on disk, or a new one when the file
+    /// went.
+    private func write(_ text: String, of file: AutomationEditedFile, over disk: ExternalChange.Kind? = nil)
+        async throws
+    {
+        guard file.skill != nil else {
+            try await automations.apply([.write(path: file.path, data: Data(text.utf8))], in: file.slug)
+            return
+        }
+        let read = disk == .deleted ? Data() : try await automations.read(file.path, in: file.slug)
+        var whole = AutomationSkillFile(text: String(bytes: read, encoding: .utf8) ?? "")
+        whole.body = text
+        let written = Data(whole.text.utf8)
+        state.keep(text: written, at: file.key)
+        try await automations.apply([.write(path: file.path, data: written)], in: file.slug)
     }
 
     /// Saves what a `SKILL.md` says: its header's keys or its text under them, the rest as it is on disk.

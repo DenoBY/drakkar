@@ -224,13 +224,22 @@ extension ServerMachines {
         return await watch.value
     }
 
-    /// Deletes `~/.drakkar-host` of the server named `name` over its ssh, once nothing of the stopped host runs.
+    /// Deletes Drakkar's files on the server named `name` over its ssh, once nothing of the stopped host runs: all of
+    /// `~/.drakkar-host`, or only the server's part of it on a home other servers share.
     private func deleteHostFolder(of name: String, over session: any ServerSession) async {
         do {
-            let run = try await session.run(HostCommands.removeFolder(), input: [], limit: Self.removeFolderLimit)
+            let command = try HostCommands.removeFolder(build: kit.build)
+            let run = try await session.run(command, input: [], limit: Self.removeFolderLimit)
             let lines = run.output.split(whereSeparator: \.isNewline)
             if !lines.contains(where: { $0 == HostCommands.removedLine }) {
-                let why = lines.contains { $0 == HostCommands.busyLine } ? "the host still runs" : run.errors
+                let why =
+                    if lines.contains(where: { $0 == HostCommands.busyLine }) {
+                        "the host still runs"
+                    } else if lines.contains(where: { $0 == HostCommands.sharedLine }) {
+                        "the server's own key is not known, and the folder holds a part other servers may share"
+                    } else {
+                        run.errors
+                    }
                 Self.log.error("Remove: ~/.drakkar-host of a server stays", detail: "\(name): \(why)")
             }
         } catch {

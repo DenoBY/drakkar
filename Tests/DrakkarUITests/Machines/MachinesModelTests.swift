@@ -1,6 +1,7 @@
-import DrakkarUI
 import Foundation
 import Testing
+
+@testable import DrakkarUI
 
 @MainActor
 struct MachinesModelTests {
@@ -167,6 +168,19 @@ struct MachinesModelTests {
         model.askToRemove("dev-1")
         model.cancelRemove()
         #expect(model.removing == nil)
+    }
+
+    @Test func deleteOnAHomeOtherServersShareSaysOnlyThisServersPartGoes() {
+        #expect(
+            RemoveMachineView.deleteNote(homeSharedWith: 0)
+                == "~/.drakkar-host: its agents, their sign-in, secrets and session index. Only with Stop."
+        )
+        #expect(
+            RemoveMachineView.deleteNote(homeSharedWith: 2)
+                == "Only this server's part of ~/.drakkar-host: its runs, Inbox and caches. The home is shared with 2 "
+                + "other servers, so the agents' sign-in, secrets and session index stay. Only with Stop."
+        )
+        #expect(RemoveMachineView.deleteNote(homeSharedWith: 1).contains("shared with 1 other server, so"))
     }
 
     @Test func aStopThatFailedSaysWhy() {

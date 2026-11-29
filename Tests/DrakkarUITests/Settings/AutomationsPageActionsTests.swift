@@ -109,6 +109,22 @@ private struct PageRig {
     func hasRow(_ path: String) -> Bool {
         state.files[slug]?.contains { $0.path == path } == true
     }
+
+    /// The file `path` as its editor saves it.
+    func file(_ path: String) -> AutomationEditedFile {
+        AutomationEditedFile(slug: slug, path: path)
+    }
+
+    /// The file `path` on disk, written there by another program.
+    func onDisk(_ path: String) throws -> URL {
+        let folder = try #require(automations.entry(slug: slug)?.folder)
+        return folder.appending(path: path, directoryHint: .notDirectory)
+    }
+
+    /// What the bar over the editor of `path` shows, `nil` without one.
+    func conflict(_ path: String) -> ExternalChange? {
+        state.conflicts[AutomationsPageState.textKey(slug, path)]
+    }
 }
 
 @MainActor
@@ -203,13 +219,13 @@ struct AutomationsPageActionsTests {
         defer { rig.bench.remove() }
         try await rig.write("notes.md", "on disk")
 
-        rig.ui.saveText("typed", path: "notes.md", in: rig.slug)
+        rig.ui.saveText("typed", base: "on disk", of: rig.file("notes.md"))
         rig.ui.deleteFile("notes.md", in: rig.slug)
         #expect(await eventually { !rig.hasRow("notes.md") })
 
-        rig.ui.saveText("late", path: "notes.md", in: rig.slug)
+        rig.ui.saveText("late", base: "typed", of: rig.file("notes.md"))
         // The queue runs in turn: once this one is written, a write queued before it would have been too.
-        rig.ui.saveText("after", path: AutomationsPage.promptFile, in: rig.slug)
+        rig.ui.saveText("after", base: "Read.", of: rig.file(AutomationsPage.promptFile))
         var prompt: String?
         for _ in 0..<1000 where prompt != "after" {
             prompt = await rig.text(AutomationsPage.promptFile)
@@ -226,6 +242,135 @@ struct AutomationsPageActionsTests {
         }
         try await rig.automations.undoDelete(deletion)
         #expect(await rig.text("notes.md") == "typed")
+    }
+
+    @Test("A save over a file changed on disk since the editor took it writes nothing, and the bar names the change")
+    func saveOverChangedFile() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let prompt = AutomationsPage.promptFile
+        rig.state.open(file: prompt, in: rig.slug)
+        await rig.ui.loadText(prompt, in: rig.slug)
+        rig.state.note(edited: true, at: rig.file(prompt).key)
+        try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
+        await rig.ui.loadText(prompt, in: rig.slug)
+        #expect(rig.state.texts[rig.file(prompt).key] == Data("Read.".utf8))
+
+        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt) != nil })
+        #expect(rig.conflict(prompt)?.kind == .changed("Theirs."))
+        #expect(await rig.text(prompt) == "Theirs.")
+
+        // While the bar stands, the editor's saves write nothing.
+        rig.ui.saveText("Mine again.", base: "Mine.", of: rig.file(prompt))
+        #expect(rig.conflict(prompt)?.kind == .changed("Theirs."))
+        #expect(await rig.text(prompt) == "Theirs.")
+    }
+
+    @Test("Keep mine writes the editor's text over the version the bar showed, and nothing over a newer one")
+    func keepMine() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let prompt = AutomationsPage.promptFile
+        rig.state.open(file: prompt, in: rig.slug)
+        try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
+        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt) != nil })
+
+        try Data("Newer.".utf8).write(to: try rig.onDisk(prompt))
+        rig.ui.keepMine("Mine.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt)?.kind == .changed("Newer.") })
+        #expect(await rig.text(prompt) == "Newer.")
+
+        rig.ui.keepMine("Mine.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt) == nil })
+        #expect(await rig.text(prompt) == "Mine.")
+        #expect(rig.automations.entry(slug: rig.slug)?.isRunnable == false)
+    }
+
+    @Test("Take the disk version clicked while Keep mine reads the disk wins: nothing is written over it")
+    func takeDuringKeepMine() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let prompt = AutomationsPage.promptFile
+        rig.state.open(file: prompt, in: rig.slug)
+        try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
+        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt) != nil })
+
+        rig.ui.keepMine("Mine.", of: rig.file(prompt))
+        // Keep mine's turn starts and waits for the disk.
+        await Task.yield()
+        rig.ui.takeDiskVersion(of: rig.file(prompt))
+        #expect(await eventually { !rig.state.holdsText(at: rig.file(prompt).key) })
+        #expect(rig.conflict(prompt) == nil)
+        #expect(rig.state.texts[rig.file(prompt).key] == Data("Theirs.".utf8))
+        #expect(await rig.text(prompt) == "Theirs.")
+    }
+
+    @Test("Take the disk version shows the file on disk and writes nothing")
+    func takeDiskVersion() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let prompt = AutomationsPage.promptFile
+        rig.state.open(file: prompt, in: rig.slug)
+        try Data("Theirs.".utf8).write(to: try rig.onDisk(prompt))
+        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        #expect(await eventually { rig.conflict(prompt) != nil })
+
+        rig.ui.takeDiskVersion(of: rig.file(prompt))
+        #expect(rig.conflict(prompt) == nil)
+        #expect(rig.state.texts[rig.file(prompt).key] == Data("Theirs.".utf8))
+        #expect(!rig.state.holdsText(at: rig.file(prompt).key))
+        #expect(await rig.text(prompt) == "Theirs.")
+    }
+
+    @Test("A save of a file unchanged on disk writes it, and the automation stays allowed")
+    func saveKeepsAllow() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let prompt = AutomationsPage.promptFile
+        #expect(rig.automations.entry(slug: rig.slug)?.isRunnable == true)
+
+        rig.ui.saveText("Mine.", base: "Read.", of: rig.file(prompt))
+        #expect(await eventually { await rig.text(prompt) == "Mine." })
+        #expect(rig.conflict(prompt) == nil)
+        #expect(await eventually { rig.automations.entry(slug: rig.slug)?.isRunnable == true })
+    }
+
+    @Test("An open file deleted on disk under typed text stays open with the bar; Close lets it go unwritten")
+    func deletedUnderTypedText() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        try await rig.write("notes.md", "on disk")
+        rig.state.open(file: "notes.md", in: rig.slug)
+        rig.state.note(edited: true, at: rig.file("notes.md").key)
+
+        try FileManager.default.removeItem(at: try rig.onDisk("notes.md"))
+        await rig.automations.refresh()
+        await rig.ui.reload()
+        #expect(!rig.hasRow("notes.md"))
+        #expect(rig.state.openFile == "notes.md")
+        #expect(rig.conflict("notes.md")?.kind == .deleted)
+
+        rig.ui.closeConflicted(rig.file("notes.md"))
+        #expect(rig.state.openFile == nil)
+        #expect(rig.conflict("notes.md") == nil)
+        #expect(await rig.text("notes.md") == nil)
+    }
+
+    @Test("An open file deleted on disk with nothing typed closes as before")
+    func deletedWithoutTypedText() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        try await rig.write("notes.md", "on disk")
+        rig.state.open(file: "notes.md", in: rig.slug)
+
+        try FileManager.default.removeItem(at: try rig.onDisk("notes.md"))
+        await rig.automations.refresh()
+        await rig.ui.reload()
+        #expect(rig.state.openFile == nil)
+        #expect(rig.conflict("notes.md") == nil)
     }
 
     @Test("Binding a folder that automations of other projects use asks first; one nobody else uses binds at once")

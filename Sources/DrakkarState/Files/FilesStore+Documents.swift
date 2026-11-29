@@ -370,6 +370,18 @@ extension FilesStore {
         }
     }
 
+    /// Writes `documents` as Save of the question on closing a project does: also over a version written on disk since,
+    /// a file that is no longer text left to Keep mine in its own tab.
+    package func saveOverDisk(_ documents: [EditorDocument]) async {
+        for document in documents where tabs.contains(where: { $0 === document }) {
+            if let conflict = document.conflict {
+                if !conflict.kind.isUnreadable { await keepMyVersion(document) }
+            } else if document.isDirty || document.diskMerge != nil {
+                await save(document)
+            }
+        }
+    }
+
     /// Tabs whose edits are not on disk: unsaved, failed to save, or in Merge… with the version on disk.
     ///
     /// A tab at the banner without edits is not one: its text is what was last read or

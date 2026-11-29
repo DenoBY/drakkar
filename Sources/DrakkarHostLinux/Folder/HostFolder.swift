@@ -103,6 +103,30 @@ package struct HostFolder: Sendable {
     /// The folders of the machines, each holding what is that machine's own: sockets and hook endpoint.
     var machinesFolder: String { path + "/machines" }
 
+    /// How long a mark of another machine, in `marks/` or `claude/marks/`, tells that the machine shares the home.
+    static let markLifetime: Duration = .seconds(24 * 60 * 60)
+
+    /// The keys of the other machines that share the home: the folders in `machines/` and the marks of the last
+    /// ``markLifetime``, `<version>@<key>`, other than this machine's.
+    ///
+    /// Remove machine's script on the server counts them the same way (`HostCommands.removeFolder`).
+    package func otherMachineKeys(now: Date = .now) -> Set<String> {
+        var keys = Set(POSIX.names(in: machinesFolder))
+        let lifetime = Double(Self.markLifetime.components.seconds)
+        for marks in [path + "/marks", path + "/claude/marks"] {
+            for name in POSIX.names(in: marks) {
+                guard let at = name.lastIndex(of: "@"), name.index(after: at) != name.endIndex else { continue }
+                var status = stat()
+                guard lstat(marks + "/" + name, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
+                    now.timeIntervalSince1970 - Double(status.st_mtim.tv_sec) < lifetime
+                else { continue }
+                keys.insert(String(name[name.index(after: at)...]))
+            }
+        }
+        keys.remove(machineKey)
+        return keys
+    }
+
     /// The folder of what is this machine's own, `machines/<machineKey>/`, which this creates.
     ///
     /// - Throws: `HostFolderError.unwritable` when it cannot be created or is not the user's own.

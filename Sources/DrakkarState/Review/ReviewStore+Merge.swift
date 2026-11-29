@@ -43,7 +43,12 @@ extension ReviewStore {
         case .noBranch: return nil
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
         }
-        return MergeFacts(read: windowSpelling(read), of: workspace, unsentNotes: notes(of: workspace).count)
+        return MergeFacts(
+            read: windowSpelling(read),
+            of: workspace,
+            unsentNotes: notes(of: workspace).count,
+            unsaved: project.unsavedFiles(at: [PathKey.normalized(workspace.path)], nested: true)
+        )
     }
 
     /// `read` with its target's folder as the lists spell it: the host spells it as git does (`/private/var/…`).
@@ -222,7 +227,12 @@ extension ReviewStore {
         guard dialogGeneration == generation, isCurrent(workspace) else { return .stopped(nil) }
         if deleteAfter {
             askedInHost.insert(asked.delete)
-            deletingInHost[asked.delete] = DeletingInHost(workspace: workspace, byUser: true, mergedInto: facts.into)
+            deletingInHost[asked.delete] = DeletingInHost(
+                workspace: workspace,
+                byUser: true,
+                agreedUnsaved: Set(facts.unsavedInWorkspace.map(\.id)),
+                mergedInto: facts.into
+            )
         }
         let id = UUID()
         let params = MergeParams(

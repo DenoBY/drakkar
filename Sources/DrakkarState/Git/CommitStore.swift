@@ -445,8 +445,8 @@ package final class CommitStore {
 
     // MARK: - Merge or rebase in progress
 
-    /// Counts the files changed since the stop that Abort loses besides the resolutions.
-    package func changesSinceStop(_ operation: GitOperation) async -> Int {
+    /// Counts the files changed since the stop that Abort loses besides the resolutions; `nil` when git could not.
+    package func changesSinceStop(_ operation: GitOperation) async -> Int? {
         await project.changesSinceStop(operation, in: copy)
     }
 

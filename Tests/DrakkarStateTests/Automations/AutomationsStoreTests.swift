@@ -87,14 +87,19 @@ struct AutomationsStoreTests {
         #expect(stale.allowRequest != nil)
     }
 
-    @Test("One notice for each changed version, none for what the program already told or the user's own save")
+    @Test("Each changed version told once, joined as ×N; none for what the program told or the user's own save")
     func changeNotices() async throws {
         let fixture = try AutomationsFixture()
         _ = await fixture.harness.open()
         let entry = try await fixture.create()
-        let changed: () -> Int = {
-            fixture.told.count { if case .changed = $0 { return true } else { return false } }
+        let app = fixture.app
+        let notices: () -> [Notice] = {
+            let stacks = app.windows.flatMap { app.noticeCenter.stack(in: .project($0.id)) }
+            return (stacks + app.noticeCenter.stack(in: .settings) + app.noticeCenter.history).filter { notice in
+                if case .automation(.changed) = notice.content { true } else { false }
+            }
         }
+        let changed = { notices().reduce(0) { $0 + $1.count } }
         try fixture.changeFromOutside(entry)
         await fixture.automations.refresh()
         await fixture.automations.refresh()
@@ -103,6 +108,7 @@ struct AutomationsStoreTests {
         try fixture.changeFromOutside(entry, text: "Something else.")
         await fixture.automations.refresh()
         #expect(changed() == 2)
+        #expect(notices().count == 1)
 
         let shown = try #require(fixture.automations.entry(slug: entry.slug)?.hash)
         let edit = AutomationFolderEdit.write(path: "PROMPT.md", data: Data("Mine".utf8))

@@ -155,6 +155,28 @@ struct ProjectRemovalTests {
         #expect(leftovers(in: app).isEmpty)
     }
 
+    @Test("Move to Trash tells, in git's words, of a workspace git could not read, and reads the others")
+    func trashFactsUnread() async throws {
+        let disk = try await DiskWorkspaces()
+        let app = disk.app
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        _ = try await disk.newWorkspace(in: project)
+        let broken = try await disk.newWorkspace(in: project)
+        let read = try #require(await app.projectTrashFacts(of: repo))
+        #expect(read.workspaces.count == 2)
+        #expect(read.unread.isEmpty)
+        try "gitdir: /nowhere/.git/worktrees/gone\n".write(
+            to: broken.path.appending(path: ".git", directoryHint: .notDirectory),
+            atomically: true,
+            encoding: .utf8
+        )
+        let unread = try #require(await app.projectTrashFacts(of: repo))
+        #expect(unread.workspaces.count == 2)
+        #expect(unread.unread.count == 1)
+        #expect(unread.unread.first?.hasPrefix("git: fatal: not a git repository") == true)
+    }
+
     @Test("A project does not open while its purge runs: a notice says it is being moved to the Trash")
     func noOpenWhilePurging() async {
         let harness = Harness()

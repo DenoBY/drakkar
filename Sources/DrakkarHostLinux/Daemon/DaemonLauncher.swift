@@ -51,7 +51,7 @@ enum DaemonLauncher {
         return await startUnit(systemctl: systemctl, build: build, folder: folder, log: log)
     }
 
-    /// Disables every build's instance of the host's systemd unit, so the host does not start with the machine again.
+    /// Disables the instances of the host's systemd unit, so the host does not start with the machine again.
     ///
     /// For a daemon that stops for good: the one that runs in an instance ends with status 0, which systemd does not
     /// restart.
@@ -62,9 +62,18 @@ enum DaemonLauncher {
     static func disableUnits(folder: HostFolder, log: DrakkarLog) async {
         guard let systemctl = Executables.find("systemctl") else { return }
         let wants = unitFolder(home: folder.home) + "/default.target.wants"
-        for instance in POSIX.names(in: wants) where SystemdUnit.isInstance(instance) {
+        let shared = !folder.otherMachineKeys().isEmpty
+        for instance in unitsToDisable(enabled: POSIX.names(in: wants), sharedHome: shared) {
             await run([systemctl, "--user", "disable", instance], log: log)
         }
+    }
+
+    /// The instances a daemon that stops for good disables, of those enabled: every build's, or none on a shared home.
+    ///
+    /// On a home other machines share, `default.target.wants` lies in the shared `~/.config` and the others run the
+    /// same builds, so a disable would end their start with the machine; this daemon only stops.
+    static func unitsToDisable(enabled: [String], sharedHome: Bool) -> [String] {
+        sharedHome ? [] : enabled.filter(SystemdUnit.isInstance)
     }
 
     /// Whether the process runs in the unit of `build`, as its cgroup, `/proc/<pid>/cgroup`, tells.

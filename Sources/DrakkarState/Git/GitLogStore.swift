@@ -552,8 +552,9 @@ package final class GitLogStore {
 
     // MARK: - Merge or rebase in progress
 
-    /// Counts the files of the main checkout changed since the stop that Abort loses besides the resolutions.
-    package func changesSinceStop(_ operation: GitOperation) async -> Int {
+    /// Counts the files of the main checkout changed since the stop that Abort loses besides the resolutions;
+    /// `nil` when git could not.
+    package func changesSinceStop(_ operation: GitOperation) async -> Int? {
         guard let project else { return 0 }
         return await project.changesSinceStop(operation, in: project.main)
     }

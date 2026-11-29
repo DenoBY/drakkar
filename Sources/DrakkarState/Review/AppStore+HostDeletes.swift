@@ -42,6 +42,10 @@ struct DeletingInHost {
     var dialog: Int?
     /// What that dialog showed: the setups it listed stop once the host's checks passed.
     var shown: DeleteFacts?
+    /// The files open in the editor with edits not on disk that the user agreed to lose, by document.
+    ///
+    /// Those the Delete dialog or the Merge dialog listed; any other keeps the workspace.
+    var agreedUnsaved: Set<UUID> = []
     /// Where the merge the Delete follows went, which the strips of the agents whose tabs retire name; `nil` for a
     /// Delete by itself.
     var mergedInto: MergeTarget?
@@ -241,6 +245,9 @@ extension AppStore {
             kept = "A project is being added to it. Try again once that is done."
         } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } }) {
             kept = "Its setup is running. Try again once it ends."
+        } else if let reason = unsavedRefusal(at: keys, agreed: own?.agreedUnsaved ?? []) {
+            // No dialog of a workspace of several repositories lists edits in the editor: they keep it.
+            kept = reason
         } else if own?.byUser == false,
             stores.tabbed.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
         {
@@ -307,6 +314,8 @@ extension AppStore {
         if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
             return "Its setup is running. Try again once it ends."
         }
+        // Edits in the editor go with the tabs: only those a dialog listed were agreed to, read right before they close.
+        if let reason = unsavedRefusal(at: keys, agreed: own.agreedUnsaved) { return reason }
         // No dialog agreed to stop one, nor did the user merge it in the Merge dialog: read right before the tabs
         // retire, as a prompt typed since the checks would start a turn there.
         if own.dialog == nil, !own.byUser, ReviewStore.hasWorkingAgent(in: project.tabs, at: keys) {
@@ -349,6 +358,7 @@ extension AppStore {
         if notes > 0 {
             return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
         }
+        if let reason = unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
         if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
             return "Its setup is running. Try again once it ends."
         }
@@ -374,6 +384,7 @@ extension AppStore {
         if retiring.group.map(project.isAddingProject(to:)) == true {
             return "A project is being added to it. Try again once that is done."
         }
+        if let reason = unsavedRefusal(at: Set(retiring.folders.map(PathKey.normalized))) { return reason }
         return commandRefusal(in: retiring.folders, name: workspace.name)
     }
 

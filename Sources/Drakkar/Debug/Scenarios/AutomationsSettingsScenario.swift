@@ -61,7 +61,9 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarState/TreeNavigation.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowEditor.swift",
             "Sources/DrakkarUI/Settings/SettingsFlowPreview.swift",
+            "Sources/DrakkarUI/Files/FilesBars.swift",
             "Sources/Drakkar/Debug/Scenarios/SettingsEditorProbes.swift",
+            "Sources/Drakkar/Debug/Scenarios/AutomationsSettingsScenario+DiskChange.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationTools.swift",
             "Sources/DrakkarUI/Settings/SettingsAutomationRuns.swift",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
@@ -82,7 +84,9 @@ enum AutomationsSettingsScenario {
             + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
             + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools with a tool of a "
             + "folder bound to another project, Delete and Undo, "
-            + "a run's report in the Inbox, an earlier failure to Archive quietly after a run that went well"
+            + "a run's report in the Inbox, an earlier failure to Archive quietly after a run that went well, a file "
+            + "typed in while another program changes or deletes it: nothing written, the bar of Files over the "
+            + "editor, Keep mine and Take the disk version"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "automations/\(slug)", directoryHint: .isDirectory)
@@ -152,6 +156,7 @@ enum AutomationsSettingsScenario {
         try await waitForAllow(s, settings: settings, folder: folder)
         try await previewPrompt(s, settings: settings)
         try await scrollLongPrompt(s, settings: settings, folder: folder)
+        try await fileChangedOnDisk(s, settings: settings, folder: folder)
         try await clickAutomation(s, settings: settings)
         try await changeMode(s, settings: settings)
         try await connectionTools(s, settings: settings, support: support)

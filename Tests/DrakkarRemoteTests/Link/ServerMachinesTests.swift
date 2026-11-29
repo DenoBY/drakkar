@@ -530,6 +530,13 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func aHomeOtherServersShareReachesTheRemoveSheet() async throws {
+        try await host.answer("host.check", with: HostCheck(sandbox: nil, machine: HostMachine(homeSharedWith: 2)))
+        let (machines, store) = try await onlineServer()
+        #expect(await eventually { machines.model.details["dev-1"]?.homeSharedWith == 2 })
+        await store.stop()
+    }
+
     @Test func aHostThatDoesNotStopKeepsTheServerAndItsSheetSaysWhy() async throws {
         let (machines, store) = try await onlineServer()
         // host.shutdown is not answered: the host refuses it.

@@ -40,7 +40,7 @@ enum ServerPlaceDialogsScenario {
             + "Mac; a right click on .env.testing › Send to the server puts it there with a notice; the Machine select "
             + "picks the Docker server: Done keeps an edit of the server's setup there, this Mac's as it was; on the project's place "
             + "on the server, ▾ › Shell makes a workspace with the server's setup; ▾ › "
-            + "Workspace settings… opens over the window with the server's setup and Done keeps an edit there; "
+            + "Workspace settings… opens on This Mac, Machine picks the server's setup and Done keeps an edit there; "
             + "Delete workspace… asks, and Delete workspace deletes it on the server: its host lists it no more, its "
             + "folder is gone; Move to Trash… on this Mac keeps sundial as a project on the server, and Delete on the "
             + "server… erases its folder there",
@@ -425,7 +425,8 @@ enum ServerPlaceDialogsScenario {
         return workspace.name
     }
 
-    /// ▾ › Workspace settings… shows the server's setup; an edit and Done keep it on the server, not on this Mac.
+    /// ▾ › Workspace settings… of the server's place opens on this Mac; the server, picked in Machine, shows its setup;
+    /// an edit and Done keep it on the server, not on this Mac.
     private static func editSettings(
         on server: ScenarioServer,
         place: ProjectStore,
@@ -435,6 +436,20 @@ enum ServerPlaceDialogsScenario {
         try await clickMore(of: place, in: window, s: s)
         try await s.step("Click Workspace settings…") {
             try s.user.press(try s.ui.menuItem("Workspace settings…", in: window))
+        } expect: {
+            try WorkspaceSettingsScenario.requireSheet(
+                "Its own on each machine. Only you see these settings, on this Mac.",
+                in: window,
+                s: s
+            )
+        }
+        try await s.step("Click Machine in the title") {
+            try s.user.press(try s.ui.accessibleButton("Machine", in: window))
+        } expect: {
+            _ = try s.ui.accessibleButton(server.name, in: window)
+        }
+        try await s.step("Click \(server.name)") {
+            try s.user.press(try s.ui.accessibleButton(server.name, in: window))
         } expect: {
             try WorkspaceSettingsScenario.requireSheet(
                 "Its own on each machine. Only you see these settings, on \(server.name).",

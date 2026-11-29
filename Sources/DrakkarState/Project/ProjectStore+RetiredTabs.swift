@@ -42,6 +42,22 @@ extension ProjectStore {
         return retired
     }
 
+    /// The files open in the editor with edits not on disk in the copies at the normalized paths `keys`: their tabs
+    /// close with those copies, edits and all.
+    ///
+    /// - Parameters:
+    ///   - keys: Normalized paths of the copies.
+    ///   - nested: True to take the copies inside them too.
+    /// - Returns: The files, in the order of their tabs.
+    func unsavedFiles(at keys: Set<String>, nested: Bool = false) -> [UnsavedFile] {
+        guard let files else { return [] }
+        return files.unsavedTabs.compactMap { document in
+            let copy = PathKey.normalized(document.copy)
+            let inside = keys.contains(copy) || nested && keys.contains { copy.hasPrefix($0 + "/") }
+            return inside ? UnsavedFile(id: document.id, copy: document.copy, path: document.path) : nil
+        }
+    }
+
     /// Keeps `agents` in `tab` under `retirement` with their last screens; the tab's panes that are not
     /// agents close with the folder.
     ///
@@ -187,6 +203,14 @@ extension ProjectStore {
 }
 
 extension AppStore {
+    /// Why a removal of the copies at the normalized paths `keys` keeps them: files open in the editor there have edits
+    /// not on disk, beyond the `agreed` ones its dialog listed; `nil` when it loses none.
+    func unsavedRefusal(at keys: Set<String>, agreed: Set<UUID> = []) -> String? {
+        let count = allStores.flatMap { $0.unsavedFiles(at: keys) }.filter { !agreed.contains($0.id) }.count
+        guard count > 0 else { return nil }
+        return "It has " + ReviewNaming.plural(count, "unsaved file", "unsaved files") + "."
+    }
+
     /// Gives back the agents the removal `batch` retired in those of `folders` that are on disk: the
     /// removal stopped before them, or Undo brought them back.
     func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {

@@ -19,6 +19,8 @@ enum StripMetrics {
     /// A tab: `padding: 0 14px`, glyph column 14 points.
     static let tabPadding = Scale.length(14)
     static let glyphColumn = Scale.length(14)
+    /// The longest a tab's name gets before it ends in "…": a long agent title would take the strip from the others.
+    static let nameMaxWidth = Scale.length(240)
     /// The rename field inside a tab.
     static let renameMinWidth = Scale.length(180)
     static let renameHeight = Scale.length(24)
@@ -1003,6 +1005,7 @@ private final class TabButton: Surface {
             toolTip = "\(FileTabLook.place(of: document, in: files)) · \(document.path)"
         } else {
             showMachine(of: project, marks: hooks.machines)
+            toolTip = name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil
         }
         [icon, name, machine, dot, count, close, accentLine, hoverBar].forEach(addSubview)
         accentLine.isHidden = !isSelected
@@ -1079,7 +1082,8 @@ private final class TabButton: Surface {
         typealias Dims = StripMetrics
         // The × keeps its room on every tab, so names do not move when it shows.
         var width =
-            Dims.tabPadding + iconColumn + DesignTokens.Space.s8 + name.fittingWidth + Dims.closeGap
+            Dims.tabPadding + iconColumn + DesignTokens.Space.s8 + min(name.fittingWidth, Dims.nameMaxWidth)
+            + Dims.closeGap
             + Dims.closeButton + Dims.closeRightPadding
         if !machine.stringValue.isEmpty { width += DesignTokens.Space.s6 + machine.fittingWidth }
         if dot.style != .hidden { width += DesignTokens.Space.s8 + Metrics.dotMedium }
@@ -1126,7 +1130,7 @@ private final class TabButton: Surface {
             machineWidth + (dot.style == .hidden ? 0 : DesignTokens.Space.s8 + Metrics.dotMedium)
             + (count.stringValue.isEmpty ? 0 : DesignTokens.Space.s8 + count.fittingWidth)
         // The name gives way before the machine.
-        let nameWidth = min(name.fittingWidth, max(0, closeX - Dims.closeGap - x - trailing))
+        let nameWidth = min(name.fittingWidth, Dims.nameMaxWidth, max(0, closeX - Dims.closeGap - x - trailing))
         place(name, x: x, height: height, width: nameWidth)
         x += nameWidth
         if machineWidth > 0 {

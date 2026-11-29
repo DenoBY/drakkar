@@ -165,6 +165,9 @@ struct ServerCheckTests {
         for script in [ServerCheck.script, HostInstaller.installScript, InstalledHost.script] {
             #expect(!script.contains("\\") && !script.contains("!"))
         }
+        // The removal's script goes in single quotes too, and a quote inside would be written with a backslash.
+        let removal = HostCommands.removeScript
+        #expect(!removal.contains("\\") && !removal.contains("!") && !removal.contains("'"))
         let lines = [
             ServerCheck.command(build: "0.0.0+a"), HostInstaller.installCommand(build: "0.0.0+a", digest: "ab"),
             InstalledHost.command,

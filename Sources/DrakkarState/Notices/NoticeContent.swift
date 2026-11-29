@@ -244,6 +244,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .gitAction(let report): report.keptStash == nil ? "git.\(report.title)" : nil
         case .message(let message): "message.\(message.title)"
         case .project(.fetchFailed): "project.fetchFailed"
+        case .automation(.changed(let automation, _)): "automation.changed.\(automation)"
         default: nil
         }
     }

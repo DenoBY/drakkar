@@ -27,6 +27,11 @@ struct AutomationFileEditor: View {
             .task(id: "\(key)#\(entry.hash ?? "")") { await ui.loadText(fullPath, in: slug) }
     }
 
+    /// The file as its editor saves it.
+    private var file: AutomationEditedFile {
+        AutomationEditedFile(slug: slug, path: fullPath, skill: isSkillFile ? skill : nil)
+    }
+
     @ViewBuilder private var editor: some View {
         if let data = state.texts[key] {
             if let text = String(bytes: data, encoding: .utf8), !data.contains(0) {
@@ -35,14 +40,9 @@ struct AutomationFileEditor: View {
                     language: SyntaxLanguage.forPath(path),
                     isEditable: true,
                     placeholder: "",
-                    preview: preview
-                ) { [ui, slug, fullPath, skill, isSkillFile] saved in
-                    if isSkillFile, let skill {
-                        ui.changeSkillFile(skill, in: slug) { $0.body = saved }
-                    } else {
-                        ui.saveText(saved, path: fullPath, in: slug)
-                    }
-                }
+                    preview: preview,
+                    disk: disk
+                )
                 .id(key)
             } else {
                 note(((FlowsPage.unreadable(data) ?? .binary).sentence(name: path, use: "show")) + " · read only")
@@ -52,6 +52,20 @@ struct AutomationFileEditor: View {
         } else {
             Theme.Color.surfaceTerminal.color
         }
+    }
+
+    /// The editor's ties to the file on disk: its saves are checked against it, and the bar shows what was found.
+    private var disk: FlowCodeDisk {
+        let file = file
+        let key = key
+        return FlowCodeDisk(
+            conflict: state.conflicts[key],
+            save: { [ui] text, base in ui.saveText(text, base: base, of: file) },
+            edited: { [state] edited in state.note(edited: edited, at: key) },
+            takeDisk: { [ui] in ui.takeDiskVersion(of: file) },
+            keepMine: { [ui] text in ui.keepMine(text, of: file) },
+            close: { [ui] in ui.closeConflicted(file) }
+        )
     }
 
     /// A skill's file finds its files in its own folder and goes no further; an automation's reads all of its folder.
@@ -81,4 +95,20 @@ struct AutomationFileEditor: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Color.surfaceTerminal.color)
     }
+}
+
+/// A file of an automation as its editor saves it.
+struct AutomationEditedFile: Hashable {
+    /// The automation's folder.
+    var slug: String
+    /// Its path in the folder.
+    var path: String
+    /// The skill whose `SKILL.md` it is, its editor showing the text under the header; `nil` for a file shown whole.
+    var skill: String?
+
+    /// The file's key among ``AutomationsPageState/texts``.
+    var key: String { AutomationsPageState.textKey(slug, path) }
+
+    /// The file's name, which its sentences use.
+    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
 }

@@ -922,6 +922,7 @@ package final class ServerMachines {
         if let machine = checks[name]?.machine {
             detail.system = machine.system
             detail.noSystemd = machine.systemd == false
+            detail.homeSharedWith = machine.homeSharedWith ?? 0
             detail.timeZone = machine.timeZone
         }
         switch health {

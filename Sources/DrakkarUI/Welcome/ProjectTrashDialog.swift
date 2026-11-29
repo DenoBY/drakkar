@@ -21,6 +21,8 @@ struct ProjectTrashDialog {
     let dialog: DialogView
     let cancel: ChromeButton
     let confirm: ChromeButton
+    /// Asks again, as the user confirms, what refuses the action.
+    let refusals: TrashRefusals
     private let body: TrashBody
 
     /// Builds the dialog; the caller wires the buttons and shows it.
@@ -43,6 +45,7 @@ struct ProjectTrashDialog {
             buttons: [cancel, confirm]
         )
         dialog.requiresCommandForDefault = true
+        refusals = TrashRefusals(body: body, confirm: confirm, dialog: dialog)
     }
 
     /// Shows the sizes once they are counted.
@@ -82,6 +85,42 @@ struct ProjectTrashDialog {
     }
 }
 
+/// What refuses the dialog's action, asked again as the user confirms; it holds the dialog weakly, so the dialog's own
+/// closures may keep it.
+@MainActor
+final class TrashRefusals {
+    private weak var body: TrashBody?
+    private weak var confirm: ChromeButton?
+    private weak var dialog: DialogView?
+
+    fileprivate init(body: TrashBody, confirm: ChromeButton, dialog: DialogView) {
+        self.body = body
+        self.confirm = confirm
+        self.dialog = dialog
+    }
+
+    /// Asks `refusal` again as the user confirms.
+    ///
+    /// When it gives a reason, the action does not go: the reason shows in red under the summary and the action is
+    /// grey, until `refusal` answers `nil` while the dialog shows.
+    ///
+    /// - Returns: True when the action may go on.
+    func allows(_ refusal: @escaping () -> String?) -> Bool {
+        // ⌘↵ reaches here while the action is grey.
+        guard let body, confirm?.isEnabled == true else { return false }
+        guard refusal() != nil else { return true }
+        body.watch = ObservationLoop { [weak body, weak confirm, weak dialog] in
+            let why = refusal()
+            confirm?.isEnabled = why == nil
+            guard let body, body.refusal != why else { return }
+            body.show(refusal: why)
+            dialog?.bodyDidResize()
+            if why == nil { body.watch?.cancel() }
+        }
+        return false
+    }
+}
+
 /// A line of the dialog: the icon, the text with mono parts, a line under it and the size at the right.
 private struct TrashLine {
     var icon: Icon
@@ -89,6 +128,9 @@ private struct TrashLine {
     var detail: String?
     var size: String?
     var warns = false
+    /// A line under it cut to the width, and what follows it uncut: `git: fatal: not a git repository…` and
+    /// ` · 2 more`.
+    var reason: (text: String, more: String)?
 }
 
 /// The dialog's body: the summary, WHAT GOES, what stays and WARNINGS.
@@ -97,6 +139,13 @@ private final class TrashBody: FlippedView, DialogBody {
     private let agent: String
     private let sessionsFolder: String
     private var parts: [Part] = []
+    private var facts: ProjectTrashFacts
+    /// Why the action was refused as the user confirmed, `nil` while it is not.
+    private(set) var refusal: String?
+    /// Follows the refusal until it ends.
+    var watch: ObservationLoop? {
+        didSet { oldValue?.cancel() }
+    }
 
     /// A view of the body, how tall it is at a width, and the space above it.
     private struct Part {
@@ -109,6 +158,7 @@ private final class TrashBody: FlippedView, DialogBody {
         self.programs = programs
         self.agent = agent
         self.sessionsFolder = sessionsFolder
+        self.facts = facts
         super.init(frame: .zero)
         build(facts)
     }
@@ -119,6 +169,13 @@ private final class TrashBody: FlippedView, DialogBody {
     }
 
     func update(_ facts: ProjectTrashFacts) {
+        self.facts = facts
+        build(facts)
+        needsLayout = true
+    }
+
+    func show(refusal: String?) {
+        self.refusal = refusal
         build(facts)
         needsLayout = true
     }
@@ -133,6 +190,12 @@ private final class TrashBody: FlippedView, DialogBody {
         )
         .wraps()
         add(summary, gap: 0)
+        if let refusal {
+            add(
+                TextLabel(refusal, style: DesignTokens.Text.small, color: Theme.Color.statusError).wraps(),
+                gap: DesignTokens.Space.s8
+            )
+        }
         let goes = Self.goes(facts)
         let warnings = Self.warnings(facts, programs: programs)
         if goes.count > 1 || !warnings.isEmpty { add(Self.caption("WHAT GOES"), gap: DesignTokens.Space.s4) }
@@ -252,7 +315,8 @@ private final class TrashBody: FlippedView, DialogBody {
         return "\(agent)’s sessions stay in \(sessionsFolder)."
     }
 
-    /// Only what would be lost: the open project, working agents, programs, uncommitted files, branches not on origin.
+    /// Only what would be lost: the open project, working agents, programs, uncommitted files, branches not on origin,
+    /// and that some of it could not be read.
     private static func warnings(_ facts: ProjectTrashFacts, programs: [String]) -> [TrashLine] {
         var lines: [TrashLine] = []
         func warn(_ text: [(String, Bool)]) { lines.append(TrashLine(icon: .warning, text: text, warns: true)) }
@@ -292,6 +356,17 @@ private final class TrashBody: FlippedView, DialogBody {
             let more = facts.unpushed.count > 3 ? " · \(facts.unpushed.count - 3) more" : ""
             warn([(shown.joined(separator: " · ") + more, false)])
         }
+        if let first = facts.unread.first {
+            // A server has no Trash: what goes there is gone.
+            let fate = facts.server == nil ? "they go to the Trash too" : "they are erased too"
+            var line = TrashLine(
+                icon: .warning,
+                text: [("Some workspaces or changes could not be read — \(fate)", false)],
+                warns: true
+            )
+            line.reason = (first, facts.unread.count > 1 ? " · \(facts.unread.count - 1) more" : "")
+            lines.append(line)
+        }
         return lines
     }
 
@@ -321,6 +396,8 @@ private final class LineView: FlippedView {
     private let text: TextLabel
     private let detail: TextLabel?
     private let size: TextLabel?
+    /// The reason cut to the width and what follows it, in place of `detail`.
+    private let reason: (text: TextLabel, more: TextLabel)?
 
     init(_ line: TrashLine) {
         icon = IconView(
@@ -342,8 +419,14 @@ private final class LineView: FlippedView {
         detail = line.detail.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps() }
         size = line.size.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
         size?.alignment = .right
+        reason = line.reason.map {
+            (
+                TextLabel($0.text, style: DesignTokens.Text.small, color: Theme.Color.textMuted),
+                TextLabel($0.more, style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+            )
+        }
         super.init(frame: .zero)
-        [icon, text, detail, size].compactMap(\.self).forEach(addSubview)
+        [icon, text, detail, size, reason?.text, reason?.more].compactMap(\.self).forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -360,7 +443,8 @@ private final class LineView: FlippedView {
 
     func height(forWidth width: CGFloat) -> CGFloat {
         let inner = textWidth(width)
-        let lines = text.fittingHeight(width: inner) + (detail?.fittingHeight(width: inner) ?? 0)
+        let reasonHeight = reason == nil ? 0 : DesignTokens.Text.small.lineHeight
+        let lines = text.fittingHeight(width: inner) + (detail?.fittingHeight(width: inner) ?? 0) + reasonHeight
         return max(TrashDialogMetrics.rowMinHeight, lines + TrashDialogMetrics.rowPadding * 2)
     }
 
@@ -380,6 +464,13 @@ private final class LineView: FlippedView {
                 width: width,
                 height: detail.fittingHeight(width: width)
             )
+        }
+        if let reason {
+            let height = DesignTokens.Text.small.lineHeight
+            let moreWidth = min(reason.more.fittingWidth, width)
+            let textWidth = min(reason.text.fittingWidth, width - moreWidth)
+            reason.text.frame = NSRect(x: textX, y: padding + textHeight, width: textWidth, height: height)
+            reason.more.frame = NSRect(x: textX + textWidth, y: padding + textHeight, width: moreWidth, height: height)
         }
         if let size {
             let sizeWidth = size.fittingWidth

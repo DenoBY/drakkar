@@ -30,6 +30,8 @@ import Synchronization
 /// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
+/// - `machine-key`: the key of this machine among those that share the home, its folder's name in `machines/`: Remove
+///   machine on a shared home deletes only that folder and the machine's marks.
 /// - `log --follow [--time-zone <zone>] [--utc-offset <seconds>]`: the host's log as it grows, its last lines first,
 ///   each as time, level and message on the viewer's clock: Logs of Settings › Machines.
 @main
@@ -61,6 +63,8 @@ enum DrakkarHostCommand {
             status = printJSON(Version.current, pretty: false)
         case ["check"]:
             status = await check()
+        case ["machine-key"]:
+            status = printMachineKey()
         case ["help"], ["--help"], ["-h"]:
             Output.write(usage, to: STDOUT_FILENO)
             status = 0
@@ -121,11 +125,23 @@ enum DrakkarHostCommand {
                           become a connection's MCP server, its secrets filled in
           version         print the build and protocol version as JSON
           check           print what this machine has and lacks for Drakkar as JSON
+          machine-key     print the key of this machine among those that share the home
           log --follow [--time-zone <zone>] [--utc-offset <seconds>]
                           print the host's log as it grows, its last 200 lines first, each
                           line's time in the zone given (else at the offset given)
 
         """
+
+    /// Prints the key of this machine in the host's folder, `machines/<key>/`.
+    private static func printMachineKey() -> Int32 {
+        do {
+            Output.write(try HostFolder.ofCurrentUser().machineKey + "\n", to: STDOUT_FILENO)
+            return 0
+        } catch {
+            Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
+            return 1
+        }
+    }
 
     /// Answers `log --follow`: follows the host's log until the terminal showing it goes away; `nil` for anything else.
     private static func followLog(_ arguments: [String]) async -> Int32? {

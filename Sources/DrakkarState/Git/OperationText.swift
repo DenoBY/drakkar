@@ -157,9 +157,11 @@ package enum OperationText {
         return files == 0 ? nil : "Resolutions in \(GitText.count(files, "file")) are lost."
     }
 
-    /// The other changes made since the stop that Abort loses too, `nil` when there are none.
-    package static func confirmChanged(_ files: Int) -> String? {
-        files == 0 ? nil : "Changes to \(GitText.count(files, "file")) since the stop are lost too."
+    /// The other changes made since the stop that Abort loses too, `nil` when there are none; when they could not
+    /// be counted (`files` is `nil`), that they may be lost.
+    package static func confirmChanged(_ files: Int?) -> String? {
+        guard let files else { return "Files changed since the stop could not be counted; they may be lost too." }
+        return files == 0 ? nil : "Changes to \(GitText.count(files, "file")) since the stop are lost too."
     }
 
     // MARK: - Skip
@@ -193,8 +195,9 @@ package enum OperationText {
     }
 
     /// What Skip loses: the commit's changes, the resolutions, the edits since the stop (counted as for
-    /// Abort); and, while commits are left to replay, that Abort still brings everything back.
-    package static func skipLoss(_ operation: GitOperation, changes: Int) -> String {
+    /// Abort, `nil` when they could not be); and, while commits are left to replay, that Abort still brings
+    /// everything back.
+    package static func skipLoss(_ operation: GitOperation, changes: Int?) -> String {
         let files = operation.unmergedPaths.count
         let resolutions = files == 0 ? "" : " and the resolutions in \(GitText.count(files, "file"))"
         var parts = ["Its changes\(resolutions) are lost."]

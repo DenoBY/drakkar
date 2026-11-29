@@ -219,6 +219,17 @@ struct NoticeCenterTests {
         #expect(stack.first?.count == 1)
     }
 
+    @Test("Each new version of one automation joins its notice as ×N; another automation's stands apart")
+    func automationChangesJoin() {
+        let morning = UUID()
+        let changed = { (id: UUID, name: String) in NoticeContent.automation(.changed(automation: id, name: name)) }
+        let first = post(changed(morning, "Morning logs"), category: .needsYou, from: .app)
+        let second = post(changed(morning, "Morning logs"), category: .needsYou, from: .app)
+        post(changed(UUID(), "Nightly build"), category: .needsYou, from: .app)
+        #expect(second == first)
+        #expect(stack.map(\.count) == [2, 1])
+    }
+
     @Test("Repeats of other sources do not join")
     func otherSourceDoesNotJoin() {
         post(message("File not found"))

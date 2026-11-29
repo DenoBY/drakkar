@@ -60,6 +60,13 @@ package final class ConflictBanner: Surface {
     var onTakeTheirs: (() -> Void)?
     var onKeepMine: (() -> Void)?
     var onClose: (() -> Void)?
+    /// False where Merge… cannot open: Show difference stays out of the bar.
+    var offersDifference = true
+    /// True where the editor is narrow, as in Settings: the message wraps and the bar grows with it, by
+    /// ``fittingHeight(width:)``; Files keeps one line cut at the buttons.
+    var wrapsMessage = false {
+        didSet { if wrapsMessage { _ = message.wraps() } }
+    }
     private let star = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.accent)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let show = ChromeButton("Show difference", style: .secondary)
@@ -102,7 +109,7 @@ package final class ConflictBanner: Surface {
     func show(_ conflict: ExternalChange) {
         self.conflict = conflict
         let gone = conflict.kind.isGone
-        show.isHidden = gone
+        show.isHidden = gone || !offersDifference
         take.isHidden = gone
         close.isHidden = !gone
         keep.isHidden = !conflict.canKeepMine
@@ -145,7 +152,32 @@ package final class ConflictBanner: Surface {
 
     private func updateMessage() {
         let ending = conflict?.kind.isGone == true ? "" : " Choose which version to keep."
-        message.stringValue = Self.sentence(conflict: conflict) + ending
+        let text = Self.sentence(conflict: conflict) + ending
+        guard message.stringValue != text else { return }
+        message.stringValue = text
+        // "55 s ago" turning "1 min ago" can take another line.
+        if wrapsMessage { superview?.needsLayout = true }
+    }
+
+    /// The bar's height at `width`: the Files bar's, or more for a message that wraps onto more lines.
+    func fittingHeight(width: CGFloat) -> CGFloat {
+        typealias Dims = FilesMetrics
+        guard wrapsMessage else { return Dims.bannerHeight }
+        let span = messageSpan(width: width)
+        let text = message.fittingHeight(width: span.width)
+        return max(Dims.bannerHeight, text + DesignTokens.Space.s4 * 2)
+    }
+
+    /// Where the message starts and how wide it may be at the bar's `width`, between the mark and the buttons.
+    private func messageSpan(width: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        typealias Dims = FilesMetrics
+        var right = width - Dims.barPadding
+        for button in [close, keep, take, show] where !button.isHidden {
+            right -= button.intrinsicContentSize.width + Dims.barGap
+        }
+        var x = Dims.barPadding
+        if !star.isHidden { x += star.fittingWidth + Dims.barGap - DesignTokens.Space.s4 }
+        return (x, max(0, right - x))
     }
 
     override package func layout() {
@@ -156,13 +188,21 @@ package final class ConflictBanner: Surface {
         for button in [close, keep, take, show] where !button.isHidden {
             placeBannerButton(button, right: &right)
         }
-        var x = Dims.barPadding
         if !star.isHidden {
-            let width = star.fittingWidth
-            place(star, x: x, height: height, width: width)
-            x += width + Dims.barGap - DesignTokens.Space.s4
+            place(star, x: Dims.barPadding, height: height, width: star.fittingWidth)
         }
-        place(message, x: x, height: height, width: max(0, right - x))
+        let span = messageSpan(width: bounds.width)
+        guard wrapsMessage else {
+            place(message, x: span.x, height: height, width: span.width)
+            return
+        }
+        let textHeight = min(height, message.fittingHeight(width: span.width))
+        message.frame = NSRect(
+            x: span.x,
+            y: ((height - textHeight) / 2).rounded(),
+            width: span.width,
+            height: textHeight
+        )
     }
 }
 

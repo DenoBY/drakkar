@@ -24,7 +24,7 @@ enum VersionCleanup {
     /// How often a daemon marks the versions its machine runs.
     static let markInterval: Duration = .seconds(60 * 60)
     /// How long another machine's mark keeps a version.
-    static let markLifetime: Duration = .seconds(24 * 60 * 60)
+    static let markLifetime = HostFolder.markLifetime
 
     /// Marks the versions this machine runs, so the other machines that share the home keep them.
     static func mark(in folder: HostFolder, log: DrakkarLog) {

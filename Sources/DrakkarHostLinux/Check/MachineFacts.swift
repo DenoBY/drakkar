@@ -8,14 +8,20 @@ import DrakkarProtocol
 #endif
 
 /// What a Linux machine tells of itself for Settings › Machines: its distribution, whether systemd runs it, its time
-/// zone's name.
+/// zone's name, how many other machines share its home.
 enum MachineFacts {
     /// Looks now.
-    static func current(environment: [String: String]) -> HostMachine {
+    ///
+    /// - Parameters:
+    ///   - environment: The variables the time zone may be in.
+    ///   - folder: The host's folder, whose machines tell who shares the home; `nil` when there is none.
+    /// - Returns: What the machine tells.
+    static func current(environment: [String: String], folder: HostFolder?) -> HostMachine {
         HostMachine(
             system: system(),
             systemd: access("/run/systemd/system", F_OK) == 0,
-            timeZone: timeZone(environment: environment)
+            timeZone: timeZone(environment: environment),
+            homeSharedWith: folder?.otherMachineKeys().count
         )
     }
 
@@ -72,6 +78,9 @@ enum MachineFacts {
 
 extension LinuxPlatform {
     package func machineFacts() async -> HostMachine {
-        MachineFacts.current(environment: getenv("TZ").map { ["TZ": String(cString: $0)] } ?? [:])
+        MachineFacts.current(
+            environment: getenv("TZ").map { ["TZ": String(cString: $0)] } ?? [:],
+            folder: try? HostFolder.ofCurrentUser()
+        )
     }
 }

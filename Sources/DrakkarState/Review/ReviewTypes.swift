@@ -583,6 +583,8 @@ package struct MergeFacts {
     package var unsentNotes: Int
     /// Uncommitted files of the workspace, lost when it is deleted after the merge.
     package var uncommittedInWorkspace: [String]
+    /// The files open in the editor with edits not on disk in the workspace, lost when it is deleted after the merge.
+    package var unsavedInWorkspace: [UnsavedFile] = []
     /// Tip of the workspace branch when the dialog opened; a squash deletes the branch only at this tip.
     package var tip: String?
     /// The key of what this Mac's host read (``MergeDialogFacts/key``), which the merge the user confirms carries.
@@ -591,7 +593,7 @@ package struct MergeFacts {
 
 extension MergeFacts {
     /// The facts this Mac's host read of `workspace`, with what only the window knows.
-    init(read: MergeDialogFacts, of workspace: WorkspaceModel, unsentNotes: Int) {
+    init(read: MergeDialogFacts, of workspace: WorkspaceModel, unsentNotes: Int, unsaved: [UnsavedFile] = []) {
         self.init(
             workspace: workspace,
             branch: read.branch,
@@ -608,6 +610,7 @@ extension MergeFacts {
             task: read.task,
             unsentNotes: unsentNotes,
             uncommittedInWorkspace: read.uncommittedInWorkspace,
+            unsavedInWorkspace: unsaved,
             tip: read.tip,
             key: read.key
         )
@@ -644,6 +647,16 @@ package struct ConflictFacts {
     package var notMerged: [String] = []
 }
 
+/// A file open in the editor whose edits are not on disk: a removal of its copy loses them.
+package struct UnsavedFile: Hashable, Sendable {
+    /// The editor's document.
+    package var id: UUID
+    /// Root of the copy the file is in.
+    package var copy: URL
+    /// Its path in the copy.
+    package var path: String
+}
+
 /// What the Delete workspace dialog shows.
 package struct DeleteFacts {
     package var workspace: WorkspaceModel
@@ -675,6 +688,11 @@ package struct DeleteFacts {
     /// The agent-file edits the removal loses, the worktrees inside first, which "Delete this work too"
     /// must agree to; empty when it loses none (a merged worktree's are carried first).
     package var lostAgentFiles: [LostAgentFiles] = []
+    /// The files open in the editor with edits not on disk in the worktrees it removes, which "Delete this work too"
+    /// must agree to.
+    package var unsavedFiles: [UnsavedFile] = []
+    /// Why the dialog's Save left some of them unsaved, `nil` when it wrote them all or did not run.
+    package var unsavedFailure: String?
     /// The key of what this Mac's host read for the dialog, which a Delete the user confirms carries; `nil` for facts
     /// the window read itself (an agent's copy, an external worktree).
     var hostKey: String?

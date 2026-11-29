@@ -205,6 +205,16 @@ struct GitOperationStoreTests {
         #expect(await GitLogStore(project: project, services: .fake).changesSinceStop(merge) == 2)
     }
 
+    @Test("Changes since the stop that git could not count read as unknown, not as none")
+    func changesUnreadable() async {
+        let harness = Harness(repository: FakeRepository(operation: merge, changesSinceStop: nil))
+        let project = await harness.open()
+        let store = CommitStore(project: project, services: .fake, allFiles: false, message: nil)
+        await store.load()
+        #expect(await store.changesSinceStop(merge) == nil)
+        #expect(await GitLogStore(project: project, services: .fake).changesSinceStop(merge) == nil)
+    }
+
     @Test("Update project waits while a merge is in progress")
     func updateWaits() async {
         let harness = Harness(repository: FakeRepository(operation: merge))
@@ -287,6 +297,10 @@ struct OperationTextTests {
         #expect(OperationText.confirmChanged(0) == nil)
         #expect(OperationText.confirmChanged(1) == "Changes to 1 file since the stop are lost too.")
         #expect(OperationText.confirmChanged(3) == "Changes to 3 files since the stop are lost too.")
+        #expect(
+            OperationText.confirmChanged(nil)
+                == "Files changed since the stop could not be counted; they may be lost too."
+        )
     }
 
     @Test(
@@ -370,6 +384,11 @@ struct OperationTextTests {
         last.unmergedPaths = []
         #expect(OperationText.skipEffect(last).sentence.hasSuffix("is left out of main; the rebase finishes."))
         #expect(OperationText.skipLoss(last, changes: 0) == "Its changes are lost.")
+        #expect(
+            OperationText.skipLoss(rebase, changes: nil)
+                == "Its changes and the resolutions in 1 file are lost. Files changed since the stop could not be "
+                + "counted; they may be lost too. Abort still puts main back as before the rebase."
+        )
 
         var edit = last
         edit.isCommitted = true
