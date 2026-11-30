@@ -382,6 +382,29 @@ struct ConnectionsSyncRunnerTests {
         )
     }
 
+    @Test func aServerThatStopsAnsweringEndsItsSyncAndCatchesUpWhenItAnswers() async throws {
+        source.allowed = AllowedConnections(connections: [Self.logs])
+        let server = try await SyncServer(adding: machines)
+        let activities = ActivityCenter(threshold: .zero)
+        let runner = runner()
+        runner.activities = activities
+        source.hold.holdNext()
+        runner.start()
+        server.answer(machines)
+        #expect(await eventually { source.hold.isHolding })
+
+        machines.noteUnreached(server.name)
+        #expect(runner.isIdle)
+        source.hold.release()
+        #expect(await eventually { activities.activities.isEmpty })
+        #expect(try await server.kept().isEmpty)
+        #expect(runner.outcomes[server.name] == nil)
+
+        server.answer(machines)
+        #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
+        #expect(try await server.kept() == [Self.logs])
+    }
+
     @Test func aRemovedServerIsForgotten() async throws {
         let server = try await SyncServer(adding: machines)
         let runner = runner()

@@ -143,14 +143,11 @@ package final class ConnectionsSyncRunner {
         schedule(name, after: .zero, asking: true)
     }
 
-    /// Looks at which servers answer: one that answers anew catches up, one removed is forgotten.
+    /// Looks at which servers answer: one that answers anew catches up, one that stopped ends its sync, one removed
+    /// is forgotten.
     package func reachChanged() {
         let kept = Set(machines.servers.map(\.name))
-        for name in lanes.keys where !kept.contains(name) {
-            lanes[name]?.waiting?.cancel()
-            lanes[name]?.running?.cancel()
-            lanes[name] = nil
-        }
+        for name in lanes.keys where !kept.contains(name) { endSyncs(of: name) }
         if outcomes.keys.contains(where: { !kept.contains($0) }) || leftOut.keys.contains(where: { !kept.contains($0) })
         {
             outcomes = outcomes.filter { kept.contains($0.key) }
@@ -160,6 +157,7 @@ package final class ConnectionsSyncRunner {
         guard isStarted else { return }
         let now = Set(machines.reached.keys).intersection(kept)
         let anew = now.subtracting(reached)
+        for name in reached.subtracting(now) { endSyncs(of: name) }
         reached = now
         for name in anew.sorted() { schedule(name) }
     }
@@ -175,6 +173,12 @@ package final class ConnectionsSyncRunner {
         if let outcome = outcomes.removeValue(forKey: old) { outcomes[new] = outcome }
         if let left = leftOut.removeValue(forKey: old) { leftOut[new] = left }
         schedule(new)
+    }
+
+    private func endSyncs(of name: String) {
+        lanes[name]?.waiting?.cancel()
+        lanes[name]?.running?.cancel()
+        lanes[name] = nil
     }
 
     // MARK: - Running
