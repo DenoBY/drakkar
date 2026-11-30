@@ -404,7 +404,7 @@ enum MachinesHarnessFixture {
             GitHosting(
                 host: "github.com",
                 keysPage: "https://github.com/settings/keys",
-                projects: ["drakkar", "familiar"]
+                projects: ["drakkar", "meridian"]
             ),
             GitHosting(
                 host: "gitlab.com",

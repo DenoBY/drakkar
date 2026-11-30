@@ -12,7 +12,7 @@ private func folder(_ path: String) -> URL {
 @MainActor
 @Suite("Project picker")
 struct ProjectPickerTests {
-    /// Two windows — `drakkar`, `backend` and `familiar` in the first, `shop-api` in the second —
+    /// Two windows — `drakkar`, `backend` and `meridian` in the first, `shop-api` in the second —
     /// and a Welcome list with a `Clients` group.
     private struct Setup {
         let harness = Harness(repository: FakeRepository(isGit: false))
@@ -26,7 +26,7 @@ struct ProjectPickerTests {
             let drakkar = await store.opened(folder("/Users/me/Projects/drakkar"))
             let window = try #require(store.window(of: drakkar))
             await store.open(folder("/Users/me/Projects/backend"), in: window)
-            await store.open(folder("/Users/me/Projects/familiar"), in: window)
+            await store.open(folder("/Users/me/Projects/meridian"), in: window)
             let shop = await store.opened(folder("/Users/me/Projects/clients/shop-api"), in: window)
             other = try #require(store.detach(shop, frame: nil))
             store.select(drakkar)
@@ -48,7 +48,7 @@ struct ProjectPickerTests {
     func sections() async throws {
         let setup = try await Setup()
         let list = setup.welcome.pickerList(for: setup.window)
-        #expect(list.open.map(\.project.name) == ["drakkar", "backend", "familiar", "shop-api"])
+        #expect(list.open.map(\.project.name) == ["drakkar", "backend", "meridian", "shop-api"])
         #expect(list.open.map(\.isCurrent) == [true, false, false, false])
         #expect(list.open.map(\.otherWindow) == [nil, nil, nil, 2])
         #expect(list.open.first?.project.path == "~/Projects/drakkar")
@@ -57,7 +57,7 @@ struct ProjectPickerTests {
         #expect(list.recent.first?.project.initials == "SW")
 
         let fromOther = setup.welcome.pickerList(for: setup.other)
-        #expect(fromOther.open.map(\.project.name) == ["shop-api", "drakkar", "backend", "familiar"])
+        #expect(fromOther.open.map(\.project.name) == ["shop-api", "drakkar", "backend", "meridian"])
         #expect(fromOther.open.map(\.otherWindow) == [nil, 1, 1, 1])
         #expect(fromOther.open.first?.isCurrent == true)
     }
@@ -108,7 +108,7 @@ struct ProjectPickerTests {
         let landing = folder("/Users/me/Projects/clients/landing")
         setup.harness.files.add(landing, .folder)
         #expect(await setup.welcome.openRecent(landing, in: setup.window))
-        #expect(setup.window.projects.map(\.project.name) == ["drakkar", "backend", "familiar", "landing"])
+        #expect(setup.window.projects.map(\.project.name) == ["drakkar", "backend", "meridian", "landing"])
         #expect(setup.window.selectedProject?.project.root == landing)
         #expect(
             setup.welcome.pickerList(for: setup.window).recent.map(\.project.name) == [

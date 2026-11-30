@@ -54,7 +54,7 @@ package struct OriginMatch: Hashable, Sendable {
         self.root = root
     }
 
-    /// `familiar is a project on this Mac`, `backend is a project on dev-2`.
+    /// `meridian is a project on this Mac`, `backend is a project on dev-2`.
     package var title: String {
         "\(project) is a project on \(machine == "This Mac" ? "this Mac" : machine)"
     }

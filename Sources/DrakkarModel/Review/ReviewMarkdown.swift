@@ -68,7 +68,7 @@ package enum ReviewMarkdown {
     package static func render(_ notes: [LineNote], title: String = defaultTitle) -> String? {
         guard !notes.isEmpty else { return nil }
         let byPath = Dictionary(grouping: notes, by: \.note.path)
-        // Byte order of UTF-8 is code point order, the order familiar sorted paths in.
+        // Byte order of UTF-8 is code point order: the same on every machine, whatever the locale.
         let paths = byPath.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
         var lines = [title, instruction, ""]
         for path in paths {

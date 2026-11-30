@@ -142,7 +142,7 @@ final class WindowHarness {
     private func build() async {
         for folder in [
             "drakkar/.worktrees/fix-reattach", "drakkar/.worktrees/ring-buffer", "drakkar/.worktrees/docs-update",
-            "backend", "familiar", "notes",
+            "backend", "meridian", "notes",
         ] {
             try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
         }
@@ -150,7 +150,7 @@ final class WindowHarness {
         guard let drakkar = await store.open(path("drakkar")) else { return }
         let window = store.window(of: drakkar)
         await store.open(path("backend"), in: window)
-        await store.open(path("familiar"), in: window)
+        await store.open(path("meridian"), in: window)
         if state.hasPrefix("nogit") || state == "firstcommit" {
             guard let notes = await store.open(path("notes"), in: window) else { return }
             notes.newTab(.claude)
@@ -460,7 +460,7 @@ final class WindowHarness {
     }
 
     /// Strips that scroll: shell tabs after the
-    /// workspaces and projects after familiar until neither fits, fix-reattach active.
+    /// workspaces and projects after meridian until neither fits, fix-reattach active.
     private func showManyTabs(_ project: ProjectStore) async {
         for name in ["tests", "build", "logs", "server", "preview", "lint"] {
             project.rename(project.newTab(.shell), to: name)
@@ -1231,10 +1231,10 @@ final class WindowHarness {
 
     /// Workspace settings of drakkar on this Mac, dev-1 and home-server, offline: remote-wssettings on This Mac,
     /// remote-wssettings-menu the same with the machine list open, remote-wssettings-dev on dev-1. backend and
-    /// familiar stand in for the places on the other machines; `.env.testing` is only on this Mac,
+    /// meridian stand in for the places on the other machines; `.env.testing` is only on this Mac,
     /// `storage/oauth-private.key` only on dev-1.
     private func showMachineSettings(_ state: String, _ drakkar: ProjectStore, in controller: ProjectWindowController) {
-        let others = ["backend", "familiar"].compactMap { name in store.projects.first { $0.project.name == name } }
+        let others = ["backend", "meridian"].compactMap { name in store.projects.first { $0.project.name == name } }
         guard others.count == 2 else { return }
         let onDev = state == "remote-wssettings-dev"
         let mac = onDev ? others[0] : drakkar
@@ -1707,7 +1707,7 @@ private actor DemoGit: GitClient {
     func repositoryRoot(containing folder: URL) async throws -> URL? {
         if let repository = DemoMultiRepo.repository(containing: folder, demo: root) { return repository }
         let project = project(of: folder)
-        guard project == "drakkar" || project == "backend" || project == "familiar" || initialized.contains(project)
+        guard project == "drakkar" || project == "backend" || project == "meridian" || initialized.contains(project)
         else {
             return nil
         }

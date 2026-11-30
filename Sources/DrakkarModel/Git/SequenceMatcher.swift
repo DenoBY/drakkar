@@ -6,8 +6,8 @@
 
 /// Longest-common-block matching of two sequences, ported from Python's `difflib.SequenceMatcher`.
 ///
-/// Matches the behaviour with `autojunk=False` and no junk, which is what familiar's word diff
-/// used, so highlighted words stay the same after the port.
+/// Matches the behaviour with `autojunk=False` and no junk: no element is skipped as junk, however
+/// often it repeats, so frequent tokens such as spaces and punctuation still match.
 struct SequenceMatcher<Element: Hashable> {
     enum Tag {
         case equal

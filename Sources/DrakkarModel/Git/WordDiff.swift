@@ -114,7 +114,7 @@ package enum WordDiff {
         case mark
     }
 
-    /// Splits like familiar's `\w+|\s+|[^\w\s]`, with offsets in UTF-16 units.
+    /// Splits like the regex `\w+|\s+|[^\w\s]`, with offsets in UTF-16 units.
     private static func tokens(_ line: String) -> [Token] {
         var result: [Token] = []
         var start = line.startIndex

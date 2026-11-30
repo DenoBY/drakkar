@@ -471,15 +471,15 @@ final class RemoteScreensHarness {
                 .folders([
                     RemoteFolder("drakkar", isGit: true, note: "drakkar's place"),
                     RemoteFolder("backend", isGit: true, note: "open"),
-                    RemoteFolder("familiar", isGit: true),
+                    RemoteFolder("meridian", isGit: true),
                     RemoteFolder("infra", isGit: true),
                     RemoteFolder("archive"),
                     RemoteFolder("scratch"),
                 ])
             )
-            model.selected = "familiar"
+            model.selected = "meridian"
             if stage == "match" {
-                model.matched(OriginMatch(project: "familiar", origin: "github.com:DenoBY/familiar"))
+                model.matched(OriginMatch(project: "meridian", origin: "github.com:acme/meridian"))
             }
         }
         return model

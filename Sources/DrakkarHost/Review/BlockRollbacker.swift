@@ -7,7 +7,7 @@ import DrakkarModel
 #endif
 
 /// Rolls blocks of changes of one file back to a revision, the rest of the file as it is: Review's ↶ on the
-/// host of the file's machine (`review.rollbackHunk`), as familiar's `_revert_hunk` (`review.py`).
+/// host of the file's machine (`review.rollbackHunk`).
 package struct BlockRollbacker: Sendable {
     private let git: any GitClient
     private let files: any ProjectFiles

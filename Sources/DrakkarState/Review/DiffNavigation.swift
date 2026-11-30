@@ -18,7 +18,7 @@ package nonisolated enum DiffCursorKey: Sendable, Hashable {
     case last
 }
 
-/// Moves of the line cursor in the Review diff, as in familiar's review (`modules/vcs/view.py`).
+/// Moves of the line cursor in the Review diff.
 ///
 /// Rows are indices into the rows on screen; the caller maps them back to its lines.
 package nonisolated enum DiffNavigation {

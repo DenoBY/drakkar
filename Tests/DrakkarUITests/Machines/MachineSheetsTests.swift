@@ -533,21 +533,21 @@ struct MachineSheetsTests {
         let model = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "~/projects/", browser: recorder)
         model.onClose = { closed += 1 }
         model.load()
-        model.listed(.folders([RemoteFolder("familiar", isGit: true), RemoteFolder("other", isGit: true)]))
-        model.selected = "familiar"
+        model.listed(.folders([RemoteFolder("meridian", isGit: true), RemoteFolder("other", isGit: true)]))
+        model.selected = "meridian"
         model.open()
         // The card stays while the server is asked: Open is off meanwhile.
         #expect(closed == 0)
         #expect(!model.canOpen)
         // The folder shares its origin with a project: its box opens it, Open stays off.
-        model.matched(OriginMatch(project: "familiar", origin: "github.com:DenoBY/familiar"))
-        #expect(model.match?.title == "familiar is a project on this Mac")
+        model.matched(OriginMatch(project: "meridian", origin: "github.com:acme/meridian"))
+        #expect(model.match?.title == "meridian is a project on this Mac")
         #expect(!model.canOpen)
         model.openSeparately()
         #expect(model.match == nil)
         // Another project's folder: why, under the list.
-        model.refused("~/projects/familiar is already the folder of familiar")
-        #expect(model.refusal == "~/projects/familiar is already the folder of familiar")
+        model.refused("~/projects/meridian is already the folder of meridian")
+        #expect(model.refusal == "~/projects/meridian is already the folder of meridian")
         #expect(model.canOpen)
         // Lighting another folder takes the words away.
         model.selected = "other"
@@ -557,8 +557,8 @@ struct MachineSheetsTests {
         #expect(closed == 1)
         #expect(
             recorder.asked == [
-                "list ~/projects/ on dev-1", "open ~/projects/familiar on dev-1",
-                "open ~/projects/familiar on dev-1 separately", "open ~/projects/other on dev-1",
+                "list ~/projects/ on dev-1", "open ~/projects/meridian on dev-1",
+                "open ~/projects/meridian on dev-1 separately", "open ~/projects/other on dev-1",
             ]
         )
         #expect(

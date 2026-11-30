@@ -477,7 +477,7 @@ private struct BoardSessions: SessionStore {
             id: "s17",
             daysAgo: 11,
             time: (9, 0),
-            title: "Port the session kitten from familiar",
+            title: "Port the session kitten to Swift",
             branch: "main",
             messages: 74
         ),

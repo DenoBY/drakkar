@@ -2,7 +2,7 @@ import Foundation
 
 /// Finds the definition (function, class…) that encloses a line, for the sticky header.
 ///
-/// A language-agnostic heuristic like familiar's: a definition is a line starting with
+/// A language-agnostic heuristic: a definition is a line starting with
 /// a keyword such as `def`, `func` or `class`, and it encloses the lines below it that
 /// are indented deeper.
 package struct DiffScopes: Sendable {

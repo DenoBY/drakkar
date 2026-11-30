@@ -322,7 +322,7 @@ extension DiffView {
         revealCursor(margin: 0)
     }
 
-    /// A page down or up; the cursor lands on the first line on screen, as in familiar.
+    /// A page down or up; the cursor lands on the first line on screen.
     private func page(forward: Bool) {
         let clip = scrollView.contentView.bounds
         let height = clip.height - metrics.rowHeight
@@ -335,7 +335,7 @@ extension DiffView {
     }
 
     /// `]` and `[`: the cursor on the next or previous change with three lines above it; from the
-    /// file list it also takes the keyboard into the diff, as in familiar.
+    /// file list it also takes the keyboard into the diff.
     func moveCursorToChange(forward: Bool) {
         let base: Int
         if let index = cursorIndex() {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Language servers Drakkar knows out of the box, ported from familiar's `config/lsp.conf`.
+/// Language servers Drakkar knows out of the box.
 package enum BuiltInLanguageServers {
     /// The built-in level of the registry.
     package static let file = LanguageServerConfigFile(servers: servers)

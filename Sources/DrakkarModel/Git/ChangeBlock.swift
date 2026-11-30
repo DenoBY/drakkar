@@ -100,8 +100,7 @@ extension FileDiff {
     }
 }
 
-/// Rolls blocks of changes of a file back to the old text, keeping every other change, as familiar's
-/// `revert_op` (`modules/vcs/diff.py`).
+/// Rolls blocks of changes of a file back to the old text, keeping every other change.
 package enum BlockRollback {
     /// True when the old file is still the one the blocks were cut from: every block lies inside both
     /// files, and the old lines hold `expected`, the lines of ``FileDiff/oldSideLines``.

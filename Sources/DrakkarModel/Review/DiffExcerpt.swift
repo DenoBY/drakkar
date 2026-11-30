@@ -6,8 +6,8 @@
 
 /// Rows picked in a diff and the text they go out as: a reference, the code, a fenced block.
 ///
-/// Numbers are lines of the new file, as Claude Code reads `@path#L47-49` and as familiar copied
-/// them; a removed row counts as the new-file line it was cut before.
+/// Numbers are lines of the new file, as Claude Code reads `@path#L47-49`; a removed row counts as
+/// the new-file line it was cut before.
 package struct DiffExcerpt: Sendable, Hashable, Codable {
     /// A picked row.
     package struct Row: Sendable, Hashable, Codable {

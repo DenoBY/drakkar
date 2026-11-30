@@ -304,7 +304,7 @@ private final class HarnessBacklogStorage: BacklogStorage {
                 body: "Taken by the agent in main; its session was closed before it finished.",
                 ago: day + 3 * hour
             ),
-            done(5, .feature, "Port the session kitten from familiar", branch: "feature/port-session-kitten", days: 2),
+            done(5, .feature, "Port the session kitten to Swift", branch: "feature/port-session-kitten", days: 2),
             done(7, .chore, "Pin the Ghostty commit in CI", branch: "chore/pin-ghostty-commit", days: 3),
             done(
                 9,
