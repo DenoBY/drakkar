@@ -7,8 +7,9 @@ enum UseServerMetrics {
     static let rowPadding = Scale.length(10)
 }
 
-/// Use this server: the server where Drakkar was installed again is the machine's from now on. What the user has to
-/// redo comes first, the projects Drakkar knew there and the setup, and what the machine keeps in one muted line.
+/// Use this server: the server where Drakkar was installed again is the machine's from now on.
+///
+/// What the user has to redo comes first, the projects Drakkar knew there and the setup, and what the machine keeps in one muted line.
 struct UseServerView: View {
     var machines: MachinesModel
     var name: String

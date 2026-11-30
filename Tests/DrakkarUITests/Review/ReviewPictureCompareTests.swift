@@ -11,7 +11,9 @@ import Testing
 struct ReviewPictureCompareTests {
     private static let bytes = ReviewPictureSide.bytes(Data([0]))
 
-    @Test("Changes shows the old version beside the new one; Whole file and Final the new one, a deleted file's old one")
+    @Test(
+        "Changes shows the old version beside the new one; Whole file and Final the new one, a deleted file's old one"
+    )
     func halves() {
         let modified = ReviewPictures(kind: .raster, before: Self.bytes, after: Self.bytes)
         let added = ReviewPictures(kind: .raster, before: nil, after: Self.bytes)

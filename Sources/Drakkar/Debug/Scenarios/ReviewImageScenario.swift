@@ -21,7 +21,8 @@ enum ReviewImageScenario {
             "Sources/DrakkarState/Review/ReviewStore+Pictures.swift",
             "Sources/DrakkarUI/Files/PictureViewer.swift",
         ),
-        summary: "A changed PNG in Review: Before and After with their sizes in Changes, the new one alone in Whole file"
+        summary:
+            "A changed PNG in Review: Before and After with their sizes in Changes, the new one alone in Whole file"
     ) { s in
         let oldBytes = try FilesImageViewerScenario.png(width: old.width, height: old.height)
         let newBytes = try FilesImageViewerScenario.png(width: new.width, height: new.height)
