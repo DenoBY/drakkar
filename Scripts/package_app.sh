@@ -81,9 +81,10 @@ cp "$BIN/drakkar-remote" "$STAGE/Contents/MacOS/drakkar-remote"
 # libghostty finds terminfo next to its resources folder.
 cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$STAGE/Contents/Resources/"
 # Fonts from Resources/Fonts (OFL texts included); third-party licences next to them,
-# Licenses/GhosttyKit for what libghostty links in statically.
+# Licenses/GhosttyKit for what libghostty links in statically; Drakkar's own LICENSE beside Licenses.
 if [ -d Resources/Fonts ]; then cp -R Resources/Fonts "$STAGE/Contents/Resources/"; fi
 cp -R Licenses "$STAGE/Contents/Resources/Licenses"
+cp LICENSE "$STAGE/Contents/Resources/LICENSE"
 
 # Rendered from assets/logo.svg by Scripts/render_icon.sh and committed.
 cp assets/Drakkar.icns "$STAGE/Contents/Resources/Drakkar.icns"

@@ -1,0 +1,35 @@
+Third-party software inside Drakkar
+===================================
+
+Drakkar's own code is under ../LICENSE. The app links, embeds or ports the
+software below; the licence texts and notices are in this folder. The
+package versions are the ones Package.resolved pins.
+
+Libraries
+  libghostty (GhosttyKit) .............. Ghostty-MIT.txt; what it links in: GhosttyKit/NOTICE.txt
+  swift-markdown 0.9.0 ................. swift-markdown-Apache-2.0.txt, swift-markdown-NOTICE.txt
+  swift-cmark 0.9.0 .................... swift-cmark-COPYING.txt
+  tree-sitter, SwiftTreeSitter and
+  the language grammars ................ tree-sitter/
+
+Code ported into DrakkarModel
+  Python's difflib.SequenceMatcher ..... python-difflib-PSF-2.0.txt
+
+  DrakkarModel's SequenceMatcher is a Swift port of SequenceMatcher from
+  Python's Lib/difflib.py. Copyright (c) 2001-2024 Python Software
+  Foundation; All Rights Reserved. Changes made: rewritten in Swift; only
+  the matching blocks, the opcodes and the ratio are kept, and it always
+  matches as with autojunk=False and no junk. DrakkarModel is also in
+  drakkar-host.
+
+Icons
+  Material Design icons (auto_fix_high)  material-design-icons-Apache-2.0.txt
+  Material Icon Theme 5.39.0 ........... material-icon-theme-MIT.txt (file-type icons)
+  Lucide (file-diff, eye, eye-off) ..... lucide-ISC.txt
+  Feather (settings) ................... feather-MIT.txt
+
+Fonts
+  JetBrains Mono ....................... JetBrainsMono-OFL.txt next to the fonts (Contents/Resources/Fonts)
+
+drakkar-host, the host the app installs on a Linux server, and what it
+links in: drakkar-host/NOTICE.txt

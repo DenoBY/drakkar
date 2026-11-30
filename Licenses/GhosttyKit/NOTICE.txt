@@ -23,10 +23,6 @@ C and C++ libraries
   stb_image .................. stb-MIT-or-Public-Domain.txt
   Dear ImGui 1.92.5 .......... Dear-ImGui-MIT.txt
   Dear Bindings 0.17 ......... Dear-Bindings-MIT.txt
-  sentry-native 0.7.8 ........ sentry-native-MIT.txt
-  MPack (in sentry-native) ... MPack-MIT.txt
-  jsmn (in sentry-native) .... jsmn-MIT.txt
-  Breakpad ................... Breakpad-LICENSE.txt
   GNU libintl (gettext 0.24) . GNU-libintl-LGPL-2.1.txt
 
   libintl is under the GNU Lesser General Public License 2.1. Its source is
@@ -39,13 +35,15 @@ Zig code
   libxev ................................. libxev-MIT.txt
   libvaxis ............................... libvaxis-MIT.txt
   zig-objc ............................... zig-objc-MIT.txt
-  uucode ................................. uucode-LICENSE.md
+  uucode ................................. uucode/LICENSE.md (MIT), uucode/licenses/LICENSE_unicode
+                                           (Unicode License v3), uucode/licenses/LICENSE_Bjoern_Hoehrmann (MIT)
   zf ..................................... zf-MIT.txt
-  zigimg ................................. zigimg-MIT.txt
   z2d 0.12.1 ............................. z2d-MPL-2.0.txt
 
-  z2d is under the Mozilla Public License 2.0, unmodified. Its source:
-  https://github.com/vancluever/z2d
+  z2d is under the Mozilla Public License 2.0, unmodified. Its source is
+  the commit 7dbae85c81784dba9988320bf9543ed9a81350c8 (tag v0.12.1) of
+  https://github.com/vancluever/z2d, the archive Ghostty's build.zig.zon pins:
+  https://deps.files.ghostty.org/z2d-7dbae85c81784dba9988320bf9543ed9a81350c8.tar.gz
 
 Fonts, data and scripts embedded in libghostty or shipped with its resources
   JetBrains Mono ............. JetBrains-Mono-OFL.txt

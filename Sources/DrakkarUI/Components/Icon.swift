@@ -58,7 +58,8 @@ package enum Icon: Sendable, CaseIterable {
         case .commit: "M3 12h6M15 12h6M12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"
         case .sessions: "M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"
         case .workspaces: "m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5"
-        // A file with a plus over a minus (Lucide `file-diff`): its changes, not a pull request.
+        // A file with a plus over a minus (Lucide `file-diff`, ISC, notice in `Licenses/lucide-ISC.txt`): its changes,
+        // not a pull request.
         case .review:
             "M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"
                 + "M9 10h6M12 13V7M9 17h6"
@@ -99,6 +100,7 @@ package enum Icon: Sendable, CaseIterable {
         case .swap: "M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"
         case .markdownEditor: Self.frame + "M7 9h10M7 12h10M7 15h6"
         case .preview: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5z"
+        // Lucide `eye` and `eye-off` (ISC, notice in `Licenses/lucide-ISC.txt`).
         case .eye:
             "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"
                 + "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
@@ -109,6 +111,7 @@ package enum Icon: Sendable, CaseIterable {
                 + "M2 2l20 20"
         case .lock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"
         case .symlink: "M7 17 17 7M9 7h8v8"
+        // Feather `settings` with rounded numbers (MIT, notice in `Licenses/feather-MIT.txt`).
         case .gear:
             "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"
                 + "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21"
