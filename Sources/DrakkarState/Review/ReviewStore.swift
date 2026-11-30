@@ -717,7 +717,8 @@ package final class ReviewStore {
         rememberPosition(file: path)
         let commit = comparison.commit
         if commit != nil { openCommits[Self.key(target)]?.file = path }
-        if let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
+        let showsPictures = Self.showsPictures(file)
+        if !showsPictures, let cached = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
             pickedFile = nil
             selection = ReviewSelection(file: file, diff: diff, newFileLines: cached, commit: commit?.hash)
             return
@@ -733,13 +734,20 @@ package final class ReviewStore {
                 } else {
                     await self.readLines(path, in: target.path, isText: isText)
                 }
+            let pictures = showsPictures ? await self.readPictures(of: file, in: target, commit: commit) : nil
             // Re-check after await: another file, copy or commit may have been picked meanwhile.
             guard !Task.isCancelled, self.target === target, self.comparison.commit == commit,
                 self.files.contains(file)
             else { return }
             self.pickedFile = nil
             if let lines { self.fileLines[path] = lines }
-            self.selection = ReviewSelection(file: file, diff: diff, newFileLines: lines, commit: commit?.hash)
+            self.selection = ReviewSelection(
+                file: file,
+                diff: diff,
+                newFileLines: lines,
+                commit: commit?.hash,
+                pictures: pictures
+            )
         }
     }
 

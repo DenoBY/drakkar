@@ -115,6 +115,11 @@ enum ReviewMetrics {
     /// Space left of the diff's note column, room for the background of a hunk's ↶; the diff keeps its
     /// base sizes, as code does.
     static let diffNoteInset: CGFloat = Theme.Space.Base.s4
+    /// A changed picture in place of the diff: a 28-point row with the caption of the version over it and one with
+    /// its size under it, halves 1 apart.
+    static let pictureCaptionHeight = Scale.length(28)
+    static let pictureInfoHeight = Scale.length(28)
+    static let pictureDivider: CGFloat = 1
 
     // MARK: - Notes
 

@@ -553,6 +553,8 @@ package nonisolated struct ReviewSelection: Sendable, Hashable {
     package var newFileLines: [String]?
     /// The commit the file is shown from, `nil` for the copy's own changes.
     package var commit: String?
+    /// The versions of a changed image or PDF, shown in place of its lines; `nil` for any other file.
+    package var pictures: ReviewPictures?
 }
 
 /// What the Merge dialog shows about a workspace.

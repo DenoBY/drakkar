@@ -31,6 +31,8 @@ final class ReviewView: FlippedView, DiffViewDelegate {
     private let diffView = DiffView(
         options: DiffView.Options(lines: .review, noteInset: ReviewMetrics.diffNoteInset, namesUnreadable: true)
     )
+    /// Over the diff while it shows a changed image or PDF: its versions as pictures.
+    private let pictures = ReviewPictureCompare()
     private let footer = ReviewFooter()
     /// Over the files while a merge or rebase of the target stopped halfway in the workspace: Abort, Resolve….
     private let operationBar = OperationBar(.resolve)
@@ -88,13 +90,15 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.delegate = self
         diffView.definitions = self
         diffView.mode = openMode.openingMode
+        pictures.mode = diffView.mode
+        pictures.keymap = { [weak self] in self?.keymap ?? [:] }
         emptyLine.alignment = .center
         emptyLine.isHidden = true
         offlineStrip.isHidden = true
         permissionBar.isHidden = true
         permissionBar.onStart = { [weak project] in project?.allowLanguageServers() }
         permissionBar.onNotNow = { [weak project] in project?.postponeLanguageServers() }
-        [header, offlineStrip, operationBar, agentConflictBar, permissionBar, diffView, emptyLine, footer]
+        [header, offlineStrip, operationBar, agentConflictBar, permissionBar, diffView, pictures, emptyLine, footer]
             .forEach(addSubview)
         wireAgentFiles()
         wireOperationBar()
@@ -108,7 +112,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         fileList.onEnterDiff = { [weak self] in
             guard let self, !diffView.isHidden else { return }
-            diffView.takeKeyboard()
+            if pictures.isHidden { diffView.takeKeyboard() } else { pictures.takeKeyboard() }
         }
         fileList.onOtherKey = { [weak self] event in
             self?.handleKey(event) ?? false
@@ -138,6 +142,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         header.modes.onChange = { [weak self] index in
             guard let self else { return }
             self.diffView.mode = Self.modes[index]
+            self.pictures.mode = self.diffView.mode
             self.updateNoteInsets()
             self.keepKeyboardOffHiddenEditor()
         }
@@ -351,6 +356,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         diffView.revision = selection?.commit.map(GitText.short)
         diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
+        pictures.show(selection?.pictures, path: selection?.file.path)
         if isSameFile {
             // More lines may widen the number column the kept notes line up with.
             updateNoteInsets()
@@ -511,6 +517,9 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         diffView.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
         let hasFile = shownSelection != nil && empty == nil && emptyLine.isHidden
         diffView.isHidden = !hasFile
+        // The diff stays under the pictures: its keys work from them, and it says why when nothing was read.
+        pictures.frame = diffView.frame
+        pictures.isHidden = !hasFile || !pictures.showsPictures
         empty?.frame = NSRect(x: diffX, y: bodyTop, width: diffWidth, height: bodyHeight)
         place(emptyLine, x: diffX, top: bodyTop, height: bodyHeight, width: diffWidth)
         resizeNotes()
@@ -654,6 +663,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
     func diffView(_ diffView: DiffView, didChangeModeTo mode: DiffMode) {
         header.modes.selectedIndex = Self.modes.firstIndex(of: mode) ?? 1
+        pictures.mode = mode
         updateNoteInsets()
         keepKeyboardOffHiddenEditor()
     }
