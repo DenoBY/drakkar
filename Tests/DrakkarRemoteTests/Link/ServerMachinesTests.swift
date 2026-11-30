@@ -433,6 +433,23 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func closingFixOnReadsTheSandboxAgainSoAPackageInstalledSinceTakesItsRowOff() async throws {
+        let missing = SandboxCheck(bwrap: false, socat: false, userNamespaces: .allowed)
+        let ready = SandboxCheck(bwrap: true, socat: true, userNamespaces: .allowed)
+        try await host.answer(
+            "host.check",
+            with: HostCheck(sandbox: missing, machine: nil),
+            HostCheck(sandbox: ready, machine: nil)
+        )
+        let (machines, store) = try await onlineServer()
+        #expect(await eventually { machines.model.details["dev-1"]?.sandbox != nil })
+        machines.perform(.fixSandbox("dev-1"))
+        #expect(await eventually { machines.setup?.model.task == .fix(.sandbox) })
+        machines.setup?.model.close()
+        #expect(await eventually { machines.model.details["dev-1"]?.sandbox == nil })
+        await store.stop()
+    }
+
     @Test func doneOnTheSetupsLastStepTakesTheStripOffThePanelForGood() async throws {
         let (machines, store) = try await onlineServer()
         #expect(await eventually { machines.model.details["dev-1"]?.git != nil })

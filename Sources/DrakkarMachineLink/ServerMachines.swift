@@ -822,6 +822,15 @@ package final class ServerMachines {
         refresh()
     }
 
+    /// Takes the server's check as its host read it again: what its sandbox lacks may be installed since.
+    func updateCheck(_ name: String, _ check: HostCheck) {
+        var known = concerns[name] ?? MachineConcerns()
+        known.sandbox = check.sandbox
+        concerns[name] = known
+        checks[name] = check
+        refresh()
+    }
+
     /// Puts the servers of the store on the screens, each with its health.
     func refresh() {
         let saved = store.servers

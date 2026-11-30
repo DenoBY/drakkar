@@ -323,6 +323,8 @@ extension ServerMachines {
         // Its git step may have made the key or set the commits' name and email. Commits as tells what the server's
         // git took once it took it: a look now may read the old name and come back after.
         if open.model.task != .commits { lookAtGit(open.name) }
+        // Requirements and Fix on may have installed what the sandbox lacked: the host told it only on coming online.
+        lookAtCheck(open.name)
     }
 
     /// Cancel setup: the server leaves the list as if never added, and what the setup put on it goes as Remove machine
@@ -345,6 +347,17 @@ extension ServerMachines {
         open.shown.close()
         Self.log.notice("Setup of a server cancelled before anything went on the server", detail: name)
         Task { await remove(name, RemoveMachineChoice()) }
+    }
+
+    /// Reads the server's check again, after the setup or Fix on may have changed what it has.
+    private func lookAtCheck(_ name: String) {
+        guard let remote = remotes[name] else { return }
+        Task {
+            let check = try? await remote.client.call(.hostCheck, Empty())
+            // Re-check after await: the server may have gone, or been renamed.
+            guard let check, let name = currentName(of: remote) else { return }
+            updateCheck(name, check)
+        }
     }
 
     /// Reads the server's Claude sign-in again, after the setup changed it.
