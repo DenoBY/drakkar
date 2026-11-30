@@ -9,7 +9,7 @@ import Testing
 @MainActor
 @Suite("File tabs: the copy's name")
 struct FileTabCopyTests {
-    @Test("A file's tab names its copy unless it's the main checkout, whatever the tree shows; its tooltip always does")
+    @Test("A file's tab names its copy unless it's the main checkout; its tooltip names it and tells of unsaved edits")
     func copyUnlessMain() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
@@ -40,5 +40,11 @@ struct FileTabCopyTests {
             #expect(FileTabLook.place(of: own, in: files) == mainName)
             #expect(FileTabLook.place(of: others, in: files) == "other-copy")
         }
+        #expect(FileTabLook.toolTip(of: own, in: files) == "\(mainName) · a.swift")
+        own.isDirty = true
+        #expect(
+            FileTabLook.toolTip(of: own, in: files)
+                == "\(mainName) · a.swift\nNot saved yet: it saves by itself after a pause in typing, or now with ⌘S"
+        )
     }
 }

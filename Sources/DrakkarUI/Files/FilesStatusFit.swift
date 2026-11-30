@@ -3,31 +3,29 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The save state in the Files status bar.
-enum SaveIndicator: Equatable {
-    case saved
-    case notSaved
-    case saving
+/// Why the open file is not saved, as the Files status bar says it.
+///
+/// Saved, waiting for a pause in typing or saving, the bar says nothing: the dot on the file's tab tells of
+/// unsaved edits.
+enum SaveProblem: Equatable {
     case conflict
     /// The write failed; the file system's reason.
     case failed(String)
     /// The file is on a server that does not answer: the edit waits for it.
     case offline
 
-    init(_ document: EditorDocument) {
+    init?(_ document: EditorDocument) {
         self.init(state: document.saveState, hasConflict: document.conflict != nil)
     }
 
-    /// The indicator for a save state; a conflict wins, as saving waits for its banner.
-    init(state: EditorDocument.SaveState, hasConflict: Bool) {
+    /// The problem of a save state, `nil` when there is none; a conflict wins, as saving waits for its banner.
+    init?(state: EditorDocument.SaveState, hasConflict: Bool) {
         if hasConflict {
             self = .conflict
             return
         }
         switch state {
-        case .saved: self = .saved
-        case .unsaved: self = .notSaved
-        case .saving: self = .saving
+        case .saved, .unsaved, .saving: return nil
         case .failed(let reason): self = .failed(reason)
         case .offline: self = .offline
         }
@@ -35,46 +33,23 @@ enum SaveIndicator: Equatable {
 
     var word: String {
         switch self {
-        case .saved: "Saved"
-        case .notSaved: "Not saved"
-        case .saving: "Saving…"
         case .conflict: "Not saved · conflict"
         case .failed: "Save failed"
         case .offline: "Not saved · offline"
         }
     }
 
-    var dot: DotStyle {
-        switch self {
-        case .saved: .done
-        case .notSaved, .saving: .idle
-        case .conflict, .offline: .waiting
-        case .failed: .error
-        }
-    }
-
-    /// Colour of the word: a warning or a failure takes its banner's colour.
+    /// Colour of the word: a conflict or a failure takes its banner's colour.
     var color: RGBA {
         switch self {
-        case .saved, .notSaved, .saving, .offline: Theme.Color.textMuted
         case .conflict: Theme.Color.statusWaiting
         case .failed: Theme.Color.statusError
-        }
-    }
-
-    /// True when a narrow window may leave only the dot; a conflict or a failure keeps its word.
-    var foldsToDot: Bool {
-        switch self {
-        case .saved, .notSaved, .saving: true
-        case .conflict, .failed, .offline: false
+        case .offline: Theme.Color.textMuted
         }
     }
 
     var toolTip: String {
         switch self {
-        case .saved: "Saved to disk"
-        case .notSaved: "Not saved yet: it saves by itself after a pause in typing, or now with ⌘S"
-        case .saving: "Saving to disk…"
         case .conflict: "Saving is paused until you choose a version in the banner above"
         case .failed(let reason): "Save failed: \(reason)"
         case .offline: word
@@ -91,12 +66,8 @@ struct StatusBarWidths {
     var copy: CGFloat
     /// The narrowest the copy name gets: the branch sign and an ellipsis.
     var copyMinimum: CGFloat
-    /// `+N −M`; 0 when the file has no changes.
-    var stat: CGFloat
-    var saveDot: CGFloat
-    /// The save word with its space after the dot; 0 when nothing is shown.
-    var saveWord: CGFloat
-    var saveWordFolds: Bool
+    /// The word of a ``SaveProblem``; 0 without one.
+    var save: CGFloat
     var caret: CGFloat
     var language: CGFloat
     /// `UTF-8 · LF · 4 spaces`.
@@ -176,15 +147,14 @@ enum StatusFileInfo {
 /// What the Files status bar shows at its width.
 ///
 /// Items give way one step at a time until the row fits: the format hides; the path is cut in
-/// the middle down to the file name; the language server keeps its dot; Saved and Not saved
-/// keep their dot; the language hides; the copy name is cut at the end. The Git log icon,
-/// `+N −M`, the save dot, Ln, Col and what the bar says of a picture never go.
+/// the middle down to the file name; the language server keeps its dot; the language hides; the
+/// copy name is cut at the end. The Git log icon, a save problem, Ln, Col and what the bar says of
+/// a picture never go.
 struct StatusBarFit: Equatable {
     var showsFormat = true
     /// The path as shown: whole, or cut in the middle.
     var path: String
     var showsServerName = true
-    var showsSaveWord = true
     var showsLanguage = true
     var copyWidth: CGFloat
 
@@ -206,8 +176,6 @@ struct StatusBarFit: Equatable {
             guard excess() > 0 else { return fit }
         }
         fit.showsServerName = false
-        guard excess() > 0 else { return fit }
-        if widths.saveWordFolds { fit.showsSaveWord = false }
         guard excess() > 0 else { return fit }
         fit.showsLanguage = false
         let over = excess()
@@ -240,10 +208,9 @@ struct StatusBarFit: Equatable {
     }
 
     private func needed(_ widths: StatusBarWidths, pathWidth: CGFloat) -> CGFloat {
-        let save = widths.saveDot + (showsSaveWord ? widths.saveWord : 0)
         let server = showsServerName ? widths.server : min(widths.server, widths.serverDot)
         let items = [
-            copyWidth, pathWidth, widths.stat, save, widths.caret,
+            copyWidth, pathWidth, widths.save, widths.caret,
             showsLanguage ? widths.language : 0, showsFormat ? widths.format : 0, server, widths.info,
         ]
         .filter { $0 > 0 }

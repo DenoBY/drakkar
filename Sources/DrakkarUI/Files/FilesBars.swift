@@ -5,7 +5,7 @@ import DrakkarState
 
 // MARK: - File tabs
 
-/// How a file's tab in the project's strip names its file: the copy after the name and the dot of its edits.
+/// How a file's tab in the project's strip names its file: the copy after the name and the tooltip.
 enum FileTabLook {
     /// The copy and machine of a file, `main · dev-1`: the tooltip has them, the edits are saved there.
     static func place(of document: EditorDocument, in store: FilesStore) -> String {
@@ -18,11 +18,14 @@ enum FileTabLook {
         store.serverName != nil || document.copy != store.project?.main.path ? place(of: document, in: store) : ""
     }
 
-    /// The dot of a file: yellow while the disk changed under its edits or its server does not answer, a ring while
-    /// not saved.
-    static func dirtyDot(of document: EditorDocument) -> DotStyle {
-        if document.conflict != nil || document.saveState == .offline && document.isDirty { return .waiting }
-        return document.isDirty ? .idle : .hidden
+    /// The tooltip of a file's tab: its place and path, and for unsaved edits when they get saved.
+    ///
+    /// Whatever stops the save, the tab says only that the edits are not saved: the bar over the file and the status
+    /// bar say why.
+    static func toolTip(of document: EditorDocument, in store: FilesStore) -> String {
+        let place = "\(self.place(of: document, in: store)) · \(document.path)"
+        guard document.isDirty else { return place }
+        return place + "\nNot saved yet: it saves by itself after a pause in typing, or now with ⌘S"
     }
 }
 

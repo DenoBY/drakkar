@@ -715,8 +715,8 @@ package final class TabStripView: Surface {
                 item.makeLeading = {
                     FileIconView(content, outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textBody)
                 }
-                let dirty = FileTabLook.dirtyDot(of: document)
-                item.titleDot = dirty == .hidden ? nil : dirty
+                // Grey whatever stops the save, as on the tab.
+                item.titleDot = document.isDirty ? .quiet : nil
                 let copy = FileTabLook.copyName(of: document, in: files)
                 item.detail = copy.isEmpty ? nil : copy
                 item.monoDetail = true
@@ -903,7 +903,7 @@ extension RenameDraft {
 }
 
 /// One tab of the strip: glyph, name, status dot, pane count, and × on the active tab or under the
-/// mouse; an inline field while renamed.
+/// mouse (an unsaved file's dot in its place until the pointer is on it); an inline field while renamed.
 private final class TabButton: Surface {
     var onSelect: (() -> Void)?
     var onMenu: ((NSPoint) -> Void)?
@@ -983,12 +983,7 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         let unseen = project.unseenEvent(of: tab)
-        dot.style =
-            if let document {
-                FileTabLook.dirtyDot(of: document)
-            } else {
-                tab.agentPane == nil ? .hidden : Self.dot(of: tab, in: project, marks: hooks.machines)
-            }
+        dot.style = tab.agentPane == nil ? .hidden : Self.dot(of: tab, in: project, marks: hooks.machines)
         // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
         dot.unseenRing = unseen?.dotStyle
         dot.toolTip =
@@ -999,10 +994,12 @@ private final class TabButton: Surface {
         let keymap = keyClosesTab ? project.app?.settings.keymap : nil
         close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
+        // Unsaved edits: a grey dot in the place of ×, which shows under the pointer.
+        close.restingDot = document?.isDirty == true ? Theme.Color.textMuted : nil
         if let document, let files = project.files {
             // The copy after the file's name, as on the row of the tree's copy.
             machine.stringValue = FileTabLook.copyName(of: document, in: files)
-            toolTip = "\(FileTabLook.place(of: document, in: files)) · \(document.path)"
+            toolTip = FileTabLook.toolTip(of: document, in: files)
         } else {
             showMachine(of: project, marks: hooks.machines)
             toolTip = name.fittingWidth > StripMetrics.nameMaxWidth ? name.stringValue : nil
@@ -1153,7 +1150,7 @@ private final class TabButton: Surface {
     }
 
     private func updateClose() {
-        close.isHidden = renameField != nil || !(isSelected || hovering)
+        close.isHidden = renameField != nil || !(isSelected || hovering || close.restingDot != nil)
     }
 
     override func updateTrackingAreas() {

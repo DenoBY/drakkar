@@ -583,8 +583,8 @@ extension FilesStore {
         await updateChanges(document)
     }
 
-    /// Diffs the buffer against its base after a burst of typing settles: `+36 −8 vs main` and
-    /// the gutter bars follow the text without a save or a git run.
+    /// Diffs the buffer against its base after a burst of typing settles: the gutter bars follow
+    /// the text without a save or a git run.
     func bufferChanged(_ document: EditorDocument) {
         document.changesTask?.cancel()
         guard document.changeBase != nil else { return }

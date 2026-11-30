@@ -6,9 +6,10 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Text typed in the editor of a workspace and not saved goes with the workspace only as the user agrees: the line
-/// under Delete workspace after merge names it unsaved, the Delete dialog lists it in LOST WITH IT behind the work
-/// tick, and Save in its row writes it, the row joining the uncommitted files.
+/// Text typed in the editor of a workspace and not saved shows as a grey dot in the place of its tab's ×, and goes
+/// with the workspace only as the user agrees: the line under Delete workspace after merge names it unsaved, the
+/// Delete dialog lists it in LOST WITH IT behind the work tick, and Save in its row writes it, the row joining the
+/// uncommitted files.
 enum DeleteUnsavedFilesScenario {
     static let file = "README.md"
     static let uncommitted = "config.php"
@@ -22,9 +23,10 @@ enum DeleteUnsavedFilesScenario {
             "Sources/DrakkarState/Review/ReviewStore+HostDelete.swift",
             "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
             "Sources/DrakkarState/Files/FilesStore+Documents.swift",
+            "Sources/DrakkarUI/Files/FilesBars.swift",
         ).adding(Scenarios.newWorkspace, Scenarios.deleteWorkspace),
-        summary: "A file of a workspace typed in and not saved: Merge into's line under Delete workspace after merge "
-            + "names it (unsaved); the Delete dialog lists it in LOST WITH IT with Save, Delete off until the work "
+        summary: "A file of a workspace typed in and not saved: a grey dot in the place of its tab's ×; Merge into's "
+            + "line under Delete workspace after merge names it (unsaved); the Delete dialog lists it in LOST WITH IT with Save, Delete off until the work "
             + "tick; Save writes it and the row joins the uncommitted files; the tick deletes the workspace"
     ) { s in
         try await s.prepare("Autosave is off") {
@@ -102,7 +104,39 @@ enum DeleteUnsavedFilesScenario {
             let active = try s.found(files.active, "the open file")
             try s.check(active.isDirty, "its edits not on disk", got: "\(active.saveState)")
             try s.check(active.buffer.contains(typed), "“\(typed)” in the editor", got: active.buffer)
+            try requireUnsavedTab(in: window, s: s)
         }
+        await s.shot("unsaved-tab", of: window)
+    }
+
+    /// The file's tab has a grey dot in the place of × and says in its tooltip when the file saves; the status
+    /// bar says nothing of it.
+    private static func requireUnsavedTab(in window: NSWindow, s: ScenarioContext) throws {
+        let strip = try s.ui.tabStrip(in: window)
+        let tab = try s.found(
+            strip.tabs.first { s.ui.title(of: $0) == file },
+            "the tab of \(file)",
+            got: strip.tabs.map(s.ui.title).joined(separator: ", ")
+        )
+        let close = try s.ui.closeButton(of: tab)
+        try s.check(!close.isHiddenOrHasHiddenAncestor, "the tab's dot on screen", got: "hidden")
+        try s.check(
+            close.restingDot == Theme.Color.textMuted,
+            "a grey dot in the place of ×",
+            got: close.restingDot.map { "\($0)" } ?? "none"
+        )
+        let tip = tab.toolTip ?? ""
+        try s.check(
+            tip.hasSuffix("\nNot saved yet: it saves by itself after a pause in typing, or now with ⌘S"),
+            "the tooltip's second line",
+            got: tip
+        )
+        let bar = FilesImageViewerScenario.statusTexts(in: window, s: s)
+        try s.check(
+            !bar.contains { $0.contains("saved") || $0.contains("Saved") },
+            "no save word in the status bar",
+            got: bar.joined(separator: " | ")
+        )
     }
 
     /// Merge into's line under Delete workspace after merge names the file unsaved; the dialog goes with Cancel.

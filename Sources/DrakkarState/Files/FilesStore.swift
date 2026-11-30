@@ -87,7 +87,7 @@ package final class FilesStore {
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let filesServices: FilesServices
-    /// How long a write runs before the status bar says Saving…; a quick write would only flicker.
+    /// How long a write runs before the file counts as saving; a quick write would only flicker.
     @ObservationIgnored var savingIndicatorDelay = Duration.milliseconds(500)
     /// Streams of changes on disk, by the folder they watch.
     @ObservationIgnored var watchTasks: [String: Task<Void, Never>] = [:]

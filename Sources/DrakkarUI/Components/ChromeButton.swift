@@ -111,6 +111,11 @@ package class ChromeButton: NSControl {
     package var trailingIcon: Icon? {
         didSet { contentChanged() }
     }
+    /// A filled dot of this colour in place of the icon until the pointer comes onto the button: the unsaved edits
+    /// of a file's tab, whose dot turns into its × under the pointer.
+    package var restingDot: RGBA? {
+        didSet { needsDisplay = true }
+    }
 
     /// Size of the icon in points.
     package var iconSize: CGFloat = ButtonMetrics.icon {
@@ -323,6 +328,14 @@ package class ChromeButton: NSControl {
     }
 
     private func drawContent() {
+        if let restingDot, !hovering, !pressing {
+            let size = Metrics.dotLarge
+            restingDot.nsColor.setFill()
+            NSBezierPath(
+                ovalIn: NSRect(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2, width: size, height: size)
+            ).fill()
+            return
+        }
         var contentWidth = titleWidth
         if icon != nil { contentWidth += iconSize + (title.isEmpty ? 0 : iconGap) }
         if detail != nil { contentWidth += DesignTokens.Space.s6 + detailWidth }

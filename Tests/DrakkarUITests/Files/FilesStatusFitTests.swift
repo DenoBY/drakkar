@@ -12,18 +12,15 @@ struct FilesStatusFitTests {
     private let measure = { (text: String) in CGFloat(text.count) }
     private let path = "app/Domains/Ai/Providers/OpenAiApi.php"
 
-    /// A typical row: `⎇ main`, the path, `+8 −1`, `● Saved`, `Ln 43, Col 31`, `PHP`,
-    /// `UTF-8 · LF · 4 spaces`, `● intelephense`.
-    private func widths(available: CGFloat, save: SaveIndicator = .saved) -> StatusBarWidths {
+    /// A typical row: `⎇ main`, the path, `Ln 43, Col 31`, `PHP`, `UTF-8 · LF · 4 spaces`, `● intelephense`;
+    /// a save problem's word after the path.
+    private func widths(available: CGFloat, save: SaveProblem? = nil) -> StatusBarWidths {
         StatusBarWidths(
             available: available,
             gap: 10,
             copy: 6,
             copyMinimum: 3,
-            stat: 5,
-            saveDot: 1,
-            saveWord: CGFloat(save.word.count + 1),
-            saveWordFolds: save.foldsToDot,
+            save: CGFloat(save?.word.count ?? 0),
             caret: 13,
             language: 3,
             format: 21,
@@ -32,8 +29,8 @@ struct FilesStatusFitTests {
         )
     }
 
-    /// Width of the full row: items plus seven gaps.
-    private var full: CGFloat { 6 + 38 + 5 + 7 + 13 + 3 + 21 + 14 + 70 }
+    /// Width of the full row without a save problem: items plus five gaps.
+    private var full: CGFloat { 6 + 38 + 13 + 3 + 21 + 14 + 50 }
 
     @Test("A wide bar shows everything")
     func wide() {
@@ -49,36 +46,32 @@ struct FilesStatusFitTests {
         let withoutFormat = full - 21 - 10
         let cut = StatusBarFit.fit(widths(available: withoutFormat - 7), path: path, measure: measure)
         #expect(cut.path == "app/…/Providers/OpenAiApi.php")
-        #expect(cut.showsServerName && cut.showsSaveWord && cut.showsLanguage)
+        #expect(cut.showsServerName && cut.showsLanguage)
 
         let name = StatusBarFit.fit(widths(available: withoutFormat - 25), path: path, measure: measure)
         #expect(name.path == "OpenAiApi.php" && name.showsServerName)
     }
 
-    @Test("Then the server keeps its dot, Saved its dot, the language hides, the copy is cut")
+    @Test("Then the server keeps its dot, the language hides, the copy is cut")
     func laterSteps() {
         let nameOnly = full - 21 - 10 - (38 - 13)
         let server = StatusBarFit.fit(widths(available: nameOnly - 1), path: path, measure: measure)
-        #expect(!server.showsServerName && server.showsSaveWord && server.showsLanguage)
+        #expect(!server.showsServerName && server.showsLanguage)
 
         let afterServer = nameOnly - 13
-        let save = StatusBarFit.fit(widths(available: afterServer - 1), path: path, measure: measure)
-        #expect(!save.showsSaveWord && save.showsLanguage)
-
-        let afterSave = afterServer - 6
-        let language = StatusBarFit.fit(widths(available: afterSave - 1), path: path, measure: measure)
+        let language = StatusBarFit.fit(widths(available: afterServer - 1), path: path, measure: measure)
         #expect(!language.showsLanguage && language.copyWidth == 6)
 
-        let afterLanguage = afterSave - 3 - 10
+        let afterLanguage = afterServer - 3 - 10
         let copy = StatusBarFit.fit(widths(available: afterLanguage - 2), path: path, measure: measure)
         #expect(copy.copyWidth == 4)
     }
 
-    @Test("The Git log icon, +N −M, the save dot and Ln, Col never go; the copy stops at its minimum")
+    @Test("The Git log icon and Ln, Col never go; the copy stops at its minimum")
     func neverGives() {
         let fit = StatusBarFit.fit(widths(available: 0), path: path, measure: measure)
         #expect(fit.path == "OpenAiApi.php")
-        #expect(!fit.showsFormat && !fit.showsLanguage && !fit.showsServerName && !fit.showsSaveWord)
+        #expect(!fit.showsFormat && !fit.showsLanguage && !fit.showsServerName)
         #expect(fit.copyWidth == 3)
     }
 
@@ -102,10 +95,7 @@ struct FilesStatusFitTests {
             gap: 10,
             copy: 0,
             copyMinimum: 0,
-            stat: 0,
-            saveDot: 0,
-            saveWord: 0,
-            saveWordFolds: true,
+            save: 0,
             caret: 0,
             language: 0,
             format: 0,
@@ -119,13 +109,11 @@ struct FilesStatusFitTests {
         #expect(StatusBarFit.fit(picture, path: path, measure: measure).path == path)
     }
 
-    @Test("A conflict or a failed save keeps its word in a narrow window")
-    func failureKeepsWord() {
-        for save in [SaveIndicator.conflict, .failed("permission denied")] {
-            let fit = StatusBarFit.fit(widths(available: 0, save: save), path: path, measure: measure)
-            #expect(fit.showsSaveWord)
-            #expect(!fit.showsLanguage)
-        }
+    @Test("A save problem's word never gives way: the format goes for it")
+    func problemKeepsWord() {
+        // `Not saved · conflict` is 20 wide, with a gap before it; the format with its gap frees 31.
+        let fit = StatusBarFit.fit(widths(available: full, save: .conflict), path: path, measure: measure)
+        #expect(!fit.showsFormat && fit.path == path && fit.showsServerName)
     }
 
     @Test("A path is cut from the folder after the first, down to the file name")
@@ -140,25 +128,23 @@ struct FilesStatusFitTests {
         #expect(StatusBarFit.shortenings(of: "README.md").isEmpty)
     }
 
-    @Test("Save states: a conflict wins; Saved and Not saved fold to a dot, a failure keeps its word in red")
-    func saveStates() {
-        #expect(SaveIndicator(state: .saved, hasConflict: false) == .saved)
-        #expect(SaveIndicator(state: .unsaved, hasConflict: false) == .notSaved)
-        #expect(SaveIndicator(state: .saving, hasConflict: false) == .saving)
-        #expect(SaveIndicator(state: .failed("disk full"), hasConflict: true) == .conflict)
-        #expect(SaveIndicator(state: .failed("disk full"), hasConflict: false) == .failed("disk full"))
-        #expect(SaveIndicator.saved.word == "Saved" && SaveIndicator.saved.dot == .done)
-        #expect(SaveIndicator.notSaved.word == "Not saved" && SaveIndicator.notSaved.dot == .idle)
-        #expect(SaveIndicator.saving.word == "Saving…" && SaveIndicator.saving.foldsToDot)
-        #expect(SaveIndicator.conflict.word == "Not saved · conflict" && !SaveIndicator.conflict.foldsToDot)
-        #expect(SaveIndicator.conflict.color == Theme.Color.statusWaiting)
-        let failed = SaveIndicator.failed("disk full")
-        #expect(failed.word == "Save failed" && failed.color == Theme.Color.statusError && !failed.foldsToDot)
-        #expect(failed.toolTip.contains("disk full"))
-        // A server that does not answer: the edit waits, in yellow, its word kept.
-        let offline = SaveIndicator(state: .offline, hasConflict: false)
-        #expect(offline == .offline && offline.word == "Not saved · offline" && offline.dot == .waiting)
-        #expect(!offline.foldsToDot && offline.color == Theme.Color.textMuted)
+    @Test("Saved, not saved yet and saving say nothing; a conflict wins; each problem its word in its colour")
+    func saveProblems() {
+        for state in [EditorDocument.SaveState.saved, .unsaved, .saving] {
+            #expect(SaveProblem(state: state, hasConflict: false) == nil)
+        }
+        #expect(SaveProblem(state: .unsaved, hasConflict: true) == .conflict)
+        #expect(SaveProblem(state: .failed("disk full"), hasConflict: true) == .conflict)
+        #expect(SaveProblem(state: .failed("disk full"), hasConflict: false) == .failed("disk full"))
+        #expect(SaveProblem.conflict.word == "Not saved · conflict")
+        #expect(SaveProblem.conflict.color == Theme.Color.statusWaiting)
+        #expect(SaveProblem.conflict.toolTip == "Saving is paused until you choose a version in the banner above")
+        let failed = SaveProblem.failed("permission denied")
+        #expect(failed.word == "Save failed" && failed.color == Theme.Color.statusError)
+        #expect(failed.toolTip == "Save failed: permission denied")
+        let offline = SaveProblem(state: .offline, hasConflict: false)
+        #expect(offline == .offline && offline?.word == "Not saved · offline")
+        #expect(offline?.color == Theme.Color.textMuted)
     }
 
     @Test("The failed-save banner names the file and the reason once")

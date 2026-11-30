@@ -76,6 +76,15 @@ extension UIProbe {
         Self.subtree(tab).compactMap { $0 as? NSTextField }.map(\.stringValue)
             .first { !$0.isEmpty && !$0.hasSuffix(" panes") } ?? ""
     }
+
+    /// The × of a tab, or an unsaved file's dot in its place.
+    func closeButton(of tab: NSView) throws(ScenarioCheckFailure) -> ChromeButton {
+        guard let close = Self.subtree(tab).compactMap({ $0 as? ChromeButton }).first(where: { $0.style == .tabClose })
+        else {
+            throw ScenarioCheckFailure(expected: "the × of the tab \(title(of: tab))", actual: "a tab without one")
+        }
+        return close
+    }
 }
 
 extension UserInput {

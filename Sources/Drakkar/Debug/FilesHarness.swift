@@ -17,7 +17,7 @@ import Foundation
 /// `reconnect`: the definition link), quick, quickexcluded (Include
 /// excluded ticked), find, findempty, findbar, replace, conflict, deleted, diff (Show difference: Merge… with the
 /// places only the agent changed, added to or deleted and the one only you changed taken, two both changed waiting),
-/// diff-chosen (diff with your side taken in one place both changed and the agent's in the other), savefailed, gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
+/// diff-chosen (diff with your side taken in one place both changed and the agent's in the other), savefailed, unsaved (edits in two tabs, autosave off), gitlog, gitlog-nosidebar, editormenu, endline, findclose (Esc after
 /// findbar), selection (a selection made backwards), treemenu (the tree
 /// focused, a folder's menu open), mdeditor, mdsplit, mdpreview (README.md in Editor, Split or Preview), markers,
 /// markers-merge (the worktree stopped in a rebase with conflicts in conn.py: Merge… of the bar over it, open),
@@ -204,6 +204,7 @@ final class FilesHarness {
             if state != "conflict" { await showDifference(in: window) }
         default:
             openDeepFile(files: files)
+            await typeUnsaved(files: files)
             await showMarkdownOrMarkers(files: files, window: window)
         }
     }
@@ -281,6 +282,19 @@ final class FilesHarness {
         code.setSelectedRange(NSRange(location: end, length: 0))
         code.scrollRangeToVisible(NSRange(location: end, length: 0))
         await settle(0.4)
+    }
+
+    /// For `unsaved`, types into conn.py in front and session.py behind it with autosave off: the dots of unsaved
+    /// edits on both tabs.
+    private func typeUnsaved(files: FilesStore) async {
+        guard state == "unsaved" else { return }
+        var settings = store.settings
+        settings.autosave = false
+        await store.saveSettings(settings)
+        for document in files.tabs where document.path.hasPrefix("daemon/") {
+            files.edited(document, text: document.buffer + "# mine\n")
+        }
+        await settle(0.5)
     }
 
     /// Types into the buffer, then deletes the file on disk, as an agent's `rm` would.

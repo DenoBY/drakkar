@@ -377,7 +377,7 @@ package struct DiskMerge: Sendable, Hashable {
     package var date: Date
 }
 
-/// How much of a file the copy changed, for the status bar and the gutter.
+/// How much of a file the copy changed, for the gutter and the editor's Open in Review.
 package nonisolated struct FileChangeSummary: Sendable, Hashable {
     package var additions: Int
     package var deletions: Int

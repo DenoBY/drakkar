@@ -3,8 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The status bar while a file tab is in front: the copy, the file with its changes and save state, then the caret,
-/// language, format, the language server and the corner of background activities on the right.
+/// The status bar while a file tab is in front: the copy, the file and why it is not saved when something stops the
+/// save, then the caret, language, format, the language server and the corner of background activities on the right.
 ///
 /// In a narrow window the items give way in the order of ``StatusBarFit``; the corner never does.
 package final class FilesStatusBar: Surface {
@@ -12,8 +12,8 @@ package final class FilesStatusBar: Surface {
     private let project: ProjectStore
     private let copy = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let path = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
-    private let stat = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
-    private let save = SaveStatus()
+    /// The word of a ``SaveProblem``, in its colour; hidden while there is none.
+    private let save = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let caret = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let language = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
     private let format = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
@@ -32,6 +32,8 @@ package final class FilesStatusBar: Surface {
     private var showsTextFields = true
     /// False for a file that cannot be edited: an image, a PDF, a binary file.
     private var showsSave = true
+    /// True while a ``SaveProblem`` stops the active file's save.
+    private var hasSaveProblem = false
     private var loop: ObservationLoop?
     /// The server of the place while it does not answer.
     private let offline: () -> OfflineMachine?
@@ -51,7 +53,7 @@ package final class FilesStatusBar: Surface {
             self.store.goToNextMalformedRow(in: document)
         }
         delimiter.onPress = { [weak self] in self?.showDelimiterMenu() }
-        [copy, path, stat, save, caret, language, format, server, info, tableSize, malformed, delimiter]
+        [copy, path, save, caret, language, format, server, info, tableSize, malformed, delimiter]
             .forEach(addSubview)
         if let tasks { addSubview(tasks) }
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -105,15 +107,14 @@ package final class FilesStatusBar: Surface {
         copy.isHidden = store.name(of: copyPath) == project.mainName
         let document = store.active
         let shows = document != nil
-        [path, save, caret, language, format].forEach { $0.isHidden = !shows }
+        [path, caret, language, format].forEach { $0.isHidden = !shows }
         info.isHidden = true
         showsTextFields = shows
         showsSave = shows
         if let document {
             fullPath = document.path
             path.toolTip = document.url.path(percentEncoded: false)
-            showChanges(document.changes)
-            save.show(SaveIndicator(document))
+            showSaveProblem(SaveProblem(document))
             let position = "Ln \(document.caret.line + 1), Col \(document.caret.column + 1)"
             caret.stringValue =
                 document.selectionLength > 0 ? position + " (\(document.selectionLength) chars)" : position
@@ -128,7 +129,7 @@ package final class FilesStatusBar: Surface {
             showTable(of: document)
         } else {
             fullPath = ""
-            stat.isHidden = true
+            hasSaveProblem = false
             [tableSize, malformed, delimiter].forEach { $0.isHidden = true }
             server.show(.none, project: project.project.name, offline: false)
         }
@@ -207,27 +208,13 @@ package final class FilesStatusBar: Surface {
         )
     }
 
-    /// `+8 −1` in green and red, `+42 new` for a file git does not know, nothing without changes.
-    private func showChanges(_ changes: FileChangeSummary?) {
-        guard let changes, changes.additions + changes.deletions > 0 || changes.isNew else {
-            stat.isHidden = true
-            return
-        }
-        let font = FilesFonts.monoSmall
-        let line = NSMutableAttributedString(
-            string: "+\(changes.additions)",
-            attributes: [.font: font, .foregroundColor: Theme.Color.statusDone.nsColor]
-        )
-        let rest = changes.isNew ? " new" : " −\(changes.deletions)"
-        let color = changes.isNew ? Theme.Color.textMuted : Theme.Color.statusError
-        line.append(NSAttributedString(string: rest, attributes: [.font: font, .foregroundColor: color.nsColor]))
-        stat.attributedStringValue = line
-        // The bar leaves out the word that says what the numbers count.
-        stat.toolTip =
-            changes.isNew
-            ? "+\(changes.additions) new: the file is not in git yet"
-            : "+\(changes.additions) −\(changes.deletions) \(changes.against)"
-        stat.isHidden = false
+    /// `Not saved · conflict` in yellow, `Save failed` in red, `Not saved · offline` muted; nothing without a problem.
+    private func showSaveProblem(_ problem: SaveProblem?) {
+        hasSaveProblem = problem != nil
+        guard let problem else { return }
+        save.stringValue = problem.word
+        save.color = problem.color
+        save.toolTip = problem.toolTip
     }
 
     /// Tells why the language server does not run, a reply to the click on it: the command that installs a
@@ -260,7 +247,7 @@ package final class FilesStatusBar: Surface {
         let measure = { (text: String) in ceil((text as NSString).size(withAttributes: [.font: font]).width) + 4 }
         let shows = !path.isHidden
         let text = shows && showsTextFields
-        let saves = shows && showsSave
+        let saves = shows && showsSave && hasSaveProblem
         if !text { caret.isHidden = true }
         save.isHidden = !saves
         // The corner keeps its place in the narrowest bar; the rest share what is left of it.
@@ -272,10 +259,7 @@ package final class FilesStatusBar: Surface {
             gap: gap,
             copy: copy.isHidden ? 0 : copy.fittingWidth,
             copyMinimum: copy.isHidden ? 0 : measure("⎇ …"),
-            stat: stat.isHidden ? 0 : stat.fittingWidth,
-            saveDot: saves ? save.dotWidth : 0,
-            saveWord: saves ? save.wordWidth : 0,
-            saveWordFolds: save.indicator.foldsToDot,
+            save: saves ? save.fittingWidth : 0,
             caret: caret.isHidden ? 0 : caret.fittingWidth,
             language: text ? language.fittingWidth : 0,
             format: text ? format.fittingWidth : 0,
@@ -287,7 +271,6 @@ package final class FilesStatusBar: Surface {
         )
         let fit = StatusBarFit.fit(widths, path: shows ? fullPath : "", measure: measure)
         if path.stringValue != fit.path { path.stringValue = fit.path }
-        save.showsWord = fit.showsSaveWord
         server.showsName = fit.showsServerName
         format.isHidden = !text || !fit.showsFormat
         language.isHidden = !text || !fit.showsLanguage
@@ -316,72 +299,14 @@ package final class FilesStatusBar: Surface {
             x += fit.copyWidth + gap
         }
         if shows {
-            let statWidth = stat.isHidden ? 0 : stat.fittingWidth + gap
             // Narrower than every step of the fit, the file name gives way with a "…" rather than
             // run under Ln, Col.
-            let room = right - x - gap - statWidth - (save.isHidden ? 0 : save.fittingWidth)
+            let room = right - x - gap - (save.isHidden ? 0 : save.fittingWidth)
             let pathWidth = max(0, min(measure(fit.path), room))
             place(path, x: x, height: height, width: pathWidth)
             x += pathWidth + gap
-            if !stat.isHidden {
-                place(stat, x: x, height: height, width: stat.fittingWidth)
-                x += statWidth
-            }
-            // The dot has no text inset: it starts where the text of a label would.
-            save.frame = NSRect(x: x + DesignTokens.Space.s2, y: 0, width: save.fittingWidth, height: height)
+            if !save.isHidden { place(save, x: x, height: height, width: save.fittingWidth) }
         }
-    }
-}
-
-/// `● Saved` after the file's changes: the dot always, the word while there is room.
-private final class SaveStatus: FlippedView {
-    private(set) var indicator = SaveIndicator.saved
-    var showsWord = true {
-        didSet {
-            word.isHidden = !showsWord
-            needsLayout = true
-        }
-    }
-    private let dot = StatusDotView(.done, diameter: Metrics.dotMedium)
-    private let word = TextLabel("", font: FilesFonts.monoSmall, color: Theme.Color.textMuted)
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        [dot, word].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ indicator: SaveIndicator) {
-        self.indicator = indicator
-        dot.style = indicator.dot
-        word.stringValue = indicator.word
-        word.color = indicator.color
-        // With only the dot left, the tooltip still names the state.
-        toolTip = indicator.toolTip
-        needsLayout = true
-    }
-
-    var dotWidth: CGFloat { Metrics.dotMedium }
-
-    /// The word with the space between it and the dot, less the label's trailing inset.
-    var wordWidth: CGFloat {
-        DesignTokens.Space.s6 + word.fittingWidth - DesignTokens.Space.s4
-    }
-
-    var fittingWidth: CGFloat {
-        dotWidth + (showsWord ? wordWidth : 0)
-    }
-
-    override package func layout() {
-        super.layout()
-        let size = Metrics.dotMedium
-        dot.frame = NSRect(x: 0, y: ((bounds.height - size) / 2).rounded(), width: size, height: size)
-        // The label's leading inset is part of the space after the dot.
-        place(word, x: size + DesignTokens.Space.s6 - DesignTokens.Space.s2, height: bounds.height)
     }
 }
 

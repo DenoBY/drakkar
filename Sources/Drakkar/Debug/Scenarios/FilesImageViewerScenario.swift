@@ -9,7 +9,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// The picture viewer of Files: an image opens as a picture at 100% with the status bar saying its pixels,
-/// type and size in place of Ln, Col, the language, the format and Saved; − and + of the zoom group and ⌘=,
+/// type and size in place of Ln, Col, the language and the format; − and + of the zoom group and ⌘=,
 /// ⌘− and ⌘0 with the keyboard in the picture change the zoom; an SVG opens fitted in Preview, ⌘F there
 /// moves to Split and finds in the code, and the picture follows the code as it is typed, words in its
 /// place while the XML is broken; a PDF says its page; a broken image says it cannot be shown; Markdown
@@ -173,7 +173,6 @@ enum FilesImageViewerScenario {
             try ScenarioCheckFailure.requireEqual(active.path, svg, "the open file")
             try ScenarioCheckFailure.requireEqual(mode.markdownMode(of: active), .preview, "the SVG's mode")
             try requireStatus("56 × 40 · SVG · \(bytes)", in: window, s: s)
-            try s.check(statusTexts(in: window, s: s).contains("Saved"), "Saved in the bar", got: "none")
             // 56 × 40 would fit far larger: a fitted SVG stops at 400%.
             try requireZoom("400%", lit: "Fit", in: window, s: s)
         }
@@ -314,9 +313,7 @@ enum FilesImageViewerScenario {
             .filter(UIProbe.isOnScreen).compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
     }
 
-    /// Fails unless the bar shows `info` and none of a text's caret, language, format or save state.
-    ///
-    /// An SVG in Preview keeps its save state: the bar of its code is the bar of a text.
+    /// Fails unless the bar shows `info` and none of a text's caret, language or format.
     static func requireStatus(_ info: String, in window: NSWindow, s: ScenarioContext) throws(ScenarioCheckFailure) {
         let texts = statusTexts(in: window, s: s)
         try s.check(texts.contains(info), "“\(info)” in the status bar", got: texts.joined(separator: " | "))
@@ -324,9 +321,6 @@ enum FilesImageViewerScenario {
             text.hasPrefix("Ln ") || ["Plain text", "UTF-8", "LF"].contains { text.contains($0) }
         }
         try s.check(textOnly.isEmpty, "no caret, language or format", got: textOnly.joined(separator: " | "))
-        if !info.contains("SVG") {
-            try s.check(!texts.contains("Saved"), "no Saved for a file shown only", got: texts.joined(separator: " | "))
-        }
     }
 
     /// The zoom group on screen; an SVG in Split has only its picture's.
