@@ -340,7 +340,7 @@ enum ServerConnectScenario {
         }
         // A later launch connects at start: the host may take a moment to answer. Only a host that answered, and is
         // the one of the saved hostId, reads "setup not finished": before it is "connecting" or "offline since …",
-        // another host "Drakkar install not found".
+        // another host "new Drakkar install".
         try await s.step("Click Machines", within: .seconds(45)) {
             try s.user.press(try s.ui.accessibleButton("Machines", in: settings))
         } expect: {

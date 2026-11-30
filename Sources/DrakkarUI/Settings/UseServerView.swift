@@ -7,15 +7,14 @@ enum UseServerMetrics {
     static let rowPadding = Scale.length(10)
 }
 
-/// Use this server: the server where Drakkar was installed again is the machine's from now on; what the machine keeps,
-/// what its setup does again, and the projects Drakkar knew there.
+/// Use this server: the server where Drakkar was installed again is the machine's from now on. What the user has to
+/// redo comes first, the projects Drakkar knew there and the setup, and what the machine keeps in one muted line.
 struct UseServerView: View {
     var machines: MachinesModel
     var name: String
     @Environment(\.settingsFonts) private var fonts
 
     private var detail: MachineDetail { machines.details[name] ?? MachineDetail() }
-    private var address: String { machines.machine(named: name)?.address ?? "" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -25,32 +24,15 @@ struct UseServerView: View {
             Theme.Color.borderDivider.color.frame(height: 1)
             MachineCardBody {
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
-                    MachineText.rich(
-                        "Drakkar at `\(address)` is a new install. \(name) connects to it from now on.",
-                        fonts: fonts
-                    )
-                    .foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    section("KEPT") {
-                        Text("The name \(name), how Drakkar reaches it and your Sync choices.")
+                    if !detail.projects.isEmpty { projects }
+                    VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+                        Text(UseServerWords.setup)
                             .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                             .fixedSize(horizontal: false, vertical: true)
-                        // What lived in the old install's ~/.drakkar-host, or may have: the setup does it again.
-                        Text(
-                            "Set up again on the new install: agents, their sign-in and git access. The setup opens "
-                                + "for them."
-                        )
-                        .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                        // The address may lead to another server: the values go there at once, which the user
-                        // agrees to with Use.
-                        if detail.sync?.connections == true {
-                            Text(UseServerWords.connections)
-                                .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        Text(UseServerWords.kept(name, connections: detail.sync?.connections == true))
+                            .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    if !detail.projects.isEmpty { projects }
                 }
                 .padding(.horizontal, DesignTokens.Space.s16)
                 .padding(.top, MachineMetrics.bodyTop)
@@ -75,20 +57,19 @@ struct UseServerView: View {
     private var projects: some View {
         let placed = detail.projects.filter { $0.root != nil }
         let onlyThere = detail.projects.filter { $0.root == nil }
-        return section("PROJECTS ON \(name.uppercased())") {
-            if !placed.isEmpty {
-                Text(UseServerWords.placed(name))
-                    .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                projectList(placed)
-            }
-            if !onlyThere.isEmpty {
-                Text(UseServerWords.onlyThere(name))
-                    .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, placed.isEmpty ? 0 : DesignTokens.Space.s8)
-                projectList(onlyThere)
-            }
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            if !placed.isEmpty { projectBlock(UseServerWords.placed(name), placed) }
+            if !onlyThere.isEmpty { projectBlock(UseServerWords.onlyThere(name), onlyThere) }
+        }
+    }
+
+    /// What becomes of the projects, and their list under it.
+    private func projectBlock(_ words: String, _ list: [MachineProject]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(words)
+                .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                .fixedSize(horizontal: false, vertical: true)
+            projectList(list)
         }
     }
 
@@ -128,31 +109,28 @@ struct UseServerView: View {
     static func shown(_ path: String) -> String {
         path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
-
-    /// A block under a caption in capitals, such as KEPT.
-    private func section(_ caption: String, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
-            Text(caption).font(fonts.caps).tracking(DesignTokens.Text.labelCaps.kern)
-                .foregroundStyle(Theme.Color.textMuted.color)
-            content()
-        }
-    }
 }
 
-/// The sentences of Use this server that say what becomes of the server's projects and connections.
+/// The sentences of Use this server: what becomes of the server's projects, what the setup does again and what the
+/// machine keeps.
 package enum UseServerWords {
     /// What becomes of the places of projects of this Mac on the server.
     package static func placed(_ name: String) -> String {
-        "Drakkar forgets their folders on the old install. Add a project to \(name) again to work on it there."
+        "Add these projects to \(name) again to work on them there."
     }
 
     /// What becomes of the projects that live only on the server: they keep the old install, which no machine has.
     package static func onlyThere(_ name: String) -> String {
-        "Only on \(name): they stay on Welcome with the old install and don't open. To get one back, remove it from "
-            + "the list on Welcome and open its folder on \(name) again."
+        "These live only on \(name): they stay on Welcome but don't open. To get one back, remove it from Welcome and "
+            + "open its folder on \(name) again."
     }
 
-    /// Said while Sync connections is on: the values go to the new install as soon as it is taken.
-    package static let connections =
-        "Sync connections is on: your connections' values go to the new install as soon as you use it."
+    /// What the setup does again on the new install.
+    package static let setup = "Set up again: agents, their sign-in and git access. The setup opens next."
+
+    /// What the machine keeps; with Sync connections on, the values go to the new install as soon as it is taken.
+    package static func kept(_ name: String, connections: Bool) -> String {
+        "\(name) keeps its name, address and Sync choices"
+            + (connections ? "; your connections' values go to the new install." : ".")
+    }
 }

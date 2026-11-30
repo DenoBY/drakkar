@@ -38,7 +38,7 @@ extension ServerMachinesTests {
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .failed(.reinstalled) })
         let server = try #require(machines.model.servers.first)
-        #expect(server.health.word == "Drakkar install not found")
+        #expect(server.health.word == "new Drakkar install")
         // What the old install told is not the server's any more: only the build of the host that answers.
         let detail = try #require(machines.model.details["HardBox"])
         #expect(detail.hostVersion == "100")
@@ -47,13 +47,13 @@ extension ServerMachinesTests {
         #expect(server.rows(detail).map(\.label) == ["Drakkar host"])
         #expect(!server.headline(detail).contains("Ubuntu") && !server.headline(detail).contains("aarch64"))
         #expect(!server.takesActions)
-        #expect(server.tooltip(MachineDetail()) == "Drakkar install not found on HardBox")
+        #expect(server.tooltip(MachineDetail()) == "New Drakkar install on HardBox")
         let banner = try #require(server.banner(machines.model.details["HardBox"] ?? MachineDetail()))
         #expect(banner.look == .error)
-        #expect(banner.title == "Drakkar install not found on HardBox")
+        #expect(banner.title == "New Drakkar install on HardBox")
         #expect(banner.action == MachineFactRow.Link("Use this server…", .askToUseServer("HardBox")))
         #expect(banner.other == MachineFactRow.Link("Remove machine…", .askToRemove("HardBox")))
-        #expect(machines.bell.rows.map(\.title) == ["HardBox: Drakkar install not found"])
+        #expect(machines.bell.rows.map(\.title) == ["HardBox: new Drakkar install"])
 
         // Remove machine… of the box is the sheet of the row's menu.
         machines.perform(.askToRemove("HardBox"))

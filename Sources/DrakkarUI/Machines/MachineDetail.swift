@@ -306,8 +306,8 @@ extension MachineSummary {
         }
     }
 
-    /// The heading of a server whose Drakkar install Drakkar connected to is gone, and its tooltip.
-    var reinstalledTitle: String { "Drakkar install not found on \(name)" }
+    /// The heading of a server where another Drakkar install answers than the one this Mac set up, and its tooltip.
+    var reinstalledTitle: String { "New Drakkar install on \(name)" }
 
     /// The box over the panel, if the machine's state needs one.
     package func banner(_ detail: MachineDetail) -> MachineBanner? {
@@ -332,10 +332,8 @@ extension MachineSummary {
             return MachineBanner(
                 look: .error,
                 title: reinstalledTitle,
-                text: "The install this Mac connected to is no longer on \(address): the system was reinstalled or "
-                    + "Drakkar's folder was removed. Use the server again: \(name) keeps its name and sync settings and "
-                    + "goes through the setup again. If this address now belongs to someone else's server, remove the "
-                    + "machine instead.",
+                text: "It's not the one this Mac set up: the system was reinstalled or Drakkar's folder removed. Use "
+                    + "this server to set it up again; \(name) keeps its name and sync settings.",
                 action: .init("Use this server…", .askToUseServer(name)),
                 other: .init("Remove machine…", .askToRemove(name))
             )

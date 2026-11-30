@@ -85,8 +85,8 @@ package enum MachineFailure: Hashable, Sendable {
     case signInExpired
     /// `drakkar-host` there does not work: it refused, or it could not be installed; the reason in a few words.
     case host(String)
-    /// Another `drakkar-host` answers at the address: Drakkar was installed there again, or the address leads to
-    /// another server; Use this server takes it.
+    /// Another `drakkar-host` answers at the address, reached with the machine's own ssh access: Drakkar was
+    /// installed there again; Use this server takes it.
     case reinstalled
 
     /// The reason in a few words, such as `sign-in expired`.
@@ -94,7 +94,7 @@ package enum MachineFailure: Hashable, Sendable {
         switch self {
         case .signInExpired: "sign-in expired"
         case .host(let reason): reason
-        case .reinstalled: "Drakkar install not found"
+        case .reinstalled: "new Drakkar install"
         }
     }
 }

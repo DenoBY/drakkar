@@ -9,7 +9,7 @@ import Foundation
 /// A server where Drakkar was installed again: its host answers with another id than the one the machine keeps.
 ///
 /// With sundial placed on the server, its host folder goes with this build's binary and a new host id stays, as a
-/// reinstall and another build's install leave it: Settings › Machines says Drakkar install not found with the red box at
+/// reinstall and another build's install leave it: Settings › Machines says New Drakkar install with the red box at
 /// once, with nothing sent there and no version of the old host, Use this server… asks what the server keeps and names
 /// sundial, Esc changes nothing; Use this server takes the new install: the machine keeps its name, installs this
 /// build there, connects to the new host, opens the setup again, and sundial has no place there any more.
@@ -32,7 +32,7 @@ enum ServerReinstalledScenario {
             "Sources/DrakkarState/Machines/AppStore+Places.swift",
         ),
         summary:
-            "Drakkar installed again on a Docker server: Settings › Machines says Drakkar install not found with its box "
+            "Drakkar installed again on a Docker server: Settings › Machines says New Drakkar install with its box "
             + "before anything is sent there, without the old host's version; Use this server… asks what the server keeps and names the project placed there, Esc changes nothing; "
             + "Use this server takes the new install by its host id, connects to it and opens the setup again, and "
             + "the project's place there is forgotten",
@@ -106,9 +106,9 @@ enum ServerReinstalledScenario {
         try await s.step("Look at \(server.name)'s panel", within: .seconds(45)) {
         } expect: {
             let row = try s.ui.accessibleButton(server.name, in: settings)
-            try ScenarioCheckFailure.requireEqual(row.value, "Drakkar install not found", "\(server.name)'s status")
+            try ScenarioCheckFailure.requireEqual(row.value, "new Drakkar install", "\(server.name)'s status")
             try s.check(
-                s.ui.showsText("Drakkar install not found on \(server.name)", in: settings),
+                s.ui.showsText("New Drakkar install on \(server.name)", in: settings),
                 "the box's heading",
                 got: "not there"
             )
@@ -137,7 +137,7 @@ enum ServerReinstalledScenario {
         } expect: {
             try s.check(!s.ui.showsText("Use this server for \(server.name)?", in: settings), "closed", got: "up")
             let row = try s.ui.accessibleButton(server.name, in: settings)
-            try ScenarioCheckFailure.requireEqual(row.value, "Drakkar install not found", "\(server.name)'s status")
+            try ScenarioCheckFailure.requireEqual(row.value, "new Drakkar install", "\(server.name)'s status")
             let saved = try SavedMachines.read(in: s.root).servers.first
             try ScenarioCheckFailure.requireEqual(saved?.hostId ?? "", old.rawValue, "the old host id kept")
         }
@@ -173,7 +173,7 @@ enum ServerReinstalledScenario {
             let row = try s.ui.accessibleButton(server.name, in: settings)
             try ScenarioCheckFailure.requireEqual(row.value, "setup not finished", "\(server.name)'s status")
             try s.check(
-                !s.ui.showsText("Drakkar install not found on \(server.name)", in: settings),
+                !s.ui.showsText("New Drakkar install on \(server.name)", in: settings),
                 "no box of a reinstall",
                 got: "still there"
             )
@@ -195,21 +195,13 @@ enum ServerReinstalledScenario {
         } expect: {
             try s.check(s.ui.showsText("Use this server for \(server.name)?", in: settings), "the sheet", got: "not up")
             let texts =
-                ["KEPT", "PROJECTS ON \(server.name.uppercased())", "sundial", "backend"] + folders + [
+                ["sundial", "backend"] + folders + [
                     UseServerWords.placed(server.name), UseServerWords.onlyThere(server.name),
-                    UseServerWords.connections,
+                    UseServerWords.setup, UseServerWords.kept(server.name, connections: true),
                 ]
             for text in texts {
                 try s.check(s.ui.showsText(text, in: settings), text, got: "not there")
             }
-            try s.check(
-                s.ui.showsText(
-                    "Set up again on the new install: agents, their sign-in and git access. The setup opens for them.",
-                    in: settings
-                ),
-                "what the setup does again",
-                got: "not there"
-            )
             _ = try s.ui.accessibleButton("Cancel", in: settings)
             _ = try s.ui.accessibleButton("Use this server", in: settings)
             try s.ui.requireMachineCardFits(in: settings)
