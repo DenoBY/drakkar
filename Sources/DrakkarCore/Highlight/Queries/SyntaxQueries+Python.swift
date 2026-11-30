@@ -1,5 +1,5 @@
 extension SyntaxQueries {
-    /// Colours for Python: decorators, docstrings, built-in functions and types, `,` and
+    /// Python: decorators, docstrings, built-in functions and types, `,` and
     /// escapes as keywords; calls and attributes keep the text's colour.
     ///
     /// A built-in name is coloured wherever it is not a parameter, an attribute or a keyword argument:

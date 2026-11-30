@@ -3,7 +3,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// A parent's group under the files of a merge commit in the Git log, as the Git log shows it: its row, closed at
+/// A parent's group under the files of a merge commit in the Git log: its row, closed at
 /// first, and under it the files the merge brought on top of that parent, one step in.
 final class MergeParentGroupView: FlippedView {
     let tree = ChangedFilesTree()

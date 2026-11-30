@@ -146,8 +146,8 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
     }
     private var isMouseOverText = false
     private var flagsMonitor: Any?
-    /// The caret of a non-empty selection, which AppKit hides: it stays at the end that moves, as in
-    /// the editor's, in the colour and blink of AppKit's own.
+    /// The caret of a non-empty selection, which AppKit hides: it stays at the end that moves,
+    /// in the colour and blink of AppKit's own.
     private let selectionCaret = NSTextInsertionIndicator()
     // The layout manager holds its delegate weakly.
     private let fragmentSource = CodeLayoutDelegate(centredBaseline: CodeTextView.centredBaseline)

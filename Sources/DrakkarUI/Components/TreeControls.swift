@@ -11,7 +11,7 @@ enum TreeControlsMetrics {
 /// The buttons at the right end of a tree's header: Select opened file (Files only), Expand all, Collapse all,
 /// and the eye that shows or hides excluded folders such as `node_modules` (Files only).
 ///
-/// A button with nothing to do is disabled, in `text-disabled`. No tooltips: the icons are the standard ones.
+/// A button with nothing to do is disabled, in `text-disabled`. No tooltips: the icons are the usual ones of a code editor's tree.
 final class TreeControls: FlippedView {
     var onLocate: (() -> Void)?
     var onExpandAll: (() -> Void)?

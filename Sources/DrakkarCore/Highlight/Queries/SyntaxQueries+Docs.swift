@@ -1,10 +1,10 @@
 extension SyntaxQueries {
-    /// PHPDoc colours inside the doc comment's italic: tags, types in the text's colour,
+    /// PHPDoc inside the doc comment's italic: tags, types in the text's colour,
     /// `$names` as variables, the method of `@method`, template names.
     ///
     /// The grammar wraps a block it cannot read whole in an error, so the patterns ask for little
-    /// structure. A type named `T` or `TKey` counts as a template wherever it stands, since the grammar cannot resolve
-    /// `@template`, a query cannot.
+    /// structure. A type named `T` or `TKey` counts as a template wherever it stands: a query cannot
+    /// resolve `@template`.
     static let phpdoc = #"""
         (tag_name) @doc-tag
         ((tag (tag_name) @_tag . (named_type) @doc-template) (#match? @_tag "template"))

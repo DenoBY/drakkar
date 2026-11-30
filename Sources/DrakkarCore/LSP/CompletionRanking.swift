@@ -10,7 +10,7 @@ package struct RankedCompletion: Sendable, Hashable {
     package var query: String
 }
 
-/// Filters and orders completion items the way a code editor does.
+/// Filters and orders completion items by how well they match the typed word.
 ///
 /// Order with a typed word: match tier (exact, prefix, camel hump, fuzzy), then whether the first
 /// letter's case matches, then names already in scope above auto-imports, recently accepted

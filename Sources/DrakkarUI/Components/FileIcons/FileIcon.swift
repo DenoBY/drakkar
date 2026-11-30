@@ -123,7 +123,7 @@ package final class FileIconView: NSView {
     package var outlineColor: RGBA {
         didSet { if outlineColor != oldValue { needsDisplay = true } }
     }
-    /// Fill inside a line icon: an excluded folder's; `nil` for none.
+    /// Fill inside a line icon: an excluded folder's dark red-brown; `nil` for none.
     package var outlineFill: RGBA? {
         didSet { if outlineFill != oldValue { needsDisplay = true } }
     }

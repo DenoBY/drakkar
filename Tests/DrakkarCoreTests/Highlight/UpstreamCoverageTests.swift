@@ -143,7 +143,7 @@ struct UpstreamCoverageTests {
         "php": [
             "name @constructor", "name @type", "named_type @type",  // a class's name is plain
             "name @module",  // a namespace is plain
-            // A backtick command is painted green on grey, a background no role has.
+            // A backtick command would need green on grey, a background no role has.
             "string_content @string",
         ],
         "ruby": operators + brackets + delimiters + [
@@ -202,7 +202,7 @@ struct UpstreamCoverageTests {
         ],
         "yaml": brackets + delimiters + [
             #""---" @punctuation.special"#, #""..." @punctuation.special"#,  // document markers are plain
-            "string_scalar @string",  // an unquoted value is plain in YAML, a quoted one a string
+            "string_scalar @string",  // an unquoted value is plain, a quoted one a string
             "tag @type", "tag_directive @attribute", "yaml_directive @attribute",  // the draft gives tags no colour
         ],
         "toml": operators + brackets + delimiters + [

@@ -403,7 +403,7 @@ package struct FileTree: Sendable {
                 rows.append(row)
                 continue
             }
-            // A chain of folders with one folder each is one row, as in the compact view.
+            // A chain of folders with one folder each is compacted into one row.
             var shown = child.path
             var name = child.entry.name
             if child.entry.link == nil {

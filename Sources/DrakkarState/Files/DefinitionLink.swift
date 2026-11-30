@@ -1,6 +1,6 @@
 import Foundation
 
-/// The ⌘-hover link of the editor, as in VS Code: while ⌘ is held over an
+/// The ⌘-hover link of the editor: while ⌘ is held over an
 /// identifier whose definition the language server knows, the identifier reads as a link.
 ///
 /// A pure state machine: the editor reports ⌘, the word under the mouse and the server's answers,

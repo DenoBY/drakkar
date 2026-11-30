@@ -3,7 +3,7 @@ import Testing
 
 @testable import DrakkarCore
 
-/// PHP, HTML and CSS coloured in Darcula.
+/// PHP, HTML and CSS coloured as in Darcula.
 @Suite struct PHPWebHighlightTests {
     /// Token texts with their roles, and the styles a query added to the role's own after a dot.
     private func spans(_ text: String, _ path: String) throws -> [String] {

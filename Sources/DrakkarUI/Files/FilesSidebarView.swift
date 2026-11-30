@@ -692,7 +692,7 @@ final class TreeCell: Surface {
         chevron.isHidden = !row.isFolder || row.isLoop
         chevron.icon = row.isExpanded ? .chevronDown : .chevronRight
         icon.content = row.isFolder ? .folder : FileIconContent(fileName: row.name)
-        // An excluded folder: a bright rim round the dark red-brown excluded-fill.
+        // An excluded folder: a bright rim round a dark red-brown fill.
         icon.outlineColor = row.excludesItself ? Theme.Color.excluded : Theme.Color.textMuted
         icon.outlineFill = row.excludesItself ? Theme.Color.excludedFill : nil
         label.stringValue = row.name

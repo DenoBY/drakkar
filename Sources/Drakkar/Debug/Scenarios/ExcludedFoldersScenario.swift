@@ -7,7 +7,7 @@ import DrakkarUI
 import Foundation
 
 /// Excluded folders of one project and of every one: Mark as excluded in a folder's menu of the Files tree draws it
-/// and keeps it in the project's preferences; Cancel exclusion lets a built-in one (`vendor`) back
+/// with a bright rim round a dark red-brown fill and keeps it in the project's preferences; Cancel exclusion lets a built-in one (`vendor`) back
 /// into this project; Settings › Files lists every project's folders and the project's own marks.
 enum ExcludedFoldersScenario {
     static let marked = "docs"

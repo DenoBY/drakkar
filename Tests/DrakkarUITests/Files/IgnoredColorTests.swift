@@ -68,7 +68,7 @@ struct IgnoredColorTests {
         #expect(treeNameColor(".idea/b.xml", excluded: true) == Theme.Color.textMuted.nsColor)
     }
 
-    @Test("An excluded folder's icon has an excluded-coloured rim round its fill")
+    @Test("An excluded folder's icon: an excluded-coloured rim round its fill")
     func excludedIcon() {
         var row = FileTreeRow(id: "vendor/", name: "vendor", depth: 0, isFolder: true, isExpanded: false, mark: nil)
         row.isExcluded = true

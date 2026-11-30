@@ -1,5 +1,5 @@
 extension SyntaxQueries {
-    /// Colours for Go: type references, package names, the receiver, calls of
+    /// Go: type references, package names, the receiver, calls of
     /// functions of the package, built-in functions as keywords; a method call keeps the text's colour.
     ///
     /// Without scopes only what the syntax tells is coloured: the package of `context.Context`, not of

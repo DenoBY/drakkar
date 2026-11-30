@@ -296,7 +296,7 @@ package nonisolated enum ReviewTreeRow: Sendable, Hashable {
     }
 }
 
-/// The tree of changed files, nested by folder and compacted as in the compact view.
+/// The tree of changed files, nested by folder, a chain of single folders compacted into one row.
 package nonisolated enum ReviewTree {
     /// Builds the rows of `files` as they are, folders before files at every level, leaving out what is
     /// inside folders whose keys are in `collapsed`.

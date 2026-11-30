@@ -1,5 +1,5 @@
 extension SyntaxQueries {
-    /// Colours for Java: Javadoc, annotations, fields, static ones and constants in
+    /// Java: Javadoc, annotations, fields, static ones and constants in
     /// italic, a static call in italic in the text's colour, `;` `,` and escapes as keywords.
     ///
     /// Without scopes a capitalised object stands for a class (`Repo.find()`, `User.MAX`) and a name in
@@ -56,7 +56,7 @@ extension SyntaxQueries {
           (#set! injection.language "javadoc"))
         """#
 
-    /// Colours for Kotlin: KDoc, annotations, properties, constants in italic,
+    /// Kotlin: KDoc, annotations, properties, constants in italic,
     /// escapes as keywords; calls keep the text's colour.
     ///
     /// A local or top-level `val` is no property here.

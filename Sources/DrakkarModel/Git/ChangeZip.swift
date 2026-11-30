@@ -102,7 +102,7 @@ package struct ZippedChange: Codable, Sendable, Hashable {
     }
 }
 
-/// Several commits' files as one list, zipping the changes of commits selected together.
+/// The files of commits selected together as one list, their changes zipped into one entry per file.
 package enum ChangeZip {
     /// Returns each file the commits change once, followed through renames from the earliest commit to the latest:
     /// from its path before the first change to its path after the last.

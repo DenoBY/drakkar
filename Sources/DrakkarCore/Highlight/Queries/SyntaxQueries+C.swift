@@ -32,7 +32,7 @@ extension SyntaxQueries {
 
     /// What C++ takes from C: its grammar extends C's.
     ///
-    /// Macros, fields and escapes in the colours of C; without scopes a name in capitals stands for a macro.
+    /// Macros, fields and escapes in their own colours; without scopes a name in capitals stands for a macro.
     private static let cShared = #"""
         [
           "#define" "#elif" "#else" "#endif" "#if" "#ifdef" "#ifndef" "#include" (preproc_directive)

@@ -32,7 +32,7 @@ struct ChangeBaseCommits: Equatable {
 }
 
 extension FilesStore {
-    /// Pause in typing after which unsaved edits go to disk on their own.
+    /// Pause in typing after which unsaved edits go to disk on their own, with no ⌘S.
     static let autosaveDelay = Duration.milliseconds(1200)
     /// Pause that folds a burst of keystrokes into one diff of the buffer.
     static let changesDelay = Duration.milliseconds(30)
