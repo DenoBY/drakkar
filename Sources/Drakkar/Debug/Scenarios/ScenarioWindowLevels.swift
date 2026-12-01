@@ -24,8 +24,31 @@ enum ScenarioWindowLevels {
         }
     }
 
+    /// True while ``uncovered(_:_:)`` holds the windows at their usual levels.
+    private static var raised = false
+
+    /// Brings the run's windows to their usual levels, `window` over the user's, while `body` runs, then puts them
+    /// back behind; the app does not become active.
+    ///
+    /// For a picture only: a page of a web view (a Markdown text) draws nothing while its window is covered.
+    static func uncovered(_ window: NSWindow, _ body: () async throws -> Void) async rethrows {
+        raised = true
+        for shown in NSApp.windows where shown.level.rawValue < NSWindow.Level.normal.rawValue {
+            shown.level = NSWindow.Level(rawValue: shown.level.rawValue - drop)
+        }
+        // Over the windows of the app in front too, which a usual level of an app behind is not.
+        window.level = .floating
+        window.orderFrontRegardless()
+        defer {
+            raised = false
+            lowerWindows()
+        }
+        try await body()
+    }
+
     /// Drops each window still at a usual level; one AppKit raised again drops again.
     private static func lowerWindows() {
+        guard !raised else { return }
         for window in NSApp.windows where window.level.rawValue >= NSWindow.Level.normal.rawValue + drop / 2 {
             window.level = NSWindow.Level(rawValue: window.level.rawValue + drop)
         }

@@ -152,8 +152,15 @@ struct ScenarioServer {
         return id
     }
 
+    /// Installs Alpine's `packages` on the server, as its admin does with apk.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when Docker or apk fails.
+    func addPackages(_ packages: [String]) async throws {
+        try await asRoot("apk add --no-cache --quiet " + packages.joined(separator: " "), timeout: .seconds(240))
+    }
+
     /// Runs `command` as root in the server's container, past its ssh (`docker exec`).
-    private func asRoot(_ command: String) async throws {
+    private func asRoot(_ command: String, timeout: Duration = .seconds(20)) async throws {
         let container = try String(contentsOf: folder.appending(path: "container"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let docker = Self.dockerPaths.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -164,7 +171,7 @@ struct ScenarioServer {
             ProcessRequest(
                 executable: docker,
                 arguments: ["exec", container, "sh", "-c", command],
-                timeout: .seconds(20)
+                timeout: timeout
             )
         )
         guard result.status == 0 else {

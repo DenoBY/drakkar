@@ -21,6 +21,10 @@ struct Scenario {
     let launches: Int
     /// Whether it connects a Linux server: `Scripts/scenarios.sh` starts one for it (`Scripts/scenario_server.sh`).
     let needsServer: Bool
+    /// How long the whole run may take, ``ScenarioRun/timeLimit`` when `nil`.
+    ///
+    /// Only a tool that waits for real agents (``Scenarios/tools``) takes longer.
+    let timeLimit: Duration?
     let body: @MainActor (ScenarioContext) async throws -> Void
 
     /// A scenario of `block` that checks `covers` and the file that declares it.
@@ -31,16 +35,20 @@ struct Scenario {
         interfaceFontSize: Double? = nil,
         launches: Int = 1,
         needsServer: Bool = false,
+        timeLimit: Duration? = nil,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
     ) {
         self.block = block
-        let own = file.range(of: "/Sources/", options: .backwards).map { String(file[$0.lowerBound...].dropFirst()) }
+        let own = file.range(of: "/Sources/", options: .backwards).map {
+            String(file[$0.lowerBound...].dropFirst())
+        }
         self.covers = covers.adding(own.map { [$0] } ?? [])
         self.summary = summary
         self.interfaceFontSize = interfaceFontSize
         self.launches = max(1, launches)
         self.needsServer = needsServer
+        self.timeLimit = timeLimit
         self.body = body
     }
 }
@@ -255,9 +263,62 @@ final class ScenarioContext {
             let drawn = root.shots.appending(path: "\(stem)-drawn.png")
             let wrote = (try? Harnesses.drawing(of: window).map { try $0.write(to: drawn) }) != nil
             let instead = wrote ? "; the window's own drawing, terminals empty, is \(drawn.lastPathComponent)" : ""
-            recorder.miss(index, message: "screencapture failed: \(reason.isEmpty ? "no message" : reason)\(instead)")
+            recorder.miss(
+                index,
+                message: "screencapture failed: \(reason.isEmpty ? "no message" : reason)\(instead)"
+            )
         } else {
             recorder.miss(index, message: "no picture within \(Self.shotLimit.components.seconds) s")
+        }
+    }
+
+    /// Films `window` for `seconds` while `actions` run, into `shots/<n>-<name>.mp4`.
+    ///
+    /// Only with `Scripts/scenarios.sh --shots`; without it only the actions run. A film that does not come is a note
+    /// in the report, not a failure.
+    ///
+    /// The request is `shots/<n>-<name>.record` holding the window number and the seconds; the script films only that
+    /// window (`Scripts/window_recording.swift`), makes `.recording` once the first frames come and `.failed` with the
+    /// error when it cannot.
+    func record(
+        _ name: String,
+        of window: NSWindow,
+        seconds: Int,
+        while actions: () async throws -> Void
+    ) async throws {
+        guard takesShots else {
+            try await actions()
+            return
+        }
+        shots += 1
+        let stem = ScenarioShot.stem(index: shots, name: launch > 1 ? "launch \(launch) \(name)" : name)
+        let index = recorder.begin("Film \(stem)", kind: .shot)
+        window.orderFrontRegardless()
+        window.displayIfNeeded()
+        let file = { (suffix: String) in self.root.shots.appending(path: "\(stem).\(suffix)") }
+        let exists = { (suffix: String) in
+            FileManager.default.fileExists(atPath: file(suffix).path(percentEncoded: false))
+        }
+        do {
+            try Data("\(window.windowNumber) \(seconds)\n".utf8).write(to: file("record.partial"))
+            try FileManager.default.moveItem(at: file("record.partial"), to: file("record"))
+        } catch {
+            recorder.miss(index, message: "request not written: \(ScenarioOutput.describe(error))")
+            try await actions()
+            return
+        }
+        _ = await ScenarioWait.until(within: .seconds(10), every: .milliseconds(50)) {
+            try check(exists("recording") || exists("failed"), "the film started", got: "not yet")
+        }
+        try await actions()
+        _ = await ScenarioWait.until(within: .seconds(seconds + 20), every: .milliseconds(200)) {
+            try check(exists("mp4") || exists("failed"), "\(stem).mp4", got: "no film")
+        }
+        if exists("mp4") {
+            recorder.pass(index, file: file("mp4").lastPathComponent)
+        } else {
+            let error = (try? String(contentsOf: file("failed"), encoding: .utf8)) ?? "no film in time"
+            recorder.miss(index, message: "window_recording: \(error.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
     }
 

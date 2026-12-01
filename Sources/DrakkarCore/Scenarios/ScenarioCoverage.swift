@@ -67,12 +67,14 @@ package struct ScenarioPlan: Sendable, Equatable {
     package let outside: [String]
 
     /// Matches `changed` against the paths of `scenarios` and the `shared` paths; `gone` are the changed
-    /// files deleted from the repository.
+    /// files deleted from the repository, `manual` the paths of runs that go by name only, which a changed
+    /// file of theirs never starts and which need no scenario of their own.
     package init(
         changed: [String],
         scenarios: [(name: String, paths: ScenarioPaths)],
         shared: ScenarioPaths,
-        gone: Set<String> = []
+        gone: Set<String> = [],
+        manual: [ScenarioPaths] = []
     ) {
         let files = Array(Set(changed.filter { !$0.isEmpty })).sorted()
         var sharedFiles: [String] = []
@@ -87,7 +89,9 @@ package struct ScenarioPlan: Sendable, Equatable {
             let owners = scenarios.filter { $0.paths.entry(covering: file) != nil }
             if !owners.isEmpty {
                 for owner in owners { covered[owner.name, default: []].append(file) }
-            } else if Self.appSources.contains(where: file.hasPrefix), !Self.isHarness(file), !gone.contains(file) {
+            } else if Self.appSources.contains(where: file.hasPrefix), !Self.isHarness(file), !gone.contains(file),
+                !manual.contains(where: { $0.entry(covering: file) != nil })
+            {
                 notCovered.append(file)
             } else {
                 outside.append(file)

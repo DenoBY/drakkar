@@ -945,7 +945,9 @@ struct HarnessLocator: AgentLocator {
         if let configuredPath, !FileManager.default.isExecutableFile(atPath: configuredPath) {
             return .notFound(configuredPath: configuredPath)
         }
-        return .found(claude)
+        // A program set in Settings runs, as with the real one: a scenario's own stand-in, or the real claude of
+        // SiteShotsScenario.
+        return .found(configuredPath.map { URL(filePath: $0) } ?? claude)
     }
 
     func forget() async {}

@@ -188,15 +188,19 @@ final class ScenarioRun {
         }
     }
 
-    /// Fails the run past ``timeLimit``; a main thread that does not answer then gets the process ended
+    /// How long this run may take: the scenario's own limit, else ``timeLimit``.
+    private var limit: Duration { scenario.timeLimit ?? Self.timeLimit }
+
+    /// Fails the run past ``limit``; a main thread that does not answer then gets the process ended
     /// from another thread.
     private func watchTheClock() {
+        let limit = limit
         Task { [weak self] in
-            try? await Task.sleep(for: Self.timeLimit)
+            try? await Task.sleep(for: limit)
             self?.timeOut()
         }
         let recorder = recorder
-        let seconds = Double(Self.timeLimit.components.seconds) + Self.mainThreadGrace
+        let seconds = Double(limit.components.seconds) + Self.mainThreadGrace
         DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
             recorder.failRun(step: recorder.runningStep ?? "end", message: "the main thread stopped answering")
             ScenarioOutput.line(recorder.report.outcomeLine)
@@ -208,7 +212,7 @@ final class ScenarioRun {
         guard !finished else { return }
         recorder.failRun(
             step: recorder.runningStep ?? "end",
-            message: "the scenario ran out of its \(Self.timeLimit.components.seconds) s"
+            message: "the scenario ran out of its \(limit.components.seconds) s"
         )
         end()
     }

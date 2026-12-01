@@ -57,7 +57,8 @@ start() {
     image=$("$docker" build -q --label "$label" --label "$owner_key=$owner" $proxies \
         -f Tests/DrakkarHostTests/Fixtures/linux-host/scenario.Dockerfile Tests/DrakkarHostTests/Fixtures/linux-host)
     printf '%s\n' "$image" >"$folder/image"
-    container=$("$docker" run -d --rm --label "$label" --label "$owner_key=$owner" -p 127.0.0.1::22 \
+    # Named as its Host in the config: a shell's prompt shows dev-1, not the container's id.
+    container=$("$docker" run -d --rm --hostname dev-1 --label "$label" --label "$owner_key=$owner" -p 127.0.0.1::22 \
         -e AUTHORIZED_KEY="$(cat "$folder/id_ed25519.pub")" "$image")
     printf '%s\n' "$container" >"$folder/container"
     # The entrypoint makes the host key, then becomes sshd.

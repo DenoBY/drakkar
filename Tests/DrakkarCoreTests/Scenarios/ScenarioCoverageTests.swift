@@ -102,6 +102,16 @@ func coverageGone() {
     #expect(result.outside == ["Sources/DrakkarUI/Window/OldStack.swift"])
 }
 
+@Test("A file of a run that goes by name only is neither run nor reported as not covered")
+func coverageManual() {
+    let tool = ScenarioPaths("Sources/Drakkar/SiteShots.swift", "Scripts/site_shots.sh")
+    let changed = ["Sources/Drakkar/SiteShots.swift", "Sources/DrakkarUI/Git/GitViews.swift"]
+    let result = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, manual: [tool])
+    #expect(result.notCovered.isEmpty)
+    #expect(result.picks.map(\.name) == ["branch-switch"])
+    #expect(result.outside == ["Sources/Drakkar/SiteShots.swift"])
+}
+
 @Test("A file listed twice or an empty line counts once")
 func coverageDuplicates() {
     let result = plan("Sources/DrakkarUI/Git/GitViews.swift", "", "Sources/DrakkarUI/Git/GitViews.swift")

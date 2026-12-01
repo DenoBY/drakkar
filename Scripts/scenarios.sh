@@ -44,6 +44,7 @@ binary=$here/$app/Contents/MacOS/Drakkar
 results=build/scenarios
 fake_claude=$here/Scripts/fake-claude.sh
 windows_tool=build/scenario-windows
+recording_tool=build/window-recording
 # The app gives up on its own after 120 s; this only catches a launch that hangs.
 time_limit=${SCENARIO_TIME_LIMIT:-180}
 
@@ -128,7 +129,7 @@ changed)
     ;;
 block)
     rows=$(listing "$(built_binary)") || exit 2
-    names=$(printf '%s\n' "$rows" | awk -F '\t' -v block="$block" '$2 == block { print $1 }')
+    names=$(printf '%s\n' "$rows" | awk -F '\t' -v block="$block" '$2 == block && $5 !~ /manual/ { print $1 }')
     if [ -z "$names" ]; then
         echo "No scenario in block $block; blocks: $(printf '%s\n' "$rows" | cut -f2 | sort -u | tr '\n' ' ')" >&2
         exit 2
@@ -138,7 +139,7 @@ block)
 esac
 if [ "$dry_run" = 1 ]; then
     if [ "$mode" = names ]; then
-        for name in ${names:-$(listing "$(built_binary)" | cut -f1)}; do echo "run   $name"; done
+        for name in ${names:-$(listing "$(built_binary)" | awk -F '\t' '$5 !~ /manual/ { print $1 }')}; do echo "run   $name"; done
     fi
     exit 0
 fi
@@ -174,6 +175,9 @@ mkdir -p build "$results"
 if [ ! -x "$windows_tool" ] || [ Scripts/scenario_windows.swift -nt "$windows_tool" ]; then
     swiftc -O Scripts/scenario_windows.swift -o "$windows_tool" || exit 2
 fi
+if [ "$shots" = 1 ] && { [ ! -x "$recording_tool" ] || [ Scripts/window_recording.swift -nt "$recording_tool" ]; }; then
+    swiftc -O -target arm64-apple-macos26.0 Scripts/window_recording.swift -o "$recording_tool" || exit 2
+fi
 if [ "$("$windows_tool")" = 0 ]; then
     echo "No window is on screen: this looks like a sandbox, where the app's windows never appear." >&2
     echo "Run Scripts/scenarios.sh outside the sandbox." >&2
@@ -191,8 +195,9 @@ set -- $names
 rows=$(listing "$(built_binary)") || exit 2
 known=$(printf '%s\n' "$rows" | cut -f1)
 if [ $# -eq 0 ]; then
+    # Every scenario but the manual ones (site-shots): those go by name only.
     # shellcheck disable=SC2086 # one name per line, none with spaces
-    set -- $known
+    set -- $(printf '%s\n' "$rows" | awk -F '\t' '$5 !~ /manual/ { print $1 }')
 fi
 for name in "$@"; do
     if ! printf '%s\n' "$known" | grep -qx "$name"; then
@@ -201,7 +206,7 @@ for name in "$@"; do
     fi
 done
 
-# What a scenario needs besides the app, the listing's fifth column: "server" or nothing.
+# What a scenario needs besides the app, the listing's fifth column, words apart: "server", "manual" (by name only).
 needs() {
     printf '%s\n' "$rows" | awk -F '\t' -v name="$1" '$1 == name { print $5 }'
 }
@@ -214,7 +219,7 @@ host_failure=""
 # Taken once, for the host and the app both: a change to the checkout while the host builds would part them.
 host_build=$(sh Scripts/build_name.sh) || exit 2
 for name in "$@"; do
-    [ "$(needs "$name")" = server ] || continue
+    case " $(needs "$name") " in *" server "*) ;; *) continue ;; esac
     # The CPU of Docker's own Linux, the server's: a shell under Rosetta would say x86_64 of this Mac.
     case $(docker version --format '{{.Server.Arch}}' 2>/dev/null) in
     arm64 | aarch64) host_archs=aarch64 ;;
@@ -348,6 +353,33 @@ take_shots() {
         # Renamed whole: the scenario must never read half a message.
         mv "$stem.error" "$stem.failed"
     done
+    # Films: <n>-<name>.record holds the window number and the seconds; Scripts/window_recording.swift films only
+    # that window, in the background while the scenario goes on, into <n>-<name>.mp4, and makes
+    # <n>-<name>.recording once its first frames come.
+    for request in "$root"/shots/*.record; do
+        [ -e "$request" ] || continue
+        stem=${request%.record}
+        read -r window seconds <"$request"
+        rm -f "$request"
+        case "$window:$seconds" in
+        *[!0-9.:]* | :* | *:)
+            echo "Recording request $request is not a window number and seconds" >"$stem.error"
+            mv "$stem.error" "$stem.failed"
+            continue
+            ;;
+        esac
+        (
+            recorded=0
+            "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" 2>"$stem.error" && recorded=1
+            if [ "$recorded" = 1 ]; then
+                mv "$stem.partial.mp4" "$stem.mp4" && rm -f "$stem.error"
+            else
+                [ -s "$stem.error" ] || echo "window_recording failed without a message" >"$stem.error"
+                cat "$stem.error" >>"$1"
+                mv "$stem.error" "$stem.failed"
+            fi
+        ) &
+    done
 }
 
 failed=0
@@ -363,7 +395,7 @@ for name in "$@"; do
     status=1
     outcome=""
     ssh_config=""
-    if [ "$(needs "$name")" = server ]; then
+    if case " $(needs "$name") " in *" server "*) true ;; *) false ;; esac; then
         # A server of its own, up before the first launch and gone after the last.
         server=$(mktemp -d "${tmp%/}/dss-XXXXXXXX") || exit 2
         if [ -n "$host_failure" ]; then
@@ -426,7 +458,7 @@ for name in "$@"; do
     # Without a launch the root still holds the scenario before.
     if [ "$launch" -gt 0 ]; then
         cp "$root/report.json" "$out/" 2>/dev/null
-        for picture in "$root"/shots/*.png; do
+        for picture in "$root"/shots/*.png "$root"/shots/*.mp4; do
             [ -e "$picture" ] && cp "$picture" "$out/"
         done
     fi

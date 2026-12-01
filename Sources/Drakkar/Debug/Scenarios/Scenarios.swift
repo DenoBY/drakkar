@@ -337,24 +337,41 @@ enum Scenarios {
     ///
     /// - Throws: ``ScenarioSetupError`` for an unknown name or a catalog that lists one twice.
     static func named(_ name: String) throws(ScenarioSetupError) -> Scenario {
-        guard catalog.problems.isEmpty else { throw .brokenCatalog(catalog.problems) }
-        guard let scenario = catalog[name] else { throw .unknownScenario(name, known: catalog.names) }
+        let problems = catalog.problems + tools.problems
+        guard problems.isEmpty else { throw .brokenCatalog(problems) }
+        guard let scenario = catalog[name] ?? tools[name] else {
+            throw .unknownScenario(name, known: catalog.names + tools.names)
+        }
         return scenario
     }
 
-    /// One line per scenario: its name, block, summary, covered paths and what it needs (`server`, or nothing), a tab
-    /// between them and a space between the paths.
+    /// Runs that check nothing and go only by name.
+    ///
+    /// Never in a full run, `--block` or `--changed`: they drive the real Claude Code, which costs the user's account
+    /// and minutes. Listed with ``manual`` in the fifth column.
+    static let tools = ScenarioCatalog<Scenario>([
+        ("site-shots", SiteShotsScenario.scenario)
+    ])
+
+    /// The fifth column of ``listing`` for a run of ``tools``.
+    static let manual = "manual"
+
+    /// One line per scenario: its name, block, summary, covered paths and what it needs (`server`, ``manual``, both
+    /// or nothing), a tab between them and a space between the paths.
     static var listing: String {
-        catalog.names.compactMap { name in
-            catalog[name].map { scenario in
-                [
-                    name, scenario.block.rawValue, scenario.summary, scenario.covers.entries.joined(separator: " "),
-                    scenario.needsServer ? "server" : "",
-                ]
-                .joined(separator: "\t")
-            }
+        let rows = catalog.names.compactMap { name in
+            catalog[name].map { row(name, $0, needs: $0.needsServer ? "server" : "") }
         }
-        .joined(separator: "\n")
+        let manualRows = tools.names.compactMap { name in
+            tools[name].map { row(name, $0, needs: $0.needsServer ? "server \(manual)" : manual) }
+        }
+        return (rows + manualRows).joined(separator: "\n")
+    }
+
+    /// One line of ``listing``.
+    private static func row(_ name: String, _ scenario: Scenario, needs: String) -> String {
+        [name, scenario.block.rawValue, scenario.summary, scenario.covers.entries.joined(separator: " "), needs]
+            .joined(separator: "\t")
     }
 
     /// Prints ``listing``, the plan for the changed files on stdin or the run's private ssh folder when the environment
@@ -383,7 +400,8 @@ enum Scenarios {
         let scenarios = catalog.names.compactMap { name in catalog[name].map { (name: name, paths: $0.covers) } }
         let changed = input.components(separatedBy: "\n").filter { !$0.isEmpty }
         let gone = Set(changed.filter { !FileManager.default.fileExists(atPath: $0) })
-        let plan = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, gone: gone)
+        let toolPaths = tools.names.compactMap { tools[$0]?.covers }
+        let plan = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, gone: gone, manual: toolPaths)
         ScenarioOutput.line(plan.lines.joined(separator: "\n"))
         return 0
     }
@@ -400,7 +418,8 @@ enum Scenarios {
 
     /// Covered paths missing from the current folder: a folder entry must be a folder, a file entry a file.
     private static var missingPaths: [String] {
-        let owners = [("shared", shared)] + catalog.names.compactMap { name in catalog[name].map { (name, $0.covers) } }
+        let owners =
+            [("shared", shared)] + catalog.names.compactMap { name in catalog[name].map { (name, $0.covers) } }
         return owners.flatMap { owner, paths in
             paths.entries.compactMap { entry in
                 var isFolder: ObjCBool = false
@@ -457,7 +476,8 @@ enum FakeClaude {
     static func program(at file: URL, variables: [String: String]) throws -> String {
         let fakeClaude = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? ""
         let assignments = variables.sorted { $0.key < $1.key }.map { "\($0.key)=\(quoted($0.value))" }
-        let script = "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(quoted(fakeClaude)) \"$@\"\n"
+        let script =
+            "#!/bin/sh\nexec /usr/bin/env \(assignments.joined(separator: " ")) \(quoted(fakeClaude)) \"$@\"\n"
         try Data(script.utf8).write(to: file)
         let path = file.path(percentEncoded: false)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
@@ -478,7 +498,11 @@ extension ScenarioContext {
             user.openFromFinder(repo)
         } expect: {
             let project = try ui.project(at: repo)
-            try check(project.repository.isGit, "\(repo.lastPathComponent) read as git", got: "\(project.repository)")
+            try check(
+                project.repository.isGit,
+                "\(repo.lastPathComponent) read as git",
+                got: "\(project.repository)"
+            )
             try check(project.main.branch != nil, "the branch of the main checkout read", got: "not yet")
             window = try ui.projectWindow(of: repo)
         }
