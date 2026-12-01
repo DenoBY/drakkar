@@ -246,11 +246,16 @@ package final class FlowsPageState {
         if case .skill(let skill) = line.kind, skill.isFolder { showRows(downTo: "", of: line.id, in: flow) }
     }
 
-    /// Opens an empty line of `addition` in `flow`, inside set `set` when one is given.
-    package func add(_ addition: FlowAddition, to flow: String, set: String? = nil) {
+    /// Opens an empty line of `addition` in `flow`, inside set `set` when one is given; a "Command when it finishes"
+    /// line under `role`.
+    package func add(_ addition: FlowAddition, to flow: String, set: String? = nil, role: String? = nil) {
         select(nil)
         var line = FlowsPage.blank(addition, id: FlowsPage.draftID)
         line.set = set
+        if let role, case .roleDone(var done) = line.kind {
+            done.role = role
+            line.kind = .roleDone(done)
+        }
         draft = Draft(flow: flow, addition: addition, line: line)
         // A new line deleted before keeps no hold on this one.
         removed.remove(FlowLineRef(flow: flow, line: FlowsPage.draftID))

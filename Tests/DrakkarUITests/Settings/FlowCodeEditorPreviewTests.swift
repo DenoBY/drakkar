@@ -572,7 +572,7 @@ struct FlowCodeEditorPageTests {
     @Test(
         "A line's own text has the preview when it reads as prose",
         arguments: [
-            (FlowAddition.rule, true), (.ruleWhenFits, true), (.skill, true), (.role, true),
+            (FlowAddition.rule, true), (.ruleWhenFits, true), (.skill, true), (.role, true), (.roleDone, false),
             (.toolCheck, false), (.finishCheck, false), (.messageCommand, false), (.rawHook, false),
         ]
     )

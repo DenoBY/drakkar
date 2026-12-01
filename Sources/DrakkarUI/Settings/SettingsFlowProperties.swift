@@ -168,6 +168,22 @@ struct FlowLineProperties: View {
                     line.kind = .finishCheck(edited)
                 }
             }
+        case .roleDone(let done):
+            select(
+                "when",
+                options: roles.map {
+                    SettingsOption(id: $0.id, label: "When \(FlowsPage.roleTitle($0.id, in: flow)) finishes")
+                },
+                selected: done.role,
+                width: FlowsSettingsMetrics.selectWidth
+            ) { id in
+                // The line moves under the role picked, into its set.
+                change { line in
+                    guard case .roleDone(var edited) = line.kind else { return }
+                    edited.role = id
+                    line.kind = .roleDone(edited)
+                }
+            }
         default:
             words(FlowsPage.when(of: line, in: flow, dialect: model.app.flows.dialect))
         }

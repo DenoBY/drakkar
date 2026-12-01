@@ -136,12 +136,33 @@ struct FlowsPageTests {
         )
     }
 
+    @Test("A new Command when it finishes goes under the role selected or its finish line's role, else the first role")
+    func roleForNewFinish() {
+        let flow = Flow(
+            slug: "f",
+            name: "F",
+            lines: [
+                FlowLine(id: "rule", title: "", kind: .rule(text: "")),
+                FlowLine(id: "reviewer", title: "", kind: .role(FlowRole(callItFor: "", instructions: ""))),
+                FlowLine(id: "worker", title: "", kind: .role(FlowRole(callItFor: "", instructions: ""))),
+                FlowLine(id: "tests", title: "", kind: .roleDone(FlowRoleDone(role: "worker", command: "swift test"))),
+            ]
+        )
+        #expect(FlowsPage.roleForNewFinish(in: flow, selected: .line("worker")) == "worker")
+        #expect(FlowsPage.roleForNewFinish(in: flow, selected: .line("tests")) == "worker")
+        #expect(FlowsPage.roleForNewFinish(in: flow, selected: .line("rule")) == "reviewer")
+        #expect(FlowsPage.roleForNewFinish(in: flow, selected: nil) == "reviewer")
+        #expect(
+            FlowsPage.roleForNewFinish(in: Flow(slug: "g", name: "G", lines: [flow.lines[0]]), selected: nil) == nil
+        )
+    }
+
     @Test("+ Add opens an empty line of a kind; saving names its file after the title, unique in the flow")
     func newLines() {
         #expect(
             FlowAddition.allCases.map(\.label) == [
-                "Rule", "Rule when it fits", "Skill", "Role", "Check before tool", "Check before finishing",
-                "Command on each message", "Hook",
+                "Rule", "Rule when it fits", "Skill", "Role", "Command when it finishes", "Check before tool",
+                "Check before finishing", "Command on each message", "Hook",
             ]
         )
         let role = FlowsPage.blank(.role, id: FlowsPage.draftID)

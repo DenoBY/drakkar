@@ -5,7 +5,7 @@ import Foundation
 
 /// A kind of line the page's + Add menu creates, empty and selected, in the menu's order.
 package enum FlowAddition: CaseIterable, Sendable, Hashable {
-    case rule, ruleWhenFits, skill, role, toolCheck, finishCheck, messageCommand, rawHook
+    case rule, ruleWhenFits, skill, role, roleDone, toolCheck, finishCheck, messageCommand, rawHook
 
     /// The menu item's words, the kind's own name.
     package var label: String {
@@ -19,7 +19,7 @@ package enum FlowAddition: CaseIterable, Sendable, Hashable {
         case .skill: "skill"
         case .messageCommand, .toolCheck: "command"
         case .role: "role"
-        case .finishCheck: "check"
+        case .roleDone, .finishCheck: "check"
         case .rawHook: "hook"
         }
     }
@@ -168,6 +168,20 @@ package enum FlowsPage {
         }
     }
 
+    /// The role a new "Command when it finishes" line goes under: the role selected, or the role of the finish line
+    /// selected; else the flow's first role; `nil` in a flow without roles.
+    package static func roleForNewFinish(in flow: Flow, selected: FlowSelection?) -> String? {
+        let roles = flow.lines.compactMap { line -> String? in
+            guard case .role = line.kind, line.id != draftID else { return nil }
+            return line.id
+        }
+        if let id = selected?.line, let line = flow.line(id) {
+            if case .role = line.kind, roles.contains(id) { return id }
+            if case .roleDone(let done) = line.kind, roles.contains(done.role) { return done.role }
+        }
+        return roles.first
+    }
+
     /// The title of the role line `id`, or the id when the flow has no such role.
     package static func roleTitle(_ id: String, in flow: Flow) -> String {
         guard let line = flow.line(id), !line.title.isEmpty else { return id }
@@ -220,6 +234,8 @@ package enum FlowsPage {
             case .skill: .skill(FlowSkill(name: id, when: "", body: ""))
             case .messageCommand: .messageCommand(FlowCommand(command: "", timeLimit: .seconds(10)))
             case .role: .role(FlowRole(callItFor: "", instructions: ""))
+            // Its role is the one it goes under, which the page sets.
+            case .roleDone: .roleDone(FlowRoleDone(role: "", command: "", timeLimit: .seconds(300)))
             case .finishCheck:
                 .finishCheck(FlowFinishCheck(condition: .filesChanged, action: .command(""), timeLimit: .seconds(300)))
             case .toolCheck:

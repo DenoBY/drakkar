@@ -719,6 +719,9 @@ enum FlowSetsScenario {
             for item in ["Rule", "Rule when it fits", "Skill", "Role", "Hook"] {
                 _ = try s.ui.accessibleButton(item, in: settings)
             }
+            // A role's finish line lives in its role's set.
+            let finish = "Command when it finishes"
+            try s.check(s.ui.accessibleButtons(finish, in: settings).isEmpty, "no \(finish)", got: "there is one")
             // Sets hold no sets: no Set besides the line's field.
             try ScenarioCheckFailure.requireEqual(
                 s.ui.accessibleButtons("Set", in: settings).count,
@@ -752,6 +755,7 @@ enum FlowSetsScenario {
             try s.check(s.ui.showsText(head, in: settings), "the head \(head)", got: "not there")
             _ = try s.ui.accessibleButton("Rule", in: settings)
             try s.check(s.ui.accessibleButtons("Set", in: settings).count == 1, "Set in the menu", got: "not there")
+            _ = try s.ui.accessibleButton("Command when it finishes", in: settings)
         }
         await s.shot("add-menu-set-selected", of: settings)
 

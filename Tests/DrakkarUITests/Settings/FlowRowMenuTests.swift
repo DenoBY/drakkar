@@ -137,6 +137,39 @@ struct FlowRowMenuTests {
         #expect(state.draft == nil)
     }
 
+    @Test("Command when it finishes follows Role in + Add, greyed with a note without a role, never in a set's menu")
+    func finishItem() throws {
+        func item(hasRoles: Bool?) -> SettingsMenuItem? {
+            let items = FlowAddMenu.items(header: nil, product: "Claude Code", withSet: true, hasRoles: hasRoles)
+            return items.first { $0.label == "Command when it finishes" }
+        }
+        let labels = FlowAddMenu.items(header: nil, product: "Claude Code", withSet: true, hasRoles: true).map(\.label)
+        let role = try #require(labels.firstIndex(of: "Role"))
+        #expect(labels[role + 1] == "Command when it finishes")
+        #expect(item(hasRoles: true)?.isEnabled == true)
+        #expect(item(hasRoles: true)?.note == nil)
+        #expect(item(hasRoles: false)?.isEnabled == false)
+        #expect(item(hasRoles: false)?.note == "add a role first")
+        #expect(item(hasRoles: nil) == nil)
+        #expect(try !addToSet().contains { $0.label == "Command when it finishes" })
+    }
+
+    @Test("Command when it finishes opens under the role given, in no set of its own; without a role it adds nothing")
+    func finishLands() throws {
+        let items = FlowAddMenu.items(header: nil, product: "Claude Code", withSet: true, hasRoles: true)
+        let id = try #require(items.first { $0.label == "Command when it finishes" }?.id)
+        let state = FlowsPageState(reservedNames: [])
+        state.select(.set("swift"))
+        #expect(FlowTreeView.add(id, to: "f", role: "worker", state: state) == .line(FlowsPage.draftID))
+        #expect(
+            state.draft?.line.kind == .roleDone(FlowRoleDone(role: "worker", command: "", timeLimit: .seconds(300)))
+        )
+        #expect(state.draft?.line.set == nil)
+        let without = FlowsPageState(reservedNames: [])
+        #expect(FlowTreeView.add(id, to: "f", state: without) == nil)
+        #expect(without.draft == nil)
+    }
+
     @Test("A line picked in + Add goes to the top level of the flow, with a set or a line of a set selected")
     func addButtonLands() {
         let items = FlowAddMenu.items(header: "Add to F", product: "Claude Code", withSet: true)

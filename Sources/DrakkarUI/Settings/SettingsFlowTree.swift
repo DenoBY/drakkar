@@ -152,24 +152,32 @@ struct FlowTreeView: View {
 
     private var addItems: [SettingsMenuItem] {
         let name = flow.name.isEmpty ? flow.slug : flow.name
-        return FlowAddMenu.items(header: "Add to \(name)", product: model.app.flows.dialect.product, withSet: true)
+        return FlowAddMenu.items(
+            header: "Add to \(name)",
+            product: model.app.flows.dialect.product,
+            withSet: true,
+            hasRoles: FlowsPage.roleForNewFinish(in: flow, selected: nil) != nil
+        )
     }
 
     private func add(_ id: String) {
         model.openMenu = nil
-        if let row = Self.add(id, to: flow.slug, state: state) { ui.renaming = row }
+        let role = FlowsPage.roleForNewFinish(in: flow, selected: state.selection)
+        if let row = Self.add(id, to: flow.slug, role: role, state: state) { ui.renaming = row }
     }
 
-    /// Adds what item `id` of + Add names at the top level of a flow, whatever the tree has selected: a set's own
-    /// menu adds into the set.
+    /// Adds what item `id` of + Add names at the top level of a flow, whatever the tree has selected.
+    ///
+    /// A set's own menu adds into the set. A "Command when it finishes" line goes under `role`, in its set.
     ///
     /// - Parameters:
     ///   - id: The item picked.
     ///   - flow: The slug of the flow.
+    ///   - role: The role a "Command when it finishes" line goes under (``FlowsPage/roleForNewFinish(in:selected:)``).
     ///   - state: The page, which keeps the new line or set until it is named.
     /// - Returns: The new row, whose name takes the keyboard; `nil` for an item that adds nothing.
-    static func add(_ id: String, to flow: String, state: FlowsPageState) -> FlowSelection? {
-        FlowAddMenu.add(id, into: nil, of: flow, state: state)
+    static func add(_ id: String, to flow: String, role: String? = nil, state: FlowsPageState) -> FlowSelection? {
+        FlowAddMenu.add(id, into: nil, of: flow, role: role, state: state)
     }
 }
 
@@ -184,11 +192,22 @@ enum FlowAddMenu {
     ///   - header: The caps heading over the items; `nil` for none.
     ///   - product: The agent's program, whose events Hook takes.
     ///   - withSet: Whether Set ends the menu; a set's menu leaves it out, as sets hold no sets.
+    ///   - hasRoles: Whether the flow has a role for Command when it finishes, greyed with a note without one; `nil`
+    ///     leaves the item out, as a set's menu does: the line lives in the set of its role.
     /// - Returns: The items, top to bottom.
-    static func items(header: String?, product: String, withSet: Bool) -> [SettingsMenuItem] {
+    static func items(header: String?, product: String, withSet: Bool, hasRoles: Bool? = nil) -> [SettingsMenuItem] {
         let head = header.map { [SettingsMenuItem(id: "head", label: $0, isHeader: true)] } ?? []
-        let kinds = FlowAddition.allCases.enumerated().filter { $0.element != .rawHook }.map { index, addition in
-            SettingsMenuItem(id: "\(index)", label: addition.label, icon: FlowIcon.of(addition))
+        let kinds = FlowAddition.allCases.enumerated().compactMap { index, addition -> SettingsMenuItem? in
+            var item = SettingsMenuItem(id: "\(index)", label: addition.label, icon: FlowIcon.of(addition))
+            switch addition {
+            case .rawHook: return nil
+            case .roleDone:
+                guard let hasRoles else { return nil }
+                item.isEnabled = hasRoles
+                item.note = hasRoles ? nil : "add a role first"
+            default: break
+            }
+            return item
         }
         let hook = SettingsMenuItem(
             id: hookItem,
@@ -207,9 +226,16 @@ enum FlowAddMenu {
     ///   - id: The item picked.
     ///   - set: The set a new line goes into; `nil` for the top level.
     ///   - flow: The slug of the flow.
+    ///   - role: The role a "Command when it finishes" line goes under; without one there is none to add.
     ///   - state: The page, which keeps the new line or set until it is named.
     /// - Returns: The new row, whose name takes the keyboard; `nil` for an item that adds nothing.
-    static func add(_ id: String, into set: String?, of flow: String, state: FlowsPageState) -> FlowSelection? {
+    static func add(
+        _ id: String,
+        into set: String?,
+        of flow: String,
+        role: String? = nil,
+        state: FlowsPageState
+    ) -> FlowSelection? {
         switch id {
         case setItem:
             state.addSet(to: flow)
@@ -219,7 +245,14 @@ enum FlowAddMenu {
             return .line(FlowsPage.draftID)
         default:
             guard let index = Int(id), FlowAddition.allCases.indices.contains(index) else { return nil }
-            state.add(FlowAddition.allCases[index], to: flow, set: set)
+            let addition = FlowAddition.allCases[index]
+            if addition == .roleDone {
+                // It lives in its role's set, never one of its own.
+                guard let role else { return nil }
+                state.add(addition, to: flow, role: role)
+            } else {
+                state.add(addition, to: flow, set: set)
+            }
             return .line(FlowsPage.draftID)
         }
     }
