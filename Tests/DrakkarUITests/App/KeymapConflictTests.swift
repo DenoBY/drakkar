@@ -178,6 +178,18 @@ struct KeymapConflictTests {
         #expect(push.keyEquivalentModifierMask == [.shift, .command])
     }
 
+    @Test("The default keymap gives a command item Keymap's key, whatever key the item was made with")
+    func applyDefaults() {
+        let menu = NSMenu()
+        let review = item("Review", "showReview:", "4")
+        let files = item("Files", "showFiles:", "5")
+        [review, files].forEach(menu.addItem)
+
+        Keymap.apply([:], to: menu)
+        #expect(review.keyEquivalent.isEmpty)
+        #expect(Shortcut(menuItem: files) == Shortcut("⇧⌘E"))
+    }
+
     @Test("A menu item's uppercase key reads as Shift with it")
     func menuItemShortcut() {
         #expect(Shortcut(menuItem: item("Reopen", "reopen:", "T")) == Shortcut("⇧⌘T"))

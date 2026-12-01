@@ -57,7 +57,7 @@ enum KeymapSearchScenario {
         } expect: {
             try requireText(press, in: window, s: s)
             try requireText("Esc cancel", in: window, s: s)
-            try requireRow("Settings", keys: "⌘,", in: window, s: s)
+            try requireRow("Settings…", keys: "⌘,", in: window, s: s)
         }
         await s.shot("recording", of: window)
 
@@ -68,7 +68,7 @@ enum KeymapSearchScenario {
             try requireText("Esc close", in: window, s: s)
             try requireRow("Commit…", keys: "⌘K", in: window, s: s)
             try requireNoRow("Push…", in: window, s: s)
-            try requireNoRow("Settings", in: window, s: s)
+            try requireNoRow("Settings…", in: window, s: s)
         }
         await s.shot("found", of: window)
 
@@ -158,7 +158,7 @@ enum KeymapSearchScenario {
         try await s.step("Click ×: the whole list is back") {
             try s.user.press(try s.ui.accessibleButton("Clear", in: window))
         } expect: {
-            try requireRow("Settings", keys: "⌘,", in: window, s: s)
+            try requireRow("Settings…", keys: "⌘,", in: window, s: s)
             try requireRow("Push…", keys: "⇧⌘K", in: window, s: s)
         }
 

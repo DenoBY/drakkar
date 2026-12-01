@@ -283,11 +283,11 @@ package enum Keymap {
         + ViewerZoomCommand.allCases.map(\.command) + FindOptionCommand.allCases.map(\.command)
 
     private static let menuCommands: [KeyCommand] = [
-        KeyCommand(id: "settings", name: "Settings", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
-        KeyCommand(id: "open", name: "Open folder", group: "WINDOW", defaultKeys: "", selector: "openFolder:"),
+        KeyCommand(id: "settings", name: "Settings…", group: "WINDOW", defaultKeys: "⌘,", selector: "openSettings:"),
+        KeyCommand(id: "open", name: "Open folder…", group: "WINDOW", defaultKeys: "", selector: "openFolder:"),
         KeyCommand(
             id: "openProject",
-            name: "Open a project",
+            name: "Open project…",
             group: "WINDOW",
             defaultKeys: "",
             selector: "openProjectPicker:"
@@ -340,28 +340,28 @@ package enum Keymap {
         KeyCommand(id: "files", name: "Files", group: "WINDOW", defaultKeys: "⇧⌘E", selector: "showFiles:"),
         KeyCommand(
             id: "addToBacklog",
-            name: "Add to backlog",
+            name: "Add to backlog…",
             group: "WINDOW",
             defaultKeys: "⇧⌘B",
             selector: "addToBacklog:"
         ),
         KeyCommand(
             id: "openFile",
-            name: "Open file",
+            name: "Open file…",
             group: "WINDOW",
             defaultKeys: "⇧⌘O",
             selector: "openFileQuickly:"
         ),
         KeyCommand(
             id: "findInFiles",
-            name: "Find in files",
+            name: "Find in files…",
             group: "WINDOW",
             defaultKeys: "⇧⌘F",
             selector: "findInFiles:"
         ),
         KeyCommand(
             id: "replaceInFile",
-            name: "Replace",
+            name: "Replace…",
             group: "WINDOW",
             defaultKeys: "⌘R",
             selector: "replaceInFile:"
@@ -373,7 +373,7 @@ package enum Keymap {
             defaultKeys: "⌥⌘P",
             selector: "cycleMarkdownView:"
         ),
-        KeyCommand(id: "newTab", name: "New tab", group: "TABS & PANES", defaultKeys: "⌘T", selector: "newTab:"),
+        KeyCommand(id: "newTab", name: "New tab…", group: "TABS & PANES", defaultKeys: "⌘T", selector: "newTab:"),
         KeyCommand(
             id: "reopen",
             name: "Reopen closed tab",
@@ -390,19 +390,25 @@ package enum Keymap {
         ),
         KeyCommand(
             id: "newWorkspaceOptions",
-            name: "New workspace with options",
+            name: "New workspace with options…",
             group: "TABS & PANES",
             defaultKeys: "⇧⌘N",
             selector: "newWorkspaceWithOptions:"
         ),
         KeyCommand(
             id: "splitr",
-            name: "Split right",
+            name: "Split right…",
             group: "TABS & PANES",
             defaultKeys: "⌘D",
             selector: "splitRight:"
         ),
-        KeyCommand(id: "splitd", name: "Split down", group: "TABS & PANES", defaultKeys: "⇧⌘D", selector: "splitDown:"),
+        KeyCommand(
+            id: "splitd",
+            name: "Split down…",
+            group: "TABS & PANES",
+            defaultKeys: "⇧⌘D",
+            selector: "splitDown:"
+        ),
         KeyCommand(
             id: "movePaneToNewTab",
             name: "Move pane to new tab",
