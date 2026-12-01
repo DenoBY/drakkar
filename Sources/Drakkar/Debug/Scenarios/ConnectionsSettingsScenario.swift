@@ -372,7 +372,11 @@ enum ConnectionsSettingsScenario {
             try s.check(rows > lines, "more rows than the \(lines) lines", got: "\(rows)")
             let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
             let shown = scroll.contentView.bounds.height
-            try s.check(editor.frame.height <= shown, "all \(rows) rows in \(shown) pt", got: "\(editor.frame.height) pt")
+            try s.check(
+                editor.frame.height <= shown,
+                "all \(rows) rows in \(shown) pt",
+                got: "\(editor.frame.height) pt"
+            )
         }
         await s.shot("config-wrapped", of: settings)
         try await s.step("Widen Settings back") {
