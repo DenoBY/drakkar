@@ -402,7 +402,7 @@ final class GitLogPanel: FlippedView {
         let filters = store.filters
         let isMultiRepo = store.isMultiRepo
         updateSelection()
-        tree.show(rows: isMultiRepo ? projectTreeRows() : treeRows(), selected: selection.keys)
+        tree.show(rows: isMultiRepo ? projectTreeRows() : treeRows(), selection: selection)
         projectChip.isHidden = !isMultiRepo
         projectChip.show(value: Self.projectsName(filters.projects), isOpen: openChip === projectChip)
         branchChip.show(value: Self.branchesName(filters.branches), isOpen: openChip === branchChip)
@@ -500,7 +500,7 @@ final class GitLogPanel: FlippedView {
     /// The branch tree of a folder of several repositories: each project with its branch, opening to its
     /// local branches and Remote.
     private func projectTreeRows() -> [BranchTree.Row] {
-        var rows = [BranchTree.Row(title: "HEAD of each project", depth: 0, icon: nil, ref: nil)]
+        var rows = [BranchTree.Row.head("HEAD of each project")]
         for logProject in store.projects {
             let name = logProject.name
             let key = Self.projectGroup + name
@@ -555,7 +555,7 @@ final class GitLogPanel: FlippedView {
 
     private func treeRows() -> [BranchTree.Row] {
         let refs = store.refs
-        var rows = [BranchTree.Row(title: "HEAD (current branch)", depth: 0, icon: nil, ref: nil)]
+        var rows = [BranchTree.Row.head("HEAD (current branch)")]
         let locals = refs.filter { $0.kind == .local }
         // Favourites lead Local and Remote under their full name, out of their folder, as in the branch menu.
         if !locals.isEmpty {
@@ -685,10 +685,15 @@ final class GitLogPanel: FlippedView {
         return row
     }
 
-    /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one.
+    /// A click on a branch row: picks one branch, ⇧ picks a range, ⌘ adds or removes one; HEAD is picked alone.
     ///
     /// ⇧ picks the range from the last branch clicked. Every click leaves the log as it is: a double-click filters.
     private func click(_ row: BranchTree.Row, modifiers: NSEvent.ModifierFlags) {
+        if row.isHead {
+            selection.pickHead()
+            render()
+            return
+        }
         guard let key = row.key else { return }
         if modifiers.contains(.shift), selection.anchor != nil {
             selection.extend(to: key, shown: tree.shownBranches)
@@ -702,10 +707,17 @@ final class GitLogPanel: FlippedView {
 
     /// A double-click on a branch row: adds the branch to the Branch filter and leaves it picked alone.
     ///
-    /// The selection stays on the row, even when the filter holds the branch for every project.
+    /// The selection stays on the row, even when the filter holds the branch for every project. HEAD's row adds
+    /// `HEAD` of every project: the filter follows a checkout.
     private func doubleClick(_ row: BranchTree.Row) {
-        guard let key = row.key, let ref = row.ref else { return }
-        selection.pick(key)
+        guard let ref = row.ref else { return }
+        if row.isHead {
+            selection.pickHead()
+        } else if let key = row.key {
+            selection.pick(key)
+        } else {
+            return
+        }
         store.addBranch(LogBranch(ref: ref, project: row.project))
         followedFilter = store.filters.branches
         render()
@@ -1447,6 +1459,15 @@ package final class BranchTree: FlippedView {
         /// The branch of a branch row, which the right click can make a favourite.
         var branch: BranchRef?
         var isFavourite = false
+        /// The HEAD row on top: picked and filtered by as a branch, without a branch's menu.
+        var isHead = false
+
+        /// The HEAD row on top, which filters by `HEAD`.
+        static func head(_ title: String) -> Row {
+            var row = Row(title: title, depth: 0, icon: nil, ref: LogBranch.head)
+            row.isHead = true
+            return row
+        }
 
         /// The branch of a branch row as the selection keeps it; `nil` for HEAD, groups, folders and projects.
         var key: BranchKey? {
@@ -1454,16 +1475,17 @@ package final class BranchTree: FlippedView {
         }
     }
 
-    /// A click on a branch row, with the ⇧ and ⌘ it was made with.
+    /// A click on a branch row or the HEAD row, with the ⇧ and ⌘ it was made with.
     var onClickBranch: ((Row, NSEvent.ModifierFlags) -> Void)?
-    /// The second click of a double-click on a branch row, made without ⇧ and ⌘; the first came as a click.
+    /// The second click of a double-click on a branch row or the HEAD row, made without ⇧ and ⌘; the first came as
+    /// a click.
     var onDoubleClickBranch: ((Row) -> Void)?
     var onToggleGroup: ((String) -> Void)?
     /// A right click on a branch row.
     var onMenu: ((Row) -> Void)?
     private var views: [TreeRowView] = []
     private var width: CGFloat = 0
-    private var shown: (rows: [Row], selected: Set<BranchKey>)?
+    private var shown: (rows: [Row], selection: BranchTreeSelection)?
 
     /// The branches of the rows shown, top to bottom: what a ⇧-click's range runs over.
     var shownBranches: [BranchKey] {
@@ -1490,22 +1512,26 @@ package final class BranchTree: FlippedView {
         }
     }
 
-    func show(rows: [Row], selected: Set<BranchKey>) {
+    func show(rows: [Row], selection: BranchTreeSelection) {
         // The panel renders on every key typed in its search; the branches rarely change.
-        if let shown, shown.rows == rows, shown.selected == selected { return }
-        shown = (rows, selected)
+        if let shown, shown.rows == rows, shown.selection == selection { return }
+        shown = (rows, selection)
         views.forEach { $0.removeFromSuperview() }
-        let picked = rows.map { row in row.key.map(selected.contains) ?? false }
+        let picked = rows.map { row in
+            row.isHead ? selection.isHeadPicked : row.key.map(selection.keys.contains) ?? false
+        }
         let corners = Self.selectionCorners(picked)
         views = rows.indices.map { index in
             let row = rows[index]
             let view = TreeRowView(row: row, isSelected: picked[index], corners: corners[index])
             view.onPress = { [weak self] modifiers in
                 if let group = row.group { self?.onToggleGroup?(group) }
-                if row.key != nil { self?.onClickBranch?(row, modifiers) }
+                if row.key != nil || row.isHead { self?.onClickBranch?(row, modifiers) }
+            }
+            if row.branch != nil || row.isHead {
+                view.onDoubleClick = { [weak self] in self?.onDoubleClickBranch?(row) }
             }
             if row.branch != nil {
-                view.onDoubleClick = { [weak self] in self?.onDoubleClickBranch?(row) }
                 view.onMenu = { [weak self] in self?.onMenu?(row) }
             }
             addSubview(view)
@@ -1537,11 +1563,21 @@ struct BranchTreeSelection: Equatable {
     private(set) var keys: Set<BranchKey> = []
     /// Where a ⇧-click's range starts: the branch last clicked or ⌘-clicked.
     private(set) var anchor: BranchKey?
+    /// The HEAD row is picked, always alone: it is no branch to delete with others.
+    private(set) var isHeadPicked = false
 
     /// A click or a right click on an unpicked branch: that branch alone.
     mutating func pick(_ key: BranchKey) {
         keys = [key]
         anchor = key
+        isHeadPicked = false
+    }
+
+    /// A click on the HEAD row, with or without ⇧ and ⌘: that row alone.
+    mutating func pickHead() {
+        keys = []
+        anchor = nil
+        isHeadPicked = true
     }
 
     /// A ⇧-click: the branches shown from the anchor to `key`, both in; the anchor stays.
@@ -1563,6 +1599,7 @@ struct BranchTreeSelection: Equatable {
     mutating func toggle(_ key: BranchKey) {
         if keys.remove(key) == nil { keys.insert(key) }
         anchor = key
+        isHeadPicked = false
     }
 
     /// Drops the branches no longer in the repositories, after a reload.
@@ -1611,7 +1648,7 @@ private final class TreeRowView: ClickableSurface {
             )
         icon = row.icon.map { GitIconView($0, color: Theme.Color.textMuted) }
         let color =
-            isSelected || row.isProject || (row.ref == nil && row.group == nil && row.icon == nil)
+            isSelected || row.isProject || row.isHead
             ? Theme.Color.textPrimary : Theme.Color.textBody
         title = TextLabel(row.title, style: DesignTokens.Text.small, color: color)
         if row.isProject { title.font = DesignTokens.Text.title.resized(to: DesignTokens.Text.small.size) }

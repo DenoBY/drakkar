@@ -157,7 +157,7 @@ extension GitLogStore {
         read.refs = try await git.refs(in: folder)
         read.remotes = try await details.remotes(in: folder)
         if var query {
-            let held = branches.filter { name in read.refs.contains { $0.name == name } }
+            let held = Self.held(branches, in: read.refs)
             if !held.isEmpty { query.scope = .revisions(held) }
             if branches.isEmpty || !held.isEmpty { read.log = try await git.log(query, in: folder) }
         }

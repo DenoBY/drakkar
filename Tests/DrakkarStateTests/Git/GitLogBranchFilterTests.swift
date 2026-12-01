@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -25,6 +26,15 @@ struct GitLogBranchFilterTests {
         #expect(log.filters.branches == [main, topic])
         #expect(GitLogStore.query(for: log.filters.gitSide, now: Date()).scope == .revisions(["main", "topic"]))
         withExtendedLifetime(harness) {}
+    }
+
+    @Test("HEAD in the filter is read with the branches the repository still has, as no ref list names it")
+    func head() {
+        let refs = ["main", "topic"].map {
+            BranchRef(name: $0, fullName: "refs/heads/\($0)", kind: .local, target: "abc")
+        }
+        #expect(GitLogStore.held([LogBranch.head, "main", "gone"], in: refs) == [LogBranch.head, "main"])
+        #expect(GitLogStore.held([LogBranch.head], in: []) == [LogBranch.head])
     }
 
     @Test("A double-click on a branch in the filter leaves the filter as it was")

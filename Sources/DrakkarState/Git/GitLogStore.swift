@@ -38,6 +38,9 @@ package struct LogBranch: Sendable, Hashable {
         self.project = project
     }
 
+    /// The tree's `HEAD (current branch)` row as a filter: the commits of whatever is checked out.
+    package static let head = "HEAD"
+
     /// True when this filter entry shows `other`: the same ref, of its project or of every project.
     func covers(_ other: LogBranch) -> Bool {
         ref == other.ref && (project == nil || project == other.project)
@@ -269,7 +272,7 @@ package final class GitLogStore {
             let wanted = filters.gitSide
             var query = Self.query(for: wanted, now: Date(), limit: readLimit)
             // A branch deleted outside the app must not take the commits of the others with it.
-            let held = wanted.branches.map(\.ref).filter { name in refs.contains { $0.name == name } }
+            let held = Self.held(wanted.branches.map(\.ref), in: refs)
             if !held.isEmpty { query.scope = .revisions(held) }
             let log = try await git.log(query, in: root)
             let remotes = try await services.details.remotes(in: root)
@@ -293,6 +296,11 @@ package final class GitLogStore {
             guard current == generation else { return }
             self.error = ProjectStore.message(of: error)
         }
+    }
+
+    /// The revisions of `names` that the repository still has: its refs and HEAD, which no ref list names.
+    package static func held(_ names: [String], in refs: [BranchRef]) -> [String] {
+        names.filter { name in name == LogBranch.head || refs.contains { $0.name == name } }
     }
 
     /// Reads the local branches merged into HEAD or their upstream; none when git fails, which is logged.

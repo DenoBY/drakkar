@@ -6,11 +6,13 @@ import Foundation
 
 /// The branch tree and the Branch filter: a click only picks, a double-click adds a branch and never takes one out,
 /// a folder only folds and unfolds, the popover takes a branch out; picked rows next to each other read as one block.
+/// HEAD's row is picked and filtered by as a branch's.
 extension GitLogFiltersScenario {
     private static let alpha = "alpha"
     private static let beta = "beta"
     private static let gamma = "gamma"
     private static let start = "Start shop"
+    private static let head = "HEAD (current branch)"
 
     private static func subject(_ branch: String) -> String { "Add \(branch)" }
 
@@ -108,6 +110,21 @@ extension GitLogFiltersScenario {
             try s.user.press(try GitLogBranchDeleteScenario.treeRow("main", in: window, s: s))
         } expect: {
             try requireLog(filter: "\(alpha) +1", picked: ["main"], branches: [alpha, gamma], in: window, s: s)
+        }
+        try await s.step("Click \(head)") {
+            try s.user.press(try GitLogBranchDeleteScenario.treeRow(head, in: window, s: s))
+        } expect: {
+            try requireLog(filter: "\(alpha) +1", picked: [head], branches: [alpha, gamma], in: window, s: s)
+        }
+        try await s.step("Clear the Branch filter") {
+            try s.user.press(try clearButton(of: "Branch", in: window, s: s))
+        } expect: {
+            try GitLogBranchDeleteScenario.requireFilter(nil, in: window, s: s)
+        }
+        try await s.step("Double-click \(head): main is checked out") {
+            try doubleClick(head, in: window, s: s)
+        } expect: {
+            try requireLog(filter: "HEAD", picked: [head], branches: [], in: window, s: s)
         }
     }
 

@@ -65,6 +65,23 @@ struct BranchTreeSelectionTests {
         #expect(selection.keys == [key("a", in: "web"), key("a", in: "api"), remote])
     }
 
+    @Test("HEAD is picked alone: picking it drops the branches, a branch's click or ⌘-click drops it")
+    func head() {
+        var selection = BranchTreeSelection()
+        selection.pick(key("a"))
+        selection.toggle(key("b"))
+        selection.pickHead()
+        #expect(selection.isHeadPicked)
+        #expect(selection.keys.isEmpty)
+        #expect(selection.anchor == nil)
+        selection.toggle(key("c"))
+        #expect(!selection.isHeadPicked)
+        #expect(selection.keys == [key("c")])
+        selection.pickHead()
+        selection.pick(key("a"))
+        #expect(!selection.isHeadPicked)
+    }
+
     @Test("A reload drops the branches gone, and the anchor with its branch")
     func prune() {
         var selection = BranchTreeSelection()

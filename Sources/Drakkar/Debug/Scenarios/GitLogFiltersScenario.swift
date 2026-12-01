@@ -6,7 +6,7 @@ import Foundation
 
 /// The filters of the Git log: Esc in the search clears its text, and once it is empty leaves the field; the
 /// Branch popover lists the branches, typing narrows them and a press picks one; the Paths popover checks a
-/// file and stays open; a double-click in the branch tree adds a branch to the filter.
+/// file and stays open; a double-click in the branch tree adds a branch, or HEAD, to the filter.
 enum GitLogFiltersScenario {
     static let branch = "topic"
     static let file = "README.md"
@@ -26,7 +26,7 @@ enum GitLogFiltersScenario {
         summary:
             "Git log filters: Esc clears the search, Esc again leaves it; Branch lists, narrows and picks a branch; "
             + "Paths checks a file and stays open; a click in the branch tree picks, a double-click adds a branch to "
-            + "the filter, picked rows read as one block"
+            + "the filter, picked rows read as one block; HEAD's row is picked and filters as a branch's"
     ) { s in
         let repo = try await s.prepare("Make the repository shop with the branch \(branch)") {
             let repo = try await s.disk.makeGitRepository("shop")
