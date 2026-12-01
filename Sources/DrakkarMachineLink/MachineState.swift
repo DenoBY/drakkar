@@ -71,7 +71,7 @@ package enum MachineState {
         // ssh needs the user: the machine is out of reach until the user acts and Reconnects.
         case .needsAttention(.ssh): return .offline(since: since)
         case .needsAttention(.wrongHost): return .failed(.reinstalled)
-        case .needsAttention(let problem): return .failed(.host(words(of: problem)))
+        case .needsAttention(let problem): return .failed(.host(hostProblem(of: problem)))
         case .online: return health(of: concerns, now: now)
         }
     }
@@ -114,6 +114,27 @@ package enum MachineState {
         case .online:
             guard case .failed(.signInExpired) = health(of: concerns, now: now) else { return nil }
             return .signInExpired
+        }
+    }
+
+    /// Why the server's host does not work, what to do about it and what the server printed, for its panel.
+    package static func hostProblem(of problem: RemoteHostClient.Problem) -> MachineHostProblem {
+        let reinstall = "then reconnect: Drakkar installs drakkar-host again."
+        switch problem {
+        case .install(.failed(let lines)) where !lines.isEmpty:
+            return MachineHostProblem("Couldn't install drakkar-host", output: lines)
+        case .install(.doesNotRun(let words)) where !words.isEmpty:
+            return MachineHostProblem("drakkar-host doesn't start", output: words)
+        case .install(.missingTools):
+            return MachineHostProblem(words(of: problem), advice: "Install them on the server, \(reinstall)")
+        case .install(.notEnoughSpace):
+            return MachineHostProblem(words(of: problem), advice: "Free up space on the server, \(reinstall)")
+        case .install(.noHome), .install(.hostFolderUnwritable):
+            return MachineHostProblem(words(of: problem), advice: "Fix it on the server, \(reinstall)")
+        case .refused:
+            return MachineHostProblem(words(of: problem), advice: "Reconnect to start it again.")
+        default:
+            return MachineHostProblem(words(of: problem))
         }
     }
 

@@ -869,6 +869,7 @@ package final class ServerMachines {
             }
             fillMachine(of: server, health: shown, into: &detail)
             fillGit(of: server, into: &detail)
+            detail.lowDisk = concerns[server.name]?.troubles.contains(.diskSpace) == true
             detail.sandbox = concerns[server.name]?.sandbox.flatMap { sandbox in
                 SandboxWords.reason(sandbox).map { reason in
                     SandboxFacts(

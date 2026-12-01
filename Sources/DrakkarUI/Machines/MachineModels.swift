@@ -83,8 +83,8 @@ package enum MachineAttention: Hashable, Sendable {
 package enum MachineFailure: Hashable, Sendable {
     /// The Claude sign-in there expired or is gone.
     case signInExpired
-    /// `drakkar-host` there does not work: it refused, or it could not be installed; the reason in a few words.
-    case host(String)
+    /// `drakkar-host` there does not work: it refused, or it could not be installed.
+    case host(MachineHostProblem)
     /// Another `drakkar-host` answers at the address, reached with the machine's own ssh access: Drakkar was
     /// installed there again; Use this server takes it.
     case reinstalled
@@ -93,9 +93,25 @@ package enum MachineFailure: Hashable, Sendable {
     package var word: String {
         switch self {
         case .signInExpired: "sign-in expired"
-        case .host(let reason): reason
+        case .host(let problem): problem.reason
         case .reinstalled: "new Drakkar install"
         }
+    }
+}
+
+/// Why `drakkar-host` does not work on a machine, in words for its panel.
+package struct MachineHostProblem: Hashable, Sendable {
+    /// The reason in a few words, such as `The server lacks gzip.`: the machine's status word.
+    package var reason: String
+    /// What to do about it, such as `Install them on the server, then reconnect.`; `nil` when Reconnect is all.
+    package var advice: String?
+    /// What the server printed, for a failure that comes with it; the panel shows it in a block with Copy.
+    package var output: String?
+
+    package init(_ reason: String, advice: String? = nil, output: String? = nil) {
+        self.reason = reason
+        self.advice = advice
+        self.output = output
     }
 }
 

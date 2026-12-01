@@ -49,7 +49,27 @@ struct MachineMappingTests {
         #expect(health(.needsAttention(.ssh(.authenticationFailed))) == .offline(since: "07:50"))
         #expect(MachineState.lastError(of: .needsAttention(.ssh(.authenticationFailed))) != nil)
         #expect(
-            health(.needsAttention(.install(.noHome))) == .failed(.host("The user has no home folder on the server."))
+            health(.needsAttention(.install(.noHome)))
+                == .failed(
+                    .host(
+                        MachineHostProblem(
+                            "The user has no home folder on the server.",
+                            advice: "Fix it on the server, then reconnect: Drakkar installs drakkar-host again."
+                        )
+                    )
+                )
+        )
+        let failed = health(.needsAttention(.install(.failed("tar: Cannot write: No space left on device"))))
+        #expect(
+            failed
+                == .failed(
+                    .host(
+                        MachineHostProblem(
+                            "Couldn't install drakkar-host",
+                            output: "tar: Cannot write: No space left on device"
+                        )
+                    )
+                )
         )
         #expect(health(Self.online) == .online)
         #expect(MachineTime.words(Self.now - 86_400 * 3, now: Self.now, calendar: Self.calendar) == "12 Jan 08:00")

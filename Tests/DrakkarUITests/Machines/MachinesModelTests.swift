@@ -283,7 +283,7 @@ struct MachinesModelTests {
             .online, .attention(.noGitAccess), .attention(.setupUnfinished), .failed(.signInExpired),
         ]
         let notConnected: [MachineHealth] = [
-            .updating, .offline(since: "14:02"), .connecting, .failed(.host("crashed")),
+            .updating, .offline(since: "14:02"), .connecting, .failed(.host(MachineHostProblem("crashed"))),
         ]
         for health in connected {
             #expect(MachineSummary(name: "dev-1", address: "me@dev-1", health: health).takesActions, "\(health)")
@@ -304,6 +304,27 @@ struct MachinesModelTests {
         let waiting = "Agents on the server wait until you sign in again; their sessions are kept."
         #expect(failed.banner(detail)?.text == waiting)
         #expect(failed.rows(detail).isEmpty)
+    }
+
+    @Test("A host that fails says why and what to do in the red box; with what the server printed, a red line over it")
+    func aHostFailureIsTheBox() {
+        func banner(_ problem: MachineHostProblem) -> MachineBanner? {
+            MachineSummary(name: "dev-1", address: "me@dev-1", health: .failed(.host(problem))).banner(MachineDetail())
+        }
+        let short = banner(MachineHostProblem("The server lacks gzip.", advice: "Install them on the server."))
+        #expect(short?.look == .error)
+        #expect(short?.title == "drakkar-host doesn't work on dev-1")
+        #expect(short?.text == "The server lacks gzip. Agents there don't work. Install them on the server.")
+        #expect(short?.action?.title == "Reconnect")
+        #expect(
+            banner(MachineHostProblem("drakkar-host refused: busy"))?.text.hasPrefix("drakkar-host refused: busy. ")
+                == true
+        )
+        let output = banner(MachineHostProblem("Couldn't install drakkar-host", output: "tar: No space left on device"))
+        #expect(output?.look == .output("tar: No space left on device"))
+        #expect(output?.title == nil)
+        #expect(output?.text == "Couldn't install drakkar-host on dev-1. Agents there don't work.")
+        #expect(output?.action?.title == "Reconnect")
     }
 
     @Test func theListsTooltipTellsTheStatusInASentence() {
@@ -446,7 +467,8 @@ struct MachinesModelTests {
         var detail = MachineDetail()
         detail.git = .noKey
         let quiet: [MachineHealth] = [
-            .offline(since: "14:02"), .connecting, .updating, .failed(.host("crashed")), .attention(.setupUnfinished),
+            .offline(since: "14:02"), .connecting, .updating, .failed(.host(MachineHostProblem("crashed"))),
+            .attention(.setupUnfinished),
         ]
         for health in quiet {
             let server = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12", health: health)

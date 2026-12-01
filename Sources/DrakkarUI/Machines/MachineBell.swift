@@ -81,11 +81,11 @@ package final class MachineBell {
                 request: .signIn(name),
                 key: "\(name):signIn"
             )
-        case .host(let reason):
+        case .host(let problem):
             Row(
                 machine: name,
                 kind: .problem,
-                title: "\(name): \(reason)",
+                title: "\(name): \(problem.reason)",
                 text: "\(name) · Agents there don't work.",
                 link: "Open Settings › Machines",
                 key: "\(name):host"

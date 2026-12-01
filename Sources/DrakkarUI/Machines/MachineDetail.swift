@@ -33,6 +33,8 @@ package struct MachineDetail: Hashable, Sendable {
     package var sync: SyncFacts?
     /// The server has no systemd: the host runs by itself and does not outlive the logout.
     package var noSystemd = false
+    /// The server's host says its disk is nearly full.
+    package var lowDisk = false
     /// How many other servers share the server's home: Remove machine deletes only the server's part of
     /// `~/.drakkar-host` then.
     package var homeSharedWith = 0
@@ -247,9 +249,11 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
 
 /// The box over a machine's panel: why it is offline, what broke, the update under way.
 package struct MachineBanner: Hashable, Sendable {
-    /// A plain frame, or the red box of an error.
+    /// A plain frame, the red box of an error, or a red line over what a server printed.
     package enum Look: Hashable, Sendable {
         case plain, error
+        /// The red sentence on the panel's own background and the output under it, with Copy.
+        case output(String)
     }
 
     package var look: Look
@@ -359,9 +363,32 @@ extension MachineSummary {
             )
         case .online, .attention:
             return setupNotDoneBanner(detail)
-        case .connecting, .failed(.host):
+        case .failed(.host(let problem)):
+            return hostBanner(problem)
+        case .connecting:
             return nil
         }
+    }
+
+    /// The box of a host that does not work: the reason and what to do in the red box, or, with what the server
+    /// printed, a red line over its output; Reconnect installs or starts the host again either way.
+    private func hostBanner(_ problem: MachineHostProblem) -> MachineBanner {
+        let reconnect = MachineFactRow.Link("Reconnect", .reconnect(name))
+        if let output = problem.output {
+            return MachineBanner(
+                look: .output(output),
+                title: nil,
+                text: "\(problem.reason) on \(name). Agents there don't work.",
+                action: reconnect
+            )
+        }
+        let reason = problem.reason.last.map { ".!?:".contains($0) } == true ? problem.reason : problem.reason + "."
+        return MachineBanner(
+            look: .error,
+            title: "drakkar-host doesn't work on \(name)",
+            text: ([reason, "Agents there don't work."] + [problem.advice].compactMap(\.self)).joined(separator: " "),
+            action: reconnect
+        )
     }
 
     /// `Setup not finished` with Continue setup… for a server that answers while the user has not ended its setup

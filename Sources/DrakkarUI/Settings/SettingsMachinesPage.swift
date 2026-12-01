@@ -322,6 +322,13 @@ private struct MachinePane: View {
                     // is up.
                     if let sync = detail.sync { syncRow(sync) }
                 }
+                if detail.lowDisk {
+                    warning(
+                        title: "Low on disk space",
+                        text: "Agents keep running, but new workspaces, clones and updates can fail. Free up space on "
+                            + "\(machine.name)."
+                    )
+                }
                 if detail.noSystemd {
                     warning(
                         title: "No systemd",
@@ -362,6 +369,8 @@ private struct MachinePane: View {
     private func bannerView(_ banner: MachineBanner) -> some View {
         if banner.isStrip, let action = banner.action {
             stripView(banner.text, action: action)
+        } else if case .output(let output) = banner.look {
+            outputView(banner.text, output: output, action: banner.action)
         } else {
             boxView(banner)
         }
@@ -382,6 +391,21 @@ private struct MachinePane: View {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
                 .strokeBorder(Theme.Color.borderControl.color)
         )
+    }
+
+    /// A failure with what the server printed, as a git error shows one: the red line on the panel's background, the
+    /// output in the terminal block with Copy, the action under them.
+    private func outputView(_ text: String, output: String, action: MachineFactRow.Link?) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            Text(text).font(fonts.small).foregroundStyle(Theme.Color.statusError.color)
+                .fixedSize(horizontal: false, vertical: true)
+            CommandBox(text: output)
+            if let action {
+                MachineButton(title: action.title, kind: .primary, small: true) { machines.perform(action.action) }
+                    .padding(.top, DesignTokens.Space.s2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func boxView(_ banner: MachineBanner) -> some View {

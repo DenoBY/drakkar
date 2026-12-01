@@ -178,7 +178,11 @@ struct MachineMarksTests {
             MachineSummary(name: "b", address: "me@b", health: .attention(.signInExpiring(days: 2, method: .account))),
             MachineSummary(name: "c", address: "me@c", health: .attention(.lowDisk)),
             // A host failure whose words name a sign-in is still not a sign-in.
-            MachineSummary(name: "d", address: "me@d", health: .failed(.host("sign-in of ssh refused"))),
+            MachineSummary(
+                name: "d",
+                address: "me@d",
+                health: .failed(.host(MachineHostProblem("sign-in of ssh refused")))
+            ),
         ]
         let machines = MachinesModel(thisMac: Self.thisMac, servers: servers)
         let bell = MachineBell(machines: machines)
