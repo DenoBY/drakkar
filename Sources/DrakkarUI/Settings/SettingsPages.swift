@@ -626,10 +626,10 @@ struct SettingsPageView: View {
                     .agentWorkspaces,
                     text: "Agents can create workspaces",
                     hint: settings.agentsCanCreateWorkspaces
-                        ? "\(AgentKind.defaultAgent.name) gets Drakkar's tools: create workspaces for parts of a task, "
-                            + "see how they are doing. Branch types above are offered to it. Merging, pushing and deleting stay "
-                            + "with you."
-                        : "Off: \(AgentKind.defaultAgent.name) has no Drakkar tools. Workspaces it already made stay.",
+                        ? "Agents split a task into workspaces and see how they are doing; branch types above are "
+                            + "offered to them. They merge or delete a workspace only when you ask, and never push."
+                        : "Off: agents can't create workspaces, and automations can't start tasks. Their other Drakkar "
+                            + "tools stay, and so do workspaces already made.",
                     value: settings.agentsCanCreateWorkspaces
                 ) { $0.agentsCanCreateWorkspaces = $1 }
             }
