@@ -3,12 +3,31 @@ import Foundation
 /// Why this Mac is kept awake now or not, as its host's `AwakeStatus` tells it, with the servers' agents beside:
 /// the line `Now: …` under Keep this Mac awake in Settings › General.
 package struct AwakeNow: Hashable, Sendable {
-    /// What closing the lid does, as a check on a MacBook found.
+    /// What closing the lid does, as the power manager tells it.
     package enum Lid: Hashable, Sendable {
         /// Closing the lid sleeps the Mac anyway.
         case sleeps
-        /// The Mac stays awake with the lid closed too.
+        /// A display and power are connected: the Mac stays awake with the lid closed too.
         case staysAwake
+        /// The Mac has no lid, as a Mac mini.
+        case noLid
+        /// The Mac did not tell.
+        case unknown
+
+        /// The lid as the power manager's root domain tells it.
+        ///
+        /// - Parameters:
+        ///   - clamshell: Its `AppleClamshellState`, which only a Mac with a lid has; `nil` when it is not there.
+        ///   - causesSleep: Its `AppleClamshellCausesSleep`, false while a display and power are connected; `nil` when
+        ///     it is not there.
+        package init(clamshell: Bool?, causesSleep: Bool?) {
+            switch (clamshell, causesSleep) {
+            case (nil, _): self = .noLid
+            case (_, true?): self = .sleeps
+            case (_, false?): self = .staysAwake
+            case (_, nil): self = .unknown
+            }
+        }
     }
 
     /// The host keeps the Mac awake, for a moment after the work too.
@@ -26,7 +45,7 @@ package struct AwakeNow: Hashable, Sendable {
         agents: Int,
         runs: Int = 0,
         serverAgents: [(machine: String, agents: Int)] = [],
-        lid: Lid = .sleeps
+        lid: Lid = .unknown
     ) {
         self.holding = holding
         self.agents = agents
@@ -47,10 +66,17 @@ package struct AwakeNow: Hashable, Sendable {
         hasher.combine(runs)
     }
 
-    /// The switch's hint: what counts, and what the lid does.
+    /// The switch's hint: what counts, and what the lid does on this Mac.
     package var hint: String {
-        "Counts agents and automation runs on this Mac; agents on servers don't need it. The display can still turn "
-            + "off. " + (lid == .sleeps ? "Closing the lid still sleeps." : "With the lid closed it stays awake too.")
+        let counts =
+            "Counts agents and automation runs on this Mac; agents on servers don't need it. The display can still "
+            + "turn off."
+        return switch lid {
+        case .sleeps: counts + " Closing the lid still puts it to sleep."
+        case .staysAwake: counts + " With the lid closed it stays awake too, while a display and power are connected."
+        case .noLid: counts
+        case .unknown: counts + " Closing the lid puts it to sleep unless a display and power are connected."
+        }
     }
 
     /// True while something keeps the Mac awake: the line's dot is green, else grey.

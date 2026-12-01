@@ -269,9 +269,28 @@ struct MachineMarksTests {
         #expect(!AwakeNow(holding: true, agents: 0).isKeeping)
         #expect(
             AwakeNow(holding: true, agents: 0, lid: .staysAwake).hint.hasSuffix(
-                "With the lid closed it stays awake too."
+                "With the lid closed it stays awake too, while a display and power are connected."
             )
         )
+    }
+
+    @Test(
+        "The hint says what the lid does: a MacBook's sleeps unless a display and power keep it awake; no lid, no word"
+    )
+    func theAwakeHintTellsTheLid() {
+        func hint(_ lid: AwakeNow.Lid) -> String { AwakeNow(holding: false, agents: 0, lid: lid).hint }
+        let counts =
+            "Counts agents and automation runs on this Mac; agents on servers don't need it. The display can "
+            + "still turn off."
+        #expect(hint(.sleeps) == counts + " Closing the lid still puts it to sleep.")
+        #expect(hint(.noLid) == counts)
+        #expect(
+            hint(.unknown) == counts + " Closing the lid puts it to sleep unless a display and power are connected."
+        )
+        #expect(AwakeNow.Lid(clamshell: false, causesSleep: true) == .sleeps)
+        #expect(AwakeNow.Lid(clamshell: true, causesSleep: false) == .staysAwake)
+        #expect(AwakeNow.Lid(clamshell: nil, causesSleep: nil) == .noLid)
+        #expect(AwakeNow.Lid(clamshell: false, causesSleep: nil) == .unknown)
     }
 
     @Test func theSyncLineMarksAnOfflineMachine() {

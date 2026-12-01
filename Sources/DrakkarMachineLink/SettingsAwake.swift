@@ -7,14 +7,17 @@ import DrakkarUI
 package final class SettingsAwake {
     private weak var app: AppStore?
     private weak var settings: SettingsModel?
-    private let lid: AwakeNow.Lid
+    /// What closing the lid does on this Mac; it changes as a display or power is connected.
+    package var lid: AwakeNow.Lid {
+        didSet { if lid != oldValue { tell() } }
+    }
     private var loop: ObservationLoop?
 
     /// - Parameters:
     ///   - app: The app's store.
     ///   - settings: The Settings window's model.
     ///   - lid: What closing the lid does on this Mac.
-    package init(app: AppStore, settings: SettingsModel, lid: AwakeNow.Lid = .sleeps) {
+    package init(app: AppStore, settings: SettingsModel, lid: AwakeNow.Lid = .unknown) {
         self.app = app
         self.settings = settings
         self.lid = lid

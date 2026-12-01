@@ -13,7 +13,7 @@ extension AwakeNow {
     package init(
         _ status: AwakeStatus,
         serverAgents: [(machine: String, agents: Int)] = [],
-        lid: Lid = .sleeps
+        lid: Lid = .unknown
     ) {
         self.init(
             holding: status.holding,

@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var serverTerminals: AttachedTerminals?
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
+    /// Tells ``settingsAwake`` what closing the lid does as displays and power come and go.
+    private var macLid: MacLid?
     private var connectionsSync: SettingsConnectionsSync?
     private var automationMachines: SettingsAutomationMachines?
     /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
@@ -360,9 +362,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
         machines?.onShowMachines = { [weak screens] in screens?.openSettings(page: SettingsPage.machines.rawValue) }
-        let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
+        let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel, lid: MacLid.read())
         settingsAwake.start()
         self.settingsAwake = settingsAwake
+        macLid = MacLid { [weak settingsAwake] lid in settingsAwake?.lid = lid }
         if let machines, let runner = store.connectionsSync {
             let connectionsSync = SettingsConnectionsSync(
                 machines: machines,
