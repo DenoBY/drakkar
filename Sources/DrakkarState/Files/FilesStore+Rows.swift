@@ -47,6 +47,7 @@ extension FilesStore {
             files: listing.files,
             ignored: listing.ignored,
             marks: listing.marks,
+            deletions: listing.deletions,
             hidden: hiddenPaths(of: copy),
             isListed: listing.isListed,
             roots: nestedRoots(of: copy),

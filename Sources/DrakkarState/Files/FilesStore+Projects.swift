@@ -129,14 +129,19 @@ extension FilesStore {
         let nested = repositories.map(\.prefix).filter { !$0.isEmpty }
         var status = ProjectsStatus()
         do {
-            try await withThrowingTaskGroup(of: (String, StatusSnapshot).self) { group in
+            try await withThrowingTaskGroup(of: (String, StatusSnapshot, [String: Int]).self) { group in
                 for repository in repositories {
-                    group.addTask { (repository.prefix, try await git.status(in: repository.folder)) }
+                    group.addTask {
+                        let snapshot = try await git.status(in: repository.folder)
+                        let deletions = await Self.deletedLines(of: snapshot, in: repository.folder, git: git)
+                        return (repository.prefix, snapshot, deletions)
+                    }
                 }
-                for try await (prefix, snapshot) in group {
+                for try await (prefix, snapshot, deletions) in group {
                     for (path, mark) in Self.marks(snapshot)
                     where !prefix.isEmpty || !RootRepository.isInside(path, nested) {
                         status.marks[prefix + path] = mark
+                        if let lines = deletions[path] { status.deletions[prefix + path] = lines }
                     }
                     if prefix.isEmpty {
                         status.head = snapshot.head
@@ -158,6 +163,8 @@ extension FilesStore {
     /// What git's status says of a copy of several repositories.
     struct ProjectsStatus {
         var marks: [String: GitMark] = [:]
+        /// The lines each deleted file had, by path in the folder.
+        var deletions: [String: Int] = [:]
         /// The root repository's commit; `nil` when the root is none.
         var head: String?
         /// The root repository's status, for a stop with unmerged files.

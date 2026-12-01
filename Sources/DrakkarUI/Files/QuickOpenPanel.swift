@@ -409,6 +409,7 @@ final class QuickList: FlippedView {
             case .added: Theme.Color.statusDone
             case .untracked, .conflicted: Theme.Color.statusError
             case .ignored: Theme.Color.ignored
+            case .deleted: Theme.Color.textMuted
             case nil: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
             }
         let text = NSMutableAttributedString(

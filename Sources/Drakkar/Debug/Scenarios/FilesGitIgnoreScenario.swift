@@ -10,6 +10,9 @@ import Foundation
 /// end of `.git/info/exclude`, says so in a notice and turns the row the ignored colour; Git › then greys both Adds
 /// with the rule that ignores it; Add to .gitignore of another new file writes its line to `.gitignore`, which git
 /// shows changed; a tracked file's Adds are greyed with why.
+///
+/// A file deleted outside the app shows in Changes struck through with its lines; a press opens nothing, and Git ›
+/// Rollback… is there to bring it back.
 enum FilesGitIgnoreScenario {
     static let excluded = "scratch.py"
     static let ignored = "notes.txt"
@@ -23,11 +26,13 @@ enum FilesGitIgnoreScenario {
             "Sources/DrakkarState/Files/FilesStore+Ignore.swift",
             "Sources/DrakkarUI/Files/FilesSidebarView.swift",
             "Sources/DrakkarUI/Files/FilesSidebarView+Git.swift",
+            "Sources/DrakkarState/Files/FileTree.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarUI/Components/SubmenuPanel.swift",
         ),
         summary: "Git › in the tree: Add to .git/info/exclude and Add to .gitignore write the file's line, the row "
-            + "turns ignored with a notice; tracked and ignored files grey both Adds with why"
+            + "turns ignored with a notice; tracked and ignored files grey both Adds with why; a deleted file in "
+            + "Changes opens nothing and offers Rollback…"
     ) { s in
         let repo = try await s.prepare("Make shop: README.md, .gitignore; \(excluded) and \(ignored) new") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -136,6 +141,55 @@ enum FilesGitIgnoreScenario {
             _ = try s.notice("Added to .gitignore", saying: "shop · \(branch) · /\(ignored)", in: window)
         }
         await s.shot("added-to-gitignore", of: window)
+        try await deletedFile(repo: repo, mode: mode, window: window, s: s)
+    }
+
+    /// A file deleted outside the app: Changes lists it struck through with its lines, a press opens nothing, its
+    /// menu is its path and Git ›, whose Rollback… brings it back.
+    private static func deletedFile(repo: URL, mode: FilesStore, window: NSWindow, s: ScenarioContext) async throws {
+        let deleted = "README.md · deleted"
+        try await s.prepare("Delete README.md outside the app") {
+            try FileManager.default.removeItem(at: repo.appending(path: "README.md"))
+        }
+        try await s.step("Press Changes over the tree") {
+            try s.user.press(try changesSegment(in: window, s: s))
+        } expect: {
+            _ = try s.ui.treeRow(deleted, in: window)
+            let row = try s.found(mode.rows.first { $0.id == "README.md" }, "the row README.md")
+            try s.check(row.isDeleted && row.deletions == 1, "README.md deleted, −1", got: "\(row)")
+        }
+        await s.shot("deleted-file", of: window)
+        try await s.step("Press README.md") {
+            try s.user.press(try s.ui.treeRow(deleted, in: window))
+        } expect: {
+            try s.check(!mode.tabs.contains { $0.path == "README.md" }, "no tab of README.md", got: "one opened")
+            _ = try s.ui.treeRow(deleted, in: window)
+        }
+        try await s.step("Right-click README.md") {
+            try s.user.rightClick(try s.ui.treeRow(deleted, in: window))
+        } expect: {
+            for title in ["Open", "Reveal in Finder", "Rename…", "Delete…"] {
+                try s.check((try? s.ui.menuItem(title, in: window)) == nil, "no \(title)", got: "there is one")
+            }
+            _ = try s.ui.menuItem("Copy path", in: window)
+        }
+        try await s.step("Click Git") {
+            try s.user.press(try s.ui.menuItem("Git", in: window))
+        } expect: {
+            let rollback = try s.ui.menuItem("Rollback…", in: window)
+            try s.check(rollback.isAccessibilityEnabled(), "Rollback… enabled", got: "disabled")
+        }
+        try await closeMenus(window: window, s: s, leaving: deleted)
+    }
+
+    /// The Changes segment over the tree.
+    private static func changesSegment(in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            s.ui.views(in: window).lazy.compactMap { $0 as? FilesSidebarView }.flatMap(UIProbe.subtree).first {
+                $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == "Changes"
+            },
+            "the Changes segment over the tree"
+        )
     }
 
     /// Right-clicks `file` in the tree and clicks Git in its menu: Git › opens in a window of its own beside the
@@ -190,8 +244,12 @@ enum FilesGitIgnoreScenario {
         }
     }
 
-    /// Esc closes Git ›, a second Esc the menu; the tree is as it was.
-    private static func closeMenus(window: NSWindow, s: ScenarioContext) async throws {
+    /// Esc closes Git ›, a second Esc the menu; the tree is as it was, the row `leaving` on it.
+    private static func closeMenus(
+        window: NSWindow,
+        s: ScenarioContext,
+        leaving row: String = "README.md"
+    ) async throws {
         try await s.step("Press Esc") {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
@@ -202,7 +260,7 @@ enum FilesGitIgnoreScenario {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
             try s.check((try? s.ui.menuItem("Git", in: window)) == nil, "the menu closed", got: "still open")
-            _ = try s.ui.treeRow(startingWith: "README.md", in: window)
+            _ = try s.ui.treeRow(startingWith: row, in: window)
         }
     }
 }

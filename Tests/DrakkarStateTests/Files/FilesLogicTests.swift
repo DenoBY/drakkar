@@ -76,6 +76,40 @@ struct FileTreeTests {
         #expect(tree.rows(filter: .changes, expanded: [], showsExcluded: true).first?.isExpanded == false)
     }
 
+    @Test("A deleted file shows only in Changes, with its lines, whether git still lists it or its deletion is staged")
+    func deletedFiles() {
+        var tree = tree
+        // `session.py` gone from disk only; `old.py` deleted with `git rm`, so git no longer lists it.
+        tree.contents["daemon"] = Self.folder("__pycache__/", "conn.py")
+        tree.marks["daemon/session.py"] = .deleted
+        tree.marks["daemon/old.py"] = .deleted
+        tree.deletions = ["daemon/session.py": 42]
+        let changes = tree.rows(filter: .changes, expanded: ["daemon"], showsExcluded: true)
+        #expect(changes.map(\.name) == ["daemon", "conn.py", "old.py", "session.py", "scratch.py"])
+        let session = changes.first { $0.name == "session.py" }
+        #expect(session?.isDeleted == true)
+        #expect(session?.deletions == 42)
+        #expect(session?.word == "deleted")
+        #expect(changes.first { $0.name == "old.py" }?.deletions == nil)
+        #expect(changes.first { $0.name == "conn.py" }?.deletions == nil)
+        #expect(tree.folders(filter: .changes) == ["daemon"])
+        let project = tree.rows(filter: .project, expanded: ["daemon"], showsExcluded: true)
+        #expect(!project.contains { $0.isDeleted })
+    }
+
+    @Test("Git's deleted files take their own mark")
+    func deletedMark() {
+        let snapshot = StatusSnapshot(
+            branch: "main",
+            head: "abc",
+            changes: [
+                FileChange(path: "gone.py", kind: .deleted),
+                FileChange(path: "conn.py", kind: .modified),
+            ]
+        )
+        #expect(FilesStore.marks(snapshot) == ["gone.py": .deleted, "conn.py": .modified])
+    }
+
     @Test("Excluded folders hide by name whatever git says or their case; ignored ones show")
     func excludedFolders() {
         let disk = FileTree(
@@ -556,6 +590,18 @@ struct QuickOpenTests {
         #expect(ranked.last?.nameMatches == [3, 4, 5, 6])
     }
 
+    @Test("A deleted file has nothing to open, in this copy or another")
+    func deleted() {
+        var active = active
+        active.marks["README.md"] = .deleted
+        var main = main
+        main.marks["docs/gone.md"] = .deleted
+        let paths = QuickOpen.candidates(active: active, others: [main]).map(\.path)
+        #expect(!paths.contains("README.md"))
+        #expect(!paths.contains("docs/gone.md"))
+        #expect(paths.contains("daemon/conn.py"))
+    }
+
     @Test("A query with a slash matches the path")
     func path() {
         let ranked = QuickOpen.rank("tests/rec", in: QuickOpen.candidates(active: active, others: []))
@@ -667,6 +713,7 @@ struct TreeRollbackTests {
         "notes.txt": .untracked,
         "scratch/one.txt": .untracked,
         "vendor/lib.php": .ignored,
+        "docs/gone.md": .deleted,
     ]
 
     @Test("A file with uncommitted changes rolls back; untracked, ignored and clean ones have nothing to go back to")
@@ -674,6 +721,7 @@ struct TreeRollbackTests {
         #expect(FilesStore.rollback(of: "config/.env.example", isFolder: false, marks: marks) == .available)
         #expect(FilesStore.rollback(of: "src/new.py", isFolder: false, marks: marks) == .available)
         #expect(FilesStore.rollback(of: "src/a/merge.py", isFolder: false, marks: marks) == .available)
+        #expect(FilesStore.rollback(of: "docs/gone.md", isFolder: false, marks: marks) == .available)
         #expect(FilesStore.rollback(of: "notes.txt", isFolder: false, marks: marks) == .untracked)
         #expect(FilesStore.rollback(of: "vendor/lib.php", isFolder: false, marks: marks) == .clean)
         #expect(FilesStore.rollback(of: "README.md", isFolder: false, marks: marks) == .clean)

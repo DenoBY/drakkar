@@ -47,7 +47,9 @@ extension FilesStore {
     static func rollback(of path: String, isFolder: Bool, marks: [String: GitMark]) -> TreeRollback {
         let prefix = path + "/"
         let found = isFolder ? marks.filter { $0.key.hasPrefix(prefix) }.map(\.value) : marks[path].map { [$0] } ?? []
-        if found.contains(where: { $0 == .modified || $0 == .added || $0 == .conflicted }) { return .available }
+        if found.contains(where: { $0 == .modified || $0 == .added || $0 == .conflicted || $0 == .deleted }) {
+            return .available
+        }
         return found.contains(.untracked) ? .untracked : .clean
     }
 

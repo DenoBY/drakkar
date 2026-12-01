@@ -19,6 +19,8 @@ package final class FilesStore {
         /// Ignored entries; a folder ends with `/`.
         package var ignored: [String] = []
         package var marks: [String: GitMark] = [:]
+        /// The lines each deleted file had, by path, for its `−N` in Changes.
+        package var deletions: [String: Int] = [:]
         /// The commit checked out, from git's status; `nil` before the first commit or the first status.
         package var head: String?
         /// The commit checked out in each project of a folder of several, by the project's prefix (`web/`).
@@ -129,7 +131,7 @@ package final class FilesStore {
     /// Ends the wait of a rename for its language servers early, as Revoke does.
     @ObservationIgnored var renameWait: AsyncStream<Void>.Continuation?
 
-    static let log = DrakkarLog(.editor)
+    nonisolated static let log = DrakkarLog(.editor)
     /// Wait after the last change on disk before listing again: a checkout touches many files.
     static let refreshDelay = Duration.milliseconds(250)
 
@@ -438,6 +440,7 @@ package final class FilesStore {
         let headBefore = listing.head
         if let status {
             listing.marks = status.marks
+            listing.deletions = status.deletions
             listing.head = status.head
             listing.projectHeads = status.heads
             listing.operation = status.operation
@@ -505,6 +508,7 @@ package final class FilesStore {
     /// What git's status says of a copy: its files' colours, its commit and a stop with unmerged files.
     private struct CopyStatus {
         var marks: [String: GitMark]
+        var deletions: [String: Int] = [:]
         var head: String?
         var operation: GitOperation?
         /// The commits of the projects of a folder of several, by prefix.
@@ -519,12 +523,19 @@ package final class FilesStore {
             guard let status = await statusOfProjects(repositories) else { return nil }
             var operation: GitOperation?
             if let root = status.rootSnapshot { operation = await self.operation(of: copy, status: root) }
-            return CopyStatus(marks: status.marks, head: status.head, operation: operation, heads: status.heads)
+            return CopyStatus(
+                marks: status.marks,
+                deletions: status.deletions,
+                head: status.head,
+                operation: operation,
+                heads: status.heads
+            )
         }
         do {
             let snapshot = try await services.git.status(in: copy)
             return CopyStatus(
                 marks: Self.marks(snapshot),
+                deletions: await Self.deletedLines(of: snapshot, in: copy, git: services.git),
                 head: snapshot.head,
                 operation: await operation(of: copy, status: snapshot)
             )
@@ -550,11 +561,27 @@ package final class FilesStore {
     static func marks(_ snapshot: StatusSnapshot?) -> [String: GitMark] {
         guard let snapshot else { return [:] }
         var marks: [String: GitMark] = [:]
-        for change in snapshot.changes where change.kind != .deleted {
+        for change in snapshot.changes {
             marks[change.path] = GitMark(change.kind)
         }
         for path in snapshot.ignored { marks[path] = .ignored }
         return marks
+    }
+
+    /// The lines each deleted file of `snapshot` had, by path; none when git cannot say, which is logged: the
+    /// rows show without their `−N`.
+    nonisolated static func deletedLines(of snapshot: StatusSnapshot, in folder: URL, git: any GitClient) async
+        -> [String: Int]
+    {
+        let deleted = snapshot.changes.filter { $0.kind == .deleted }.map(\.path)
+        guard !deleted.isEmpty else { return [:] }
+        do {
+            let stats = try await git.numstat(.workingTree, paths: deleted, in: folder)
+            return Dictionary(stats.compactMap { stat in stat.deletions.map { (stat.path, $0) } }) { first, _ in first }
+        } catch {
+            if !Task.isCancelled { log.error("Lines of deleted files unreadable", error: error) }
+            return [:]
+        }
     }
 
     // MARK: - Tabs

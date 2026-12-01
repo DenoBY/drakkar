@@ -10,6 +10,8 @@ package nonisolated enum GitMark: Sendable, Hashable {
     case untracked
     case conflicted
     case ignored
+    /// Gone from disk, still in git: the Changes view lists it, struck through, and nothing opens it.
+    case deleted
 
     /// True for marks the Changes view lists.
     package var isChange: Bool {
@@ -24,6 +26,7 @@ package nonisolated enum GitMark: Sendable, Hashable {
         case .untracked: "not in git"
         case .conflicted: "conflicted"
         case .ignored: "ignored"
+        case .deleted: "deleted"
         }
     }
 
@@ -33,7 +36,8 @@ package nonisolated enum GitMark: Sendable, Hashable {
         case .added, .copied: self = .added
         case .untracked: self = .untracked
         case .conflicted: self = .conflicted
-        case .modified, .renamed, .deleted: self = .modified
+        case .modified, .renamed: self = .modified
+        case .deleted: self = .deleted
         }
     }
 }
@@ -106,6 +110,13 @@ package struct FileTreeRow: Sendable, Hashable, Identifiable {
     package var isLoop = false
     /// An open folder that could not be read; the tree says so under it.
     package var isUnreadable = false
+    /// The lines a deleted file had, for its `−N`; `nil` for any other row and a binary file.
+    package var deletions: Int?
+
+    /// True for a file gone from disk that git still has: there is nothing to open or reveal.
+    package var isDeleted: Bool {
+        mark == .deleted
+    }
 
     /// The path without the folder's trailing `/`.
     package var path: String {
@@ -176,6 +187,8 @@ package struct FileTree: Sendable {
     package var ignored: IgnoredPaths
     /// Git marks of changed files.
     package var marks: [String: GitMark]
+    /// The lines each deleted file had, by path.
+    package var deletions: [String: Int]
     /// Paths never shown, such as the workspaces' folder.
     package var hidden: Set<String>
     /// True once ``files`` and the ignored entries arrived: an unread folder they leave out holds nothing to show.
@@ -191,6 +204,7 @@ package struct FileTree: Sendable {
         files: [String] = [],
         ignored: [String] = [],
         marks: [String: GitMark] = [:],
+        deletions: [String: Int] = [:],
         hidden: Set<String> = [],
         isListed: Bool = false,
         roots: [String] = [],
@@ -200,6 +214,7 @@ package struct FileTree: Sendable {
         self.files = files
         self.ignored = IgnoredPaths(ignored)
         self.marks = marks
+        self.deletions = deletions
         self.hidden = hidden
         self.isListed = isListed
         self.roots = roots
@@ -229,12 +244,21 @@ package struct FileTree: Sendable {
             projectRows(in: "", depth: 0, expanded: expanded, pass: pass, into: &rows)
         case .changes:
             let root = Node(name: "", path: "")
-            for file in files where marks[file]?.isChange == true && !isHidden(file) {
-                root.insert(file, mark: marks[file])
+            for file in changedFiles {
+                root.insert(file, mark: marks[file], deletions: deletions[file])
             }
             root.flatten(into: &rows, depth: 0, isOpen: { expanded.contains($0) })
         }
         return rows
+    }
+
+    /// The files Changes lists: git's changed files, and the deleted ones its list leaves out once the deletion
+    /// is staged.
+    private var changedFiles: [String] {
+        let listed = files.filter { marks[$0]?.isChange == true }
+        let known = Set(listed)
+        let staged = marks.filter { $0.value == .deleted && !known.contains($0.key) }.keys.sorted()
+        return (listed + staged).filter { !isHidden($0) }
     }
 
     /// The colour of a path: its change, else ignored when git ignores it.
@@ -266,8 +290,11 @@ package struct FileTree: Sendable {
     /// repository. Ignored folders, which git lists as one entry, are not among them.
     package func folders(filter: TreeFilter) -> Set<String> {
         var folders = Set<String>()
-        for file in files where (filter == .project || marks[file]?.isChange == true) && !isHidden(file) {
-            insertFolders(above: file, into: &folders)
+        switch filter {
+        case .project:
+            for file in files where !isHidden(file) { insertFolders(above: file, into: &folders) }
+        case .changes:
+            for file in changedFiles { insertFolders(above: file, into: &folders) }
         }
         return folders
     }
@@ -441,6 +468,7 @@ private final class Node {
     let path: String
     var isFolder = true
     var mark: GitMark?
+    var deletions: Int?
     var children: [String: Node] = [:]
 
     init(name: String, path: String) {
@@ -448,7 +476,7 @@ private final class Node {
         self.path = path
     }
 
-    func insert(_ relative: String, mark: GitMark?) {
+    func insert(_ relative: String, mark: GitMark?, deletions: Int?) {
         var node = self
         let parts = relative.split(separator: "/").map(String.init)
         for (index, part) in parts.enumerated() {
@@ -458,6 +486,7 @@ private final class Node {
             if index == parts.count - 1 {
                 child.isFolder = false
                 child.mark = mark
+                child.deletions = deletions
             }
             node = child
         }
@@ -470,16 +499,16 @@ private final class Node {
         }
         for child in sorted {
             guard child.isFolder else {
-                rows.append(
-                    FileTreeRow(
-                        id: child.path,
-                        name: child.name,
-                        depth: depth,
-                        isFolder: false,
-                        isExpanded: false,
-                        mark: child.mark
-                    )
+                var row = FileTreeRow(
+                    id: child.path,
+                    name: child.name,
+                    depth: depth,
+                    isFolder: false,
+                    isExpanded: false,
+                    mark: child.mark
                 )
+                row.deletions = child.deletions
+                rows.append(row)
                 continue
             }
             var shown = child

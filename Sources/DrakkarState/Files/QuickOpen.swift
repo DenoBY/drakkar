@@ -74,14 +74,15 @@ package nonisolated enum QuickOpen {
         active: QuickOpenCandidate.Copy,
         others: [QuickOpenCandidate.Copy]
     ) -> [QuickOpenCandidate] {
-        var result = active.files.filter(active.shows).map {
+        // A deleted file git still lists has nothing to open.
+        var result = active.files.filter { active.shows($0) && active.marks[$0] != .deleted }.map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: active.marks[$0])
         }
         result += active.ignoredFiles.filter(active.shows).map {
             QuickOpenCandidate(copy: active.root, copyName: active.name, path: $0, mark: .ignored)
         }
         for other in others {
-            for (path, mark) in other.marks where mark.isChange && other.shows(path) {
+            for (path, mark) in other.marks where mark.isChange && mark != .deleted && other.shows(path) {
                 result.append(QuickOpenCandidate(copy: other.root, copyName: other.name, path: path, mark: mark))
             }
         }
