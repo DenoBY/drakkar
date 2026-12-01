@@ -345,9 +345,6 @@ private struct FilesPageRow: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(perform: select)
-        .contextMenu {
-            Button(removeName, action: remove)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(note.map { "\(line), \($0)" } ?? line)
     }
