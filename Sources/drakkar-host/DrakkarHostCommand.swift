@@ -200,6 +200,8 @@ enum DrakkarHostCommand {
             configuration: connectionConfiguration(),
             retireWait: retireWait()
         )
+        // The host's folder and, as a rule, the projects and their workspaces live in the home: its disk is watched.
+        Task { await engine.watchDiskSpace(of: URL(filePath: home, directoryHint: .isDirectory)) }
         if let automations {
             // The daemon is the server's scheduler: its automations run with no Mac connected.
             let runner = AutomationRunner(parts: automations, news: engine.automationNews)
