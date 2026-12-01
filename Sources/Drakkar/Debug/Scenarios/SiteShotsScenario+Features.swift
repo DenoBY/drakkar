@@ -149,8 +149,9 @@ extension SiteShotsScenario {
         + "working or what it changed once done."
 
     /// The window while the lead hands work out: lower than ``size``, so the lead's last answer, just above its
-    /// prompt, stands beside the rows of the workspaces it made.
-    static let delegateSize = NSSize(width: size.width, height: 734)
+    /// prompt, stands beside the rows of the workspaces it made, and narrower, so the lead's terminal ends inside the
+    /// site's crops and none of its lines runs past their edge.
+    static let delegateSize = NSSize(width: 1020, height: 734)
 
     /// Makes the project window `size`, its top left corner where it is, as the user does by dragging its edge.
     static func resize(_ site: Site, to size: NSSize, s: ScenarioContext) async throws {
@@ -192,7 +193,9 @@ extension SiteShotsScenario {
             }
         } expect: {
             let screen = try s.ui.screen(of: pane)
-            try s.check(screen.contains("Tell each agent"), "the request typed", got: s.tail(screen))
+            // The prompt wraps the request at the terminal's width: its words, one space apart.
+            let words = screen.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            try s.check(words.contains("Tell each agent"), "the request typed", got: s.tail(screen))
         }
     }
 

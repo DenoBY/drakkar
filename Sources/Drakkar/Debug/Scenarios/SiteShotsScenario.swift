@@ -14,7 +14,7 @@ import Foundation
 /// stand-in claude, which adds ``backlog`` with `backlog_add` and hands three of the tasks to workspaces of their own
 /// with `create_workspaces`. Those three run the real `claude` (`SITE_SHOTS_CLAUDE`, the user's own sign-in) through
 /// ``wrapper``: one may only edit and ends done, one asks before each edit and waits for the user, one runs a slow
-/// test suite and is still working. Every picture is of the window at ``size``, but for the lower one of handing
+/// test suite and is still working. Every picture is of the window at ``size``, but for the smaller one of handing
 /// work out (``delegateSize``).
 ///
 /// After them, the user's connections in Settings, a real claude in main that hands two tasks out with
@@ -23,7 +23,7 @@ import Foundation
 /// The project also has a place on the run's Docker server (``ScenarioServer``, `dev-1`): the first launch connects
 /// the server, the second gives it Claude Code signed in with the access token in ``serverTokenVariable`` and makes
 /// everything else. There main serves the API in a shell, and the workspace ``serverWorkspace`` has a real claude with
-/// a shell below it that reads the API and a shell tab that wrote to it.
+/// a shell below it with the git log of the server's copy and a shell tab that wrote to the API.
 ///
 /// Each ``Shot`` gives `<id>.png`, the window before its motion and the poster of its film (or after it, for a
 /// motion that leads to what the shot is about), and `<id>.mp4`, a few seconds of the window while its motion plays. A new one is one more ``Shot`` in ``shots``: its id, the steps that
@@ -642,7 +642,8 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Gives the server's main a shell serving the API and its workspace a shell beside claude that calls it.
+    /// Gives the server's main a shell serving the API, its workspace a shell tab that calls it and a shell below claude
+    /// with the copy's git log: its lines are short enough for the site's crops of the shot to hold them whole.
     private static func fillServer(_ site: Site, s: ScenarioContext) async throws {
         let place = site.server.place
         let agentTab = try s.found(place.tab(for: site.server.workspace), "the tab of \(serverWorkspace)")
@@ -661,8 +662,10 @@ enum SiteShotsScenario {
             "curl -s localhost:8000/bookmarks -d '{\"url\": \"https://sqlite.org\", \"title\": \"SQLite\"}' -w '\\n'"
         try await runInServerShell(post, in: calling, s: s) { $0.contains("\"title\": \"SQLite\"") }
         let reading = try await splitServerAgent(agentTab, site, s: s)
-        let get = "curl -s localhost:8000/bookmarks | python3 -m json.tool"
-        try await runInServerShell(get, in: reading, s: s) { $0.contains("\"url\": \"https://sqlite.org\"") }
+        // Through cat: no pager, and no branch names that would make the first line long.
+        try await runInServerShell("git log --oneline | cat", in: reading, s: s) {
+            $0.contains("Initial bookmarks store")
+        }
         try await s.step("Look at main's shell on \(site.server.place.mainName)") {
         } expect: {
             let screen = try s.ui.screen(of: serving)
