@@ -77,7 +77,7 @@ sk-ant-*) ;;
     ;;
 esac
 
-SITE_SHOTS_SERVER_TOKEN=$token SITE_SHOTS_CLAUDE=$claude TMPDIR=$tmp SCENARIO_TIME_LIMIT=1260 Scripts/scenarios.sh --shots site-shots
+SITE_SHOTS_SERVER_TOKEN=$token SITE_SHOTS_CLAUDE=$claude TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 Scripts/scenarios.sh --shots site-shots
 status=$?
 token=""
 

@@ -16,6 +16,9 @@ import Foundation
 /// ``wrapper``: one may only edit and ends done, one asks before each edit and waits for the user, one runs a slow
 /// test suite and is still working. Every picture is of the window at ``size``.
 ///
+/// After them, the user's connections in Settings, a real claude in main that hands two tasks out with
+/// `create_workspaces` and is woken with their reports, and the notices of agents that need the user or finished.
+///
 /// The project also has a place on the run's Docker server (``ScenarioServer``, `dev-1`): the first launch connects
 /// the server, the second gives it Claude Code signed in with the access token in ``serverTokenVariable`` and makes
 /// everything else. There main serves the API in a shell, and the workspace ``serverWorkspace`` has a real claude with
@@ -31,8 +34,8 @@ enum SiteShotsScenario {
         let id: String
         /// How long the film runs.
         let seconds: Int
-        /// The window of the picture and the film.
-        let window: KeyPath<Site, NSWindow>
+        /// The window of the picture and the film, found once the shot's steps brought it.
+        private(set) var window: @MainActor (Site, ScenarioContext) throws -> NSWindow
         /// The steps that bring the window to the picture, before the film.
         let show: @MainActor (Site, ScenarioContext) async throws -> Void
         /// The steps filmed.
@@ -42,6 +45,10 @@ enum SiteShotsScenario {
         /// The steps after the film that bring the window to the picture, for a picture of where the film leads
         /// rather than where it starts; `nil` for the window before the film.
         private(set) var afterFilm: (@MainActor (Site, ScenarioContext) async throws -> Void)?
+        /// The steps between the picture and the film, for a film that starts elsewhere than the picture.
+        private(set) var beforeFilm: (@MainActor (Site, ScenarioContext) async throws -> Void)?
+        /// True when the notices in the window are what the shot is about: none is closed for it.
+        private(set) var keepsNotices: Bool
 
         init(
             id: String,
@@ -52,11 +59,34 @@ enum SiteShotsScenario {
         ) {
             self.id = id
             self.seconds = seconds
-            self.window = window
+            self.window = { site, _ in site[keyPath: window] }
             self.show = show
             self.play = play
             uncovered = false
             afterFilm = nil
+            beforeFilm = nil
+            keepsNotices = false
+        }
+
+        /// This shot, in the window `find` gives once its steps brought it, such as Settings.
+        func inWindow(_ find: @escaping @MainActor (Site, ScenarioContext) throws -> NSWindow) -> Shot {
+            var shot = self
+            shot.window = find
+            return shot
+        }
+
+        /// This shot, its film started after the picture and then `steps`.
+        func filmFrom(_ steps: @escaping @MainActor (Site, ScenarioContext) async throws -> Void) -> Shot {
+            var shot = self
+            shot.beforeFilm = steps
+            return shot
+        }
+
+        /// This shot, the notices in its window left for its picture and its film.
+        func keepingNotices() -> Shot {
+            var shot = self
+            shot.keepsNotices = true
+            return shot
         }
 
         /// This shot, its window uncovered for the picture and the film.
@@ -262,11 +292,16 @@ enum SiteShotsScenario {
             try await pause(5.5)
         }
         .uncoveredForPicture(),
-        Shot(id: "servers", seconds: 10) { site, s in
+        Shot(id: "servers", seconds: 14) { site, s in
             try await showServerAgent(site, s: s)
             try await giveServerTask(site, s: s)
-        } play: { _, _ in
-            try await pause(9.5)
+        } play: { site, s in
+            try await walkWorkspaces(site, s: s)
+        }
+        .filmFrom { site, s in
+            try await clickMain(site, s: s)
+            // The window draws main before the film's first frame.
+            try await pause(1)
         },
         Shot(id: "scratch", seconds: 14, in: \.scratch) { site, s in
             try await openScratch(site, s: s)
@@ -275,10 +310,42 @@ enum SiteShotsScenario {
             try await pause(1)
             try await askInScratch(scratchQuestions[1], site, s: s)
         },
+        Shot(id: "connections", seconds: 6) { site, s in
+            try await showConnections(site, s: s)
+        } play: { _, s in
+            let settings = try s.ui.settingsWindow()
+            for name in ["sentry", "bookmarks.prod"] {
+                try await pause(1.6)
+                try s.user.press(try s.ui.accessibleButton(name, in: settings))
+            }
+            try await pause(2)
+        }
+        .inWindow { _, s in try s.ui.settingsWindow() },
+        Shot(id: "delegate", seconds: 24) { site, s in
+            try await closeSettings(s: s)
+            try await typeLeadRequest(site, s: s)
+        } play: { site, s in
+            try await pause(1.2)
+            try await sendLeadRequest(site, s: s)
+            try await pause(4)
+        }
+        .pictureAfterFilm { site, s in
+            try await waitForReports(site, s: s)
+        },
+        Shot(id: "attention", seconds: 16) { site, s in
+            try await askForAttention(site, s: s)
+        } play: { site, s in
+            try await holdNotices(site, s: s)
+            try await pause(2)
+        }
+        .pictureAfterFilm { site, s in
+            try await waitForNotices(site, s: s)
+        }
+        .keepingNotices(),
     ]
 
     /// Waits `seconds` of the film.
-    private static func pause(_ seconds: Double) async throws {
+    static func pause(_ seconds: Double) async throws {
         try await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
     }
 
@@ -286,11 +353,12 @@ enum SiteShotsScenario {
         block: .workspaces,
         covers: ScenarioPaths("Scripts/site_shots.sh"),
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
-            + "Review with a note, Sessions, the Git log, Files, the Backlog, the Inbox, a server and Scratch, each as "
+            + "Review with a note, Sessions, the Git log, Files, the Backlog, the Inbox, a server, Scratch, Settings › "
+            + "Connections, a claude handing work out with create_workspaces and the notices of agents, each as "
             + "<id>.png and <id>.mp4 (Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
-        timeLimit: .seconds(1200)
+        timeLimit: .seconds(1800)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
@@ -396,18 +464,22 @@ enum SiteShotsScenario {
     /// The steps of `shot`, its picture and then its film.
     private static func take(_ shot: Shot, _ site: Site, s: ScenarioContext) async throws {
         try await shot.show(site, s)
-        let window = site[keyPath: shot.window]
-        try await waitForQuiet(window, s: s)
+        let window = try shot.window(site, s)
+        if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
         try await waitForPointerAway(from: window, s: s)
         // A Markdown text drawn while the window was covered shows once it was uncovered a moment.
         if shot.uncovered { try await pause(1.5) }
         if shot.afterFilm == nil { await s.shot(shot.id, of: window) }
+        if let beforeFilm = shot.beforeFilm {
+            try await beforeFilm(site, s)
+            if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
+        }
         try await s.record(shot.id, of: window, seconds: shot.seconds) {
             try await shot.play(site, s)
         }
         if let afterFilm = shot.afterFilm {
             try await afterFilm(site, s)
-            try await waitForQuiet(window, s: s)
+            if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
             await s.shot(shot.id, of: window)
         }
     }
@@ -986,7 +1058,7 @@ enum SiteShotsScenario {
     }
 
     /// Answers the trust question of the claude in `pane` in `window`, when it asks, once `show` brought it in front.
-    private static func trustFolder(
+    static func trustFolder(
         of pane: PaneModel,
         named name: String,
         in window: NSWindow,
@@ -1076,7 +1148,7 @@ enum SiteShotsScenario {
     }
 
     /// Closes the notices in the window with their ×, as the user does: they would cover the picture's corner.
-    private static func waitForQuiet(_ window: NSWindow, s: ScenarioContext) async throws {
+    static func waitForQuiet(_ window: NSWindow, s: ScenarioContext) async throws {
         let shown = {
             s.ui.views(in: window).compactMap { $0 as? NoticeView }.filter { !$0.isHiddenOrHasHiddenAncestor }
         }
@@ -1094,6 +1166,7 @@ enum SiteShotsScenario {
         let main = ("main", ["--permission-mode", "acceptEdits", "--allowedTools", "Bash"])
         let pairs = Agent.allCases.map { ($0.branch, $0.options) } + [main]
         let roles = try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: pairs)).lossyUTF8
+        let handedOut = try JSONEncoder().encode(main.1).lossyUTF8
         let settings = try JSONEncoder().encode(englishSettings).lossyUTF8
         let script = """
             #!/usr/bin/python3 -I
@@ -1132,7 +1205,9 @@ enum SiteShotsScenario {
                     args[at] = merged
             asked = ["git", "rev-parse", "--abbrev-ref", "HEAD"]
             branch = subprocess.run(asked, capture_output=True, text=True).stdout.strip()
-            options = json.loads(\(pythonQuoted(roles))).get(branch, [])
+            # The workspaces the lead of the delegate shot hands out edit without asking, as main does.
+            handed_out = json.loads(\(pythonQuoted(handedOut))) if "/" in branch else []
+            options = json.loads(\(pythonQuoted(roles))).get(branch, handed_out)
             claude = \(pythonQuoted(claude))
             os.execv(claude, [claude, "--model", \(pythonQuoted(model))] + options + args)
 
@@ -1222,6 +1297,17 @@ enum SiteShotsScenario {
 
     /// A real claude in a second tab of main, with a small task of its own: main works too.
     private static func startMainClaude(_ site: Site, s: ScenarioContext) async throws {
+        let tab = try await openClaudeTabInMain(site, s: s)
+        let pane = try s.found(tab.agentPane, "its claude")
+        try await s.step("Give main's claude its task", within: .seconds(60)) {
+            try s.ui.terminal(of: pane).sendText(mainTask, submit: true)
+        } expect: {
+            try s.check(tab.status == .working, "main's claude at work", got: "\(tab.status)")
+        }
+    }
+
+    /// Opens a new tab of the real claude in main, as the user does, and waits for its prompt.
+    static func openClaudeTabInMain(_ site: Site, s: ScenarioContext) async throws -> TabModel {
         let project = site.project
         let main = try s.found(project.mainTabs.first, "the tab of main")
         try await s.prepare("The user clicks main in the sidebar") {
@@ -1246,11 +1332,7 @@ enum SiteShotsScenario {
             let ready = screen.contains("? for shortcuts") || screen.contains("⏵")
             try s.check(ready, "claude at its prompt", got: s.tail(screen))
         }
-        try await s.step("Give main's claude its task", within: .seconds(60)) {
-            try s.ui.terminal(of: pane).sendText(mainTask, submit: true)
-        } expect: {
-            try s.check(tab.status == .working, "main's claude at work", got: "\(tab.status)")
-        }
+        return tab
     }
 
     /// The task of main's claude.
