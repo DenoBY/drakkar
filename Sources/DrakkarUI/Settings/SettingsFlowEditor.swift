@@ -9,7 +9,8 @@ import SwiftUI
 ///
 /// It saves its text through `save` on ⌘S, as it loses focus and as it goes (another selection, the
 /// page closing), never while typing; the caller gives it an `.id` per file, so a save always
-/// reaches the file it was opened for. With `disk`, it saves through that instead.
+/// reaches the file it was opened for. With `disk`, it saves through that instead. It takes the height it is
+/// given, or with `fit` grows with its text.
 struct FlowCodeEditor: View {
     var text: String
     var language: SyntaxLanguage?
@@ -21,7 +22,10 @@ struct FlowCodeEditor: View {
     var revert: (() -> String)?
     /// A file that may change on disk while it is edited, `nil` for text only the page writes.
     var disk: FlowCodeDisk?
+    var fit: FlowCodeFit?
     @State private var isEmpty = false
+    /// The height of the text as last laid out at the editor's width, wrapped rows included.
+    @State private var textHeight: CGFloat?
     @State private var isPreviewOnly = false
     @Environment(\.settingsFonts) private var fonts
 
@@ -35,8 +39,10 @@ struct FlowCodeEditor: View {
             revert: revert,
             disk: disk,
             emptied: { isEmpty = $0 },
-            previewOnly: { isPreviewOnly = $0 }
+            previewOnly: { isPreviewOnly = $0 },
+            textHeight: fit == nil ? nil : { textHeight = $0 }
         )
+        .frame(height: fit?.height(ofText: text, laidOut: textHeight))
         .overlay(alignment: .topLeading) {
             if isEmpty, !isPreviewOnly, !placeholder.isEmpty {
                 Text(placeholder)
@@ -51,6 +57,20 @@ struct FlowCodeEditor: View {
     }
 }
 
+/// How tall an editor that grows with its text is: as its rows at its width, at least `minLines` of them, at most
+/// `maxHeight`, past which it scrolls.
+struct FlowCodeFit {
+    var minLines: Int
+    var maxHeight: CGFloat
+
+    /// The height for `text` laid out `laidOut` tall; before its first layout, one row per line.
+    func height(ofText text: String, laidOut: CGFloat?) -> CGFloat {
+        let lines = CGFloat(text.count { $0 == "\n" } + 1)
+        let least = CGFloat(minLines) * FilesMetrics.codeLineHeight
+        return min(max(laidOut ?? lines * FilesMetrics.codeLineHeight, least), maxHeight)
+    }
+}
+
 /// The AppKit side of ``FlowCodeEditor``.
 private struct FlowCodeArea: NSViewRepresentable {
     var text: String
@@ -62,6 +82,7 @@ private struct FlowCodeArea: NSViewRepresentable {
     var disk: FlowCodeDisk?
     var emptied: (Bool) -> Void
     var previewOnly: (Bool) -> Void
+    var textHeight: ((CGFloat) -> Void)?
 
     func makeNSView(context: Context) -> FlowCodeView {
         let view = FlowCodeView()
@@ -82,6 +103,7 @@ private struct FlowCodeArea: NSViewRepresentable {
         view.setDisk(disk)
         view.emptied = emptied
         view.previewOnly = previewOnly
+        view.textHeightChanged = textHeight
         view.textView.isEditable = isEditable
         if view.language != language {
             view.language = language
@@ -126,6 +148,9 @@ final class FlowCodeView: NSView, NSTextViewDelegate, CodeTextViewSaving {
     var emptied: ((Bool) -> Void)?
     /// Runs as the code goes out of sight behind the page or comes back.
     var previewOnly: ((Bool) -> Void)?
+    /// Runs as the height of the laid-out text changes: with an edit, or as the lines wrap anew at another width.
+    var textHeightChanged: ((CGFloat) -> Void)?
+    private var toldTextHeight: CGFloat?
     private(set) var markdown: FlowCodeMarkdown?
     private let scroll = ChromeScrollView()
     private let gutter: CodeGutter
@@ -329,8 +354,17 @@ final class FlowCodeView: NSView, NSTextViewDelegate, CodeTextViewSaving {
         let anchor = textView.frame.width == visible.width ? nil : anchorAtTop
         wrapText(inViewWidth: visible.width)
         keepCodeView(at: NSSize(width: visible.width, height: textView.frame.height))
-        keepCodeView(at: NSSize(width: visible.width, height: max(wholeTextHeight ?? 0, visible.height)))
+        let height = wholeTextHeight
+        keepCodeView(at: NSSize(width: visible.width, height: max(height ?? 0, visible.height)))
         if let anchor { scroll(to: anchor) }
+        if let height { tellTextHeight(height) }
+    }
+
+    private func tellTextHeight(_ height: CGFloat) {
+        guard height != toldTextHeight, let textHeightChanged else { return }
+        toldTextHeight = height
+        // Not during SwiftUI's layout of the view, which wraps the text at its width.
+        Task { textHeightChanged(height) }
     }
 
     /// The anchor for the text in sight now; `nil` at the start of the text, which stays there anyway.

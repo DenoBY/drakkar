@@ -276,17 +276,16 @@ private struct ConnectionServerBody: View {
     }
 
     private var editor: some View {
-        let lines = max(shownJSON.count { $0 == "\n" } + 1, ConnectionsMetrics.configMinLines)
-        return FlowCodeEditor(
+        FlowCodeEditor(
             text: isWaiting ? (connection?.mcpServerJSON ?? "") : shownJSON,
             language: SyntaxLanguage.forPath("config.json"),
             isEditable: !isWaiting,
             placeholder: "",
             save: save,
-            revert: revert
+            revert: revert,
+            fit: FlowCodeFit(minLines: ConnectionsMetrics.configMinLines, maxHeight: ConnectionsMetrics.configMaxHeight)
         )
         .id("\(entry.name).\(isWaiting)")
-        .frame(height: min(CGFloat(lines) * FilesMetrics.codeLineHeight, ConnectionsMetrics.configMaxHeight))
         .background(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
         .accessibilityLabel("Config")
     }

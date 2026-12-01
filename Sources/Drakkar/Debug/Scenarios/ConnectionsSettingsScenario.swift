@@ -12,7 +12,8 @@ import Foundation
 /// when it doesn't parse, tests what it holds and waits for the value of each `${NAME}`, which goes to Keychain and never
 /// to the file; Add saves without a test; a failed last call shows in its card and its notice opens it; a change from
 /// outside waits for Allow
-/// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
+/// with the editor read-only; the config editor shows every row of its lines wrapped in a narrow window; JSON typed in
+/// the panel that doesn't parse stays there and the last valid config works;
 /// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
 /// a folder made from Add takes a kebab-case name, a connection from its row's menu into its name and collapses, a
 /// taken or Drakkar's own name stays with the reason; a drag onto a folder's header files a row at its end, Esc cancels
@@ -78,7 +79,7 @@ enum ConnectionsSettingsScenario {
             "Settings › Connections: nothing is tested until Test connection, in the card and in Add; the list has no "
             + "status; a failed last call shows in its card with a notice that opens it; JSON with ${NAME} waits for "
             + "its value; invalid JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; a new "
+            + "from outside waits for Allow, read-only; the config's wrapped rows all in sight; Secret, SSH, delete in use with Undo, Import; a new "
             + "folder's name takes the keyboard from Search settings; Add connection… of a folder's menu adds into it; folders in "
             + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
             + "from Bound to… of its menu, asking first while automations of none use it, its chip, the panel's line and "
@@ -97,6 +98,7 @@ enum ConnectionsSettingsScenario {
         try await testOnlyAsked(s, settings: settings, connections: connections)
         try await addJSON(s, settings: settings, connections: connections, live: live)
         try await outsideChange(s, settings: settings, connections: connections, live: live, allowed: allowed)
+        try await wrappedConfig(s, settings: settings)
         try await invalidInPanel(s, settings: settings, live: live)
         try await addSecret(s, settings: settings, connections: connections, live: live)
         try await addSSH(s, settings: settings, connections: connections)
@@ -354,6 +356,45 @@ enum ConnectionsSettingsScenario {
             let editor = try configEditor(s, in: settings)
             try s.check(editor.isEditable, "the editor editable", got: "read-only")
         }
+    }
+
+    // MARK: - Wrapped config
+
+    private static func wrappedConfig(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let wide = settings.frame
+        try await s.step("Narrow Settings until the config's long line wraps") {
+            let narrow = NSSize(width: settings.minSize.width, height: wide.height)
+            settings.setFrame(NSRect(origin: wide.origin, size: narrow), display: true)
+        } expect: {
+            let editor = try configEditor(s, in: settings)
+            let lines = editor.string.split(separator: "\n", omittingEmptySubsequences: false).count
+            let rows = try rowCount(of: editor, s: s)
+            try s.check(rows > lines, "more rows than the \(lines) lines", got: "\(rows)")
+            let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
+            let shown = scroll.contentView.bounds.height
+            try s.check(editor.frame.height <= shown, "all \(rows) rows in \(shown) pt", got: "\(editor.frame.height) pt")
+        }
+        await s.shot("config-wrapped", of: settings)
+        try await s.step("Widen Settings back") {
+            settings.setFrame(wide, display: true)
+        } expect: {
+            let editor = try configEditor(s, in: settings)
+            let scroll = try s.found(editor.enclosingScrollView, "the editor's scroll view")
+            let shown = scroll.contentView.bounds.height
+            try s.check(editor.frame.height <= shown, "all rows in \(shown) pt", got: "\(editor.frame.height) pt")
+        }
+    }
+
+    /// The rows `editor` lays its text out in, wrapped ones too.
+    private static func rowCount(of editor: NSTextView, s: ScenarioContext) throws -> Int {
+        let layout = try s.found(editor.textLayoutManager, "the editor's layout")
+        layout.ensureLayout(for: layout.documentRange)
+        var rows = 0
+        layout.enumerateTextLayoutFragments(from: layout.documentRange.location, options: [.ensuresLayout]) {
+            rows += $0.textLineFragments.count
+            return true
+        }
+        return rows
     }
 
     // MARK: - JSON typed in the panel
