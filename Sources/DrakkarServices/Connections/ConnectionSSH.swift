@@ -1,9 +1,10 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
 /// Why a command did not reach an SSH host, in words for the agent and the person.
-package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum SSHExecError: LocalCopyFailure, Sendable, Hashable, CustomStringConvertible {
     case refused(ConnectionRefusal)
     case notSSH(String)
     /// Nobody has confirmed the host's fingerprint, and nothing connects to a host unconfirmed.
@@ -427,7 +428,7 @@ package struct SSHConnectionRunner: Sendable {
         -> SSHFileTool.Copied
     {
         let host = try await signIn(of: connection)
-        let local = LocalCopyFiles(transfer: transfer)
+        let local = SSHLocalCopy(transfer: transfer)
         let part = SSHFileTool.newPart()
         switch transfer.direction {
         case .upload:

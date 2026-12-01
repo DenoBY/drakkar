@@ -44,6 +44,16 @@ custom_rules:
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-14: DrakkarHost takes Foundation only in the #else of #if canImport(FoundationEssentials)"
     severity: error
+  local_files_imports:
+    included: "Sources/DrakkarLocalFiles/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarProtocol|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarRemote|DrakkarMachineLink|DrakkarHost[A-Za-z]*)\\b"
+    message: "ARCH-19: DrakkarLocalFiles is the app's and the Linux host's own disk work: DrakkarModel, FoundationEssentials, Synchronization, libc"
+    severity: error
+  local_files_foundation:
+    included: "Sources/DrakkarLocalFiles/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-19: DrakkarLocalFiles takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
   host_darwin_imports:
     included: "Sources/DrakkarHostDarwin/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"

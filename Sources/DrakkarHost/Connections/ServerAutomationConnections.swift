@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -323,29 +324,37 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     ) async -> Result<SSHFileTool.Copied, SSHExecFailure> {
         let local = SSHLocalCopy(transfer: transfer)
         let part = SSHFileTool.newPart()
-        switch transfer.direction {
-        case .upload:
-            return await local.upload { file, size in
-                await run(
-                    name,
-                    command: transfer.command(size: size, part: part),
-                    timeout: transfer.timeout,
-                    processes: processes,
-                    home: home,
-                    input: file
+        do throws(SSHExecFailure) {
+            switch transfer.direction {
+            case .upload:
+                return .success(
+                    try await local.upload { file, size throws(SSHExecFailure) in
+                        try await run(
+                            name,
+                            command: transfer.command(size: size, part: part),
+                            timeout: transfer.timeout,
+                            processes: processes,
+                            home: home,
+                            input: file
+                        ).get()
+                    }
+                )
+            case .download:
+                return .success(
+                    try await local.download(part: part) { file throws(SSHExecFailure) in
+                        try await run(
+                            name,
+                            command: transfer.command(size: 0, part: part),
+                            timeout: transfer.timeout,
+                            processes: processes,
+                            home: home,
+                            output: file
+                        ).get()
+                    }
                 )
             }
-        case .download:
-            return await local.download(part: part) { file in
-                await run(
-                    name,
-                    command: transfer.command(size: 0, part: part),
-                    timeout: transfer.timeout,
-                    processes: processes,
-                    home: home,
-                    output: file
-                )
-            }
+        } catch {
+            return .failure(error)
         }
     }
 

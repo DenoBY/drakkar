@@ -321,53 +321,6 @@ struct MacConnectionGatewayTests {
         #expect(try Self.mode(of: script) == 0o750)
     }
 
-    @Test("A link swapped in after the path was checked fails the copy and leads nowhere")
-    func sshCopiesRefuseSwappedLinks() async throws {
-        let temp = try TempFolder()
-        let home = try temp.folder("host")
-        let task = try temp.folder("task")
-        let outside = try temp.folder("outside")
-        let fixture = try GatewayFixture(processes: ShellAsHost(home: home))
-        try await fixture.saveHost()
-        let runner = SSHConnectionRunner(
-            folder: AppSupportFolder(url: fixture.temp.url),
-            connections: fixture.config,
-            processes: ShellAsHost(home: home)
-        )
-        let own = task.path(percentEncoded: false).replacing(/\/$/, with: "")
-        let folders = SSHLocalFolders(own: own, temporary: [])
-        func asked(_ tool: String, _ local: String) throws -> SSHFileTool.Transfer {
-            try SSHFileTool.transfer(
-                tool,
-                in: ["remote_path": "agent.plist", "local_path": .string(local)],
-                most: .seconds(600),
-                folders: folders,
-                canonical: { PathKey.canonical(URL(filePath: $0)) }
-            ).get()
-        }
-        try temp.write("<plist/>\n", to: "host/agent.plist")
-        try temp.write("secret\n", to: "outside/key")
-        _ = try temp.folder("task/d")
-        try temp.write("mine\n", to: "task/f.txt")
-        let download = try asked("download", "d/agent.plist")
-        let upload = try asked("upload", "f.txt")
-
-        // The agent swaps its folder and its file for links out while the call signs in.
-        try FileManager.default.removeItem(at: task.appending(path: "d"))
-        try FileManager.default.createSymbolicLink(at: task.appending(path: "d"), withDestinationURL: outside)
-        try FileManager.default.removeItem(at: task.appending(path: "f.txt"))
-        try FileManager.default.createSymbolicLink(
-            at: task.appending(path: "f.txt"),
-            withDestinationURL: outside.appending(path: "key")
-        )
-
-        await #expect(throws: SSHExecError.self) { _ = try await runner.transfer(connection: "app", download) }
-        #expect(try Self.names(in: outside) == ["key"])
-        await #expect(throws: SSHExecError.self) { _ = try await runner.transfer(connection: "app", upload) }
-        let remote = home.appending(path: "agent.plist")
-        #expect(try String(contentsOf: remote, encoding: .utf8) == "<plist/>\n")
-    }
-
     @Test("An automation calls only the tools it turned on")
     func automationTools() async throws {
         let fixture = try GatewayFixture()

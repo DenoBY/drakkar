@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -232,13 +233,13 @@ package actor MacConnectionGateway: ConnectionGateway {
         arguments: [String: JSONValue],
         for caller: ConnectionCaller
     ) async -> CallAnswer {
-        let folders = caller.localFolder.map { SSHLocalFolders(own: $0, temporary: LocalCopyFiles.temporaryFolders) }
+        let folders = caller.localFolder.map { SSHLocalFolders(own: $0, temporary: SSHLocalCopy.temporaryFolders) }
         let asked = SSHFileTool.transfer(
             tool,
             in: arguments,
             most: callLimit,
             folders: folders,
-            canonical: LocalCopyFiles.canonical
+            canonical: SSHLocalCopy.canonical
         )
         switch asked {
         case .failure(let refusal):

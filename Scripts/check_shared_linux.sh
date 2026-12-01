@@ -1,6 +1,6 @@
 #!/bin/sh
-# Builds and tests what the app shares with a Linux host, DrakkarModel, DrakkarProtocol and DrakkarHost, on
-# Linux, with the Linux host itself, whose tests run drakkar-host from this build; then links the shared modules
+# Builds and tests what the app shares with a Linux host, DrakkarModel, DrakkarProtocol, DrakkarLocalFiles and
+# DrakkarHost, on Linux, with the Linux host itself, whose tests run drakkar-host from this build; then links the shared modules
 # alone into a static musl executable and stops when that executable pulls in full Foundation or ICU: only a
 # Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS they compile
 # against Foundation. Scripts/build_host.sh checks the release drakkar-host the same way.
@@ -92,7 +92,7 @@ if [ -z "$autolink" ]; then
 fi
 echo "Libraries the probe links: $(sort -u "$autolink" | tr '\n' ' ')"
 if grep -qxE -- '-l(Foundation|FoundationInternationalization|_FoundationICU)' "$autolink"; then
-    echo "DrakkarModel, DrakkarProtocol or DrakkarHost pulls in full Foundation or ICU;" \
+    echo "DrakkarModel, DrakkarProtocol, DrakkarLocalFiles or DrakkarHost pulls in full Foundation or ICU;" \
         "they may use FoundationEssentials only." >&2
     exit 1
 fi

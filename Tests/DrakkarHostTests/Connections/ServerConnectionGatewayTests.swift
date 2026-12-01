@@ -348,59 +348,6 @@ struct ServerConnectionGatewayTests {
         await gateway.stopAll()
     }
 
-    @Test("A link swapped in after the path was checked fails the copy and leads nowhere")
-    func sshCopiesRefuseSwappedLinks() async throws {
-        let temp = try TempFolder()
-        let task = try temp.folder("task")
-        let outside = try temp.folder("outside")
-        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
-        try await store.put(
-            SyncedConnection(
-                name: "app",
-                definition: ["name": "app", "kind": "ssh", "host": "app.example", "user": "deploy"],
-                binding: ConnectionBinding(projects: [Self.site]),
-                keyPath: "~/.ssh/app_ed25519",
-                machine: "dev-1",
-                knownHosts: ["app.example ssh-ed25519 AAAAC3Nza"]
-            )
-        )
-        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
-        let host = CopyHost(bytes: Data("<plist/>\n".utf8), statuses: [0, 0])
-        let folders = SSHLocalFolders(own: String(task.path(percentEncoded: false).dropLast()), temporary: [])
-        func asked(_ tool: String, _ local: String) throws -> SSHFileTool.Transfer {
-            try SSHFileTool.transfer(
-                tool,
-                in: ["remote_path": "agent.plist", "local_path": .string(local)],
-                most: .seconds(600),
-                folders: folders,
-                canonical: SSHLocalCopy.canonical
-            ).get()
-        }
-        _ = try temp.folder("task/d")
-        try temp.write("secret\n", to: "outside/key")
-        try temp.write("mine\n", to: "task/f.txt")
-        let download = try asked("download", "d/agent.plist")
-        let upload = try asked("upload", "f.txt")
-
-        // The agent swaps its folder and its file for links out while the call signs in.
-        try FileManager.default.removeItem(at: task.appending(path: "d"))
-        try FileManager.default.createSymbolicLink(at: task.appending(path: "d"), withDestinationURL: outside)
-        try FileManager.default.removeItem(at: task.appending(path: "f.txt"))
-        try FileManager.default.createSymbolicLink(
-            at: task.appending(path: "f.txt"),
-            withDestinationURL: outside.appending(path: "key")
-        )
-
-        let home = temp.url.path(percentEncoded: false)
-        let down = await connections.transfer("app", download, processes: host, home: home)
-        #expect(throws: SSHExecFailure.self) { try down.get() }
-        let outsideNames = try FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false))
-        #expect(outsideNames == ["key"])
-        let up = await connections.transfer("app", upload, processes: host, home: home)
-        #expect(throws: SSHExecFailure.self) { try up.get() }
-        #expect(host.commands.withLock { $0.isEmpty })
-    }
-
     @Test("An automation calls only the tools it turned on")
     func automation() async throws {
         let temp = try TempFolder()

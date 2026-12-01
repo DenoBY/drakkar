@@ -94,11 +94,19 @@ let hostPackages: [Package.Dependency] = [
     ]
 #endif
 
-// What the app shares with a Linux host, the model, the host protocol and the host's engine: FoundationEssentials,
-// Synchronization and libc only.
+// What the app shares with a Linux host, the model, the host protocol, the local files and the host's engine:
+// FoundationEssentials, Synchronization and libc only.
 let sharedTargets: [Target] = [
     .target(name: "DrakkarModel", swiftSettings: strict),
     .target(name: "DrakkarProtocol", dependencies: ["DrakkarModel"], swiftSettings: strict),
+    // The disk work the app and a host both do on their own machine, opened by descriptors inside the folders a caller
+    // may use: the local end of an SSH connection's copy.
+    .target(name: "DrakkarLocalFiles", dependencies: ["DrakkarModel"], swiftSettings: strict),
+    .testTarget(
+        name: "DrakkarLocalFilesTests",
+        dependencies: ["DrakkarLocalFiles", "DrakkarModel", "DrakkarTestSupport"],
+        swiftSettings: strict
+    ),
     // What the test targets share (waiting, the hang guard, temporary folders and repositories, fakes of the model's
     // and the host's protocols): a library only test targets depend on, so it builds on Linux with the host's tests.
     .target(
@@ -117,7 +125,11 @@ let sharedTargets: [Target] = [
         dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
         swiftSettings: strict
     ),
-    .target(name: "DrakkarHost", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    .target(
+        name: "DrakkarHost",
+        dependencies: ["DrakkarLocalFiles", "DrakkarModel", "DrakkarProtocol"],
+        swiftSettings: strict
+    ),
     .testTarget(
         name: "DrakkarHostTests",
         dependencies: hostTestDependencies,
@@ -157,7 +169,11 @@ let appTargets: [Target] = [
         path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
         swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
     ),
-    .target(name: "DrakkarServices", dependencies: ["DrakkarCore", "DrakkarModel"], swiftSettings: strict),
+    .target(
+        name: "DrakkarServices",
+        dependencies: ["DrakkarCore", "DrakkarLocalFiles", "DrakkarModel"],
+        swiftSettings: strict
+    ),
     .target(
         name: "DrakkarState",
         dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarServices"],
