@@ -324,6 +324,8 @@ enum SiteShotsScenario {
         .inWindow { _, s in try s.ui.settingsWindow() },
         Shot(id: "delegate", seconds: 24) { site, s in
             try await closeSettings(s: s)
+            // The servers' shot hid it.
+            try await setFilesPanel(shown: true, site, s: s)
             try await resize(site, to: delegateSize, s: s)
             try await typeLeadRequest(site, s: s)
         } play: { site, s in
@@ -741,7 +743,7 @@ enum SiteShotsScenario {
         }
     }
 
-    /// The claude of the server's workspace in front, the Files panel beside it with the server copy's tree.
+    /// The claude of the server's workspace in front, the Files panel hidden.
     private static func showServerAgent(_ site: Site, s: ScenarioContext) async throws {
         let place = site.server.place
         let tab = try serverAgentTab(site, s: s)
@@ -763,28 +765,21 @@ enum SiteShotsScenario {
             let ready = screen.contains("? for shortcuts") || screen.contains("mode on")
             try s.check(ready, "claude at its prompt", got: s.tail(screen))
         }
-        if !place.isFilesPanelShown {
-            try await s.step("Press ⇧⌘E (Files)") {
-                try s.user.press("e", [.command, .shift], in: site.window)
-            } expect: {
-                try s.check(place.isFilesPanelShown, "the Files panel", got: "hidden")
-            }
-        }
-        try await s.step("Wait for the tree of the server's copy", within: .seconds(30)) {
+        // Files has a shot of its own: the terminals here take the width.
+        try await setFilesPanel(shown: false, site, s: s)
+    }
+
+    /// Shows or hides the Files panel with ⇧⌘E, as the user does; one for every place of the project's tab.
+    static func setFilesPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
+        guard site.project.isFilesPanelShown != shown else { return }
+        try await s.step("Press ⇧⌘E (Files)") {
+            try s.user.press("e", [.command, .shift], in: site.window)
         } expect: {
-            _ = try s.ui.treeRow("bookmarks/", in: site.window)
-        }
-        if !s.ui.treeRowNames(in: site.window).contains(where: { $0.hasPrefix("bookmarks/store.py") }) {
-            try await s.step("Click bookmarks/ in the tree") {
-                try s.user.press(try s.ui.treeRow("bookmarks/", in: site.window))
-            } expect: {
-                let names = s.ui.treeRowNames(in: site.window)
-                try s.check(
-                    names.contains { $0.hasPrefix("bookmarks/store.py") },
-                    "bookmarks/store.py in the tree",
-                    got: names.joined(separator: " | ")
-                )
-            }
+            try s.check(
+                site.project.isFilesPanelShown == shown,
+                "the Files panel \(shown ? "shown" : "hidden")",
+                got: shown ? "hidden" : "shown"
+            )
         }
     }
 
