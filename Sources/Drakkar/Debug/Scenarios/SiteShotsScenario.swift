@@ -21,8 +21,8 @@ import Foundation
 /// everything else. There main serves the API in a shell, and the workspace ``serverWorkspace`` has a real claude with
 /// a shell below it that reads the API and a shell tab that wrote to it.
 ///
-/// Each ``Shot`` gives `<id>.png`, the window before its motion and the poster of its film, and `<id>.mp4`, a few
-/// seconds of the window while its motion plays. A new one is one more ``Shot`` in ``shots``: its id, the steps that
+/// Each ``Shot`` gives `<id>.png`, the window before its motion and the poster of its film (or after it, for a
+/// motion that leads to what the shot is about), and `<id>.mp4`, a few seconds of the window while its motion plays. A new one is one more ``Shot`` in ``shots``: its id, the steps that
 /// bring the window to it and the steps filmed, as a user does them. The shots run in order on the same window, so a
 /// shot that changes the mode or the tab says what it wants.
 enum SiteShotsScenario {
@@ -39,6 +39,9 @@ enum SiteShotsScenario {
         let play: @MainActor (Site, ScenarioContext) async throws -> Void
         /// True when the window must be uncovered for its picture: a Markdown text draws nothing covered.
         private(set) var uncovered: Bool
+        /// The steps after the film that bring the window to the picture, for a picture of where the film leads
+        /// rather than where it starts; `nil` for the window before the film.
+        private(set) var afterFilm: (@MainActor (Site, ScenarioContext) async throws -> Void)?
 
         init(
             id: String,
@@ -53,12 +56,20 @@ enum SiteShotsScenario {
             self.show = show
             self.play = play
             uncovered = false
+            afterFilm = nil
         }
 
         /// This shot, its window uncovered for the picture and the film.
         func uncoveredForPicture() -> Shot {
             var shot = self
             shot.uncovered = true
+            return shot
+        }
+
+        /// This shot, its picture taken after the film and then `steps`, not before the film.
+        func pictureAfterFilm(_ steps: @escaping @MainActor (Site, ScenarioContext) async throws -> Void) -> Shot {
+            var shot = self
+            shot.afterFilm = steps
             return shot
         }
     }
@@ -149,7 +160,7 @@ enum SiteShotsScenario {
             try await writeNote(site, s: s)
             try await pause(1.5)
         },
-        Shot(id: "sessions", seconds: 6) { site, s in
+        Shot(id: "sessions", seconds: 10) { site, s in
             try await copySessions(s: s)
             try await s.step("Press ⌘2 (Sessions)", within: .seconds(30)) {
                 try s.user.press("2", .command, in: site.window)
@@ -160,11 +171,10 @@ enum SiteShotsScenario {
                 try s.check(count != nil, "the sessions listed", got: "no count under the list")
             }
         } play: { site, s in
-            for _ in 0..<3 {
-                try await pause(1.2)
-                s.user.pressInFocus(String(Arrow.down), [], in: site.window)
-            }
-            try await pause(1)
+            try await readSession(of: .health, site, s: s)
+        }
+        .pictureAfterFilm { site, s in
+            try await scrollTranscriptToTop(site, s: s)
         },
         Shot(id: "git-log", seconds: 7) { site, s in
             try await showTab(of: .health, site, s: s)
@@ -391,9 +401,14 @@ enum SiteShotsScenario {
         try await waitForPointerAway(from: window, s: s)
         // A Markdown text drawn while the window was covered shows once it was uncovered a moment.
         if shot.uncovered { try await pause(1.5) }
-        await s.shot(shot.id, of: window)
+        if shot.afterFilm == nil { await s.shot(shot.id, of: window) }
         try await s.record(shot.id, of: window, seconds: shot.seconds) {
             try await shot.play(site, s)
+        }
+        if let afterFilm = shot.afterFilm {
+            try await afterFilm(site, s)
+            try await waitForQuiet(window, s: s)
+            await s.shot(shot.id, of: window)
         }
     }
 
@@ -1496,6 +1511,75 @@ enum SiteShotsScenario {
                 return roots.contains { head.contains("\"cwd\":\"\($0)/") || head.contains("\"cwd\":\"\($0)\"") }
             }
         }
+    }
+
+    /// From the Sessions list, selects the session of `agent` with ↓, opens its transcript and scrolls down it.
+    ///
+    /// The session still runs in its tab, where ↵ would go: → opens the transcript of any session.
+    private static func readSession(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+        let title = try sessionTitle(of: agent, site, s: s)
+        let selected = {
+            (try? s.ui.drawnRow(title, inListLabeled: "Sessions", in: site.window))?.object
+                .isAccessibilitySelected?() == true
+        }
+        try await pause(1.2)
+        // The list redraws its selection a moment after the key: read only after the pause, or one ↓ too many.
+        for _ in 0..<8 where !selected() {
+            s.user.pressInFocus(String(Arrow.down), [], in: site.window)
+            try await pause(1.2)
+        }
+        try s.check(selected(), "the row “\(title)” selected", got: "\(s.ui.focus(in: site.window))")
+        try await s.step("Press → to read “\(title)”") {
+            s.user.pressInFocus(String(Arrow.right), [], in: site.window)
+        } expect: {
+            _ = try s.ui.label(title, in: site.window)
+            try s.check(s.ui.transcript(in: site.window) != nil, "the transcript", got: s.ui.summary(of: site.window))
+        }
+        try await pause(1.5)
+        let transcript = try s.found(s.ui.transcript(in: site.window), "the transcript")
+        for _ in 0..<scrollTicks {
+            try s.user.scrollWheel(over: transcript, lines: -1)
+            try await pause(0.1)
+        }
+        try await pause(1.5)
+    }
+
+    /// Wheel ticks down the transcript in the film of the sessions.
+    private static let scrollTicks = 12
+
+    /// Scrolls the open transcript back up to its prompt with the wheel.
+    private static func scrollTranscriptToTop(_ site: Site, s: ScenarioContext) async throws {
+        let transcript = try s.found(s.ui.transcript(in: site.window), "the transcript")
+        let scroll = UIProbe.subtree(transcript).compactMap { $0 as? NSScrollView }.first
+        let clip = try s.found(scroll?.contentView, "the transcript's scroll view")
+        try await s.step("Scroll the transcript up to its prompt") {
+            try s.user.scrollWheel(over: transcript, lines: Int32(scrollTicks * 4))
+        } expect: {
+            try s.check(clip.bounds.minY <= 0, "the transcript at its top", got: "at \(clip.bounds.minY)")
+        }
+        try await pause(1)
+    }
+
+    /// The title the Sessions list gives the session in the tab of `agent`, read as Drakkar reads it.
+    private static func sessionTitle(of agent: Agent, _ site: Site, s: ScenarioContext) throws -> String {
+        let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
+        let id = try s.found(site.project.tab(for: workspace)?.agentPane?.sessionID, "the session of \(agent.name)")
+        let projects = s.root.home.appending(path: "claude/projects", directoryHint: .isDirectory)
+        let folders =
+            (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+        let file = try s.found(
+            folders.map { $0.appending(path: "\(id).jsonl") }
+                .first { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) },
+            "the transcript of \(agent.name) in the scenario's home"
+        )
+        let summary = SessionSummaryReader.summary(
+            head: try Data(contentsOf: file),
+            tail: nil,
+            messageCount: 0,
+            transcript: file,
+            modifiedAt: .now
+        )
+        return try s.found(summary?.title, "the title of \(agent.name)'s session")
     }
 
     /// Copies the agents' sessions to the scenario's `~/.claude`, where Drakkar reads them.
