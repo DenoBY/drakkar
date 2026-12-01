@@ -10,6 +10,13 @@ import Testing
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 @Suite("A server's gateway: who may call, the server kept and started again, secrets in agents' environment")
 struct ServerConnectionGatewayTests {
@@ -228,6 +235,170 @@ struct ServerConnectionGatewayTests {
         let failed = try #require(journal.records()["primrose.app"]?.failure)
         #expect(failed.short == "Didn't start: ssh not found")
         await gateway.stopAll()
+    }
+
+    /// Plays the host of a copy: a download's bytes go to the request's open file, an upload's file is read; then the
+    /// next status, with stderr when not 0.
+    private final class CopyHost: ProcessRunner {
+        let bytes: Data
+        private let statuses: Mutex<[Int32]>
+        let commands = Mutex<[String]>([])
+        let uploaded = Mutex<[Data]>([])
+
+        init(bytes: Data, statuses: [Int32]) {
+            self.bytes = bytes
+            self.statuses = Mutex(statuses)
+        }
+
+        func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+            commands.withLock { $0.append(request.arguments.last ?? "") }
+            let status = statuses.withLock { $0.removeFirst() }
+            // A broken copy leaves part of the file.
+            let written = status == 0 ? bytes : bytes.prefix(3)
+            if let file = request.outputDescriptor {
+                _ = written.withUnsafeBytes { write(file, $0.baseAddress, $0.count) }
+            }
+            if let file = request.inputDescriptor {
+                var data = Data()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while case let count = read(file, &buffer, buffer.count), count > 0 {
+                    data.append(contentsOf: buffer.prefix(count))
+                }
+                uploaded.withLock { $0.append(data) }
+            }
+            return AsyncThrowingStream { continuation in
+                if status != 0 { continuation.yield(.stderr(Data("Connection reset by 203.0.113.7 port 22\n".utf8))) }
+                continuation.yield(.exited(status))
+                continuation.finish()
+            }
+        }
+    }
+
+    @Test("download and upload go over the server's ssh, in the caller's folder, the file replaced only when whole")
+    func sshCopies() async throws {
+        let temp = try TempFolder()
+        let task = try temp.folder("task")
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        try await store.put(
+            SyncedConnection(
+                name: "app",
+                definition: ["name": "app", "kind": "ssh", "host": "app.example", "user": "deploy"],
+                binding: ConnectionBinding(projects: [Self.site]),
+                keyPath: "~/.ssh/app_ed25519",
+                machine: "dev-1",
+                knownHosts: ["app.example ssh-ed25519 AAAAC3Nza"]
+            )
+        )
+        let host = CopyHost(bytes: Data("remote bytes\n".utf8), statuses: [0, 255, 0])
+        let gateway = ServerConnectionGateway(
+            connections: ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent),
+            processes: host,
+            environment: ["PATH": "/usr/bin:/bin"],
+            folder: temp.url,
+            home: temp.url.path(percentEncoded: false),
+            callLimit: .seconds(600)
+        )
+        let own = String(task.path(percentEncoded: false).dropLast())
+        let site = ConnectionCaller.agent(.project(Self.site), folder: own)
+        #expect(try await gateway.tools(of: "app", for: site).map(\.name) == ["exec", "download", "upload"])
+
+        let local = try temp.write("old\n", to: "task/logs/app.log")
+        #expect(chmod(local.path(percentEncoded: false), 0o600) == 0)
+        let down = await gateway.call(
+            "app",
+            tool: "download",
+            arguments: ["remote_path": "~/logs/app.log", "local_path": "logs/app.log"],
+            for: site
+        )
+        #expect(down == MCPToolResult(text: "Downloaded 13 bytes to \(own)/logs/app.log."))
+        var info = stat()
+        #expect(stat(local.path(percentEncoded: false), &info) == 0 && info.st_mode & 0o777 == 0o600)
+        #expect(host.commands.withLock { $0.last } == #"sh -c 'exec cat -- "$HOME"/logs/app.log'"#)
+
+        let lost = await gateway.call(
+            "app",
+            tool: "download",
+            arguments: ["remote_path": "/var/log/app.log", "local_path": "logs/app.log"],
+            for: site
+        )
+        #expect(lost.isError)
+        #expect(lost.text.contains(SSHFileTool.lostConnectionWords))
+        let logs = task.appending(path: "logs").path(percentEncoded: false)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: logs) == ["app.log"])
+        #expect(FileManager.default.contents(atPath: "\(own)/logs/app.log") == Data("remote bytes\n".utf8))
+
+        let up = await gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "logs/app.log", "remote_path": "/srv/app.log"],
+            for: site
+        )
+        #expect(up == MCPToolResult(text: "Uploaded 13 bytes to app:/srv/app.log."))
+        #expect(host.uploaded.withLock { $0 } == [Data("remote bytes\n".utf8)])
+        #expect(host.commands.withLock { $0.last }?.contains("-eq 13 ]") == true)
+
+        let outside = await gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "/etc/hosts", "remote_path": "/srv/hosts"],
+            for: site
+        )
+        #expect(outside.isError)
+        #expect(host.commands.withLock { $0.count } == 3)
+        await gateway.stopAll()
+    }
+
+    @Test("A link swapped in after the path was checked fails the copy and leads nowhere")
+    func sshCopiesRefuseSwappedLinks() async throws {
+        let temp = try TempFolder()
+        let task = try temp.folder("task")
+        let outside = try temp.folder("outside")
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        try await store.put(
+            SyncedConnection(
+                name: "app",
+                definition: ["name": "app", "kind": "ssh", "host": "app.example", "user": "deploy"],
+                binding: ConnectionBinding(projects: [Self.site]),
+                keyPath: "~/.ssh/app_ed25519",
+                machine: "dev-1",
+                knownHosts: ["app.example ssh-ed25519 AAAAC3Nza"]
+            )
+        )
+        let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
+        let host = CopyHost(bytes: Data("<plist/>\n".utf8), statuses: [0, 0])
+        let folders = SSHLocalFolders(own: String(task.path(percentEncoded: false).dropLast()), temporary: [])
+        func asked(_ tool: String, _ local: String) throws -> SSHFileTool.Transfer {
+            try SSHFileTool.transfer(
+                tool,
+                in: ["remote_path": "agent.plist", "local_path": .string(local)],
+                most: .seconds(600),
+                folders: folders,
+                canonical: SSHLocalCopy.canonical
+            ).get()
+        }
+        _ = try temp.folder("task/d")
+        try temp.write("secret\n", to: "outside/key")
+        try temp.write("mine\n", to: "task/f.txt")
+        let download = try asked("download", "d/agent.plist")
+        let upload = try asked("upload", "f.txt")
+
+        // The agent swaps its folder and its file for links out while the call signs in.
+        try FileManager.default.removeItem(at: task.appending(path: "d"))
+        try FileManager.default.createSymbolicLink(at: task.appending(path: "d"), withDestinationURL: outside)
+        try FileManager.default.removeItem(at: task.appending(path: "f.txt"))
+        try FileManager.default.createSymbolicLink(
+            at: task.appending(path: "f.txt"),
+            withDestinationURL: outside.appending(path: "key")
+        )
+
+        let home = temp.url.path(percentEncoded: false)
+        let down = await connections.transfer("app", download, processes: host, home: home)
+        #expect(throws: SSHExecFailure.self) { try down.get() }
+        let outsideNames = try FileManager.default.contentsOfDirectory(atPath: outside.path(percentEncoded: false))
+        #expect(outsideNames == ["key"])
+        let up = await connections.transfer("app", upload, processes: host, home: home)
+        #expect(throws: SSHExecFailure.self) { try up.get() }
+        #expect(host.commands.withLock { $0.isEmpty })
     }
 
     @Test("An automation calls only the tools it turned on")

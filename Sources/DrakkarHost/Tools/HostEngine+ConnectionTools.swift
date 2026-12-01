@@ -61,7 +61,8 @@ extension HostEngine {
 
     /// Answers `connection_list` or `connection_call` for the agent of Scratch.
     func answerScratchTool(_ params: AgentToolParams) async -> AgentToolAnswer {
-        await answerConnectionTool(params, as: .scratch)
+        let folder = claudeSetup?.folders.scratch.path(percentEncoded: false)
+        return await answerConnectionTool(params, as: .scratch, folder: folder)
     }
 
     /// Answers `connection_list` or `connection_call` for an agent of `target`.
@@ -69,8 +70,13 @@ extension HostEngine {
     /// - Parameters:
     ///   - params: The call.
     ///   - target: Its project, by root here, or Scratch.
+    ///   - folder: The folder of its task, where an SSH connection's file tools copy to and from; `nil` for none.
     /// - Returns: The answer.
-    func answerConnectionTool(_ params: AgentToolParams, as target: ConnectionTarget) async -> AgentToolAnswer {
+    func answerConnectionTool(
+        _ params: AgentToolParams,
+        as target: ConnectionTarget,
+        folder: String?
+    ) async -> AgentToolAnswer {
         guard let gateway = connectionGateway() else {
             return AgentToolAnswer(text: "This server keeps no connections of the Mac.", isError: true)
         }
@@ -83,7 +89,7 @@ extension HostEngine {
                     request.connection,
                     tool: request.tool,
                     arguments: request.arguments,
-                    for: .agent(target)
+                    for: .agent(target, folder: folder)
                 )
                 // The clients hear of it now, not after the journal's watch: a machine may have none.
                 tellConnectionCalls()

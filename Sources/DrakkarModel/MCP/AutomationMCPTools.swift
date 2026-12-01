@@ -253,7 +253,8 @@ package enum AutomationMCPTools {
                         + "Drakkar with connection_call; secret(<connection>) for a plain secret in the env of the agent "
                         + "and of run_first and run_after, such as secret(primrose.DB_PASSWORD). "
                         + "Commands write only in data/ and temporary folders, and plain ssh, scp, rsync or git over "
-                        + "ssh fail in them: reach a host through an SSH connection's tool, <connection>.exec. "
+                        + "ssh fail in them: reach a host through an SSH connection's tools, <connection>.exec for a "
+                        + "command, <connection>.download and <connection>.upload for a file. "
                         + "connection_list shows what connections offer, once they were checked."
                 ),
             ],

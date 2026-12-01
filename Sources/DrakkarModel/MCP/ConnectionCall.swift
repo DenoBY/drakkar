@@ -5,11 +5,23 @@
 #endif
 
 /// Who calls a connection through Drakkar.
+///
+/// Its folder is where an SSH connection's file tools copy to and from, beside the temporary folders; `nil` copies
+/// nothing.
 package enum ConnectionCaller: Sendable, Hashable {
-    /// An agent of a project, by its root on the machine, or of Scratch: what is bound to it.
-    case agent(ConnectionTarget)
-    /// The agent of an automation's run: the tools the automation turned on, each `<connection>.<tool>`.
-    case automation(tools: Set<String>)
+    /// An agent of a project, by its root on the machine, or of Scratch: what is bound to it; and the folder of its
+    /// task.
+    case agent(ConnectionTarget, folder: String? = nil)
+    /// The agent of an automation's run: the tools the automation turned on, each `<connection>.<tool>`; and the
+    /// automation's `data/`.
+    case automation(tools: Set<String>, folder: String? = nil)
+
+    /// The folder the file tools of an SSH connection copy in for it, beside the temporary ones; `nil` for none.
+    package var localFolder: String? {
+        switch self {
+        case .agent(_, let folder), .automation(_, let folder): folder
+        }
+    }
 }
 
 /// Why a call to a connection did not go, in words for the agent.
@@ -73,8 +85,8 @@ package enum ConnectionCallTool {
             ? "a tool this automation turned on" : "a tool of a connection bound to your project or to Scratch"
         return MCPTool(
             name: name,
-            description: "Call \(whose): an MCP server's tool, or exec of an SSH host. Drakkar makes the call with the "
-                + "connection's keys, which never reach you, the agent. "
+            description: "Call \(whose): an MCP server's tool, or exec, download or upload of an SSH host. Drakkar "
+                + "makes the call with the connection's keys, which never reach you, the agent. "
                 + "\(AutomationMCPTools.connectionList) shows the connections you can call, their tools and the "
                 + "arguments each takes.",
             inputSchema: [

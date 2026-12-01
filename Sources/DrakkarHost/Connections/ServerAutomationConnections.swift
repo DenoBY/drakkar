@@ -279,7 +279,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         let kept = (try? await kept()) ?? [:]
         return automation.connectionNames(folders: Self.folders(of: kept)).filter { name in
             guard case .ssh(let target) = kept[name]?.kind else { return false }
-            return target.keyPath != nil
+            return target.keyPath != nil && automation.scriptsRunCommands(on: name)
         }
     }
 
@@ -302,6 +302,62 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         timeout: Duration,
         processes: any ProcessRunner,
         home: String
+    ) async -> Result<ProcessResult, SSHExecFailure> {
+        await run(name, command: command, timeout: timeout, processes: processes, home: home)
+    }
+
+    /// Copies a file to or from the host of the SSH connection `name` as `transfer` asks, the file streamed through
+    /// `ssh`; the destination changes only once the whole file is there.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - transfer: The copy, its local path allowed.
+    ///   - processes: Runs `ssh`.
+    ///   - home: The home folder a key's `~/` names.
+    /// - Returns: `ssh`'s status and stderr and the bytes copied, or why it did not run.
+    package func transfer(
+        _ name: String,
+        _ transfer: SSHFileTool.Transfer,
+        processes: any ProcessRunner,
+        home: String
+    ) async -> Result<SSHFileTool.Copied, SSHExecFailure> {
+        let local = SSHLocalCopy(transfer: transfer)
+        let part = SSHFileTool.newPart()
+        switch transfer.direction {
+        case .upload:
+            return await local.upload { file, size in
+                await run(
+                    name,
+                    command: transfer.command(size: size, part: part),
+                    timeout: transfer.timeout,
+                    processes: processes,
+                    home: home,
+                    input: file
+                )
+            }
+        case .download:
+            return await local.download(part: part) { file in
+                await run(
+                    name,
+                    command: transfer.command(size: 0, part: part),
+                    timeout: transfer.timeout,
+                    processes: processes,
+                    home: home,
+                    output: file
+                )
+            }
+        }
+    }
+
+    /// Runs `command` on the host of the SSH connection `name`, its stdin or stdout an open file when one is given.
+    private func run(
+        _ name: String,
+        command: String,
+        timeout: Duration,
+        processes: any ProcessRunner,
+        home: String,
+        input: Int32? = nil,
+        output: Int32? = nil
     ) async -> Result<ProcessResult, SSHExecFailure> {
         let kept: [String: Kept]
         do throws(AutomationConnectionRefusal) {
@@ -337,12 +393,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             return .failure(Self.notRun("The host's key could not be written for this call."))
         }
         defer { try? FileManager.default.removeItem(at: folder) }
-        let request = target.request(
+        var request = target.request(
             key: SSHKeyPath.expanded(keyPath, home: home),
             knownHosts: hosts.path(percentEncoded: false),
             command: command,
             timeout: timeout
         )
+        request.inputDescriptor = input
+        request.outputDescriptor = output
         do {
             return .success(try await processes.run(request))
         } catch ProcessError.timedOut {

@@ -114,6 +114,9 @@ struct ServerAutomationConnectionsTests {
         // An old secret_from of an SSH connection still gives its scripts ssh, nothing in the env.
         let old = Self.automation(tools: ["secret(logs-box)"])
         #expect(await source.sshNames(of: old) == ["logs-box"])
+        // Its file tools alone run no command.
+        let files = Self.automation(tools: ["logs-box.download", "logs-box.upload"])
+        #expect(await source.sshNames(of: files).isEmpty)
         #expect(try await source.secrets(of: old).variables.isEmpty)
 
         let target = SSHTarget(

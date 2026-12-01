@@ -198,8 +198,31 @@ struct ConnectionsPageTests {
         )
         #expect(
             ConnectionsPage.allowRows(of: ConnectionEntry(name: "prod", current: nil, allowed: ssh))
-                == [.init("server deploy@logs.example.com", in: .removed), .init("tool prod.exec", in: .removed)]
+                == [
+                    .init("server deploy@logs.example.com", in: .removed), .init("tool prod.exec", in: .removed),
+                    .init("tool prod.download", in: .removed), .init("tool prod.upload", in: .removed),
+                ]
         )
+    }
+
+    @Test("An SSH host allowed before its file tools came waits for no Allow; a new host shows them all in Added")
+    func allowRowsSSHTools() {
+        let server = SSHServer(host: "logs.example.com", user: "deploy", key: .stored)
+        let allowed = Connection(name: "prod", kind: .ssh(server))
+        let entry = ConnectionEntry(name: "prod", current: allowed, allowed: allowed)
+        #expect(entry.change == nil)
+        #expect(
+            ConnectionsPage.allowRows(of: ConnectionEntry(name: "prod", current: allowed, allowed: nil))
+                == [
+                    .init("server deploy@logs.example.com", in: .added), .init("tool prod.exec", in: .added),
+                    .init("tool prod.download", in: .added), .init("tool prod.upload", in: .added),
+                ]
+        )
+        var moved = server
+        moved.host = "logs2.example.com"
+        let now = Connection(name: "prod", kind: .ssh(moved))
+        let changed = ConnectionEntry(name: "prod", current: now, allowed: allowed)
+        #expect(ConnectionsPage.allowRows(of: changed) == [.init("server deploy@logs2.example.com", in: .added)])
     }
 
     @Test("Only env changed, which the box does not list: all the config runs, without groups")

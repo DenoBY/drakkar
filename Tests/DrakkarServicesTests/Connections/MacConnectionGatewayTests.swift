@@ -59,6 +59,26 @@ private struct GatewayFixture {
     }
 }
 
+/// Runs the command each `ssh` carries in a shell of this Mac, as if it were the host, its home `home`: what goes to and
+/// comes from a copy, the files of the request included, is what a host would see.
+private struct ShellAsHost: ProcessRunner {
+    let home: URL
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        var shell = ProcessRequest(
+            executable: "/bin/sh",
+            arguments: ["-c", request.arguments.last ?? "false"],
+            currentDirectory: home,
+            environment: ["HOME": home.path(percentEncoded: false), "PATH": "/usr/bin:/bin"],
+            timeout: request.timeout
+        )
+        shell.inheritsEnvironment = false
+        shell.inputDescriptor = request.inputDescriptor
+        shell.outputDescriptor = request.outputDescriptor
+        return SystemProcessRunner().stream(shell)
+    }
+}
+
 @Suite("This Mac's gateway: who may call, the server kept and started again with its key")
 struct MacConnectionGatewayTests {
     @Test("An agent calls only what is bound to its project or to Scratch; nothing by default")
@@ -147,6 +167,205 @@ struct MacConnectionGatewayTests {
         let failed = try #require(journal.records()["app"]?.failure)
         #expect(failed.short == "ssh didn't start")
         #expect(failed.detail.hasPrefix("ssh could not run: "))
+    }
+
+    /// The names in `folder`: a part file left behind shows here.
+    private static func names(in folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).sorted()
+    }
+
+    @Test("An SSH host offers exec, download and upload; an automation sees and calls only those it turned on")
+    func sshTools() async throws {
+        let fixture = try GatewayFixture(processes: FakeProcessRunner())
+        try await fixture.saveHost()
+        let folder = fixture.temp.url.path(percentEncoded: false)
+        let primrose = ConnectionCaller.agent(.project(GatewayFixture.primrose), folder: folder)
+        let tools = try await fixture.gateway.tools(of: "app", for: primrose)
+        #expect(tools.map(\.name) == ["exec", "download", "upload"])
+        #expect(try await fixture.gateway.listedTools(of: "app").count == 3)
+
+        let automation = ConnectionCaller.automation(tools: ["app.exec"], folder: folder)
+        #expect(try await fixture.gateway.tools(of: "app", for: automation).map(\.name) == ["exec"])
+        let off = await fixture.gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "a", "remote_path": "a"],
+            for: automation
+        )
+        #expect(off.text.hasPrefix("app.upload is not turned on for this automation"))
+
+        let unknown = await fixture.gateway.call("app", tool: "scp", arguments: [:], for: primrose)
+        #expect(unknown.text == "app has no tool scp: its tools are exec, download and upload.")
+        let nowhere = await fixture.gateway.call(
+            "app",
+            tool: "download",
+            arguments: ["local_path": "a", "remote_path": "a"],
+            for: .agent(.project(GatewayFixture.primrose))
+        )
+        #expect(nowhere.isError)
+    }
+
+    @Test("download and upload stream a file over ssh and replace the destination only once it is whole")
+    func sshCopies() async throws {
+        let temp = try TempFolder()
+        let home = try temp.folder("host")
+        let task = try temp.folder("task")
+        let fixture = try GatewayFixture(processes: ShellAsHost(home: home))
+        try await fixture.saveHost()
+        let agent = ConnectionCaller.agent(.project(GatewayFixture.primrose), folder: task.path(percentEncoded: false))
+        let journal = ConnectionCallJournal(folder: AppSupportFolder(url: fixture.temp.url))
+        // Bytes of every value, more than a pipe holds.
+        let bytes = Data((0..<300_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        _ = try temp.folder("host/logs")
+        try bytes.write(to: home.appending(path: "logs/app's log"))
+
+        let down = await fixture.gateway.call(
+            "app",
+            tool: "download",
+            arguments: ["remote_path": "~/logs/app's log", "local_path": "out/app.log"],
+            for: agent
+        )
+        let local = task.appending(path: "out/app.log")
+        #expect(down == MCPToolResult(text: "Downloaded 300000 bytes to \(local.path(percentEncoded: false))."))
+        #expect(try Data(contentsOf: local) == bytes)
+        #expect(journal.records()["app"]?.failure == nil)
+
+        let missing = await fixture.gateway.call(
+            "app",
+            tool: "download",
+            arguments: ["remote_path": "logs/none", "local_path": "out/app.log"],
+            for: agent
+        )
+        #expect(missing.isError)
+        #expect(missing.text.contains("No such file"))
+        #expect(try Data(contentsOf: local) == bytes)
+        #expect(try Self.names(in: task.appending(path: "out")) == ["app.log"])
+
+        try temp.write("new settings\n", to: "task/app.conf")
+        try temp.write("old settings\n", to: "host/etc/app conf")
+        let up = await fixture.gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "app.conf", "remote_path": "etc/app conf"],
+            for: agent
+        )
+        #expect(up == MCPToolResult(text: "Uploaded 13 bytes to app:etc/app conf."))
+        #expect(try String(contentsOf: home.appending(path: "etc/app conf"), encoding: .utf8) == "new settings\n")
+        #expect(try Self.names(in: home.appending(path: "etc")) == ["app conf"])
+
+        let folder = await fixture.gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "app.conf", "remote_path": "etc"],
+            for: agent
+        )
+        #expect(folder.isError)
+        #expect(folder.text.contains("is a folder"))
+
+        let outside = await fixture.gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "/etc/hosts", "remote_path": "x"],
+            for: agent
+        )
+        #expect(outside.isError)
+        #expect(outside.text.contains("outside the folders"))
+        #expect(!FileManager.default.fileExists(atPath: home.appending(path: "x").path(percentEncoded: false)))
+    }
+
+    /// The mode bits of the file at `url`.
+    private static func mode(of url: URL) throws -> Int {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
+        return (attributes[.posixPermissions] as? Int) ?? -1
+    }
+
+    @Test("A copy over a file keeps that file's mode, here and on the host")
+    func sshCopiesKeepModes() async throws {
+        let temp = try TempFolder()
+        let home = try temp.folder("host")
+        let task = try temp.folder("task")
+        let fixture = try GatewayFixture(processes: ShellAsHost(home: home))
+        try await fixture.saveHost()
+        let agent = ConnectionCaller.agent(.project(GatewayFixture.primrose), folder: task.path(percentEncoded: false))
+        let secrets = try temp.write("OLD=1\n", to: "task/.env")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: secrets.path(percentEncoded: false)
+        )
+        try temp.write("NEW=2\n", to: "host/.env")
+        let script = try temp.write("old\n", to: "host/deploy.sh")
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o750],
+            ofItemAtPath: script.path(percentEncoded: false)
+        )
+        try temp.write("new\n", to: "task/deploy.sh")
+
+        let down = await fixture.gateway.call(
+            "app",
+            tool: "download",
+            arguments: ["remote_path": ".env", "local_path": ".env"],
+            for: agent
+        )
+        #expect(!down.isError)
+        #expect(try String(contentsOf: secrets, encoding: .utf8) == "NEW=2\n")
+        #expect(try Self.mode(of: secrets) == 0o600)
+
+        let up = await fixture.gateway.call(
+            "app",
+            tool: "upload",
+            arguments: ["local_path": "deploy.sh", "remote_path": "deploy.sh"],
+            for: agent
+        )
+        #expect(!up.isError)
+        #expect(try String(contentsOf: script, encoding: .utf8) == "new\n")
+        #expect(try Self.mode(of: script) == 0o750)
+    }
+
+    @Test("A link swapped in after the path was checked fails the copy and leads nowhere")
+    func sshCopiesRefuseSwappedLinks() async throws {
+        let temp = try TempFolder()
+        let home = try temp.folder("host")
+        let task = try temp.folder("task")
+        let outside = try temp.folder("outside")
+        let fixture = try GatewayFixture(processes: ShellAsHost(home: home))
+        try await fixture.saveHost()
+        let runner = SSHConnectionRunner(
+            folder: AppSupportFolder(url: fixture.temp.url),
+            connections: fixture.config,
+            processes: ShellAsHost(home: home)
+        )
+        let own = task.path(percentEncoded: false).replacing(/\/$/, with: "")
+        let folders = SSHLocalFolders(own: own, temporary: [])
+        func asked(_ tool: String, _ local: String) throws -> SSHFileTool.Transfer {
+            try SSHFileTool.transfer(
+                tool,
+                in: ["remote_path": "agent.plist", "local_path": .string(local)],
+                most: .seconds(600),
+                folders: folders,
+                canonical: { PathKey.canonical(URL(filePath: $0)) }
+            ).get()
+        }
+        try temp.write("<plist/>\n", to: "host/agent.plist")
+        try temp.write("secret\n", to: "outside/key")
+        _ = try temp.folder("task/d")
+        try temp.write("mine\n", to: "task/f.txt")
+        let download = try asked("download", "d/agent.plist")
+        let upload = try asked("upload", "f.txt")
+
+        // The agent swaps its folder and its file for links out while the call signs in.
+        try FileManager.default.removeItem(at: task.appending(path: "d"))
+        try FileManager.default.createSymbolicLink(at: task.appending(path: "d"), withDestinationURL: outside)
+        try FileManager.default.removeItem(at: task.appending(path: "f.txt"))
+        try FileManager.default.createSymbolicLink(
+            at: task.appending(path: "f.txt"),
+            withDestinationURL: outside.appending(path: "key")
+        )
+
+        await #expect(throws: SSHExecError.self) { _ = try await runner.transfer(connection: "app", download) }
+        #expect(try Self.names(in: outside) == ["key"])
+        await #expect(throws: SSHExecError.self) { _ = try await runner.transfer(connection: "app", upload) }
+        let remote = home.appending(path: "agent.plist")
+        #expect(try String(contentsOf: remote, encoding: .utf8) == "<plist/>\n")
     }
 
     @Test("An automation calls only the tools it turned on")

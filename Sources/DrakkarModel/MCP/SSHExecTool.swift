@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-/// The MCP server of one SSH connection, `exec` its one tool, as every machine serves it.
+/// The tools of one SSH connection, as every machine serves them: `exec` here, the file tools in ``SSHFileTool``.
 ///
 /// The Mac runs it with its key in Keychain or a file, a server with the key at the path it has there. The key stays
 /// with the machine that runs `ssh`: the agent gets what the command printed.
@@ -59,7 +59,7 @@ package enum SSHExecTool {
         agentIdleLimit - stopMargin
     }
 
-    /// Returns the MCP server of one connection: one tool, `exec`.
+    /// Returns the stdio MCP server of one connection, `exec` alone: it knows no caller's folder for the file tools.
     ///
     /// - Parameters:
     ///   - connection: The connection's name.
@@ -95,33 +95,55 @@ package enum SSHExecTool {
         )
     }
 
-    /// The name of the one tool.
+    /// The name of the tool that runs a command.
     package static let toolName = "exec"
+    /// The names of all the tools, `exec` first.
+    package static let toolNames = [toolName] + SSHFileTool.names
+
+    /// Returns the tools of `connection`, a command or a copy taking at most `most`: `exec`, `download`, `upload`.
+    package static func tools(of connection: String, most: Duration) -> [MCPTool] {
+        [tool(of: connection, most: most)] + SSHFileTool.tools(of: connection, most: most)
+    }
+
+    /// The refusal of a tool `connection` does not have.
+    package static func unknownTool(_ tool: String, of connection: String) -> String {
+        "\(connection) has no tool \(tool): its tools are \(toolName), \(SSHFileTool.downloadName) and "
+            + "\(SSHFileTool.uploadName)."
+    }
 
     /// Returns the tool `exec` of `connection`, a command taking at most `most`.
     package static func tool(of connection: String, most: Duration) -> MCPTool {
-        let standard = min(commandLimit, most).components.seconds
-        let most = Int(most.components.seconds)
-        return MCPTool(
+        MCPTool(
             name: toolName,
             description: "Run a command on \(connection) over SSH and get what it prints.",
             inputSchema: [
                 "type": "object",
                 "properties": [
                     "command": ["type": "string", "description": "The command for the remote shell."],
-                    "timeout_seconds": [
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": .number(Double(most)),
-                        "description": .string(
-                            "Seconds before the command is stopped: \(standard) by default, at most \(most). "
-                                + "Give more only to a command known to take long, such as a search in large logs."
-                        ),
-                    ],
+                    "timeout_seconds": timeoutProperty(
+                        most: most,
+                        what: "the command",
+                        example: "a command known to take long, such as a search in large logs"
+                    ),
                 ],
                 "required": ["command"],
             ]
         )
+    }
+
+    /// The schema of `timeout_seconds`, of `what` taking at most `most`, more given only to `example`.
+    static func timeoutProperty(most: Duration, what: String, example: String) -> JSONValue {
+        let standard = min(commandLimit, most).components.seconds
+        let most = Int(most.components.seconds)
+        return [
+            "type": "integer",
+            "minimum": 1,
+            "maximum": .number(Double(most)),
+            "description": .string(
+                "Seconds before \(what) is stopped: \(standard) by default, at most \(most). Give more only to "
+                    + "\(example)."
+            ),
+        ]
     }
 
     /// Reads the arguments of `exec`: the command and its time, at most `most`.
@@ -134,17 +156,19 @@ package enum SSHExecTool {
         guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
             return .failure(SSHExecFailure("command is required."))
         }
+        return timeout(in: arguments, most: most).map { (command, $0) }
+    }
+
+    /// Reads `timeout_seconds`: the time a call has, at most `most`, ``commandLimit`` when the agent gives none.
+    ///
+    /// - Returns: The time, or what the agent is told.
+    static func timeout(in arguments: [String: JSONValue], most: Duration) -> Result<Duration, SSHExecFailure> {
+        guard let value = arguments["timeout_seconds"], !value.isNull else { return .success(min(commandLimit, most)) }
         let seconds = Int(most.components.seconds)
-        var timeout = min(commandLimit, most)
-        if let value = arguments["timeout_seconds"], !value.isNull {
-            guard let asked = value.intValue, (1...seconds).contains(asked) else {
-                return .failure(
-                    SSHExecFailure("timeout_seconds must be a whole number of seconds, from 1 to \(seconds).")
-                )
-            }
-            timeout = .seconds(asked)
+        guard let asked = value.intValue, (1...seconds).contains(asked) else {
+            return .failure(SSHExecFailure("timeout_seconds must be a whole number of seconds, from 1 to \(seconds)."))
         }
-        return .success((command, timeout))
+        return .success(.seconds(asked))
     }
 }
 

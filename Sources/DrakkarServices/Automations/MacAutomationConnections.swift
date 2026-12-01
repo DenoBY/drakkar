@@ -122,7 +122,8 @@ package struct MacAutomationConnections: AutomationConnectionSource {
     package func sshNames(of automation: Automation) async -> [String] {
         let folders = await connections.snapshot().folderNames
         var names: [String] = []
-        for name in automation.connectionNames(folders: folders) where !names.contains(name) {
+        for name in automation.connectionNames(folders: folders)
+        where !names.contains(name) && automation.scriptsRunCommands(on: name) {
             if let connection = try? await connections.allowedConnection(named: name), case .ssh = connection.kind {
                 names.append(name)
             }

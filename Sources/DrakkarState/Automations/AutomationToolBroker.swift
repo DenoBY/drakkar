@@ -28,6 +28,8 @@ final class AutomationToolBroker {
         let place: String
         /// Whose connections it calls and has in its environment: its project's or Scratch's.
         let agent: ConnectionTarget
+        /// The folder of its task, where an SSH connection's file tools copy to and from.
+        let folder: URL
 
         /// The connections it lists and looks after: those bound to its project, directly or through their folder;
         /// all of them for Scratch.
@@ -96,9 +98,21 @@ final class AutomationToolBroker {
             guard place.pane.retirement == nil else { return nil }
             let project = (place.project.owner ?? place.project).project
             let root = ConnectionReach.key(project.root.path(percentEncoded: false)) ?? ""
-            return Caller(root: project.root, author: place.pane.kind, place: project.name, agent: .project(root))
+            return Caller(
+                root: project.root,
+                author: place.pane.kind,
+                place: project.name,
+                agent: .project(root),
+                folder: place.tab.workspacePath
+            )
         case .scratch(let pane):
-            return Caller(root: nil, author: pane.kind, place: ScratchStore.name, agent: .scratch)
+            return Caller(
+                root: nil,
+                author: pane.kind,
+                place: ScratchStore.name,
+                agent: .scratch,
+                folder: pane.directory
+            )
         case nil:
             return nil
         }
@@ -727,7 +741,7 @@ final class AutomationToolBroker {
                 request.connection,
                 tool: request.tool,
                 arguments: request.arguments,
-                for: .agent(caller.agent)
+                for: .agent(caller.agent, folder: caller.folder.path(percentEncoded: false))
             )
             // The gateway noted how it went; Settings › Connections and the notice need not wait for the watcher.
             await app?.connections.refreshCalls()

@@ -562,7 +562,8 @@ struct AutomationsPageTests {
         #expect(groups[2].variable == "TOKEN" && groups[2].tools.map(\.name) == ["secret(TOKEN)"])
         #expect(groups[0].tools.map(\.name) == ["logs.search", "logs.old"])
         #expect(groups[0].tools[0].about == "Finds")
-        #expect(groups[1].tools.map(\.name) == ["prod.exec"])
+        #expect(groups[1].tools.map(\.name) == ["prod.exec", "prod.download", "prod.upload"])
+        #expect(groups[1].tools.map(\.about) == ["Run a command on h", "Download a file from h", "Upload a file to h"])
         let failed = AutomationsPage.toolGroups(
             connections: [logs],
             statuses: ["logs": .failed(reason: "no")],

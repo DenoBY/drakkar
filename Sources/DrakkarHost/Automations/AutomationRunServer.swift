@@ -167,13 +167,15 @@ package struct AutomationRunServer: Sendable {
 
     /// Answers `connection_list` and `connection_call` of the allowed version.
     ///
-    /// Only what it turned on, through the run's gateway; a session that goes on after its run calls them too.
+    /// Only what it turned on, through the run's gateway; a session that goes on after its run calls them too. An SSH
+    /// connection's file tools copy to and from `data`.
     private func connectionTool(
         _ name: String,
         _ arguments: [String: JSONValue],
-        automation: Automation
+        automation: Automation,
+        data: URL
     ) async -> MCPToolResult {
-        let caller = ConnectionCaller.automation(tools: automation.toolSet)
+        let caller = ConnectionCaller.automation(tools: automation.toolSet, folder: data.path(percentEncoded: false))
         guard name == AutomationMCPTools.connectionList else {
             switch ConnectionCallTool.request(from: arguments) {
             case .failure(let refusal):
@@ -347,7 +349,8 @@ package struct AutomationRunServer: Sendable {
             guard context.isAllowed else {
                 return .error("This automation changed and waits for Allow: its connections wait too.")
             }
-            return await connectionTool(name, arguments, automation: automation)
+            let data = context.entry.folder.appending(path: AutomationHashParts.dataFolder, directoryHint: .isDirectory)
+            return await connectionTool(name, arguments, automation: automation, data: data)
         }
         guard context.run.status == .running else {
             return .error("This run has ended, so its results no longer go to the user.")

@@ -625,7 +625,15 @@ package enum AutomationsPage {
         switch connection.kind {
         case .ssh(let server):
             return [
-                AutomationToolGroup.Tool(name: "\(connection.name).exec", about: "Run a command on \(server.host)")
+                AutomationToolGroup.Tool(name: "\(connection.name).exec", about: "Run a command on \(server.host)"),
+                AutomationToolGroup.Tool(
+                    name: "\(connection.name).\(SSHFileTool.downloadName)",
+                    about: "Download a file from \(server.host)"
+                ),
+                AutomationToolGroup.Tool(
+                    name: "\(connection.name).\(SSHFileTool.uploadName)",
+                    about: "Upload a file to \(server.host)"
+                ),
             ]
         case .secret:
             return []

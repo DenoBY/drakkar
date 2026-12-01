@@ -58,6 +58,7 @@ package struct SystemProcessRunner: ProcessRunner {
             )
             return
         }
+        let stdio = Stdio(of: request)
         let process = Process()
         process.executableURL = executable
         process.arguments = request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
@@ -65,23 +66,19 @@ package struct SystemProcessRunner: ProcessRunner {
         if let directory = request.currentDirectory {
             process.currentDirectoryURL = directory
         }
-        let stdout = Pipe()
-        let stderr = Pipe()
-        let stdin = request.input != nil || request.streamedInput != nil ? Pipe() : nil
-        process.standardOutput = stdout
-        process.standardError = stderr
-        process.standardInput = stdin ?? FileHandle.nullDevice
+        stdio.attach(to: process)
 
         let run = RunningProcess(
             process: process,
-            pipes: [stdout.fileHandleForReading, stderr.fileHandleForReading],
+            pipes: stdio.read.map(\.handle),
             output: continuation,
             name: request.executable,
             script: script,
             input: request.streamedInput
         )
-        run.listen(stdout.fileHandleForReading, as: ProcessEvent.stdout)
-        run.listen(stderr.fileHandleForReading, as: ProcessEvent.stderr)
+        for (handle, event) in stdio.read {
+            run.listen(handle, as: event)
+        }
         let drain = drainAfterExit
         process.terminationHandler = { process in
             run.exited(process.terminationStatus, drainFor: drain)
@@ -104,10 +101,10 @@ package struct SystemProcessRunner: ProcessRunner {
         if request.stopsProcessGroup {
             run.leadOwnGroup()
         }
-        if let stdin, let input = request.input {
+        if let stdin = stdio.stdin, let input = request.input {
             Self.write(input, to: stdin.fileHandleForWriting)
         }
-        if let stdin, let input = request.streamedInput {
+        if let stdin = stdio.stdin, let input = request.streamedInput {
             Self.pump(input, to: stdin.fileHandleForWriting)
         }
         if let timeout = request.timeout {
@@ -168,6 +165,40 @@ package struct SystemProcessRunner: ProcessRunner {
             }
         }
         return nil
+    }
+}
+
+/// A program's stdio: the request's open files, and pipes for the rest, which the runner reads and writes.
+private struct Stdio {
+    /// The request's files, which their caller closes.
+    let inputFile: FileHandle?
+    let outputFile: FileHandle?
+    let stdout: Pipe?
+    let stderr = Pipe()
+    /// The pipe the runner writes stdin to; `nil` for a file or none.
+    let stdin: Pipe?
+
+    /// Takes the request's files and makes the pipes the rest needs; a stream of stdin a file replaces ends.
+    init(of request: ProcessRequest) {
+        inputFile = request.inputDescriptor.map { FileHandle(fileDescriptor: $0, closeOnDealloc: false) }
+        outputFile = request.outputDescriptor.map { FileHandle(fileDescriptor: $0, closeOnDealloc: false) }
+        stdout = outputFile == nil ? Pipe() : nil
+        let takesInput = request.input != nil || request.streamedInput != nil
+        stdin = inputFile == nil && takesInput ? Pipe() : nil
+        if inputFile != nil { request.streamedInput?.end() }
+    }
+
+    /// The ends the runner reads, each with the event it gives.
+    var read: [(handle: FileHandle, event: @Sendable (Data) -> ProcessEvent)] {
+        let output = stdout.map { [($0.fileHandleForReading, ProcessEvent.stdout)] } ?? []
+        return output + [(stderr.fileHandleForReading, ProcessEvent.stderr)]
+    }
+
+    /// Gives `process` its stdio.
+    func attach(to process: Process) {
+        process.standardOutput = outputFile ?? stdout
+        process.standardError = stderr
+        process.standardInput = inputFile ?? stdin ?? FileHandle.nullDevice
     }
 }
 

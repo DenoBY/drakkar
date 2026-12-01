@@ -64,6 +64,12 @@ extension Automation {
     package var toolSet: Set<String> {
         Set(tools)
     }
+
+    /// Whether its scripts' `ssh` reaches the SSH connection `name`: it turned on the connection's `exec`, or named
+    /// the connection in an old `secret_from`; its file tools alone run no command.
+    package func scriptsRunCommands(on name: String) -> Bool {
+        ConnectionCallTool.isOn(name, SSHExecTool.toolName, in: toolSet) || turnedOnSecrets.contains(name)
+    }
 }
 
 /// How long the agent of a run lets a call to a connection take.

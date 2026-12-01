@@ -14,6 +14,8 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
     case cancelled
     /// `ssh` did not run, for the reason the failure gives.
     case failed(ConnectionFailure)
+    /// The local file of a copy could not be read or written, for the reason given.
+    case local(String)
 
     package var description: String {
         switch self {
@@ -29,6 +31,8 @@ package enum SSHExecError: Error, Sendable, Hashable, CustomStringConvertible {
             "The call was stopped."
         case .failed(let failure):
             failure.detail
+        case .local(let reason):
+            reason
         }
     }
 }
@@ -401,6 +405,65 @@ package struct SSHConnectionRunner: Sendable {
         command: String,
         timeout: Duration = commandLimit
     ) async throws(SSHExecError) -> ProcessResult {
+        let host = try await signIn(of: connection)
+        return try await run(
+            host.server,
+            pastedKey: host.pastedKey,
+            passphrase: host.passphrase,
+            command: command,
+            timeout: timeout
+        )
+    }
+
+    /// Copies a file to or from the host as `transfer` asks, the file streamed through `ssh`; the destination changes
+    /// only once the whole file is there.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's name.
+    ///   - transfer: The copy, its local path allowed.
+    /// - Returns: `ssh`'s status and stderr, and the bytes copied.
+    /// - Throws: `SSHExecError`; `.local` for a local file that can't be read or written.
+    package func transfer(connection: String, _ transfer: SSHFileTool.Transfer) async throws(SSHExecError)
+        -> SSHFileTool.Copied
+    {
+        let host = try await signIn(of: connection)
+        let local = LocalCopyFiles(transfer: transfer)
+        let part = SSHFileTool.newPart()
+        switch transfer.direction {
+        case .upload:
+            return try await local.upload { file, size throws(SSHExecError) in
+                try await run(
+                    host.server,
+                    pastedKey: host.pastedKey,
+                    passphrase: host.passphrase,
+                    command: transfer.command(size: size, part: part),
+                    timeout: transfer.timeout,
+                    input: file
+                )
+            }
+        case .download:
+            return try await local.download(part: part) { file throws(SSHExecError) in
+                try await run(
+                    host.server,
+                    pastedKey: host.pastedKey,
+                    passphrase: host.passphrase,
+                    command: transfer.command(size: 0, part: part),
+                    timeout: transfer.timeout,
+                    output: file
+                )
+            }
+        }
+    }
+
+    /// The host of a saved connection, with what signs in to it.
+    private struct SignIn {
+        var server: SSHServer
+        var pastedKey: String?
+        var passphrase: String?
+    }
+
+    /// Reads what signs in to the host of `connection`: only a host the user confirmed.
+    private func signIn(of connection: String) async throws(SSHExecError) -> SignIn {
         let resolved: ResolvedConnection
         do throws(ConnectionRefusal) {
             resolved = try await connections.resolved(named: connection)
@@ -424,7 +487,7 @@ package struct SSHConnectionRunner: Sendable {
             }
             pasted = key
         }
-        return try await run(server, pastedKey: pasted, passphrase: passphrase, command: command, timeout: timeout)
+        return SignIn(server: server, pastedKey: pasted, passphrase: passphrase)
     }
 
     /// Runs `command` on a host nobody saved yet, as Add connection tests it: its key and passphrase as typed.
@@ -457,7 +520,9 @@ package struct SSHConnectionRunner: Sendable {
         pastedKey: String?,
         passphrase: String?,
         command: String,
-        timeout: Duration
+        timeout: Duration,
+        input: Int32? = nil,
+        output: Int32? = nil
     ) async throws(SSHExecError) -> ProcessResult {
         let keyFile = try writeKey(of: server, pasted: pastedKey)
         defer {
@@ -465,7 +530,7 @@ package struct SSHConnectionRunner: Sendable {
         }
         let askpass = try writeAskpass(passphrase)
         defer { askpass?.remove() }
-        let request = Self.request(
+        var request = Self.request(
             server: server,
             keyFile: keyFile,
             knownHosts: knownHosts.file,
@@ -474,6 +539,8 @@ package struct SSHConnectionRunner: Sendable {
             timeout: timeout,
             runLabel: runLabel
         )
+        request.inputDescriptor = input
+        request.outputDescriptor = output
         do {
             return try await processes.run(request)
         } catch ProcessError.timedOut {
@@ -607,7 +674,7 @@ package struct SSHConnectionRunner: Sendable {
         SSHExecTool.maxCommandLimit(agentIdleLimit: agentIdleLimit)
     }
 
-    /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: one tool, `exec`.
+    /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: `exec` alone.
     ///
     /// - Parameters:
     ///   - connection: The connection's name.

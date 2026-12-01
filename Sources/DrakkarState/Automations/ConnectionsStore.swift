@@ -622,7 +622,7 @@ package final class ConnectionsStore {
             case .hostNotConfirmed: return .failed(.notTrusted)
             case .timedOut: return .failed(.timedOut(place, seconds: SSHKnownHosts.answerSeconds))
             case .failed(let failure): return .failed(failure)
-            case .refused, .notSSH, .cancelled: return .failed(refusal(error.description))
+            case .refused, .notSSH, .cancelled, .local: return .failed(refusal(error.description))
             }
         }
     }

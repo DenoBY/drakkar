@@ -77,13 +77,13 @@ package actor MacConnectionGateway: ConnectionGateway {
         let all: [MCPTool]
         switch allowed.kind {
         case .ssh:
-            all = [SSHExecTool.tool(of: connection, most: callLimit)]
+            all = SSHExecTool.tools(of: connection, most: callLimit)
         case .mcpStdio, .mcpHTTP:
             all = try await serverTools(of: connection)
         case .secret:
             all = []
         }
-        guard case .automation(let tools) = caller else { return all }
+        guard case .automation(let tools, _) = caller else { return all }
         return all.filter { ConnectionCallTool.isOn(connection, $0.name, in: tools) }
     }
 
@@ -102,7 +102,7 @@ package actor MacConnectionGateway: ConnectionGateway {
         let answer: CallAnswer
         switch allowed.kind {
         case .ssh(let server):
-            answer = await exec(connection, server: server, tool: tool, arguments: arguments)
+            answer = await callSSH(connection, server: server, tool: tool, arguments: arguments, for: caller)
         case .mcpStdio, .mcpHTTP:
             answer = await callServer(connection, tool: tool, arguments: arguments)
         case .secret:
@@ -151,7 +151,7 @@ package actor MacConnectionGateway: ConnectionGateway {
             throw ConnectionCallRefusal(error.description)
         }
         switch allowed.kind {
-        case .ssh: return [SSHExecTool.tool(of: connection, most: callLimit)]
+        case .ssh: return SSHExecTool.tools(of: connection, most: callLimit)
         case .mcpStdio, .mcpHTTP: return try await serverTools(of: connection)
         case .secret: return []
         }
@@ -177,11 +177,11 @@ package actor MacConnectionGateway: ConnectionGateway {
     ) async throws(ConnectionCallRefusal) -> Connection {
         let snapshot = await config.snapshot()
         switch caller {
-        case .agent(let target):
+        case .agent(let target, _):
             guard snapshot.entry(named: connection) != nil, snapshot.reaches(connection, as: .agent(target)) else {
                 throw ConnectionCallTool.notYours(connection)
             }
-        case .automation(let tools):
+        case .automation(let tools, _):
             let prefix = "\(connection)."
             guard snapshot.entry(named: connection) != nil, tools.contains(where: { $0.hasPrefix(prefix) }) else {
                 throw ConnectionCallTool.notYours(connection, isAutomation: true)
@@ -199,17 +199,18 @@ package actor MacConnectionGateway: ConnectionGateway {
 
     // MARK: - SSH
 
-    private func exec(
+    private func callSSH(
         _ connection: String,
         server: SSHServer,
         tool: String,
-        arguments: [String: JSONValue]
+        arguments: [String: JSONValue],
+        for caller: ConnectionCaller
     ) async -> CallAnswer {
+        if SSHFileTool.names.contains(tool) {
+            return await transfer(connection, server: server, tool: tool, arguments: arguments, for: caller)
+        }
         guard tool == SSHExecTool.toolName else {
-            return CallAnswer(
-                result: .error("\(connection) has one tool, \(SSHExecTool.toolName)."),
-                outcome: .notTried
-            )
+            return CallAnswer(result: .error(SSHExecTool.unknownTool(tool, of: connection)), outcome: .notTried)
         }
         switch SSHExecTool.command(in: arguments, most: callLimit) {
         case .failure(let refusal):
@@ -217,28 +218,64 @@ package actor MacConnectionGateway: ConnectionGateway {
         case .success(let asked):
             do throws(SSHExecError) {
                 let result = try await ssh.exec(connection: connection, command: asked.command, timeout: asked.timeout)
-                let failure = ConnectionFailure.sshCall(
-                    status: result.status,
-                    stderr: result.stderrText,
-                    place: SSHConnectionRunner.place(of: server),
-                    answerSeconds: SSHKnownHosts.answerSeconds
-                )
+                return CallAnswer(result: SSHExecTool.answer(to: result), outcome: Self.outcome(of: result, on: server))
+            } catch {
+                return CallAnswer(result: .error(error.description), outcome: Self.outcome(of: error))
+            }
+        }
+    }
+
+    private func transfer(
+        _ connection: String,
+        server: SSHServer,
+        tool: String,
+        arguments: [String: JSONValue],
+        for caller: ConnectionCaller
+    ) async -> CallAnswer {
+        let folders = caller.localFolder.map { SSHLocalFolders(own: $0, temporary: LocalCopyFiles.temporaryFolders) }
+        let asked = SSHFileTool.transfer(
+            tool,
+            in: arguments,
+            most: callLimit,
+            folders: folders,
+            canonical: LocalCopyFiles.canonical
+        )
+        switch asked {
+        case .failure(let refusal):
+            return CallAnswer(result: .error(refusal.description), outcome: .notTried)
+        case .success(let asked):
+            do throws(SSHExecError) {
+                let copied = try await ssh.transfer(connection: connection, asked)
                 return CallAnswer(
-                    result: SSHExecTool.answer(to: result),
-                    outcome: failure.map { .failed($0) } ?? .reached
+                    result: SSHFileTool.answer(to: copied, of: asked, on: connection),
+                    outcome: Self.outcome(of: copied.result, on: server)
                 )
             } catch {
-                let outcome: CallOutcome =
-                    switch error {
-                    case .hostNotConfirmed: .failed(.notTrusted)
-                    case .failed(let failure): .failed(failure)
-                    case .timedOut(let timeout):
-                        SSHExecTool.reachedHost(stoppedAt: timeout, signInSeconds: SSHKnownHosts.answerSeconds)
-                            ? .reached : .notTried
-                    case .refused, .notSSH, .cancelled: .notTried
-                    }
-                return CallAnswer(result: .error(error.description), outcome: outcome)
+                return CallAnswer(result: .error(error.description), outcome: Self.outcome(of: error))
             }
+        }
+    }
+
+    /// Whether a run of `ssh` that ended with `result` reached `server`.
+    private static func outcome(of result: ProcessResult, on server: SSHServer) -> CallOutcome {
+        let failure = ConnectionFailure.sshCall(
+            status: result.status,
+            stderr: result.stderrText,
+            place: SSHConnectionRunner.place(of: server),
+            answerSeconds: SSHKnownHosts.answerSeconds
+        )
+        return failure.map { .failed($0) } ?? .reached
+    }
+
+    /// Whether a run of `ssh` that ended with `error` reached its host.
+    private static func outcome(of error: SSHExecError) -> CallOutcome {
+        switch error {
+        case .hostNotConfirmed: .failed(.notTrusted)
+        case .failed(let failure): .failed(failure)
+        case .timedOut(let timeout):
+            SSHExecTool.reachedHost(stoppedAt: timeout, signInSeconds: SSHKnownHosts.answerSeconds)
+                ? .reached : .notTried
+        case .refused, .notSSH, .cancelled, .local: .notTried
         }
     }
 

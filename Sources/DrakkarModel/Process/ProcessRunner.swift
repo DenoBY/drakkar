@@ -32,6 +32,17 @@ package struct ProcessRequest: Sendable, Hashable {
     /// stdin its caller writes while the program runs, such as a language server's, in place of ``input``; the
     /// runner ends it once the program is gone.
     package var streamedInput: ProcessInput?
+    /// An open file stdin reads in place of ``input`` and ``streamedInput``, none of it held in memory; `nil` for
+    /// none.
+    ///
+    /// The caller opened it, keeps it and closes it after the run: what it opened is what the program gets, whatever
+    /// lies at its path by then.
+    package var inputDescriptor: Int32?
+    /// An open file stdout writes in place of the result's ``ProcessResult/stdout``, none of it held in memory; `nil`
+    /// keeps stdout.
+    ///
+    /// The caller opened it, keeps it and closes it after the run.
+    package var outputDescriptor: Int32?
     /// Time limit after which the process is terminated, `nil` for none.
     package var timeout: Duration?
     /// Time between SIGTERM and SIGKILL when the run is cancelled or times out.

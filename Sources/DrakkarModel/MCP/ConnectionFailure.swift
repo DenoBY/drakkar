@@ -260,10 +260,10 @@ extension ConnectionCaller {
     /// - Returns: The words.
     package func label(agent: String) -> String {
         switch self {
-        case .agent(.project(let root)):
+        case .agent(.project(let root), _):
             let name = root.split(separator: "/").last.map(String.init) ?? root
             return "\(agent) in \(name)"
-        case .agent(.scratch): return "\(agent) in Scratch"
+        case .agent(.scratch, _): return "\(agent) in Scratch"
         case .automation: return "an automation"
         }
     }

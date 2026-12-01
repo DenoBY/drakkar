@@ -82,8 +82,8 @@ package protocol AutomationConnectionSource: Sendable {
     /// the run's agent is told their names, so it can say what it missed.
     func turnedOff(for automation: Automation) async -> [String]
 
-    /// The SSH connections turned on for the automation, as a tool or as `secret(<connection>)` from an old
-    /// `secret_from`, which its scripts reach through `ssh`.
+    /// The SSH connections whose `exec` the automation turned on, or that it names as `secret(<connection>)` from an
+    /// old `secret_from`, which its scripts reach through `ssh`.
     func sshNames(of automation: Automation) async -> [String]
 
     /// Writes the `ssh` a script of the run calls the connections `names` by, into `folder`.

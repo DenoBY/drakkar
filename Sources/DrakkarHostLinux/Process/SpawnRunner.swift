@@ -54,38 +54,33 @@ package struct SpawnRunner: ProcessRunner {
             arguments.append(file)
         }
         defer { if let scriptFile { unlink(scriptFile) } }
-        guard let opened = pipes(withInput: request.input != nil || request.streamedInput != nil) else {
+        let stdio: Stdio
+        do throws(SystemError) {
+            stdio = try Stdio(of: request)
+        } catch {
             request.streamedInput?.end()
-            continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no pipe"))
+            continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
             return
         }
-        let (input, output, errors) = (opened.input, opened.output, opened.errors)
         var options = Spawn.Options()
         options.directory = request.currentDirectory?.path(percentEncoded: false)
-        options.stdout = output.write
-        options.stderr = errors.write
-        options.stdin = input?.read
+        stdio.set(&options)
         options.ownGroup = request.stopsProcessGroup
         let pid: pid_t
         do {
             pid = try Spawn.start(arguments, environment: environment(of: request), options: options)
         } catch {
-            for pipe in [output, errors] + (input.map { [$0] } ?? []) { pipe.closeBoth() }
+            stdio.closeAll()
             request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
             return
         }
-        output.closeWrite()
-        errors.closeWrite()
-        if let input {
-            input.closeRead()
-            feed(request, to: input.write)
-        }
+        stdio.closeChildEnds()
+        if let input = stdio.pipes.input { feed(request, to: input.write) }
         let exited = ExitFlag()
-        let readers = [
-            Task { await read(output.read, until: exited, into: continuation) { .stdout(Data($0)) } },
-            Task { await read(errors.read, until: exited, into: continuation) { .stderr(Data($0)) } },
-        ]
+        let readers = stdio.read.map { descriptor, event in
+            Task { await read(descriptor, until: exited, into: continuation, as: event) }
+        }
         let target = request.stopsProcessGroup ? -pid : pid
         let stopper = Stopper(target: target, grace: request.terminationGrace)
         let timer = request.timeout.map { timeout in
@@ -108,8 +103,7 @@ package struct SpawnRunner: ProcessRunner {
         for reader in readers {
             await reader.value
         }
-        POSIX.closeDescriptor(output.read)
-        POSIX.closeDescriptor(errors.read)
+        for (descriptor, _) in stdio.read { POSIX.closeDescriptor(descriptor) }
         if await stopper.timedOut {
             continuation.finish(throwing: ProcessError.timedOut(executable: program))
             return
@@ -225,13 +219,13 @@ package struct SpawnRunner: ProcessRunner {
         return path
     }
 
-    /// The pipes of a program's stdout and stderr, and of its stdin when it takes input; `nil` when one does not open,
-    /// out of descriptors say, and those that did are closed again.
-    private static func pipes(withInput: Bool) -> Pipes? {
+    /// The pipes of a program's stderr, of its stdout unless a file takes it, and of its stdin when it takes input;
+    /// `nil` when one does not open, out of descriptors say, and those that did are closed again.
+    fileprivate static func pipes(withInput: Bool, withOutput: Bool) -> Pipes? {
         let input = withInput ? Pipe() : nil
-        let output = Pipe()
+        let output = withOutput ? Pipe() : nil
         let errors = Pipe()
-        if let output, let errors, !withInput || input != nil {
+        if let errors, !withInput || input != nil, !withOutput || output != nil {
             return Pipes(input: input, output: output, errors: errors)
         }
         for pipe in [input, output, errors].compactMap({ $0 }) { pipe.closeBoth() }
@@ -242,8 +236,57 @@ package struct SpawnRunner: ProcessRunner {
 /// The pipes of a program's stdio.
 private struct Pipes {
     var input: Pipe?
-    var output: Pipe
+    var output: Pipe?
     var errors: Pipe
+}
+
+/// A program's stdio: the request's files, and pipes for the rest, which the runner reads and writes.
+private struct Stdio {
+    /// The request's open files, which their caller closes.
+    let inputFile: Int32?
+    let outputFile: Int32?
+    let pipes: Pipes
+
+    /// Takes the request's files and opens the pipes the rest needs; a stream of stdin a file replaces ends.
+    ///
+    /// - Throws: `SystemError` of a pipe that does not open; none stays open then.
+    init(of request: ProcessRequest) throws(SystemError) {
+        inputFile = request.inputDescriptor
+        outputFile = request.outputDescriptor
+        if inputFile != nil { request.streamedInput?.end() }
+        let takesInput = request.input != nil || request.streamedInput != nil
+        guard let pipes = SpawnRunner.pipes(withInput: inputFile == nil && takesInput, withOutput: outputFile == nil)
+        else { throw SystemError("pipe") }
+        self.pipes = pipes
+    }
+
+    /// The ends the runner reads, each with the event it gives.
+    var read: [(descriptor: Int32, event: @Sendable ([UInt8]) -> ProcessEvent)] {
+        let stdout: @Sendable ([UInt8]) -> ProcessEvent = { .stdout(Data($0)) }
+        let stderr: @Sendable ([UInt8]) -> ProcessEvent = { .stderr(Data($0)) }
+        var ends = [(descriptor: pipes.errors.read, event: stderr)]
+        if let output = pipes.output { ends.insert((output.read, stdout), at: 0) }
+        return ends
+    }
+
+    /// Gives the program its stdio.
+    func set(_ options: inout Spawn.Options) {
+        options.stdout = outputFile ?? pipes.output?.write
+        options.stderr = pipes.errors.write
+        options.stdin = inputFile ?? pipes.input?.read
+    }
+
+    /// Closes the program's ends of the pipes, as it has its own copies now.
+    func closeChildEnds() {
+        pipes.output?.closeWrite()
+        pipes.errors.closeWrite()
+        pipes.input?.closeRead()
+    }
+
+    /// Closes the pipes, as the program did not start.
+    func closeAll() {
+        for pipe in [pipes.output, pipes.errors, pipes.input].compactMap({ $0 }) { pipe.closeBoth() }
+    }
 }
 
 /// A pipe's two ends, close-on-exec: the program gets its end as stdio only.

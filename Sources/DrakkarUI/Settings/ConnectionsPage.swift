@@ -234,10 +234,8 @@ package enum ConnectionsPage {
     static func runs(of connection: Connection) -> [ConnectionRunRow] {
         switch connection.kind {
         case .ssh(let server):
-            return [
-                ConnectionRunRow(label: "server", value: address(of: server)),
-                ConnectionRunRow(label: "tool", value: "\(connection.name).exec"),
-            ]
+            return [ConnectionRunRow(label: "server", value: address(of: server))]
+                + SSHExecTool.toolNames.map { ConnectionRunRow(label: "tool", value: "\(connection.name).\($0)") }
         case .mcpHTTP(let server):
             return [ConnectionRunRow(label: "url", value: server.url)] + secretRuns(of: connection)
         case .mcpStdio(let server):
