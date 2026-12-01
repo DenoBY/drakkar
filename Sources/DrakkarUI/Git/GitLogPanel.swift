@@ -1258,8 +1258,9 @@ final class GitLogPanel: FlippedView {
             edge.frame = NSRect(x: bounds.width - detailsWidth, y: top, width: detailsWidth, height: height)
         }
         layoutTree(width: treeWidth)
-        // Closing, the branches keep their width and the column cuts them off, as it slides.
-        if !isTreeHidden { tree.resize(width: treeScroll.contentSize.width) }
+        // Closing, the branches keep their width and the column cuts them off, as it slides. Opening, they take the
+        // width it slides to: the column's frame and `contentSize` grow with the slide, from none.
+        if !isTreeHidden { tree.resize(width: Self.treeScrollWidth(column: treeWidth)) }
         let barHeight = layoutBar(width: logWidth)
         bar.frame = NSRect(x: logX, y: top, width: logWidth, height: barHeight)
         let tableY = top + barHeight + Dims.tableTop
@@ -1284,9 +1285,14 @@ final class GitLogPanel: FlippedView {
         treeScroll.frame = NSRect(
             x: 0,
             y: top + LogPanelMetrics.treePadding,
-            width: max(0, width - 1),
+            width: Self.treeScrollWidth(column: width),
             height: height - LogPanelMetrics.treePadding * 2
         )
+    }
+
+    /// The width of the branches' scroll view in a column `width` wide: the edge takes the last point.
+    private static func treeScrollWidth(column width: CGFloat) -> CGFloat {
+        max(0, width - 1)
     }
 
     /// Places Hide branches, the search, the chips, the count and Fetch and refresh in the bar; returns the bar's

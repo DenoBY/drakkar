@@ -6,7 +6,8 @@ import Foundation
 
 /// Hide branches, first in the Git log's bar: a click closes the branches column and the log takes its width, the
 /// button off with `Show branches`; the Branch filter still filters; a second click opens the column at the width it
-/// had, the button lit with `Hide branches`.
+/// had, the button lit with `Hide branches`, its rows across it; the Git log opened with the branches hidden
+/// opens them the same.
 enum GitLogHideBranchesScenario {
     private static let branch = "topic"
 
@@ -20,7 +21,8 @@ enum GitLogHideBranchesScenario {
         summary:
             "Git log Hide branches: a click closes the branches column, the log starts at the panel's left edge, the "
             + "button reads Show branches; the Branch filter still filters the log; a second click opens the column "
-            + "at its width, the button lit, Hide branches"
+            + "at its width, the button lit, Hide branches, the branch rows across it; the Git log opened with the "
+            + "branches hidden opens them the same"
     ) { s in
         let repo = try await s.prepare("Make the repository shop with the branch \(branch) one commit ahead") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -94,8 +96,46 @@ enum GitLogHideBranchesScenario {
             try ScenarioCheckFailure.requireEqual(button.toolTip, "Hide branches", "the tooltip")
             try s.check(button.isOn, "the button lit", got: "off")
             try s.check(!s.app.store.gitTreeHidden, "the choice kept for the app", got: "hidden")
+            try requireTitled(in: window, s: s)
         }
         await s.shot("branches-back", of: window)
+
+        try await s.step("Click Hide branches again") {
+            try s.user.press(try toggle(in: window, s: s))
+        } expect: {
+            try s.check(s.app.store.gitTreeHidden, "the branches hidden", got: "shown")
+            let column = s.ui.views(in: window).lazy.compactMap { $0 as? BranchTree }.first?.enclosingScrollView
+            try s.check(column == nil, "the branches column closed", got: "\(column?.frame ?? .zero)")
+        }
+
+        try await s.step("Press ⌘9 to close the Git log") {
+            try s.user.press("9", .command, in: window)
+        } expect: {
+            try s.check(!project.isGitLogOpen, "the Git log closed", got: "open")
+        }
+
+        try await s.step("Press ⌘9 to open it with the branches hidden") {
+            try s.user.press("9", .command, in: window)
+        } expect: {
+            try s.check(project.isGitLogOpen, "the Git log open", got: "closed")
+            let button = try toggle(in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(button.toolTip, "Show branches", "the tooltip")
+            let column = s.ui.views(in: window).lazy.compactMap { $0 as? BranchTree }.first?.enclosingScrollView
+            try s.check(column == nil, "the branches column closed", got: "\(column?.frame ?? .zero)")
+        }
+
+        try await s.step("Click Show branches in the Git log opened hidden") {
+            try s.user.press(try toggle(in: window, s: s))
+        } expect: {
+            let column = try treeColumn(in: window, s: s)
+            try s.check(
+                !column.isHidden && abs(column.frame.width - width) < 1,
+                "the branches column at \(width)",
+                got: "\(column.isHidden ? "hidden" : "shown") \(column.frame)"
+            )
+            try requireTitled(in: window, s: s)
+        }
+        await s.shot("branches-opened-hidden", of: window)
     }
 
     /// Hide branches or Show branches in the Git log's bar.
@@ -111,6 +151,23 @@ enum GitLogHideBranchesScenario {
     private static func treeColumn(in window: NSWindow, s: ScenarioContext) throws -> NSView {
         let tree = try s.found(s.ui.views(in: window).lazy.compactMap { $0 as? BranchTree }.first, "the branch tree")
         return try s.found(tree.enclosingScrollView, "the branches column")
+    }
+
+    /// Fails unless the branch rows run across the column, one inset in from each side, and the title of main
+    /// shows whole.
+    private static func requireTitled(in window: NSWindow, s: ScenarioContext) throws {
+        let column = try s.found(try treeColumn(in: window, s: s) as? NSScrollView, "the branches column")
+        let row = try GitLogBranchDeleteScenario.treeRow("main", in: window, s: s)
+        try s.check(
+            abs(row.frame.minX + row.frame.maxX - column.contentSize.width) < 1,
+            "the row of main across the column \(column.contentSize.width) wide",
+            got: "\(row.frame)"
+        )
+        let title = try s.found(
+            row.subviews.lazy.compactMap { $0 as? NSTextField }.first { $0.stringValue == "main" },
+            "the title of main"
+        )
+        try UIProbe.requireWhole(title, "the title of main in the branch tree")
     }
 
     /// The bar over the log: the parent of the search, framed in the panel.
