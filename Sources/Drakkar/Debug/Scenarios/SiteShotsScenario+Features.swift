@@ -119,8 +119,9 @@ extension SiteShotsScenario {
         }
     }
 
-    /// The Settings window of the connections shot, in points.
-    static let settingsSize = NSSize(width: 1180, height: 780)
+    /// The Settings window of the connections shot, in points: at its narrowest, where the config wraps its lines,
+    /// so `${GITHUB_TOKEN}` in the config, Test connection and the row of its value lie close together.
+    static let settingsSize = NSSize(width: 860, height: 780)
 
     /// Closes Settings, as the user does with its close button.
     static func closeSettings(s: ScenarioContext) async throws {
@@ -137,12 +138,31 @@ extension SiteShotsScenario {
     /// The workspaces the lead hands out, by name.
     static let handedOut = ["delete-endpoint", "port-option"]
 
-    /// What the user asks the lead, a real claude in a new tab of main.
+    /// What the user asks the lead, a real claude in a new tab of main: each answer of it a table narrow enough to
+    /// stand beside the sidebar's rows of the workspaces in the website's picture.
     static let leadRequest =
         "Hand two tasks to workspaces of their own with create_workspaces, in one call, both of type feature. "
         + "delete-endpoint: add DELETE /bookmarks/<id> to bookmarks/app.py, with a test in tests/test_app.py. "
         + "port-option: let python3 -m bookmarks.app take its port from a PORT variable, and say so in README.md. "
-        + "Tell each agent not to run anything."
+        + "Tell each agent not to run anything. Then, and after each report, reply with only a Markdown table, "
+        + "no words around it: a row per workspace, columns Workspace and Status, the status in four words at most, "
+        + "working or what it changed once done."
+
+    /// The window while the lead hands work out: lower than ``size``, so the lead's last answer, just above its
+    /// prompt, stands beside the rows of the workspaces it made.
+    static let delegateSize = NSSize(width: size.width, height: 734)
+
+    /// Makes the project window `size`, its top left corner where it is, as the user does by dragging its edge.
+    static func resize(_ site: Site, to size: NSSize, s: ScenarioContext) async throws {
+        let window = site.window
+        guard window.frame.size != size else { return }
+        try await s.prepare("The user makes the window \(Int(size.width))×\(Int(size.height))") {
+            let frame = window.frame
+            let origin = NSPoint(x: frame.minX, y: frame.maxY - size.height)
+            window.setFrame(NSRect(origin: origin, size: size), display: true)
+            window.contentView?.layoutSubtreeIfNeeded()
+        }
+    }
 
     /// The tab of the lead once it is opened: a tab of main, which goes beside the tab in front, not last.
     @MainActor private static var lead: TabModel?

@@ -14,7 +14,8 @@ import Foundation
 /// stand-in claude, which adds ``backlog`` with `backlog_add` and hands three of the tasks to workspaces of their own
 /// with `create_workspaces`. Those three run the real `claude` (`SITE_SHOTS_CLAUDE`, the user's own sign-in) through
 /// ``wrapper``: one may only edit and ends done, one asks before each edit and waits for the user, one runs a slow
-/// test suite and is still working. Every picture is of the window at ``size``.
+/// test suite and is still working. Every picture is of the window at ``size``, but for the lower one of handing
+/// work out (``delegateSize``).
 ///
 /// After them, the user's connections in Settings, a real claude in main that hands two tasks out with
 /// `create_workspaces` and is woken with their reports, and the notices of agents that need the user or finished.
@@ -323,6 +324,7 @@ enum SiteShotsScenario {
         .inWindow { _, s in try s.ui.settingsWindow() },
         Shot(id: "delegate", seconds: 24) { site, s in
             try await closeSettings(s: s)
+            try await resize(site, to: delegateSize, s: s)
             try await typeLeadRequest(site, s: s)
         } play: { site, s in
             try await pause(1.2)
@@ -333,6 +335,7 @@ enum SiteShotsScenario {
             try await waitForReports(site, s: s)
         },
         Shot(id: "attention", seconds: 16) { site, s in
+            try await resize(site, to: size, s: s)
             try await askForAttention(site, s: s)
         } play: { site, s in
             try await holdNotices(site, s: s)
