@@ -29,6 +29,9 @@ import Foundation
 /// motion that leads to what the shot is about), and `<id>.mp4`, a few seconds of the window while its motion plays. A new one is one more ``Shot`` in ``shots``: its id, the steps that
 /// bring the window to it and the steps filmed, as a user does them. The shots run in order on the same window, so a
 /// shot that changes the mode or the tab says what it wants.
+///
+/// The docs' pictures come after them, in ``docShots``: stills without a film (``Shot/still(_:in:show:)``), some cut to
+/// a dialog or a corner of the window (``Shot/cropped(to:)``), the whole window kept beside the cut as `<id>-full.png`.
 enum SiteShotsScenario {
     /// One picture and its film: `<id>.png` and `<id>.mp4` in the output folder.
     struct Shot {
@@ -50,6 +53,12 @@ enum SiteShotsScenario {
         private(set) var beforeFilm: (@MainActor (Site, ScenarioContext) async throws -> Void)?
         /// True when the notices in the window are what the shot is about: none is closed for it.
         private(set) var keepsNotices: Bool
+        /// True for a picture alone, without a film.
+        private(set) var isStill: Bool
+        /// The part of the window the picture is cut to, in its coordinates, `nil` for the whole window.
+        ///
+        /// Found once the shot's steps brought the window; the cut is `<id>.png`, the whole window `<id>-full.png`.
+        private(set) var crop: (@MainActor (Site, ScenarioContext) throws -> NSRect)?
 
         init(
             id: String,
@@ -67,6 +76,26 @@ enum SiteShotsScenario {
             afterFilm = nil
             beforeFilm = nil
             keepsNotices = false
+            isStill = false
+            crop = nil
+        }
+
+        /// A picture without a film, of the window once `show` brought it.
+        static func still(
+            _ id: String,
+            in window: KeyPath<Site, NSWindow> = \.window,
+            show: @escaping @MainActor (Site, ScenarioContext) async throws -> Void
+        ) -> Shot {
+            var shot = Shot(id: id, seconds: 0, in: window, show: show) { _, _ in }
+            shot.isStill = true
+            return shot
+        }
+
+        /// This shot, its picture cut to the part of the window `part` gives, the whole window kept beside it.
+        func cropped(to part: @escaping @MainActor (Site, ScenarioContext) throws -> NSRect) -> Shot {
+            var shot = self
+            shot.crop = part
+            return shot
         }
 
         /// This shot, in the window `find` gives once its steps brought it, such as Settings.
@@ -360,7 +389,8 @@ enum SiteShotsScenario {
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
             + "Review with a note, Sessions, the Git log, Files, the Backlog, the Inbox, a server, Scratch, Settings › "
             + "Connections, a claude handing work out with create_workspaces and the notices of agents, each as "
-            + "<id>.png and <id>.mp4 (Scripts/site_shots.sh)",
+            + "<id>.png and <id>.mp4; then stills for the docs: the history under the bell, the Sessions list, Find in "
+            + "files, Commit, Merge, a report in the Inbox and pages of Settings (Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
         timeLimit: .seconds(1800)
@@ -451,7 +481,7 @@ enum SiteShotsScenario {
         try await startMainClaude(site, s: s)
         try await splitWithShell(of: .validation, site, s: s)
         try await fillServer(site, s: s)
-        for shot in shots {
+        for shot in shots + docShots {
             if shot.uncovered {
                 try await ScenarioWindowLevels.uncovered(window) { try await take(shot, site, s: s) }
             } else {
@@ -474,7 +504,8 @@ enum SiteShotsScenario {
         try await waitForPointerAway(from: window, s: s)
         // A Markdown text drawn while the window was covered shows once it was uncovered a moment.
         if shot.uncovered { try await pause(1.5) }
-        if shot.afterFilm == nil { await s.shot(shot.id, of: window) }
+        if shot.afterFilm == nil { try await picture(shot, of: window, site, s: s) }
+        guard !shot.isStill else { return }
         if let beforeFilm = shot.beforeFilm {
             try await beforeFilm(site, s)
             if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
@@ -937,7 +968,7 @@ enum SiteShotsScenario {
 
     /// Removes what an earlier run left in the user's `~/Projects`; a folder without the marker is the user's own.
     private static func clearDemo(s: ScenarioContext) throws {
-        for folder in [projectFolder, worktreesFolder, scratchFolder]
+        for folder in [projectFolder, worktreesFolder, scratchFolder, extensionFolder]
         where FileManager.default.fileExists(atPath: folder.path) {
             try s.check(
                 FileManager.default.fileExists(atPath: marker(of: folder).path),
@@ -1124,7 +1155,7 @@ enum SiteShotsScenario {
     }
 
     /// Answers Not now to the question whether to start the project's language servers, when it is asked.
-    private static func dismissLanguageServers(in window: NSWindow, s: ScenarioContext) async throws {
+    static func dismissLanguageServers(in window: NSWindow, s: ScenarioContext) async throws {
         guard let notNow = try? s.ui.button("Not now", in: window) else { return }
         try await s.step("Press Not now on the language servers' question") {
             try s.user.press(notNow)
@@ -1255,7 +1286,8 @@ enum SiteShotsScenario {
             }
         }
         try await s.step("Click store.py in the tree") {
-            try s.user.press(try s.ui.treeRow("bookmarks/store.py", in: site.window))
+            // An agent may have changed it too: its row then reads `bookmarks/store.py · modified`.
+            try s.user.press(try s.ui.treeRow(startingWith: "bookmarks/store.py", in: site.window))
         } expect: {
             let text = try s.ui.editorText(in: site.window)
             try s.check(text.string.contains("class Store"), "store.py in the editor", got: s.tail(text.string))
@@ -1484,7 +1516,7 @@ enum SiteShotsScenario {
     }
 
     /// Shows the Workspaces mode with the tab of the workspace of `agent` in front.
-    private static func showTab(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+    static func showTab(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
         let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
         try await s.prepare("The user clicks \(agent.name) in the sidebar") {
@@ -1666,7 +1698,7 @@ enum SiteShotsScenario {
     }
 
     /// Copies the agents' sessions to the scenario's `~/.claude`, where Drakkar reads them.
-    private static func copySessions(s: ScenarioContext) async throws {
+    static func copySessions(s: ScenarioContext) async throws {
         try await s.prepare("Drakkar reads the agents' sessions from the scenario's home") {
             let target = s.root.home.appending(path: "claude/projects", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)

@@ -95,12 +95,14 @@ for file in build/scenarios/site-shots/[0-9]*-launch-2-*.png build/scenarios/sit
 done
 echo "$count pictures and films in $out"
 
-# The demo project and its workspaces live in ~/Projects for paths that read as on any Mac: removed here, only when
-# they carry the run's marker; then the agents' Claude Code sessions about them.
+# The demo project, its workspaces and the empty folder of the docs' second project live in ~/Projects for paths that
+# read as on any Mac: removed here, only when they carry the run's marker; then the agents' Claude Code sessions about
+# them.
 removed=0
 [ -e "$HOME/Projects/bookmarks/.git/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/bookmarks" && removed=1
 [ -e "$HOME/Projects/.worktrees/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/.worktrees" && removed=1
 [ -e "$HOME/Projects/scratch/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/scratch" && removed=1
+[ -e "$HOME/Projects/bookmarks-extension/.drakkar-site-shots" ] && rm -rf "$HOME/Projects/bookmarks-extension"
 if [ "$removed" = 1 ]; then
     home=$(printf '%s' "$HOME" | sed 's/[^A-Za-z0-9]/-/g')
     rm -rf "$HOME/.claude/projects/$home-Projects-bookmarks" "$HOME/.claude/projects/$home-Projects--worktrees-bookmarks-"* \
