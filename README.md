@@ -1,0 +1,61 @@
+<p align="center"><img src="assets/logo.svg" width="112" height="112" alt=""></p>
+
+<h1 align="center">Drakkar</h1>
+
+<p align="center">A native ADE (Agentic Development Environment) for macOS, with a real terminal built on Ghostty.</p>
+
+<p align="center"><a href="https://drakkar.run">Website</a> · <a href="https://drakkar.run/docs/">Docs</a> · <a href="https://drakkar.run/download/">Download</a></p>
+
+<p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a></sub></p>
+
+Run several coding agents at once, each in its own git worktree and branch, on your Mac or on your Linux servers.
+See who needs you, review every change like a pull request, and merge when you're happy.
+
+## What's inside
+
+- **Workspaces**: a git worktree and branch per agent, so parallel agents never overwrite each other.
+- **Review**: the agent's whole diff in one place; notes on lines go back to the agent in one message; then merge or push.
+- **Terminal**: tabs and split panes on libghostty, with each agent's status, model and limits.
+- **Sessions**: read, resume or fork any agent session of the project.
+- **Git**: the log, branches and commit details under the terminals.
+- **Files and editor**: a tree in git colours, an editor with language servers, find in files.
+- **Backlog**: tasks for agents in Markdown; hand one to a workspace and see who works on it.
+- **Automations**: agents on a schedule; their reports and questions wait in the Inbox.
+- **Servers**: projects on your Linux machines over ssh; agents keep working while your Mac sleeps.
+- **Agent tools**: agents in Drakkar can open workspaces, merge them, keep the backlog and set up automations, connections and flows themselves.
+
+Drakkar works with Claude Code today. OpenCode and Codex are next. An iPhone and iPad app is planned, to keep an eye on
+your agents from your phone: see who is doing what, read the diff and answer an agent's question from the lock screen.
+
+## Install
+
+Download Drakkar from [drakkar.run](https://drakkar.run/download/). It needs macOS 26 or later and Claude Code, signed in
+with your own plan or API key. Builds are published only on drakkar.run, not in GitHub Releases.
+
+## Build from source
+
+You need a Mac with Apple silicon and macOS 26, Xcode 26 with its Metal Toolchain, and git. Docker is optional: it
+builds `drakkar-host` for servers.
+
+```sh
+xcodebuild -downloadComponent MetalToolchain
+git clone https://github.com/DenoBY/drakkar.git && cd drakkar
+Scripts/package_app.sh
+open build/Drakkar.app
+```
+
+The first command is needed once. Without Docker, build with `DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh`:
+everything works except servers.
+
+The first build takes a while: it fetches the pinned Zig and builds Ghostty's terminal library. A source build has
+every feature and needs no key; it doesn't update itself, so update it with `git pull` and the same script. Details:
+[Build from source](https://drakkar.run/docs/build-from-source/).
+
+## License
+
+[FSL-1.1-ALv2](LICENSE): use it, change it and build it yourself; you may not sell a competing product on it. Each
+version becomes Apache 2.0 two years after its release. Third-party licences are in [`Licenses/`](Licenses/).
+
+## Feedback
+
+Questions and ideas: [GitHub Discussions](https://github.com/DenoBY/drakkar/discussions). Bugs: [Issues](https://github.com/DenoBY/drakkar/issues).
