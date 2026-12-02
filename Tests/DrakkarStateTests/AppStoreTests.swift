@@ -228,6 +228,16 @@ struct ProjectStoreTests {
         #expect(harness.notifier.posted.withLock { $0.first?.kind } == .needsYou)
     }
 
+    @Test("Notifications turned off in System Settings show once Drakkar is active again")
+    func notificationPermission() async {
+        let harness = Harness()
+        _ = await harness.open()
+        #expect(await eventually { harness.store.notificationPermission == .allowed })
+        harness.notifier.permissionNow.withLock { $0 = .denied }
+        harness.store.refreshNotifications()
+        #expect(await eventually { harness.store.notificationPermission == .denied })
+    }
+
     @Test("Notification bodies are plain text")
     func bodyText() {
         #expect(AppStore.notificationBody(.finished, detail: nil) == "Finished")

@@ -16,7 +16,8 @@ import Foundation
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
 /// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
 /// settings-<page> (general, appearance, terminal,
-/// agents, scratch, notifications, git, languages, keymap), settings-select, settings-recording,
+/// agents, scratch, notifications, git, languages, keymap), settings-notifications-denied (macOS notifications
+/// turned off for Drakkar), settings-select, settings-recording,
 /// settings-key-search (the shortcuts filtered by the keys in `DRAKKAR_HARNESS_QUERY`, ⌘K without it),
 /// settings-search (the query in
 /// `DRAKKAR_HARNESS_QUERY`, `font` without it),
@@ -135,7 +136,8 @@ final class AppScreensHarness {
                 sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
                 appState: appState,
-                notifier: SilentNotifier(),
+                notifier: state == "settings-notifications-denied"
+                    ? DeniedNotifier() as any Notifier : SilentNotifier(),
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: ThisMacHost.fileProbe(of: thisMac.client),
@@ -704,5 +706,16 @@ private struct MissingClaude: AgentLocator {
     let lookupDescription = LoginShellClaudeLocator.lookupDescription()
     func locate(configuredPath: String?) async -> AgentLocation { .notFound(configuredPath: nil) }
     func forget() async {}
+}
+
+/// Posts nothing, as macOS does for an app whose notifications are turned off in System Settings.
+private struct DeniedNotifier: Notifier {
+    var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
+    func requestAuthorization() async -> Bool { false }
+    func permission() async -> NotificationPermission { .denied }
+    func post(_ notification: BannerNotification) async {}
+    func clear(tabID: String) async {}
+    func refreshPending() async {}
+    func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
 }
 #endif

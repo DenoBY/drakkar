@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import DrakkarCore
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
@@ -600,6 +601,7 @@ private struct BoardSessions: SessionStore {
 private struct QuietNotifier: Notifier {
     var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
+    func permission() async -> NotificationPermission { .notDetermined }
     func post(_ notification: BannerNotification) async {}
     func clear(tabID: String) async {}
     func refreshPending() async {}

@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
@@ -281,6 +282,7 @@ struct BenchProject {
 struct SilentNotifier: Notifier {
     var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
+    func permission() async -> NotificationPermission { .notDetermined }
     func post(_ notification: BannerNotification) async {}
     func clear(tabID: String) async {}
     func refreshPending() async {}

@@ -19,6 +19,15 @@ package enum NoticeCategory: String, Sendable, Hashable, Codable, CaseIterable {
     case app
 }
 
+/// Whether macOS lets Drakkar show notifications, as System Settings › Notifications has it.
+package enum NotificationPermission: Sendable, Hashable {
+    /// Not asked yet, or not known: a launch that posts no notifications never asks.
+    case notDetermined
+    /// Turned off for Drakkar: macOS shows none of its banners.
+    case denied
+    case allowed
+}
+
 /// The sound a notification plays.
 ///
 /// Stored as one string: `none`, a macOS sound name such as `Glass`, or the absolute path of a file.

@@ -82,6 +82,9 @@ package protocol Notifier: Sendable {
     /// - Returns: True when notifications are allowed.
     func requestAuthorization() async -> Bool
 
+    /// Reads whether macOS lets Drakkar notify now; the user may change it in System Settings at any time.
+    func permission() async -> NotificationPermission
+
     /// Shows `notification` as a new banner and plays its sound; earlier ones of the tab stay until
     /// `clear(tabID:)`, but for an earlier post with the same ``BannerNotification/replacing``, which goes.
     func post(_ notification: BannerNotification) async
@@ -190,6 +193,24 @@ package actor UserNotifier: Notifier {
         } catch {
             Self.log.error("Notification permission request failed: ", error: error)
             return false
+        }
+    }
+
+    package func permission() async -> NotificationPermission {
+        await withCheckedContinuation { continuation in
+            UNUserNotificationCenter.current().getNotificationSettings { settings in
+                continuation.resume(returning: Self.permission(of: settings.authorizationStatus))
+            }
+        }
+    }
+
+    /// The permission an authorization status of the notification center gives.
+    static func permission(of status: UNAuthorizationStatus) -> NotificationPermission {
+        switch status {
+        case .notDetermined: .notDetermined
+        case .denied: .denied
+        case .authorized, .provisional, .ephemeral: .allowed
+        @unknown default: .allowed
         }
     }
 
@@ -354,6 +375,7 @@ package struct SilentNotifier: Notifier {
 
     package var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     package func requestAuthorization() async -> Bool { false }
+    package func permission() async -> NotificationPermission { .notDetermined }
     package func post(_ notification: BannerNotification) async {}
     package func clear(tabID: String) async {}
     package func refreshPending() async {}

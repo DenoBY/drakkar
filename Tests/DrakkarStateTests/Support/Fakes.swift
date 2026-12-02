@@ -1030,9 +1030,12 @@ final class FakeNotifier: Notifier, Sendable {
     let posted = Mutex<[BannerNotification]>([])
     /// The tabs whose notifications were cleared, in order.
     let cleared = Mutex<[String]>([])
+    /// What macOS answers about the permission; System Settings may change it at any time.
+    let permissionNow = Mutex<NotificationPermission>(.allowed)
 
     var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
-    func requestAuthorization() async -> Bool { true }
+    func requestAuthorization() async -> Bool { permissionNow.withLock { $0 == .allowed } }
+    func permission() async -> NotificationPermission { permissionNow.withLock { $0 } }
     func post(_ notification: BannerNotification) async { posted.withLock { $0.append(notification) } }
     func clear(tabID: String) async { cleared.withLock { $0.append(tabID) } }
     func refreshPending() async {}

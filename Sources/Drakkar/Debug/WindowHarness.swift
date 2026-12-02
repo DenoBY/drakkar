@@ -2335,6 +2335,7 @@ private struct DemoAppState: AppStateStore {
 private struct DemoNotifier: Notifier {
     var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }
     func requestAuthorization() async -> Bool { false }
+    func permission() async -> NotificationPermission { .notDetermined }
     func post(_ notification: BannerNotification) async {}
     func clear(tabID: String) async {}
     func refreshPending() async {}

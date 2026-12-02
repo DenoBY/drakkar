@@ -1,6 +1,7 @@
 import DrakkarTestSupport
 import Foundation
 import Testing
+import UserNotifications
 
 @testable import DrakkarServices
 
@@ -94,5 +95,13 @@ struct NotifierTests {
             ("not-ours", true),
         ]
         #expect(UserNotifier.badgeTabs(of: delivered) == ["asks", "both"])
+    }
+
+    @Test("Only notifications turned off read as denied; quiet and provisional ones still show")
+    func permission() {
+        #expect(UserNotifier.permission(of: .denied) == .denied)
+        #expect(UserNotifier.permission(of: .notDetermined) == .notDetermined)
+        #expect(UserNotifier.permission(of: .authorized) == .allowed)
+        #expect(UserNotifier.permission(of: .provisional) == .allowed)
     }
 }

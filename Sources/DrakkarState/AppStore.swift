@@ -85,6 +85,11 @@ package final class AppStore {
     package internal(set) var isReady = false
     /// Tabs with a macOS notification, for the Dock badge.
     package internal(set) var pendingNotifications = 0
+    /// Whether macOS lets Drakkar show banners, as last read: at launch, when Drakkar becomes active, and when
+    /// Settings › Notifications shows.
+    package internal(set) var notificationPermission = NotificationPermission.notDetermined
+    /// Reads of ``notificationPermission`` started, so one that ends after a later one does not undo it.
+    @ObservationIgnored private var permissionReads = 0
     /// A window the UI should bring to the front, such as after a click on a notification.
     package internal(set) var windowToFocus: UUID?
     /// A window whose history of notices the UI should open, as after a click on a macOS notification.
@@ -1312,6 +1317,7 @@ package final class AppStore {
         tasks.append(
             Task { [weak self] in
                 _ = await notifier.requestAuthorization()
+                self?.refreshNotificationPermission()
                 for await activation in notifier.activations {
                     self?.open(activation)
                 }
@@ -1366,6 +1372,19 @@ package final class AppStore {
     /// Re-reads which notifications are still in Notification Center, once Drakkar is in front.
     package func refreshNotifications() {
         Task { [services] in await services.notifier.refreshPending() }
+        refreshNotificationPermission()
+    }
+
+    /// Re-reads whether macOS lets Drakkar show banners: the user may have changed it in System Settings.
+    package func refreshNotificationPermission() {
+        permissionReads += 1
+        let read = permissionReads
+        Task { [weak self, services] in
+            let permission = await services.notifier.permission()
+            // Re-check after await: a read started later has the newer answer.
+            guard let self, read == self.permissionReads else { return }
+            self.notificationPermission = permission
+        }
     }
 
     // MARK: - Settings and fetch

@@ -243,6 +243,9 @@ struct SettingsPageView: View {
                         .foregroundStyle(Theme.Color.textMuted.color)
                         .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
                 }
+                if model.page == .notifications, model.app.notificationPermission == .denied {
+                    notificationsDenied
+                }
             }
             switch model.page {
             case .general: general
@@ -289,6 +292,21 @@ struct SettingsPageView: View {
                 + "your login shell PATH, then in the Homebrew, npm, cargo and go folders, and never installs one by itself."
         default:
             nil
+        }
+    }
+
+    /// The line under the lead of Notifications while macOS shows none of Drakkar's banners, with the way to turn
+    /// them on.
+    private var notificationsDenied: some View {
+        HStack(spacing: DesignTokens.Space.s6) {
+            Text("macOS notifications are off for Drakkar.")
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.statusWaiting.color)
+            SettingsLink(title: "Open System Settings", hovers: true) {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
         }
     }
 

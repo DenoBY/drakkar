@@ -26,6 +26,8 @@ struct NotificationsPage: View {
                 .zIndex(Self.isSoundMenu(model.openMenu) ? 1 : 0)
             dockBadge
         }
+        // The user may have turned notifications on or off in System Settings meanwhile.
+        .onAppear { model.app.refreshNotificationPermission() }
     }
 
     private var notifications: NotificationSettings { model.settings.notifications }
