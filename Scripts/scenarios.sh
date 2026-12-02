@@ -354,8 +354,8 @@ take_shots() {
         mv "$stem.error" "$stem.failed"
     done
     # Films: <n>-<name>.record holds the window number and the seconds; Scripts/window_recording.swift films only
-    # that window, in the background while the scenario goes on, into <n>-<name>.mp4, and makes
-    # <n>-<name>.recording once its first frames come.
+    # that window, in the background while the scenario goes on, into <n>-<name>.mp4, makes
+    # <n>-<name>.recording once its first frames come and ends early when the scenario makes <n>-<name>.stop.
     for request in "$root"/shots/*.record; do
         [ -e "$request" ] || continue
         stem=${request%.record}
@@ -370,7 +370,8 @@ take_shots() {
         esac
         (
             recorded=0
-            "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" 2>"$stem.error" && recorded=1
+            "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" "$stem.stop" 2>"$stem.error" && recorded=1
+            rm -f "$stem.stop"
             if [ "$recorded" = 1 ]; then
                 mv "$stem.partial.mp4" "$stem.mp4" && rm -f "$stem.error"
             else

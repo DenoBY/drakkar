@@ -1,8 +1,9 @@
 // Records one window, by its window number, to an H.264 MP4: only that window, never the screen around it,
 // also while other windows cover it. For Scripts/scenarios.sh, which records the windows a scenario asks for.
 //
-// Usage: window_recording <window number> <seconds> <out.mp4> [started]
-//        the film is the window at 2× its size in points; [started] is a file made once the first frame is taken
+// Usage: window_recording <window number> <seconds> <out.mp4> [started] [stop]
+//        the film is the window at 2× its size in points; [started] is a file made once the first frame is taken;
+//        the film ends when [stop] appears, or after <seconds> at the latest
 //
 // Each frame is a screenshot of the window (ScreenCaptureKit's SCScreenshotManager), not a stream: macOS marks a
 // window streamed while its app is behind with its capture capsule over the window's buttons, and a scenario's app
@@ -93,11 +94,14 @@ final class FilmWriter {
 _ = NSApplication.shared
 let arguments = CommandLine.arguments
 guard arguments.count >= 4, let number = UInt32(arguments[1]), let seconds = Double(arguments[2]) else {
-    FileHandle.standardError.write(Data("Usage: window_recording <window number> <seconds> <out.mp4> [started]\n".utf8))
+    FileHandle.standardError.write(
+        Data("Usage: window_recording <window number> <seconds> <out.mp4> [started] [stop]\n".utf8)
+    )
     exit(2)
 }
 let out = URL(filePath: arguments[3])
 let started = arguments.count > 4 ? URL(filePath: arguments[4]) : nil
+let stop = arguments.count > 5 ? arguments[5] : nil
 
 do {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
@@ -123,6 +127,7 @@ do {
     var failures = 0
     var marked = false
     while clock.now - begin < .seconds(seconds) {
+        if let stop, FileManager.default.fileExists(atPath: stop) { break }
         let image: CGImage
         do {
             image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)

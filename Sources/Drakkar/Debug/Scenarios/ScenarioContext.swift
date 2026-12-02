@@ -279,11 +279,13 @@ final class ScenarioContext {
     ///
     /// The request is `shots/<n>-<name>.record` holding the window number and the seconds; the script films only that
     /// window (`Scripts/window_recording.swift`), makes `.recording` once the first frames come and `.failed` with the
-    /// error when it cannot.
+    /// error when it cannot. With `endsWithActions` the film ends as the actions end, `seconds` its longest: the
+    /// scenario then makes `.stop`.
     func record(
         _ name: String,
         of window: NSWindow,
         seconds: Int,
+        endsWithActions: Bool = false,
         while actions: () async throws -> Void
     ) async throws {
         guard takesShots else {
@@ -310,7 +312,17 @@ final class ScenarioContext {
         _ = await ScenarioWait.until(within: .seconds(10), every: .milliseconds(50)) {
             try check(exists("recording") || exists("failed"), "the film started", got: "not yet")
         }
-        try await actions()
+        let stop = {
+            guard endsWithActions else { return }
+            FileManager.default.createFile(atPath: file("stop").path(percentEncoded: false), contents: nil)
+        }
+        do {
+            try await actions()
+        } catch {
+            stop()
+            throw error
+        }
+        stop()
         _ = await ScenarioWait.until(within: .seconds(seconds + 20), every: .milliseconds(200)) {
             try check(exists("mp4") || exists("failed"), "\(stem).mp4", got: "no film")
         }

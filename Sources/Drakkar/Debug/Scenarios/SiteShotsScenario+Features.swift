@@ -138,32 +138,19 @@ extension SiteShotsScenario {
     /// The workspaces the lead hands out, by name.
     static let handedOut = ["delete-endpoint", "port-option"]
 
-    /// What the user asks the lead, a real claude in a new tab of main: each answer of it a table narrow enough to
-    /// stand beside the sidebar's rows of the workspaces in the website's picture.
+    /// What the user asks the lead, a real claude in a new tab of main: one table in all, once both reports came.
+    ///
+    /// The picture reads the request, the call and that answer. A turn with no text at all Claude Code asks to go on,
+    /// and the lead then fills it with a tool or excuses: between the reports it says one short line instead.
     static let leadRequest =
-        "Hand two tasks to workspaces of their own with create_workspaces, in one call, both of type feature. "
+        "Hand two tasks to workspaces of their own with create_workspaces, in one call, both of type feature, "
+        + "without a word before it. "
         + "delete-endpoint: add DELETE /bookmarks/<id> to bookmarks/app.py, with a test in tests/test_app.py. "
         + "port-option: let python3 -m bookmarks.app take its port from a PORT variable, and say so in README.md. "
-        + "Tell each agent not to run anything. Then, and after each report, reply with only a Markdown table, "
-        + "no words around it: a row per workspace, columns Workspace and Status, the status in four words at most, "
-        + "working or what it changed once done."
-
-    /// The window while the lead hands work out: lower than ``size``, so the lead's last answer, just above its
-    /// prompt, stands beside the rows of the workspaces it made, and narrower, so the lead's terminal ends inside the
-    /// site's crops and none of its lines runs past their edge.
-    static let delegateSize = NSSize(width: 1020, height: 734)
-
-    /// Makes the project window `size`, its top left corner where it is, as the user does by dragging its edge.
-    static func resize(_ site: Site, to size: NSSize, s: ScenarioContext) async throws {
-        let window = site.window
-        guard window.frame.size != size else { return }
-        try await s.prepare("The user makes the window \(Int(size.width))×\(Int(size.height))") {
-            let frame = window.frame
-            let origin = NSPoint(x: frame.minX, y: frame.maxY - size.height)
-            window.setFrame(NSRect(origin: origin, size: size), display: true)
-            window.contentView?.layoutSubtreeIfNeeded()
-        }
-    }
+        + "Tell each agent not to run anything and to end with one short sentence. After the call, reply only "
+        + "\"Waiting for both reports.\" After the first report, reply only \"Waiting for\" and the other "
+        + "workspace. Once both have reported, reply with only a Markdown table, no words around it: a row per "
+        + "workspace, columns Workspace, Branch and Result, the result in four words at most."
 
     /// The tab of the lead once it is opened: a tab of main, which goes beside the tab in front, not last.
     @MainActor private static var lead: TabModel?

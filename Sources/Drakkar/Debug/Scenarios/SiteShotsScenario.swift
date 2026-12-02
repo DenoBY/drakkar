@@ -14,8 +14,7 @@ import Foundation
 /// stand-in claude, which adds ``backlog`` with `backlog_add` and hands three of the tasks to workspaces of their own
 /// with `create_workspaces`. Those three run the real `claude` (`SITE_SHOTS_CLAUDE`, the user's own sign-in) through
 /// ``wrapper``: one may only edit and ends done, one asks before each edit and waits for the user, one runs a slow
-/// test suite and is still working. Every picture is of the window at ``size``, but for the smaller one of handing
-/// work out (``delegateSize``).
+/// test suite and is still working. Every picture is of the window at ``size``.
 ///
 /// After them, the user's connections in Settings, a real claude in main that hands two tasks out with
 /// `create_workspaces` and is woken with their reports, and the notices of agents that need the user or finished.
@@ -36,7 +35,7 @@ enum SiteShotsScenario {
     /// One picture and its film: `<id>.png` and `<id>.mp4` in the output folder.
     struct Shot {
         let id: String
-        /// How long the film runs.
+        /// How long the film runs; its longest for a film that ends with its steps.
         let seconds: Int
         /// The window of the picture and the film, found once the shot's steps brought it.
         private(set) var window: @MainActor (Site, ScenarioContext) throws -> NSWindow
@@ -55,6 +54,8 @@ enum SiteShotsScenario {
         private(set) var keepsNotices: Bool
         /// True for a picture alone, without a film.
         private(set) var isStill: Bool
+        /// True for a film that ends as its steps end, at ``seconds`` the latest: steps whose length a real agent sets.
+        private(set) var endsWithPlay: Bool
         /// The part of the window the picture is cut to, in its coordinates, `nil` for the whole window.
         ///
         /// Found once the shot's steps brought the window; the cut is `<id>.png`, the whole window `<id>-full.png`.
@@ -77,6 +78,7 @@ enum SiteShotsScenario {
             beforeFilm = nil
             keepsNotices = false
             isStill = false
+            endsWithPlay = false
             crop = nil
         }
 
@@ -123,6 +125,13 @@ enum SiteShotsScenario {
         func uncoveredForPicture() -> Shot {
             var shot = self
             shot.uncovered = true
+            return shot
+        }
+
+        /// This shot, its film ended as its steps end, at ``seconds`` the latest.
+        func filmUntilPlayEnds() -> Shot {
+            var shot = self
+            shot.endsWithPlay = true
             return shot
         }
 
@@ -351,22 +360,22 @@ enum SiteShotsScenario {
             try await pause(2)
         }
         .inWindow { _, s in try s.ui.settingsWindow() },
-        Shot(id: "delegate", seconds: 24) { site, s in
+        // One take from the request to the lead's answer to both reports; the servers' shot hid Files, and the
+        // terminals here take the width.
+        Shot(id: "delegate", seconds: 900) { site, s in
             try await closeSettings(s: s)
-            // The servers' shot hid it.
-            try await setFilesPanel(shown: true, site, s: s)
-            try await resize(site, to: delegateSize, s: s)
             try await typeLeadRequest(site, s: s)
         } play: { site, s in
             try await pause(1.2)
             try await sendLeadRequest(site, s: s)
-            try await pause(4)
-        }
-        .pictureAfterFilm { site, s in
             try await waitForReports(site, s: s)
-        },
+            try await pause(3)
+        }
+        .filmUntilPlayEnds()
+        .pictureAfterFilm { _, _ in },
         Shot(id: "attention", seconds: 16) { site, s in
-            try await resize(site, to: size, s: s)
+            // The pictures from here on have Files beside the terminals.
+            try await setFilesPanel(shown: true, site, s: s)
             try await askForAttention(site, s: s)
         } play: { site, s in
             try await holdNotices(site, s: s)
@@ -510,7 +519,7 @@ enum SiteShotsScenario {
             try await beforeFilm(site, s)
             if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
         }
-        try await s.record(shot.id, of: window, seconds: shot.seconds) {
+        try await s.record(shot.id, of: window, seconds: shot.seconds, endsWithActions: shot.endsWithPlay) {
             try await shot.play(site, s)
         }
         if let afterFilm = shot.afterFilm {
@@ -668,7 +677,7 @@ enum SiteShotsScenario {
             try await claude.setToken(.oauthToken, token)
             // The Mac's settings, as the setup carries them: the agents' model and their English.
             var carried: [String: JSONValue] = ["model": .string(model)]
-            for (key, value) in englishSettings { carried[key] = .string(value) }
+            carried.merge(englishSettings) { _, setting in setting }
             _ = try await claude.syncSettings(.object(carried))
             let status = try await claude.authStatus()
             try s.check(status.signedIn, "Claude Code signed in", got: "not signed in")
@@ -1251,8 +1260,11 @@ enum SiteShotsScenario {
         return file
     }
 
-    /// Settings over the user's own for the agents: English answers and session titles, the plain output style.
-    static let englishSettings = ["language": "english", "outputStyle": "default"]
+    /// Settings over the user's own for the agents: English answers and session titles, the plain output style, and
+    /// no suggested next prompt, whose grey text in the input reads as typed.
+    static let englishSettings: [String: JSONValue] = [
+        "language": .string("english"), "outputStyle": .string("default"), "promptSuggestionEnabled": .bool(false),
+    ]
 
     /// `text` as a Python string literal.
     private static func pythonQuoted(_ text: String) -> String {
