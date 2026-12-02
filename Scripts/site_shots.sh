@@ -4,6 +4,8 @@
 # The ids and the steps to each picture are SiteShotsScenario.shots; a new picture is one more entry there.
 #
 # Usage: Scripts/site_shots.sh <folder>   <id>.png and <id>.mp4 of each shot
+#        SITE_SHOTS_ONLY=<id>,<id> Scripts/site_shots.sh <folder>   only those shots, after the same setup: a shot that
+#        stands on an earlier one's steps (terminal-status-bar on workspace-settings) needs it named too
 # Needs Docker: the project also has a place on a Linux server, Scripts/scenario_server.sh's container, with a real
 # Claude Code there too, signed in with the user's own short-lived access token from the Keychain ("Claude Code-
 # credentials"), handed to the run in its environment only and never shown or written; the refresh token stays
@@ -44,8 +46,10 @@ else:
     print(oauth.get("accessToken", ""))
 ' "$1"
 }
-# The run takes up to 40 minutes: a token good for less waits for the Mac's Claude Code to refresh it, which one
-# short local question brings about once it is near its end.
+# The run takes up to 40 minutes, a run of chosen shots up to 20: a token good for less waits for the Mac's Claude
+# Code to refresh it, which one short local question brings about once it is near its end.
+need=40
+[ -n "${SITE_SHOTS_ONLY:-}" ] && need=20
 waited=0
 asked=0
 while :; do
@@ -54,9 +58,9 @@ while :; do
         echo "No Claude Code sign-in in the Keychain: sign in with claude on this Mac first." >&2
         exit 2
     fi
-    [ "$minutes" -ge 40 ] && break
+    [ "$minutes" -ge "$need" ] && break
     if [ "$waited" -ge 45 ]; then
-        echo "The Keychain's access token is good for $minutes min, under 40, after 45 min of waiting." >&2
+        echo "The Keychain's access token is good for $minutes min, under $need, after 45 min of waiting." >&2
         exit 2
     fi
     if [ "$asked" = 0 ] && [ "$minutes" -lt 4 ]; then
@@ -64,7 +68,7 @@ while :; do
         asked=1
         continue
     fi
-    echo "The access token is good for $minutes min, the run wants 40: waiting for its refresh." >&2
+    echo "The access token is good for $minutes min, the run wants $need: waiting for its refresh." >&2
     sleep 60
     waited=$((waited + 1))
 done
@@ -77,7 +81,7 @@ sk-ant-*) ;;
     ;;
 esac
 
-SITE_SHOTS_SERVER_TOKEN=$token SITE_SHOTS_CLAUDE=$claude TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 Scripts/scenarios.sh --shots site-shots
+SITE_SHOTS_ONLY=${SITE_SHOTS_ONLY:-} SITE_SHOTS_SERVER_TOKEN=$token SITE_SHOTS_CLAUDE=$claude TMPDIR=$tmp SCENARIO_TIME_LIMIT=1860 Scripts/scenarios.sh --shots site-shots
 status=$?
 token=""
 

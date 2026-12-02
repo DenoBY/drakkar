@@ -387,6 +387,18 @@ enum SiteShotsScenario {
         .keepingNotices(),
     ]
 
+    /// The ids in `SITE_SHOTS_ONLY`, comma-separated: only these shots are taken, the setup they stand on still made;
+    /// empty for every shot. A picture that needs an earlier shot's steps names that shot too.
+    static let only: Set<String> = Set(
+        (ProcessInfo.processInfo.environment["SITE_SHOTS_ONLY"] ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    )
+    /// The ids of Welcome's pictures, taken in the first launch.
+    static let welcomeIds: Set<String> = ["first-run", "welcome-list"]
+
+    /// True when the shot `id` is taken in this run.
+    static func takes(_ id: String) -> Bool { only.isEmpty || only.contains(id) }
+
     /// Waits `seconds` of the film.
     static func pause(_ seconds: Double) async throws {
         try await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
@@ -407,8 +419,13 @@ enum SiteShotsScenario {
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
+        try await s.prepare("Every shot in SITE_SHOTS_ONLY is one of the run's") {
+            let known = Set((shots + docShots).map(\.id)).union(welcomeIds)
+            let unknown = only.subtracting(known).sorted()
+            try s.check(unknown.isEmpty, "known shots", got: unknown.joined(separator: ", "))
+        }
         guard s.launch > 1 else {
-            try await welcomeShots(s: s)
+            if !welcomeIds.filter(takes).isEmpty { try await welcomeShots(s: s) }
             try await ServerConnectScenario.connect(server, s: s)
             return
         }
@@ -492,7 +509,7 @@ enum SiteShotsScenario {
         try await startMainClaude(site, s: s)
         try await splitWithShell(of: .validation, site, s: s)
         try await fillServer(site, s: s)
-        for shot in shots + docShots {
+        for shot in shots + docShots where takes(shot.id) {
             if shot.uncovered {
                 try await ScenarioWindowLevels.uncovered(window) { try await take(shot, site, s: s) }
             } else {
