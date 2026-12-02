@@ -487,7 +487,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         let listed = BranchName.slug(from: typedName)
         return "The folder keeps \(suggestedName); the workspace is listed as \(listed). "
-            + "Rename later: the branch follows, the folder stays."
+            + "Rename later changes only that name; the branch and folder stay."
     }
 
     private static func problemText(_ parts: [(text: String, mono: Bool)]) -> NSAttributedString {
