@@ -25,7 +25,7 @@ See who needs you, review every change like a pull request, and merge when you'r
 - **Agent tools**: agents in Drakkar can open workspaces, merge them, keep the backlog and set up automations, connections and flows themselves.
 
 Drakkar works with Claude Code today. OpenCode and Codex are next. An iPhone and iPad app is planned, to keep an eye on
-your agents from your phone: see who is doing what, read the diff and answer an agent's question from the lock screen.
+your agents from your phone.
 
 ## Install
 
