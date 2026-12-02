@@ -3,7 +3,7 @@ import Foundation
 /// Why this Mac is kept awake now or not, as its host's `AwakeStatus` tells it, with the servers' agents beside:
 /// the line `Now: …` under Keep this Mac awake in Settings › General.
 package struct AwakeNow: Hashable, Sendable {
-    /// What closing the lid does, as the power manager tells it.
+    /// What closing the lid does, as this Mac's host tells it.
     package enum Lid: Hashable, Sendable {
         /// Closing the lid sleeps the Mac anyway.
         case sleeps
@@ -13,21 +13,6 @@ package struct AwakeNow: Hashable, Sendable {
         case noLid
         /// The Mac did not tell.
         case unknown
-
-        /// The lid as the power manager's root domain tells it.
-        ///
-        /// - Parameters:
-        ///   - clamshell: Its `AppleClamshellState`, which only a Mac with a lid has; `nil` when it is not there.
-        ///   - causesSleep: Its `AppleClamshellCausesSleep`, false while a display and power are connected; `nil` when
-        ///     it is not there.
-        package init(clamshell: Bool?, causesSleep: Bool?) {
-            switch (clamshell, causesSleep) {
-            case (nil, _): self = .noLid
-            case (_, true?): self = .sleeps
-            case (_, false?): self = .staysAwake
-            case (_, nil): self = .unknown
-            }
-        }
     }
 
     /// The host keeps the Mac awake, for a moment after the work too.

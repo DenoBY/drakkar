@@ -52,8 +52,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var serverTerminals: AttachedTerminals?
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
-    /// Tells ``settingsAwake`` what closing the lid does as displays and power come and go.
-    private var macLid: MacLid?
     private var connectionsSync: SettingsConnectionsSync?
     private var automationMachines: SettingsAutomationMachines?
     /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
@@ -362,10 +360,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.welcome?.onOpenOnServer = hooks.machineSheets?.openFolder
         screens.settingsModel.machines = machines?.model
         machines?.onShowMachines = { [weak screens] in screens?.openSettings(page: SettingsPage.machines.rawValue) }
-        let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel, lid: MacLid.read())
+        let settingsAwake = SettingsAwake(app: store, settings: screens.settingsModel)
         settingsAwake.start()
         self.settingsAwake = settingsAwake
-        macLid = MacLid { [weak settingsAwake] lid in settingsAwake?.lid = lid }
         if let machines, let runner = store.connectionsSync {
             let connectionsSync = SettingsConnectionsSync(
                 machines: machines,
@@ -899,7 +896,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
-        let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
+        // The host tells its clients what closing the lid does, as displays and power come and go.
+        let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
         let engine = HostEngine(
             identity: identity,
             platform: platform,
@@ -919,6 +917,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             keepAwake: keepAwake
         )
+        Task { await engine.followLid() }
         let host = LocalHost(
             hostId: identity.hostId,
             build: build,

@@ -141,6 +141,14 @@ struct MachineMappingTests {
             serverAgents: [("dev-1", 1)]
         )
         #expect(idle.line == "Now: nothing works on this Mac. 1 agent works on dev-1; it doesn't need this Mac awake.")
+        // The lid as this Mac's host tells it.
+        #expect(awake.lid == .unknown)
+        func lid(_ lid: MachineLid) -> AwakeNow.Lid {
+            AwakeNow(AwakeStatus(enabled: true, canHold: true, holding: false, agents: 0, runs: 0, lid: lid)).lid
+        }
+        #expect(lid(.sleeps) == .sleeps)
+        #expect(lid(.staysAwake) == .staysAwake)
+        #expect(lid(.noLid) == .noLid)
     }
 
     @Test func originsReadAsHostings() {

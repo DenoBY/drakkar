@@ -48,7 +48,7 @@ enum SettingsScenario {
             "Sources/DrakkarState/App/ThisMacAwake.swift",
             "Sources/DrakkarMachineLink/SettingsAwake.swift",
             "Sources/DrakkarUI/Machines/AwakeNow.swift",
-            "Sources/Drakkar/MacLid.swift",
+            "Sources/DrakkarHostDarwin/MacLidState.swift",
             "Sources/DrakkarProtocol/Power/",
             "Sources/DrakkarHost/HostEngine+Awake.swift",
             "Sources/DrakkarHost/Power/",

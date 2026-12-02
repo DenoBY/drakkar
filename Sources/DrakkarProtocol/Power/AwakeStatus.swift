@@ -13,17 +13,31 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
     package var agents: Int
     /// The machine's automation runs under way.
     package var runs: Int
+    /// What closing the machine's lid does; `nil` for a machine that does not tell, as a server.
+    package var lid: MachineLid?
 
-    package init(enabled: Bool, canHold: Bool, holding: Bool, agents: Int, runs: Int) {
+    package init(enabled: Bool, canHold: Bool, holding: Bool, agents: Int, runs: Int, lid: MachineLid? = nil) {
         self.enabled = enabled
         self.canHold = canHold
         self.holding = holding
         self.agents = agents
         self.runs = runs
+        self.lid = lid
     }
 
     /// The `machine` topic's key of the status.
     package static let eventKey = "awake"
+}
+
+/// What closing a machine's lid does, as its power manager tells: keeping the machine awake holds off only its own
+/// sleep, not the lid's.
+package enum MachineLid: String, Codable, Hashable, Sendable {
+    /// Closing the lid sleeps the machine.
+    case sleeps
+    /// A display and power are connected: the machine stays awake with its lid closed too.
+    case staysAwake
+    /// The machine has no lid, as a Mac mini.
+    case noLid
 }
 
 /// A call of the `power.*` group: keeping the host's machine awake.

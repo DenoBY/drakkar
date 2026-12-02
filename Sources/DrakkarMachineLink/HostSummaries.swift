@@ -4,24 +4,32 @@ import DrakkarUI
 import Foundation
 
 extension AwakeNow {
-    /// The line under Keep this Mac awake from this Mac's host and the servers' working agents.
+    /// The line under Keep this Mac awake from this Mac's host, which tells what closing the lid does, and the
+    /// servers' working agents.
     ///
     /// - Parameters:
     ///   - status: This Mac's `AwakeStatus`.
     ///   - serverAgents: The servers' working agents, by machine.
-    ///   - lid: What closing the lid does on this Mac.
-    package init(
-        _ status: AwakeStatus,
-        serverAgents: [(machine: String, agents: Int)] = [],
-        lid: Lid = .unknown
-    ) {
+    package init(_ status: AwakeStatus, serverAgents: [(machine: String, agents: Int)] = []) {
         self.init(
             holding: status.holding,
             agents: status.agents,
             runs: status.runs,
             serverAgents: serverAgents,
-            lid: lid
+            lid: Lid(status.lid)
         )
+    }
+}
+
+extension AwakeNow.Lid {
+    /// The lid as the host tells it; `unknown` when it does not.
+    package init(_ lid: MachineLid?) {
+        switch lid {
+        case .sleeps: self = .sleeps
+        case .staysAwake: self = .staysAwake
+        case .noLid: self = .noLid
+        case nil: self = .unknown
+        }
     }
 }
 

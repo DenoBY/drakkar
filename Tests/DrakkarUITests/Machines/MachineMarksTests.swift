@@ -287,10 +287,6 @@ struct MachineMarksTests {
         #expect(
             hint(.unknown) == counts + " Closing the lid puts it to sleep unless a display and power are connected."
         )
-        #expect(AwakeNow.Lid(clamshell: false, causesSleep: true) == .sleeps)
-        #expect(AwakeNow.Lid(clamshell: true, causesSleep: false) == .staysAwake)
-        #expect(AwakeNow.Lid(clamshell: nil, causesSleep: nil) == .noLid)
-        #expect(AwakeNow.Lid(clamshell: false, causesSleep: nil) == .unknown)
     }
 
     @Test func theSyncLineMarksAnOfflineMachine() {

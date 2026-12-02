@@ -11,6 +11,7 @@ import Testing
 struct HoldingPlatform: HostPlatform {
     let base: any HostPlatform = InProcessHost.systemPlatform
     let sleepHold: (any SleepHold)?
+    var lid: (any LidState)?
 
     var system: HostSystem { base.system }
     var log: DrakkarLog { base.log }
@@ -19,6 +20,26 @@ struct HoldingPlatform: HostPlatform {
 
     func trash(_ item: URL) throws {
         try base.trash(item)
+    }
+}
+
+/// A lid of the test's own, which a test turns.
+final class TestLid: LidState {
+    private let lid: Mutex<MachineLid?>
+    private let stream = AsyncStream.makeStream(of: Void.self)
+
+    init(_ lid: MachineLid?) {
+        self.lid = Mutex(lid)
+    }
+
+    var current: MachineLid? { lid.withLock { $0 } }
+
+    func changes() -> AsyncStream<Void> { stream.stream }
+
+    /// Turns the lid to `lid` and tells.
+    func turn(to lid: MachineLid?) {
+        self.lid.withLock { $0 = lid }
+        stream.continuation.yield()
     }
 }
 
@@ -287,6 +308,35 @@ struct AwakeTests {
                 == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 1, runs: 0)
         )
         #expect(try await power.status().holding)
+    }
+
+    @Test("The status tells what closing the lid does, again as a display or power comes or goes")
+    func lid() async throws {
+        let lid = TestLid(.sleeps)
+        let engine = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: HoldingPlatform(sleepHold: RecordingSleepHold(), lid: lid),
+            storage: .inMemory,
+            claude: InProcessHost.noClaude,
+            agents: AgentRegistry([])
+        )
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "awake", name: "Awake"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await engine.connectInMemory())
+        defer { Task { await client.disconnect() } }
+        let following = Task { await engine.followLid() }
+        defer { following.cancel() }
+        var statuses = HostPower(client: client).statuses().makeAsyncIterator()
+        #expect(await statuses.next()?.lid == .sleeps)
+        lid.turn(to: .staysAwake)
+        #expect(await statuses.next()?.lid == .staysAwake)
+        #expect(await engine.awakeStatus.lid == .staysAwake)
+        #expect(await self.engine(nil).awakeStatus.lid == nil)
     }
 
     @Test("A client follows the status: the current one first, then each change")

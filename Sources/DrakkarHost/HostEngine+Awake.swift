@@ -62,8 +62,19 @@ extension HostEngine {
         settleAwake()
     }
 
-    /// Whether the host keeps its machine awake, and why.
-    package var awakeStatus: AwakeStatus { awake.status }
+    /// Whether the host keeps its machine awake, and why, with what closing its lid does.
+    package var awakeStatus: AwakeStatus {
+        var status = awake.status
+        status.lid = platform.lid?.current
+        return status
+    }
+
+    /// Tells the `machine` topic what closing the lid does again each time a display or power comes or goes, until
+    /// the task is cancelled; a machine that tells nothing of a lid ends at once.
+    package func followLid() async {
+        guard let lid = platform.lid else { return }
+        for await _ in lid.changes() { tellAwake() }
+    }
 
     /// Holds or lets go of the machine after a change, and tells the `machine` topic what changed.
     private func settleAwake() {
@@ -82,7 +93,7 @@ extension HostEngine {
     }
 
     private func tellAwake() {
-        let status = awake.status
+        let status = awakeStatus
         guard status != toldAwake, let payload = try? JSONValue(encoding: status) else { return }
         toldAwake = status
         publish(.machine, key: AwakeStatus.eventKey, kind: PowerCall.status.method, payload: payload)
@@ -100,7 +111,7 @@ extension HostEngine {
             case .keepAwake(let enabled):
                 keepAwake(enabled)
             }
-            reply(id, awake.status, on: connection)
+            reply(id, awakeStatus, on: connection)
         } catch {
             send(RPCFailure(id: id, error: error), on: connection)
         }

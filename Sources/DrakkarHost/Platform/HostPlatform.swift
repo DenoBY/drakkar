@@ -98,6 +98,8 @@ package protocol HostPlatform: Sendable {
     /// Keeps the machine from sleeping on its own while its agents and automations work, `nil` for a machine with no
     /// sleep to hold off, such as a server.
     var sleepHold: (any SleepHold)? { get }
+    /// Tells what closing the machine's lid does, `nil` for a machine that does not tell, such as a server.
+    var lid: (any LidState)? { get }
     /// Tells which background shells of an agent serve, `nil` for a machine that cannot tell: an agent there waits for
     /// a shell that serves until it wakes or the user prompts it.
     var serverProbe: (any ServerProbe)? { get }
@@ -154,6 +156,8 @@ extension HostPlatform {
     package func runningPrograms() -> Set<String>? { nil }
     /// Has no sleep to hold off.
     package var sleepHold: (any SleepHold)? { nil }
+    /// Tells nothing of a lid.
+    package var lid: (any LidState)? { nil }
     /// Cannot tell which shells serve.
     package var serverProbe: (any ServerProbe)? { nil }
     /// A Mac's sandbox is the system's own.
@@ -175,6 +179,15 @@ package protocol SleepHold: Sendable {
 
     /// Lets the machine sleep again; releasing when not held does nothing.
     func release()
+}
+
+/// Tells what closing a machine's lid does, and when that may have changed.
+package protocol LidState: Sendable {
+    /// What closing the lid does now; `nil` when the machine does not tell.
+    var current: MachineLid? { get }
+
+    /// Yields each time a display or a power source comes or goes, which can change ``current``.
+    func changes() -> AsyncStream<Void>
 }
 
 /// Tells whether the machine is up for the user's work, or only woke for a moment of the system's own.

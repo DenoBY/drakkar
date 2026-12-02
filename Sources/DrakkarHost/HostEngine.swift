@@ -1086,7 +1086,7 @@ package actor HostEngine {
         switch topic {
         case .agents: agentsSnapshot()
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
-        case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awake.status)) ?? .null])
+        case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awakeStatus)) ?? .null])
         case .flows: flowsSnapshot()
         case .agentStarts: agentStartsSnapshot()
         case .connections: connectionCallsSnapshot()
