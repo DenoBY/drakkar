@@ -207,16 +207,17 @@ struct MarkdownHTMLTests {
         #expect(page.html.contains("<tr data-line=\"3\"><td style=\"text-align: left\">1</td>"))
     }
 
-    @Test("Images of the copy load from the copy's root; others show the not-found frame")
+    @Test("Images of the copy load from the copy's root, https ones from the network; others show a frame")
     func images() {
         let page = render(
-            "![Logo](../assets/my%20logo.png) ![Net](https://x.io/a.png) ![Up](../../a.png)",
+            "![Logo](../assets/my%20logo.png) ![Net](https://x.io/a.png) ![Old](http://x.io/b.png) ![Up](../../a.png)",
             path: "docs/guide.md"
         )
         #expect(
             page.html.contains("<img src=\"/assets/my%20logo.png\" alt=\"Logo\" data-md-path=\"assets/my logo.png\">")
         )
-        #expect(page.html.contains("https://x.io/a.png · not loaded"))
+        #expect(page.html.contains("<img src=\"https://x.io/a.png\" alt=\"Net\" data-md-external>"))
+        #expect(page.html.contains("http://x.io/b.png · not loaded"))
         #expect(page.html.contains("../../a.png · not found"))
         #expect(page.html.contains("class=\"md-missing\""))
     }

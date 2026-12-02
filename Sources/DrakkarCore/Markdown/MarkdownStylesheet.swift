@@ -33,6 +33,7 @@ package enum MarkdownStylesheet {
         static let cellLine = length(20)
         static let ruleGap = length(22)
         static let missingHeight = length(30)
+        static let missingPadding = px(5, 10)
         static let emptyRise = length(72)
         /// The knob of a wide block, as thin as the app's scroller and an inset off the edge of its track.
         static let knob = Int(DesignTokens.Size.scrollerKnob)
@@ -155,11 +156,12 @@ package enum MarkdownStylesheet {
             hr { height: 1px; margin: \(Metrics.ruleGap)px 0; border: 0; background: \(divider); }
             img { max-width: 100%; height: auto; }
             .md-missing { display: inline-flex; align-items: center; gap: \(Int(DesignTokens.Space.s8))px;
-              height: \(Metrics.missingHeight)px; padding: 0 \(Int(DesignTokens.Space.s10))px; box-sizing: border-box;
+              min-height: \(Metrics.missingHeight)px; max-width: 100%; padding: \(Metrics.missingPadding); box-sizing: border-box;
               border: 1px solid \(Color.borderControl.css); border-radius: \(Int(DesignTokens.Radius.sm))px;
               \(Text.small.css) color: \(Color.textBody.css); vertical-align: middle; }
             .md-missing svg { color: \(Color.textMuted.css); flex: none; }
-            .md-missing-path { font-family: \(mono); \(Text.monoSmall.css) color: \(Color.textMuted.css); }
+            .md-missing-path { font-family: \(mono); \(Text.monoSmall.css) color: \(Color.textMuted.css);
+              flex: 0 1 auto; min-width: 0; max-width: 50%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
             mark.md-hit { background: \(Color.searchMatch.css); color: inherit; border-radius: 2px; }
             mark.md-hit.md-current { background: \(Color.searchMatchCurrent.css); }
             #md-empty { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center;

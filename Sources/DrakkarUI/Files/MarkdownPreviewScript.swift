@@ -39,8 +39,8 @@ enum MarkdownPreviewScript {
         Face(file: "JetBrainsMono-BoldItalic.ttf", family: DesignTokens.Font.mono, weight: 700, italic: true),
     ]
 
-    /// The page: no script of the document runs, nothing loads from the network; images and media
-    /// come only from the copy, through ``fileScheme``.
+    /// The page: no script of the document runs; images come from the copy, through ``fileScheme``, or over
+    /// https, media only from the copy, and nothing else loads from the network.
     ///
     /// `flush` sets the text on the page without its margins and column, over `background`: a backlog task's
     /// description reads as text under its title.
@@ -52,7 +52,7 @@ enum MarkdownPreviewScript {
         flush background: RGBA? = nil
     ) -> String {
         let policy = [
-            "default-src 'none'", "img-src \(fileScheme): data:", "media-src \(fileScheme):",
+            "default-src 'none'", "img-src \(fileScheme): data: https:", "media-src \(fileScheme):",
             "style-src 'unsafe-inline'",
             "font-src \(fontScheme):",
         ]
@@ -149,13 +149,14 @@ enum MarkdownPreviewScript {
                 frame.className = 'md-missing';
                 frame.setAttribute('role', 'img');
                 const alt = img.getAttribute('alt') || 'Image';
-                frame.setAttribute('aria-label', alt + ': image not found');
-                frame.title = path + ' is not in this copy';
+                const reason = 'mdExternal' in img.dataset ? 'not loaded' : 'not found';
+                frame.setAttribute('aria-label', alt + ': image ' + reason);
+                frame.title = reason === 'not loaded' ? path + ' could not be loaded' : path + ' is not in this copy';
                 frame.innerHTML = icon;
                 frame.append(alt);
                 const where = document.createElement('span');
                 where.className = 'md-missing-path';
-                where.textContent = path + ' · not found';
+                where.textContent = path + ' · ' + reason;
                 frame.append(where);
                 img.replaceWith(frame);
               };

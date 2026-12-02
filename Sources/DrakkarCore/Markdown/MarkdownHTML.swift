@@ -434,7 +434,7 @@ private struct MarkdownHTMLWriter {
         return paths
     }
 
-    /// An image of the copy, or the quiet "not found" frame for one outside it or on the network.
+    /// An image of the copy or from an https address, or the quiet frame for any other.
     private mutating func image(_ image: Image) {
         let source = image.source ?? ""
         let alt = image.plainText
@@ -448,6 +448,14 @@ private struct MarkdownHTMLWriter {
             let encoded = path.addingPercentEncoding(withAllowedCharacters: Self.pathCharacters) ?? path
             var attributes = " src=\"/\(MarkdownHTML.escape(encoded))\""
             attributes += " alt=\"\(MarkdownHTML.escape(alt))\" data-md-path=\"\(MarkdownHTML.escape(path))\""
+            if let title = image.title, !title.isEmpty {
+                attributes += " title=\"\(MarkdownHTML.escape(title))\""
+            }
+            html += "<img\(attributes)>"
+        case .external(let url) where url.scheme?.lowercased() == "https":
+            // `data-md-external` tells the page's frame for a failed load that it came from the network.
+            var attributes = " src=\"\(MarkdownHTML.escape(url.absoluteString))\""
+            attributes += " alt=\"\(MarkdownHTML.escape(alt))\" data-md-external"
             if let title = image.title, !title.isEmpty {
                 attributes += " title=\"\(MarkdownHTML.escape(title))\""
             }
@@ -468,7 +476,7 @@ private struct MarkdownHTMLWriter {
         let shown = MarkdownHTML.escape(path)
         let hint =
             reason == "not loaded"
-            ? "Images from the network are not loaded" : "\(shown) is not in this copy"
+            ? "Only images over https are loaded" : "\(shown) is not in this copy"
         return "<span class=\"md-missing\" role=\"img\" aria-label=\"\(label): image \(reason)\" title=\"\(hint)\">"
             + MarkdownStylesheet.missingImageIcon
             + "\(label)<span class=\"md-missing-path\">\(shown) · \(reason)</span></span>"
