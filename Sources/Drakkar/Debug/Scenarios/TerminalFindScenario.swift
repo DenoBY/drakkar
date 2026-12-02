@@ -255,7 +255,7 @@ enum TerminalFindScenario {
         return try s.found(project.activeTab?.focusedPane, "the shell pane")
     }
 
-    private static func visibleCard(in window: NSWindow, s: ScenarioContext) -> TerminalFindCard? {
+    static func visibleCard(in window: NSWindow, s: ScenarioContext) -> TerminalFindCard? {
         s.ui.views(in: window).lazy.compactMap { $0 as? TerminalFindCard }.first { !$0.isHiddenOrHasHiddenAncestor }
     }
 

@@ -398,8 +398,9 @@ enum SiteShotsScenario {
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
             + "Review with a note, Sessions, the Git log, Files, the Backlog, the Inbox, a server, Scratch, Settings › "
             + "Connections, a claude handing work out with create_workspaces and the notices of agents, each as "
-            + "<id>.png and <id>.mp4; then stills for the docs: the history under the bell, the Sessions list, Find in "
-            + "files, Commit, Merge, a report in the Inbox and pages of Settings (Scripts/site_shots.sh)",
+            + "<id>.png and <id>.mp4; then stills for the docs: Welcome's first run and list, the history under the "
+            + "bell, the Sessions list, Find in files, Commit, Merge, a report in the Inbox, pages of Settings, Workspace "
+            + "settings, agents' copies, find in a terminal and the status bar (Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
         timeLimit: .seconds(1800)
@@ -407,6 +408,7 @@ enum SiteShotsScenario {
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
         guard s.launch > 1 else {
+            try await welcomeShots(s: s)
             try await ServerConnectScenario.connect(server, s: s)
             return
         }
@@ -497,6 +499,7 @@ enum SiteShotsScenario {
                 try await take(shot, site, s: s)
             }
         }
+        try await stopProxy(s: s)
         try await s.prepare("Leave no sessions of the run in the user's ~/.claude") {
             // Scratch and the automations run in the run's root, which claude names by its real path.
             for folder in try ownSessionFolders(s: s, also: [s.root.url, realPath(of: s.root.url)]) {
@@ -1442,12 +1445,12 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Splits the tab of `agent` with a shell on the right, as the user does with ⌘D.
-    private static func splitWithShell(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+    /// Splits the tab of `agent` with a shell on the right, as the user does with ⌘D, or below it with ⇧⌘D.
+    static func splitWithShell(of agent: Agent, below: Bool = false, _ site: Site, s: ScenarioContext) async throws {
         try await showTab(of: agent, site, s: s)
         let tab = try s.found(site.project.activeTab, "the tab of \(agent.name)")
-        try await s.step("Press ⌘D (Split Right…)") {
-            try s.user.press("d", .command, in: site.window)
+        try await s.step(below ? "Press ⇧⌘D (Split Down…)" : "Press ⌘D (Split Right…)") {
+            try s.user.press("d", below ? [.command, .shift] : .command, in: site.window)
         } expect: {
             _ = try s.ui.menuItem("Shell", in: site.window)
         }
@@ -1455,10 +1458,14 @@ enum SiteShotsScenario {
             try s.user.press(try s.ui.menuItem("Shell", in: site.window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(tab.orderedPanes.count, 2, "the panes of the tab")
+            let shell = try s.found(tab.orderedPanes.first { $0.kind == .shell }, "the shell")
+            // The pool says .prompt for a pane with no terminal yet: the shell's prompt on its screen says it started.
+            let screen = try s.ui.screen(of: shell)
+            try s.check(screen.contains("%"), "the shell at its prompt", got: "still starting: \(s.tail(screen))")
             try s.check(
                 s.app.pool.foregroundOfFocusedPane(in: site.project) == .prompt,
                 "the shell at its prompt",
-                got: "still starting"
+                got: "a program in front"
             )
         }
     }

@@ -212,14 +212,14 @@ enum ProxySettingsScenario {
     }
 
     /// The field of the proxy named `label`: SwiftUI names its text field by the label it is given.
-    private static func field(_ label: String, _ s: ScenarioContext, in window: NSWindow) -> NSTextField? {
+    static func field(_ label: String, _ s: ScenarioContext, in window: NSWindow) -> NSTextField? {
         s.ui.views(in: window).compactMap { $0 as? NSTextField }.first { field in
             field.isEditable && field.accessibilityLabel() == label
         }
     }
 
     /// Puts the keyboard in the field `label` and types `text` over what it holds.
-    private static func type(_ text: String, into label: String, _ s: ScenarioContext, in window: NSWindow) throws {
+    static func type(_ text: String, into label: String, _ s: ScenarioContext, in window: NSWindow) throws {
         let field = try s.found(field(label, s, in: window), "the \(label) field")
         try s.user.focus(field)
         field.currentEditor()?.selectAll(nil)

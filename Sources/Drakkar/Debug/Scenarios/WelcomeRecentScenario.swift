@@ -139,7 +139,7 @@ enum WelcomeRecentScenario {
     }
 
     /// Closes the project window with ⇧⌘W; with no window left, Welcome shows.
-    private static func closeToWelcome(_ window: NSWindow, s: ScenarioContext) async throws -> NSWindow {
+    static func closeToWelcome(_ window: NSWindow, s: ScenarioContext) async throws -> NSWindow {
         var shown: NSWindow?
         try await s.step("Press ⇧⌘W (Close Window)") {
             try s.user.press("W", .command, in: window)
@@ -201,7 +201,7 @@ enum WelcomeRecentScenario {
         }
     }
 
-    private static func openMoveMenu(of project: String, in welcome: NSWindow, s: ScenarioContext) async throws {
+    static func openMoveMenu(of project: String, in welcome: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Right-click \(project)") {
             try s.user.rightClick(try row(of: project, in: welcome, s: s))
         } expect: {
@@ -226,7 +226,7 @@ enum WelcomeRecentScenario {
             }
     }
 
-    private static func row(of project: String, in welcome: NSWindow, s: ScenarioContext) throws -> NSView {
+    static func row(of project: String, in welcome: NSWindow, s: ScenarioContext) throws -> NSView {
         let rows = s.ui.views(in: welcome).filter { $0 is ProjectRowView && UIProbe.isOnScreen($0) }
         return try s.found(
             rows.first { row in
@@ -244,7 +244,7 @@ enum WelcomeRecentScenario {
         )
     }
 
-    private static func nameField(in row: NSView) -> NSView? {
+    static func nameField(in row: NSView) -> NSView? {
         UIProbe.subtree(row).first { $0 is NSTextField && !$0.isHidden }
     }
 

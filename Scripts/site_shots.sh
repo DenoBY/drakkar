@@ -93,6 +93,13 @@ for file in build/scenarios/site-shots/[0-9]*-launch-2-*.png build/scenarios/sit
     name=${name#launch-2-}
     cp "$file" "$out/$name" && count=$((count + 1))
 done
+# Welcome's pictures are the first launch's, taken before Connect a server: <n>-<id>.png.
+for id in first-run welcome-list; do
+    for file in build/scenarios/site-shots/[0-9]*-"$id".png; do
+        [ -e "$file" ] || continue
+        cp "$file" "$out/$id.png" && count=$((count + 1))
+    done
+done
 echo "$count pictures and films in $out"
 
 # The demo project, its workspaces and the empty folder of the docs' second project live in ~/Projects for paths that

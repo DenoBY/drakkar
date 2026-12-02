@@ -12,7 +12,9 @@ import WebKit
 /// The pictures of the docs pages, after the site's: stills of the window, some cut to a dialog or a corner.
 ///
 /// The history under the bell comes first, while the notices of the agents are its newest rows; then Sessions, Find in
-/// files, Commit and Merge of health-endpoint, a report in the Inbox, and the pages of Settings last.
+/// files, Commit and Merge of health-endpoint, a report in the Inbox and pages of Settings; then Workspace settings, the
+/// agents' copies, find in a terminal and the status bar, and Settings › Notifications and Proxy last
+/// (``showWorkspaceSettings(_:s:)`` on). Welcome's pictures come from the first launch (``welcomeShots(s:)``).
 extension SiteShotsScenario {
     static let docShots: [Shot] = [
         Shot.still("notifications-history") { site, s in
@@ -67,6 +69,29 @@ extension SiteShotsScenario {
         Shot.still("servers-machines") { site, s in
             try await openSettings(at: "Machines", site, s: s)
             try await showServer(s: s)
+        }
+        .inWindow { _, s in try s.ui.settingsWindow() },
+        Shot.still("workspace-settings") { site, s in
+            try await showWorkspaceSettings(site, s: s)
+        }
+        .cropped { site, s in workspaceSettingsCard(site, s: s) },
+        Shot.still("agent-worktrees") { site, s in
+            try await showAgentWorktrees(site, s: s)
+        }
+        .cropped { site, s in sidebarFrame(site, s: s) },
+        Shot.still("terminal-find") { site, s in
+            try await showTerminalFind(site, s: s)
+        },
+        Shot.still("terminal-status-bar") { site, s in
+            try await showStatusBar(site, s: s)
+        }
+        .cropped { site, s in statusBarFrame(site, s: s) },
+        Shot.still("settings-notifications") { site, s in
+            try await showNotificationsPage(site, s: s)
+        }
+        .inWindow { _, s in try s.ui.settingsWindow() },
+        Shot.still("settings-proxy") { site, s in
+            try await showProxyPage(site, s: s)
         }
         .inWindow { _, s in try s.ui.settingsWindow() },
     ]
