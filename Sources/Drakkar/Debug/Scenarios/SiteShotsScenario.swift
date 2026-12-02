@@ -387,8 +387,10 @@ enum SiteShotsScenario {
         .keepingNotices(),
     ]
 
-    /// The ids in `SITE_SHOTS_ONLY`, comma-separated: only these shots are taken, the setup they stand on still made;
-    /// empty for every shot. A picture that needs an earlier shot's steps names that shot too.
+    /// The ids in `SITE_SHOTS_ONLY`, comma-separated: only these shots are taken; empty for every shot.
+    ///
+    /// The setup the chosen shots stand on is still made. A picture that needs an earlier shot's steps names that
+    /// shot too.
     static let only: Set<String> = Set(
         (ProcessInfo.processInfo.environment["SITE_SHOTS_ONLY"] ?? "").split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
