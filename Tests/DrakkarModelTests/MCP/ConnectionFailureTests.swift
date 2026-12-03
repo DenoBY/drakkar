@@ -101,7 +101,8 @@ struct ConnectionFailureTests {
     @Test("Who called reads as the box names them")
     func callers() {
         #expect(
-            ConnectionCaller.agent(.project("/Users/dev/radar-reports")).label(agent: "claude") == "claude in radar-reports"
+            ConnectionCaller.agent(.project("/Users/dev/radar-reports")).label(agent: "claude")
+                == "claude in radar-reports"
         )
         #expect(ConnectionCaller.agent(.scratch).label(agent: "claude") == "claude in Scratch")
         #expect(ConnectionCaller.automation(tools: []).label(agent: "claude") == "an automation")

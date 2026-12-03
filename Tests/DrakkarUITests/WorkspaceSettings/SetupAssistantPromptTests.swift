@@ -406,7 +406,9 @@ struct SetupAssistantPromptTests {
         )
         let prompt = SetupAssistant.prompt(fixing: one)
         #expect(prompt.hasPrefix("Setup of xyz-backend failed in auth (code 1). Fix it:"))
-        #expect(prompt.contains("save_workspace_settings tool with \"project\": \"xyz-backend\", not by writing a file"))
+        #expect(
+            prompt.contains("save_workspace_settings tool with \"project\": \"xyz-backend\", not by writing a file")
+        )
         #expect(prompt.contains("run_workspace_setup with \"workspace\": \"auth\" (\"project\" runs one project's)"))
         #expect(prompt.hasSuffix("Current settings of xyz-backend: not read yet"))
 

@@ -362,7 +362,8 @@ enum AutomationsHarnessFixture {
         }
         try await services.connections.addFolder("primrose")
         for (name, host) in [
-            ("primrose.landing", "landing.primrose.example"), ("primrose.prod", "10.0.4.12"), ("prod", "prod.drakkar.dev"),
+            ("primrose.landing", "landing.primrose.example"), ("primrose.prod", "10.0.4.12"),
+            ("prod", "prod.drakkar.dev"),
         ] {
             _ = try await services.connections.saveFromForm(
                 Connection(

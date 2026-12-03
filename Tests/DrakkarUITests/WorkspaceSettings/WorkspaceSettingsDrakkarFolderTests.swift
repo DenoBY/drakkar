@@ -90,7 +90,8 @@ struct WorkspaceSettingsDrakkarFolderTests {
                 == "In xyz/.drakkar/workspace/workspace.json — travels with the folder, not in git."
         )
         #expect(
-            line(false, .committed, DrakkarFolderFiles(isTracked: nil), .folder, "xyz") == "Only you see these settings."
+            line(false, .committed, DrakkarFolderFiles(isTracked: nil), .folder, "xyz")
+                == "Only you see these settings."
         )
         #expect(
             WorkspaceSettingsForm.folderCopyNote("xyz")

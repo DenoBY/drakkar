@@ -55,7 +55,11 @@ extension ConnectionsSettingsScenario {
         try await s.step("Click radar-reports") {
             try s.user.press(try s.ui.accessibleButton("radar-reports", in: settings))
         } expect: {
-            try s.check(try connectionRow("radar-reports", s, in: settings).isSelected, "radar-reports picked", got: "not")
+            try s.check(
+                try connectionRow("radar-reports", s, in: settings).isSelected,
+                "radar-reports picked",
+                got: "not"
+            )
             let order = try rowOrder(
                 ["ZABBIX_TOKEN", "radar-reports", "primrose", "primrose.landing", "xyz", "xyz.server1"],
                 s,

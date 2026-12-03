@@ -110,7 +110,7 @@ package final class ReviewProjectPicker: Surface {
         init() {
             super.init(cornerRadius: DesignTokens.Radius.sm)
             showsPointingHand = true
-            // Both ends of a long name tell projects apart: `radar-reports-2-frontend` keeps `rad-` and `tend`.
+            // Both ends of a long name tell projects apart: `radar-reports-2-frontend` keeps `rada` and `tend`.
             label.lineBreakMode = .byTruncatingMiddle
             [folder, label, chevron].forEach(addSubview)
         }

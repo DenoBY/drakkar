@@ -94,7 +94,7 @@ struct ProjectChoiceListTests {
         #expect(several.chosen == nil)
         several.filter("shop")
         #expect(several.chosen == nil)
-        several.filter("print")
+        several.filter("prim")
         #expect(several.chosen?.name == "Primrose")
     }
 
@@ -126,8 +126,8 @@ struct ProjectChoiceListTests {
     @Test("The match is the part of the name the filter finds, case aside")
     func match() throws {
         let name = "Primrose"
-        let range = try #require(ProjectChoiceList.match(of: " TEG ", in: name))
-        #expect(name[range] == "teg")
+        let range = try #require(ProjectChoiceList.match(of: " MRO ", in: name))
+        #expect(name[range] == "mro")
         #expect(ProjectChoiceList.match(of: "", in: name) == nil)
         #expect(ProjectChoiceList.match(of: "zz", in: name) == nil)
     }

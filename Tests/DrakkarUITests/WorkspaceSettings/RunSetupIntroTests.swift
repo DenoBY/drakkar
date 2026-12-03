@@ -128,7 +128,9 @@ struct RunSetupIntroTests {
         let approval = GroupSetupApproval(
             workspace: Self.workspace,
             agent: .claude,
-            projects: [Self.project("xyz-backend", origin: .repository), Self.project("admin", origin: .agent(.claude))]
+            projects: [
+                Self.project("xyz-backend", origin: .repository), Self.project("admin", origin: .agent(.claude)),
+            ]
         )
         #expect(
             RunSetupDialog.groupIntroText(for: approval, workspace: "auth").string.hasPrefix(
