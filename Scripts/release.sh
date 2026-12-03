@@ -1,17 +1,23 @@
 #!/bin/sh
-# Builds a release of Drakkar: the app stamped with the version and carrying drakkar-host for both CPUs, checked, put in
-# a .dmg and signed with the updates' EdDSA key. Prints the build's entry for the site's releases.ts and the commands
-# that upload the .dmg to R2 and then delete the previous one (R2 keeps only the latest build); it changes nothing in R2
-# itself.
+# Builds a release of Drakkar: the app universal (arm64 and x86_64), stamped with the version, carrying drakkar-host
+# for both CPUs and signed with the Developer ID under the hardened runtime; checked, put in a .dmg signed with the
+# Developer ID, notarized by Apple and stapled, then signed with the updates' EdDSA key. Prints the build's entry for
+# the site's releases.ts and the commands that upload the .dmg to R2 and then delete the previous one (R2 keeps only the
+# latest build); it changes nothing in R2 itself.
 #
-# Usage: Scripts/release.sh [--no-host] [--ed-key-file <file>] <version>
+# Usage: Scripts/release.sh [--no-host] [--no-notarize] [--ed-key-file <file>] <version>
 #   <version>            x.y.z, the CFBundleVersion Sparkle compares
 #   --ed-key-file <file> the private key in a file (base64, as generate_keys -x writes it) rather than the keychain's
 #   --no-host            for a test of this script only: an app without drakkar-host, and the appcast of
 #                        DRAKKAR_SPARKLE_FEED allowed; never a release
+#   --no-notarize        for a test of this script only: everything but the upload to Apple, its ticket and the
+#                        Gatekeeper checks that need it; never a release
+#   DEVELOPER_ID         the certificate the app and the .dmg are signed with, by its name in the keychain
+#                        ("Developer ID Application: Your Name (TEAMID)" by default)
+#   NOTARY_PROFILE       notarytool's keychain profile (xcrun notarytool store-credentials), drakkar by default
 #   APP_PATH             the bundle to build, build/release/Drakkar.app by default (not the everyday build/Drakkar.app);
 #                        the .dmg goes beside it as Drakkar-<version>.dmg
-#   Other variables pass on to Scripts/package_app.sh (BUNDLE_ID, SIGN_IDENTITY, DRAKKAR_SPARKLE_PUBLIC_KEY…).
+#   Other variables pass on to Scripts/package_app.sh (BUNDLE_ID, DRAKKAR_SPARKLE_PUBLIC_KEY…).
 set -eu
 
 FEED=https://drakkar.run/appcast.xml
@@ -19,16 +25,18 @@ BUCKET=drakkar-builds
 SIGN_UPDATE=.build/artifacts/sparkle/Sparkle/bin/sign_update
 
 usage() {
-    echo "Usage: Scripts/release.sh [--no-host] [--ed-key-file <file>] <version>" >&2
+    echo "Usage: Scripts/release.sh [--no-host] [--no-notarize] [--ed-key-file <file>] <version>" >&2
     exit 64
 }
 
 NO_HOST=
+NO_NOTARIZE=
 KEY_FILE=
 VERSION=
 while [ $# -gt 0 ]; do
     case $1 in
         --no-host) NO_HOST=1 ;;
+        --no-notarize) NO_NOTARIZE=1 ;;
         --ed-key-file)
             [ $# -gt 1 ] || usage
             KEY_FILE=$2
@@ -87,6 +95,21 @@ if [ -z "$KEY_FILE" ] && ! security find-generic-password -s https://sparkle-pro
 fi
 if [ ! -x "$SIGN_UPDATE" ]; then swift package resolve; fi
 
+# The Developer ID by its hash: codesign refuses a name two certificates share (a renewed one beside the old).
+DEVELOPER_ID=${DEVELOPER_ID:-Developer ID Application: Your Name (TEAMID)}
+IDENTITY=$(security find-identity -v -p codesigning |
+    awk -v name="\"$DEVELOPER_ID\"" 'index($0, name) { print $2; exit }')
+if [ -z "$IDENTITY" ]; then
+    echo "No valid \"$DEVELOPER_ID\" in the keychain: a release is signed with it (DEVELOPER_ID names another)." >&2
+    exit 1
+fi
+# notarytool's profile is read before the build too; history lists past submissions and uploads nothing.
+NOTARY_PROFILE=${NOTARY_PROFILE:-drakkar}
+if [ -z "$NO_NOTARIZE" ] && ! xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null; then
+    echo "notarytool cannot use the keychain profile $NOTARY_PROFILE: xcrun notarytool store-credentials makes it." >&2
+    exit 1
+fi
+
 APP=${APP_PATH:-build/release/Drakkar.app}
 mkdir -p "$(dirname "$APP")"
 APP=$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")
@@ -94,13 +117,28 @@ DMG=$(dirname "$APP")/Drakkar-$VERSION.dmg
 # The app and drakkar-host share this build; taken once, so check_host_run.sh asks the binaries for it.
 BUILD=$(VERSION=$VERSION sh Scripts/build_name.sh)
 
+# Built for Macs of both CPUs; signed for notarization: Developer ID, hardened runtime, secure timestamp.
+export DRAKKAR_UNIVERSAL=1 SIGN_HARDENED=1 SIGN_IDENTITY="$IDENTITY"
 if [ -n "$NO_HOST" ]; then
     VERSION=$VERSION DRAKKAR_BUILD=$BUILD APP_PATH=$APP DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh release
 else
     VERSION=$VERSION DRAKKAR_BUILD=$BUILD APP_PATH=$APP Scripts/package_app.sh release
     DRAKKAR_HOST_BUILD=$BUILD Scripts/check_host_run.sh "${DRAKKAR_HOST_BINARIES:-build/host-package}"
 fi
-codesign --verify --strict "$APP"
+codesign --verify --strict --deep "$APP"
+# Every Mach-O in the bundle runs on both CPUs: a single one of one CPU stops the app, or a part of it, on the other.
+find "$APP" -type f -print | while IFS= read -r file; do
+    archs=$(lipo -archs "$file" 2>/dev/null) || continue
+    for arch in arm64 x86_64; do
+        case " $archs " in
+            *" $arch "*) ;;
+            *)
+                echo "$file is for $archs only, not arm64 and x86_64." >&2
+                exit 1
+                ;;
+        esac
+    done
+done
 
 PLIST=$APP/Contents/Info.plist
 feed=$(/usr/libexec/PlistBuddy -c "Print :SUFeedURL" "$PLIST")
@@ -118,7 +156,31 @@ ditto "$APP" "$STAGE/$(basename "$APP")"
 ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG"
 hdiutil create -quiet -volname "Drakkar $VERSION" -srcfolder "$STAGE" -fs APFS -format UDZO "$DMG"
+codesign --sign "$IDENTITY" --timestamp "$DMG"
+codesign --verify --strict "$DMG"
 
+# Apple notarizes the .dmg with the app in it, and its ticket is stapled to the .dmg, so Gatekeeper opens it without
+# asking even offline.
+if [ -n "$NO_NOTARIZE" ]; then
+    echo "--no-notarize: $DMG is not notarized, never a release." >&2
+else
+    # The outcome is read from the result, not the exit code: a rejected upload is a finished submission too.
+    RESULT=$STAGE/notary.plist
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait --output-format plist >"$RESULT" || true
+    status=$(/usr/libexec/PlistBuddy -c "Print :status" "$RESULT" 2>/dev/null || true)
+    if [ "$status" != Accepted ]; then
+        cat "$RESULT" >&2
+        id=$(/usr/libexec/PlistBuddy -c "Print :id" "$RESULT" 2>/dev/null || true)
+        echo "Not notarized (${status:-no result}). Apple's reasons:" >&2
+        echo "  xcrun notarytool log ${id:-<id>} --keychain-profile $NOTARY_PROFILE" >&2
+        exit 1
+    fi
+    xcrun stapler staple "$DMG"
+    xcrun stapler validate "$DMG"
+    spctl -a -t open --context context:primary-signature -vv "$DMG"
+fi
+
+# Signed last: stapling changes the .dmg, and installed apps check these bytes.
 if [ -n "$KEY_FILE" ]; then
     signature=$("$SIGN_UPDATE" -p --ed-key-file "$KEY_FILE" "$DMG")
     "$SIGN_UPDATE" --verify --ed-key-file "$KEY_FILE" "$DMG" "$signature"

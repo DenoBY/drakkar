@@ -4,6 +4,10 @@
 # Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp; a stamped build needs the updates' key)
 #        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
 #        SIGN_IDENTITY="Apple Development: …" to choose the certificate, SIGN_IDENTITY=- for ad hoc
+#        SIGN_HARDENED=1 for a release's signature: hardened runtime with Scripts/Drakkar.entitlements, secure
+#        timestamp (Scripts/release.sh, with a Developer ID)
+#        DRAKKAR_UNIVERSAL=1 for binaries and GhosttyKit of both arm64 and x86_64 (Scripts/release.sh); this Mac's
+#        CPU only by default
 #        DRAKKAR_HOST_BINARIES=<folder> to take drakkar-host-aarch64 and -x86_64 of this build from there
 #        rather than build them with Scripts/build_host.sh (Docker); =none for an app without them, which
 #        cannot install its host on a server. Without Docker running, the app is built as with =none
@@ -94,10 +98,18 @@ runs_from() {
     lsof -t -- "$1/Contents/MacOS/Drakkar" >/dev/null 2>&1
 }
 
-Scripts/build_ghosttykit.sh
-swift build -c "$CONFIG" --product Drakkar
-swift build -c "$CONFIG" --product drakkar-remote
-BIN=$(swift build -c "$CONFIG" --show-bin-path)
+# A universal app: GhosttyKit's universal artifact, and SwiftPM builds each binary for both CPUs in one file.
+# Everyday builds keep this Mac's CPU and GhosttyKit's native artifact.
+if [ -n "${DRAKKAR_UNIVERSAL:-}" ]; then
+    XCFRAMEWORK_TARGET=universal Scripts/build_ghosttykit.sh
+    set -- --arch arm64 --arch x86_64
+else
+    Scripts/build_ghosttykit.sh
+    set --
+fi
+swift build -c "$CONFIG" "$@" --product Drakkar
+swift build -c "$CONFIG" "$@" --product drakkar-remote
+BIN=$(swift build -c "$CONFIG" "$@" --show-bin-path)
 
 rm -rf "$STAGE"
 for old in "$OLDS"*; do
@@ -232,14 +244,24 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
         sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*$/\1/p' | head -n 1)
     SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
+# Notarization takes only code with the hardened runtime and a secure timestamp, each piece of it; the timestamp asks
+# Apple's server, so everyday builds go without both.
+if [ -n "${SIGN_HARDENED:-}" ]; then
+    set -- --options runtime --timestamp
+    ENTITLEMENTS=Scripts/Drakkar.entitlements
+else
+    set -- --timestamp=none
+    ENTITLEMENTS=
+fi
 # Inside out, without --deep: Sparkle's helpers, then its framework, then a helper in Contents/MacOS, each on its own
-# before the bundle, whose signature seals them.
+# before the bundle, whose signature seals them. Only the app has entitlements.
 SPARKLE=$STAGE/Contents/Frameworks/Sparkle.framework
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SPARKLE/Versions/B/Autoupdate"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SPARKLE/Versions/B/Updater.app"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SPARKLE"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$STAGE/Contents/MacOS/drakkar-remote"
-codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$STAGE"
+codesign --force --sign "$SIGN_IDENTITY" "$@" "$SPARKLE/Versions/B/Autoupdate"
+codesign --force --sign "$SIGN_IDENTITY" "$@" "$SPARKLE/Versions/B/Updater.app"
+codesign --force --sign "$SIGN_IDENTITY" "$@" "$SPARKLE"
+codesign --force --sign "$SIGN_IDENTITY" "$@" "$STAGE/Contents/MacOS/drakkar-remote"
+if [ -n "$ENTITLEMENTS" ]; then set -- "$@" --entitlements "$ENTITLEMENTS"; fi
+codesign --force --sign "$SIGN_IDENTITY" "$@" "$STAGE"
 codesign --verify --strict "$STAGE"
 
 # Into place by two renames on one volume, the old bundle set aside first, then deleted: rename(2) does not replace a

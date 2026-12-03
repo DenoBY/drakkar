@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The app's entitlements under the hardened runtime, which a release has (Scripts/package_app.sh with
+     SIGN_HARDENED=1). Programs in the terminals ask macOS for these through Drakkar, the process responsible for
+     them: without the key the hardened runtime denies them without a prompt, whatever the NS*UsageDescription in
+     Info.plist says. The same keys as Ghostty's release. Bluetooth, the local network, speech recognition and
+     reminders have no key under the hardened runtime: their usage strings are enough.
+     No com.apple.security.cs.* key: libghostty and Metal need no JIT or unsigned executable memory (shaders compile
+     in macOS's own service, WebKit's JIT runs in its own process), and the bundle loads only code it carries,
+     signed by the same team, so library validation stays on. -->
+<plist version="1.0">
+<dict>
+  <!-- The microphone: claude's voice mode, recorders; speech recognition listens through it. -->
+  <key>com.apple.security.device.audio-input</key><true/>
+  <!-- The camera. -->
+  <key>com.apple.security.device.camera</key><true/>
+  <!-- AppleScript: osascript and scripts that drive other apps. -->
+  <key>com.apple.security.automation.apple-events</key><true/>
+  <!-- Location. -->
+  <key>com.apple.security.personal-information.location</key><true/>
+  <!-- Contacts. -->
+  <key>com.apple.security.personal-information.addressbook</key><true/>
+  <!-- Calendars (EventKit). -->
+  <key>com.apple.security.personal-information.calendars</key><true/>
+  <!-- The Photos library. -->
+  <key>com.apple.security.personal-information.photos-library</key><true/>
+</dict>
+</plist>
