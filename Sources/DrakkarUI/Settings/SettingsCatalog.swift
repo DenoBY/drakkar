@@ -116,7 +116,7 @@ enum SettingsKey: String, CaseIterable {
                 "UPDATES",
                 "Updates",
                 "Check for updates automatically",
-                words: ["version", "release", "upgrade"]
+                words: ["version", "release", "upgrade", "download", "install", "restart", "Check now"]
             )
         case .theme:
             row(.appearance, "THEME", "Theme", words: ["Darcula", "colours", "colors", "dark", "light"])

@@ -4,7 +4,7 @@ import DrakkarCore
 import DrakkarUI
 import Foundation
 
-/// The Settings window: ⌘, opens it, the list holds its pages in groups a gap apart, each page shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes; Keep this Mac awake reaches this Mac's host, and the line under it tells why the Mac is kept awake now.
+/// The Settings window: ⌘, opens it, the list holds its pages in groups a gap apart, each page shows under its own title; a switch flipped there is saved to `settings.json` at once and stays after the window closes; Keep this Mac awake reaches this Mac's host, and the line under it tells why the Mac is kept awake now; a build from source says to update it with git pull, its update switch grey.
 enum SettingsScenario {
     /// The pages walked, as the list names them; Flows has a scenario of its own.
     static let pages = [
@@ -25,6 +25,10 @@ enum SettingsScenario {
     static let keepAwake = "Keep this Mac awake while its agents work"
     /// The line under it while no agent of this Mac works.
     static let nothingWorks = "Now: nothing works on this Mac."
+    /// General › UPDATES.
+    static let checkForUpdates = "Check for updates automatically"
+    /// The line under it in a build from source, which a scenario runs: it is never updated.
+    static let localBuild = "Drakkar 0.0.0 (local build) · update it with git pull"
 
     static let scenario = Scenario(
         block: .settings,
@@ -54,7 +58,8 @@ enum SettingsScenario {
             "Sources/DrakkarHost/Power/",
         ),
         summary: "Settings: ⌘, lists the pages in groups and walks nine by their titles; a switch flipped is saved "
-            + "and outlives the window; Keep this Mac awake reaches this Mac's host and tells why under it"
+            + "and outlives the window; Keep this Mac awake reaches this Mac's host and tells why under it; a build "
+            + "from source has no updates"
     ) { s in
         let repo = try await s.prepare("Make the repository shop") { try await s.disk.makeRepository("shop") }
         let projectWindow = try await s.openProject(repo)
@@ -152,6 +157,17 @@ enum SettingsScenario {
             )
             try s.check(s.ui.showsText(nothingWorks, in: window), "the line \(nothingWorks)", got: "none")
         }
+
+        try await s.step("Look at UPDATES: a build from source") {
+        } expect: {
+            try s.check(s.ui.showsText(localBuild, in: window), "the line \(localBuild)", got: "none")
+            try s.check(
+                try !s.ui.accessibleSwitch(checkForUpdates, in: window).isEnabled,
+                "the switch \(checkForUpdates) grey",
+                got: "enabled"
+            )
+        }
+        await s.shot("updates", of: window)
 
         try await s.step("Press ⇧⌘W (Close Window)") {
             try s.user.press("W", .command, in: window)

@@ -14,7 +14,9 @@ import Foundation
 /// Welcome, the first run and Settings in their states, listed below, for comparing screenshots.
 ///
 /// Run with `DRAKKAR_HARNESS=app` and `DRAKKAR_HARNESS_STATE=<state>`: firstrun, firstrun-missing,
-/// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes),
+/// welcome, rename, newgroup, renamegroup, search, notices, notices-flows (claude's flow changes), notices-update
+/// (a newer Drakkar downloaded; -available: found, not downloaded),
+/// settings-general-update-<state> (``HarnessUpdater``; -off: the switch off, nothing checked),
 /// settings-<page> (general, appearance, terminal,
 /// agents, scratch, notifications, git, languages, keymap), settings-notifications-denied (macOS notifications
 /// turned off for Drakkar), settings-select, settings-recording,
@@ -210,7 +212,9 @@ final class AppScreensHarness {
                 ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"#
                 : state == "settings-general-awake-off"
                     ? #"{"onStart":"welcome","keepAwakeWhileWorking":false,\#(size)}"#
-                    : #"{"onStart":"welcome",\#(size)}"#).utf8
+                    : state == "settings-general-update-off"
+                        ? #"{"onStart":"welcome","checkForUpdates":false,\#(size)}"#
+                        : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state.hasPrefix("settings-flows") {
             FlowsHarnessFixture.write(into: flowsFolder, plugin: pluginCopy)
@@ -319,7 +323,7 @@ final class AppScreensHarness {
         case "notices-flows":
             showFlowNotices(in: controller.window)
         default:
-            break
+            showUpdateNotice()
         }
     }
 
@@ -442,6 +446,13 @@ final class AppScreensHarness {
             ),
         ]
         showHeld(notices, from: source)
+    }
+
+    /// The notice of a newer Drakkar in the Welcome window's stack: downloaded, or on notices-update-available found.
+    private func showUpdateNotice() {
+        guard state.hasPrefix("notices-update") else { return }
+        let ready = state == "notices-update"
+        showHeld([.update(AvailableUpdate(version: "0.2.0", isReady: ready, installed: "0.1.0"))], from: .app)
     }
 
     /// The flow notices claude's flow tools raise, in the Welcome window's stack.

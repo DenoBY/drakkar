@@ -358,6 +358,31 @@ struct NoticePresenterTests {
         #expect(told)
     }
 
+    @Test("A downloaded update: ready, installs on quit, Restart… opens the updater's window; one found: Install…")
+    func update() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let updater = ShowCounter()
+        let updates = AppUpdates(updater: updater, currentVersion: "0.1.0", app: fixture.app)
+        fixture.app.updates = updates
+        updates.start()
+        let ready = try #require(
+            fixture.post(.update(AvailableUpdate(version: "0.2.0", isReady: true, installed: "0.1.0")))
+        )
+        let face = fixture.presenter.face(of: ready)
+        #expect(face.title == "Drakkar 0.2.0 is ready")
+        #expect(face.text == "Installs when you quit Drakkar")
+        #expect(fixture.links(of: ready) == ["Restart…"])
+        try fixture.run("Restart…", of: ready)
+        #expect(updater.shown == 1)
+        let found = try #require(
+            fixture.post(.update(AvailableUpdate(version: "0.2.0", isReady: false, installed: "0.1.0")))
+        )
+        #expect(fixture.presenter.face(of: found).title == "Drakkar 0.2.0 is available")
+        #expect(fixture.presenter.face(of: found).text == nil)
+        #expect(fixture.links(of: found) == ["Install…"])
+    }
+
     private static func renamed(_ origin: BranchRenameOrigin) -> BranchRenameResult {
         BranchRenameResult(
             oldName: "feature/a",
@@ -386,4 +411,15 @@ private final class RetryGate {
         waiting?.resume(returning: wentThrough)
         waiting = nil
     }
+}
+
+/// An updater that counts the times its window was asked for.
+private final class ShowCounter: AppUpdater {
+    var onEvent: ((AppUpdaterEvent) -> Void)?
+    private(set) var shown = 0
+    func start(automatic: Bool) {}
+    func setAutomatic(_ automatic: Bool) {}
+    func checkQuietly() {}
+    func checkShowingWindows() {}
+    func showUpdate() { shown += 1 }
 }
