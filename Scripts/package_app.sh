@@ -1,7 +1,7 @@
 #!/bin/sh
-# Assembles build/Drakkar.app from the SwiftPM build: binary, drakkar-remote, Ghostty
+# Assembles build/Drakkar.app from the SwiftPM build: binary, drakkar-remote, Sparkle.framework, Ghostty
 # resources, icon, drakkar-host for servers, Info.plist, signature.
-# Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
+# Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp; a stamped build needs the updates' key)
 #        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
 #        SIGN_IDENTITY="Apple Development: …" to choose the certificate, SIGN_IDENTITY=- for ad hoc
 #        DRAKKAR_HOST_BINARIES=<folder> to take drakkar-host-aarch64 and -x86_64 of this build from there
@@ -11,6 +11,8 @@
 #        both by default
 #        DRAKKAR_BUILD=<build> to stamp the build Scripts/build_name.sh printed before the binaries of
 #        DRAKKAR_HOST_BINARIES were built, so a change to the checkout meanwhile cannot part them
+#        DRAKKAR_SPARKLE_PUBLIC_KEY=<base64> for the EdDSA public key updates are checked against, rather than
+#        Scripts/sparkle-public-key (a test key); DRAKKAR_SPARKLE_FEED=<url> for another appcast than drakkar.run's
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -49,6 +51,27 @@ if [ "$HOST_BINARIES" != none ] && [ ${#BUILD} -lt 16 ]; then
     echo "The build $BUILD is too short to be found in drakkar-host: a VERSION of x.y.z makes a longer one." >&2
     exit 64
 fi
+# Sparkle installs an update only if it is signed with the private half of this key. A local build (0.0.0) never
+# starts Sparkle; a stamped build without the key could never take an update, so it is not built.
+SPARKLE_KEY_FILE=Scripts/sparkle-public-key
+SPARKLE_PUBLIC_KEY=${DRAKKAR_SPARKLE_PUBLIC_KEY:-}
+if [ -z "$SPARKLE_PUBLIC_KEY" ] && [ -f "$SPARKLE_KEY_FILE" ]; then
+    SPARKLE_PUBLIC_KEY=$(tr -d ' \n' <"$SPARKLE_KEY_FILE")
+fi
+if [ -n "$SPARKLE_PUBLIC_KEY" ] && [ "$(printf %s "$SPARKLE_PUBLIC_KEY" | base64 -D 2>/dev/null | wc -c | tr -d ' ')" != 32 ]; then
+    echo "The Sparkle public key is not 32 bytes in base64: generate_keys prints it." >&2
+    exit 64
+fi
+if [ "$VERSION" != 0.0.0 ] && [ -z "$SPARKLE_PUBLIC_KEY" ]; then
+    echo "VERSION=$VERSION needs the updates' public key: put generate_keys' output in $SPARKLE_KEY_FILE" >&2
+    echo "or pass DRAKKAR_SPARKLE_PUBLIC_KEY. Without it this build could never install an update." >&2
+    exit 64
+fi
+SPARKLE_FEED=${DRAKKAR_SPARKLE_FEED:-https://drakkar.run/appcast.xml}
+SPARKLE_KEY_PLIST=
+if [ -n "$SPARKLE_PUBLIC_KEY" ]; then
+    SPARKLE_KEY_PLIST="<key>SUPublicEDKey</key><string>$SPARKLE_PUBLIC_KEY</string>"
+fi
 # Agent and test builds pass their own id: macOS asks for notifications once per id.
 BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 # Another bundle id needs another path: replacing the bundle a running Drakkar came from with a
@@ -80,8 +103,14 @@ rm -rf "$STAGE"
 for old in "$OLDS"*; do
     if [ -e "$old" ] && ! runs_from "$old"; then rm -rf "$old"; fi
 done
-mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" "$STAGE/Contents/Frameworks"
 cp "$BIN/Drakkar" "$STAGE/Contents/MacOS/Drakkar"
+# SwiftPM puts Sparkle.framework beside the binary and gives it only the rpath @loader_path; in the bundle the
+# framework is in Contents/Frameworks. Its XPC services are for sandboxed apps only, and Drakkar is not sandboxed.
+ditto "$BIN/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
+rm -rf "$STAGE/Contents/Frameworks/Sparkle.framework/XPCServices" \
+    "$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices"
+install_name_tool -add_rpath @executable_path/../Frameworks "$STAGE/Contents/MacOS/Drakkar"
 # The command a surface of a server's terminal runs to attach to its session through the app.
 cp "$BIN/drakkar-remote" "$STAGE/Contents/MacOS/drakkar-remote"
 # libghostty finds terminfo next to its resources folder.
@@ -161,6 +190,12 @@ cat > "$STAGE/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSObservationTrackingEnabled</key><true/>
+  <!-- Sparkle: the appcast, the key an update's signature must match, a daily check without Sparkle asking for
+       permission first, and a background download installed on quit (Settings › General switches both). -->
+  <key>SUFeedURL</key><string>$SPARKLE_FEED</string>
+  $SPARKLE_KEY_PLIST
+  <key>SUEnableAutomaticChecks</key><true/>
+  <key>SUAutomaticallyUpdate</key><true/>
   <!-- A folder dropped on the Dock icon opens as a project. Rank None: Finder never offers
        Drakkar as the app that opens folders. -->
   <key>CFBundleDocumentTypes</key>
@@ -197,7 +232,12 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
         sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*$/\1/p' | head -n 1)
     SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
-# A helper in Contents/MacOS is signed on its own before the bundle, whose signature seals it.
+# Inside out, without --deep: Sparkle's helpers, then its framework, then a helper in Contents/MacOS, each on its own
+# before the bundle, whose signature seals them.
+SPARKLE=$STAGE/Contents/Frameworks/Sparkle.framework
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SPARKLE/Versions/B/Autoupdate"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SPARKLE/Versions/B/Updater.app"
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$SPARKLE"
 codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$STAGE/Contents/MacOS/drakkar-remote"
 codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$STAGE"
 codesign --verify --strict "$STAGE"

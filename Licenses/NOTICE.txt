@@ -9,6 +9,8 @@ Libraries
   libghostty (GhosttyKit) .............. Ghostty-MIT.txt; what it links in: GhosttyKit/NOTICE.txt
   swift-markdown 0.9.0 ................. swift-markdown-Apache-2.0.txt, swift-markdown-NOTICE.txt
   swift-cmark 0.9.0 .................... swift-cmark-COPYING.txt
+  Sparkle 2.10.1 ....................... Sparkle-LICENSE.txt (MIT; with bsdiff, sais-lite, Ed25519
+                                         and SUSignatureVerifier inside it)
   tree-sitter, SwiftTreeSitter and
   the language grammars ................ tree-sitter/
 

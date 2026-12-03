@@ -204,6 +204,7 @@ let appTargets: [Target] = [
         dependencies: [
             "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol",
             "DrakkarRemote", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+            .product(name: "Sparkle", package: "Sparkle"),
         ],
         swiftSettings: mainActor
     ),
@@ -275,7 +276,9 @@ let appTargets: [Target] = [
         ],
         dependencies: [
             // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
-            .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
+            .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0"),
+            // Updates: checks drakkar.run's appcast, downloads in the background, installs on quit. The app only.
+            .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
         ] + hostPackages,
         targets: sharedTargets + appTargets + grammarTargets,
         swiftLanguageModes: [.v6]
