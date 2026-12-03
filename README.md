@@ -35,7 +35,7 @@ with your own plan or API key. Builds are published only on drakkar.run, not in 
 ## Build from source
 
 You need a Mac with Apple silicon and macOS 26, Xcode 26 with its Metal Toolchain, and git. Docker is optional: it
-builds `drakkar-host` for servers.
+builds `drakkar-host` for servers, and without it the script builds the app without servers.
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain
@@ -44,8 +44,7 @@ Scripts/package_app.sh
 open build/Drakkar.app
 ```
 
-The first command is needed once. Without Docker, build with `DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh`:
-everything works except servers.
+The first command is needed once.
 
 The first build takes a while: it fetches the pinned Zig and builds Ghostty's terminal library. A source build has
 every feature and needs no key; it doesn't update itself, so update it with `git pull` and the same script. Details:

@@ -6,7 +6,7 @@
 #        SIGN_IDENTITY="Apple Development: …" to choose the certificate, SIGN_IDENTITY=- for ad hoc
 #        DRAKKAR_HOST_BINARIES=<folder> to take drakkar-host-aarch64 and -x86_64 of this build from there
 #        rather than build them with Scripts/build_host.sh (Docker); =none for an app without them, which
-#        cannot install its host on a server
+#        cannot install its host on a server. Without Docker running, the app is built as with =none
 #        DRAKKAR_HOST_ARCHS=aarch64 for the host of one CPU only, as the scenarios take it for their Docker server;
 #        both by default
 #        DRAKKAR_BUILD=<build> to stamp the build Scripts/build_name.sh printed before the binaries of
@@ -37,6 +37,12 @@ for arch in $HOST_ARCHS; do
             ;;
     esac
 done
+# A build from source on a Mac without Docker still works, only without servers: that is the one thing it needs Docker for.
+if [ -z "$HOST_BINARIES" ] && ! docker info >/dev/null 2>&1; then
+    echo "Docker is not running: building Drakkar without drakkar-host, so it cannot connect servers." >&2
+    echo "For servers, start Docker and run the script again." >&2
+    HOST_BINARIES=none
+fi
 # The check below finds the build in drakkar-host by its bytes, and Swift keeps a string of up to 15 bytes inside
 # the code rather than as bytes of its own.
 if [ "$HOST_BINARIES" != none ] && [ ${#BUILD} -lt 16 ]; then

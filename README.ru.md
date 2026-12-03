@@ -35,7 +35,7 @@ Linux-серверах. Сразу видно, кому нужны вы; пра�
 ## Сборка из исходников
 
 Нужны Mac на Apple silicon с macOS 26, Xcode 26 с Metal Toolchain и git. Docker — по желанию: он собирает
-`drakkar-host` для серверов.
+`drakkar-host` для серверов, а без него скрипт соберёт приложение без серверов.
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain
@@ -44,8 +44,7 @@ Scripts/package_app.sh
 open build/Drakkar.app
 ```
 
-Первая команда нужна один раз. Без Docker собирайте так: `DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh` — всё
-работает, кроме серверов.
+Первая команда нужна один раз.
 
 Первая сборка идёт долго: скрипт скачивает нужную версию Zig и собирает библиотеку терминала Ghostty. Сборка из
 исходников — со всеми функциями и без ключа; сама она не обновляется, обновляйте её `git pull` и тем же скриптом.
