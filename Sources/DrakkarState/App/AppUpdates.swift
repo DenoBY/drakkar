@@ -39,6 +39,9 @@ package enum AppUpdaterEvent: Sendable, Hashable {
     case skipped
     /// The updater closed the window of an update or stopped showing it.
     case sessionEnded
+    /// A check, with the download it led to, is over: told after what it found or how it failed, and also when the
+    /// user cancelled it.
+    case cycleEnded
     /// The user changed the automatic download in the updater's own window.
     case automaticChanged(Bool)
 }
@@ -102,9 +105,11 @@ package final class AppUpdates {
     /// The switch as the updater last heard it; `nil` before ``start()``.
     @ObservationIgnored private var told: Bool?
     @ObservationIgnored private var stopped = false
-    @ObservationIgnored private var announced: Set<AvailableUpdate> = []
-    /// The notice of the update the updater shows now, taken back when it stops showing it.
-    @ObservationIgnored private var notice: UUID?
+    /// The state before the check now running, back when the check ends with nothing to tell.
+    @ObservationIgnored private var beforeCheck: UpdateState = .unknown
+    /// The notice of the update the updater shows now, and that update: taken back when it stops showing it, and told
+    /// again when it shows it later.
+    @ObservationIgnored private var notice: (id: UUID, update: AvailableUpdate)?
 
     private static let log = DrakkarLog(.system)
     /// `Scripts/package_app.sh` stamps this when no `VERSION` is given: a local build.
@@ -172,7 +177,7 @@ package final class AppUpdates {
 
     private func take(_ event: AppUpdaterEvent) {
         switch event {
-        case .checking: state = .checking
+        case .checking: checkStarted()
         case .upToDate: state = .upToDate
         case .failed: state = .failed
         case .downloading(let version): state = .downloading(version: version)
@@ -182,24 +187,41 @@ package final class AppUpdates {
             state = .upToDate
             takeBackNotice()
         case .sessionEnded: takeBackNotice()
+        case .cycleEnded: cycleEnded()
         case .automaticChanged(let automatic): automaticChanged(automatic)
         }
     }
 
-    /// Keeps the newer `version` found, and tells of it when the updater leaves that to Drakkar: once for each version
-    /// and whether it is downloaded.
+    private func checkStarted() {
+        if state != .checking { beforeCheck = state }
+        state = .checking
+    }
+
+    /// A check the user cancelled tells nothing else: the state it was in goes back, an unfinished download to the
+    /// version found.
+    private func cycleEnded() {
+        switch state {
+        case .checking: state = beforeCheck
+        case .downloading(let version): state = .available(version: version)
+        default: break
+        }
+    }
+
+    /// Keeps the newer `version` found, and tells of it when the updater leaves that to Drakkar: once while its notice
+    /// is up, again when the updater reminds of it after its window was closed.
     private func found(_ version: String, isReady: Bool, quiet: Bool) {
         state = isReady ? .ready(version: version) : .available(version: version)
         let update = AvailableUpdate(version: version, isReady: isReady, installed: currentVersion)
-        guard quiet, announced.insert(update).inserted else { return }
+        guard quiet, notice?.update != update else { return }
         takeBackNotice()
-        notice = app.noticeCenter.post(.update(update), category: .app, in: app.appNoticeWindow)
+        let id = app.noticeCenter.post(.update(update), category: .app, in: app.appNoticeWindow)
+        notice = (id, update)
     }
 
     private func takeBackNotice() {
         guard let notice else { return }
         self.notice = nil
-        app.noticeCenter.withdraw(notice)
+        app.noticeCenter.withdraw(notice.id)
     }
 
     /// The box in the updater's window is the same choice as the switch: it is saved in the settings, and the switch

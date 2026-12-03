@@ -105,6 +105,63 @@ struct AppUpdatesTests {
         #expect(updates.state == .upToDate)
     }
 
+    @Test("After Remind Me Later the updater's next reminder of the same version is told again")
+    func remindAgain() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        defer { withExtendedLifetime(updates) {} }
+        let ready = AvailableUpdate(version: "0.2.0", isReady: true, installed: "0.1.0")
+        updater.tell(.ready(version: "0.2.0", quiet: true))
+        updater.tell(.sessionEnded)
+        updater.tell(.ready(version: "0.2.0", quiet: true))
+        #expect(updateNotices(harness) == [ready, ready])
+    }
+
+    @Test("A check cancelled in the updater's window goes back to the state before it")
+    func cancelledCheck() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.checking)
+        updater.tell(.cycleEnded)
+        #expect(updates.state == .unknown)
+        updater.tell(.ready(version: "0.2.0", quiet: false))
+        updater.tell(.cycleEnded)
+        updates.checkShowingWindows()
+        updater.tell(.checking)
+        updater.tell(.cycleEnded)
+        #expect(updates.state == .ready(version: "0.2.0"))
+    }
+
+    @Test("A download cancelled in the updater's window leaves the version available")
+    func cancelledDownload() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.checking)
+        updater.tell(.available(version: "0.2.0", quiet: false))
+        updater.tell(.downloading(version: "0.2.0"))
+        updater.tell(.cycleEnded)
+        #expect(updates.state == .available(version: "0.2.0"))
+    }
+
+    @Test("A check that ends after what it found or how it failed keeps that")
+    func finishedCycleKeepsState() {
+        let harness = Harness()
+        let (updates, updater) = started(harness)
+        updater.tell(.checking)
+        updater.tell(.downloading(version: "0.2.0"))
+        updater.tell(.ready(version: "0.2.0", quiet: true))
+        updater.tell(.cycleEnded)
+        #expect(updates.state == .ready(version: "0.2.0"))
+        updater.tell(.checking)
+        updater.tell(.upToDate)
+        updater.tell(.cycleEnded)
+        #expect(updates.state == .upToDate)
+        updater.tell(.checking)
+        updater.tell(.failed)
+        updater.tell(.cycleEnded)
+        #expect(updates.state == .failed)
+    }
+
     @Test("Restart… and the menu reach the updater")
     func links() {
         let harness = Harness()

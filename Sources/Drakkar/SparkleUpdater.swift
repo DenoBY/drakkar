@@ -32,8 +32,8 @@ final class SparkleUpdater: NSObject, AppUpdater {
         let downloads = \SPUUpdater.automaticallyDownloadsUpdates
         automaticDownloads = controller.updater.observe(downloads, options: [.new]) { [weak self] _, change in
             guard let automatic = change.newValue else { return }
-            // Sparkle changes its settings on the main thread: the box of its window, or setAutomatic.
-            MainActor.assumeIsolated { self?.onEvent?(.automaticChanged(automatic)) }
+            // Sparkle's settings are its user defaults: a write from another process comes on any thread.
+            Task { @MainActor in self?.onEvent?(.automaticChanged(automatic)) }
         }
     }
 
@@ -118,6 +118,11 @@ extension SparkleUpdater: SPUUpdaterDelegate {
         }
         Self.log.error("Update failed", error: error)
         tell(.failed, "did abort")
+    }
+
+    /// Told after every check, also one the user cancelled in Sparkle's window, which tells nothing else.
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        tell(.cycleEnded, "did finish update cycle \(updateCheck.rawValue)")
     }
 }
 
