@@ -85,7 +85,6 @@ final class MemoryKeychain: KeychainStore {
     private final class State: Sendable {
         let items = Mutex<[String: String]>([:])
         let needsDialog = Mutex<Set<String>>([])
-        /// The accounts read with a dialog, in order.
         let dialogs = Mutex<[String]>([])
     }
 
