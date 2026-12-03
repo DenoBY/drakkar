@@ -13,7 +13,8 @@
 #   --no-notarize        for a test of this script only: everything but the upload to Apple, its ticket and the
 #                        Gatekeeper checks that need it; never a release
 #   DEVELOPER_ID         the certificate the app and the .dmg are signed with, by its name in the keychain
-#                        ("Developer ID Application: Your Name (TEAMID)" by default)
+#                        ("Developer ID Application: Your Name (TEAMID)"); unset, the keychain's only Developer ID
+#                        Application identity
 #   NOTARY_PROFILE       notarytool's keychain profile (xcrun notarytool store-credentials), drakkar by default
 #   APP_PATH             the bundle to build, build/release/Drakkar.app by default (not the everyday build/Drakkar.app);
 #                        the .dmg goes beside it as Drakkar-<version>.dmg
@@ -95,8 +96,19 @@ if [ -z "$KEY_FILE" ] && ! security find-generic-password -s https://sparkle-pro
 fi
 if [ ! -x "$SIGN_UPDATE" ]; then swift package resolve; fi
 
+# Unset, the Developer ID is the keychain's only one: with none or several, which to sign with is the user's to say.
+if [ -z "${DEVELOPER_ID:-}" ]; then
+    NAMES=$(security find-identity -v -p codesigning |
+        sed -n 's/^.*"\(Developer ID Application: .*\)"$/\1/p' | sort -u)
+    if [ -z "$NAMES" ] || [ "$(printf '%s\n' "$NAMES" | wc -l)" -ne 1 ]; then
+        echo "No single Developer ID Application identity in the keychain: set DEVELOPER_ID to the one to sign with," >&2
+        echo "such as DEVELOPER_ID=\"Developer ID Application: Your Name (TEAMID)\"." >&2
+        [ -z "$NAMES" ] || printf 'Found:\n%s\n' "$NAMES" >&2
+        exit 1
+    fi
+    DEVELOPER_ID=$NAMES
+fi
 # The Developer ID by its hash: codesign refuses a name two certificates share (a renewed one beside the old).
-DEVELOPER_ID=${DEVELOPER_ID:-Developer ID Application: Your Name (TEAMID)}
 IDENTITY=$(security find-identity -v -p codesigning |
     awk -v name="\"$DEVELOPER_ID\"" 'index($0, name) { print $2; exit }')
 if [ -z "$IDENTITY" ]; then
