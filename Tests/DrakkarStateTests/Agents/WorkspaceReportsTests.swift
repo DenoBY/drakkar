@@ -474,6 +474,9 @@ struct WorkspaceReportsTests {
         let next = await takeUp(creator)
         creator.send(.userPromptSubmit, source: "user", to: child.pane)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        // The creator shows the hold from before its wake until the next count: the host counts the child at work
+        // again before its Stop, as the child's turn gives it the time in life.
+        #expect(await eventually { await engine.workWaits.count.children.contains(where: \.isBusy) })
         creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nForm built."))
     }
@@ -534,6 +537,45 @@ struct WorkspaceReportsTests {
         try await Task.sleep(for: .milliseconds(100))
         #expect(creator.store.waitsForReports(creator.pane))
         creator.send(.userPromptSubmit, source: "user", to: agent)
+        creator.send(.stop, message: "Form built.", to: agent)
+        let name = creator.project.toolName(of: workspace)
+        #expect(creator.sent(await wait.value) == report("Workspace \(name) finished:\nForm built."))
+    }
+
+    @Test("A creation that ends while a count reads the list still holds its creator, with no report of its child")
+    func creationEndsMidCount() async throws {
+        let creator = try await creator()
+        let engine = try #require(creator.harness.hooks.engine.withLock { $0 })
+        let made = Latch()
+        creator.harness.worktrees.duringCreate.withLock { $0 = { await made.wait() } }
+        let earlier = Set(creator.project.workspaces.map(\.path))
+        let create = Task {
+            await AgentWorkspaceBroker(app: creator.store).call(
+                tool: DrakkarMCPTools.createWorkspaces,
+                arguments: ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]],
+                agentID: creator.pane.agentID
+            )
+        }
+        #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
+        // A count reads the creations, then the list, which holds it; the creation ends meanwhile.
+        creator.harness.inventory.slowRead.holdNext()
+        await engine.scheduleCount()
+        #expect(await eventually { creator.harness.inventory.slowRead.isHolding })
+        made.open()
+        #expect(await eventually { !engine.editScopes.creationsMade().values.contains { !$0.isOver } })
+        creator.harness.inventory.slowRead.release()
+
+        let result = await create.value
+        #expect(!result.isError, "\(result.text)")
+        #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
+        let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
+        let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
+        #expect(await eventually { agent.command != nil })
+        creator.send(.userPromptSubmit, source: "user", to: agent)
+        // The child never stopped holding: the Stop right after the creation waits, with nothing to report yet.
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        #expect(await creator.harness.hooks.reports().isEmpty)
         creator.send(.stop, message: "Form built.", to: agent)
         let name = creator.project.toolName(of: workspace)
         #expect(creator.sent(await wait.value) == report("Workspace \(name) finished:\nForm built."))

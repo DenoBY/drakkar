@@ -242,6 +242,9 @@ extension HostEngine {
             let setup = toldSetup(of: folder, since: creations[folder]).setup
             var failure: String?
             if case .failed(let output) = setup { failure = output }
+            // A creation that ends after `creations` was read is still under way in this count, else neither it nor
+            // `awaiting` would hold the agent, and the child's report would say its agent stopped; its end counts again.
+            let creating = editScopes.isCreating(path) || creations[folder].map { !$0.isOver } == true
             children.append(
                 WorkspaceWork.Child(
                     key: "\(root)/\(path.lastPathComponent)",
@@ -249,7 +252,7 @@ extension HostEngine {
                     name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
                     pane: marker.paneID,
                     session: marker.sessionID,
-                    isPreparing: setup == .preparing || editScopes.isCreating(path) || awaiting.contains(folder)
+                    isPreparing: setup == .preparing || creating || awaiting.contains(folder)
                         || waitsForSetupAnswer(folder),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
@@ -332,8 +335,10 @@ extension HostEngine {
             let setup = toldSetup(of: folder, since: creations[folder]).setup
             var failure: String?
             if case .failed(let output) = setup { failure = output }
+            // As for a single workspace, a creation that ends after `creations` was read is still under way here.
             let creating =
                 editScopes.isCreating(group.folder) || group.members.contains { editScopes.isCreating($0.worktree) }
+                || creations[folder].map { !$0.isOver } == true
             children.append(
                 WorkspaceWork.Child(
                     key: "\(root)/\(group.folder.lastPathComponent)",
