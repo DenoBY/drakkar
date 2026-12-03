@@ -37,7 +37,6 @@ struct SettingsMachinesPage: View {
     @Environment(\.settingsFonts) private var fonts
     /// The server whose row's menu is open, and where on the page.
     @State private var rowMenu: MachineRowMenu?
-    @State private var menuHeight: CGFloat = 0
 
     /// The page's coordinate space, for the menu opened at the pointer.
     nonisolated static let space = "machines.page"
@@ -88,24 +87,11 @@ struct SettingsMachinesPage: View {
     @ViewBuilder
     private func contextMenu(_ machines: MachinesModel) -> some View {
         if let menu = rowMenu, model.openMenu == Self.rowMenuID, machines.machine(named: menu.machine) != nil {
-            GeometryReader { page in
+            SettingsContextMenuPlacement(point: menu.point) {
                 SettingsMenu(items: Self.rowMenuItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) {
                     pick($0, on: menu.machine, machines)
                 }
                 .fixedSize()
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: {
-                    menuHeight = $0
-                }
-                .opacity(menuHeight > 0 ? 1 : 0)
-                .offset(
-                    SettingsFlowsPage.contextOrigin(
-                        at: menu.point,
-                        size: CGSize(width: ConnectionsMetrics.rowMenuWidth, height: menuHeight),
-                        in: page.size
-                    )
-                )
             }
         }
     }

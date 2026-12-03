@@ -288,6 +288,35 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, modifiers: modifiers))
     }
 
+    /// Clicks `point` of `window` with the left or the right button through the app's event queue, as the mouse does:
+    /// the window finds the view under the point while the click is the current event, and SwiftUI sees it as its own.
+    ///
+    /// For a click that must land on what lies on top, such as a menu over rows with AppKit views of their own:
+    /// ``press(_:)`` and ``showMenu(of:)`` reach their element without hit-testing. The click comes after the step's
+    /// action, `expect` waits for what it does. An AppKit view that doesn't take the first mouse gets nothing: the
+    /// window isn't key.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the event can't be made.
+    func postClick(at point: NSPoint, right: Bool = false, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let types: [NSEvent.EventType] = right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
+        for type in types {
+            let event = try mouseEvent(type, at: point, in: window)
+            guard right else {
+                NSApp.postEvent(event, atStart: false)
+                continue
+            }
+            // The event says button 0 for either button, and SwiftUI takes a button 0 up for a left click.
+            guard let copy = event.cgEvent?.copy() else {
+                throw ScenarioCheckFailure(expected: "a \(type) event", actual: "none")
+            }
+            copy.setIntegerValueField(.mouseEventButtonNumber, value: Int64(CGMouseButton.right.rawValue))
+            guard let rightEvent = NSEvent(cgEvent: copy) else {
+                throw ScenarioCheckFailure(expected: "a \(type) event", actual: "none")
+            }
+            NSApp.postEvent(rightEvent, atStart: false)
+        }
+    }
+
     /// Moves the mouse to `point` of `window` with `modifiers` held, as ⌘ over a name, delivered as
     /// ``drag(at:by:in:)`` delivers its press.
     ///

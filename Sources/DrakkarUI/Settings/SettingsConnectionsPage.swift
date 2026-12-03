@@ -108,7 +108,6 @@ enum ConnectionMenu {
 /// bottom with their footers pinned.
 struct SettingsConnectionsPage: View {
     var model: SettingsModel
-    @State private var menuHeight: CGFloat = 0
     /// The page's AppKit view, which BOUND TO of a folder's menu hangs from.
     @State private var pageAnchor = MenuAnchorBox()
     @Environment(\.settingsFonts) private var fonts
@@ -456,24 +455,11 @@ struct SettingsConnectionsPage: View {
 
     @ViewBuilder private var contextMenu: some View {
         if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
-            GeometryReader { page in
+            SettingsContextMenuPlacement(point: menu.point) {
                 SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
                     pick(id, on: menu.target, at: menu.point)
                 }
                 .fixedSize()
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: {
-                    menuHeight = $0
-                }
-                .opacity(menuHeight > 0 ? 1 : 0)
-                .offset(
-                    SettingsFlowsPage.contextOrigin(
-                        at: menu.point,
-                        size: CGSize(width: ConnectionsMetrics.rowMenuWidth, height: menuHeight),
-                        in: page.size
-                    )
-                )
             }
         }
     }

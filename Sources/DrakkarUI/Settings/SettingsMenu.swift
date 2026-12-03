@@ -254,6 +254,32 @@ private enum SettingsMenuMetrics {
     nonisolated static let space = "settings.menu"
 }
 
+/// Lays a menu opened at the pointer over the page it fills, where ``SettingsFlowsPage/contextOrigin(at:size:in:)``
+/// puts a menu of its size.
+///
+/// The menu is measured and placed in one pass, shown from its first frame. A menu kept invisible until a later pass
+/// measured it is left out of hit-testing; opened from an AppKit event, as a right click, it stays out once shown, and
+/// a click on an item goes to the AppKit view of the row under it.
+struct SettingsContextMenuPlacement: Layout {
+    /// Where the menu opened, in the page.
+    var point: CGPoint
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for menu in subviews {
+            let size = menu.sizeThatFits(.unspecified)
+            let origin = SettingsFlowsPage.contextOrigin(at: point, size: size, in: bounds.size)
+            menu.place(
+                at: CGPoint(x: bounds.minX + origin.width, y: bounds.minY + origin.height),
+                proposal: ProposedViewSize(size)
+            )
+        }
+    }
+}
+
 extension View {
     /// Hangs `menu` under the view while `isOpen`, from its leading or trailing edge, `gap` below it;
     /// with `opensUp` it stands `gap` above the view instead, from a bottom `alignment`.

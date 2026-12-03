@@ -12,8 +12,6 @@ import SwiftUI
 struct SettingsFlowsPage: View {
     var model: SettingsModel
     @State private var ui: FlowsPageUI
-    /// The height of the menu at the pointer, to open it upward when it does not fit below.
-    @State private var contextHeight: CGFloat = 0
     @Environment(\.settingsFonts) private var fonts
 
     init(model: SettingsModel) {
@@ -118,30 +116,16 @@ struct SettingsFlowsPage: View {
 
     @ViewBuilder private var contextMenu: some View {
         if let menu = ui.contextMenu, let flow = ui.shownFlow, model.openMenu == contextMenuID(menu.target) {
-            GeometryReader { page in
-                let width = contextWidth(menu.target)
+            SettingsContextMenuPlacement(point: menu.point) {
                 SettingsMenu(
                     items: contextItems(of: menu.target, in: flow),
-                    width: width,
+                    width: contextWidth(menu.target),
                     leadingSlot: true,
                     submenuWidth: FlowsSettingsMetrics.addMenuWidth
                 ) { id in
                     pickContext(id, menu, in: flow)
                 }
                 .fixedSize()
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: {
-                    contextHeight = $0
-                }
-                .opacity(contextHeight > 0 ? 1 : 0)
-                .offset(
-                    Self.contextOrigin(
-                        at: menu.point,
-                        size: CGSize(width: width, height: contextHeight),
-                        in: page.size
-                    )
-                )
             }
         }
     }

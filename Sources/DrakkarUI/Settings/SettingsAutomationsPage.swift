@@ -100,7 +100,6 @@ enum AutomationsMetrics {
 struct SettingsAutomationsPage: View {
     var model: SettingsModel
     @State private var ui: AutomationsPageUI
-    @State private var contextHeight: CGFloat = 0
     @Environment(\.settingsFonts) private var fonts
 
     init(model: SettingsModel) {
@@ -172,30 +171,16 @@ struct SettingsAutomationsPage: View {
         if let menu = state.contextMenu, model.openMenu == AutomationsPageState.contextMenuID,
             let entry = automations.entry(slug: menu.slug)
         {
-            GeometryReader { page in
-                let width = Self.width(of: menu.target)
+            SettingsContextMenuPlacement(point: menu.point) {
                 let items = Self.items(
                     of: menu.target,
                     canRunNow: automations.canRunNow(entry),
                     isRunning: entry.automation.map { !automations.runningRuns(of: $0.id).isEmpty } ?? false
                 )
-                SettingsMenu(items: items, width: width, leadingSlot: true) { id in
+                SettingsMenu(items: items, width: Self.width(of: menu.target), leadingSlot: true) { id in
                     pick(id, menu.target, entry)
                 }
                 .fixedSize()
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.height
-                } action: {
-                    contextHeight = $0
-                }
-                .opacity(contextHeight > 0 ? 1 : 0)
-                .offset(
-                    SettingsFlowsPage.contextOrigin(
-                        at: menu.point,
-                        size: CGSize(width: width, height: contextHeight),
-                        in: page.size
-                    )
-                )
             }
         }
     }
