@@ -116,6 +116,8 @@ enum ServerLinkScenario {
             try s.check(!bar.contains { $0.contains("offline") }, "the status bar without the link", got: "\(bar)")
             let trips = try roundTrips(in: paneView(in: window, s: s)).map(\.stringValue)
             try s.check(trips.isEmpty, "the header without the round trip", got: "\(trips)")
+            // The banner comes once the server's health is offline, which may be after the pane's strip.
+            _ = try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar")
         }
         await s.shot("offline", of: window)
 
@@ -156,6 +158,7 @@ enum ServerLinkScenario {
                 "the strip naming \(server.name)",
                 got: "\(strip)"
             )
+            _ = try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar")
         }
         await s.shot("offline-at-launch", of: window)
         try await s.prepare("\(server.name) lets the app's key in again") {
@@ -188,9 +191,7 @@ enum ServerLinkScenario {
     private static func reconnect(_ server: ScenarioServer, in window: NSWindow, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.step("Click Reconnect", within: .seconds(60)) {
-            let link = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
-                .first { $0.title == "Reconnect" && !$0.isHiddenOrHasHiddenAncestor }
-            try s.user.press(try s.found(link, "Reconnect in the sidebar"))
+            try s.user.press(try s.found(reconnectLink(in: window, s: s), "Reconnect in the sidebar"))
         } expect: {
             try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
             let strip = try paneTexts(in: window, s: s).filter { $0.contains(server.name) }
@@ -198,6 +199,12 @@ enum ServerLinkScenario {
             let note = texts(of: try ServerPlaceScenario.mainRow(on: server.name, in: window))
             try s.check(!note.contains { $0.hasPrefix("was ") }, "the row of main plain again", got: "\(note)")
         }
+    }
+
+    /// The Reconnect link of the window, shown.
+    private static func reconnectLink(in window: NSWindow, s: ScenarioContext) -> ChromeButton? {
+        s.ui.views(in: window).compactMap { $0 as? ChromeButton }
+            .first { $0.title == "Reconnect" && !$0.isHiddenOrHasHiddenAncestor }
     }
 
     /// Waits for the pane's header to show the round trip to `machine` before its status, its tooltip naming it.
