@@ -234,7 +234,8 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         title = try container.decode(String.self, forKey: .title)
-        detail = try container.decodeIfPresent(String.self, forKey: .detail)
+        // A report saved before its tool unescaped what the agent sent reads as the tool now writes it.
+        detail = try container.decodeIfPresent(String.self, forKey: .detail).map(AgentMarkdown.withLineBreaks)
         taken = try container.decodeIfPresent(Taken.self, forKey: .taken)
         // A release this Drakkar cannot read costs only its Undo, not the report.
         released = (try? container.decodeIfPresent(Released.self, forKey: .released)) ?? nil
@@ -243,8 +244,8 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         group = try container.decodeIfPresent(String.self, forKey: .group)
         severity = try container.decodeIfPresent(Severity.self, forKey: .severity)
         tag = try container.decodeIfPresent(String.self, forKey: .tag)
-        summary = try container.decodeIfPresent(String.self, forKey: .summary)
-        solution = try container.decodeIfPresent(String.self, forKey: .solution)
+        summary = try container.decodeIfPresent(String.self, forKey: .summary).map(AgentMarkdown.withLineBreaks)
+        solution = try container.decodeIfPresent(String.self, forKey: .solution).map(AgentMarkdown.withLineBreaks)
     }
 
     /// True when the point is a problem found, not a plain thing to do.
@@ -590,7 +591,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
         sessionID = try container.decodeIfPresent(String.self, forKey: .sessionID)
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         title = try container.decode(String.self, forKey: .title)
-        body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
+        // An item saved before its tool unescaped what the agent sent reads as the tool now writes it.
+        body = AgentMarkdown.withLineBreaks(try container.decodeIfPresent(String.self, forKey: .body) ?? "")
         kind = try Self.decodeKind(from: container)
         deniedTools = try container.decodeIfPresent([String].self, forKey: .deniedTools) ?? []
         durationSeconds = try container.decodeIfPresent(Double.self, forKey: .durationSeconds)

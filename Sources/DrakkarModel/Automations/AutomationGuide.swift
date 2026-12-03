@@ -74,6 +74,7 @@ package enum AutomationGuide {
             + "appear; `tag` is a short label of what it concerns, such as `code` or `server`.\n"
             + "- `summary` is what is wrong in 1 or 2 sentences and `solution` what to do in one, both inline "
             + "Markdown. Always fill in `detail`: an agent started on an item gets only `title` and `detail`.\n"
+            + "- Write `body` and `detail` with real line breaks, not `\\n` escapes.\n"
             + "- In a project of several repositories `repositories` names the ones an item touches.\n"
             + "- `kind`: `digest` for a result only to read. inbox_ask asks the user a question the run can't go "
             + "on without.\n"

@@ -219,7 +219,10 @@ package struct AutomationRunServer: Sendable {
             "title": ["type": "string", "description": "The problem or the task, in one line."],
             "detail": [
                 "type": "string",
-                "description": "The full analysis in Markdown; an agent started on this item gets only it and `title`.",
+                "description": .string(
+                    "The full analysis in Markdown, with real line breaks rather than `\\n` escapes; an agent started "
+                        + "on this item gets only it and `title`."
+                ),
             ],
             "group": [
                 "type": "string",
@@ -263,7 +266,10 @@ package struct AutomationRunServer: Sendable {
                     "title": ["type": "string", "description": "One line that says what you found."],
                     "body": [
                         "type": "string",
-                        "description": "Your overall conclusion in Markdown, without the problems of `tasks`.",
+                        "description": .string(
+                            "Your overall conclusion in Markdown, without the problems of `tasks`. Write real line "
+                                + "breaks, not `\\n` escapes."
+                        ),
                     ],
                     "tasks": [
                         "type": "array",
@@ -293,7 +299,11 @@ package struct AutomationRunServer: Sendable {
             "type": "object",
             "properties": [
                 "title": ["type": "string", "description": "The question."],
-                "context": ["type": "string", "description": "What the user needs to know to answer, in Markdown."],
+                "context": [
+                    "type": "string",
+                    "description":
+                        "What the user needs to know to answer, in Markdown with real line breaks, not `\\n` escapes.",
+                ],
                 "options": [
                     "type": "array",
                     "description": "The answers to choose from.",
@@ -372,7 +382,7 @@ package struct AutomationRunServer: Sendable {
 
     private func report(_ arguments: [String: JSONValue], run: AutomationRun, automation: Automation) -> MCPToolResult {
         guard let title = Self.text(arguments["title"]) else { return .error("title is required.") }
-        let body = arguments["body"]?.stringValue ?? ""
+        let body = Self.markdown(arguments["body"]) ?? ""
         var plan: [InboxPlanPoint] = []
         // `plan` is what agents sent before `tasks`.
         for point in arguments["tasks"]?.arrayValue ?? arguments["plan"]?.arrayValue ?? [] {
@@ -387,14 +397,14 @@ package struct AutomationRunServer: Sendable {
             plan.append(
                 InboxPlanPoint(
                     title: title,
-                    detail: point["detail"]?.stringValue,
+                    detail: Self.markdown(point["detail"]),
                     suggestedProject: Self.text(point["suggested_project"]),
                     repositories: (point["repositories"]?.arrayValue ?? []).compactMap(Self.text),
                     group: Self.text(point["group"]),
                     severity: severity,
                     tag: Self.text(point["tag"]),
-                    summary: Self.text(point["summary"]),
-                    solution: Self.text(point["solution"])
+                    summary: Self.text(point["summary"]).map(AgentMarkdown.withLineBreaks),
+                    solution: Self.text(point["solution"]).map(AgentMarkdown.withLineBreaks)
                 )
             )
         }
@@ -416,7 +426,7 @@ package struct AutomationRunServer: Sendable {
         guard !options.isEmpty else {
             return .error("options needs at least one answer, each with a label and an outcome.")
         }
-        let context = arguments["context"]?.stringValue ?? ""
+        let context = Self.markdown(arguments["context"]) ?? ""
         let kind = InboxItem.Kind.question(options: options, answer: nil)
         return deliver(Delivery(kind: kind, title: title, body: context), run: run, automation: automation)
     }
@@ -484,6 +494,14 @@ package struct AutomationRunServer: Sendable {
         let names = InboxPlanPoint.Severity.allCases.map(\.rawValue)
         return names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
     }()
+
+    /// Reads Markdown the agent sent, with real line breaks even when it escaped them twice.
+    ///
+    /// Unescaped here, where an agent's text comes in, so that the Inbox, the run's result and anyone they go to get
+    /// the same text.
+    private static func markdown(_ value: JSONValue?) -> String? {
+        value?.stringValue.map(AgentMarkdown.withLineBreaks)
+    }
 
     private static func text(_ value: JSONValue?) -> String? {
         guard let text = value?.stringValue?.trimming(.whitespacesAndNewlines), !text.isEmpty else {

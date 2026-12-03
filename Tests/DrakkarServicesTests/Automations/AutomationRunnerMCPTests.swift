@@ -245,6 +245,32 @@ struct AutomationRunnerMCPTests {
         #expect(items.first { $0.title == "Both" }?.planPoints.map(\.title) == ["New one"])
     }
 
+    @Test("Markdown sent with escaped line breaks reaches the Inbox and Runs with real ones; code spans keep theirs")
+    func reportEscapedBreaks() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        _ = try await server.call(
+            AutomationInboxTools.report,
+            [
+                "title": "Prod",
+                "body": #"**No data.**\n\nPeriod: 02.12\n- P1 `split("\n")`"#,
+                "tasks": [["title": "P9", "detail": #"## Cause\nREST"#, "summary": #"Fails\nnow"#]],
+            ]
+        )
+        let result = try String(contentsOf: fixture.runs.resultFile(of: server.run), encoding: .utf8)
+        #expect(result.contains("**No data.**\n\nPeriod: 02.12\n"))
+        _ = try await server.call(
+            AutomationInboxTools.ask,
+            ["title": "Restart?", "context": #"It hung.\n\nTwice."#, "options": [["label": "Yes", "outcome": "I do"]]]
+        )
+        let items = try fixture.items(of: server.entry)
+        let report = try #require(items.first { $0.title == "Prod" })
+        #expect(report.body == "**No data.**\n\nPeriod: 02.12\n- P1 `split(\"\\n\")`")
+        #expect(report.planPoints.first?.detail == "## Cause\nREST")
+        #expect(report.planPoints.first?.summary == "Fails\nnow")
+        #expect(items.first { $0.title == "Restart?" }?.body == "It hung.\n\nTwice.")
+    }
+
     @Test("The tool tells the agent what each field is for, with no agent's name in it")
     func reportDescribesFields() async throws {
         let fixture = try AutomationRunnerFixture()
