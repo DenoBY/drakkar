@@ -29,7 +29,9 @@ struct AgentCopyFilesTests {
     private func fixture(syncing notes: Bool = false) async throws -> Fixture {
         let relay = EngineHookRelay()
         let server = LocalHookServer(receiver: relay, token: "t0k")
-        let disk = try await DiskWorkspaces(hookServer: server, hooks: relay)
+        // No claude runs the copy's session, so the app would take the copy for one whose agent is gone and remove
+        // it as soon as it sees it: only the test refreshes the app.
+        let disk = try await DiskWorkspaces(hookServer: server, hooks: relay, hostWatchesFolders: false)
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await server.start()
         let repo = disk.repo()
@@ -50,6 +52,8 @@ struct AgentCopyFilesTests {
                 entry.syncPaths = ["notes"]
             }
         }
+        // The host reads the lists for an agent's copy from its own preferences, which the change reaches later.
+        await disk.app.services.preferences?.flush()
         let workspace = try await disk.newWorkspace(in: project)
         let tab = project.addTab(in: workspace.path, kind: .shell, start: nil)
         return Fixture(
