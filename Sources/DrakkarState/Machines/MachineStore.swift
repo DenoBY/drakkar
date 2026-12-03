@@ -13,7 +13,7 @@ package struct Machine: Identifiable, Sendable {
 }
 
 /// The way to a server's host that keeps its client connected: ssh, reconnects, installs of this build's host.
-package protocol ServerLink: Sendable {
+nonisolated package protocol ServerLink: Sendable {
     /// The machine's client: every call to its host goes through it.
     var client: HostClient { get }
     /// Starts connecting and keeps the connection up until `stop()`.

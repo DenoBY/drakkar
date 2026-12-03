@@ -109,7 +109,8 @@ package final class PlaceSheets {
     package func addTo(projectAt root: URL, on server: String) {
         guard let app, let target = target(root, on: server, in: app) else { return }
         let answers = ServerAnswerWait(store: app.machines, machines: machines)
-        Task { [weak self] in
+        // `app` is held for the work, while the sheet's action holds it weakly.
+        Task { [weak self, app] in
             let sheet = await PlaceAdder.sheet(for: target, answers: answers) { [weak app] place in
                 app?.addPlace(place, toProjectAt: root)
             }

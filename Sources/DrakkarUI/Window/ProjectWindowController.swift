@@ -350,7 +350,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             Task { await project.newWorkspace(agent: .defaultAgent) }
             return
         }
-        Task { [weak self] in
+        // `project` is held for the work, while the dialog's actions hold it weakly.
+        Task { [weak self, project] in
             let name = await project.suggestedWorkspaceName()
             let refs = await project.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
@@ -377,7 +378,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     /// The New workspace form of a folder of several repositories: its projects to check, each with a base.
     private func showNewGroupWorkspaceDialog(for project: ProjectStore, filledWith request: NewWorkspaceRequest?) {
-        Task { [weak self] in
+        // `project` is held for the work, while the dialog's actions hold it weakly.
+        Task { [weak self, project] in
             guard var form = await project.groupWorkspaceForm() else { return }
             if let request { form.fill(from: request) }
             let name = await project.suggestedGroupWorkspaceName(

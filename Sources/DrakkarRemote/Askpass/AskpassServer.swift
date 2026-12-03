@@ -342,7 +342,7 @@ private final class Registration: Sendable {
                         state.cancelled = true
                         return state.cancelAction
                     }
-                    await action??()
+                    await action?()
                 }
                 connection.reply(answer)
                 _ = self?.state.withLock { $0.prompts.removeValue(forKey: key) }

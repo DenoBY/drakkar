@@ -151,8 +151,8 @@ extension FilesStore {
             document.conflict == nil, document.diskMerge == nil
         else { return false }
         Task {
-            await serialized(document) { [weak self] in
-                guard let self, self.tabs.contains(where: { $0 === document }) else { return }
+            await serialized(document) {
+                guard self.tabs.contains(where: { $0 === document }) else { return }
                 await self.closeLanguageServer(of: document)
                 document.content = .loading
                 document.picture = nil

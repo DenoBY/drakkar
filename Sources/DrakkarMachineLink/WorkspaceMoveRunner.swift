@@ -379,8 +379,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         let deadline = clock.now + Self.agentExitWait
         while true {
             do throws(MoveFailure) {
-                let result = try await move.run(plan) { progress in
-                    Task { @MainActor [weak self] in self?.report(progress) }
+                let result = try await move.run(plan) { [weak self] progress in
+                    Task { @MainActor in self?.report(progress) }
                 }
                 return .success(result)
             } catch {

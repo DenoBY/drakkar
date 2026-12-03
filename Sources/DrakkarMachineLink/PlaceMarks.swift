@@ -22,8 +22,8 @@ package final class PlaceMarks {
     package func start() {
         let (wanted, projects, places, loading) = withObservationTracking {
             (collect(), collectProjects(), collectPlaces(), collectLoading())
-        } onChange: {
-            Task { @MainActor [weak self] in self?.start() }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.start() }
         }
         if let marks = machines?.marks {
             if marks.loading != loading.lists { marks.loading = loading.lists }

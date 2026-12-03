@@ -4,7 +4,7 @@ import Foundation
 
 /// The ssh of one server as Connect a server and its setup use it: sign in with the user's answers, run short
 /// commands, and later carry the host's channel.
-package protocol ServerSession: RemoteShell, RemoteLink {
+nonisolated package protocol ServerSession: RemoteShell, RemoteLink {
     /// Signs in, asking the user through the session's prompts; a master already up is reused.
     ///
     /// - Throws: `SSHFailure` when the server cannot be reached or signed in to.
@@ -42,7 +42,7 @@ extension SSHConnection: ServerSession {
 }
 
 /// The first look at a server before its host is there.
-package protocol ServerChecking: Sendable {
+nonisolated package protocol ServerChecking: Sendable {
     /// What the server has and lacks.
     ///
     /// - Throws: `HostInstallFailure` when the check could not run there.

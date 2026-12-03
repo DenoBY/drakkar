@@ -81,8 +81,8 @@ package final class ScratchMachines {
                 app.scratch.machine, app.scratch.sessionMachines, app.scratch.screen, machines.model.servers,
                 app.scratch.endedWithMachine
             )
-        } onChange: {
-            Task { @MainActor [weak self] in self?.follow() }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
         }
         model.sessions = hosts.compactMapValues { app.machines.serverName(of: $0) }
         let link = Self.link(

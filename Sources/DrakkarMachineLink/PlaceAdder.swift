@@ -220,12 +220,12 @@ package final class PlaceAdder: PlaceAdding {
         guard let origin = source?.origin else { return }
         let places = HostPlaces(client: target.client)
         do throws(HostError) {
-            let place = try await places.clone(target.project, origin: origin, at: path) { share, line in
-                Task { @MainActor [weak self] in
+            let place = try await places.clone(target.project, origin: origin, at: path) { [weak self] share, line in
+                Task { @MainActor in
                     // A line that comes after the end is no news.
-                    guard let self, let model, case .cloning = model.stage else { return }
+                    guard let self, let model = self.model, case .cloning = model.stage else { return }
                     model.cloned(share, line)
-                    activity?.update { activity in
+                    self.activity?.update { activity in
                         activity.progress = .share(share)
                         activity.detail = line
                     }
@@ -242,8 +242,8 @@ package final class PlaceAdder: PlaceAdding {
         let root = target.root.path(percentEncoded: false)
         let origin = source?.origin
         do throws(PlaceSendFailure) {
-            let place = try await send.run(root, as: target.project, to: path, origin: origin) { stage in
-                Task { @MainActor [weak self] in self?.show(stage) }
+            let place = try await send.run(root, as: target.project, to: path, origin: origin) { [weak self] stage in
+                Task { @MainActor in self?.show(stage) }
             }
             await done(place, at: path)
         } catch {

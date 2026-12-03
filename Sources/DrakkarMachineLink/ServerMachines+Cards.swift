@@ -17,7 +17,8 @@ extension ServerMachines {
             publicKey: kit.publicKey,
             pickKeyFile: kit.pickKeyFile
         )
-        Task {
+        // Held for the work, while the card's actions hold them weakly.
+        Task { [self, connector] in
             let added = Set(store.servers.compactMap(\.configHost))
             let hosts = await kit.sshHosts().map { host in
                 SSHHostChoice(

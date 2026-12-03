@@ -497,7 +497,8 @@ final class PlayedTerminals: HostTerminals {
             )
         }
         let state = state
-        Task {
+        // The feed ends with the input, an error too.
+        _ = Task {
             for try await chunk in input {
                 state.withLock { $0.typed += chunk.bytes }
             }

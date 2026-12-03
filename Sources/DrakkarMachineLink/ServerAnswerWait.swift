@@ -65,8 +65,8 @@ final class ServerAnswerWait {
         guard let following, generation == mine else { return }
         let now = withObservationTracking {
             read(following.name)
-        } onChange: {
-            Task { @MainActor [weak self] in self?.step(mine, telling: true) }
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.step(mine, telling: true) }
         }
         guard telling else { return }
         // Answered: what changes later is not this follow's.
