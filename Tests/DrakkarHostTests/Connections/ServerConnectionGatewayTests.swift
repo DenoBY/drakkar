@@ -23,7 +23,8 @@ struct ServerConnectionGatewayTests {
     private static let site = "/srv/site"
 
     /// A server's copy: `srv`, a stdio server that answers calls with its `KEY`, bound to `/srv/site`; plain secrets
-    /// `TOKEN` bound to Scratch and to the site, and `ops.TOKEN` bound to the site too, which clash there.
+    /// `TOKEN` bound to no one and `ops.TOKEN` bound to the site, which clash in Scratch, `ops.DB` bound to the site,
+    /// and `ANTHROPIC_API_KEY` bound to no one.
     private static func gateway(in folder: URL) async throws -> (ServerConnectionGateway, ConnectionStore) {
         let script = folder.appending(path: "srv.sh")
         let text = #"""
@@ -61,7 +62,7 @@ struct ServerConnectionGatewayTests {
             SyncedConnection(
                 name: "TOKEN",
                 definition: ["name": "TOKEN", "kind": "secret"],
-                binding: ConnectionBinding(projects: [Self.site], scratch: true)
+                binding: .none
             )
         )
         try await store.put(
@@ -82,6 +83,18 @@ struct ServerConnectionGatewayTests {
         try await store.putSecret(SecretKey(connection: "TOKEN", name: "TOKEN"), value: "t", stamp: "1")
         try await store.putSecret(SecretKey(connection: "ops.TOKEN", name: "TOKEN"), value: "o", stamp: "1")
         try await store.putSecret(SecretKey(connection: "ops.DB", name: "DB"), value: "db", stamp: "1")
+        try await store.put(
+            SyncedConnection(
+                name: "ANTHROPIC_API_KEY",
+                definition: ["name": "ANTHROPIC_API_KEY", "kind": "secret"],
+                binding: .none
+            )
+        )
+        try await store.putSecret(
+            SecretKey(connection: "ANTHROPIC_API_KEY", name: "ANTHROPIC_API_KEY"),
+            value: "sk",
+            stamp: "1"
+        )
         let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
         let gateway = ServerConnectionGateway(
             connections: connections,
@@ -94,15 +107,17 @@ struct ServerConnectionGatewayTests {
         return (gateway, store)
     }
 
-    @Test("Only the agents of its project call it; the key is filled in, the answer comes as the server gave it")
+    @Test("The agents of its project and of Scratch call it, another project's not; the key is filled in")
     func agentReach() async throws {
         let temp = try TempFolder()
         let (gateway, store) = try await Self.gateway(in: temp.url)
-        let refused = await gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.scratch))
+        let refused = await gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.project("/srv/other")))
         #expect(refused.isError && refused.text.hasPrefix("srv is not one of this project's connections"))
         let answer = await gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.project(Self.site + "/")))
         #expect(!answer.isError)
         #expect(answer.text == "key k-one")
+        let scratch = await gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.scratch))
+        #expect(scratch.text == "key k-one")
         #expect(try await gateway.tools(of: "srv", for: .agent(.project(Self.site))).map(\.name) == ["echo"])
 
         // A new value starts the server again.
@@ -148,7 +163,7 @@ struct ServerConnectionGatewayTests {
         )
         let site = ConnectionCaller.agent(.project(Self.site))
 
-        _ = await gateway.call("broken", tool: "echo", arguments: [:], for: .agent(.scratch))
+        _ = await gateway.call("broken", tool: "echo", arguments: [:], for: .agent(.project("/srv/other")))
         #expect(journal.records().isEmpty)
 
         let failed = await gateway.call("broken", tool: "echo", arguments: [:], for: site)
@@ -359,13 +374,13 @@ struct ServerConnectionGatewayTests {
         await gateway.stopAll()
     }
 
-    @Test("Agents start with the secrets bound to them; two of one name clash and neither goes")
+    @Test("A project's agents get the secrets bound to it, Scratch's every one but a sign-in; a clash, neither")
     func environment() async throws {
         let temp = try TempFolder()
         let (_, store) = try await Self.gateway(in: temp.url)
         let connections = ServerAutomationConnections(store: store, program: "/bin/false", log: DrakkarLog.silent)
-        #expect(await connections.agentEnvironment(for: .scratch) == ["TOKEN": "t"])
-        #expect(await connections.agentEnvironment(for: .project(Self.site)) == ["DB": "db"])
+        #expect(await connections.agentEnvironment(for: .scratch) == ["DB": "db"])
+        #expect(await connections.agentEnvironment(for: .project(Self.site)) == ["DB": "db", "TOKEN": "o"])
         #expect(await connections.agentEnvironment(for: .project("/srv/other")).isEmpty)
     }
 }

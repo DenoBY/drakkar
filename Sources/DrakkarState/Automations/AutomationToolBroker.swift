@@ -26,7 +26,8 @@ final class AutomationToolBroker {
         let author: AgentKind
         /// How the yellow block names where it runs.
         let place: String
-        /// Whose connections it calls and has in its environment: its project's or Scratch's.
+        /// Who calls connections and has plain secrets in its environment: an agent of its project, which gets what is
+        /// bound to it, or of Scratch, which gets every one.
         let agent: ConnectionTarget
         /// The folder of its task, where an SSH connection's file tools copy to and from.
         let folder: URL
@@ -39,7 +40,7 @@ final class AutomationToolBroker {
 
         /// The folders it may file into: those bound to no one or to its project; all of them for Scratch.
         var folderReach: ConnectionReach {
-            root.map(ConnectionReach.project(at:)) ?? .everything
+            root.map(ConnectionReach.filing(at:)) ?? .everything
         }
 
         /// What it may change: everything for Scratch, else what is bound to its project and to nothing else.
@@ -200,7 +201,7 @@ final class AutomationToolBroker {
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
     }
 
-    /// Refuses the tools and secrets the call turns on that are bound only to others than the automation's project.
+    /// Refuses the tools and secrets the call turns on that are not bound to the automation's project.
     ///
     /// Only these, as with the tools `AutomationToolAnswers.settings` checks, unless the call moves it to another
     /// project: then all it takes. One saved earlier stands with its reason in Settings.
@@ -212,7 +213,8 @@ final class AutomationToolBroker {
         let tools = keepsTools && !isMoved ? [] : automation.tools
         guard let refused = snapshot.unreachable(tools: tools, projectPath: automation.projectPath) else { return }
         throw Refusal(
-            "\(refused.connection) can't be used by this automation: it is bound to another project. Leave it out."
+            "\(refused.connection) can't be used by this automation: it isn't bound to the automation's project. Leave "
+                + "it out, or ask the user to bind it to the project in Settings › Connections."
         )
     }
 
@@ -496,7 +498,7 @@ final class AutomationToolBroker {
     }
 
     /// Refuses a change by an agent of a project of the connection `name` that is not bound to its project alone:
-    /// one bound to no one, to Scratch or to other projects too is the user's to change.
+    /// one bound to no project or to other projects too is the user's to change.
     private func checkOwn(_ name: String, for caller: Caller) throws(Refusal) {
         guard let own = caller.changes, let store = app?.connections else { return }
         guard store.reaches(name, as: caller.reach) else {
@@ -643,7 +645,7 @@ final class AutomationToolBroker {
         let tools = await toolsOfServers(listed, store: store)
         var items: [JSONValue] = []
         for entry in listed {
-            items.append(await json(of: entry, in: store, for: caller, tools: tools[entry.name]))
+            items.append(await json(of: entry, in: store, tools: tools[entry.name]))
         }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["connections": .array(items)]))
     }
@@ -692,13 +694,11 @@ final class AutomationToolBroker {
     private func json(
         of entry: ConnectionEntry,
         in store: ConnectionsStore,
-        for caller: Caller,
         tools: Result<[MCPTool], ConnectionCallRefusal>?
     ) async -> JSONValue {
         var object: [String: JSONValue] = [
             "connection": .string(entry.name),
             "waits_for_allow": .bool(entry.change != nil),
-            "for_you": .bool(store.reaches(entry.name, as: .agent(caller.agent))),
         ]
         if let folder = store.snapshot.folder(of: entry.name) { object["folder"] = .string(folder) }
         guard let connection = entry.current ?? entry.allowed else { return .object(object) }
@@ -730,7 +730,8 @@ final class AutomationToolBroker {
         return .object(object)
     }
 
-    /// Calls a tool of a connection bound to the caller's project or to Scratch, through this Mac's gateway.
+    /// Calls a tool of a connection the caller reaches, through this Mac's gateway: one bound to its project, any for
+    /// Scratch.
     private func callConnection(_ arguments: [String: JSONValue], for caller: Caller) async -> MCPToolResult {
         guard let gateway = app?.connections.gateway else { return .error(Self.gone) }
         switch ConnectionCallTool.request(from: arguments) {

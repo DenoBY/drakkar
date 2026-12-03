@@ -96,6 +96,7 @@ struct AutomationToolsTab: View {
     private var groups: [AutomationToolGroup] {
         // In the order of the list in Settings › Connections, where the folders are.
         let listed = connections.snapshot.listed.compactMap { $0.allowed ?? $0.current }
+        // An automation of a project takes only what is bound to it; one of no project takes everything.
         let reach = ConnectionReach.project(automation.projectPath)
         var boundElsewhere: [String: String] = [:]
         for connection in listed {
@@ -291,7 +292,7 @@ struct AutomationToolsTab: View {
         let onCount = names.count { automation.tools.contains($0) }
         let mark: AutomationToolBox.Mark = onCount == 0 ? .off : onCount == names.count ? .on : .mixed
         if let variable = group.variable {
-            groupRow(name: group.name, mark: mark, count: "env", failed: false, only: group.onlyFor) {
+            groupRow(name: group.name, mark: mark, count: "env", failed: false, blocked: group.blockedWords) {
                 toggle(names)
             }
             if onCount > 0, group.onlyFor == nil {
@@ -313,7 +314,7 @@ struct AutomationToolsTab: View {
             mark: mark,
             count: "\(onCount) of \(names.count)",
             failed: group.failed,
-            only: group.onlyFor
+            blocked: group.blockedWords
         ) {
             toggle(names)
         }
@@ -344,7 +345,7 @@ struct AutomationToolsTab: View {
         mark: AutomationToolBox.Mark,
         count: String,
         failed: Bool,
-        only project: String? = nil,
+        blocked: String? = nil,
         toggle: @escaping () -> Void
     ) -> some View {
         Button(action: toggle) {
@@ -352,8 +353,8 @@ struct AutomationToolsTab: View {
                 AutomationToolBox(mark: mark)
                 Text(name).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
                 Spacer(minLength: 0)
-                if let project {
-                    Text("\(project) only")
+                if let blocked {
+                    Text(blocked)
                         .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
                         .foregroundStyle(Theme.Color.statusError.color)
                 } else if failed {
@@ -368,7 +369,7 @@ struct AutomationToolsTab: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .accessibilityLabel(project.map { "\(name), \($0) only" } ?? name)
+        .accessibilityLabel(blocked.map { "\(name), \($0)" } ?? name)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(mark == .on ? "on" : mark == .off ? "off" : "mixed")
     }

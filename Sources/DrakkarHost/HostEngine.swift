@@ -124,7 +124,7 @@ package actor HostEngine {
     var heldConnectionGateway: ServerConnectionGateway?
     /// The last call of each connection as the clients were last told it.
     var toldConnectionCalls: [String: ConnectionCallRecord] = [:]
-    /// The panes of the agents of Scratch this host launched: no project, the connections bound to Scratch.
+    /// The panes of the agents of Scratch this host launched: no project, every connection this host keeps.
     var scratchAgents: Set<String> = []
     /// What the agents' session registry tells of their processes, each time it changes.
     let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>

@@ -297,9 +297,9 @@ package final class ConnectionsSyncRunner {
     }
 
     /// What the machine `hostId` gets of `allowed`: a connection bound to the places there of its projects that have
-    /// one, and to Scratch; none bound only to projects without a place there, which no agent there could take; an
-    /// SSH connection
-    /// with the path of the machine's own key there and nothing of the Mac's key or of another machine's.
+    /// one; none bound only to projects without a place there, as binding to projects keeps a connection off machines
+    /// without them, Scratch there too; an SSH connection with the path of the machine's own key there and nothing of
+    /// the Mac's key or of another machine's.
     private func source(for allowed: AllowedConnections, on hostId: HostID, named name: String) -> ConnectionsSource {
         var connections: [SyncedConnection] = []
         for allowedConnection in allowed.connections {
@@ -324,15 +324,12 @@ package final class ConnectionsSyncRunner {
         }
     }
 
-    /// Who `connection` goes to on the machine `hostId`: the places there of its projects, and Scratch; `nil` when it
-    /// is bound and none of that is there.
+    /// Who `connection` goes to on the machine `hostId`: the places there of its projects; `nil` when it is bound and
+    /// none of them is there.
     private func binding(of connection: SyncedConnection, on hostId: HostID) -> ConnectionBinding? {
         let bound = connection.binding
         guard !bound.isEmpty else { return bound }
-        let places = ConnectionBinding(
-            projects: bound.projects.sorted().compactMap { placeRoot($0, hostId) },
-            scratch: bound.scratch
-        )
+        let places = ConnectionBinding(projects: bound.projects.sorted().compactMap { placeRoot($0, hostId) })
         return places.isEmpty ? nil : places
     }
 

@@ -6,7 +6,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("Connections and folders bound to projects and Scratch, in the files and at launch")
+@Suite("Connections and folders bound to projects, in the files and at launch")
 struct ConnectionFolderProjectsTests {
     private static let primrose = "/Users/dev/Projects/primrose"
     private static let shop = "/Users/dev/Projects/shop"
@@ -48,17 +48,17 @@ struct ConnectionFolderProjectsTests {
         try await makeFolder()
         try await config.bind(folder: "primrose", to: ConnectionBinding(projects: [Self.primrose + "/"]))
         try await config.bind(connection: "primrose.landing", to: ConnectionBinding(projects: [Self.shop]))
-        try await config.bind(connection: "tracker", to: ConnectionBinding(scratch: true))
+        try await config.bind(connection: "tracker", to: ConnectionBinding(projects: [Self.drakkar]))
 
         #expect(try json(liveFile)["bound_to"] == nil)
         let stored = try json(allowedFile)["bound_to"]
         #expect(stored?["folders"]?["primrose"] == [.string(Self.primrose)])
-        #expect(stored?["connections"]?["tracker"] == ["scratch"])
+        #expect(stored?["connections"]?["tracker"] == [.string(Self.drakkar)])
 
         let fresh = await ConnectionsConfig(folder: support, keychain: keychain).snapshot()
         #expect(fresh.binding(of: "primrose.landing") == ConnectionBinding(projects: [Self.primrose, Self.shop]))
         #expect(fresh.binding(of: "primrose.API_KEY") == ConnectionBinding(projects: [Self.primrose]))
-        #expect(fresh.binding(of: "tracker") == ConnectionBinding(scratch: true))
+        #expect(fresh.binding(of: "tracker") == ConnectionBinding(projects: [Self.drakkar]))
 
         try await config.renameFolder("primrose", to: "acme")
         var shown = await config.snapshot()
@@ -85,12 +85,12 @@ struct ConnectionFolderProjectsTests {
     @Test("Undo of a delete binds the connection again")
     func restoreBinds() async throws {
         try await makeFolder()
-        try await config.bind(connection: "tracker", to: ConnectionBinding(projects: [Self.shop], scratch: true))
+        try await config.bind(connection: "tracker", to: ConnectionBinding(projects: [Self.shop, Self.drakkar]))
         let entry = try #require(await config.snapshot().entry(named: "tracker"))
         try await config.remove("tracker")
-        try await config.restore(entry, binding: ConnectionBinding(projects: [Self.shop], scratch: true))
+        try await config.restore(entry, binding: ConnectionBinding(projects: [Self.shop, Self.drakkar]))
         #expect(
-            await config.snapshot().binding(of: "tracker") == ConnectionBinding(projects: [Self.shop], scratch: true)
+            await config.snapshot().binding(of: "tracker") == ConnectionBinding(projects: [Self.shop, Self.drakkar])
         )
     }
 
@@ -115,13 +115,13 @@ struct ConnectionFolderProjectsTests {
         #expect(shown.bindings.folder("primrose") == ConnectionBinding(projects: [Self.primrose]))
         #expect(shown.bindings.folder("shop").isEmpty)
         #expect(shown.binding(of: "tracker").isEmpty)
-        // What automations reached before, they reach still; agents get nothing they did not get.
+        // The copy's project still reaches its folder; a project's agents and automations get nothing unbound.
         #expect(shown.reaches("primrose.API_KEY", as: .project(Self.primrose)))
         #expect(!shown.reaches("primrose.API_KEY", as: .project(Self.drakkar)))
-        #expect(shown.reaches("tracker", as: .project(Self.drakkar)))
+        #expect(!shown.reaches("tracker", as: .project(Self.drakkar)))
         #expect(shown.reaches("tracker", as: .project(nil)))
         #expect(!shown.reaches("tracker", as: .agent(.project(Self.drakkar))))
-        #expect(!shown.reaches("tracker", as: .agent(.scratch)))
+        #expect(shown.reaches("tracker", as: .agent(.scratch)))
 
         // The next write of connections.json drops the old projects there, the copy keeping them first.
         _ = try await config.saveFromForm(ssh("jira"), replacing: nil)
@@ -146,11 +146,11 @@ struct ConnectionFolderProjectsTests {
         #expect(!shown.reaches("tracker", as: .agent(.project(Self.drakkar))))
     }
 
-    @Test("An automation takes what is bound to nobody or to its project, never what is only another's or Scratch's")
+    @Test("An automation of a project takes only what is bound to its project; one of no project, everything")
     func launchRefuses() async throws {
         try await makeFolder()
         try await config.bind(folder: "primrose", to: ConnectionBinding(projects: [Self.primrose]))
-        try await config.bind(connection: "tracker", to: ConnectionBinding(scratch: true))
+        try await config.bind(connection: "tracker", to: ConnectionBinding(projects: [Self.shop]))
         func check(_ project: String?, _ names: [String]) async -> Bool {
             do throws(ConnectionRefusal) {
                 try await config.checkReach(of: names, from: project)
@@ -161,15 +161,15 @@ struct ConnectionFolderProjectsTests {
         }
         #expect(await check(Self.primrose, ["primrose.landing"]))
         #expect(!(await check(Self.drakkar, ["primrose.landing"])))
-        #expect(!(await check(nil, ["primrose.landing"])))
+        #expect(await check(nil, ["primrose.landing"]))
         #expect(!(await check(Self.primrose, ["tracker"])))
         #expect(
-            ConnectionRefusal.boundElsewhere("primrose.landing").description
-                == "primrose.landing is bound to another project"
+            ConnectionRefusal.notBoundToProject("primrose.landing").description
+                == "primrose.landing isn't bound to this automation's project"
         )
 
         try await config.bind(connection: "tracker", to: .none)
-        #expect(await check(Self.drakkar, ["tracker"]))
+        #expect(!(await check(Self.drakkar, ["tracker"])))
         #expect(await check(nil, ["tracker"]))
     }
 }

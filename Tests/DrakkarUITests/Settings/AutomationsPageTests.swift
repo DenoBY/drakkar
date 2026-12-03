@@ -587,7 +587,16 @@ struct AutomationsPageTests {
         #expect(groups.map(\.name) == ["tracker", "primrose.landing"])
         #expect(groups[0].onlyFor == nil)
         #expect(groups[1].onlyFor == "Primrose")
+        #expect(groups[1].blockedWords == "Primrose only")
         #expect(groups[1].tools.map(\.name) == ["primrose.landing.exec"])
+        // Bound to no one, it is not the project's either.
+        let unbound = AutomationsPage.toolGroups(
+            connections: [tracker],
+            statuses: [:],
+            turnedOn: ["tracker.exec"],
+            boundElsewhere: ["tracker": ""]
+        )
+        #expect(unbound.first?.blockedWords == "not bound")
         #expect(groups[1].tools[0].about == "Run a command on l")
 
         let off = AutomationsPage.toolGroups(

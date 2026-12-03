@@ -8,7 +8,7 @@
 ///
 /// No host, user or port: an address would tempt the agent into a direct `ssh`, which has no key.
 package enum ConnectionCatalog {
-    /// A connection bound to the agent's project or to Scratch.
+    /// A connection the agent has: one bound to its project, any for Scratch.
     package struct Entry: Sendable, Hashable {
         /// The name `connection_call` takes; for a plain secret, the variable it is in.
         package var name: String
@@ -34,6 +34,12 @@ package enum ConnectionCatalog {
     package enum Owner: Sendable, Hashable {
         case project
         case scratch
+    }
+
+    /// Returns whether the agents of `target` have `entry`: Scratch's lack a plain secret that would change how they
+    /// sign in, work or reach the network (``ConnectionEnv/reachesScratch(_:)``).
+    package static func isHeld(_ entry: Entry, by target: ConnectionTarget) -> Bool {
+        entry.kind != .secret || target != .scratch || ConnectionEnv.reachesScratch(entry.name)
     }
 
     /// The line under a catalog that lists a production connection.

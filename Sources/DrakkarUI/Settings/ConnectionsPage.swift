@@ -8,8 +8,9 @@ package enum ConnectionsPage {
     static let noticeOfTools = "Turn on the tools you want in an automation’s Tools tab."
     static let description =
         "What agents and scripts can reach: MCP servers as JSON config, SSH servers and plain secrets. Each one goes to "
-        + "the agents of the projects and Scratch it or its folder is bound to; an automation gets what is on in its "
-        + "Tools. MCP and SSH are called through Drakkar, so their keys never reach an agent."
+        + "the agents of the projects it or its folder is bound to, and to Scratch; an automation gets what is on in "
+        + "its Tools, of a project only what is bound to that project. MCP and SSH are called through Drakkar, so "
+        + "their keys never reach an agent."
     static let emptyTitle = "No connections yet"
     /// The empty list's text; it offers Import only where there is something to import from.
     static func emptyText(importSource: String?) -> String {
@@ -66,7 +67,7 @@ package enum ConnectionsPage {
     /// - Parameters:
     ///   - connection: The version the page shows, `nil` for none.
     ///   - waiting: What its MCP server waits for from the user (``waiting(of:needsSignIn:)``), `nil` for nothing.
-    ///   - own: The projects and Scratch the connection itself is bound to, as the page names them.
+    ///   - own: The projects the connection itself is bound to, as the page names them.
     ///   - folder: Those of its folder, `nil` for a row outside folders.
     /// - Returns: The words.
     static func rowText(
@@ -90,7 +91,7 @@ package enum ConnectionsPage {
     /// as there is nothing for `also` to add to.
     ///
     /// - Parameters:
-    ///   - own: The projects and Scratch the connection itself is bound to, as the page names them.
+    ///   - own: The projects the connection itself is bound to, as the page names them.
     ///   - folder: Those of its folder, `nil` for a row outside folders.
     /// - Returns: The words, empty for none.
     static func bindingWords(own: [String], folder: [String]?) -> String {
@@ -147,7 +148,7 @@ package enum ConnectionsPage {
     ///
     /// - Parameters:
     ///   - connection: The version the page shows, `nil` for none.
-    ///   - reach: The projects and Scratch whose agents get it, through its folder or its own binding.
+    ///   - reach: The projects whose agents get it, through its folder or its own binding.
     /// - Returns: The words.
     static func tip(of connection: Connection?, reach: [String] = []) -> String {
         let line =

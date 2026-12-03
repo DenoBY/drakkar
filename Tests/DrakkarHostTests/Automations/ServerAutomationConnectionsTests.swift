@@ -13,28 +13,32 @@ import Testing
 struct ServerAutomationConnectionsTests {
     private static let program = "/home/dev/.drakkar-host/bin/drakkar-host"
 
-    /// A server's copy of the Mac's connections: a stdio server and an HTTP one with secrets, an SSH connection, a
-    /// plain secret in a folder, and a folder bound to another project.
+    /// A server's copy of the Mac's connections bound to `/srv/site`: a stdio server and an HTTP one with secrets, an SSH
+    /// connection, a plain secret in a folder; `FREE` bound to no one, and a folder bound to another project.
     private static func connections() async throws -> (ServerAutomationConnections, ConnectionStore) {
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        let site = ConnectionBinding(projects: ["/srv/site"])
         let kept: [SyncedConnection] = [
             SyncedConnection(
                 name: "logs",
                 definition: [
                     "name": "logs", "kind": "mcp",
                     "server": ["command": "logs-mcp", "args": ["--token", "${TOKEN}"], "env": ["KEY": "${TOKEN}"]],
-                ]
+                ],
+                binding: site
             ),
             SyncedConnection(
                 name: "docs",
                 definition: [
                     "name": "docs", "kind": "mcp",
                     "server": ["url": "https://docs.example/mcp", "headers": ["Authorization": "Bearer ${TOKEN}"]],
-                ]
+                ],
+                binding: site
             ),
             SyncedConnection(
                 name: "prod",
                 definition: ["name": "prod", "kind": "ssh", "host": "prod", "user": "u"],
+                binding: site,
                 machine: "dev-2"
             ),
             SyncedConnection(
@@ -42,11 +46,17 @@ struct ServerAutomationConnectionsTests {
                 definition: [
                     "name": "logs-box", "kind": "ssh", "host": "logs.example.com", "port": 2222, "user": "deploy",
                 ],
+                binding: site,
                 keyPath: "~/.ssh/logs_ed25519",
                 machine: "dev-1",
                 knownHosts: ["[logs.example.com]:2222 ssh-ed25519 AAAAC3Nza"]
             ),
-            SyncedConnection(name: "billing.API_KEY", definition: ["name": "billing.API_KEY", "kind": "secret"]),
+            SyncedConnection(
+                name: "billing.API_KEY",
+                definition: ["name": "billing.API_KEY", "kind": "secret"],
+                binding: site
+            ),
+            SyncedConnection(name: "FREE", definition: ["name": "FREE", "kind": "secret"]),
             SyncedConnection(
                 name: "other.db",
                 definition: ["name": "other.db", "kind": "mcp", "server": ["command": "db-mcp"]],
@@ -88,16 +98,25 @@ struct ServerAutomationConnectionsTests {
         )
     }
 
-    @Test("A connection gone, bound to another project or reached over SSH stops the run, before anything starts")
+    @Test("A connection gone, not bound to its project or reached over SSH stops the run; of no project, any goes")
     func refused() async throws {
         let (source, _) = try await Self.connections()
         let gone = Self.automation(tools: ["nowhere.search"])
         #expect(await source.stands(gone))
         let bound = Self.automation(tools: ["other.db.query"])
         #expect(await source.stands(bound))
-        await #expect(throws: AutomationConnectionRefusal("other.db is bound to another project")) {
+        await #expect(throws: AutomationConnectionRefusal("other.db isn't bound to this automation's project")) {
             try await source.checkReach(of: bound)
         }
+        let free = Self.automation(tools: ["secret(FREE)"])
+        #expect(await source.stands(free))
+        await #expect(throws: AutomationConnectionRefusal("FREE isn't bound to this automation's project")) {
+            try await source.checkReach(of: free)
+        }
+        var none = Self.automation(tools: ["other.db.query", "secret(FREE)"])
+        none.projectPath = nil
+        #expect(await !source.stands(none))
+        try await source.checkReach(of: none)
         let ssh = Self.automation(tools: ["prod.exec"])
         #expect(await source.stands(ssh))
         await #expect(throws: AutomationConnectionRefusal("prod is an SSH connection with no key on dev-2.")) {

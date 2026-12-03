@@ -9,8 +9,10 @@ import Foundation
 
 /// An agent of a project calls a fake MCP server bound to its project through Drakkar with `connection_call`, its key
 /// filled in by Drakkar, the answer as the server gave it; it starts with the plain secret bound to its project in its
-/// environment, and so does a `claude` typed in a shell of the project; unbound, the server is refused at the next call
-/// and left out of its list.
+/// environment, and so does a `claude` typed in a shell of the project.
+///
+/// The agent of Scratch, bound to nothing, gets the secret, lists the server and calls it too. Unbound, the server is
+/// refused at the project agent's next call and left out of its list.
 enum ConnectionCallScenario {
     static let scenario = Scenario(
         block: .mcp,
@@ -21,11 +23,12 @@ enum ConnectionCallScenario {
             "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
+            "Sources/DrakkarModel/Automations/ConnectionEnv.swift",
         ),
         summary:
             "A claude of a project gets ZABBIX_TOKEN bound to its project in its env, so does one typed in a shell; it "
-            + "lists tracker with its tools and calls it with connection_call, the key filled in by Drakkar; unbound, "
-            + "tracker is refused and no longer listed"
+            + "lists tracker with its tools and calls it with connection_call, the key filled in by Drakkar; Scratch's "
+            + "claude gets ZABBIX_TOKEN and calls tracker too; unbound, tracker is refused and no longer listed"
     ) { s in
         let repo = try await s.prepare("Make the repository backend on main") {
             try await s.disk.makeGitRepository("backend")
@@ -69,7 +72,7 @@ enum ConnectionCallScenario {
         }
         try await s.step("Look at the list") {
         } expect: {
-            try s.check(listed.contains("\"for_you\":true"), "tracker for the agent", got: listed)
+            try s.check(listed.contains("\"connection\":\"tracker\""), "tracker for the agent", got: listed)
             try s.check(listed.contains("\"name\":\"echo\""), "tracker's tool echo", got: listed)
             try s.check(listed.contains("\"env\":\"ZABBIX_TOKEN\""), "the secret's variable", got: listed)
             try s.check(!listed.contains("tracker-key-42"), "no key in the list", got: listed)
@@ -89,6 +92,7 @@ enum ConnectionCallScenario {
             try s.check(!answer.isError, "an answer", got: answer.text)
             try ScenarioCheckFailure.requireEqual(answer.text, "key tracker-key-42", "the answer as the server gave it")
         }
+        try await scratchCalls(beside: window, s: s)
 
         try await s.prepare("The user binds tracker to nobody") {
             _ = try await connections.bind(connection: "tracker", to: .none, notifying: false)
@@ -115,9 +119,47 @@ enum ConnectionCallScenario {
         }
         try await s.step("Look at the list") {
         } expect: {
-            // Bound to no one, it is no agent's: an agent of a project lists only what is bound to its project.
+            // Bound to no project, it is not this project's: its agent lists only what is bound to its project.
             try s.check(!listed.contains("\"tracker\""), "no tracker", got: listed)
             try s.check(listed.contains("\"env\":\"ZABBIX_TOKEN\""), "ZABBIX_TOKEN still there", got: listed)
+        }
+    }
+
+    /// Opens Scratch and checks that its agent, which tracker and ZABBIX_TOKEN are not bound to, gets ZABBIX_TOKEN,
+    /// lists tracker and calls it.
+    private static func scratchCalls(beside window: NSWindow, s: ScenarioContext) async throws {
+        let scratch = s.app.store.scratch
+        try await s.step("Press ⌘J (Scratch)", within: .seconds(30)) {
+            try s.user.press("j", .command, in: window)
+        } expect: {
+            try s.check(scratch.isShown, "the Scratch window on screen", got: "hidden")
+            let agent = try s.found(scratch.pane, "the Scratch agent")
+            let environment = try s.found(agent.command?.environment, "the Scratch agent's environment")
+            try ScenarioCheckFailure.requireEqual(environment["ZABBIX_TOKEN"], "zbx-7", "ZABBIX_TOKEN of Scratch")
+        }
+        let agent = try s.found(scratch.pane, "the Scratch agent")
+        var listed = ""
+        try await s.prepare("Scratch's agent lists its connections") {
+            listed = try await call(AutomationMCPTools.connectionList, [:], as: agent, s: s).text
+        }
+        try await s.step("Look at Scratch's list") {
+        } expect: {
+            try s.check(listed.contains("\"connection\":\"tracker\""), "tracker, bound only to backend", got: listed)
+            try s.check(listed.contains("\"env\":\"ZABBIX_TOKEN\""), "the secret's variable", got: listed)
+        }
+        var answer = MCPToolResult(text: "")
+        try await s.prepare("Scratch's agent calls tracker's echo with connection_call") {
+            answer = try await call(
+                AutomationMCPTools.connectionCall,
+                ["connection": "tracker", "tool": "echo"],
+                as: agent,
+                s: s
+            )
+        }
+        try await s.step("Look at Scratch's answer") {
+        } expect: {
+            try s.check(!answer.isError, "an answer", got: answer.text)
+            try ScenarioCheckFailure.requireEqual(answer.text, "key tracker-key-42", "the answer as the server gave it")
         }
     }
 

@@ -81,7 +81,7 @@ private struct ShellAsHost: ProcessRunner {
 
 @Suite("This Mac's gateway: who may call, the server kept and started again with its key")
 struct MacConnectionGatewayTests {
-    @Test("An agent calls only what is bound to its project or to Scratch; nothing by default")
+    @Test("A project's agent calls only what is bound to its project, nothing by default; Scratch's calls every one")
     func agentReach() async throws {
         let fixture = try GatewayFixture()
         try await fixture.saveServer()
@@ -108,7 +108,7 @@ struct MacConnectionGatewayTests {
         )
         #expect(shop.isError)
         let scratch = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: .agent(.scratch))
-        #expect(scratch.isError)
+        #expect(scratch.text.hasPrefix("key first-key from "))
         await fixture.gateway.stopAll()
     }
 
@@ -348,7 +348,6 @@ struct MacConnectionGatewayTests {
     func serverLife() async throws {
         let fixture = try GatewayFixture(idleLimit: .milliseconds(400))
         try await fixture.saveServer()
-        try await fixture.config.bind(connection: "srv", to: ConnectionBinding(scratch: true))
         let caller = ConnectionCaller.agent(.scratch)
         let first = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: caller)
         let second = await fixture.gateway.call("srv", tool: "echo", arguments: [:], for: caller)
@@ -369,7 +368,6 @@ struct MacConnectionGatewayTests {
     func plainSecret() async throws {
         let fixture = try GatewayFixture()
         _ = try await fixture.config.saveFromForm(try Connection.secret(name: "ZABBIX_TOKEN"), replacing: nil)
-        try await fixture.config.bind(connection: "ZABBIX_TOKEN", to: ConnectionBinding(scratch: true))
         let answer = await fixture.gateway.call("ZABBIX_TOKEN", tool: "x", arguments: [:], for: .agent(.scratch))
         #expect(answer.isError)
         #expect(answer.text.contains("$ZABBIX_TOKEN"))

@@ -3,21 +3,23 @@ import Foundation
 
 /// Who reaches which connections.
 ///
-/// Access is only ever given: a connection goes to the agents of the projects and of Scratch that it or its folder is
-/// bound to (``ConnectionBinding``), and to the automations that turn it on. An automation may turn on only what is
-/// bound to no one or to its own project.
+/// Access is only ever given, by one rule for agents and automations: one of a project gets what it or its folder is
+/// bound to (``ConnectionBinding``), one of no project gets every connection. An automation takes only what it turns
+/// on.
 package enum ConnectionReach: Sendable, Hashable {
     /// The user in Settings, and the agent of Scratch as it looks after every automation: every connection.
     case everything
-    /// An automation of the project at this folder, `nil` for one of no project, and an agent of that project as it
-    /// looks after the project's automations: what is bound to no one, or to that project among others.
+    /// An automation of the project at this folder, only what is bound to that project among others; `nil` for one of
+    /// no project, every connection.
     case project(String?)
-    /// An agent at work, of a project or of Scratch: only what is bound to it.
+    /// An agent at work: of a project, only what is bound to it; of Scratch, every connection.
     case agent(ConnectionTarget)
+    /// An agent of the project at this folder as it files a connection: folders bound to no one or to that project.
+    case filing(String)
 
-    /// Returns the reach of automations of the project at `root`.
-    package static func project(at root: URL) -> ConnectionReach {
-        .project(key(root.path(percentEncoded: false)))
+    /// Returns where an agent of the project at `root` files a connection.
+    package static func filing(at root: URL) -> ConnectionReach {
+        .filing(key(root.path(percentEncoded: false)) ?? "")
     }
 
     /// Returns `path` as bindings compare it: without a `/` at its end, `nil` for an empty one.
@@ -34,12 +36,23 @@ package enum ConnectionReach: Sendable, Hashable {
         case .everything:
             return true
         case .project(let own):
-            guard !binding.isEmpty else { return true }
-            return own.map { binding.includes(.project($0), by: Self.key) } ?? false
+            return own.map { binding.includes(.project($0), by: Self.key) } ?? true
         case .agent(let target):
             return binding.includes(target, by: Self.key)
+        case .filing(let own):
+            return binding.isEmpty || binding.includes(.project(own), by: Self.key)
         }
     }
+}
+
+/// Another plain secret that goes in the same variable as one, and the agents that get neither.
+package struct ConnectionEnvClash: Sendable, Hashable {
+    /// The other secret's full name.
+    package var other: String
+    /// The roots of the projects both are bound to, as ``ConnectionReach/key(_:)`` writes them.
+    package var projects: Set<String>
+    /// Whether Scratch, which gets every secret its variable lets in, gets neither.
+    package var scratch: Bool
 }
 
 /// What the user bound, as the copy of allowed connections keeps it.
@@ -109,17 +122,14 @@ package struct ConnectionBindings: Sendable, Hashable {
 
     /// The bindings with each root written as ``ConnectionReach/key(_:)`` writes it.
     package var keyed: ConnectionBindings {
-        func keyed(_ binding: ConnectionBinding) -> ConnectionBinding {
-            ConnectionBinding(projects: binding.projects.compactMap(ConnectionReach.key), scratch: binding.scratch)
-        }
-        return ConnectionBindings(folders: folders.mapValues(keyed), connections: connections.mapValues(keyed))
+        ConnectionBindings(folders: folders.mapValues(\.keyed), connections: connections.mapValues(\.keyed))
     }
 }
 
 extension ConnectionBinding {
     /// The binding with each root written as ``ConnectionReach/key(_:)`` writes it.
     package var keyed: ConnectionBinding {
-        ConnectionBinding(projects: projects.compactMap(ConnectionReach.key), scratch: scratch)
+        ConnectionBinding(projects: projects.compactMap(ConnectionReach.key))
     }
 }
 
@@ -165,19 +175,22 @@ extension ConnectionsSnapshot {
         return reach.reaches(binding) ? nil : binding
     }
 
-    /// The first connection an automation of `projectPath` takes, a tool of it or itself as a secret, that is bound
-    /// only to others, and who it is bound to.
+    /// The first connection an automation of `projectPath` takes, a tool of it or itself as a secret, that is not bound
+    /// to its project.
+    ///
+    /// One that is not there is left out.
     ///
     /// - Parameters:
     ///   - tools: The automation's tools, such as `primrose.landing.exec` or `secret(ZABBIX_TOKEN)`.
     ///   - projectPath: The automation's project, `nil` for none.
-    /// - Returns: The connection and its binding, `nil` when it may take all of them.
+    /// - Returns: The connection and who it is bound to, no one or other projects; `nil` when it may take all of them.
     package func unreachable(
         tools: [String],
         projectPath: String?
     ) -> (connection: String, binding: ConnectionBinding)? {
         let reach = ConnectionReach.project(projectPath)
-        for name in connectionNames(ofTools: tools) {
+        // One that is not there is no one's yet: its absence has words of its own.
+        for name in connectionNames(ofTools: tools) where entry(named: name) != nil {
             if let binding = boundElsewhere(name, against: reach) { return (name, binding) }
         }
         return nil
@@ -185,19 +198,20 @@ extension ConnectionsSnapshot {
 
     /// The plain secrets that go in the same variable as the plain secret `name` for some agents, each with the agents
     /// they clash for: those agents get neither.
-    package func envClashes(of name: String) -> [(other: String, agents: ConnectionBinding)] {
+    ///
+    /// - Parameter name: The plain secret.
+    /// - Returns: Each other secret with who gets neither.
+    package func envClashes(of name: String) -> [ConnectionEnvClash] {
         let variable = ConnectionEnv.variable(of: name)
+        let scratch = ConnectionEnv.reachesScratch(variable)
         let own = binding(of: name).keyed
         return shownConnections.compactMap { other in
             guard other.kind == .secret, other.name != name, ConnectionEnv.variable(of: other.name) == variable else {
                 return nil
             }
-            let theirs = binding(of: other.name).keyed
-            let shared = ConnectionBinding(
-                projects: own.projects.intersection(theirs.projects),
-                scratch: own.scratch && theirs.scratch
-            )
-            return shared.isEmpty ? nil : (other.name, shared)
+            let projects = own.projects.intersection(binding(of: other.name).keyed.projects)
+            return projects.isEmpty && !scratch
+                ? nil : ConnectionEnvClash(other: other.name, projects: projects, scratch: scratch)
         }
     }
 

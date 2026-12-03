@@ -9,8 +9,8 @@
 /// What an agent saves is written to Drakkar's folders on this Mac, not to a repository, and runs only after the
 /// user's Allow in Settings; the agent cannot allow it. An agent of a project reaches the automations of that project;
 /// the agent of Scratch reaches them all, with `project` naming where one belongs. An agent only proposes connections,
-/// and calls those the user bound to its project or to Scratch through Drakkar (`connection_call`). No tool takes a
-/// secret's value: settings name it as `${NAME}`.
+/// and calls through Drakkar (`connection_call`) those the user bound to its project, the agent of Scratch every one.
+/// No tool takes a secret's value: settings name it as `${NAME}`.
 package enum AutomationMCPTools {
     package static let automationSave = "automation_save"
     package static let automationList = "automation_list"
@@ -157,10 +157,11 @@ package enum AutomationMCPTools {
                 name: connectionList,
                 description: "List connections, in the order of the user's list in Settings › Connections: "
                     + (inScratch
-                        ? "every one, those the user bound to Scratch marked `for_you`"
-                        : "those the user bound to your project, directly or through their folder")
+                        ? "every one" : "those the user bound to your project, directly or through their folder")
                     + ", which you, the agent, call with \(connectionCall) or, for a plain secret, find in your "
-                    + "environment as $<env> from your start on. For each: name, kind, where it points, whether it "
+                    + "environment as $<env> from your start on"
+                    + (inScratch ? ", unless it would change how you sign in, work or reach the network" : "")
+                    + ". For each: name, kind, where it points, whether it "
                     + "waits for the user's Allow, the names of its secrets and whether each has a value, and `tools` "
                     + "with the arguments each takes (`input_schema`), "
                     + "or `tools_problem` when its server did not answer; `folder` is the folder it is in, if any, and "
@@ -251,7 +252,8 @@ package enum AutomationMCPTools {
                         + "subagents, which get the same tools; <connection>.<tool>, such as logs.search, or "
                         + "primrose.logs.search for a connection in the folder primrose, which the agent calls through "
                         + "Drakkar with connection_call; secret(<connection>) for a plain secret in the env of the agent "
-                        + "and of run_first and run_after, such as secret(primrose.DB_PASSWORD). "
+                        + "and of run_first and run_after, such as secret(primrose.DB_PASSWORD). An automation of a "
+                        + "project turns on only connections the user bound to that project; one of no project, any. "
                         + "Commands write only in data/ and temporary folders, and plain ssh, scp, rsync or git over "
                         + "ssh fail in them: reach a host through an SSH connection's tools, <connection>.exec for a "
                         + "command, <connection>.download and <connection>.upload for a file. "

@@ -8,8 +8,8 @@ import DrakkarProtocol
 #endif
 
 // The connections of a server's agents: `connection_list` and `connection_call` through the server's gateway, and the
-// plain secrets bound to their project or to Scratch in their environment. The agent of Scratch, which has no project,
-// gets these two tools alone.
+// plain secrets in their environment: those bound to their project, every one for Scratch. The agent of Scratch, which
+// has no project, gets these two tools alone and reaches every connection this server keeps.
 extension HostEngine {
     /// The tools the agent of Scratch gets from the engine.
     static let scratchToolNames: Set<String> = [AutomationMCPTools.connectionList, AutomationMCPTools.connectionCall]
@@ -43,12 +43,13 @@ extension HostEngine {
         return await connections.agentEnvironment(for: target)
     }
 
-    /// The connections of the Mac's this server keeps that are bound to `target`, for its agents' instructions: what
-    /// `connection_list` calls `for_you`, names and kinds only.
+    /// The connections of the Mac's this server keeps that the agents of `target` have, for their instructions: names
+    /// and kinds only.
     func connectionCatalog(for target: ConnectionTarget) async -> [ConnectionCatalog.Entry] {
         guard let connectionStore, let kept = try? await connectionStore.list() else { return [] }
         return kept.filter { $0.binding.includes(target, by: SyncedConnection.rootKey) }
             .compactMap(ConnectionCatalog.entry(of:))
+            .filter { ConnectionCatalog.isHeld($0, by: target) }
     }
 
     /// The definitions of the tools of the agent of Scratch.
@@ -105,8 +106,7 @@ extension HostEngine {
     }
 
     /// The connections of the Mac's this server keeps that the agent looks after: for an agent of a project those bound
-    /// to its project, for Scratch every one, `for_you` telling those bound to it; settings can hold what was pasted,
-    /// so only what names no value.
+    /// to its project, for Scratch every one; settings can hold what was pasted, so only what names no value.
     private func listConnections(
         for target: ConnectionTarget,
         gateway: ServerConnectionGateway
@@ -117,15 +117,10 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal("Drakkar could not read this server's connections.")
         }
-        let shown = kept.filter { connection in
-            target == .scratch || connection.binding.includes(target, by: SyncedConnection.rootKey)
-        }
+        let shown = kept.filter { $0.binding.includes(target, by: SyncedConnection.rootKey) }
         var items: [JSONValue] = []
         for connection in shown {
-            var object: [String: JSONValue] = [
-                "connection": .string(connection.name),
-                "for_you": .bool(connection.binding.includes(target, by: SyncedConnection.rootKey)),
-            ]
+            var object: [String: JSONValue] = ["connection": .string(connection.name)]
             let definition = connection.definition
             if let kind = definition["kind"]?.stringValue { object["kind"] = .string(kind) }
             for key in ["host", "user", "port"] {

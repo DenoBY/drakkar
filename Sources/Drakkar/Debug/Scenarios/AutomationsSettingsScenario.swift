@@ -1039,16 +1039,18 @@ enum AutomationsSettingsScenario {
         try await boundElsewhere(s, settings: settings)
     }
 
-    /// A tool still on of a folder bound to a project, which this automation of no project may not reach: its group
+    /// A tool still on of a folder bound to another project than this automation's, which it may not reach: its group
     /// says whose it is, the automation stands with the reason, and turning it off lets it go on.
     private static func boundElsewhere(_ s: ScenarioContext, settings: NSWindow) async throws {
         let automations = s.app.store.automations
         let connections = s.app.store.connections
         let project = "/Users/dev/Projects/primrose"
         let reason = "failed: primrose.landing is bound to primrose"
-        try await s.prepare("The automation has primrose.landing.exec on, and primrose is bound to its project") {
+        try await s.prepare("The automation, of shop, has primrose.landing.exec on; primrose is bound to primrose") {
+            let shop = try await s.disk.makeGitRepository("shop")
             let entry = try s.found(automations.entry(slug: slug), "the automation’s row")
             var automation = try s.found(entry.automation, "the automation")
+            automation.projectPath = FilePaths.plainPath(of: shop)
             automation.tools.append("primrose.landing.exec")
             _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
             _ = try await connections.bind(
@@ -1059,7 +1061,9 @@ enum AutomationsSettingsScenario {
         }
         try await s.step("Look at the automation's status") {
         } expect: {
-            try s.check(s.ui.showsText(reason, in: settings), "“\(reason)”", got: "not said")
+            let automation = automations.entry(slug: slug)?.automation
+            let why = automation.flatMap(connections.stopReason(of:)) ?? "none"
+            try s.check(s.ui.showsText(reason, in: settings), "“\(reason)”", got: "not said, the reason \(why)")
         }
         try await s.step("Scroll Tools down to the connections in folders") {
             // The tab's list is the smallest scroll view around Built-in's box.
@@ -1072,7 +1076,8 @@ enum AutomationsSettingsScenario {
                     return scroll.convert(scroll.bounds, to: nil).contains(point) && document > scroll.bounds.height
                 }
                 .min { $0.bounds.height < $1.bounds.height }
-            let scroll = try s.found(list, "the list of Tools")
+            // Of a project, the tab lists only its project's connections, which may all be in sight.
+            guard let scroll = list else { return }
             let middle = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
             try s.user.scroll(at: middle, by: NSSize(width: 0, height: 2000), in: settings)
         } expect: {
@@ -1092,8 +1097,12 @@ enum AutomationsSettingsScenario {
             try s.check(group == nil, "the group gone", got: "still there")
             try s.check(!s.ui.showsText(reason, in: settings), "the reason gone", got: "still said")
         }
-        try await s.prepare("primrose is bound to nobody again") {
+        try await s.prepare("primrose is bound to nobody again, and the automation is of no project again") {
             _ = try await connections.bind(folder: "primrose", to: .none, notifying: false)
+            let entry = try s.found(automations.entry(slug: slug), "the automation’s row")
+            var automation = try s.found(entry.automation, "the automation")
+            automation.projectPath = nil
+            _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
         }
     }
 

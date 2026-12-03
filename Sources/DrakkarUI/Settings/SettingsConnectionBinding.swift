@@ -11,47 +11,122 @@ package enum ConnectionBindingWords {
     }
 
     /// What a plain secret's agents and automations get: the line in `text-body` and its quieter end.
+    ///
+    /// Scratch's agents get every secret but one in a variable their program keeps for itself
+    /// (``ConnectionEnv/reachesScratch(_:)``), which the words then tell apart. An automation of a project gets only
+    /// what is bound to its project; one of no project, any it turns on.
+    ///
+    /// - Parameters:
+    ///   - env: The variable it goes in.
+    ///   - names: The projects it is bound to, through its folder too.
+    /// - Returns: The line and its quieter end.
     package static func secret(env: String, names: [String]) -> (line: String, quiet: String?) {
         let variable = "$\(env)"
+        let scratch = ConnectionsStore.scratchName
+        let scripts = "and so do its Run first and Run after scripts."
+        let automation =
+            "An automation of \(ConnectionsStore.sentence(names)) or of no project gets it when it is on in its "
+            + "Tools, \(scripts)"
+        guard ConnectionEnv.reachesScratch(env) else {
+            let notScratch =
+                "\(scratch) doesn't get it: it would change how \(AgentKind.defaultAgent.productName) signs in, "
+                + "works or connects."
+            guard !names.isEmpty else {
+                return (
+                    "Not bound: only an automation of no project that turns it on in its Tools gets it. It starts "
+                        + "with \(variable) in its environment and can read it, \(scripts)",
+                    notScratch
+                )
+            }
+            return (
+                "\(agents(names)) start with \(variable) in their environment and can read it; agents already running "
+                    + "get it after a restart.",
+                "\(automation) \(notScratch)"
+            )
+        }
         guard !names.isEmpty else {
             return (
-                "Not bound: no agent gets it. An automation that turns it on in its Tools starts with \(variable) in "
-                    + "its environment and can read it, and so do its Run first and Run after scripts.",
+                "Not bound: only \(scratch)'s agents get it, and an automation of no project that turns it on in its "
+                    + "Tools. They start with \(variable) in their environment and can read it, and so do the "
+                    + "automation's Run first and Run after scripts.",
                 nil
             )
         }
         return (
-            "\(agents(names)) start with \(variable) in their environment and can read it; agents already running get "
-                + "it after a restart.",
-            "An automation gets it when it is on in its Tools, and so do its Run first and Run after scripts."
+            "\(agents(names + [scratch])) start with \(variable) in their environment and can read it; agents already "
+                + "running get it after a restart.",
+            automation
         )
     }
 
-    /// How an MCP server or an SSH host is called: through Drakkar, `key` never reaching the caller.
+    /// Who gets neither of two plain secrets that go in one variable: the line for the projects, then Scratch's.
+    ///
+    /// - Parameters:
+    ///   - other: The other secret, as the page shows it.
+    ///   - env: The variable both go in.
+    ///   - names: The projects bound to both.
+    ///   - scratch: Whether Scratch gets neither.
+    /// - Returns: A line for each, none for nobody.
+    package static func clash(with other: String, env: String, names: [String], scratch: Bool) -> [String] {
+        var lines: [String] = []
+        if !names.isEmpty {
+            lines.append(
+                "\(agents(names)) get neither this nor \(other): both go in \(env). Rename one, or bind them apart."
+            )
+        }
+        if scratch {
+            lines.append(
+                "\(ConnectionsStore.scratchName) gets neither this nor \(other): both go in \(env). Rename one."
+            )
+        }
+        return lines
+    }
+
+    /// How an MCP server or an SSH host is called: through Drakkar, by Scratch's agents too, `key` never reaching the
+    /// caller.
     package static func call(key: String?, names: [String]) -> String {
         let tool = AutomationMCPTools.connectionCall
+        let scratch = ConnectionsStore.scratchName
         let end = key.map { "; \($0) never reaches them." } ?? "."
         guard !names.isEmpty else {
-            return "Not bound: only automations that turn it on call it, through Drakkar with \(tool)\(end)"
+            return "Not bound: only \(scratch)'s agents and automations of no project that turn it on call it, through "
+                + "Drakkar with \(tool)\(end)"
         }
-        return "\(agents(names)) call it through Drakkar with \(tool)\(end)"
+        return "\(agents(names + [scratch])) call it through Drakkar with \(tool)\(end)"
     }
 
     /// What a folder's binding gives: the line in `text-body` and its quieter end.
-    package static func folder(names: [String]) -> (line: String, quiet: String?) {
+    ///
+    /// Scratch's agents get everything in it whatever the binding, but a secret whose variable their program keeps for
+    /// itself (``ConnectionEnv/reachesScratch(_:)``).
+    ///
+    /// - Parameters:
+    ///   - names: The projects it is bound to.
+    ///   - keptFromScratch: The variables of its plain secrets that Scratch doesn't get.
+    /// - Returns: The line and its quieter end.
+    package static func folder(names: [String], keptFromScratch: [String] = []) -> (line: String, quiet: String?) {
+        let scratch = ConnectionsStore.scratchName
+        let notScratch =
+            keptFromScratch.isEmpty
+            ? nil
+            : "\(scratch) doesn't get \(ConnectionsStore.sentence(keptFromScratch)): "
+                + "\(keptFromScratch.count == 1 ? "it" : "they") would change how "
+                + "\(AgentKind.defaultAgent.productName) signs in, works or connects."
         guard !names.isEmpty else {
             return (
-                "Not bound: its connections go only where they are bound themselves, and to automations that turn "
-                    + "them on.",
-                nil
+                "Not bound: its connections go to \(scratch)'s agents, to the projects each is bound to itself, and "
+                    + "to the automations of those projects or of no project that turn them on.",
+                notScratch
             )
         }
         let them = ConnectionsStore.sentence(names)
-        return (
-            "Everything in it, including connections added later, goes to agents of \(them): they get its secrets in "
-                + "their environment and can read them, and call its MCP and SSH connections through Drakkar without "
-                + "seeing their keys.",
+        let keep =
             "A connection in it can add projects of its own; to keep one from \(them), move it out of the folder."
+        return (
+            "Everything in it, including connections added later, goes to agents of "
+                + "\(ConnectionsStore.sentence(names + [scratch])): they get its secrets in their environment and can "
+                + "read them, and call its MCP and SSH connections through Drakkar without seeing their keys.",
+            notScratch.map { "\(keep) \($0)" } ?? keep
         )
     }
 
@@ -68,8 +143,9 @@ package enum ConnectionBindingWords {
     }
 }
 
-/// `Bound to` of a panel: the projects and Scratch, `Change` opening BOUND TO; in a bound folder, the folder's first,
-/// and under the row how to keep it from them.
+/// `Bound to` of a panel: the projects, `Change` opening BOUND TO; in a bound folder, the folder's first.
+///
+/// How to keep it from them is the hint of their rows in BOUND TO.
 struct ConnectionBoundRow: View {
     var model: SettingsModel
     var target: ConnectionBindingChange.Target
@@ -92,28 +168,18 @@ struct ConnectionBoundRow: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: DesignTokens.Space.s8) {
-                Text("Bound to")
-                    .font(fonts.field)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .frame(width: ConnectionsMetrics.secretValueWidth, alignment: .leading)
-                value
-                Spacer(minLength: 0)
-                SettingsLink(title: "Change", font: fonts.field) { open() }
-                    .accessibilityLabel("Change Bound to")
-                    .background(MenuAnchor(box: anchor))
-            }
-            .frame(minHeight: ConnectionsMetrics.secretRowHeight)
-            if !fromFolder.isEmpty {
-                Text("To keep it from \(ConnectionsStore.sentence(fromFolder)), move it out of the folder.")
-                    .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, ConnectionsMetrics.secretValueWidth + DesignTokens.Space.s8)
-                    .padding(.bottom, DesignTokens.Space.s8)
-            }
+        HStack(spacing: DesignTokens.Space.s8) {
+            Text("Bound to")
+                .font(fonts.field)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .frame(width: ConnectionsMetrics.secretValueWidth, alignment: .leading)
+            value
+            Spacer(minLength: 0)
+            SettingsLink(title: "Change", font: fonts.field) { open() }
+                .accessibilityLabel("Change Bound to")
+                .background(MenuAnchor(box: anchor))
         }
+        .frame(minHeight: ConnectionsMetrics.secretRowHeight)
         .padding(.horizontal, ConnectionsMetrics.sideInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(alignment: .top) { Theme.Color.borderDivider.color.frame(height: 1) }
@@ -169,10 +235,8 @@ struct ConnectionBoundRow: View {
         let menu = ProjectChoiceMenu(
             mode: .multiple(header: "BOUND TO"),
             width: ConnectionsMetrics.boundMenuWidth,
-            choices: { SettingsConnectionsPage.boundChoices(of: target, model: model) },
-            onPick: { choice in
-                model.toggleBinding(SettingsConnectionsPage.boundAgent(ofChoice: choice.id), of: target)
-            }
+            choices: { (SettingsConnectionsPage.boundChoices(of: target, model: model), nil) },
+            onPick: { choice in model.toggleBinding(project: choice.id, of: target) }
         )
         let placement: ProjectChoiceMenu.Placement
         if case .folder = target { placement = .belowLeading } else { placement = .belowTrailing }
@@ -186,12 +250,12 @@ extension ConnectionsMetrics {
 }
 
 extension SettingsConnectionsPage {
-    /// The rows of BOUND TO under `Change` of `target`: the projects and Scratch it is bound to ticked, those its
-    /// folder gives ticked, grey and `from folder`.
+    /// The rows of BOUND TO under `Change` of `target`: the projects it is bound to ticked, those its folder gives
+    /// ticked, grey and `from folder`.
     static func boundChoices(
         of target: ConnectionBindingChange.Target,
         model: SettingsModel
-    ) -> (projects: [ProjectChoice], pinned: ProjectChoice) {
+    ) -> [ProjectChoice] {
         let store = model.app.connections
         let binding = store.binding(of: target)
         var folder: ConnectionBinding?
@@ -205,37 +269,31 @@ extension SettingsConnectionsPage {
         )
     }
 
-    /// The rows of BOUND TO: the projects, those its folder gives ticked, grey and `from folder`, and Scratch.
+    /// The rows of BOUND TO, each by the project's root: those its folder gives ticked, grey and `from folder`, with
+    /// the hint how to drop them.
     ///
     /// - Parameters:
     ///   - projects: The projects, in the menu's order.
     ///   - binding: The binding the menu changes.
     ///   - folder: Its folder's binding, `nil` for a folder's own menu and outside folders.
-    /// - Returns: The rows of the projects, and Scratch's.
+    /// - Returns: The rows.
     static func boundChoices(
         projects: [ConnectionFolderProject],
         binding: ConnectionBinding,
         folder: ConnectionBinding?
-    ) -> (projects: [ProjectChoice], pinned: ProjectChoice) {
-        func choice(id: String, name: String, agent: ConnectionTarget) -> ProjectChoice {
-            let given = folder?.includes(agent, by: ConnectionReach.key) == true
+    ) -> [ProjectChoice] {
+        projects.map { project in
+            let target = ConnectionTarget.project(project.path)
+            let given = folder?.includes(target, by: ConnectionReach.key) == true
             return ProjectChoice(
-                id: id,
-                name: name,
-                isTicked: given || binding.includes(agent, by: ConnectionReach.key),
+                id: project.path,
+                name: project.name,
+                isTicked: given || binding.includes(target, by: ConnectionReach.key),
                 isEnabled: !given,
-                note: given ? "from folder" : nil
+                note: given ? "from folder" : nil,
+                hint: given ? "From folder: move it out to drop \(project.name)" : nil
             )
         }
-        return (
-            projects.map { choice(id: $0.path, name: $0.name, agent: .project($0.path)) },
-            choice(id: ConnectionBinding.scratchWord, name: ConnectionsStore.scratchName, agent: .scratch)
-        )
-    }
-
-    /// The agent a row of BOUND TO stands for, by its id: a project's root or Scratch's word.
-    static func boundAgent(ofChoice id: String) -> ConnectionTarget {
-        id == ConnectionBinding.scratchWord ? .scratch : .project(id)
     }
 }
 
@@ -275,7 +333,8 @@ struct ConnectionFolderPane: View {
                             .lineLimit(3)
                     }
                     let words = ConnectionBindingWords.folder(
-                        names: store.bindingNames(of: store.snapshot.bindings.folder(folder))
+                        names: store.bindingNames(of: store.snapshot.bindings.folder(folder)),
+                        keptFromScratch: keptFromScratch
                     )
                     ConnectionHonestLine(line: words.line, quiet: words.quiet)
                 }
@@ -286,6 +345,16 @@ struct ConnectionFolderPane: View {
                 Spacer(minLength: 0)
                 FlowDeleteButton(title: "Delete") { model.deleteConnectionFolder(folder) }
             }
+        }
+    }
+
+    /// The variables of its plain secrets that Scratch doesn't get, in the folder's order.
+    private var keptFromScratch: [String] {
+        let members = store.snapshot.folders.first { $0.name == folder }?.connections ?? []
+        return members.compactMap { name -> String? in
+            guard store.entry(named: name)?.shown?.kind == .secret else { return nil }
+            let variable = ConnectionEnv.variable(of: name)
+            return ConnectionEnv.reachesScratch(variable) ? nil : variable
         }
     }
 

@@ -639,6 +639,9 @@ struct AutomationRunnerTests {
             Connection(name: "off", kind: .mcpStdio(MCPStdioServer(command: "off-server"))),
             replacing: nil
         )
+        // An automation of a project takes only what is bound to it.
+        let binding = ConnectionBinding(projects: [project.path(percentEncoded: false)])
+        try await fixture.connections.bind(connection: "logs", to: binding)
         let entry = try await fixture.make {
             $0.projectPath = project.path(percentEncoded: false)
             $0.tools = ["logs.search", "bash", AutomationInboxTools.startTaskName]
@@ -1123,7 +1126,7 @@ struct AutomationRunnerTests {
         await runner.waitForRuns()
         let record = try #require(try fixture.records(of: entry).first)
         #expect(record.status == .failed)
-        #expect(record.reason == "primrose.API_KEY is bound to another project", "\(record.reason ?? "")")
+        #expect(record.reason == "primrose.API_KEY isn't bound to this automation's project", "\(record.reason ?? "")")
         #expect(fixture.agent.requests.isEmpty)
         let data = fixture.folder(of: entry).appending(path: "data/ran", directoryHint: .notDirectory)
         #expect(!FileManager.default.fileExists(atPath: data.path(percentEncoded: false)))

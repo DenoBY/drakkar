@@ -39,7 +39,8 @@ extension ConnectionsSettingsScenario {
             let titles = s.ui.projectChoiceTitles(in: settings)
             try s.check(titles.first == open, "the open project \(open) first", got: "\(titles)")
             try s.check(titles.contains("atlas"), "atlas, closed and in a group", got: "\(titles)")
-            try s.check(titles.last == ConnectionsStore.scratchName, "Scratch last", got: "\(titles)")
+            let scratch = ConnectionsStore.scratchName
+            try s.check(!titles.contains(scratch), "no \(scratch): it gets every connection", got: "\(titles)")
             let atlas = try s.ui.menuItem("atlas", in: settings)
             try s.check(!atlas.isAccessibilitySelected(), "atlas not ticked", got: "ticked")
         }
@@ -47,7 +48,7 @@ extension ConnectionsSettingsScenario {
             s.user.type("TLA", in: settings)
         } expect: {
             let titles = s.ui.projectChoiceTitles(in: settings)
-            try ScenarioCheckFailure.requireEqual(titles, ["atlas", ConnectionsStore.scratchName], "the rows")
+            try ScenarioCheckFailure.requireEqual(titles, ["atlas"], "the rows")
         }
         await s.shot("bound-to-filter", of: settings)
         try await s.step("Press ↵") {

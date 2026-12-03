@@ -546,16 +546,18 @@ final class ConnectionsDialogs {
         }
         let who = question.users.count == 1 ? "This automation uses" : "These automations use"
         let only = ConnectionsStore.sentence(question.names)
-        let words = "Only automations of \(only) can turn \(what) on then. \(who) \(them) and will stop:"
+        // An automation of a project takes only what is bound to it: bound to no one, only those of no project do.
+        let whose = question.names.isEmpty ? "of no project" : "of \(only) or of no project"
+        let words = "Only automations \(whose) can turn \(what) on then. \(who) \(them) and will stop:"
         present(
             Question(
-                title: "Bind \(shown) to \(only)?",
+                title: question.names.isEmpty ? "Unbind \(shown)?" : "Bind \(shown) to \(only)?",
                 parts: [
                     Self.note(words),
                     ConnectionNamesList(names: question.users.map(\.name), details: question.users.map(\.project)),
                 ],
-                actionWord: "bind",
-                action: ChromeButton("Bind", style: .primary),
+                actionWord: question.names.isEmpty ? "unbind" : "bind",
+                action: ChromeButton(question.names.isEmpty ? "Unbind" : "Bind", style: .primary),
                 run: { [model] in model.performBind(question.target, to: question.binding) },
                 requiresCommand: false
             ),

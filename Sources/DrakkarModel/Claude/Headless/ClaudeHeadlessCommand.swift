@@ -306,6 +306,18 @@ package enum ClaudeHeadlessEnvironment {
         !isSignIn(name) && SecretVariableName.matches(name)
     }
 
+    /// Returns whether `name` changes how `claude` signs in, which folder it keeps or how it reaches the network.
+    ///
+    /// Its sign-in, its folder and backend switches and the proxy: a value of one from a connection would move the
+    /// agent onto another account or setup.
+    package static func isOwn(_ name: String) -> Bool {
+        ClaudeSettingsTransfer.machineVariables.contains(name) || ClaudeSettingsEnvironment.proxyNames.contains(name)
+            || ownPrefixes.contains { name.hasPrefix($0) }
+    }
+
+    /// The beginnings of the variables of its sign-in and of its own switches, `CLAUDE_CODE_USE_BEDROCK` among them.
+    private static let ownPrefixes = ["ANTHROPIC_", "CLAUDE_CODE_"]
+
     /// Returns whether `name` is one of the variables `claude` signs in with.
     package static func isSignIn(_ name: String) -> Bool {
         signInNames.contains(name) || signInPrefixes.contains { name.hasPrefix($0) }

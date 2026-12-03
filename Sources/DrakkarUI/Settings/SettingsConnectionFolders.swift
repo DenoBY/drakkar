@@ -360,10 +360,10 @@ extension SettingsModel {
         return open + rest.sorted { AutomationsPage.natural($0.name, $1.name) }
     }
 
-    /// Turns the agents of `agent` in or out of the binding of `target`; when that stops automations, it asks first.
-    func toggleBinding(_ agent: ConnectionTarget, of target: ConnectionBindingChange.Target) {
+    /// Turns the project at `root` in or out of the binding of `target`; when that stops automations, it asks first.
+    func toggleBinding(project root: String, of target: ConnectionBindingChange.Target) {
         let was = app.connections.binding(of: target)
-        bind(target, to: was.setting(agent, to: !was.includes(agent, by: ConnectionReach.key)))
+        bind(target, to: was.setting(project: root, to: !was.includes(.project(root), by: ConnectionReach.key)))
     }
 
     /// Binds a folder or a connection as `binding` says; when that stops automations, it asks first.

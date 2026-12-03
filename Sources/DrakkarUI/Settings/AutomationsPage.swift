@@ -49,9 +49,14 @@ struct AutomationToolGroup: Equatable {
     var name: String
     var tools: [Tool]
     var failed = false
-    /// The name of the project whose folder holds the connection, when that is another one than the automation's:
-    /// only its tools still on show, to be turned off.
+    /// Who the connection is bound to when the automation's project is not among them, empty for no one: only its
+    /// tools still on show, to be turned off.
     var onlyFor: String?
+
+    /// What its row says when the automation can't take it: `Shop only`, or `not bound` for one bound to no one.
+    var blockedWords: String? {
+        onlyFor.map { $0.isEmpty ? "not bound" : "\($0) only" }
+    }
     /// The variable of a plain secret, which is one switch: `env` on its row and no tools under it; `nil` for a server.
     var variable: String?
 }
@@ -556,8 +561,8 @@ package enum AutomationsPage {
     ///   - turnedOn: The tools turned on, except Drakkar's own; the agent's own, which Built-in shows, are left
     ///     out.
     ///   - folders: The folders of the connections, which the name of a tool turned on may start with.
-    ///   - boundElsewhere: Who the connections bound only to others than the automation's project are bound to, by
-    ///     connection, as `Shop` or `Shop, Scratch`.
+    ///   - boundElsewhere: Who the connections not bound to the automation's project are bound to, by connection, as
+    ///     `Shop` or `Shop, Primrose`, empty for no one.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],

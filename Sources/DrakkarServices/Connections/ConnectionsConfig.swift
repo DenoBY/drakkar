@@ -678,14 +678,14 @@ package actor ConnectionsConfig {
         return renames
     }
 
-    /// Binds a folder to the agents of projects and of Scratch: whatever it holds, and whatever is filed there later.
+    /// Binds a folder to the agents of projects: whatever it holds, and whatever is filed there later.
     ///
     /// Only the user binds, in Settings, so it needs no Allow, and only the copy of what the user allowed keeps it: a
     /// binding gives access, and `connections.json`, which agents change, gives none.
     ///
     /// - Parameters:
     ///   - name: The folder.
-    ///   - binding: Its projects, by root, and Scratch; ``ConnectionBinding/none`` for nobody.
+    ///   - binding: Its projects, by root; ``ConnectionBinding/none`` for nobody.
     /// - Throws: `ConnectionsConfigError`.
     package func bind(folder name: String, to binding: ConnectionBinding) throws(ConnectionsConfigError) {
         try checkFoldersInNames()
@@ -693,11 +693,11 @@ package actor ConnectionsConfig {
         try changeAllowedBindings { $0 = $0.binding(folder: name, to: Self.keyed(binding)) }
     }
 
-    /// Binds a connection to the agents of projects and of Scratch, beside its folder's.
+    /// Binds a connection to the agents of projects, beside its folder's.
     ///
     /// - Parameters:
     ///   - name: The connection, from either file.
-    ///   - binding: Its own projects, by root, and Scratch; ``ConnectionBinding/none`` for none beside its folder's.
+    ///   - binding: Its own projects, by root; ``ConnectionBinding/none`` for none beside its folder's.
     /// - Throws: `ConnectionsConfigError`.
     package func bind(connection name: String, to binding: ConnectionBinding) throws(ConnectionsConfigError) {
         try checkFiled(name, live: try readableLive())
@@ -705,7 +705,7 @@ package actor ConnectionsConfig {
     }
 
     private static func keyed(_ binding: ConnectionBinding) -> ConnectionBinding {
-        ConnectionBinding(projects: binding.projects.compactMap(ConnectionReach.key), scratch: binding.scratch)
+        binding.keyed
     }
 
     /// Changes the bindings the copy keeps, keeping what it allows.
@@ -746,19 +746,19 @@ package actor ConnectionsConfig {
         try write(try allowedForWriting(), to: allowedFile, bindings: legacy)
     }
 
-    /// Fails when an automation of the project at `project`, `nil` for none, may not take one of `names`: one bound
-    /// only to other projects or to Scratch.
+    /// Fails when an automation of the project at `project`, `nil` for none, may not take one of `names`: one not bound
+    /// to its project; one of no project takes all.
     ///
     /// What runs is checked here, whatever the page showed: the files can change outside Drakkar.
     ///
     /// - Parameters:
     ///   - names: The connections, by full name.
     ///   - project: The automation's project.
-    /// - Throws: `ConnectionRefusal.boundElsewhere`.
+    /// - Throws: `ConnectionRefusal.notBoundToProject`.
     package func checkReach(of names: [String], from project: String?) throws(ConnectionRefusal) {
         let shown = snapshot()
         for name in names where shown.boundElsewhere(name, against: .project(project)) != nil {
-            throw .boundElsewhere(name)
+            throw .notBoundToProject(name)
         }
     }
 

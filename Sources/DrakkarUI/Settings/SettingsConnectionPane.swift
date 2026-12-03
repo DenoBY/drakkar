@@ -200,9 +200,10 @@ struct ConnectionPane: View {
                 }
             } catch {
                 let reason = error.description
+                // Nothing was renamed: the field shows the name the list does, the reason under it.
                 state.renameProblem = ConnectionRenameProblem(
                     connection: name,
-                    typed: typed,
+                    typed: ConnectionName.short(of: name),
                     text: reason.hasPrefix("Couldn’t") ? reason : "Couldn’t save: \(reason)"
                 )
             }
@@ -520,6 +521,18 @@ private struct ConnectionSecretBody: View {
     private var store: ConnectionsStore { model.app.connections }
     private var env: String { ConnectionEnv.variable(of: entry.name) }
 
+    /// What clashes over its variable, a line for the projects and one for Scratch, each getting neither.
+    private var clashes: [String] {
+        store.snapshot.envClashes(of: entry.name).flatMap { clash in
+            ConnectionBindingWords.clash(
+                with: ConnectionName.shown(clash.other),
+                env: env,
+                names: store.bindingNames(of: ConnectionBinding(projects: clash.projects)),
+                scratch: clash.scratch
+            )
+        }
+    }
+
     var body: some View {
         ConnectionRowBox {
             valueLabel("Value")
@@ -545,16 +558,13 @@ private struct ConnectionSecretBody: View {
                 .foregroundStyle(Theme.Color.textPrimary.color)
                 .textSelection(.enabled)
         }
-        ForEach(store.snapshot.envClashes(of: entry.name), id: \.other) { clash in
-            Text(
-                "\(ConnectionBindingWords.agents(store.bindingNames(of: clash.agents))) get neither this nor "
-                    + "\(ConnectionName.shown(clash.other)): both go in \(env). Rename one, or bind them apart."
-            )
-            .font(fonts.small)
-            .foregroundStyle(Theme.Color.statusError.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, ConnectionsMetrics.sideInset)
-            .padding(.bottom, DesignTokens.Space.s8)
+        ForEach(clashes, id: \.self) { clash in
+            Text(clash)
+                .font(fonts.small)
+                .foregroundStyle(Theme.Color.statusError.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, ConnectionsMetrics.sideInset)
+                .padding(.bottom, DesignTokens.Space.s8)
         }
         ConnectionBoundRow(model: model, target: .connection(entry.name))
         ConnectionRowBox {

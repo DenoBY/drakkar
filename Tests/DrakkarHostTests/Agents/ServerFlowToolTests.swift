@@ -146,7 +146,15 @@ struct ServerFlowToolTests {
     }
 }
 
-/// `connection_list` of a server's agent of a project: only what is bound to its project, directly or through a folder.
+extension HostEngine {
+    /// Takes the pane `agentID` for an agent of Scratch, as its clean start in the Scratch folder does.
+    func placeInScratch(_ agentID: String) {
+        scratchAgents.insert(agentID)
+    }
+}
+
+/// `connection_list` of a server's agent of a project: only what is bound to its project, directly or through a folder;
+/// of the agent of Scratch: every connection.
 @Suite("Connections of a server's agent")
 struct ServerConnectionToolTests {
     @Test("Bound to its project it is listed; bound to no one or to another project it is not, nor named")
@@ -156,7 +164,7 @@ struct ServerConnectionToolTests {
         let root = server.repository.path(percentEncoded: false)
         let secrets: [(String, ConnectionBinding)] = [
             ("OWN", ConnectionBinding(projects: [root])),
-            ("ops.DB", ConnectionBinding(projects: [root + "/"], scratch: true)),
+            ("ops.DB", ConnectionBinding(projects: [root + "/"])),
             ("FREE", ConnectionBinding()),
             ("ZEBRA_BILLING", ConnectionBinding(projects: ["/srv/zebra-billing"])),
         ]
@@ -175,6 +183,43 @@ struct ServerConnectionToolTests {
         let catalog = await server.engine.connectionCatalog(for: .project(root)).map(\.name)
         let variables = (names ?? []).map { ConnectionCatalog.name($0, kind: .secret) }
         #expect(Set(catalog) == Set(variables), "\(catalog)")
+        await server.finish()
+    }
+
+    @Test("Scratch lists and calls every connection, one bound only to a project too; of one not there, it is told")
+    func scratchReachesEvery() async throws {
+        let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
+        let server = try await ToolServer(connections: store)
+        let root = server.repository.path(percentEncoded: false)
+        let secrets: [(String, ConnectionBinding)] = [
+            ("OWN", ConnectionBinding(projects: [root])),
+            ("FREE", ConnectionBinding()),
+            ("ZEBRA_BILLING", ConnectionBinding(projects: ["/srv/zebra-billing"])),
+            ("ANTHROPIC_API_KEY", ConnectionBinding()),
+        ]
+        for (name, binding) in secrets {
+            try await store.put(
+                SyncedConnection(name: name, definition: ["name": .string(name), "kind": "secret"], binding: binding)
+            )
+        }
+        await server.engine.placeInScratch("pane-scratch")
+        let listed = await server.call(AutomationMCPTools.connectionList, as: "pane-scratch")
+        #expect(!listed.isError, "\(listed.text)")
+        let json = (try? JSONDecoder().decode(JSONValue.self, from: Data(listed.text.utf8))) ?? .null
+        let names = json["connections"]?.arrayValue?.compactMap { $0["connection"]?.stringValue } ?? []
+        #expect(Set(names) == Set(secrets.map(\.0)), "\(listed.text)")
+        // Its instructions name what is in its environment: not a secret of its sign-in.
+        let catalog = await server.engine.connectionCatalog(for: .scratch).map(\.name)
+        #expect(Set(catalog) == ["OWN", "FREE", "ZEBRA_BILLING"], "\(catalog)")
+
+        let zebra = #"{"connection":"ZEBRA_BILLING","tool":"x"}"#
+        let called = await server.call(AutomationMCPTools.connectionCall, zebra, as: "pane-scratch")
+        #expect(called.isError && called.text.hasPrefix("ZEBRA_BILLING is a plain secret"), "\(called.text)")
+        let nope = #"{"connection":"NOPE","tool":"x"}"#
+        let missing = await server.call(AutomationMCPTools.connectionCall, nope, as: "pane-scratch")
+        #expect(missing.isError && missing.text == "There is no connection NOPE here.", "\(missing.text)")
+        let own = await server.call(AutomationMCPTools.connectionCall, zebra)
+        #expect(own.text.hasPrefix("ZEBRA_BILLING is not one of this project's connections"), "\(own.text)")
         await server.finish()
     }
 }

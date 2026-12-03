@@ -375,7 +375,7 @@ struct AutomationsPageActionsTests {
         #expect(rig.conflict("notes.md") == nil)
     }
 
-    @Test("Binding a folder that automations of other projects use asks first; one nobody else uses binds at once")
+    @Test("Taking a folder from a project whose automations use it asks first; adding a project binds at once")
     func bindingAsks() async throws {
         let rig = try await PageRig()
         defer { rig.bench.remove() }
@@ -391,14 +391,15 @@ struct AutomationsPageActionsTests {
         )
 
         let own = ConnectionBinding(projects: [drakkar])
-        model.toggleBinding(.project(drakkar), of: .folder("primrose"))
+        model.toggleBinding(project: drakkar, of: .folder("primrose"))
         #expect(await eventually { store.snapshot.bindings.folder("primrose") == own })
         #expect(model.connectionsPage.dialog == nil)
 
-        // Scratch beside it takes nothing from the automation.
-        model.toggleBinding(.scratch, of: .folder("primrose"))
-        let withScratch = ConnectionBinding(projects: [drakkar], scratch: true)
-        #expect(await eventually { store.snapshot.bindings.folder("primrose") == withScratch })
+        // Another project beside it takes nothing from the automation.
+        let shop = "/Users/dev/Projects/shop"
+        model.toggleBinding(project: shop, of: .folder("primrose"))
+        let withShop = ConnectionBinding(projects: [drakkar, shop])
+        #expect(await eventually { store.snapshot.bindings.folder("primrose") == withShop })
         #expect(model.connectionsPage.dialog == nil)
 
         model.bind(.folder("primrose"), to: ConnectionBinding(projects: [primrose]))
@@ -410,27 +411,38 @@ struct AutomationsPageActionsTests {
             users: [ConnectionBindQuestion.User(name: "Morning logs", project: "drakkar")]
         )
         #expect(model.connectionsPage.dialog == .bind(question))
-        #expect(store.snapshot.bindings.folder("primrose") == withScratch)
+        #expect(store.snapshot.bindings.folder("primrose") == withShop)
 
+        // Bound to no one, only automations of no project take it.
         model.connectionsPage.dialog = nil
         model.bind(.folder("primrose"), to: .none)
-        #expect(await eventually { store.snapshot.bindings.folder("primrose").isEmpty })
-        #expect(model.connectionsPage.dialog == nil)
+        let unbind = ConnectionBindQuestion(
+            target: .folder("primrose"),
+            binding: .none,
+            names: [],
+            count: 1,
+            users: [ConnectionBindQuestion.User(name: "Morning logs", project: "drakkar")]
+        )
+        #expect(model.connectionsPage.dialog == .bind(unbind))
+        #expect(store.snapshot.bindings.folder("primrose") == withShop)
     }
 
-    @Test("A move into a folder bound to a project asks while automations of others use it, and tells it with Undo")
+    @Test("A move into a folder bound to another project asks while automations of its project use it, with Undo")
     func moveIntoBoundAsks() async throws {
         let rig = try await PageRig()
         defer { rig.bench.remove() }
         let model = rig.ui.model
         let store = rig.app.connections
         let primrose = "/Users/dev/Projects/primrose"
+        let shop = "/Users/dev/Projects/shop"
         try await store.save(try Connection.secret(name: "API_KEY"), replacing: nil)
         try await store.save(try Connection.secret(name: "FREE"), replacing: nil)
         try await store.addFolder("primrose")
         try await store.bind(folder: "primrose", to: ConnectionBinding(projects: [primrose]), notifying: false)
+        try await store.addFolder("shop", moving: "API_KEY")
+        try await store.bind(folder: "shop", to: ConnectionBinding(projects: [shop]), notifying: false)
         _ = try await rig.automations.create(
-            Automation(id: UUID(), name: "Morning logs", tools: ["secret(API_KEY)"]),
+            Automation(id: UUID(), name: "Morning logs", projectPath: shop, tools: ["secret(shop.API_KEY)"]),
             prompt: "Read."
         )
 
@@ -438,13 +450,13 @@ struct AutomationsPageActionsTests {
         #expect(await eventually { store.entry(named: "primrose.FREE") != nil })
         #expect(model.connectionsPage.dialog == nil)
 
-        model.moveConnection("API_KEY", to: "primrose")
+        model.moveConnection("shop.API_KEY", to: "primrose")
         guard case .moveIntoBound(let question) = model.connectionsPage.dialog else {
             Issue.record("No question: \(String(describing: model.connectionsPage.dialog))")
             return
         }
-        #expect(question.users == [ConnectionBindQuestion.User(name: "Morning logs", project: "No project")])
-        #expect(store.entry(named: "API_KEY") != nil)
+        #expect(question.users == [ConnectionBindQuestion.User(name: "Morning logs", project: "shop")])
+        #expect(store.entry(named: "shop.API_KEY") != nil)
 
         // Move: the secret goes in the same variable in the folder, so nothing else asks.
         model.connectionsPage.dialog = nil
@@ -461,7 +473,7 @@ struct AutomationsPageActionsTests {
         }
         #expect(move.stopped == ["Morning logs"])
         try await store.move(.connection(move.connection), to: move.back)
-        #expect(store.entry(named: "API_KEY") != nil)
+        #expect(store.entry(named: "shop.API_KEY") != nil)
     }
 
 }

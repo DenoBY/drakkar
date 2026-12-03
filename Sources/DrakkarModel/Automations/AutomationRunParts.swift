@@ -42,12 +42,12 @@ extension AutomationScriptSecrets: CustomStringConvertible, CustomReflectable {
 /// The connections a machine's automations reach, and their secrets, as the machine keeps them: this Mac's Keychain,
 /// or a server's copy of the Mac's connections.
 package protocol AutomationConnectionSource: Sendable {
-    /// Whether the automation stands without a run: a connection it names is gone, or bound to another project.
+    /// Whether the automation stands without a run: a connection it names is gone, or not bound to its project.
     ///
     /// Settings › Automations says why, so its firings skip without a record each.
     func stands(_ automation: Automation) async -> Bool
 
-    /// Refuses a run that takes a connection of a folder bound to another project: nothing of it starts.
+    /// Refuses a run that takes a connection not bound to its project: nothing of it starts.
     ///
     /// - Throws: ``AutomationConnectionRefusal`` for the first such connection.
     func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal)

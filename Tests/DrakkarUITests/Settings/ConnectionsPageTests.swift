@@ -68,7 +68,91 @@ struct ConnectionsPageTests {
         #expect(ConnectionsPage.bindingWords(own: ["Primrose"], folder: ["Primrose"]) == "")
         let added = ConnectionsPage.bindingWords(own: ["Primrose", "radar-reports"], folder: ["Primrose"])
         #expect(added == "also radar-reports")
-        #expect(ConnectionsPage.bindingWords(own: ["Scratch"], folder: ["Primrose"]) == "also Scratch")
+        #expect(ConnectionsPage.bindingWords(own: ["Shop"], folder: ["Primrose"]) == "also Shop")
+    }
+
+    @Test("A plain secret's words: Scratch's agents get it bound or not, with the projects bound")
+    func secretWords() {
+        let unbound = ConnectionBindingWords.secret(env: "DB_PASSWORD", names: [])
+        #expect(
+            unbound.line
+                == "Not bound: only Scratch's agents get it, and an automation of no project that turns it on in its "
+                + "Tools. They start with $DB_PASSWORD in their environment and can read it, and so do the "
+                + "automation's Run first and Run after scripts."
+        )
+        #expect(unbound.quiet == nil)
+        let bound = ConnectionBindingWords.secret(env: "DB_PASSWORD", names: ["Primrose"])
+        #expect(
+            bound.line
+                == "Agents of Primrose and Scratch start with $DB_PASSWORD in their environment and can read it; "
+                + "agents already running get it after a restart."
+        )
+        let scripts = "and so do its Run first and Run after scripts."
+        #expect(
+            bound.quiet == "An automation of Primrose or of no project gets it when it is on in its Tools, \(scripts)"
+        )
+    }
+
+    @Test("A plain secret Claude Code keeps for itself says Scratch doesn't get it")
+    func signInSecretWords() {
+        let notScratch = "Scratch doesn't get it: it would change how Claude Code signs in, works or connects."
+        let unbound = ConnectionBindingWords.secret(env: "ANTHROPIC_API_KEY", names: [])
+        #expect(
+            unbound.line
+                == "Not bound: only an automation of no project that turns it on in its Tools gets it. It starts "
+                + "with $ANTHROPIC_API_KEY in its environment and can read it, and so do its Run first and Run "
+                + "after scripts."
+        )
+        #expect(unbound.quiet == notScratch)
+        let bound = ConnectionBindingWords.secret(env: "HTTPS_PROXY", names: ["Primrose", "Shop"])
+        #expect(bound.line.hasPrefix("Agents of Primrose and Shop start with $HTTPS_PROXY"))
+        #expect(bound.quiet?.hasSuffix(notScratch) == true)
+    }
+
+    @Test("An MCP server's or an SSH host's words and a folder's name Scratch beside the projects")
+    func callAndFolderWords() {
+        #expect(
+            ConnectionBindingWords.call(key: "the key", names: [])
+                == "Not bound: only Scratch's agents and automations of no project that turn it on call it, through "
+                + "Drakkar with connection_call; the key never reaches them."
+        )
+        #expect(
+            ConnectionBindingWords.call(key: nil, names: ["Primrose"])
+                == "Agents of Primrose and Scratch call it through Drakkar with connection_call."
+        )
+        #expect(
+            ConnectionBindingWords.folder(names: []).line
+                == "Not bound: its connections go to Scratch's agents, to the projects each is bound to itself, and to "
+                + "the automations of those projects or of no project that turn them on."
+        )
+        let folder = ConnectionBindingWords.folder(names: ["Primrose"])
+        let everything = "Everything in it, including connections added later, goes to agents of Primrose and Scratch:"
+        #expect(folder.line.hasPrefix(everything))
+        #expect(
+            folder.quiet
+                == "A connection in it can add projects of its own; to keep one from Primrose, move it out of the "
+                + "folder."
+        )
+        #expect(ConnectionsPage.description.contains("bound to, and to Scratch;"))
+        let signIn = ConnectionBindingWords.folder(names: ["Primrose"], keptFromScratch: ["ANTHROPIC_API_KEY"])
+        #expect(signIn.line == folder.line)
+        #expect(
+            signIn.quiet?.hasSuffix(
+                "Scratch doesn't get ANTHROPIC_API_KEY: it would change how Claude Code signs in, works or connects."
+            ) == true
+        )
+        #expect(ConnectionBindingWords.folder(names: [], keptFromScratch: ["A_KEY"]).quiet != nil)
+    }
+
+    @Test("Two secrets of one variable: a line for the projects bound to both, and one for Scratch")
+    func clashWords() {
+        #expect(
+            ConnectionBindingWords.clash(with: "ops.TOKEN", env: "TOKEN", names: ["Primrose"], scratch: true) == [
+                "Agents of Primrose get neither this nor ops.TOKEN: both go in TOKEN. Rename one, or bind them apart.",
+                "Scratch gets neither this nor ops.TOKEN: both go in TOKEN. Rename one.",
+            ]
+        )
+        #expect(ConnectionBindingWords.clash(with: "ops.TOKEN", env: "TOKEN", names: [], scratch: false).isEmpty)
     }
 
     @Test("A row in a folder bound to no one names its projects plainly, with no also")
@@ -438,13 +522,13 @@ struct ConnectionFoldersListTests {
             binding: ConnectionBinding(projects: ["/p/shop"]),
             folder: ConnectionBinding(projects: ["/p/primrose/"])
         )
-        #expect(choices.projects.map(\.name) == ["Primrose", "Shop", "Drakkar"])
-        #expect(choices.pinned.name == "Scratch" && !choices.pinned.isTicked)
-        let primrose = choices.projects.first { $0.name == "Primrose" }
+        #expect(choices.map(\.name) == ["Primrose", "Shop", "Drakkar"])
+        #expect(choices.map(\.id) == ["/p/primrose", "/p/shop", "/p/drakkar"])
+        let primrose = choices.first { $0.name == "Primrose" }
         #expect(primrose?.isTicked == true && primrose?.isEnabled == false && primrose?.note == "from folder")
-        #expect(choices.projects.filter(\.isTicked).map(\.name) == ["Primrose", "Shop"])
-        #expect(SettingsConnectionsPage.boundAgent(ofChoice: choices.projects[1].id) == .project("/p/shop"))
-        #expect(SettingsConnectionsPage.boundAgent(ofChoice: choices.pinned.id) == .scratch)
+        #expect(primrose?.hint == "From folder: move it out to drop Primrose")
+        #expect(choices.first { $0.name == "Shop" }?.hint == nil)
+        #expect(choices.filter(\.isTicked).map(\.name) == ["Primrose", "Shop"])
     }
 
     @Test("BOUND TO lists the open projects in tab order, then every other known one and the bound closed ones A–Z")

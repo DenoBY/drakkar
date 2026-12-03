@@ -79,28 +79,62 @@ final class RecordingProcesses: ProcessRunner {
     }
 }
 
-/// Keychain in memory.
+/// Keychain in memory; an item marked as needing a dialog reads only where dialogs are allowed, as one saved by
+/// another build does.
 final class MemoryKeychain: KeychainStore {
-    private let items = Mutex<[String: String]>([:])
+    private final class State: Sendable {
+        let items = Mutex<[String: String]>([:])
+        let needsDialog = Mutex<Set<String>>([])
+        /// The accounts read with a dialog, in order.
+        let dialogs = Mutex<[String]>([])
+    }
+
+    private let state: State
+    private let refusesDialogs: Bool
+
+    convenience init() {
+        self.init(state: State(), refusesDialogs: false)
+    }
+
+    private init(state: State, refusesDialogs: Bool) {
+        self.state = state
+        self.refusesDialogs = refusesDialogs
+    }
+
+    /// Makes `account` read only with a dialog.
+    func needDialog(for account: String) {
+        state.needsDialog.withLock { _ = $0.insert(account) }
+    }
+
+    /// The accounts read with a dialog, in order.
+    var dialogs: [String] { state.dialogs.withLock { $0 } }
 
     func value(of account: String) async throws(KeychainError) -> String? {
-        items.withLock { $0[account] }
+        if state.needsDialog.withLock({ $0.contains(account) }) {
+            if refusesDialogs { throw .needsPermission }
+            state.dialogs.withLock { $0.append(account) }
+        }
+        return state.items.withLock { $0[account] }
     }
 
     func contains(_ account: String) async throws(KeychainError) -> Bool {
-        items.withLock { $0[account] != nil }
+        state.items.withLock { $0[account] != nil }
     }
 
     func store(_ value: String, for account: String) async throws(KeychainError) {
-        items.withLock { $0[account] = value }
+        state.items.withLock { $0[account] = value }
     }
 
     func remove(_ account: String) async throws(KeychainError) {
-        items.withLock { _ = $0.removeValue(forKey: account) }
+        state.items.withLock { _ = $0.removeValue(forKey: account) }
     }
 
     func accounts() async throws(KeychainError) -> [String] {
-        items.withLock { Array($0.keys) }
+        state.items.withLock { Array($0.keys) }
+    }
+
+    func refusingDialogs() -> any KeychainStore {
+        MemoryKeychain(state: state, refusesDialogs: true)
     }
 }
 

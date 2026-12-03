@@ -247,7 +247,7 @@ extension HostEngine {
             pluginFolder = await flowPluginFolders(of: [project]).first?.folder
             bound = .project(project)
         }
-        // The plain secrets bound to its project or to Scratch, under everything the launch sets itself.
+        // The plain secrets bound to its project, every one for Scratch, under everything the launch sets itself.
         var secrets: [String: String] = [:]
         if let bound { secrets = await connectionEnvironment(for: bound) }
         return HostAgentLaunch.terminal(

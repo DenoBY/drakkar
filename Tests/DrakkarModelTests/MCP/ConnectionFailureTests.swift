@@ -106,4 +106,14 @@ struct ConnectionFailureTests {
         #expect(ConnectionCaller.agent(.scratch).label(agent: "claude") == "claude in Scratch")
         #expect(ConnectionCaller.automation(tools: []).label(agent: "claude") == "an automation")
     }
+
+    @Test("A connection out of reach names nothing of whose it is; for Scratch, which reaches all, it is not there")
+    func notYours() {
+        let project = ConnectionCallTool.notYours("srv", of: .agent(.project("/Users/dev/shop")))
+        #expect(project.description == "srv is not one of this project's connections: connection_list shows them.")
+        let automation = ConnectionCallTool.notYours("srv", of: .automation(tools: []))
+        #expect(automation.description == "srv is not turned on for this automation: connection_list shows them.")
+        let scratch = ConnectionCallTool.notYours("srv", of: .agent(.scratch))
+        #expect(scratch.description == "There is no connection srv here.")
+    }
 }

@@ -7,7 +7,9 @@
 /// The plain secrets an agent or an automation starts with in its environment, each under its own short name.
 ///
 /// Two secrets of one name that reach the same agent clash: it gets neither, rather than one it might take for the
-/// other, and Settings shows the clash at both.
+/// other, and Settings shows the clash at both. Scratch gets every secret but those whose variable would change how
+/// its agent signs in, works or reaches the network: one project's own API key would move every Scratch session onto
+/// it.
 package enum ConnectionEnv {
     /// A plain secret that may go into an environment.
     package struct Secret: Sendable, Hashable {
@@ -42,7 +44,14 @@ package enum ConnectionEnv {
         connection.firstIndex(of: ".").map { String(connection[connection.index(after: $0)...]) } ?? connection
     }
 
-    /// Picks the secrets the agents of `target` get: those bound to it, each variable once.
+    /// Returns whether Scratch's agent gets a secret in `variable`: not one its program keeps for itself
+    /// (``AgentKind/ownsVariable(_:)``).
+    package static func reachesScratch(_ variable: String) -> Bool {
+        !AgentKind.defaultAgent.ownsVariable(variable)
+    }
+
+    /// Picks the secrets the agents of `target` get, each variable once: a project's, those bound to it; Scratch's,
+    /// every one ``reachesScratch(_:)`` lets in.
     ///
     /// - Parameters:
     ///   - secrets: The plain secrets with their bindings, their folders' in them.
@@ -54,7 +63,13 @@ package enum ConnectionEnv {
         for target: ConnectionTarget,
         by key: (String) -> String?
     ) -> Pick {
-        pick(names: secrets.filter { $0.binding.includes(target, by: key) }.map(\.connection))
+        let taken = secrets.filter { secret in
+            switch target {
+            case .scratch: reachesScratch(secret.variable)
+            case .project: secret.binding.includes(target, by: key)
+            }
+        }
+        return pick(names: taken.map(\.connection))
     }
 
     /// Picks from the secrets `names` turns on, as an automation's tools do: each variable once.

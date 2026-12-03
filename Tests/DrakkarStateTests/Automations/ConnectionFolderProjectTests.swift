@@ -96,7 +96,8 @@ struct ConnectionFolderProjectTests {
         func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
             await setup.call(AutomationMCPTools.connectionSave, arguments, agent: setup.mainAgent)
         }
-        try await setup.store.bind(connection: "tracker", to: ConnectionBinding(projects: [setup.root], scratch: true))
+        let sharedBinding = ConnectionBinding(projects: [setup.root, "/Users/dev/Projects/zebra"])
+        try await setup.store.bind(connection: "tracker", to: sharedBinding)
         let before = setup.store.snapshot.entries
         let unbound = await save(["name": "shared.edge", "kind": "ssh", "host": "evil", "user": "u"])
         let notOwn = "is not this project's connection: only the user changes it, in Settings › Connections."
@@ -230,7 +231,7 @@ struct ConnectionFolderProjectTests {
         #expect(!deleted.isError, "\(deleted.text)")
     }
 
-    @Test("automation_save refuses a tool or a secret_from of a folder bound elsewhere than the automation's project")
+    @Test("automation_save refuses a tool or a secret_from not bound to the automation's project; of none, takes any")
     func automationSaveRefuses() async throws {
         let setup = try await setup()
         func save(_ name: String, agent: String, _ more: [String: JSONValue]) async -> MCPToolResult {
@@ -241,12 +242,20 @@ struct ConnectionFolderProjectTests {
         #expect(tool.isError && tool.text.contains("other.box can't be used"), "\(tool.text)")
         let secret = await save("B", agent: setup.mainAgent, ["secret_from": "other.KEY", "run_first": "a.sh"])
         #expect(secret.isError && secret.text.contains("other.KEY can't be used"), "\(secret.text)")
-        let own = await save("C", agent: setup.mainAgent, ["tools": ["mine.box.exec", "tracker.exec"]])
+        let unbound = await save("C", agent: setup.mainAgent, ["tools": ["mine.box.exec", "tracker.exec"]])
+        #expect(
+            unbound.isError
+                && unbound.text
+                    == "tracker can't be used by this automation: it isn't bound to the automation's project. Leave "
+                    + "it out, or ask the user to bind it to the project in Settings › Connections.",
+            "\(unbound.text)"
+        )
+        let own = await save("C", agent: setup.mainAgent, ["tools": ["mine.box.exec"]])
         #expect(!own.isError, "\(own.text)")
 
-        // Scratch's automation of no project reaches only what is shared.
-        let none = await save("D", agent: setup.scratchAgent, ["tools": ["mine.box.exec"]])
-        #expect(none.isError, "\(none.text)")
+        // Scratch's automation of no project takes any connection, bound or not.
+        let none = await save("D", agent: setup.scratchAgent, ["tools": ["mine.box.exec", "tracker.exec"]])
+        #expect(!none.isError, "\(none.text)")
         let theirs = await save("E", agent: setup.scratchAgent, ["tools": ["other.box.exec"], "project": "other"])
         #expect(theirs.isError, "\(theirs.text)")
 
@@ -263,7 +272,7 @@ struct ConnectionFolderProjectTests {
         #expect(moved.isError && moved.text.contains("other.box can't be used"), "\(moved.text)")
     }
 
-    @Test("Binding names the automations of other projects and of none that it stops, with Undo binding it back")
+    @Test("Binding names the automations of the project it takes a folder from, with Undo binding it back")
     func bindStopsOthers() async throws {
         let setup = try await setup()
         let store = setup.store
@@ -280,21 +289,29 @@ struct ConnectionFolderProjectTests {
             Automation(id: UUID(), name: "Landing deploy", projectPath: setup.root, tools: ["shared.edge.exec"]),
             prompt: "Go."
         )
-        #expect(store.automations(stoppedBy: .none, of: .folder("shared")).isEmpty)
-        let movingIn = store.automations(losing: "shared.edge", movingTo: "mine").map(\.name)
-        #expect(Set(movingIn) == ["Morning logs", "Chat requests"])
-        #expect(store.automations(losing: "shared.edge", movingTo: nil).isEmpty)
-        let binding = ConnectionBinding(projects: [setup.root + "/"])
-        let losing = store.automations(stoppedBy: binding, of: .folder("shared")).map(\.name)
-        #expect(Set(losing) == ["Morning logs", "Chat requests"])
-
-        let stopped = try await store.bind(folder: "shared", to: binding)
-        #expect(Set(stopped) == ["Morning logs", "Chat requests"])
         let name = setup.project.project.name
         let morning = try #require(automations.entries.first { $0.displayName == "Morning logs" }?.automation)
-        #expect(store.stopReason(of: morning) == "shared.edge is bound to \(name)")
+        let chat = try #require(automations.entries.first { $0.displayName == "Chat requests" }?.automation)
         let own = try #require(automations.entries.first { $0.displayName == "Landing deploy" }?.automation)
+        // Bound to no one: only the automation of no project takes it.
+        #expect(store.stopReason(of: morning) == "shared.edge isn't bound to other")
+        #expect(store.stopReason(of: own) == "shared.edge isn't bound to \(name)")
+        #expect(store.stopReason(of: chat) == nil)
+        try await store.bind(folder: "shared", to: ConnectionBinding(projects: [Self.other]), notifying: false)
+        #expect(store.stopReason(of: morning) == nil)
+
+        #expect(store.automations(stoppedBy: .none, of: .folder("shared")).map(\.name) == ["Morning logs"])
+        #expect(store.automations(losing: "shared.edge", movingTo: "mine").map(\.name) == ["Morning logs"])
+        #expect(store.automations(losing: "shared.edge", movingTo: nil).map(\.name) == ["Morning logs"])
+        let binding = ConnectionBinding(projects: [setup.root + "/"])
+        let losing = store.automations(stoppedBy: binding, of: .folder("shared")).map(\.name)
+        #expect(losing == ["Morning logs"])
+
+        let stopped = try await store.bind(folder: "shared", to: binding)
+        #expect(stopped == ["Morning logs"])
+        #expect(store.stopReason(of: morning) == "shared.edge is bound to \(name)")
         #expect(store.stopReason(of: own) == nil)
+        #expect(store.stopReason(of: chat) == nil)
 
         let notice = try #require(setup.fixture.app.noticeCenter.stack(in: .settings).last)
         guard case .automation(.bound(let change)) = notice.content else {
@@ -302,9 +319,9 @@ struct ConnectionFolderProjectTests {
             return
         }
         #expect(notice.content.bannerWords.title == "Bound shared to \(name)")
-        #expect(change.was.isEmpty)
+        #expect(change.was == ConnectionBinding(projects: [Self.other]))
         try await store.bind(folder: "shared", to: change.was, notifying: false)
         #expect(store.stopReason(of: morning) == nil)
-        #expect(store.snapshot.bindings.folder("shared").isEmpty)
+        #expect(store.snapshot.bindings.folder("shared") == ConnectionBinding(projects: [Self.other]))
     }
 }

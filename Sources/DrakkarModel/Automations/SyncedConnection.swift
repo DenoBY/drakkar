@@ -15,8 +15,8 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
     package var definition: JSONValue
     /// The agents on the machine the connection goes to.
     ///
-    /// The roots there of the projects it or its folder is bound to, and Scratch; bound to no one, it goes only to
-    /// the automations that turn it on.
+    /// The roots there of the projects it or its folder is bound to; bound to no project, it goes only to Scratch
+    /// and to the automations that turn it on. Scratch gets every one.
     package var binding: ConnectionBinding
     /// The path, on the machine, of the key of an SSH connection that reaches its host from there; `nil` when the
     /// machine has none, and then nothing there reaches it.
@@ -46,7 +46,7 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case name, definition, keyPath, machine, knownHosts
         case binding = "boundTo"
-        /// The one project of a copy from before connections were bound to several projects and to Scratch.
+        /// The one project of a copy from before connections were bound to several projects.
         case project
     }
 

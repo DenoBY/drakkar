@@ -10,8 +10,8 @@ struct ConnectionReachTests {
     private static let shop = "/Users/dev/Projects/shop"
     private static let drakkar = "/Users/dev/Projects/drakkar"
 
-    /// tracker and DEPLOY_TOKEN bound to nobody, ZABBIX_TOKEN to Primrose and Scratch; the folder primrose to Primrose,
-    /// its landing to Shop besides, its DB_PASSWORD only through the folder.
+    /// tracker and DEPLOY_TOKEN bound to nobody, ZABBIX_TOKEN to Primrose; the folder primrose to Primrose, its landing
+    /// to Shop besides, its DB_PASSWORD only through the folder.
     private func snapshot() -> ConnectionsSnapshot {
         let server = SSHServer(host: "h", user: "u", key: .stored)
         let connections = [
@@ -27,7 +27,7 @@ struct ConnectionReachTests {
             bindings: ConnectionBindings(
                 folders: ["primrose": ConnectionBinding(projects: [Self.primrose])],
                 connections: [
-                    "ZABBIX_TOKEN": ConnectionBinding(projects: [Self.primrose + "/"], scratch: true),
+                    "ZABBIX_TOKEN": ConnectionBinding(projects: [Self.primrose + "/"]),
                     "primrose.landing": ConnectionBinding(projects: [Self.shop]),
                 ]
             )
@@ -42,7 +42,7 @@ struct ConnectionReachTests {
         #expect(shown.binding(of: "tracker").isEmpty)
     }
 
-    @Test("An agent gets only what is bound to its project or to Scratch; nothing is given by default")
+    @Test("A project's agent gets only what is bound to its project, nothing by default; Scratch's gets everything")
     func agents() {
         let shown = snapshot()
         let primrose = ConnectionReach.agent(.project(Self.primrose))
@@ -54,42 +54,51 @@ struct ConnectionReachTests {
         #expect(shown.reaches("primrose.DB_PASSWORD", as: primrose))
         #expect(!shown.reaches("primrose.DB_PASSWORD", as: shop))
         #expect(shown.reaches("ZABBIX_TOKEN", as: primrose))
-        #expect(shown.reaches("ZABBIX_TOKEN", as: .agent(.scratch)))
         #expect(!shown.reaches("ZABBIX_TOKEN", as: shop))
-        for agent in [primrose, shop, drakkar, .agent(.scratch)] {
+        for agent in [primrose, shop, drakkar] {
             #expect(!shown.reaches("tracker", as: agent))
             #expect(!shown.reaches("DEPLOY_TOKEN", as: agent))
         }
-        #expect(!shown.reaches("primrose.landing", as: .agent(.scratch)))
+        for name in shown.entries.map(\.name) {
+            #expect(shown.reaches(name, as: .agent(.scratch)), "\(name)")
+        }
     }
 
-    @Test("An automation may take what is bound to nobody or to its project; not another's, not Scratch's alone")
+    @Test("An automation of a project takes only what is bound to its project; one of no project, everything")
     func automations() {
-        var shown = snapshot()
-        for project in [Self.primrose, Self.shop, Self.drakkar, nil] {
-            #expect(shown.reaches("tracker", as: .project(project)))
-            #expect(shown.reaches("DEPLOY_TOKEN", as: .project(project)))
+        let shown = snapshot()
+        for project in [Self.primrose, Self.shop, Self.drakkar] {
+            #expect(!shown.reaches("tracker", as: .project(project)))
+            #expect(!shown.reaches("DEPLOY_TOKEN", as: .project(project)))
         }
         #expect(shown.reaches("primrose.landing", as: .project(Self.shop)))
         #expect(!shown.reaches("primrose.landing", as: .project(Self.drakkar)))
-        #expect(!shown.reaches("primrose.landing", as: .project(nil)))
         #expect(shown.reaches("ZABBIX_TOKEN", as: .project(Self.primrose)))
         #expect(!shown.reaches("ZABBIX_TOKEN", as: .project(Self.shop)))
-
-        shown.bindings = shown.bindings.binding(connection: "tracker", to: ConnectionBinding(scratch: true))
-        #expect(!shown.reaches("tracker", as: .project(Self.primrose)))
-        #expect(!shown.reaches("tracker", as: .project(nil)))
-        #expect(shown.reaches("tracker", as: .everything))
+        for name in shown.entries.map(\.name) {
+            #expect(shown.reaches(name, as: .project(nil)), "\(name)")
+        }
 
         let tools = ["web-search", "tracker.search", "primrose.landing.exec"]
         let refused = shown.unreachable(tools: tools, projectPath: Self.shop)
         #expect(refused?.connection == "tracker")
-        #expect(refused?.binding == ConnectionBinding(scratch: true))
+        #expect(refused?.binding == ConnectionBinding.none)
         #expect(shown.unreachable(tools: ["primrose.landing.exec"], projectPath: Self.shop) == nil)
+        #expect(shown.unreachable(tools: tools, projectPath: nil) == nil)
         #expect(
             shown.unreachable(tools: ["secret(ZABBIX_TOKEN)"], projectPath: Self.shop)?.connection
                 == "ZABBIX_TOKEN"
         )
+    }
+
+    @Test("An agent of a project files a connection only into a folder bound to no one or to its project")
+    func filing() {
+        var shown = snapshot()
+        shown.bindings = shown.bindings.binding(folder: "ops", to: ConnectionBinding(projects: [Self.shop]))
+        let primrose = ConnectionReach.filing(at: URL(filePath: Self.primrose + "/", directoryHint: .isDirectory))
+        #expect(shown.reaches(folder: "primrose", as: primrose))
+        #expect(shown.reaches(folder: "empty", as: primrose))
+        #expect(!shown.reaches(folder: "ops", as: primrose))
     }
 
     @Test("Bindings follow renames of connections and of their folder")
@@ -103,39 +112,65 @@ struct ConnectionReachTests {
         #expect(bindings.folder("primrose").isEmpty)
     }
 
-    @Test("Two plain secrets of one name clash only for the agents both reach, and those get neither")
-    func envClashes() {
+    /// The snapshot with primrose.ZABBIX_TOKEN and primrose.ANTHROPIC_API_KEY in the folder primrose, and
+    /// ANTHROPIC_API_KEY and HTTPS_PROXY bound to nobody.
+    private func snapshotOfSameNames() -> ConnectionsSnapshot {
         var shown = snapshot()
-        let shop = Connection(name: "ZABBIX_TOKEN", kind: .secret)
-        _ = shop
-        shown.entries.append(
-            ConnectionEntry(
-                name: "primrose.ZABBIX_TOKEN",
-                current: Connection(name: "primrose.ZABBIX_TOKEN", kind: .secret),
-                allowed: Connection(name: "primrose.ZABBIX_TOKEN", kind: .secret)
-            )
-        )
+        for name in ["primrose.ZABBIX_TOKEN", "primrose.ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY", "HTTPS_PROXY"] {
+            let secret = Connection(name: name, kind: .secret)
+            shown.entries.append(ConnectionEntry(name: name, current: secret, allowed: secret))
+        }
+        return shown
+    }
+
+    @Test("Two plain secrets of one name clash for the projects both are bound to and for Scratch; those get neither")
+    func envClashes() {
+        let shown = snapshotOfSameNames()
         let clashes = shown.envClashes(of: "ZABBIX_TOKEN")
         #expect(clashes.map(\.other) == ["primrose.ZABBIX_TOKEN"])
-        #expect(clashes.first?.agents == ConnectionBinding(projects: [Self.primrose]))
+        #expect(clashes.first?.projects == [Self.primrose])
+        #expect(clashes.first?.scratch == true)
         #expect(shown.envClashes(of: "DEPLOY_TOKEN").isEmpty)
 
         let primrose = ConnectionEnv.pick(shown.envSecrets, for: .project(Self.primrose), by: ConnectionReach.key)
-        #expect(primrose.connections == ["DB_PASSWORD": "primrose.DB_PASSWORD"])
+        #expect(
+            primrose.connections == [
+                "DB_PASSWORD": "primrose.DB_PASSWORD", "ANTHROPIC_API_KEY": "primrose.ANTHROPIC_API_KEY",
+            ]
+        )
         #expect(primrose.clashes == ["ZABBIX_TOKEN": ["ZABBIX_TOKEN", "primrose.ZABBIX_TOKEN"]])
-        let scratch = ConnectionEnv.pick(shown.envSecrets, for: .scratch, by: ConnectionReach.key)
-        #expect(scratch.connections == ["ZABBIX_TOKEN": "ZABBIX_TOKEN"])
-        #expect(scratch.clashes.isEmpty)
         let shopAgents = ConnectionEnv.pick(shown.envSecrets, for: .project(Self.shop), by: ConnectionReach.key)
         #expect(shopAgents.connections.isEmpty)
     }
 
-    @Test("A binding's words read back, a root and Scratch apart")
+    @Test("Scratch gets every plain secret but those Claude Code keeps for itself; two of one name, neither")
+    func scratchSecrets() {
+        let shown = snapshotOfSameNames()
+        let scratch = ConnectionEnv.pick(shown.envSecrets, for: .scratch, by: ConnectionReach.key)
+        #expect(scratch.connections == ["DEPLOY_TOKEN": "DEPLOY_TOKEN", "DB_PASSWORD": "primrose.DB_PASSWORD"])
+        #expect(scratch.clashes == ["ZABBIX_TOKEN": ["ZABBIX_TOKEN", "primrose.ZABBIX_TOKEN"]])
+        #expect(shown.envClashes(of: "ANTHROPIC_API_KEY").isEmpty)
+        #expect(shown.envClashes(of: "primrose.ANTHROPIC_API_KEY").isEmpty)
+        #expect(!ConnectionEnv.reachesScratch("CLAUDE_CONFIG_DIR"))
+        #expect(!ConnectionEnv.reachesScratch("https_proxy"))
+        #expect(ConnectionEnv.reachesScratch("ZABBIX_TOKEN"))
+        #expect(!ConnectionEnv.reachesScratch("ANTHROPIC_BASE_URL"))
+        #expect(!ConnectionEnv.reachesScratch("CLAUDE_CODE_USE_BEDROCK"))
+        #expect(!ConnectionEnv.reachesScratch("CLAUDE_CODE_OAUTH_TOKEN"))
+        #expect(ConnectionEnv.reachesScratch("AWS_ACCESS_KEY_ID"))
+        #expect(ConnectionEnv.reachesScratch("GOOGLE_APPLICATION_CREDENTIALS"))
+    }
+
+    @Test("A binding's words read back; an old word of Scratch reads and is gone")
     func words() throws {
-        let binding = ConnectionBinding(projects: [Self.shop, Self.primrose], scratch: true)
-        #expect(binding.words == [Self.primrose, Self.shop, "scratch"])
+        let binding = ConnectionBinding(projects: [Self.shop, Self.primrose])
+        #expect(binding.words == [Self.primrose, Self.shop])
         let again = try JSONDecoder().decode(ConnectionBinding.self, from: JSONEncoder().encode(binding))
         #expect(again == binding)
-        #expect(ConnectionBinding(words: ["relative", "scratch"]) == ConnectionBinding(scratch: true))
+        let old = ConnectionBinding(words: ["relative", "scratch", Self.shop])
+        #expect(old == ConnectionBinding(projects: [Self.shop]))
+        let file = #"{"folders":{"ops":["scratch"]},"connections":{"tracker":["scratch",""# + Self.shop + #""]}}"#
+        let read = try JSONDecoder().decode(ConnectionBindings.self, from: Data(file.utf8))
+        #expect(read == ConnectionBindings(connections: ["tracker": ConnectionBinding(projects: [Self.shop])]))
     }
 }

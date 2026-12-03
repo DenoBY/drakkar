@@ -177,6 +177,17 @@ package enum AgentKind: String, Sendable, Hashable, Codable, CaseIterable {
         }
     }
 
+    /// Returns whether the program keeps the variable `name` for itself.
+    ///
+    /// A value of it from elsewhere would change how the program signs in, works or reaches the network. A shell keeps
+    /// none.
+    package func ownsVariable(_ name: String) -> Bool {
+        switch self {
+        case .claude: ClaudeHeadlessEnvironment.isOwn(name)
+        case .shell: false
+        }
+    }
+
     /// The mark before its name in Drakkar's interface: `✻` for claude, `❯` for a shell.
     package var mark: String {
         switch self {

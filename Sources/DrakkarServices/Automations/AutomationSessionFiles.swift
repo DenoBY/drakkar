@@ -20,7 +20,7 @@ package enum AutomationAgentServers {
     /// - Parameters:
     ///   - automation: The automation.
     ///   - connections: The connections.
-    /// - Throws: `ConnectionRefusal.boundElsewhere` for the first one.
+    /// - Throws: `ConnectionRefusal.notBoundToProject` for the first one.
     package static func checkReach(
         of automation: Automation,
         connections: ConnectionsConfig

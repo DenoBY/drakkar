@@ -15,10 +15,8 @@ struct ProjectChoiceListTests {
         }
     }
 
-    private static let scratch = ProjectChoice(id: "scratch", name: "Scratch")
-
     private static func several(grey: Set<String> = []) -> ProjectChoiceList {
-        ProjectChoiceList(mode: .multiple(header: "BOUND TO"), projects: projects(grey: grey), pinned: scratch)
+        ProjectChoiceList(mode: .multiple(header: "BOUND TO"), projects: projects(grey: grey), pinned: nil)
     }
 
     private static func one(chosen: String?) -> ProjectChoiceList {
@@ -29,23 +27,23 @@ struct ProjectChoiceListTests {
         )
     }
 
-    @Test("Several opens with nothing lit, Scratch last; one opens with the chosen lit, No project first")
+    @Test("Several opens with nothing lit, only the projects; one opens with the chosen lit, No project first")
     func opening() {
         let several = Self.several()
         #expect(several.lit == nil)
-        #expect(several.rows.last?.name == "Scratch")
+        #expect(several.rows.map(\.name) == Self.names)
         #expect(Self.one(chosen: "Shop").lit == "/p/Shop")
         let none = Self.one(chosen: nil)
         #expect(none.lit == "")
         #expect(none.rows.first?.name == "No project")
     }
 
-    @Test("The filter keeps names holding it, case aside; Scratch and No project stay, the first match lit")
+    @Test("The filter keeps names holding it, case aside; No project stays, the first match lit")
     func filter() {
         var several = Self.several()
         several.filter("RA")
         #expect(several.shown.map(\.name) == ["drakkar", "rad-connector", "radar-reports"])
-        #expect(several.rows.map(\.name) == ["drakkar", "rad-connector", "radar-reports", "Scratch"])
+        #expect(several.rows.map(\.name) == ["drakkar", "rad-connector", "radar-reports"])
         #expect(several.lit == "/p/drakkar")
         var one = Self.one(chosen: "Shop")
         one.filter("rad")
@@ -70,7 +68,7 @@ struct ProjectChoiceListTests {
         several.move(by: -1)
         #expect(several.lit == "/p/radar-reports")
         several.move(by: 1)
-        #expect(several.lit == "scratch")
+        #expect(several.lit == "/p/radar-reports")
     }
 
     @Test("↓ from none lights the first row, ↑ the last; the arrows stop at the ends")
@@ -82,9 +80,9 @@ struct ProjectChoiceListTests {
         #expect(several.lit == "/p/drakkar")
         var last = Self.several()
         last.move(by: -1)
-        #expect(last.lit == "scratch")
+        #expect(last.lit == "/p/Shop")
         last.move(by: 1)
-        #expect(last.lit == "scratch")
+        #expect(last.lit == "/p/Shop")
         var one = Self.one(chosen: nil)
         one.move(by: 1)
         #expect(one.lit == "/p/drakkar")
@@ -117,11 +115,11 @@ struct ProjectChoiceListTests {
         var several = Self.several()
         several.filter("rad")
         several.move(by: 1)
-        several.update(projects: Self.projects(ticked: ["radar-reports"]), pinned: Self.scratch)
+        several.update(projects: Self.projects(ticked: ["radar-reports"]), pinned: nil)
         #expect(several.query == "rad")
         #expect(several.lit == "/p/radar-reports")
         #expect(several.shown.filter(\.isTicked).map(\.name) == ["radar-reports"])
-        several.update(projects: [], pinned: Self.scratch)
+        several.update(projects: [], pinned: nil)
         #expect(several.lit == nil)
     }
 
@@ -151,7 +149,7 @@ struct ProjectChoiceMenuTests {
     private func show(
         _ mode: ProjectChoiceMode,
         projects: [ProjectChoice],
-        pinned: ProjectChoice,
+        pinned: ProjectChoice?,
         picked: @escaping (String) -> Void = { _ in }
     ) -> ProjectChoiceMenu {
         let menu = ProjectChoiceMenu(
@@ -185,29 +183,20 @@ struct ProjectChoiceMenuTests {
 
     @Test("A project's row is as wide as the list, its note inside the menu")
     func rowsFitTheList() throws {
-        let menu = show(
-            .multiple(header: "BOUND TO"),
-            projects: Self.choices(count: 3),
-            pinned: ProjectChoice(id: "scratch", name: "Scratch")
-        )
+        let menu = show(.multiple(header: "BOUND TO"), projects: Self.choices(count: 3), pinned: nil)
         let scroll = try #require(Self.subtree(menu).compactMap { $0 as? NSScrollView }.first)
         let rows = Self.rows(of: menu).filter { $0.isDescendant(of: scroll) }
         #expect(rows.count == 3)
         #expect(rows.allSatisfy { $0.frame.width == 260 - DesignTokens.Space.s6 * 2 })
     }
 
-    @Test("Ten projects in sight, the rest scroll; the field, BOUND TO and Scratch stay outside the list")
+    @Test("Ten projects in sight, the rest scroll; the field and BOUND TO stay outside the list, no row under it")
     func tenRowsScroll() throws {
-        let menu = show(
-            .multiple(header: "BOUND TO"),
-            projects: Self.choices(count: 25),
-            pinned: ProjectChoice(id: "scratch", name: "Scratch")
-        )
+        let menu = show(.multiple(header: "BOUND TO"), projects: Self.choices(count: 25), pinned: nil)
         let scroll = try #require(Self.subtree(menu).compactMap { $0 as? NSScrollView }.first)
         #expect(scroll.frame.height == Metrics.menuRowHeight * 10)
-        let scratch = try #require(Self.rows(of: menu).first { $0.item.title == "Scratch" })
-        #expect(!scratch.isDescendant(of: scroll))
-        #expect(scratch.frame.minY > scroll.frame.maxY)
+        #expect(Self.rows(of: menu).allSatisfy { $0.isDescendant(of: scroll) })
+        #expect(menu.frame.height - scroll.frame.maxY < Metrics.menuRowHeight, "\(menu.frame) \(scroll.frame)")
         #expect(try Self.field(of: menu).placeholderAttributedString?.string == "Filter projects…")
         #expect(Self.subtree(menu).contains { $0 is MenuHeaderView })
         #expect(Self.rows(of: menu).allSatisfy { !$0.isLit })
@@ -239,11 +228,9 @@ struct ProjectChoiceMenuTests {
     @Test("Several: a click ticks and the menu stays; ↵ ticks the lit row")
     func severalStays() throws {
         var picked: [String] = []
-        let menu = show(
-            .multiple(header: "BOUND TO"),
-            projects: Self.choices(count: 3),
-            pinned: ProjectChoice(id: "scratch", name: "Scratch")
-        ) { picked.append($0) }
+        let menu = show(.multiple(header: "BOUND TO"), projects: Self.choices(count: 3), pinned: nil) {
+            picked.append($0)
+        }
         let second = try #require(Self.rows(of: menu).first { $0.item.title == "project-2" })
         #expect(second.accessibilityPerformPress())
         #expect(menu.superview != nil)

@@ -16,7 +16,7 @@ struct ConnectionCatalogStoreTests {
         Connection(name: name, kind: .ssh(SSHServer(host: "10.0.0.1", user: "deploy", key: .file("~/.ssh/id_ed25519"))))
     }
 
-    @Test("Only what is bound to the agent's project, or to Scratch for Scratch's, by name and kind")
+    @Test("A project's agent: only what is bound to its project; Scratch's: every one; by name and kind")
     func boundOnly() async throws {
         let fixture = try AutomationsFixture()
         let store = fixture.connections
@@ -27,7 +27,6 @@ struct ConnectionCatalogStoreTests {
         try await store.bind(connection: "prod", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
         try await store.bind(connection: "tracker", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
         try await store.bind(connection: "TOKEN", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
-        try await store.bind(connection: "landing", to: ConnectionBinding(scratch: true), notifying: false)
 
         #expect(
             store.catalog(ofProjectAt: Self.shop) == [
@@ -36,13 +35,40 @@ struct ConnectionCatalogStoreTests {
                 ConnectionCatalog.Entry(name: "TOKEN", kind: .secret),
             ]
         )
-        #expect(store.catalog(for: .scratch) == [ConnectionCatalog.Entry(name: "landing", kind: .ssh)])
+        #expect(
+            Set(store.catalog(for: .scratch)) == [
+                ConnectionCatalog.Entry(name: "prod", kind: .ssh),
+                ConnectionCatalog.Entry(name: "landing", kind: .ssh),
+                ConnectionCatalog.Entry(name: "tracker", kind: .mcp),
+                ConnectionCatalog.Entry(name: "TOKEN", kind: .secret),
+            ]
+        )
         #expect(store.catalog(ofProjectAt: "/Users/dev/Projects/other").isEmpty)
 
         let scratch = DrakkarTools.scratchInstructions(projects: "", connections: store.catalog(for: .scratch))
         #expect(scratch.contains("Connections of Scratch."))
-        #expect(scratch.hasSuffix("\n- landing (SSH)"))
+        #expect(scratch.contains("\n- landing (SSH)"))
         #expect(!scratch.contains("10.0.0.1"))
+        store.stop()
+    }
+
+    @Test("Scratch's agent starts without a secret Keychain would ask for, and no dialog; a project's agent asks")
+    func scratchReadsQuietly() async throws {
+        let fixture = try AutomationsFixture()
+        let store = fixture.connections
+        for name in ["HELD", "FREE"] {
+            try await store.save(try Connection.secret(name: name), replacing: nil)
+            try await store.setValue("\(name)-value", for: name, in: name)
+        }
+        try await store.bind(connection: "HELD", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
+        try await store.bind(connection: "FREE", to: ConnectionBinding(projects: [Self.shop]), notifying: false)
+        fixture.keychain.needDialog(for: "HELD/HELD")
+
+        #expect(await store.agentEnvironment(for: .scratch) == ["FREE": "FREE-value"])
+        #expect(fixture.keychain.dialogs.isEmpty)
+        let shop = await store.agentEnvironment(for: .project(Self.shop))
+        #expect(shop == ["FREE": "FREE-value", "HELD": "HELD-value"])
+        #expect(fixture.keychain.dialogs == ["HELD/HELD"])
         store.stop()
     }
 

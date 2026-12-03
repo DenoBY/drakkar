@@ -189,7 +189,8 @@ struct AutomationToolBrokerTests {
         }
         try await config.bind(connection: "UNUSED", to: own)
         try await config.bind(connection: "USED", to: own)
-        try await config.bind(connection: "SHARED", to: ConnectionBinding(projects: [setup.root], scratch: true))
+        let sharedBinding = ConnectionBinding(projects: [setup.root, "/Users/dev/Projects/zebra"])
+        try await config.bind(connection: "SHARED", to: sharedBinding)
         await store.refresh()
         _ = try await setup.fixture.automations.create(
             Automation(id: UUID(), name: "Morning", projectPath: setup.root, tools: ["secret(USED)"]),
@@ -224,6 +225,28 @@ struct AutomationToolBrokerTests {
         #expect(!free.isError, "\(free.text)")
         #expect(store.entry(named: "UNUSED") == nil)
         #expect(store.canUndoDelete("UNUSED"))
+    }
+
+    @Test("Scratch lists and calls a connection bound only to another project; of one there is not, it is told so")
+    func scratchReachesEveryConnection() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        try await store.save(try Connection.secret(name: "ZEBRA_TOKEN"), replacing: nil)
+        let zebra = ConnectionBinding(projects: ["/Users/dev/Projects/zebra"])
+        try await store.bind(connection: "ZEBRA_TOKEN", to: zebra, notifying: false)
+
+        let listed = await setup.call(AutomationMCPTools.connectionList, agent: setup.scratchAgent)
+        let names = try json(listed)["connections"]?.arrayValue?.compactMap { $0["connection"]?.stringValue }
+        #expect(names == ["ZEBRA_TOKEN"], "\(listed.text)")
+        let call: [String: JSONValue] = ["connection": "ZEBRA_TOKEN", "tool": "x"]
+        let called = await setup.call(AutomationMCPTools.connectionCall, call, agent: setup.scratchAgent)
+        #expect(called.isError && called.text.contains("$ZEBRA_TOKEN"), "\(called.text)")
+        let nope: [String: JSONValue] = ["connection": "NOPE", "tool": "x"]
+        let missing = await setup.call(AutomationMCPTools.connectionCall, nope, agent: setup.scratchAgent)
+        #expect(missing.isError && missing.text == "There is no connection NOPE here.", "\(missing.text)")
+
+        let own = await setup.call(AutomationMCPTools.connectionCall, call, agent: setup.mainAgent)
+        #expect(own.text == "ZEBRA_TOKEN is not one of this project's connections: connection_list shows them.")
     }
 
     @Test("A pane Drakkar does not know gets no tools and an error from every tool")

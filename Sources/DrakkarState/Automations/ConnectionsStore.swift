@@ -99,9 +99,12 @@ package final class ConnectionsStore {
         services?.gateway
     }
 
-    /// The plain secrets the agents of `target` start with, by variable: those bound to it, none of two that clash.
+    /// The plain secrets the agents of `target` start with, by variable: those bound to its project, every one the
+    /// agent lets in for Scratch (``ConnectionEnv/reachesScratch(_:)``); none of two that clash.
     ///
-    /// A value Keychain can't give is left out, with a line in the log; the agent starts without it.
+    /// A value Keychain can't give is left out, with a line in the log; the agent starts without it. Scratch reads
+    /// without Keychain's dialogs: it takes every secret, and a dialog for each one this build may not read yet would
+    /// stand between the user and Scratch.
     ///
     /// - Parameter target: The project, by root, or Scratch.
     /// - Returns: The values by variable.
@@ -111,6 +114,16 @@ package final class ConnectionsStore {
         var environment: [String: String] = [:]
         for (variable, name) in pick.connections {
             guard let connection = snapshot.entry(named: name)?.allowed else { continue }
+            if target == .scratch {
+                do throws(KeychainError) {
+                    let secret = connection.shortName
+                    let values = try await config.secrets.values(of: [secret], in: connection.name, asking: false)
+                    if let value = values[secret] { environment[variable] = value }
+                } catch {
+                    Self.log.error("A secret stays out of Scratch", detail: "\(name): \(error.description)")
+                }
+                continue
+            }
             do throws(ConnectionRefusal) {
                 if let value = try await config.secrets.select(for: connection).values[connection.shortName] {
                     environment[variable] = value
@@ -123,7 +136,7 @@ package final class ConnectionsStore {
     }
 
     /// The plain secrets `automation` turned on in Tools, by variable, as a session that goes on from its run gets them;
-    /// none of two that clash, and none bound only to others than its project.
+    /// none of two that clash, and for one of a project none not bound to it.
     package func automationEnvironment(of automation: Automation) async -> [String: String] {
         guard let config = services?.connections else { return [:] }
         let reach = ConnectionReach.project(automation.projectPath)
@@ -186,12 +199,17 @@ package final class ConnectionsStore {
     /// the automation no longer uses it.
     ///
     /// - Parameter automation: The automation.
-    /// - Returns: `connection tracker deleted`, or `primrose.landing is bound to Primrose and Scratch`.
+    /// - Returns: `connection tracker deleted`, `primrose.landing is bound to Primrose and Shop`, or
+    ///   `ZABBIX_TOKEN isn't bound to Primrose` for one bound to no one.
     package func stopReason(of automation: Automation) -> String? {
         guard isRead else { return nil }
         if let missing = missingConnection(of: automation) { return "connection \(missing) deleted" }
-        let bound = snapshot.unreachable(tools: automation.tools, projectPath: automation.projectPath)
-        return bound.map { "\($0.connection) is bound to \(Self.sentence(bindingNames(of: $0.binding)))" }
+        guard let bound = snapshot.unreachable(tools: automation.tools, projectPath: automation.projectPath),
+            let project = automation.projectPath
+        else { return nil }
+        let names = bindingNames(of: bound.binding)
+        guard !names.isEmpty else { return "\(bound.connection) isn't bound to \(projectName(at: project))" }
+        return "\(bound.connection) is bound to \(Self.sentence(names))"
     }
 
     /// The name of the project at `path`, as its tab shows it.
@@ -230,18 +248,18 @@ package final class ConnectionsStore {
         return losing
     }
 
-    /// The names of the projects and of Scratch `binding` holds, as the page lists them: the projects in the order of
-    /// the tabs, a project not open by its folder's name, Scratch last.
+    /// The names of the projects `binding` holds, as the page lists them: in the order of the tabs, a project not open
+    /// by its folder's name.
     package func bindingNames(of binding: ConnectionBinding) -> [String] {
         let open = (app?.projects ?? []).compactMap { ConnectionReach.key(Self.projectPath(of: $0.project.root)) }
         let rank = Dictionary(open.enumerated().map { ($1, $0) }) { first, _ in first }
         let projects = binding.projects.compactMap(ConnectionReach.key).sorted { one, other in
             (rank[one] ?? Int.max, projectName(at: one)) < (rank[other] ?? Int.max, projectName(at: other))
         }
-        return projects.map(projectName(at:)) + (binding.scratch ? [Self.scratchName] : [])
+        return projects.map(projectName(at:))
     }
 
-    /// What the page calls Scratch among the projects of a binding.
+    /// What the page calls Scratch.
     package static let scratchName = "Scratch"
 
     /// The folder of the project at `root` as automations and bindings keep it.
@@ -1309,12 +1327,12 @@ package final class ConnectionsStore {
         }
     }
 
-    /// Binds a folder to the agents of projects and of Scratch, from the next call of an agent and the next run on; a
+    /// Binds a folder to the agents of projects, from the next call of an agent and the next run on; a
     /// run under way ends with what it started with, and an agent gets a secret when it starts.
     ///
     /// - Parameters:
     ///   - folder: The folder.
-    ///   - binding: Its projects, by folder, and Scratch.
+    ///   - binding: Its projects, by folder.
     ///   - notifying: Whether a notice with Undo tells of the automations it stopped; Undo itself tells nothing.
     /// - Returns: The automations it stopped, by name.
     /// - Throws: `AutomationActionError.refused`.
@@ -1327,7 +1345,7 @@ package final class ConnectionsStore {
         try await bind(.folder(folder), to: binding, notifying: notifying)
     }
 
-    /// Binds a connection to the agents of projects and of Scratch beside its folder's, as ``bind(folder:to:notifying:)``.
+    /// Binds a connection to the agents of projects beside its folder's, as ``bind(folder:to:notifying:)``.
     @discardableResult
     package func bind(
         connection: String,

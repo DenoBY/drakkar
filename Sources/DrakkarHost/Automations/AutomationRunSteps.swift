@@ -188,7 +188,7 @@ struct AutomationRunSteps: Sendable {
         }
     }
 
-    /// Refuses the run when it takes a connection of a folder bound to another project: nothing of it starts.
+    /// Refuses the run when it takes a connection not bound to its project: nothing of it starts.
     private func checkReach(of automation: Automation) async throws {
         do throws(AutomationConnectionRefusal) {
             try await parts.connections.checkReach(of: automation)

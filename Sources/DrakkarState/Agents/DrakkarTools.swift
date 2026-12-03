@@ -53,7 +53,7 @@ final class DrakkarTools: MCPToolHandler {
         )
     }
 
-    /// What the agent of Scratch should know about its place in Drakkar, with the connections bound to Scratch.
+    /// What the agent of Scratch should know about its place in Drakkar, with the connections it has: every one.
     static func scratchInstructions(projects: String, connections: [ConnectionCatalog.Entry]) -> String {
         let lines = [
             "You are running inside Drakkar, in Scratch: away from any project, so there is no \"this project\" here "

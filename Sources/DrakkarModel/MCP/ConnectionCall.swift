@@ -9,8 +9,8 @@
 /// Its folder is where an SSH connection's file tools copy to and from, beside the temporary folders; `nil` copies
 /// nothing.
 package enum ConnectionCaller: Sendable, Hashable {
-    /// An agent of a project, by its root on the machine, or of Scratch: what is bound to it; and the folder of its
-    /// task.
+    /// An agent of a project, by its root on the machine, which reaches what is bound to it, or of Scratch, which
+    /// reaches every connection; and the folder of its task.
     case agent(ConnectionTarget, folder: String? = nil)
     /// The agent of an automation's run: the tools the automation turned on, each `<connection>.<tool>`; and the
     /// automation's `data/`.
@@ -82,7 +82,8 @@ package enum ConnectionCallTool {
     package static func definition(isAutomation: Bool = false) -> MCPTool {
         let whose =
             isAutomation
-            ? "a tool this automation turned on" : "a tool of a connection bound to your project or to Scratch"
+            ? "a tool this automation turned on"
+            : "a tool of a connection \(AutomationMCPTools.connectionList) shows you"
         return MCPTool(
             name: name,
             description: "Call \(whose): an MCP server's tool, or exec, download or upload of an SSH host. Drakkar "
@@ -141,9 +142,15 @@ package enum ConnectionCallTool {
         return .success(Request(connection: connection, tool: tool, arguments: toolArguments))
     }
 
-    /// The refusal of a connection the caller may not reach, which names nothing of whose it is.
-    package static func notYours(_ connection: String, isAutomation: Bool = false) -> ConnectionCallRefusal {
-        let whose = isAutomation ? "turned on for this automation" : "one of this project's connections"
+    /// The refusal of a connection `caller` may not reach, which names nothing of whose it is; for Scratch, which
+    /// reaches every one, of a connection there is not.
+    package static func notYours(_ connection: String, of caller: ConnectionCaller) -> ConnectionCallRefusal {
+        let whose: String
+        switch caller {
+        case .agent(.scratch, _): return ConnectionCallRefusal("There is no connection \(connection) here.")
+        case .agent(.project, _): whose = "one of this project's connections"
+        case .automation: whose = "turned on for this automation"
+        }
         return ConnectionCallRefusal(
             "\(connection) is not \(whose): \(AutomationMCPTools.connectionList) shows them."
         )

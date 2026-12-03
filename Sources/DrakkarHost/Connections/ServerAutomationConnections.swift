@@ -66,7 +66,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
         var name: String
         var kind: Kind
-        /// The agents it goes to: the roots here of its projects, and Scratch.
+        /// The agents of the projects it goes to, by their roots here; Scratch's get every one.
         var binding: ConnectionBinding
 
         /// The folder it is in, `nil` for the top level: `primrose` of `primrose.landing`.
@@ -89,10 +89,10 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             }
         }
 
-        /// Whether an automation of the project at `projectPath` may take it: one bound to no one, or to its project.
+        /// Whether an automation of the project at `projectPath` may take it: one bound to its project; any for one of
+        /// no project.
         func reaches(_ projectPath: String?) -> Bool {
-            guard !binding.isEmpty else { return true }
-            guard let projectPath else { return false }
+            guard let projectPath else { return true }
             return binding.includes(.project(projectPath), by: SyncedConnection.rootKey)
         }
 
@@ -154,7 +154,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         Set(kept.values.compactMap(\.folder))
     }
 
-    /// The first connection the automation names that it cannot have: gone, bound only to others, or SSH without a
+    /// The first connection the automation names that it cannot have: gone, not bound to its project, or SSH without a
     /// key on this server.
     private func refusal(of automation: Automation, in kept: [String: Kept]) -> AutomationConnectionRefusal? {
         for name in automation.connectionNames(folders: Self.folders(of: kept)) {
@@ -162,7 +162,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
                 return AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
             }
             guard connection.reaches(automation.projectPath) else {
-                return AutomationConnectionRefusal("\(name) is bound to another project")
+                return AutomationConnectionRefusal("\(name) isn't bound to this automation's project")
             }
             if case .ssh(let target) = connection.kind, target.keyPath == nil { return Self.noKey(name, target) }
         }
@@ -486,7 +486,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         }
     }
 
-    /// The plain secrets the agents of `target` start with, by variable: those bound to it, none of two that clash.
+    /// The plain secrets the agents of `target` start with, by variable: those bound to its project, every one
+    /// ``ConnectionEnv/reachesScratch(_:)`` lets in for Scratch; none of two that clash.
     ///
     /// - Parameter target: The project, by its root here, or Scratch.
     /// - Returns: The values by variable; a value that does not read is left out.

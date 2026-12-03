@@ -180,12 +180,12 @@ package actor MacConnectionGateway: ConnectionGateway {
         switch caller {
         case .agent(let target, _):
             guard snapshot.entry(named: connection) != nil, snapshot.reaches(connection, as: .agent(target)) else {
-                throw ConnectionCallTool.notYours(connection)
+                throw ConnectionCallTool.notYours(connection, of: caller)
             }
         case .automation(let tools, _):
             let prefix = "\(connection)."
             guard snapshot.entry(named: connection) != nil, tools.contains(where: { $0.hasPrefix(prefix) }) else {
-                throw ConnectionCallTool.notYours(connection, isAutomation: true)
+                throw ConnectionCallTool.notYours(connection, of: caller)
             }
             if let tool, !ConnectionCallTool.isOn(connection, tool, in: tools) {
                 throw ConnectionCallTool.toolOff(connection, tool)
