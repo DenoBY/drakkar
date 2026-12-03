@@ -21,6 +21,8 @@ struct Scenario {
     let launches: Int
     /// Whether it connects a Linux server: `Scripts/scenarios.sh` starts one for it (`Scripts/scenario_server.sh`).
     let needsServer: Bool
+    /// Whether the app looks like the official build (``OfficialBuildLook``): pictures for the website.
+    let looksOfficial: Bool
     /// How long the whole run may take, ``ScenarioRun/timeLimit`` when `nil`.
     ///
     /// Only a tool that waits for real agents (``Scenarios/tools``) takes longer.
@@ -35,6 +37,7 @@ struct Scenario {
         interfaceFontSize: Double? = nil,
         launches: Int = 1,
         needsServer: Bool = false,
+        looksOfficial: Bool = false,
         timeLimit: Duration? = nil,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
@@ -48,6 +51,7 @@ struct Scenario {
         self.interfaceFontSize = interfaceFontSize
         self.launches = max(1, launches)
         self.needsServer = needsServer
+        self.looksOfficial = looksOfficial
         self.timeLimit = timeLimit
         self.body = body
     }

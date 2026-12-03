@@ -417,6 +417,7 @@ enum SiteShotsScenario {
             + "settings, agents' copies, find in a terminal and the status bar (Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
+        looksOfficial: true,
         timeLimit: .seconds(1800)
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }

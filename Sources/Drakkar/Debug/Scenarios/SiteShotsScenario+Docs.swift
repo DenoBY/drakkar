@@ -67,6 +67,8 @@ extension SiteShotsScenario {
         }
         .inWindow { _, s in try s.ui.settingsWindow() },
         Shot.still("servers-machines") { site, s in
+            // The history's steps finish the server's setup; a run without them finishes it here.
+            if !takes("notifications-history") { try await finishServerSetup(s: s) }
             try await openSettings(at: "Machines", site, s: s)
             try await showServer(s: s)
         }

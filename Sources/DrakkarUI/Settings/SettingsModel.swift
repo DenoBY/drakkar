@@ -140,6 +140,11 @@ package final class SettingsModel {
     @ObservationIgnored package var flowsFolder: URL?
     /// The `automations/` folder, for the status bar of Settings › Automations.
     @ObservationIgnored package var automationsFolder: URL?
+    #if DEBUG
+        /// The status bar's path as a picture for the website shows it, the files staying where they are; `nil` shows
+        /// it as is.
+        @ObservationIgnored package var shownPath: ((String) -> String)?
+    #endif
     /// Plays a notification sound once, as Settings › Notifications does when one is picked.
     @ObservationIgnored package var playSound: ((NotificationSound) -> Void)?
     /// What Settings › Flows shows: the flow, the open line, the dialogs.
@@ -345,18 +350,24 @@ package final class SettingsModel {
     /// The status bar's path: `lsp.json` on Languages, the `flows/` folder on Flows, the settings
     /// file elsewhere.
     var footerPath: String {
-        switch page {
-        case .languages: (languages.userConfigPath as NSString).abbreviatingWithTildeInPath
-        case .flows:
-            flowsFolder.map {
-                ($0.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+        let path =
+            switch page {
+            case .languages: (languages.userConfigPath as NSString).abbreviatingWithTildeInPath
+            case .flows:
+                flowsFolder.map {
+                    ($0.standardizedFileURL.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
+                }
+                .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
+            case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
+            case .machines: (settingsPath as NSString).deletingLastPathComponent + "/machines.json"
+            case .automations: automationsFooterPath
+            default: settingsPath
             }
-            .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
-        case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
-        case .machines: (settingsPath as NSString).deletingLastPathComponent + "/machines.json"
-        case .automations: automationsFooterPath
-        default: settingsPath
-        }
+        #if DEBUG
+            return shownPath?(path) ?? path
+        #else
+            return path
+        #endif
     }
 
     // MARK: - Shortcuts

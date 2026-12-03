@@ -41,6 +41,11 @@ struct LaunchEnvironment {
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
     /// Where the passwords of the agents' proxies go: the user's Keychain, or a scenario's memory.
     var proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .allowed)
+    #if DEBUG
+        /// The official build's version, updater and data folder as the website's pictures show them; `nil` shows the
+        /// build it is.
+        var officialLook: OfficialBuildLook?
+    #endif
 
     /// The user's launch on the data folder `folder`.
     static func user(folder: AppSupportFolder) -> LaunchEnvironment {
@@ -82,6 +87,14 @@ struct LaunchEnvironment {
             )
         }
     #endif
+
+    /// The updater and the version the app shows: `sparkle` and `version`, or those of ``officialLook``.
+    func updater(sparkle: (any AppUpdater)?, version: String) -> (updater: (any AppUpdater)?, version: String) {
+        #if DEBUG
+            if let officialLook { return (officialLook.makeUpdater(), officialLook.version) }
+        #endif
+        return (sparkle, version)
+    }
 
     /// The home folder: `~/` of the Location setting and the `~` Welcome shows.
     var home: URL {

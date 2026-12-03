@@ -67,7 +67,13 @@ final class ScenarioRun {
         self.launch = launch
         self.takesShots = takesShots
         self.recorder = recorder
-        environment = .scenario(root: root.url, fakeClaude: fakeClaude)
+        var environment = LaunchEnvironment.scenario(root: root.url, fakeClaude: fakeClaude)
+        if scenario.looksOfficial {
+            environment.officialLook = OfficialBuildLook(folder: environment.folder)
+            // Its updater is the stand-in, which asks nobody.
+            environment.checksForUpdates = true
+        }
+        self.environment = environment
     }
 
     /// The run the environment asks for, with its root emptied; `nil` when it cannot run, after the

@@ -324,7 +324,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
         self.review = review
-        let updates = AppUpdates(updater: sparkle, currentVersion: Self.version, app: store)
+        let (updater, version) = environment.updater(sparkle: sparkle, version: Self.version)
+        let updates = AppUpdates(updater: updater, currentVersion: version, app: store)
         store.updates = updates
         let screens = AppScreens(
             store: store,
@@ -334,8 +335,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 scanner: SystemLanguageServerScanner(locator: locator, machine: thisMacServers)
             ),
             settingsPath: Self.displayPath(folder.file("settings.json")),
-            version: Self.version
+            version: version
         )
+        #if DEBUG
+            screens.settingsModel.shownPath = environment.officialLook?.shown
+        #endif
         screens.settingsModel.installInTerminal = { [weak coordinator] command in
             coordinator?.installInTerminal(command)
         }
@@ -352,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.welcome = WelcomeWindowController(
             welcome: welcome,
-            version: Self.version,
+            version: version,
             openFolder: { [weak coordinator] in coordinator?.openFolder() },
             openSettings: { [weak screens] in screens?.openSettings(page: nil) },
             machines: machines?.model
