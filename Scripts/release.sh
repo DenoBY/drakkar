@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds a release of Drakkar: the app stamped with the version and carrying drakkar-host for both CPUs, checked, put in
-# a .dmg and signed with the updates' EdDSA key. Prints the build's entry for the site's releases.ts and the command
-# that uploads the .dmg to R2; it uploads nothing itself.
+# a .dmg and signed with the updates' EdDSA key. Prints the build's entry for the site's releases.ts and the commands
+# that upload the .dmg to R2 and then delete the previous one (R2 keeps only the latest build); it changes nothing in R2
+# itself.
 #
 # Usage: Scripts/release.sh [--no-host] [--ed-key-file <file>] <version>
 #   <version>            x.y.z, the CFBundleVersion Sparkle compares
@@ -147,9 +148,13 @@ cat <<DONE
 
 Built $DMG ($BUILD).
 
-The build of the version's entry in the site's src/data/releases.ts:
+The build of the version's entry in the site's src/data/releases.ts (and drop build from the previous version's entry:
+R2 keeps only the latest build):
   build: { file: 'Drakkar-$VERSION.dmg', length: $length, edSignature: '$signature', minimumSystemVersion: '$minimum_system' }
 
 Upload it to R2 (wrangler logged in to the account of drakkar.run):
   npx wrangler r2 object put $BUCKET/Drakkar-$VERSION.dmg --file '$DMG' --content-type application/x-apple-diskimage --remote
+
+Once the site offers $VERSION (its appcast.xml names it), delete the previous build from R2:
+  npx wrangler r2 object delete $BUCKET/Drakkar-<previous version>.dmg --remote
 DONE
