@@ -1,15 +1,19 @@
 import DrakkarCore
 import DrakkarModel
 import DrakkarServices
+import DrakkarState
 import Foundation
 
 @testable import DrakkarUI
 
-/// A release feed whose latest release is the oldest: no update is offered.
-struct NoReleases: ReleaseFeed {
-    func latest() async throws(ReleaseFeedError) -> Release {
-        Release(version: "0.1.0", page: URL(filePath: "/"))
-    }
+/// An updater that never finds a newer version.
+final class NoUpdates: AppUpdater {
+    var onEvent: ((AppUpdaterEvent) -> Void)?
+    func start(automatic: Bool) {}
+    func setAutomatic(_ automatic: Bool) {}
+    func checkQuietly() { onEvent?(.upToDate) }
+    func checkShowingWindows() { onEvent?(.upToDate) }
+    func showUpdate() {}
 }
 
 /// A scan that finds no language servers.

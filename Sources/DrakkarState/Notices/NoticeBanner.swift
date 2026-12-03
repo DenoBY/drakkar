@@ -39,7 +39,7 @@ extension NoticeContent {
         case .agentFilesCarry(let carry):
             ("Synced files updated: \(carry.carry.carried.count)", AgentFileWording.carried(carry))
         case .welcome(let message): (message, nil)
-        case .update(let update): ("Drakkar \(update.version) is available", nil)
+        case .update(let update): (update.title, update.detail)
         case .gitAction(let report): (report.title, report.detail)
         case .projectsReport(let report): (report.title, report.lines.map(\.shown).joined(separator: "\n"))
         case .branchesDeleted(let result):

@@ -90,7 +90,7 @@ struct NotificationsPageTests {
         let app = AppStore(services: bench.store.services, thisMac: .inProcess())
         let model = SettingsModel(
             app: app,
-            updates: UpdateChecker(feed: NoReleases(), currentVersion: "0.1.0", app: app),
+            updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
             languages: LanguageServersStore(scanner: NoLanguageServers()),
             settingsPath: "~/settings.json"
         )

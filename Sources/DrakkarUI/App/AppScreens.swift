@@ -31,14 +31,14 @@ package final class AppScreens {
     ///
     /// - Parameters:
     ///   - store: The app state.
-    ///   - updates: The update check.
+    ///   - updates: The app's updates.
     ///   - terminalApp: Gets the terminal settings whenever they change.
     ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file as shown in the Settings window.
     ///   - version: The app version.
     package init(
         store: AppStore,
-        updates: UpdateChecker,
+        updates: AppUpdates,
         terminalApp: TerminalApp,
         languages: LanguageServersStore,
         settingsPath: String,

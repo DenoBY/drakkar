@@ -119,7 +119,7 @@ package enum NoticeContent: Sendable, Hashable {
     case agentFilesCarry(AgentFilesCarryNotice)
     /// A message of Welcome, such as a folder that is gone.
     case welcome(String)
-    /// A newer Drakkar is out.
+    /// A newer Drakkar is downloaded, or found and not downloaded.
     case update(AvailableUpdate)
     /// The outcome of a git action in one repository.
     case gitAction(GitActionReport)

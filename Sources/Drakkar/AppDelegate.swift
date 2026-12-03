@@ -19,7 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var badge: ObservationLoop?
     private var filesProvider: FilesWorkAreaProvider?
     private var screens: AppScreens?
-    private var updates: UpdateChecker?
+    private var updates: AppUpdates?
     private var review: ReviewCoordinator?
     /// This Drakkar's hold on its data folder, kept until it quits.
     private var instance: InstanceLock?
@@ -321,11 +321,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
         self.review = review
-        let updates = UpdateChecker(
-            feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
-            currentVersion: Self.version,
-            app: store
-        )
+        let updates = AppUpdates(updater: nil, currentVersion: Self.version, app: store)
+        store.updates = updates
         let screens = AppScreens(
             store: store,
             updates: updates,

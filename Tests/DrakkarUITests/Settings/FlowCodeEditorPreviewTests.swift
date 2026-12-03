@@ -450,7 +450,7 @@ struct FlowCodeEditorLinkTests {
         let app = AppStore(services: bench.store.services, thisMac: .inProcess())
         let model = SettingsModel(
             app: app,
-            updates: UpdateChecker(feed: FlowCodeEditorNoReleases(), currentVersion: "0.1.0", app: app),
+            updates: AppUpdates(updater: NoUpdates(), currentVersion: "0.1.0", app: app),
             languages: LanguageServersStore(scanner: FlowCodeEditorNoServers()),
             settingsPath: "settings.json"
         )
@@ -534,12 +534,6 @@ struct FlowCodeEditorLinkTests {
         let control = try #require(rig.modeSwitch)
         #expect(control.cycleKeys == "⌃⌘P")
         #expect(control.subviews.allSatisfy { $0.toolTip?.contains("⌃⌘P") == true })
-    }
-}
-
-private struct FlowCodeEditorNoReleases: ReleaseFeed {
-    func latest() async throws(ReleaseFeedError) -> Release {
-        Release(version: "0.1.0", page: URL(filePath: "/"))
     }
 }
 

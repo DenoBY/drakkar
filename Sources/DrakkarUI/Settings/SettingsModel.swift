@@ -122,7 +122,7 @@ package final class SettingsModel {
     private(set) var programs: [AgentKind: AgentCheck] = [:]
 
     @ObservationIgnored let app: AppStore
-    @ObservationIgnored let updates: UpdateChecker
+    @ObservationIgnored let updates: AppUpdates
     /// Where the settings are saved, for the status bar.
     @ObservationIgnored let settingsPath: String
     @ObservationIgnored let monospacedFonts: [String]
@@ -159,10 +159,10 @@ package final class SettingsModel {
     ///
     /// - Parameters:
     ///   - app: Settings are read from and saved through it.
-    ///   - updates: The update check, for Settings › General.
+    ///   - updates: The app's updates, for Settings › General.
     ///   - languages: The language servers, for Settings › Languages.
     ///   - settingsPath: The settings file, shown at the bottom.
-    package init(app: AppStore, updates: UpdateChecker, languages: LanguageServersStore, settingsPath: String) {
+    package init(app: AppStore, updates: AppUpdates, languages: LanguageServersStore, settingsPath: String) {
         self.app = app
         agentProxy = app.agentProxy
         flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames)

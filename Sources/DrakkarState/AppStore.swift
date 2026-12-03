@@ -295,6 +295,10 @@ package final class AppStore {
     ///
     /// The composition root sets it.
     @ObservationIgnored package weak var reviews: ReviewCenter?
+    /// The app's updates, for the links of their notices.
+    ///
+    /// The composition root sets it.
+    @ObservationIgnored package weak var updates: AppUpdates?
     /// The backlogs of the project roots, by normalized root (``backlog(for:)``).
     @ObservationIgnored var backlogs: [String: BacklogStore] = [:]
     /// The latest macOS banner of each run of an agent's backlog changes, by its replacement key: a change

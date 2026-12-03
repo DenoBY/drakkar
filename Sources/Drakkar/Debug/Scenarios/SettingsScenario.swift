@@ -44,7 +44,7 @@ enum SettingsScenario {
             "Sources/DrakkarUI/Settings/SettingsNotificationsPage.swift",
             "Sources/DrakkarUI/Settings/SettingsScratch.swift",
             "Sources/DrakkarState/App/LanguageServersStore.swift",
-            "Sources/DrakkarState/App/UpdateChecker.swift",
+            "Sources/DrakkarState/App/AppUpdates.swift",
             "Sources/DrakkarState/App/ThisMacAwake.swift",
             "Sources/DrakkarMachineLink/SettingsAwake.swift",
             "Sources/DrakkarUI/Machines/AwakeNow.swift",

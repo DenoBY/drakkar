@@ -161,11 +161,8 @@ final class AppScreensHarness {
             thisMac: thisMac
         )
         welcome = WelcomeStore(app: store, finder: HostProjectFinder(client: thisMac.client))
-        let updates = UpdateChecker(
-            feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
-            currentVersion: "0.1.0",
-            app: store
-        )
+        let updates = AppUpdates(updater: nil, currentVersion: "0.1.0", app: store)
+        store.updates = updates
         screens = AppScreens(
             store: store,
             updates: updates,

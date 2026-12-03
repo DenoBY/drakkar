@@ -409,10 +409,14 @@ struct SettingsPageView: View {
             }
             SettingsGroup(title: "UPDATES") {
                 SettingsRow(.updates, highlighted: lit(.updates)) {
-                    SettingsSwitch(text: "Check for updates automatically", isOn: settings.checkForUpdates) {
+                    // The updater follows the setting by itself; a build from source has no updater.
+                    SettingsSwitch(
+                        text: "Check for updates automatically",
+                        isOn: settings.checkForUpdates,
+                        isEnabled: !model.updates.isLocalBuild
+                    ) {
                         let enable = !settings.checkForUpdates
                         model.update { $0.checkForUpdates = enable }
-                        if enable { Task { await model.updates.check() } }
                     }
                     UpdateStatus(updates: model.updates).padding(.leading, SettingsMetrics.switchHintIndent)
                 }
@@ -717,33 +721,49 @@ struct SettingsPageView: View {
     }
 }
 
-/// `Drakkar 0.1.0 · up to date`, or the newer release with its link.
+/// `Drakkar 0.1.0 · up to date` with Check now, or what the updater does with the newer version and its link.
 private struct UpdateStatus: View {
-    var updates: UpdateChecker
+    var updates: AppUpdates
     @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s6) {
             Text(text).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
-            switch updates.state {
-            case .available(let release):
-                SettingsLink(title: "Download") { NSWorkspace.shared.open(release.page) }
-            case .failed, .unknown:
-                SettingsLink(title: "Check now") { Task { await updates.check() } }
-            case .checking, .upToDate:
-                EmptyView()
+            if let link {
+                SettingsLink(title: link.title, action: link.action)
             }
         }
     }
 
-    private var text: String {
-        let current = "Drakkar \(updates.currentVersion)" + (updates.isDevelopmentBuild ? " (local build)" : "")
+    private var text: AttributedString {
+        let current = "Drakkar \(updates.currentVersion)"
+        if updates.isLocalBuild {
+            // A build from source never updates itself: the user pulls and builds again.
+            var command = AttributedString("git pull")
+            command.font = fonts.mono
+            return AttributedString(current + " (local build) · update it with ") + command
+        }
+        let doing: String? =
+            switch updates.state {
+            case .unknown: nil
+            case .checking: "checking…"
+            case .upToDate: "up to date"
+            case .downloading(let version): "downloading \(version)…"
+            case .ready(let version): "\(version) is ready"
+            case .available(let version): "\(version) is available"
+            case .failed: "could not check"
+            }
+        return AttributedString([current, doing].compactMap(\.self).joined(separator: " · "))
+    }
+
+    private var link: (title: String, action: () -> Void)? {
+        guard !updates.isLocalBuild else { return nil }
         return switch updates.state {
-        case .unknown: current
-        case .checking: current + " · checking…"
-        case .upToDate: current + " · up to date"
-        case .available(let release): current + " · \(release.version) is out"
-        case .failed: current + " · could not reach GitHub"
+        case .unknown, .upToDate: ("Check now", updates.check)
+        case .failed: ("Try again", updates.check)
+        case .ready: ("Restart…", updates.showUpdate)
+        case .available: ("Install…", updates.showUpdate)
+        case .checking, .downloading: nil
         }
     }
 }
