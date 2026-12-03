@@ -70,15 +70,29 @@ apart="($webkit|$timed)"
 run_tests() {
     swift test --explicit-target-dependency-import-check error "$@"
 }
+# The Mac stays busy for a while after the tests before (their programs, Docker's Linux machines), and an echo the
+# timed suites measure meanwhile takes twice its time: they start once the one-minute load is below the cores, three
+# minutes at most.
+settled() {
+    waited=0
+    while [ "$waited" -lt 180 ] && awk -v load="$(one_minute_load)" -v cores="$cores" 'BEGIN { exit !(load >= cores) }'; do
+        sleep 5
+        waited=$((waited + 5))
+    done
+    "$@"
+}
+one_minute_load() {
+    if [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg; else sysctl -n vm.loadavg | awk '{ print $2 }'; fi
+}
 if [ $# -eq 0 ]; then
     step test run_tests --skip "$apart"
-    step timed run_tests --no-parallel --filter "$timed"
+    step timed settled run_tests --no-parallel --filter "$timed"
     step webkit run_tests --no-parallel --filter "$webkit"
 else
     filter="^($(echo "$@" | tr ' ' '|'))\\."
     step test run_tests --filter "$filter" --skip "$apart"
     case " $* " in
-    *" DrakkarHostTests "*) step timed run_tests --no-parallel --filter "$timed" ;;
+    *" DrakkarHostTests "*) step timed settled run_tests --no-parallel --filter "$timed" ;;
     esac
     case " $* " in
     *" DrakkarUITests "*) step webkit run_tests --no-parallel --filter "$webkit" ;;
