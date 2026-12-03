@@ -11,8 +11,8 @@
 #        both by default
 #        DRAKKAR_BUILD=<build> to stamp the build Scripts/build_name.sh printed before the binaries of
 #        DRAKKAR_HOST_BINARIES were built, so a change to the checkout meanwhile cannot part them
-#        DRAKKAR_SPARKLE_PUBLIC_KEY=<base64> for the EdDSA public key updates are checked against, rather than
-#        Scripts/sparkle-public-key (a test key); DRAKKAR_SPARKLE_FEED=<url> for another appcast than drakkar.run's
+#        DRAKKAR_SPARKLE_PUBLIC_KEY=<base64> (a test key) for the EdDSA public key updates are checked against,
+#        instead of Scripts/sparkle-public-key; DRAKKAR_SPARKLE_FEED=<url> for another appcast than drakkar.run's
 set -eu
 cd "$(dirname "$0")/.."
 
