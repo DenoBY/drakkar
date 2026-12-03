@@ -57,6 +57,8 @@ final class AppScreensHarness {
     private let store: AppStore
     private let welcome: WelcomeStore
     private let screens: AppScreens
+    /// Settings › General's update line in the state ``HarnessUpdater`` plays.
+    private let updates: AppUpdates
     private let connections: ConnectionsHarnessFixture?
     private var window: WelcomeWindowController?
     /// What Settings › Automations runs on, on its own states only.
@@ -161,8 +163,13 @@ final class AppScreensHarness {
             thisMac: thisMac
         )
         welcome = WelcomeStore(app: store, finder: HostProjectFinder(client: thisMac.client))
-        let updates = AppUpdates(updater: nil, currentVersion: "0.1.0", app: store)
+        let updates = AppUpdates(
+            updater: HarnessUpdater(state: state),
+            currentVersion: HarnessUpdater.version(for: state),
+            app: store
+        )
         store.updates = updates
+        self.updates = updates
         screens = AppScreens(
             store: store,
             updates: updates,
@@ -271,6 +278,7 @@ final class AppScreensHarness {
         await writeAutomations()
         await store.start(launchDirectory: nil)
         screens.start()
+        updates.start()
         makeMachines()
         RemoteSettingsHarness.install(state, in: screens.settingsModel)
         if state.hasPrefix("settings") {

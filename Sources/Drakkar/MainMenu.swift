@@ -8,24 +8,30 @@ import DrakkarUI
 /// Items act on the first responder: project commands land in the front ``ProjectWindowController``,
 /// terminal commands in the focused terminal, Open folder and Settings in the app delegate.
 enum MainMenu {
-    static func make() -> NSMenu {
+    /// Makes the menu; `updater` adds Check for Updates… under About, which a build from source has not.
+    static func make(updater: SparkleUpdater? = nil) -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(
-            submenu(
-                "Drakkar",
-                [
-                    item("About Drakkar", #selector(AppDelegate.showAbout(_:))),
-                    .separator(),
-                    item("Settings…", #selector(AppDelegate.openSettings(_:))),
-                    .separator(),
-                    item("Hide Drakkar", #selector(NSApplication.hide(_:)), "h"),
-                    item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
-                    item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
-                    .separator(),
-                    item("Quit Drakkar", #selector(NSApplication.terminate(_:)), "q"),
-                ]
-            )
+        let app = submenu(
+            "Drakkar",
+            [
+                item("About Drakkar", #selector(AppDelegate.showAbout(_:))),
+                .separator(),
+                item("Settings…", #selector(AppDelegate.openSettings(_:))),
+                .separator(),
+                item("Hide Drakkar", #selector(NSApplication.hide(_:)), "h"),
+                item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+                item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
+                .separator(),
+                item("Quit Drakkar", #selector(NSApplication.terminate(_:)), "q"),
+            ]
         )
+        if let updater {
+            // Sparkle answers it with its own windows; it is grey until Sparkle can check (validateMenuItem).
+            let check = item("Check for Updates…", #selector(SparkleUpdater.checkForUpdates(_:)))
+            check.target = updater
+            app.submenu?.insertItem(check, at: 1)
+        }
+        menu.addItem(app)
         menu.addItem(
             submenu(
                 "File",

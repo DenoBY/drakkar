@@ -118,8 +118,11 @@ package final class AppUpdates {
     }
 
     /// True for a build from source, which has no version: it is never updated.
-    package var isLocalBuild: Bool {
-        currentVersion == Self.unstamped || currentVersion.isEmpty
+    package var isLocalBuild: Bool { Self.isLocalBuild(currentVersion) }
+
+    /// True when `version` is that of a build from source.
+    package static func isLocalBuild(_ version: String) -> Bool {
+        version == unstamped || version.isEmpty
     }
 
     /// Starts the updater with the switch of Settings › General, and passes it each change of the switch.
@@ -199,9 +202,9 @@ package final class AppUpdates {
         app.noticeCenter.withdraw(notice)
     }
 
-    /// The box in the updater's window is the same choice as the switch: it is saved in the settings.
+    /// The box in the updater's window is the same choice as the switch: it is saved in the settings, and the switch
+    /// passes it back to the updater whole, the daily check with the download.
     private func automaticChanged(_ automatic: Bool) {
-        told = automatic
         guard app.settings.checkForUpdates != automatic else { return }
         Self.log.info("Automatic updates changed in the updater's window", detail: "\(automatic)")
         var updated = app.settings

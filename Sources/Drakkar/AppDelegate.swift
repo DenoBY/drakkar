@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var filesProvider: FilesWorkAreaProvider?
     private var screens: AppScreens?
     private var updates: AppUpdates?
+    /// Sparkle, for a build with a version outside a harness: a build from source is never updated.
+    private var sparkle: SparkleUpdater?
     private var review: ReviewCoordinator?
     /// This Drakkar's hold on its data folder, kept until it quits.
     private var instance: InstanceLock?
@@ -82,7 +84,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             TerminalStartAlert.showAndQuit(.resourcesMissing)
             return
         }
-        NSApp.mainMenu = MainMenu.make()
+        if harness == nil, !AppUpdates.isLocalBuild(Self.version) { sparkle = SparkleUpdater() }
+        NSApp.mainMenu = MainMenu.make(updater: sparkle)
         #if DEBUG
             if harness == ScenarioRun.harness {
                 runScenario(resources: resources)
@@ -321,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
         self.review = review
-        let updates = AppUpdates(updater: nil, currentVersion: Self.version, app: store)
+        let updates = AppUpdates(updater: sparkle, currentVersion: Self.version, app: store)
         store.updates = updates
         let screens = AppScreens(
             store: store,

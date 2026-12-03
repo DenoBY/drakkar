@@ -143,15 +143,14 @@ struct AppUpdatesTests {
         #expect(updater.automatic == [false])
     }
 
-    @Test("Automatic download turned off in the updater's window turns the switch off")
+    @Test("Automatic download turned off in the updater's window turns the switch off, and the check with it")
     func automaticFromUpdater() async {
         let harness = Harness()
         let (updates, updater) = started(harness)
         defer { withExtendedLifetime(updates) {} }
         updater.tell(.automaticChanged(false))
         #expect(harness.store.settings.checkForUpdates == false)
-        // The updater changed it itself: it is not told back.
-        await Task.yield()
-        #expect(updater.automatic.isEmpty)
+        // The box turned off the download alone: the switch turns off the daily check too.
+        #expect(await eventually { updater.automatic == [false] })
     }
 }
