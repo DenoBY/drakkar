@@ -393,11 +393,12 @@ struct WorkspaceReportsTests {
             creator.sent(await wait.value)
                 == report("Workspace \(child.name) finished:\nForm built.\n\nAll 12 tests pass.")
         )
-        // Delivered: the next Stop waits on, with nothing to answer, while the workspace lives.
+        // Delivered: the next Stop waits on, with nothing to answer, while the workspace lives. The host counts the
+        // workspace's release after the wake, which a loaded host does after it opened that wait.
         await creator.wake()
         creator.send(.stop)
         let next = await creator.waitForReports()
-        #expect(creator.pane.displayStatus == .done)
+        #expect(await eventually { creator.pane.displayStatus == .done })
         creator.send(.userPromptSubmit, source: "user")
         #expect(creator.sent(await next.value) == nil)
     }
