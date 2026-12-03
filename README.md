@@ -58,3 +58,4 @@ version becomes Apache 2.0 two years after its release. Third-party licences are
 ## Feedback
 
 Questions and ideas: [GitHub Discussions](https://github.com/DenoBY/drakkar/discussions). Bugs: [Issues](https://github.com/DenoBY/drakkar/issues).
+Anything else: [support@drakkar.run](mailto:support@drakkar.run).

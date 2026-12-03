@@ -59,4 +59,4 @@ open build/Drakkar.app
 ## Обратная связь
 
 Вопросы и идеи — [GitHub Discussions](https://github.com/DenoBY/drakkar/discussions), ошибки —
-[Issues](https://github.com/DenoBY/drakkar/issues).
+[Issues](https://github.com/DenoBY/drakkar/issues), остальное — [support@drakkar.run](mailto:support@drakkar.run).
