@@ -11,6 +11,10 @@ private final class FakeCalls: Sendable {
     let copyStatus = Mutex<OSStatus>(errSecSuccess)
     let copyResult = Mutex<String?>("value")
     let addStatus = Mutex<OSStatus>(errSecSuccess)
+    /// What each later add answers, after `addStatus` answered the first.
+    let laterAddStatus = Mutex<OSStatus?>(nil)
+    let updateStatus = Mutex<OSStatus>(errSecSuccess)
+    let deleteStatus = Mutex<OSStatus>(errSecItemNotFound)
     let switchWorks = Mutex(true)
     /// The last query's service and account.
     let lastQuery = Mutex<(service: String?, account: String?)>((nil, nil))
@@ -23,16 +27,18 @@ private final class FakeCalls: Sendable {
                 return (self.copyStatus.withLock { $0 }, result)
             },
             add: { query in
+                let isFirst = !self.log.withLock { $0 }.contains("add")
                 self.note(query, "add")
+                if !isFirst, let later = self.laterAddStatus.withLock({ $0 }) { return later }
                 return self.addStatus.withLock { $0 }
             },
             update: { query, _ in
                 self.note(query, "update")
-                return errSecSuccess
+                return self.updateStatus.withLock { $0 }
             },
             delete: { query in
                 self.note(query, "delete")
-                return errSecItemNotFound
+                return self.deleteStatus.withLock { $0 }
             },
             setInteractionAllowed: { allowed in
                 self.log.withLock { $0.append("dialogs \(allowed ? "on" : "off")") }
@@ -160,6 +166,31 @@ struct ConnectionKeychainTests {
         fake.addStatus.withLock { $0 = errSecDuplicateItem }
         try await fake.keychain(.allowed).store("new", for: "a/KEY")
         #expect(fake.log.withLock { $0 } == ["add", "update"])
+    }
+
+    @Test func anItemOfAnotherBuildGivesWayToTheSave() async throws {
+        let fake = FakeCalls()
+        fake.addStatus.withLock { $0 = errSecDuplicateItem }
+        fake.laterAddStatus.withLock { $0 = errSecSuccess }
+        fake.updateStatus.withLock { $0 = errSecInvalidOwnerEdit }
+        fake.deleteStatus.withLock { $0 = errSecSuccess }
+        try await fake.keychain(.allowed).store("new", for: "a/KEY")
+        #expect(fake.log.withLock { $0 } == ["add", "update", "delete", "add"])
+    }
+
+    @Test func anItemOfAnotherBuildThatStaysIsNamed() async throws {
+        let fake = FakeCalls()
+        fake.addStatus.withLock { $0 = errSecDuplicateItem }
+        fake.updateStatus.withLock { $0 = errSecInvalidOwnerEdit }
+        fake.deleteStatus.withLock { $0 = errSecInvalidOwnerEdit }
+        let held = KeychainError.heldByAnotherBuild(item: "Drakkar connection a/KEY")
+        await #expect(throws: held) { try await fake.keychain(.allowed).store("new", for: "a/KEY") }
+        #expect(fake.log.withLock { $0 } == ["add", "update", "delete"])
+        #expect(
+            held.description
+                == "Keychain already holds Drakkar connection a/KEY from another build of Drakkar: delete it in "
+                + "Keychain Access."
+        )
     }
 
     @Test func removingAMissingItemIsFine() async throws {

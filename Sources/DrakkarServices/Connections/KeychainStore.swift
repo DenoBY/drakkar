@@ -20,6 +20,9 @@ package enum KeychainError: Error, Sendable, Hashable, CustomStringConvertible {
     case cannotRefuseDialogs
     /// The item is not text.
     case notText
+    /// An item of that name was saved by a build of Drakkar signed otherwise, and Keychain lets neither this build
+    /// change it nor delete it; `item` is its name in Keychain Access.
+    case heldByAnotherBuild(item: String)
     /// Any other status, with the system's own words for it.
     case failed(status: Int32, message: String)
 
@@ -36,6 +39,8 @@ package enum KeychainError: Error, Sendable, Hashable, CustomStringConvertible {
             "This version of macOS can't read Keychain without risking a dialog. Run it from Drakkar's window."
         case .notText:
             "The value in Keychain is not text. Set the secret again."
+        case .heldByAnotherBuild(let item):
+            "Keychain already holds \(item) from another build of Drakkar: delete it in Keychain Access."
         case .failed(let status, let message):
             "Keychain failed (\(status)): \(message)"
         }

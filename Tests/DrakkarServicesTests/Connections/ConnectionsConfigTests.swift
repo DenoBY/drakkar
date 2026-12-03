@@ -301,6 +301,24 @@ struct ConnectionsConfigTests {
         #expect(fixture.keychain.items == ["NEW_KEY/NEW_KEY": "value"])
     }
 
+    @Test func aRenameWhoseValueCantBeSavedChangesNothing() async throws {
+        let fixture = try Fixture(items: ["SELF_TOKEN/SELF_TOKEN": "value"])
+        _ = try await fixture.config.saveFromForm(try Connection.secret(name: "SELF_TOKEN"), replacing: nil)
+        let held = KeychainError.heldByAnotherBuild(item: "Drakkar connection TOKEN/TOKEN")
+        fixture.keychain.failStores(of: "TOKEN/TOKEN", with: held)
+
+        await #expect(throws: ConnectionsConfigError.secrets(.keychain(held))) {
+            try await fixture.config.rename("SELF_TOKEN", to: "TOKEN")
+        }
+        let shown = await fixture.config.snapshot()
+        #expect(shown.entries.map(\.name) == ["SELF_TOKEN"])
+        #expect(shown.entry(named: "SELF_TOKEN")?.allowed != nil)
+        #expect(fixture.keychain.items == ["SELF_TOKEN/SELF_TOKEN": "value"])
+        // Nothing waits to move back on the next start.
+        let moving = fixture.temp.url.appending(path: "connections-moving.json").path(percentEncoded: false)
+        #expect(!FileManager.default.fileExists(atPath: moving))
+    }
+
     @Test func renamingKeepsTheEnvironment() async throws {
         let fixture = try Fixture()
         var server = stdio("logs")

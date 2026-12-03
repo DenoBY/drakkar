@@ -143,6 +143,14 @@ package struct SystemKeychain: KeychainStore {
             if status == errSecDuplicateItem {
                 status = calls.update(base.dictionary, [kSecValueData as String: data])
             }
+            // The item there belongs to a build signed otherwise, which alone may change it: it gives way to ours.
+            if status == errSecInvalidOwnerEdit {
+                let removed = calls.delete(base.dictionary)
+                guard removed == errSecSuccess || removed == errSecItemNotFound else {
+                    throw .heldByAnotherBuild(item: label)
+                }
+                status = calls.add(item)
+            }
             guard status == errSecSuccess else { throw Self.error(for: status, interaction: interaction) }
         }
     }
