@@ -206,6 +206,13 @@ else {
 SWIFT
 length=$(stat -f %z "$DMG")
 
+# A test build (--no-host, --no-notarize) is never offered: no entry for the site, no upload command to copy by mistake.
+if [ -n "$NO_HOST$NO_NOTARIZE" ]; then
+    echo
+    echo "Built $DMG ($BUILD): a test build, signed with edSignature $signature. Not for the site or R2."
+    exit 0
+fi
+
 cat <<DONE
 
 Built $DMG ($BUILD).
