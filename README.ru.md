@@ -34,6 +34,12 @@ Linux-серверах. Сразу видно, кому нужны вы; пра�
 Скачайте Drakkar с [drakkar.run](https://drakkar.run/ru/download/). Нужны macOS 26 или новее и Claude Code с вашим
 входом — по подписке или с API-ключом. Сборки публикуются только на drakkar.run, не в GitHub Releases.
 
+Или через [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask denoby/tap/drakkar
+```
+
 ## Сборка из исходников
 
 Нужны Mac на Apple silicon с macOS 26, Xcode 26 или новее с Metal Toolchain и git. Docker — по желанию: он собирает

@@ -2,8 +2,8 @@
 # Builds a release of Drakkar: the app universal (arm64 and x86_64), stamped with the version, carrying drakkar-host
 # for both CPUs and signed with the Developer ID under the hardened runtime; checked, put in a .dmg signed with the
 # Developer ID, notarized by Apple and stapled, then signed with the updates' EdDSA key. Prints the build's entry for
-# the site's releases.ts and the commands that upload the .dmg to R2 and then delete the previous one (R2 keeps only the
-# latest build); it changes nothing in R2 itself.
+# the site's releases.ts, the Homebrew cask's version and sha256, and the commands that upload the .dmg to R2 and then
+# delete the previous one (R2 keeps only the latest build); it changes nothing in R2 or the tap itself.
 #
 # Usage: Scripts/release.sh [--no-host] [--no-notarize] [--ed-key-file <file>] <version>
 #   <version>            x.y.z, the CFBundleVersion Sparkle compares
@@ -228,6 +228,8 @@ if [ -n "$NO_HOST$NO_NOTARIZE" ]; then
     exit 0
 fi
 
+sha256=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
+
 cat <<DONE
 
 Built $DMG ($BUILD).
@@ -239,6 +241,10 @@ R2 keeps only the latest build):
 Upload it to R2 (wrangler logged in to the account of drakkar.run):
   npx wrangler r2 object put $BUCKET/Drakkar-$VERSION.dmg --file '$DMG' --content-type application/x-apple-diskimage --remote
 
-Once the site offers $VERSION (its appcast.xml names it), delete the previous build from R2:
+After the upload, the Homebrew cask (Casks/drakkar.rb in DenoBY/homebrew-tap) gets the new build:
+  version "$VERSION"
+  sha256 "$sha256"
+
+Once the site offers $VERSION (its appcast.xml names it) and the cask names it too, delete the previous build from R2:
   npx wrangler r2 object delete $BUCKET/Drakkar-<previous version>.dmg --remote
 DONE

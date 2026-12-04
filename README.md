@@ -34,6 +34,12 @@ your agents from your phone.
 Download Drakkar from [drakkar.run](https://drakkar.run/download/). It needs macOS 26 or later and Claude Code, signed in
 with your own plan or API key. Builds are published only on drakkar.run, not in GitHub Releases.
 
+Or with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask denoby/tap/drakkar
+```
+
 ## Build from source
 
 You need a Mac with Apple silicon and macOS 26, Xcode 26 or later with its Metal Toolchain, and git. Docker is optional:
