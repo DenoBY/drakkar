@@ -154,7 +154,8 @@ enum ProjectTrashScenario {
             let reason = s.ui.views(in: window).compactMap { $0 as? NSTextField }
                 .first { $0.isDescendant(of: dialog) && $0.stringValue.hasPrefix("git: ") }
             try s.check(
-                reason?.stringValue.hasPrefix("git: fatal: not a git repository") == true,
+                // The sentence is git's and changes with its version: "not a git repository", "gitfile does not point…".
+                reason?.stringValue.hasPrefix("git: fatal: ") == true,
                 "git's reason under it",
                 got: reason?.stringValue ?? "none"
             )

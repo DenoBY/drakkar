@@ -347,8 +347,12 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
-    /// A saved server, set up, online with its git: its key and the commits' name and email.
-    func onlineServer(gate: Gate? = nil) async throws -> (ServerMachines, MachineStore) {
+    /// A saved server, set up, online with its git: its key and the commits' name and email; ready once `reached`
+    /// holds, by default its health online.
+    func onlineServer(
+        gate: Gate? = nil,
+        until reached: (ServerMachines) -> Bool = { $0.model.servers.first?.health == .online }
+    ) async throws -> (ServerMachines, MachineStore) {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
         try await host.answer(
             "gitAccess.status",
@@ -362,7 +366,7 @@ struct ServerMachinesTests {
         saved.signInMethod = "account"
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])), gate: gate)
         store.start()
-        #expect(await eventually { machines.model.servers.first?.health == .online })
+        #expect(await eventually { reached(machines) })
         return (machines, store)
     }
 
@@ -441,8 +445,8 @@ struct ServerMachinesTests {
             with: HostCheck(sandbox: missing, machine: nil),
             HostCheck(sandbox: ready, machine: nil)
         )
-        let (machines, store) = try await onlineServer()
-        #expect(await eventually { machines.model.details["dev-1"]?.sandbox != nil })
+        // Online only until the check comes, which says the sandbox is missing.
+        let (machines, store) = try await onlineServer { $0.model.details["dev-1"]?.sandbox != nil }
         machines.perform(.fixSandbox("dev-1"))
         #expect(await eventually { machines.setup?.model.task == .fix(.sandbox) })
         machines.setup?.model.close()

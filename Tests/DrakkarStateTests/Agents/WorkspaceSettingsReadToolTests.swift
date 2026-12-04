@@ -371,12 +371,15 @@ struct WorkspaceSettingsReadToolTests {
     @Test("Run again gets the workspace's environment, answers with the run and keeps it for workspace_settings")
     func runsWithEnvironment() async throws {
         let fixture = try await fixture()
-        setUp(fixture, setup: #"echo "$DRAKKAR_WORKSPACE_KEY $PORT $DRAKKAR_PORT_BASE""#)
+        // Told apart by output: both runs can start within one second, the precision of `started`.
+        setUp(fixture, setup: "echo created")
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let ports = try #require(workspace.ports)
         let first = try #require(
             fixture.project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
         )
+        #expect(first.setup?.output == "created")
+        setUp(fixture, setup: #"echo "$DRAKKAR_WORKSPACE_KEY $PORT $DRAKKAR_PORT_BASE""#)
 
         let result = await fixture.run(workspace.name)
         #expect(!result.isError, "\(result.text)")
@@ -388,7 +391,6 @@ struct WorkspaceSettingsReadToolTests {
 
         let recorded = try #require(try await fixture.read()["workspaces"]?.arrayValue?.first?["setup"])
         #expect(recorded["output"] == answer["output"])
-        #expect(recorded["started"] != .string(first.setup?.started.formatted(.iso8601) ?? ""))
     }
 
     @Test("A setup waiting for the user's Allow is refused, and nothing asks the user")

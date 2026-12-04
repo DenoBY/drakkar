@@ -31,6 +31,24 @@ enum ResignedSleep {
     static var path: String { url.path(percentEncoded: false) }
 }
 
+/// Whether macOS hides the environment of its own programs on this Mac: only while System Integrity Protection is on,
+/// and a CI runner has it off.
+enum AppleHidesEnvironments {
+    static let here: Bool = {
+        let status = Process()
+        let output = Pipe()
+        status.executableURL = URL(filePath: "/usr/bin/csrutil")
+        status.arguments = ["status"]
+        status.standardOutput = output
+        guard (try? status.run()) != nil else { return true }
+        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+        status.waitUntilExit()
+        return text?.contains("status: disabled") != true
+    }()
+
+    static let reason: Comment = "System Integrity Protection is off: macOS shows the environment of its own programs"
+}
+
 /// `MachineProcesses` on real processes left behind by a shell that exited, as an agent's
 /// background command is once its shell ends.
 @Suite("Processes left behind", .serialized, .hangGuard)
@@ -122,7 +140,10 @@ struct LeftBehindProcessesTests {
         #expect(!isAlive(pids[0]))
     }
 
-    @Test("Apple's own program, whose environment macOS hides, counts through a marked process of its group")
+    @Test(
+        "Apple's own program, whose environment macOS hides, counts through a marked process of its group",
+        .enabled(if: AppleHidesEnvironments.here, AppleHidesEnvironments.reason)
+    )
     func markedThroughGroup() async throws {
         // Job control gives each background job a group of its own; `$!` is the pipeline's last process,
         // `jobs -p` its group leader, the first.
@@ -216,7 +237,10 @@ struct LeftBehindProcessesTests {
         #expect(isAlive(mate))
     }
 
-    @Test("A process of the finder's own group counts through no group, a token-carrying member beside it or not")
+    @Test(
+        "A process of the finder's own group counts through no group, a token-carrying member beside it or not",
+        .enabled(if: AppleHidesEnvironments.here, AppleHidesEnvironments.reason)
+    )
     func ownGroupNotMarked() async throws {
         let hidden = try spawnInOwnGroup("/bin/sleep", ["300"], environment: ["DRAKKAR_TOKEN": token])
         let carrier = try spawnInOwnGroup(sleep, ["301"], environment: ["DRAKKAR_TOKEN": token])
