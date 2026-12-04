@@ -50,6 +50,10 @@ The first build takes a while: it fetches the pinned Zig and builds Ghostty's te
 every feature and needs no key; it doesn't update itself, so update it with `git pull` and the same script. Details:
 [Build from source](https://drakkar.run/docs/build-from-source/).
 
+## Contributing
+
+How to build and run Drakkar Dev, check a change and send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [FSL-1.1-ALv2](LICENSE): use it, change it and build it yourself; you may not sell a competing product on it. Each
