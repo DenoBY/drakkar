@@ -36,7 +36,7 @@ Linux-серверах. Сразу видно, кому нужны вы; пра�
 
 ## Сборка из исходников
 
-Нужны Mac на Apple silicon с macOS 26, Xcode 26 с Metal Toolchain и git. Docker — по желанию: он собирает
+Нужны Mac на Apple silicon с macOS 26, Xcode 26 или новее с Metal Toolchain и git. Docker — по желанию: он собирает
 `drakkar-host` для серверов, а без него скрипт соберёт приложение без серверов.
 
 ```sh
