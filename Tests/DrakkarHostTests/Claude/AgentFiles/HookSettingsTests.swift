@@ -188,9 +188,7 @@ struct HookSettingsTests {
             printf '%s' '{"hookSpecificOutput":{}}'
             echo noise >&2
             """
-        try folder.write(script + "\n", to: "bin/curl")
-        let fakeCurl = folder.url.appending(path: "bin/curl").path(percentEncoded: false)
-        #expect(chmod(fakeCurl, 0o755) == 0)
+        try folder.writeProgram(script + "\n", to: "bin/curl")
         let runner = TestProcesses()
         let result = try await runner.run(
             ProcessRequest(

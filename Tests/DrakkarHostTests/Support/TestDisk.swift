@@ -102,11 +102,10 @@ struct LocalDisk: TestDisk {
         try FileManager.default.removeItem(at: item)
     }
 
+    /// Writes the file anew in the start's turn: a child that got the descriptor of its first write would keep it
+    /// from running.
     func makeExecutable(_ file: URL) throws {
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: file.path(percentEncoded: false)
-        )
+        try ProcessStarts.writeProgram(String(contentsOf: file, encoding: .utf8), to: file)
     }
 
     func makeLink(at link: URL, to destination: URL) throws {

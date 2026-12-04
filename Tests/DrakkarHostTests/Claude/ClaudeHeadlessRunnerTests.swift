@@ -93,11 +93,7 @@ struct ClaudeHeadlessRunnerTests {
             files = temp.url.appending(path: "run/agent", directoryHint: .isDirectory)
             record = try temp.folder("record")
             claudeHome = try temp.folder("claude")
-            program = try temp.write(ClaudeHeadlessRunnerTests.fakeClaudeScript, to: "fake/claude")
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o755],
-                ofItemAtPath: program.path(percentEncoded: false)
-            )
+            program = try temp.writeProgram(ClaudeHeadlessRunnerTests.fakeClaudeScript, to: "fake/claude")
             try temp.write("the prompt", to: "automations/morning/PROMPT.md")
             try temp.write("{}", to: "automations/morning/automation.json")
             try temp.write(#"{"hooks":{}}"#, to: "automations/morning/hooks/hooks.json")

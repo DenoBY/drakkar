@@ -42,11 +42,7 @@ struct ServerConnectionGatewayTests {
             done
 
             """#
-        try Data(text.utf8).write(to: script)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: script.path(percentEncoded: false)
-        )
+        try ProcessStarts.writeProgram(text, to: script)
         let store = ConnectionStore(folder: nil, log: DrakkarLog.silent)
         try await store.put(
             SyncedConnection(
@@ -134,12 +130,7 @@ struct ServerConnectionGatewayTests {
         let temp = try TempFolder()
         let (_, store) = try await Self.gateway(in: temp.url)
         // A server that writes its key to stderr and exits with 3 before it answers.
-        let script = temp.url.appending(path: "broken.sh")
-        try Data("#!/bin/sh\necho \"no luck with $KEY\" >&2\nexit 3\n".utf8).write(to: script)
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: script.path(percentEncoded: false)
-        )
+        let script = try temp.writeProgram("#!/bin/sh\necho \"no luck with $KEY\" >&2\nexit 3\n", to: "broken.sh")
         try await store.put(
             SyncedConnection(
                 name: "broken",
