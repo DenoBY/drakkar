@@ -53,6 +53,13 @@ sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }
 
+# What the library is built from: when the folder says the same, it is reused without Docker (CI restores it).
+WANT="$GHOSTTY_VT_COMMIT $GHOSTTY_VT_ZIG_VERSION $ZIG_BUILD_FLAGS $ARCH-linux-$LIBC $(sha256 "$0")"
+if [ -f "$OUT/.built" ] && [ "$(cat "$OUT/.built")" = "$WANT" ]; then
+  echo "libghostty-vt $GHOSTTY_VT_COMMIT for $ARCH-linux-$LIBC is up to date: $OUT"
+  exit 0
+fi
+
 # The build context holds the source archive alone.
 CONTEXT=$CACHE/ghostty-vt-$GHOSTTY_VT_COMMIT
 ARCHIVE=$CONTEXT/ghostty.tar.gz
@@ -134,6 +141,9 @@ RUN /zig/zig cc -target \$TARGET \$STATIC -O2 -I/out/include -o /check /check.c 
 FROM scratch
 COPY --from=build /out /
 EOF
+# Docker leaves the folder 0700, and on Linux the containers that mount it run as another user.
+chmod 755 "$PARTIAL"
+echo "$WANT" >"$PARTIAL/.built"
 # The same library stays where it is: another build may have it mounted into its container right now, and would find
 # the folder empty while it is replaced. One run at a time compares and replaces: two runs that both found no library
 # would each put theirs in place, the second inside the first's folder, and every run after them would find that

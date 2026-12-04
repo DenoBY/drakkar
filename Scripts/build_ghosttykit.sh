@@ -139,7 +139,7 @@ mkdir -p "$VENDOR"
 rm -f "$STAMP"
 for part in GhosttyKit.xcframework ghostty-resources; do
   rm -rf "$VENDOR/$part.new"
-  cp -R "$ARTIFACT/$part" "$VENDOR/$part.new"
+  cp -Rp "$ARTIFACT/$part" "$VENDOR/$part.new"
   rm -rf "${VENDOR:?}/$part"
   mv "$VENDOR/$part.new" "$VENDOR/$part"
 done

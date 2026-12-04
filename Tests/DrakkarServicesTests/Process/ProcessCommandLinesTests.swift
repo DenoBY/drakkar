@@ -19,7 +19,7 @@ struct ProcessCommandLinesTests {
         #expect(commandLines.arguments(of: child.processIdentifier) == ["/bin/sleep", "30"])
     }
 
-    @Test("Reads a variable of the environment a running process was started with; Apple's sleep hides it")
+    @Test("Reads a variable of the environment a running process was started with")
     func readsEnvironment() throws {
         let child = Process()
         // macOS hides the environment of Apple's own programs, such as /bin/sleep itself.
@@ -33,7 +33,13 @@ struct ProcessCommandLinesTests {
         #expect(commandLines.environmentValue("PATH", of: child.processIdentifier) == .unset)
         #expect(commandLines.environmentValue("30", of: child.processIdentifier) == .unset)
         #expect(commandLines.environmentValue("HOME", of: Int32.max) == .unreadable)
+    }
 
+    @Test(
+        "Apple's sleep hides its environment",
+        .enabled(if: AppleHidesEnvironments.here, AppleHidesEnvironments.reason)
+    )
+    func appleHidesEnvironment() throws {
         let apple = Process()
         apple.executableURL = URL(filePath: "/bin/sleep")
         apple.arguments = ["30"]

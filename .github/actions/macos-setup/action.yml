@@ -1,0 +1,77 @@
+name: macOS setup
+description: GhosttyKit from the cache (or built into it), and a build folder of an earlier run.
+inputs:
+  ghosttykit:
+    description: "restore: take it from the cache; build: build it on a miss and save it"
+    default: restore
+  build-cache:
+    description: "The build folder to restore, by what built it: build, tests, or none"
+    default: none
+  build-paths:
+    description: The folders of that cache, as its save step names them
+    default: .build
+outputs:
+  build-cache-key:
+    description: The key to save this run's build folder under
+    value: ${{ steps.keys.outputs.build }}
+  build-cache-hit:
+    description: Whether exactly that key was restored
+    value: ${{ steps.build.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Cache keys
+      id: keys
+      shell: bash
+      env:
+        FLAVOR: ${{ inputs.build-cache }}
+        RESOLVED: ${{ hashFiles('Package.resolved') }}
+        GHOSTTY_FILES: ${{ hashFiles('Patches/ghostty/*.patch', 'Scripts/build_ghosttykit.sh') }}
+      run: |
+        . Scripts/pins.env
+        xcode=$(xcodebuild -version | sed -n 's/^Xcode //p')
+        echo "ghosttykit=ghosttykit-$RUNNER_ARCH-xcode-$xcode-$GHOSTTY_COMMIT-zig-$ZIG_VERSION-$GHOSTTY_FILES" >>"$GITHUB_OUTPUT"
+        prefix=build-$RUNNER_ARCH-xcode-$xcode-$FLAVOR
+        echo "build-prefix=$prefix-" >>"$GITHUB_OUTPUT"
+        echo "build-resolved=$prefix-$RESOLVED-" >>"$GITHUB_OUTPUT"
+        echo "build=$prefix-$RESOLVED-$GITHUB_SHA" >>"$GITHUB_OUTPUT"
+
+    - name: Restore GhosttyKit
+      id: ghosttykit
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/drakkar/artifacts
+        key: ${{ steps.keys.outputs.ghosttykit }}
+        fail-on-cache-miss: ${{ inputs.ghosttykit == 'restore' }}
+
+    - name: Install the Metal Toolchain
+      if: steps.ghosttykit.outputs.cache-hit != 'true'
+      shell: bash
+      run: xcodebuild -downloadComponent MetalToolchain
+
+    - name: GhosttyKit
+      shell: bash
+      run: Scripts/build_ghosttykit.sh
+
+    - name: Save GhosttyKit
+      if: steps.ghosttykit.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/drakkar/artifacts
+        key: ${{ steps.keys.outputs.ghosttykit }}
+
+    - name: Commit times on the files
+      if: inputs.build-cache != 'none'
+      shell: bash
+      run: Scripts/restore_mtimes.sh
+
+    - name: Restore the build folder
+      id: build
+      if: inputs.build-cache != 'none'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ inputs.build-paths }}
+        key: ${{ steps.keys.outputs.build }}
+        restore-keys: |
+          ${{ steps.keys.outputs.build-resolved }}
+          ${{ steps.keys.outputs.build-prefix }}

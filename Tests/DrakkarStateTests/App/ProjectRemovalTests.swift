@@ -174,7 +174,8 @@ struct ProjectRemovalTests {
         let unread = try #require(await app.projectTrashFacts(of: repo))
         #expect(unread.workspaces.count == 2)
         #expect(unread.unread.count == 1)
-        #expect(unread.unread.first?.hasPrefix("git: fatal: not a git repository") == true)
+        // The sentence is git's and changes with its version: "not a git repository", "gitfile does not point…".
+        #expect(unread.unread.first?.hasPrefix("git: fatal: ") == true, "\(unread.unread)")
     }
 
     @Test("A project does not open while its purge runs: a notice says it is being moved to the Trash")

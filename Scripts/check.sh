@@ -8,8 +8,19 @@
 # Usage: Scripts/check.sh                    every test
 #        Scripts/check.sh DrakkarStateTests  build, lint and format as always, tests of the named
 #                                            test targets only (the ones the change touches)
+#        Scripts/check.sh --lint | --build | --tests [targets]
+#                                            one part alone, as CI's jobs run them
 set -u
 cd "$(dirname "$0")/.." || exit 1
+
+part=
+case "${1:-}" in
+    --lint | --build | --tests)
+        part=${1#--}
+        shift
+        ;;
+esac
+runs() { [ -z "$part" ] || [ "$part" = "$1" ]; }
 
 # Run from a Drakkar tab, the tests would inherit its hook address and agent copies folder
 # and reach the running app and ~/.drakkar.
@@ -23,7 +34,7 @@ done
 # shellcheck source=Scripts/pins.env
 . Scripts/pins.env
 swiftlint=$(swiftlint version 2>/dev/null)
-if [ "$swiftlint" != "$SWIFTLINT_VERSION" ]; then
+if runs lint && [ "$swiftlint" != "$SWIFTLINT_VERSION" ]; then
     echo "SwiftLint here is ${swiftlint:-missing}, the pinned one is $SWIFTLINT_VERSION (Scripts/pins.env)." >&2
     echo "Install that one: brew upgrade swiftlint, or portable_swiftlint.zip of github.com/realm/SwiftLint/releases." >&2
     exit 1
@@ -49,10 +60,13 @@ step() {
     exit 1
 }
 
-step ghosttykit Scripts/build_ghosttykit.sh
-step build swift build --explicit-target-dependency-import-check error
-step lint swiftlint lint --strict --quiet
-step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+if runs build || runs tests; then step ghosttykit Scripts/build_ghosttykit.sh; fi
+if runs build; then step build swift build --explicit-target-dependency-import-check error; fi
+if runs lint; then
+    step lint swiftlint lint --strict --quiet
+    step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+fi
+runs tests || exit 0
 # Swift Testing starts every test of the run at once unless told a width: thousands of tests, their programs and
 # their `docker exec`s at once kept the load of an 8-core Mac near 180, and tests that only waited their turn ran out
 # their hang guards. Two tests a core keep the load near the cores and end the run sooner than more would: the
@@ -81,18 +95,26 @@ settled() {
     done
     "$@"
 }
+# On macOS the timed suites run on Docker's Linux machines: without Docker only the wait for the load would be left.
+timed_step() {
+    if [ "$(uname -s)" = Darwin ] && ! command -v docker >/dev/null; then
+        echo "timed… skipped (no Docker for the Linux machines)"
+        return
+    fi
+    step timed settled run_tests --no-parallel --filter "$timed"
+}
 one_minute_load() {
     if [ -r /proc/loadavg ]; then cut -d' ' -f1 /proc/loadavg; else sysctl -n vm.loadavg | awk '{ print $2 }'; fi
 }
 if [ $# -eq 0 ]; then
     step test run_tests --skip "$apart"
-    step timed settled run_tests --no-parallel --filter "$timed"
+    timed_step
     step webkit run_tests --no-parallel --filter "$webkit"
 else
     filter="^($(echo "$@" | tr ' ' '|'))\\."
     step test run_tests --filter "$filter" --skip "$apart"
     case " $* " in
-    *" DrakkarHostTests "*) step timed settled run_tests --no-parallel --filter "$timed" ;;
+    *" DrakkarHostTests "*) timed_step ;;
     esac
     case " $* " in
     *" DrakkarUITests "*) step webkit run_tests --no-parallel --filter "$webkit" ;;
