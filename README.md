@@ -6,7 +6,7 @@
 
 <p align="center"><a href="https://drakkar.run">Website</a> · <a href="https://drakkar.run/docs/">Docs</a> · <a href="https://drakkar.run/download/">Download</a></p>
 
-<p align="center"><a href="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml?query=branch%3Adevelop"><img src="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a></p>
+<p align="center"><a href="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml?query=branch%3Adevelop"><img src="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a> <a href="https://drakkar.run/releases/"><img src="https://img.shields.io/github/v/tag/DenoBY/drakkar?sort=semver&amp;label=version" alt="Version"></a> <a href="https://drakkar.run/download/"><img src="https://img.shields.io/badge/macOS-26%2B-blue?logo=apple" alt="macOS 26+"></a></p>
 
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a></sub></p>
 
