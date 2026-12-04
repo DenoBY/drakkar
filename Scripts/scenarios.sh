@@ -6,7 +6,7 @@
 #
 # Usage: Scripts/scenarios.sh [--shots] [name...]   all scenarios when no name is given
 #        Scripts/scenarios.sh [--shots] [--dry-run] --changed [base]
-#            the scenarios that cover the files changed since base (main by default), committed or
+#            the scenarios that cover the files changed since base (develop by default), committed or
 #            not; a change to shared code runs them all, one outside the app code runs none
 #        Scripts/scenarios.sh [--shots] [--dry-run] --block <block>   the scenarios of one block
 #        Scripts/scenarios.sh --list      name, block, summary and covered paths of each scenario
@@ -66,7 +66,7 @@ fi
 shots=0
 dry_run=0
 mode=names
-base=main
+base=develop
 block=""
 names=""
 while [ $# -gt 0 ]; do
