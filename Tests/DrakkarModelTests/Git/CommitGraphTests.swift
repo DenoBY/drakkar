@@ -97,6 +97,42 @@ struct CommitGraphTests {
         #expect(rows[1].width == 2)
     }
 
+    @Test("A lane passes the merge whose second parent joins it and runs into that parent")
+    func mergeParentJoinsPassingLane() {
+        let rows = CommitGraph.layout([
+            Self.commit("M", ["A", "B"], head: true),
+            Self.commit("B", ["C", "A"]),
+            Self.commit("A", ["R"]),
+            Self.commit("C", ["R"]),
+            Self.commit("R"),
+        ])
+        #expect(
+            Array(rows.prefix(3)) == [
+                GraphRow(
+                    lane: 0,
+                    color: 0,
+                    width: 2,
+                    lines: [Self.line(.outOfNode, 0, 0), Self.line(.outOfNode, 1, 1)]
+                ),
+                GraphRow(
+                    lane: 1,
+                    color: 1,
+                    width: 2,
+                    lines: [
+                        Self.line(.through, 0, 0), Self.line(.outOfNode, 0, 0), Self.line(.intoNode, 1, 1),
+                        Self.line(.outOfNode, 1, 1),
+                    ]
+                ),
+                GraphRow(
+                    lane: 0,
+                    color: 0,
+                    width: 2,
+                    lines: [Self.line(.intoNode, 0, 0), Self.line(.outOfNode, 0, 0), Self.line(.through, 1, 1)]
+                ),
+            ]
+        )
+    }
+
     @Test("Lanes are reused after a branch ends and the width shrinks back")
     func laneReuse() {
         let rows = CommitGraph.layout([
