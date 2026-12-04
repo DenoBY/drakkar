@@ -30,6 +30,8 @@ repository.
   arguments it runs every test.
 - SwiftLint must be the version pinned as `SWIFTLINT_VERSION` in [`Scripts/pins.env`](Scripts/pins.env): another
   version reports different things, and `check.sh` stops on a mismatch.
+- CI runs on every pull request to `develop`: lint, the debug and release builds, every test target and
+  `Scripts/check_shared_linux.sh`. Tests that need Docker's Linux machines run there only in the Linux job.
 
 ## Branches
 

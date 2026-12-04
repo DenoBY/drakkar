@@ -1,0 +1,192 @@
+# Scenarios need a GUI session with Screen Recording and stay local.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+jobs:
+  ghosttykit:
+    name: GhosttyKit
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/macos-setup
+        with:
+          ghosttykit: build
+
+  lint:
+    name: Lint
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the SwiftLint pin
+        id: pins
+        run: |
+          . Scripts/pins.env
+          echo "version=$SWIFTLINT_VERSION" >>"$GITHUB_OUTPUT"
+          echo "sha256=$SWIFTLINT_SHA256" >>"$GITHUB_OUTPUT"
+          echo "$HOME/.cache/swiftlint/$SWIFTLINT_VERSION" >>"$GITHUB_PATH"
+
+      - name: Cache SwiftLint
+        id: swiftlint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/swiftlint/${{ steps.pins.outputs.version }}
+          key: swiftlint-${{ runner.arch }}-${{ steps.pins.outputs.sha256 }}
+
+      - name: Install SwiftLint ${{ steps.pins.outputs.version }}
+        if: steps.swiftlint.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ steps.pins.outputs.version }}
+          SHA256: ${{ steps.pins.outputs.sha256 }}
+        run: |
+          dir=$HOME/.cache/swiftlint/$VERSION
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/swiftlint.zip" \
+            "https://github.com/realm/SwiftLint/releases/download/$VERSION/portable_swiftlint.zip"
+          echo "$SHA256  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c
+          unzip -q -o "$RUNNER_TEMP/swiftlint.zip" -d "$dir"
+
+      - name: SwiftLint and swift-format
+        run: Scripts/check.sh --lint
+
+  build:
+    name: Build
+    needs: ghosttykit
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: setup
+        uses: ./.github/actions/macos-setup
+        with:
+          build-cache: build
+          build-paths: |
+            .build
+            .build-release
+
+      - name: Debug build
+        run: Scripts/check.sh --build
+
+      # Release leaves out Sources/Drakkar/Debug: a reference to it outside #if DEBUG fails only here. Its own folder:
+      # a debug build in the same one makes the next release build start over.
+      - name: Release build
+        run: swift build -c release --product Drakkar --scratch-path .build-release
+
+      - name: Save the build folders
+        if: github.event_name != 'pull_request' && steps.setup.outputs.build-cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .build
+            .build-release
+          key: ${{ steps.setup.outputs.build-cache-key }}
+
+      - name: Upload the check log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-log-build
+          path: .build/check.log
+          if-no-files-found: ignore
+
+  test:
+    name: Tests (${{ matrix.shard }})
+    needs: ghosttykit
+    runs-on: xcode-27
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: state
+            targets: DrakkarStateTests
+          - shard: others
+    env:
+      SHARDED: DrakkarStateTests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: setup
+        uses: ./.github/actions/macos-setup
+        with:
+          build-cache: tests
+
+      # The other shard takes every target not named, so a new test target runs without a change here.
+      - name: Tests
+        timeout-minutes: 45
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: |
+          if [ -z "$TARGETS" ]; then
+            TARGETS=$(ls Tests | grep -vxE "DrakkarTestSupport|DrakkarHostLinuxTests|$(echo $SHARDED | tr ' ' '|')")
+          fi
+          Scripts/check.sh --tests $TARGETS
+
+      - name: Save the build folder
+        if: >-
+          matrix.shard == 'state' && github.event_name != 'pull_request'
+          && steps.setup.outputs.build-cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: ${{ steps.setup.outputs.build-cache-key }}
+
+      - name: Upload the check log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check-log-${{ matrix.shard }}
+          path: .build/check.log
+          if-no-files-found: ignore
+
+  linux:
+    name: Linux (shared modules)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Restore libghostty-vt
+        id: vt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/ghostty-vt
+          key: ghostty-vt-${{ runner.arch }}-${{ hashFiles('Scripts/pins.env', 'Scripts/build_ghostty_vt.sh') }}
+      - name: libghostty-vt
+        run: Scripts/build_ghostty_vt.sh x86_64 gnu
+      - name: Save libghostty-vt
+        if: steps.vt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/ghostty-vt
+          key: ${{ steps.vt.outputs.cache-primary-key }}
+      - name: Check the shared modules on Linux
+        run: Scripts/check_shared_linux.sh --docker

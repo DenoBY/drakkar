@@ -6,6 +6,8 @@
 
 <p align="center"><a href="https://drakkar.run">Website</a> · <a href="https://drakkar.run/docs/">Docs</a> · <a href="https://drakkar.run/download/">Download</a></p>
 
+<p align="center"><a href="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml?query=branch%3Adevelop"><img src="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a></p>
+
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a></sub></p>
 
 Run several coding agents at once, each in its own git worktree and branch, on your Mac or on your Linux servers.

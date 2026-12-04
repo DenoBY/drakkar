@@ -6,6 +6,8 @@
 
 <p align="center"><a href="https://drakkar.run/ru/">Сайт</a> · <a href="https://drakkar.run/ru/docs/">Документация</a> · <a href="https://drakkar.run/ru/download/">Скачать</a></p>
 
+<p align="center"><a href="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml?query=branch%3Adevelop"><img src="https://github.com/DenoBY/drakkar/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a></p>
+
 <p align="center"><sub><a href="README.md">English</a> · <b>Русский</b></sub></p>
 
 Запускайте несколько агентов одновременно, каждого в своём git worktree и своей ветке, на вашем Mac или на ваших

@@ -10,7 +10,8 @@
 # as the image's user ubuntu on a copy of the checkout (Package.swift Package.resolved Sources Tests Scripts) in a
 # volume of its own, drakkar-shared-linux-<hash of its path>, one run per checkout at a time. On Linux it needs Swift
 # SWIFT_VERSION, a user other than root whom the password database knows, with a home of its own, and an init that
-# reaps. The manifest on Linux leaves out the app, so no Vendor or GhosttyKit is needed.
+# reaps; with --docker it runs in Docker as on macOS (a CI runner, which has Docker but not that Swift). The manifest
+# on Linux leaves out the app, so no Vendor or GhosttyKit is needed.
 set -eu
 cd "$(dirname "$0")/.."
 # shellcheck source=Scripts/pins.env
@@ -18,7 +19,7 @@ cd "$(dirname "$0")/.."
 # shellcheck source=Scripts/linux_docker.sh
 . Scripts/linux_docker.sh
 
-if [ "$(uname -s)" = Darwin ]; then
+if [ "$(uname -s)" = Darwin ] || [ "${1:-}" = --docker ]; then
     case $(uname -m) in
         arm64 | aarch64) arch=aarch64 ;;
         *) arch=x86_64 ;;
