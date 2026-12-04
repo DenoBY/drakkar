@@ -61,6 +61,9 @@ case $VERSION in
         exit 64
         ;;
 esac
+# No idle sleep for the half hour a release takes: a sleeping Mac stalls the build and lets notarization's wait
+# time out. -w ends caffeinate with this script, however it exits; the display may still sleep.
+caffeinate -i -w $$ &
 
 # The key file as the caller named it; the rest from the checkout, as Scripts/package_app.sh takes APP_PATH.
 if [ -n "$KEY_FILE" ]; then
