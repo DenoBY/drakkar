@@ -415,6 +415,15 @@ final class GitLogTable: NSView {
         row.minX + LogTableMetrics.leftPadding + LogTableMetrics.laneStart + CGFloat(lane) * LogTableMetrics.laneGap
     }
 
+    /// A merge's parent can join a lane that passes the merge by, and then the lane goes on beside the turn.
+    static func origins(of lane: Int, under above: GraphRow?) -> [Int] {
+        guard let above, above.lane != lane,
+            above.lines.contains(where: { $0.kind == .outOfNode && $0.lane == lane })
+        else { return [lane] }
+        let straight = above.lines.contains { $0.kind == .through && $0.lane == lane }
+        return straight ? [lane, above.lane] : [above.lane]
+    }
+
     private func drawGraph(index: Int, in row: NSRect) {
         typealias Dims = LogTableMetrics
         guard let context = NSGraphicsContext.current?.cgContext else { return }
@@ -436,13 +445,8 @@ final class GitLogTable: NSView {
         let step = row.height
         let previous = index > 0 ? graph[index - 1] : nil
         let next = index + 1 < graph.count ? graph[index + 1] : nil
-        // Where the line on `lane` comes from: the dot above when its edge turns onto the lane there.
-        func fromAbove(_ lane: Int) -> CGPoint {
-            let turns = previous.map { above in
-                above.lane != lane && above.lines.contains { $0.kind == .outOfNode && $0.lane == lane }
-            }
-            let from = turns == true ? previous?.lane ?? lane : lane
-            return CGPoint(x: laneX(from, in: row), y: centerY - step)
+        func fromAbove(_ lane: Int) -> [CGPoint] {
+            Self.origins(of: lane, under: previous).map { CGPoint(x: laneX($0, in: row), y: centerY - step) }
         }
         // Where the line on `lane` goes: the dot below when it turns off the lane into it.
         func toBelow(_ lane: Int) -> CGPoint {
@@ -458,12 +462,16 @@ final class GitLogTable: NSView {
             let path = CGMutablePath()
             switch line.kind {
             case .through:
-                path.move(to: fromAbove(line.lane))
-                path.addLine(to: CGPoint(x: x, y: centerY))
+                for origin in fromAbove(line.lane) {
+                    path.move(to: origin)
+                    path.addLine(to: CGPoint(x: x, y: centerY))
+                }
                 path.addLine(to: toBelow(line.lane))
             case .intoNode:
-                path.move(to: x == nodeX ? fromAbove(line.lane) : CGPoint(x: x, y: centerY - step))
-                path.addLine(to: node)
+                for origin in x == nodeX ? fromAbove(line.lane) : [CGPoint(x: x, y: centerY - step)] {
+                    path.move(to: origin)
+                    path.addLine(to: node)
+                }
             case .outOfNode:
                 path.move(to: node)
                 path.addLine(to: x == nodeX ? toBelow(line.lane) : CGPoint(x: x, y: centerY + step))

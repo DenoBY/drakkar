@@ -96,4 +96,43 @@ struct GitLogTableTests {
         let short = LogRowLayout.fit(subjectWidth: 60, chips: [], from: 26, to: 396)
         #expect(short.subject == 26..<86)
     }
+
+    private func commit(_ hash: String, _ parents: [String], head: Bool = false) -> Commit {
+        Commit(
+            hash: hash,
+            parents: parents,
+            author: "Novak.J",
+            email: "",
+            date: Date(),
+            subject: hash,
+            refs: head ? [Ref(name: "main", kind: .head)] : []
+        )
+    }
+
+    @Test("A lane the merge's parent joins from the right comes down both straight and from the merge's dot")
+    func joinFromRight() {
+        let rows = CommitGraph.layout([
+            commit("M", ["A", "B"], head: true),
+            commit("B", ["C", "A"]),
+            commit("A", ["R"]),
+            commit("C", ["R"]),
+            commit("R", []),
+        ])
+        #expect(GitLogTable.origins(of: 0, under: rows[1]) == [0, 1])
+        #expect(GitLogTable.origins(of: 1, under: rows[1]) == [1])
+        #expect(GitLogTable.origins(of: 0, under: rows[0]) == [0])
+        #expect(GitLogTable.origins(of: 1, under: rows[0]) == [0])
+    }
+
+    @Test("A lane the merge's parent joins from the left comes down both straight and from the merge's dot")
+    func joinFromLeft() {
+        let rows = CommitGraph.layout([
+            commit("X", ["B"]),
+            commit("M", ["A", "B"], head: true),
+            commit("A", ["B"]),
+            commit("B", []),
+        ])
+        #expect(GitLogTable.origins(of: 1, under: rows[1]) == [1, 0])
+        #expect(GitLogTable.origins(of: 0, under: rows[1]) == [0])
+    }
 }
