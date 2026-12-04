@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -98,15 +99,7 @@ struct ToolServer {
         )
         let platformName = try #require(setup.installer.platformName)
         let program = setup.folders.root.appending(path: "versions/2.1.319/\(platformName)/claude")
-        try FileManager.default.createDirectory(
-            at: program.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        _ = FileManager.default.createFile(
-            atPath: program.path(percentEncoded: false),
-            contents: Data("#!/bin/sh\n".utf8),
-            attributes: [.posixPermissions: 0o755]
-        )
+        try ProcessStarts.writeProgram("#!/bin/sh\n", to: program)
         self.setup = setup
         engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder, connections: connections)
         await engine.useAgentFiles(

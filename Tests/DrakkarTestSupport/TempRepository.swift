@@ -85,6 +85,11 @@ package final class TempRepository {
         try Data(content.utf8).write(to: file)
     }
 
+    /// Writes `content` to `path` as a program git runs, a hook.
+    package func writeProgram(_ path: String, _ content: String, in folder: URL? = nil) throws {
+        try ProcessStarts.writeProgram(content, to: (folder ?? url).appending(path: path))
+    }
+
     package func read(_ path: String, in folder: URL? = nil) -> String? {
         try? String(contentsOf: (folder ?? url).appending(path: path), encoding: .utf8)
     }

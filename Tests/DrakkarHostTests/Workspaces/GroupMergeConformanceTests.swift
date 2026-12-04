@@ -178,7 +178,7 @@ extension HostSuites.HostConformanceTests {
             // git refuses every merge commit in web.
             let hook = web.appending(path: ".git/hooks/pre-merge-commit")
             try await host.disk.write("#!/bin/sh\nexit 1\n", to: hook)
-            _ = try await host.disk.run(["chmod", "755", hook.path(percentEncoded: false)], in: web)
+            try await host.disk.makeExecutable(hook)
             let params = GroupMergeParams(request: request, way: .mergeCommit, deleteAfter: false, delete: UUID())
             let failed = try await deletes.groupMerge(params, undo: .seconds(60))
             #expect(!failed.isMerged)

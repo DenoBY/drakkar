@@ -7,6 +7,8 @@ import Foundation
 /// child starts. Foundation tells a program ended, and its pipes reach their end, only once every holder let go: a
 /// short program whose pipe went to a git hook that waits, or to a proxy that runs for the whole test, never ends.
 /// Each start makes its descriptors in its turn, and the ends this process keeps are close-on-exec before the next.
+/// A file a test later runs is written in a turn too: a child that got its write descriptor makes running it fail
+/// with ETXTBSY for as long as that child lives.
 ///
 /// Every descriptor a test leaves open counts: past ~1350 open in the test process, Foundation's scan of
 /// `/proc/self/fd` before each start on Linux reads past its buffer and crashes the run (swift-corelibs-foundation
@@ -42,6 +44,20 @@ package enum ProcessStarts {
             _ = fcntl(descriptor, F_SETFD, fcntl(descriptor, F_GETFD) | FD_CLOEXEC)
         }
         return kept
+    }
+
+    /// Writes `text` to `file` as a new file mode 755 in the start's turn, making the folders it needs.
+    ///
+    /// The file is new even where one was: a descriptor of the old one that a child got keeps no hold on it.
+    package static func writeProgram(_ text: String, to file: URL) throws {
+        turn.lock()
+        defer { turn.unlock() }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: file.path(percentEncoded: false)
+        )
     }
 
     /// Fails as the start would, without starting: a working folder that is not there is the failure the tests' starts

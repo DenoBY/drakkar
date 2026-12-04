@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarTestSupport
 import Foundation
 import Testing
 
@@ -38,15 +39,7 @@ struct AgentRunTests {
             )
             let platformName = try #require(setup.installer.platformName)
             program = setup.folders.root.appending(path: "versions/2.1.319/\(platformName)/claude")
-            try FileManager.default.createDirectory(
-                at: program.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            _ = FileManager.default.createFile(
-                atPath: program.path(percentEncoded: false),
-                contents: Data("#!/bin/sh\n".utf8),
-                attributes: [.posixPermissions: 0o755]
-            )
+            try ProcessStarts.writeProgram("#!/bin/sh\n", to: program)
             engine = HostEngine(
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: platform,

@@ -35,4 +35,12 @@ package final class TempFolder: Sendable {
         try Data(text.utf8).write(to: file)
         return file
     }
+
+    /// Writes `text` to `path` inside as a program the tests run, creating folders, and returns the file.
+    @discardableResult
+    package func writeProgram(_ text: String, to path: String) throws -> URL {
+        let file = url.appending(path: path, directoryHint: .notDirectory)
+        try ProcessStarts.writeProgram(text, to: file)
+        return file
+    }
 }

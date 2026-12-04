@@ -103,10 +103,9 @@ struct GitSafetyTests {
         let repo = try await TempRepository()
         try repo.write("a.swift", "one\n")
         try await repo.commitAll("init")
-        try repo.write(".git/hooks/pre-commit", "#!/bin/sh\ngit diff --cached --name-only -- '*.swift' > .git/hooked\n")
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o755],
-            ofItemAtPath: repo.url.appending(path: ".git/hooks/pre-commit").path(percentEncoded: false)
+        try repo.writeProgram(
+            ".git/hooks/pre-commit",
+            "#!/bin/sh\ngit diff --cached --name-only -- '*.swift' > .git/hooked\n"
         )
         try repo.write("a.swift", "two\n")
         _ = try await git.commit(message: "change", paths: ["a.swift"], amend: false, in: repo.url)
