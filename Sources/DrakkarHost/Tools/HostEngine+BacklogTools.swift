@@ -67,7 +67,7 @@ struct BacklogToolCaller: Sendable {
 
 // The backlog tools for the agents of a machine's projects: each project's backlog as the engine keeps it, changed task
 // by task as a client's change is, every change written before the answer. Only reading the main checkout's HEAD for
-// Done runs git (SEC-5).
+// Done runs git.
 extension HostEngine {
     /// Runs backlog tool `params.tool` for the agent placed in `place`, as the client `origin` asks (`nil` for the
     /// agent's own call to `/mcp`).

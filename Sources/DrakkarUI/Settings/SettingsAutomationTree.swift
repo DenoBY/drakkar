@@ -31,7 +31,6 @@ struct AutomationTreeView: View {
                     .padding(FlowsSettingsMetrics.treeInsets)
                     .chromeScrollers()
                 }
-                // The row lit comes into view, as in a tree.
                 .onChange(of: state.currentRow(among: rows)) { _, row in
                     if let row { scroller.scrollTo(row) }
                 }

@@ -43,8 +43,6 @@ enum ServerRemoveSharedScenario {
     static let otherFolder = "0123abcd"
     static let otherMark = "89abcdef"
 
-    // MARK: - Second launch
-
     private static func removeOnSharedHome(_ server: ScenarioServer, s: ScenarioContext) async throws {
         try await s.prepare("Two other servers on \(server.name)'s home, by a folder and by a mark") {
             _ = try await server.run(

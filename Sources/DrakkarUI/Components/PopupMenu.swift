@@ -733,7 +733,6 @@ package final class PopupMenu: Surface, OverlayMenu {
         for index in visible {
             switch entries[index] {
             case .item(var item):
-                // A search shows every group open.
                 if !query.isEmpty { item.isCollapsed = false }
                 let row = rowView(item, entryIndex: index, width: width)
                 row.frame.origin = NSPoint(x: 0, y: y)

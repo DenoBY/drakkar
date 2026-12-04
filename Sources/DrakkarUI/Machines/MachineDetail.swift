@@ -467,7 +467,6 @@ extension MachineSummary {
         }
         // Shown with none yet too: Add a project… is where a server set up without one gets its first.
         if !failed { rows.append(projectsRow(detail.projects)) }
-        // Not connected, the page keeps its rows as they were last known.
         return Self.inserting(proxy, into: health.isConnected ? rows : rows.map(\.asLastKnown))
     }
 
@@ -550,7 +549,6 @@ extension MachineSummary {
         return MachineFactRow(
             "Drakkar host",
             lines: [line],
-            // Restart host waits for the restart it started.
             links: (detail.restarting ? [] : [.init("Restart host", .restartHost(name))]) + [.init("Logs", .logs(name))]
         )
     }

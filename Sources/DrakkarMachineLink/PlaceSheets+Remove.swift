@@ -19,7 +19,6 @@ extension PlaceSheets {
             Self.log.notice("Remove from: the root of a project that lives only on a server stays")
             return
         }
-        // The notice shows where the user asked: Settings, Welcome, else the project's window.
         let window = window ?? frontNoticeWindow()
         Task { [weak self] in
             guard let model = await self?.removalModel(ofProjectAt: root, on: server, noticeIn: window) else { return }

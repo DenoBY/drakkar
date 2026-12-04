@@ -117,7 +117,7 @@ enum FlowsSettingsMetrics {
     static let fileMenuWidth = Scale.length(260)
     static let historyWidth = Scale.length(300)
     /// A menu at the pointer keeps this far from the page's edges.
-    static let menuEdge = Scale.length(8)
+    nonisolated static let menuEdge = Scale.length(8)
 }
 
 /// The menus of Settings › Flows by their ``SettingsModel/openMenu`` id.

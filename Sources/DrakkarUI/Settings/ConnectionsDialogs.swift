@@ -69,7 +69,6 @@ final class ConnectionsDialogs {
         }
     }
 
-    // One case a dialog: the switch only picks its function.
     private func show(_ dialog: ConnectionsDialog) {
         switch dialog {
         case .add(let draft): showAdd(draft, dialog)
@@ -156,7 +155,6 @@ final class ConnectionsDialogs {
             label: "Path on \(machine)"
         )
         let problem = TextLabel("", font: Typography.row, color: Theme.Color.statusError).wraps()
-        // Choose…: the server's files, the one chosen put in the field.
         let choose = model.chooseMachineFile == nil ? nil : ChromeButton("Choose…", style: .secondary)
         let body = TextDialogBody(
             [

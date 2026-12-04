@@ -203,7 +203,6 @@ package final class TitleBarView: Surface {
         let branchWidth = branchButton.isHidden ? 0 : branchButton.fittingWidth
         let branchX = bellX - Dims.bellGap - branchWidth
         let right = (branchButton.isHidden ? bellX : branchX) - Dims.trailingGap
-        // Every tab as wide as its name needs; tabs that do not fit scroll.
         var x: CGFloat = 0
         var spans: [ClosedRange<CGFloat>] = []
         for (index, tab) in tabs.enumerated() {
@@ -672,7 +671,6 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
             font: isSelected ? DesignTokens.Text.bodyStrong.nsFont : DesignTokens.Text.body.nsFont,
             color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
         )
-        // The tabs of its strip, every place's.
         let tabCount = project.strip.tabs.count
         count = TextLabel(
             isSelected && tabCount > 1 ? "\(tabCount) tabs" : "",

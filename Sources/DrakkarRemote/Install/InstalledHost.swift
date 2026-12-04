@@ -14,8 +14,6 @@ package enum InstalledHost: Sendable, Hashable {
     /// The file holds no id the daemon takes, or cannot be read.
     case unreadable
 
-    // MARK: - On the server
-
     /// The first line of the facts: what the user's shell startup files print comes before it.
     static let marker = "drakkar-host-id 1"
 

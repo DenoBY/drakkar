@@ -1220,7 +1220,6 @@ private final class ReviewHeader: Surface {
         let agentStatus = target.isMain ? project.mainStatus : project.status(of: target)
         dot.style = target.isMain || project.tab(for: target) != nil ? agentStatus.dotStyle : .idle
         if target.isMerged, agentStatus == .done { dot.style = .done }
-        // Idle or no agent: no dot and no gap.
         dot.isHidden = dot.style == .idle || dot.style == .hidden
         dot.showsHalo = dot.style == .working
         name.stringValue = store.name(of: target)
@@ -1339,7 +1338,6 @@ private final class ReviewHeader: Surface {
             }
             x += width
         }
-        // A shortened name is whole in its tooltip.
         name.toolTip = name.frame.width < name.fittingWidth ? name.stringValue : nil
         parent.toolTip = parent.frame.width < parent.fittingWidth ? parent.stringValue : nil
     }

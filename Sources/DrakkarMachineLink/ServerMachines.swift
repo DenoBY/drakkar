@@ -896,7 +896,6 @@ package final class ServerMachines {
             }
         }
         if model.places != places { model.places = places }
-        // The bell's rows that began are told, those that went are taken back.
         bell.noteRows()
         // Every pane on a server reaches it the same way, whichever copy of a place it runs in.
         var links: [String: PaneLink] = [:]

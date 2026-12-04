@@ -602,7 +602,6 @@ final class CodeTextView: NSTextView, EditorMenuCommands {
             selectionCaretOffset = NSMaxRange(new)
         }
         updateSelectionCaret()
-        // The caret line band follows the caret.
         needsDisplay = true
         enclosingScrollView?.verticalRulerView?.needsDisplay = true
     }

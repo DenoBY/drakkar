@@ -583,7 +583,6 @@ extension DiffView {
     }
 
     private func mouseDown(at point: NSPoint, event: NSEvent) {
-        // ⌘-click on a link goes to the definition, picking nothing.
         if event.modifierFlags.contains(.command), event.clickCount == 1, clickDefinition(at: point) { return }
         window?.makeFirstResponder(self)
         drag = nil

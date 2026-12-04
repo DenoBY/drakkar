@@ -111,7 +111,6 @@ final class ReviewHarness {
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
-        // The Git log of the gitlog state, and Commit for your branch.
         gitFeature = GitFeature(
             services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
         )
@@ -198,7 +197,6 @@ final class ReviewHarness {
         if await runChangedFiles(state, store: reviewStore) { return }
         switch state {
         case "notes":
-            // The pencil of the note on line 53: that note being edited.
             if let window = NSApp.windows.first(where: { $0.windowController is ProjectWindowController }) {
                 let pencils = views(of: ChromeButton.self, in: window.contentView).filter { $0.toolTip == "Edit note" }
                 pencils.last?.onPress?()

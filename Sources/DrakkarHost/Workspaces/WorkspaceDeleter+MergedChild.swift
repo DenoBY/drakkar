@@ -7,10 +7,10 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// An agent's child workspace whose branch is wholly in its parent's goes by itself, as its Delete would, with Undo
-// (SEC-5's exception to GIT-3): the engine reads what it merges into, whether the branch got work of its own, and then
-// the removal as a Delete reads it, strictly — only the child itself, clean, on its own branch, with nothing busy
-// there and no agent-file edits left behind.
+// An agent's child workspace whose branch is wholly in its parent's goes by itself, as its Delete would, with Undo:
+// the engine reads what it merges into, whether the branch got work of its own, and then the removal as a Delete reads
+// it, strictly — only the child itself, clean, on its own branch, with nothing busy there and no agent-file edits left
+// behind.
 extension WorkspaceDeleter {
     /// A worktree of an agent's child found wholly in where it merges.
     struct MergedRead: Sendable {

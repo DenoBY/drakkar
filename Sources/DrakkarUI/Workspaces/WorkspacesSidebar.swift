@@ -483,7 +483,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             if !workspace.isMerged { content.diff = (group.additions, group.deletions) }
         }
         if project.isPreparing(workspace) {
-            // creating… and setting up: a grey ring and no counts yet.
             content.status = .idle
             content.diff = nil
         }
@@ -497,7 +496,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         switch project.setupStatus(at: workspace.path) {
         // Running again it reads "setting up · …".
         case .failed(let failure) where !failure.isRunning:
-            // A workspace of several repositories names the projects that failed: `setup failed · api`.
             let projects = failure.projects.joined(separator: ", ")
             content.note = projects.isEmpty ? "setup failed" : "setup failed · \(projects)"
             content.noteColor = Theme.Color.statusError

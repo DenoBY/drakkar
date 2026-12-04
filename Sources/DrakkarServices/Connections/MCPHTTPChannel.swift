@@ -95,7 +95,6 @@ actor MCPHTTPChannel: MCPChannel {
         case 300...399:
             throw .failed("The server redirects somewhere else (\(response.statusCode)). Use the final address.")
         case 404, 405, 406, 415:
-            // The address answers, but no MCP endpoint is there.
             throw .notMCP("The server answered with HTTP \(response.statusCode).")
         default:
             throw .failed("The server answered with HTTP \(response.statusCode).")

@@ -330,7 +330,6 @@ enum WorkspaceScenario {
             _ = try s.ui.label("ugrep", in: window, inside: dialog)
             let ugrep = try s.found(leftBehind.last, "the pid of ugrep")
             _ = try s.ui.label("left by an agent · stopped first (pid \(ugrep))", in: window, inside: dialog)
-            // A deletion confirms on ⌘↵ only.
             _ = try s.ui.label("⌘↵ delete · Esc cancel", in: window, inside: dialog)
         }
         await s.shot("delete", of: window)

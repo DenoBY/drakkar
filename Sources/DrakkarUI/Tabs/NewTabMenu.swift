@@ -47,7 +47,6 @@ enum NewTabMenu {
                 let key = String(number)
                 var item = MenuItem(kind.name.capitalized, glyph: kind.mark, key: key) { section.open(kind) }
                 item.iconColor = kind.markColor
-                // Ten rows and on have no key of one digit.
                 item.accessKey = key.count == 1 ? key.first : nil
                 item.isReturnDefault = !kind.isAgent && section.machine == returnMachine
                 if let refusal = section.refusal {

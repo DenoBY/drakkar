@@ -47,8 +47,6 @@ enum ServerConnectionsSyncScenario {
     /// Where the server's host keeps the copy.
     private static let folder = "~/.drakkar-host/state/connections"
 
-    // MARK: - Second launch
-
     private static func sync(to server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         try await s.prepare("Two connections from an earlier launch, a token and an SSH server with its key") {

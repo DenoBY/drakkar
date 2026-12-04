@@ -172,7 +172,6 @@ extension AppStore {
         Task { [weak self, weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.isPlaceLive, !store.isClosed else { return }
-            // What the server keeps about the place, which its load reads.
             await self?.readPlacePreferences(of: store)
             guard store.isPlaceLive, !store.isClosed else { return }
             store.takeSavedPreferences()

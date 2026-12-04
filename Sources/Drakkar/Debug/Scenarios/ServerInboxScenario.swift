@@ -43,8 +43,6 @@ enum ServerInboxScenario {
         }
     }
 
-    // MARK: - Second launch
-
     private static func inbox(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }

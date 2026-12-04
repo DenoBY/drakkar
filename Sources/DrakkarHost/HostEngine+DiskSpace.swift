@@ -7,7 +7,6 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The machine's `diskSpace` notice: the disk is nearly full.
 extension HostEngine {
     /// Looks at the free space of the disk of `folder` every `interval` until the task is cancelled, keeping the
     /// machine's `diskSpace` notice standing while it is low.

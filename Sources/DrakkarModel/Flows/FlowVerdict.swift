@@ -14,8 +14,6 @@ package enum FlowVerdict: Sendable, Hashable {
     case context(String)
 }
 
-// MARK: - Checks
-
 /// How a flow check's command ended.
 package enum FlowCommandResult: Sendable, Hashable {
     /// The command exited; `output` is the tail of its stdout and stderr.

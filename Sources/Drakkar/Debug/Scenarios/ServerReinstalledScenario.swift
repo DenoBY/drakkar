@@ -154,7 +154,6 @@ enum ServerReinstalledScenario {
             try s.check(!saved.setupFinished, "its setup to go again", got: "finished")
             let reach = try s.found(store.machines.reached[server.name], "\(server.name) answering")
             try ScenarioCheckFailure.requireEqual(reach.hostId.rawValue, installed, "the host that answers")
-            // The setup opens again, as when the server was added.
             try s.check(s.ui.showsText("Set up server", in: settings), "the setup again", got: "not up")
             try s.check(!s.ui.showsText("Loading from the server…", in: settings), "the setup loaded", got: "loading")
             let places = store.places(ofProjectAt: repo).map(\.hostId)

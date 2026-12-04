@@ -43,7 +43,6 @@ package final class MoveSheetRelay {
         case .sending(.workspace, let done, let total):
             change { $0.size = Self.sendLine(sent: done, total: total) }
             start(.send, share: total > 0 ? Double(done) / Double(total) : 1)
-        // The agent's sessions go after the workspace, into the target's Claude Code.
         case .sending(.sessions, let done, let total):
             start(.importing, share: total > 0 ? Double(done) / Double(total) : 1)
         case .verifying: start(.verify)

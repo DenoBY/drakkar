@@ -494,7 +494,6 @@ private final class CheckTreeRow: Surface {
         } else if let resolve, let onResolve, point.x >= resolve.frame.minX - gap, point.x <= resolve.frame.maxX + gap {
             onResolve()
         } else if let onPick, point.x >= box.frame.maxX + gap {
-            // A double click on a folder folds it, as the chevron does.
             if event.clickCount == 2, let onFold { onFold() } else { onPick() }
         } else {
             onToggle?()

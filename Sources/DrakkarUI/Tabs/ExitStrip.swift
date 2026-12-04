@@ -38,7 +38,6 @@ final class ExitStrip: Surface {
             case .paneExited, .scratchExited: "Its last output is above."
             case .retired: "Its last answer is above."
             case .startFailed: nil
-            // The words come with what the strip shows.
             case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp: ""
             }
         }
@@ -247,7 +246,6 @@ final class ExitStrip: Surface {
         let gap = DesignTokens.Space.s10 - PaneMetrics.stripSlack
         var x = DesignTokens.Space.s16
         if isLeadless {
-            // The words lead.
         } else if dot.isHidden {
             let width = glyph.fittingWidth
             place(glyph, x: x, height: height, width: width)

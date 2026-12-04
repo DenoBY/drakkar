@@ -597,7 +597,6 @@ final class AppScreensHarness {
             await AutomationsHarnessFixture.show(state: state, store: store, page: model.automationsPage) { label in
                 Task { await self.showRowMenu(label) }
             }
-            // The remote states pick their automation and menu over the sample's.
             if let slug = RemoteSettingsHarness.selected(in: state) { model.automationsPage.select(slug: slug) }
             if let menu = RemoteSettingsHarness.menu(in: state) { model.openMenu = menu }
         }

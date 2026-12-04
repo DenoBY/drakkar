@@ -681,7 +681,6 @@ private final class PopoverRowPainter {
     private func drawOption(_ look: PopoverLine.OptionLook, in rect: NSRect, view: NSView) {
         typealias Dims = FilterMetrics
         if look.isOn {
-            // The ✓ of the menus of Settings and Workspace settings.
             tick.set("✓", color: Theme.Color.textBody)
             tick.draw(
                 x: rect.minX + DesignTokens.Space.s8,

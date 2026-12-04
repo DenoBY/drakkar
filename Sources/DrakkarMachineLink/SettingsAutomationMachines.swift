@@ -134,13 +134,10 @@ package final class SettingsAutomationMachines {
         runners[row] = runner
         runner.onEnded = { [weak self, weak runner] arrived in
             if let runner, self?.runners[row] === runner { self?.runners[row] = nil }
-            // The selection follows the automation to its row on the machine it went to.
             guard let arrived, let page = self?.settings?.automationsPage else { return }
             if page.selection?.slug == row { page.select(slug: arrived) }
         }
-        // Reconnect or Sign in again… lifts the blocker it opened with.
         runner.followBlockers(blockerNow)
-        // No room on the machine it goes to keeps it from starting, as a workspace's move.
         runner.startRoomCheck()
         // The runs move too: the sheet counts them once its machine told.
         Task { [weak sheet, weak app] in

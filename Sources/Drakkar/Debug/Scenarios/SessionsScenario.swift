@@ -173,7 +173,6 @@ enum SessionsScenario {
                 "the newest row no longer selected",
                 got: "still selected"
             )
-            // The selected row carries the buttons.
             _ = try s.ui.sessionButton("View", in: window)
         }
 

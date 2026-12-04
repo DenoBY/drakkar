@@ -81,7 +81,6 @@ final class WindowHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
         manyCopies = state == "worktrees-many" || state == "worktrees-cleanup"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
-        // This Mac's host serves the services that are its, as the app's does.
         let thisMac = AppDelegate.makeThisMac(storage: .inMemory)
         demo = DemoServices(
             root: root,
@@ -294,7 +293,6 @@ final class WindowHarness {
                 store.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
             }
         }
-        // No events left unseen, except in the notices state.
         if state != "notices" { project.markAllSeen() }
     }
 

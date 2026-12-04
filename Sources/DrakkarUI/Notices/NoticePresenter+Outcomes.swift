@@ -240,7 +240,6 @@ extension NoticePresenter {
                 text: "nothing rolled back · \(path)"
             )
         default:
-            // Done and rolled back: words only.
             let (title, detail) = NoticeContent.review(outcome).bannerWords
             return NoticeFace(mark: .dot(.done), title: title, text: detail)
         }

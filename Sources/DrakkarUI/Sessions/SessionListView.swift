@@ -489,7 +489,6 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate, NSViewToolTi
         if !(isSelected && renamingID == row.id) {
             drawTitle(row, in: columns.title, isSelected: isSelected)
         }
-        // Branch: ⎇ mark, then the name with the filter text marked.
         let mark = NSAttributedString(
             string: "⎇",
             attributes: [.font: Dims.branchFont, .foregroundColor: Theme.Color.statusRemote.nsColor]

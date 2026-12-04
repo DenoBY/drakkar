@@ -155,7 +155,6 @@ extension ProjectStore {
                 rows.append(groupCopyRow(at: holder, like: copy, of: group, under: folder))
             }
         }
-        // The rows of copies gone go with them.
         let under = PathKey.normalized(folder)
         groupCopyRows = groupCopyRows.filter { $0.value.workspace != under || shown.contains($0.key) }
         return rows

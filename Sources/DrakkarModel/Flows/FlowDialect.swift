@@ -41,8 +41,6 @@ package protocol FlowDialect: FlowLoadCommands, FlowCheckDialect {
     /// `<word>-`.
     var reservedNames: [String] { get }
 
-    // MARK: - Words
-
     /// The agent that speaks this dialect.
     var agent: AgentKind { get }
     /// The agent's program as people know it, such as the name of its CLI product.

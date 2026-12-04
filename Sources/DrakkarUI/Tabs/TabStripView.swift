@@ -148,7 +148,6 @@ package final class TabStripView: Surface {
         let hasPanes = project.activeTab?.content == .panes && project.activeTab?.retirement == nil
         splitRightButton.isEnabled = hasPanes
         splitDownButton.isEnabled = hasPanes
-        // A file's tab does not split: the buttons go while it is in front.
         let showsFile = project.activeTab?.isFile == true
         splitRightButton.isHidden = showsFile
         splitDownButton.isHidden = showsFile
@@ -526,7 +525,6 @@ package final class TabStripView: Surface {
         let natural = naturalTabFrames()
         let content = natural.last?.maxX ?? 0
         if content + Dims.newGap + Dims.button <= tabsRight {
-            // Everything fits: "+" stays after the tabs, wherever the dragged one is.
             scroller.place(NSRect(x: 0, y: 0, width: content, height: height), content: content, offset: 0)
             newButton.frame = NSRect(
                 x: content + Dims.newGap,
@@ -704,18 +702,15 @@ package final class TabStripView: Surface {
             }
             let isCurrent = entry.store === project && tab.id == project.activeTabID
             var item = Self.allTabsRow(entry.store.title(of: tab), isCurrent: isCurrent, pick: pick)
-            // A server's tab names its machine after its name, as on the strip.
             if let mark = TabMachineMark(of: entry.store, marks: hooks.machines) {
                 item.titleCount = (mark.text, mark.color)
                 item.hint = mark.tip
             }
             if tab.isFile, let files = entry.store.files, let document = files.document(id: tab.id) {
-                // A file as its tab shows it: its type's icon, its copy, the dot of its edits.
                 let content = FileIconContent(fileName: document.name)
                 item.makeLeading = {
                     FileIconView(content, outlineSize: FilesMetrics.tabIcon, outlineColor: Theme.Color.textBody)
                 }
-                // Grey whatever stops the save, as on the tab.
                 item.titleDot = document.isDirty ? .quiet : nil
                 let copy = FileTabLook.copyName(of: document, in: files)
                 item.detail = copy.isEmpty ? nil : copy
@@ -855,7 +850,6 @@ package final class TabStripView: Surface {
         }
         let others = MenuItem("Close other tabs", icon: .closeOthers) { [weak self] in
             guard let self, let project = self.project else { return }
-            // Every place's tabs of the strip close.
             self.pool.closeOtherTabs(than: tab, in: project)
         }
         let entries: [MenuEntry] =
@@ -961,7 +955,6 @@ private final class TabButton: Surface {
                 outlineColor: nameColor
             )
         case .custom(let content):
-            // A custom tab's icon takes the colour of its name.
             if let symbol = hooks.tabIcons[content.kind] {
                 icon = IconView(symbol, size: StripMetrics.icon, color: nameColor)
             } else {
@@ -994,10 +987,8 @@ private final class TabButton: Surface {
         let keymap = keyClosesTab ? project.app?.settings.keymap : nil
         close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
-        // Unsaved edits: a grey dot in the place of ×, which shows under the pointer.
         close.restingDot = document?.isDirty == true ? Theme.Color.textMuted : nil
         if let document, let files = project.files {
-            // The copy after the file's name, as on the row of the tree's copy.
             machine.stringValue = FileTabLook.copyName(of: document, in: files)
             toolTip = FileTabLook.toolTip(of: document, in: files)
         } else {
@@ -1192,7 +1183,6 @@ private final class TabButton: Surface {
     }
 
     override func otherMouseUp(with event: NSEvent) {
-        // A middle click closes the tab, as in browsers and the file tabs.
         if event.buttonNumber == 2, renameField == nil { onClose?() }
     }
 

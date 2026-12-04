@@ -84,7 +84,6 @@ extension BacklogScenario {
             let progress = try s.ui.menuItem("In progress", in: window)
             try s.check(!progress.isAccessibilityEnabled(), "In progress off", got: "on")
             _ = try s.ui.label("by an agent", in: window, inside: progress)
-            // The ✓ is for the status they share.
             _ = try s.ui.label("✓", in: window, inside: try s.ui.menuItem("Todo", in: window))
         }
 
@@ -99,7 +98,6 @@ extension BacklogScenario {
         } expect: {
             try requireSeveral([3, 1], place, s: s)
             _ = try s.ui.label(severalHints, in: window)
-            // The card leaves what one task has: Status, Label and ✎.
             try s.check((try? s.ui.button("Edit", in: window)) == nil, "no ✎", got: "shown")
         }
         await s.shot("several", of: window)
@@ -614,7 +612,6 @@ extension BacklogScenario {
             try s.check(place.backlog.task(3) == nil, "#3 deleted", got: "still there")
             try s.check(place.backlog.task(2) != nil, "#2 skipped", got: "deleted")
             _ = try s.notice("Task deleted", in: window)
-            // The held one stays selected.
             try ScenarioCheckFailure.requireEqual(selectedRows(in: window, s: s), [2], "the rows selected")
         }
 

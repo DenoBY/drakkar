@@ -19,7 +19,6 @@ struct SettingsRootView: View {
                     SettingsFlowsPage(model: model)
                         .onAppear { model.checkAgents() }
                 } else if model.page == .automations {
-                    // Automations has the same frame as Flows: its head, its tree, what is selected in it.
                     SettingsAutomationsPage(model: model)
                 } else if model.page == .connections {
                     SettingsConnectionsPage(model: model)
@@ -36,7 +35,6 @@ struct SettingsRootView: View {
                                 .frame(maxWidth: .infinity)
                                 .chromeScrollers()
                         }
-                        // The first match of the page comes into view as the query or the page changes.
                         .onChange(of: model.firstMatchOnPage) { _, id in
                             guard let id else { return }
                             withAnimation(.easeOut(duration: 0.15)) { scroller.scrollTo(id, anchor: .center) }
@@ -400,7 +398,6 @@ struct SettingsPageView: View {
                                 .foregroundStyle(Theme.Color.textMuted.color)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
-                            // Why it keeps the Mac awake now, only while it may, once this Mac's host told.
                             if settings.keepAwakeWhileWorking, let awake = model.awake { AwakeLine(awake: awake) }
                         }
                         .padding(.leading, SettingsMetrics.switchHintIndent)

@@ -225,7 +225,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             languageServers: Self.languageServerSetup(locator),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
-            // The background program runs them; the host answers the window on their files.
             automations: MacAutomationParts.make(
                 folder: folder,
                 connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
@@ -235,9 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 proxyKeychain: environment.proxyKeychain.refusingDialogs()
             )
         )
-        // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
-        // So do its files, their search and the watches of its projects' folders.
         let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
         var services = Self.makeServices(
             environment: environment,
@@ -406,7 +403,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.start()
         coordinator.scratch?.machine = servers?.scratch.model
         followDockBadge(store)
-        // Folders named at launch replace the working directory's repository.
         let launchDirectory = requestedFolders.isEmpty ? Self.currentDirectory : nil
         Task {
             // Before any server connects: the masters an earlier run left signed in go first.
@@ -503,7 +499,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updates?.stop()
             await servers?.stop()
             await store?.shutdown()
-            // The servers this Mac's gateway keeps for agents go with the app.
             await store?.connections.gateway?.stopAll()
             await serverTerminals?.stop()
             await servers?.leave()
@@ -718,7 +713,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let (client, hooks) = thisMac
         let git = HostGitClient(client: client)
         let folder = environment.folder
-        // The claude a shell pane falls back to is looked for in this launch's home.
         let home = environment.home
         // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
         let shellClaude = environment.fakeClaude
@@ -770,7 +764,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 remover: HostWorkspaceMaker(client: client)
             ),
             adapters: adapters,
-            // The waits for workspace reports are the host's, as a server's are its daemon's.
             hookServer: LocalHookServer(
                 receiver: hooks,
                 version: version,
@@ -778,7 +771,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 workspaceReports: { await hooks.waitForReports(ofAgent: $0) },
                 flowChecks: { await hooks.flowCheck($0) }
             ),
-            // Its sessions too: the host reads Claude Code's files and keeps their index.
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             settings: settings,
             appState: appState,
@@ -791,11 +783,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
-            // So are its worktrees and what keeps them busy.
             inventory: HostWorktrees(client: client),
             occupancy: HostWorktrees(client: client),
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
-            // Built by this Mac's host, from the copy of the flows the store sends it.
             flowPlugins: ClaudeFlowPlugins(folder: folder) { await hooks.engine.useFlowHookURL($0) },
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
@@ -808,7 +798,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             agents: AgentAdapters.registry,
             automations: automations
         )
-        // What the servers that sync connections get: the same files and Keychain as the page's.
         services.connectionsSource = KeychainConnectionsSource(config: automations.connections)
         let claudeHome = environment.claudeHome
         services.agentProxy = AgentProxyServices(
@@ -899,8 +888,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         automations: AutomationRunnerParts? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
-        // The engine starts its programs as the rest of the app does, with the user's shell environment.
-        // The host tells its clients what closing the lid does, as displays and power come and go.
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState())
         let engine = HostEngine(
             identity: identity,
@@ -958,7 +945,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             program: BackgroundCommands.program,
             control: SystemLaunchControl(processes: runner)
         )
-        // The automations' files are this Mac's host's, as a server's are its daemon's.
         return AutomationServices(
             folder: folder,
             host: HostAutomations(client: client),

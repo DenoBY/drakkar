@@ -83,7 +83,6 @@ enum BackgroundCommands {
         _ environment: [String: String]
     ) async -> Int32 {
         let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
-        // The runs keep this Mac awake through the engine, as the user's setting says when the copy starts.
         let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
         let engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
@@ -187,7 +186,6 @@ enum BackgroundCommands {
         guard UserNotifier.canPost, environment["DRAKKAR_HARNESS"] == nil else { return SilentAutomationBanners() }
         let notifier = UserNotifier(playSound: sounds.play)
         Task {
-            // A click that comes here while this copy lives: the app shows the item.
             for await activation in notifier.activations {
                 guard let notice = activation.notice else { continue }
                 _ = try? AutomationRequestFolder(folder: folder.url).submit(.showItem(notice), now: Date())

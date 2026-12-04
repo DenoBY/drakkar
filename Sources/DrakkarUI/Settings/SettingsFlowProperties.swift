@@ -177,7 +177,6 @@ struct FlowLineProperties: View {
                 selected: done.role,
                 width: FlowsSettingsMetrics.selectWidth
             ) { id in
-                // The line moves under the role picked, into its set.
                 change { line in
                     guard case .roleDone(var edited) = line.kind else { return }
                     edited.role = id
