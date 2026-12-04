@@ -131,8 +131,9 @@ struct SettingsFlowsPage: View {
     }
 
     /// Where a menu opened at `point` goes: below and to the right of the pointer, above it when it
-    /// does not fit below, and kept `menuEdge` inside the page either way.
-    static func contextOrigin(at point: CGPoint, size: CGSize, in page: CGSize) -> CGSize {
+    /// does not fit below, and kept `menuEdge` inside the page either way. Nonisolated for
+    /// ``SettingsContextMenuPlacement``: a `Layout`'s methods are.
+    nonisolated static func contextOrigin(at point: CGPoint, size: CGSize, in page: CGSize) -> CGSize {
         let edge = FlowsSettingsMetrics.menuEdge
         let x = min(max(point.x, edge), page.width - size.width - edge)
         var y = point.y
