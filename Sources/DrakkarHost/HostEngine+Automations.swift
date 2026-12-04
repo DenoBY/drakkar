@@ -7,7 +7,6 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The machine's automations on the engine.
 extension HostEngine {
     /// How long the files of automations stay quiet before their change is told.
     static let automationFilesLatency = Duration.milliseconds(300)

@@ -205,7 +205,6 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
 
     func commitGroupRename(_ name: String, field: WelcomeNameField) {
         guard !welcome.commitRenameGroup(name) else { return }
-        // Empty or taken: the field stays open with a red border.
         field.border = Theme.Color.statusError
         field.reopen()
     }

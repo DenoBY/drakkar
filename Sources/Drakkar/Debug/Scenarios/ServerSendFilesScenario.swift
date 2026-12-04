@@ -41,8 +41,6 @@ enum ServerSendFilesScenario {
 
     private static let folder = ".drakkar/workspace"
 
-    // MARK: - Second launch
-
     private static func send(to server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let checkout = try await s.prepare("A checkout of sundial on \(server.name)") {

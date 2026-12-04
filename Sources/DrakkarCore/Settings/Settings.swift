@@ -8,7 +8,6 @@ package struct Settings: Sendable, Hashable, Codable {
     package enum OptionKey: String, Sendable, Codable { case symbols, leftMeta, bothMeta }
     package enum ReviewOpenMode: String, Sendable, Codable { case diff, final }
 
-    // General
     package var onStart: StartBehavior = .reopen
     package var askBeforeQuitWhileWorking = true
     /// ⌘W on a shell pane, × on a tab, Close tab and Close other tabs ask first while a program runs
@@ -24,12 +23,10 @@ package struct Settings: Sendable, Hashable, Codable {
     /// Pauses idle system sleep while an agent is working; the display can still turn off.
     package var keepAwakeWhileWorking = true
 
-    // Appearance
     package var interfaceFontSize: Double = 13
     package var terminalFont = DesignTokens.Font.mono
     package var terminalFontSize: Double = 12
 
-    // Terminal
     /// Shell path, `nil` for the login shell.
     package var shell: String?
     package var scrollbackLines = 10_000
@@ -37,7 +34,6 @@ package struct Settings: Sendable, Hashable, Codable {
     package var optionKey: OptionKey = .symbols
     package var copyOnSelect = false
 
-    // Agents
     /// Path to each agent's program; an agent left out is looked up in the login shell.
     package var agentPaths: [AgentKind: String] = [:]
     /// Where each category of notifications shows and its sound.
@@ -50,11 +46,9 @@ package struct Settings: Sendable, Hashable, Codable {
     /// The folder and the permission mode of the Scratch agent.
     package var scratch = ScratchSettings()
 
-    // Proxy
     /// This Mac's proxy for its agents; `nil` until the first start took the one of `~/.claude/settings.json`, once.
     package var agentProxy: MacProxySetting?
 
-    // Workspaces & Git
     /// Where new workspaces go: a path from `~` or `/` (see `WorktreeLocation`), or a folder of the
     /// repository for the in-repository layout of older versions.
     package var worktreesFolder = WorktreeLocation.defaultRoot
@@ -78,7 +72,6 @@ package struct Settings: Sendable, Hashable, Codable {
     /// The folders the Files tree, Open file and Find in files leave out of every project, as the user changed them.
     package var excludedFolders = ExcludedFolderSettings()
 
-    // Keymap
     /// Command identifier → shortcut, only the ones the user changed; an empty shortcut means none.
     package var keymap: [String: String] = [:]
 

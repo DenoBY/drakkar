@@ -99,7 +99,6 @@ final class InboxReasonBlock: Surface {
     ///   - link: The page that tells more, at the end of `whatToDo`.
     init(reason: String, whatToDo: String?, link: RunFailureExplanation.Link?) {
         self.reason = TextLabel(reason, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
-        // Read as a page reads: `md-body`, 13 on lines of 22.
         InboxLines.set(self.reason, style: DesignTokens.Text.mdBody)
         self.whatToDo = whatToDo.map { words in
             let font = DesignTokens.Text.body.nsFont
@@ -374,7 +373,6 @@ final class InboxQueueBlock: Surface {
             place(head, x: x, top: y, height: line, width: max(0, inner - x + left))
         }
         y += line + Dims.gap
-        // The lines under the head start under its words.
         let indent = left + Dims.indent
         let indented = max(0, width - indent - left)
         let noteX = indent - InboxPartMetrics.labelInset

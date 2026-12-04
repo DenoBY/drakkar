@@ -118,7 +118,6 @@ package final class FilesStatusBar: Surface {
             let position = "Ln \(document.caret.line + 1), Col \(document.caret.column + 1)"
             caret.stringValue =
                 document.selectionLength > 0 ? position + " (\(document.selectionLength) chars)" : position
-            // A preview has no caret.
             caret.isHidden = store.markdownMode(of: document) == .preview
             language.stringValue =
                 document.language?.displayName ?? TableFile.languageName(of: document.path)

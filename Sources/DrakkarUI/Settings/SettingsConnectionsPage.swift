@@ -179,7 +179,6 @@ struct SettingsConnectionsPage: View {
                     .foregroundStyle(Theme.Color.textMuted.color)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: ConnectionsMetrics.headDescriptionWidth, alignment: .leading)
-                // Where the connections go, while a server takes them.
                 if let sync = model.connectionsSync, sync.isShown {
                     ConnectionsSyncLine(sync: sync) {
                         model.page = .machines

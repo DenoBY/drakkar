@@ -192,8 +192,7 @@ extension HostEngine {
     /// is merged, clean and on its own branch: one project's worktree removed alone would leave it without that project.
     private func checkMergedGroup(_ child: MergedChildTold, request: GroupDeleteRequest) async -> MergedChildrenAnswer {
         var answer = MergedChildrenAnswer()
-        // Only an agent's workspace goes by itself (SEC-5's exception to GIT-3), as its record and each project's marker
-        // say.
+        // Only an agent's workspace goes by itself, as its record and each project's marker say.
         guard !isClaimed(PathKey.normalized(child.workspace)), let delete = await groupDelete(of: request),
             delete.group.createdBy == .agent
         else { return answer }

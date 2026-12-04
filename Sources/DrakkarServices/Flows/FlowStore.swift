@@ -1009,8 +1009,7 @@ package actor FileFlowStore: FlowStore {
         var removed = FlowRemovedLine(flow: flow, id: id, line: line, index: 0, wasWaiting: waiting)
         try keepInHistory(old, flow: flow, entry: id)
         if item.isSkillFolder {
-            // A skill folder goes whole: its SKILL.md is a version in the history, the folder
-            // itself is kept there too, scripts and all.
+            // A skill folder goes whole into the history, scripts and all.
             removed.keptFolder = try keepFolderInHistory(item.url, flow: flow, entry: id)
             ownWrites[key(flow, item.filePath)] = .some(nil)
         } else {
@@ -1684,9 +1683,7 @@ package actor FileFlowStore: FlowStore {
         for place in [folder] + others {
             try keepVersionsInHistory(in: place, flow: flow)
         }
-        // The folder goes to the history whole, as it is: skill folders, folders inside a set's,
-        // files that are no lines, and symlinks as links, their targets untouched. Deleting a flow
-        // never loses a file of the user's.
+        // The folder goes to the history whole, symlinks as links: deleting a flow never loses a user's file.
         let history = historyRoot.appending(path: flow, directoryHint: .isDirectory)
         var date = now()
         var kept = history.appending(path: ".folder-\(Self.stamp(date))", directoryHint: .notDirectory)

@@ -256,7 +256,6 @@ struct FlowLayout {
         } catch {
             throw MoveError(reason: error.localizedDescription)
         }
-        // Never over a file or folder already there.
         guard renamex_np(source, plainPath(moved.url), UInt32(RENAME_EXCL)) == 0 else {
             let reason = String(cString: strerror(errno))
             if created { removeIfEmpty(parent) }

@@ -40,7 +40,6 @@ package enum CopyNotice {
         var lead: String? {
             switch self {
             case .path, .folderPath, .reference, .hash, .rawOutput, .cell: nil
-            // A tab shows as the key that types it.
             case .row(_, let line): line.replacing("\t", with: "⇥")
             case .task(_, let title): title
             case .tasks(let numbers): numbers.map { "#\($0)" }.joined(separator: ", ")

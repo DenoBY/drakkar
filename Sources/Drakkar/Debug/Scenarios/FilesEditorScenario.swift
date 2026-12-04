@@ -210,7 +210,6 @@ enum FilesEditorScenario {
         try await s.step("Type “cart”") {
             s.user.type("cart", in: window)
         } expect: {
-            // The rows are drawn; the footer counts them.
             _ = try s.ui.label("1 file in 1 copy", in: window)
         }
         await s.shot("quick-open", of: window)
@@ -730,7 +729,6 @@ enum FilesEditorScenario {
         try await s.step("Type “app.log”") {
             s.user.type("app.log", in: window)
         } expect: {
-            // The rows are drawn; the footer counts the ignored one, drawn in its colour with its chip.
             _ = try s.ui.label("1 file · 1 ignored", in: window)
             let listed = mode.ignoredFiles[copy] ?? []
             try s.check(listed.contains(ignored), "\(ignored) among the ignored files", got: "\(listed)")

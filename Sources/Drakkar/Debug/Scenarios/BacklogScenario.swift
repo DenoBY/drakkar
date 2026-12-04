@@ -166,7 +166,6 @@ enum BacklogScenario {
             // The list hidden under the empty backlog takes the keyboard back with its row, no click needed;
             // without it, Esc below would go elsewhere and prove nothing.
             try s.check(listHasKeys(in: window, s: s), "the list with the keyboard", got: s.ui.focus(in: window))
-            // No filter: no `N of M`.
             try s.check(counts(in: window, s: s).isEmpty, "no N of M", got: counts(in: window, s: s).joined())
         }
         await s.shot("added", of: window)
@@ -225,7 +224,6 @@ enum BacklogScenario {
             )
             let task = try s.found(backlog.task(2), "task #2")
             try ScenarioCheckFailure.requireEqual(task.label, .feature, "the label of #2")
-            // A new task goes to the top of Todo.
             try ScenarioCheckFailure.requireEqual(backlog.tasks.map(\.number), [2, 1], "the order of the tasks")
         }
 

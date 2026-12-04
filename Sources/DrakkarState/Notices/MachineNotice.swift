@@ -99,7 +99,6 @@ package struct MovedWorkspace: Sendable, Hashable {
     package var detail: String? {
         var parts: [String] = []
         if claudeTabs > 0 {
-            // The words of the sheet's own end.
             parts.append(
                 "\(claudeTabs) Claude tab\(claudeTabs == 1 ? "" : "s") reopened there; each continues its "
                     + "conversation with your next message."

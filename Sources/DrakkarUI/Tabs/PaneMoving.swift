@@ -315,7 +315,6 @@ extension WorkspacesArea: PaneHeaderDelegate {
                 guard let project, let pane, let target else { return }
                 project.move(pane, to: .tabBottom(target.id))
             }
-            // A shell's tab gets the terminal icon in the Move to list.
             if target.primaryKind.isAgent {
                 item.glyph = target.primaryKind.mark
                 item.iconColor = target.primaryKind.markColor
@@ -590,7 +589,6 @@ extension WorkspacesArea: PaneHeaderDelegate {
             return nil
         case .tab(let id):
             guard let tab = project.tab(id: id) else { return nil }
-            // A tab not shown also opens when the pane rests on it.
             if id != project.activeTabID { return "Drop: right half · hold: open the tab" }
             let closes = project.tab(of: pane)?.orderedPanes.count == 1
             return "Into \(project.title(of: tab)) · right half" + (closes ? " · this tab closes" : "")

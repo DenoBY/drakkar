@@ -8,8 +8,6 @@ package struct ClaudeFlowDialect: FlowDialect {
 
     private static let checks = ClaudeFlowChecks()
 
-    // MARK: - Checks
-
     package func checkInput(from body: Data) -> FlowCheckInput? {
         Self.checks.checkInput(from: body)
     }
@@ -37,8 +35,6 @@ package struct ClaudeFlowDialect: FlowDialect {
     package func loadCommands(in text: String) -> [String] {
         ClaudeLoadCommands.commands(in: text)
     }
-
-    // MARK: - Words
 
     package var agent: AgentKind { .claude }
     package var product: String { "Claude Code" }

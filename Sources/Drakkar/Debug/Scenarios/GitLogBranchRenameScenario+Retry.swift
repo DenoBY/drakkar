@@ -166,8 +166,6 @@ extension GitLogBranchRenameScenario {
         }
     }
 
-    // MARK: - Helpers
-
     /// The title of the notice of a rename origin refused.
     private static var refusedTitle: String { "Renamed to \(trolley) here only" }
 

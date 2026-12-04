@@ -457,7 +457,6 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         func set(_ view: NSView, _ frame: NSRect) {
             if apply { view.frame = frame }
         }
-        // Agent and Branch side by side.
         let agentsWidth = agents.fittingSize.width
         let column = inset + agentsWidth + Dims.columnGap
         let columnWidth = width - inset - column
@@ -511,7 +510,6 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         set(projectsHint, NSRect(x: inset, y: y, width: inner, height: hintHeight))
         y += hintHeight + Dims.groupGap
 
-        // Folder: where the workspace's folder goes, on one line.
         let folderLabelWidth = folderLabel.fittingWidth
         set(folderLabel, NSRect(x: inset, y: y, width: folderLabelWidth, height: Dims.line))
         let pathX = inset + folderLabelWidth + GroupFormMetrics.folderGap

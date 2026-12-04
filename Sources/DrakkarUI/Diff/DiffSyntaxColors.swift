@@ -41,10 +41,8 @@ package nonisolated struct DiffSyntaxColors: Sendable {
             for (offset, lineTokens) in perLine.enumerated() where !lineTokens.isEmpty {
                 tokens[.new(offset + 1)] = lineTokens
             }
-            // The old file highlighted whole: a removed line inside a comment opened above its hunk is a comment
-            // too, as the new side shows it. A cancelled highlighting (another document came) stops between
-            // texts; its colours are never shown. An old file too long to highlight whole falls back to its
-            // hunks, which still colour the removed lines.
+            // The old file is highlighted whole, so a removed line inside a comment opened above its hunk is a
+            // comment too. An old file too long to highlight whole falls back to its hunks.
             if !Task.isCancelled, let old = Self.oldLines(lines, hunks: document.diff.hunks), Self.fitsHighlighter(old)
             {
                 let diffLines = document.diff.hunks.flatMap(\.lines)

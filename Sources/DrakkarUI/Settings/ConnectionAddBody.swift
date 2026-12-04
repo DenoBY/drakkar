@@ -379,7 +379,6 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             foundRows.forEach(addSubview)
             wanted = secrets
         }
-        // A row whose name stays keeps its field, with what was typed there.
         let kept = secretRows.filter { wanted.contains($0.secret) }
         secretRows.filter { !wanted.contains($0.secret) }.forEach { $0.removeFromSuperview() }
         secretRows = wanted.map { secret in
@@ -661,7 +660,6 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
             if apply { label.frame = NSRect(x: x, y: y, width: width, height: height) }
             y += height
         }
-        // The pasted key and the passphrase, in the column of the controls.
         func keyExtras() {
             let x = Dims.inset + Dims.labelWidth + Dims.columnGap
             let room = width - Dims.inset - x

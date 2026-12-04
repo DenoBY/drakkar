@@ -700,7 +700,6 @@ final class TreeCell: Surface {
         icon.content =
             row.isFolder
             ? .folder : row.isDeleted ? GitColors.icon(row.name, kind: .deleted) : FileIconContent(fileName: row.name)
-        // An excluded folder: a bright rim round a dark red-brown fill.
         icon.outlineColor = row.excludesItself ? Theme.Color.excluded : Theme.Color.textMuted
         icon.outlineFill = row.excludesItself ? Theme.Color.excludedFill : nil
         label.stringValue = row.name

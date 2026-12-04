@@ -195,7 +195,6 @@ extension AgentWorkspaceBroker {
     {
         var resolved = request
         resolved.base = await resolvingMain(request.base, in: project)
-        // In a folder of several repositories, each project by its own main checkout.
         let stores = projectStores(of: project)
         for index in resolved.projects.indices {
             guard let store = stores.first(where: { $0.project.name == resolved.projects[index].name })?.store

@@ -310,7 +310,6 @@ extension MultiRepoWorkspaceScenario {
             }
         }
         try await typeBranchName(name, title: title, in: window, s: s) { dialog in
-            // Both have a setup now: neither row says “· no setup”.
             let marks = UIProbe.subtree(dialog).filter {
                 !$0.isHiddenOrHasHiddenAncestor && $0.accessibilityLabel()?.hasPrefix("No setup") == true
             }

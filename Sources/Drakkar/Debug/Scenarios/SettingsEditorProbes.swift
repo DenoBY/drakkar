@@ -5,8 +5,6 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-// MARK: - The tree of a Settings page
-
 extension ScenarioContext {
     /// The chevron of the tree's row that reads `name`, the first button in that row.
     func treeChevron(ofRow name: String, in window: NSWindow) throws(ScenarioCheckFailure) -> AccessibleElement {
@@ -28,8 +26,6 @@ extension ScenarioContext {
         try check(ui.accessibleButtons(name, in: window).isEmpty, "no row \(name)", got: ui.buttonSummary(in: window))
     }
 }
-
-// MARK: - The Markdown switch of a Settings editor
 
 extension ScenarioContext {
     /// The segments of the switch on screen in `window`, none for an editor without one.

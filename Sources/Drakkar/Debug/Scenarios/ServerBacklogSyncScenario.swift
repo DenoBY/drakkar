@@ -44,8 +44,6 @@ enum ServerBacklogSyncScenario {
     /// Where the server's host keeps the backlogs.
     private static let folder = "~/.drakkar-host/state/backlog"
 
-    // MARK: - Second launch
-
     private static func backlog(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let checkout = try await s.prepare("A checkout of sundial on \(server.name)") {

@@ -51,8 +51,6 @@ enum ServerOpenFolderScenario {
         return true
     }
 
-    // MARK: - Second launch
-
     private static func openFolder(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let home = try await s.prepare("A repository \(folder) in the server's home") {
@@ -170,8 +168,6 @@ enum ServerOpenFolderScenario {
         let fields = s.ui.views(in: window).compactMap { $0 as? NSTextField }
         return try s.found(fields.first { $0.isEditable && $0.stringValue == text }, "the path showing “\(text)”")
     }
-
-    // MARK: - Third launch
 
     private static func tabAgain(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store

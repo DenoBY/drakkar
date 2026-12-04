@@ -7,10 +7,9 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// What a project's backlog notes of the workspaces the engine merges and deletes, noted by the engine itself: a machine
-// whose Merge or Delete runs with no client, as an agent's own at the end of its turn or a merged child's, and whose
-// check finds an agent's child merged, keeps its backlog as the window would. A client that shows the Merge or Delete notes the same in its copy, which then changes
-// nothing.
+// The engine notes in a project's backlog the workspaces it merges and deletes, so a machine whose Merge or Delete runs
+// with no client keeps its backlog as the window would. A client that shows the Merge or Delete notes the same in its
+// copy, which then changes nothing.
 extension HostEngine {
     /// The kind of the `backlog` event of a note of what happened to a workspace.
     static let workspaceNoteKind = "workspace"

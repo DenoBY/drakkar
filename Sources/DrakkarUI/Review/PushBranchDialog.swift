@@ -73,7 +73,6 @@ final class PushBranchDialog {
         push.isEnabled = false
         Task { [weak self] in
             let pushed = await store.renameAndPush(workspace, type: type, name: name)
-            // A failure leaves the dialog open with its notice, to fix the name and push again.
             if pushed { self?.close() } else { self?.update() }
         }
     }

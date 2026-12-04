@@ -146,7 +146,6 @@ package actor HostClient {
     ///   within `handshakeTimeout`; the host's error when it refuses the handshake.
     @discardableResult
     package func connect(over transport: any HostTransport) async throws(HostError) -> InitializeResult {
-        // Without a host to expect, any host is taken.
         let handshake = try await handshake(over: transport, expecting: nil)
         switch handshake {
         case .connected(let result), .anotherHost(let result):
@@ -222,7 +221,6 @@ package actor HostClient {
         do {
             result = try await perform(.initialize, params, boundTo: connection)
         } catch {
-            // A refused handshake leaves nothing to use the connection for.
             await connection.close()
             ended(connection)
             throw error

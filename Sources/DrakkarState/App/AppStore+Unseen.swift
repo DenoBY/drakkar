@@ -2,8 +2,6 @@ import DrakkarModel
 import Foundation
 
 extension AppStore {
-    // MARK: - Unseen events
-
     /// Rings the dots of `tab` when its agent finished, needs the user or failed while the user did not
     /// see the tab: the condition of the agent notices (``isVisible(_:in:)``).
     ///

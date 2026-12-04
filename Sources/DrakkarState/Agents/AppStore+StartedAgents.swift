@@ -26,10 +26,9 @@ struct FollowedStartsHost {
 }
 
 // A server's agent's `create_workspaces` runs on the server with no Mac: its host starts each child's agent itself
-// (`HostEngine+WorkspaceCreate`). The window shows each such agent as a background tab of its workspace in the place, as
-// it shows its own agents' children, with the same "claude created N workspaces" notice; a child's setup the user has
-// not approved asks "Run this setup?" on the place's tab, and the server starts the agent once the answer reaches it
-// with the Mac's settings (``AppStore/followAgentSettings(of:client:)``).
+// (`HostEngine+WorkspaceCreate`). The window shows them as it shows its own agents' children; a setup the user has not
+// approved asks "Run this setup?" on the place's tab, and the server starts the agent once the answer reaches it with
+// the Mac's settings (``AppStore/followAgentSettings(of:client:)``).
 extension AppStore {
     /// Follows the agents the server `host` starts itself and the setups that wait before it does, through `client`,
     /// once per client; a place opened since shows those it holds.

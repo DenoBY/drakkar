@@ -171,7 +171,6 @@ enum FlowSetsScenario {
                 "the approval of the moved line"
             )
             try s.check(!flows.isAwaitingApproval(check, in: slug), "\(checkTitle) still allowed", got: "waiting again")
-            // The line stays selected and in sight under its set.
             let field = try s.ui.accessibleButton("Set", in: settings)
             try s.check(field.value == setName, "the selected line's Set: \(setName)", got: field.value ?? "")
             _ = try s.ui.accessibleButton(checkTitle, in: settings)

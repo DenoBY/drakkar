@@ -501,7 +501,6 @@ final class FilesWorkArea: FlippedView {
     private func closeFindBar() {
         findBar.isOpen = false
         if let pane = activePane {
-            // The current match is selected, the caret at its end.
             if !pane.searchesPreview, let current = pane.codeView.currentMatch {
                 pane.codeView.setSelectedRange(current)
                 pane.codeView.scrollRangeToVisible(current)

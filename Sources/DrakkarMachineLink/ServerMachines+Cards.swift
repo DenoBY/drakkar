@@ -123,8 +123,7 @@ extension ServerMachines {
         Task {
             // Closed before the sign-in began: nothing to stop.
             guard opening === opener else { return }
-            // ssh may ask a password or a code: Connect a server comes up over the card with the question. A failure
-            // of the sign-in or of the look at the server shows in the card, with Try again.
+            // ssh may ask a password or a code: the question comes up over the card.
             guard let check = await signInAndCheck(name, over: session, opener: opener) else {
                 Self.log.notice("Setup of a server did not open: the user cancelled", detail: name)
                 closeOpening(opener)
@@ -208,7 +207,6 @@ extension ServerMachines {
         name = current
         wire(setter, to: remote)
         let model = setter.makeModel()
-        // What this run knows of the server: a hosting that took its key and a project there tick their steps.
         for (hosting, access) in hostingAccess[name] ?? [:] { model.accessChecked(hosting, access) }
         model.projectsThere = Set((projects[name] ?? []).map(\.name))
         model.onClose = { [weak self] in self?.closeSetup() }

@@ -10,7 +10,7 @@ import DrakkarProtocol
 // Drakkar's MCP tools the engine answers for the agents of its machine's projects, so a server's agents have them with
 // no Mac: through the hook listener's `/mcp` on a server, and through `agent.tool` for this Mac's window, which answers
 // the rest itself and tells the user what changed. The caller is only the pane `X-Drakkar-Agent` names, as the engine
-// placed it (SEC-5).
+// placed it.
 extension HostEngine {
     /// The tools the engine answers.
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)

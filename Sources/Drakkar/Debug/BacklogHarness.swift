@@ -206,7 +206,6 @@ private final class HarnessBacklogStorage: BacklogStorage {
 
         ```swift
         func headDidChange(_ tree: URL) {
-            // only this worktree moved
             post(.refsChanged, tree)
         }
         ```

@@ -4,11 +4,8 @@ import DrakkarServices
 import Foundation
 
 // The changes of the flows the agents of a host asked for (`flows.proposals`): the host keeps them until the Mac takes
-// them, and the Mac applies each as a change its own agent made through the flow tools: nothing that runs is allowed
-// by it, a line that runs something waits for the user's Allow, and the notice offers Allow and Undo as for an agent
-// of this Mac. What the flow tools refuse an agent, the Mac refuses a proposal too: an agent of a project changes only
-// its project's own flow, while no other project has it, and creates one only while the project has none, the new
-// flow then becoming its own.
+// them, and the Mac applies each as a change its own agent made through the flow tools, with the same refusals, the
+// same wait for the user's Allow on a line that runs something, and the same notice with Allow and Undo.
 extension FlowsStore {
     /// Applies the proposals of `host` that the store has not taken yet, then tells the host they are taken; one taken
     /// before that the host tells again is told taken again.

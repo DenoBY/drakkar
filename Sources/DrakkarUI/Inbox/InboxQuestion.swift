@@ -62,7 +62,6 @@ final class InboxOptionRow: PressControl {
         result =
             option.outcome.isEmpty
             ? nil : TextLabel(option.outcome, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
-        // `small` on a line of 16, as under a menu's item.
         if let result {
             let style = DesignTokens.Text.small
             result.attributedStringValue = InboxLines.set(

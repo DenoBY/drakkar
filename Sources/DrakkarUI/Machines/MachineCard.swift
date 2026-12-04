@@ -108,11 +108,9 @@ package final class MachineCard {
         let height = min(ideal, tallest)
         let width = min(width, host.bounds.width - DialogMetrics.windowMargin)
         if hosting == nil {
-            // One copy of the form, whose body scrolls only when the form is taller than the card: a second copy for
-            // that case would be another view, and the form's own state, such as a tick or the focus, would reset as it
-            // outgrew the card. SwiftUI reads the form's model in its own updates, which the card's observation never
-            // sees, and does not tell the hosting view its ideal size changed: the form's own geometry is what tells
-            // the card it grew or shrank.
+            // One copy of the form: a second one for the scrolling case would reset its state (a tick, the focus) as
+            // it outgrew the card. SwiftUI never tells the hosting view its ideal size changed, so the form's own
+            // geometry tells the card it grew or shrank.
             let laidOut: (CGFloat) -> Void = { [weak self] in self?.formLaidOut($0) }
             let form = content()
                 .onGeometryChange(for: CGFloat.self, of: \.size.height, action: laidOut)

@@ -58,7 +58,6 @@ enum ProjectDialogs {
                     detail: WorkspaceWaitWording.detail(names: pane?.holdingNames ?? [])
                 )
             } else if status == .needsYou {
-                // What it asks, as its notification says it.
                 StatusLine(
                     dot: status.dotStyle,
                     text: "\(agent.name) is waiting for you",

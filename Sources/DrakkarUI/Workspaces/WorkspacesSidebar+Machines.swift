@@ -7,7 +7,6 @@ import DrakkarState
 extension WorkspacesSidebar {
     /// The banners of the machines whose workspaces the list shows, once each, above YOUR BRANCH.
     func appendBanners(_ project: ProjectStore, into order: inout [Slot]) {
-        // Every machine of the project's tab: its places' main checkouts and workspaces.
         let things = project.placeGroup.flatMap { store in
             [MarkedThing.branch(store.project.root.path)] + store.workspaces.map { .workspace($0.path.path) }
         }

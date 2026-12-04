@@ -84,7 +84,6 @@ enum QuitBusyScenario {
                 in: window,
                 inside: dialog
             )
-            // The tasks under the agents, with what quitting does to each.
             for text in ["Adding \(repo.lastPathComponent) to HardBox", "42%", "starts over"] {
                 _ = try s.ui.label(text, in: window, inside: dialog)
             }

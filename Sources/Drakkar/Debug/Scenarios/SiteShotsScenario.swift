@@ -374,7 +374,6 @@ enum SiteShotsScenario {
         .filmUntilPlayEnds()
         .pictureAfterFilm { _, _ in },
         Shot(id: "attention", seconds: 16) { site, s in
-            // The pictures from here on have Files beside the terminals.
             try await setFilesPanel(shown: true, site, s: s)
             try await askForAttention(site, s: s)
         } play: { site, s in

@@ -32,7 +32,6 @@ extension ClaudeHookEvent {
         case "ExitPlanMode":
             return AgentAsk.Draft(verb: .answer, subject: .text("Approve the plan?"))
         case "Bash":
-            // A command with no line of text shows nothing.
             return input.command.flatMap(nonEmpty).map { AgentAsk.Draft(verb: .run, subject: .command($0)) }
         case "WebFetch":
             return input.url.flatMap(nonEmpty).map {

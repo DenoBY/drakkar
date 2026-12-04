@@ -214,7 +214,6 @@ enum AgentCopiesScenario {
             )
             let run = try s.ui.button("Delete agent worktree", in: window, inside: dialog)
             try s.check(run.isEnabled, "Delete agent worktree enabled", got: "disabled")
-            // A deletion confirms on ⌘↵ only.
             _ = try s.ui.label("⌘↵ delete · Esc cancel", in: window, inside: dialog)
         }
         await s.shot("delete", of: window)

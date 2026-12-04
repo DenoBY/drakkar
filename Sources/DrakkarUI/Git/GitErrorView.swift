@@ -78,7 +78,6 @@ final class GitErrorView: FlippedView, DialogBody {
             showsAll = false
         }
         box.isHidden = output.isEmpty
-        // The row under the lines is there only while they are folded.
         footer.isHidden = !isFolded
         more.stringValue = "\(output.count - GitErrorMetrics.foldedLines) more lines"
         lines.needsDisplay = true

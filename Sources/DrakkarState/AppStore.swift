@@ -1437,7 +1437,6 @@ package final class AppStore {
     @discardableResult
     package func fetchOnActivation(of window: WindowModel) -> Task<Void, Never>? {
         guard FetchScheduler.interval(from: settings) != nil, let project = window.selectedProject else { return nil }
-        // A folder of several fetches each of its repositories.
         let roots = ([project] + project.members).filter(\.repository.isGit).map(\.project.root)
         guard !roots.isEmpty else { return nil }
         let fetcher = services.fetcher

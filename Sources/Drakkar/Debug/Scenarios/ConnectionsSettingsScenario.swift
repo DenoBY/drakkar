@@ -304,7 +304,6 @@ enum ConnectionsSettingsScenario {
             try s.check(!file.contains(typedValue), "the value not in the file", got: "it is")
             let hasValue = try await connections.hasValue("TRACKER_KEY", in: "tracker")
             try s.check(hasValue, "the value in Keychain", got: "none")
-            // Add saves without a test: the card offers one.
             try requireUntested(connections, s: s)
             _ = try s.ui.accessibleButton("Test connection", in: settings)
             try s.check(s.ui.showsText("Tools appear after a test", in: settings), "no tools yet", got: "not said")
@@ -996,7 +995,6 @@ enum ConnectionsSettingsScenario {
                 _ = try s.ui.accessibleButton(item, in: settings)
             }
             try s.check(!s.ui.showsText("BOUND TO", in: settings), "no list of projects", got: "shown")
-            // Folders hold no folders.
             try s.check(s.ui.accessibleButtons("New Folder", in: settings).isEmpty, "no New Folder", got: "shown")
         }
         await s.shot("folder-menu", of: settings)

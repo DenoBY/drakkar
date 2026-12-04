@@ -300,7 +300,6 @@ final class InboxListColumn: Surface {
             height: segmentsSize.height
         )
         var right = width - Dims.headRight
-        // Project, then Machine at the right edge.
         if !machineChip.isHidden {
             // A narrow column drops the chip's name first, keeping its value: `dev-1 ×`.
             let project = chip.isHidden ? 0 : chip.fittingSize.width + DesignTokens.Space.s8

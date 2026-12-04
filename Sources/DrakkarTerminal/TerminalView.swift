@@ -64,7 +64,6 @@ package final class TerminalView: NSView {
     /// The size of one cell in points, for placing the input method window.
     var cellSize = NSSize.zero
 
-    // Keyboard and input method state, used by TerminalView+Keyboard.swift.
     var markedText = NSMutableAttributedString()
     var keyTextAccumulator: [String]?
     var lastPerformKeyEvent: TimeInterval?

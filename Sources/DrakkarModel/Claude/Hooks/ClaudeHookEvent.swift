@@ -309,7 +309,6 @@ package struct ClaudeHookEvent: Sendable, Hashable {
             var entries: [BackgroundTaskEntry] = []
             while !tasks.isAtEnd {
                 guard let task = try? tasks.nestedContainer(keyedBy: AnyKey.self) else {
-                    // Skips an entry of another shape.
                     _ = try? tasks.decode(Skipped.self)
                     continue
                 }
@@ -477,7 +476,6 @@ extension ClaudeHookEvent {
             guard var list = try? input.nestedUnkeyedContainer(forKey: AnyKey("questions")) else { return }
             while !list.isAtEnd {
                 guard let entry = try? list.nestedContainer(keyedBy: AnyKey.self) else {
-                    // Skips an entry of another shape.
                     _ = try? list.decode(Raw.Skipped.self)
                     continue
                 }
