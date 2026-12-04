@@ -170,7 +170,8 @@ package final class HookListener: Sendable {
         let open = OpenConnections()
         let held = HeldSlots()
         let limits = decoderLimits
-        return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+        // One loop: two loops setting up the HTTP handlers at once race in the Swift runtime's metadata and crash.
+        return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton.next())
             // The port a daemon just let go may still have connections in TIME_WAIT.
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
