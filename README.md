@@ -36,8 +36,8 @@ with your own plan or API key. Builds are published only on drakkar.run, not in 
 
 ## Build from source
 
-You need a Mac with Apple silicon and macOS 26, Xcode 26 with its Metal Toolchain, and git. Docker is optional: it
-builds `drakkar-host` for servers, and without it the script builds the app without servers.
+You need a Mac with Apple silicon and macOS 26, Xcode 26 or later with its Metal Toolchain, and git. Docker is optional:
+it builds `drakkar-host` for servers, and without it the script builds the app without servers.
 
 ```sh
 xcodebuild -downloadComponent MetalToolchain
