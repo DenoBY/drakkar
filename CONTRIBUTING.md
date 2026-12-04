@@ -6,7 +6,7 @@ you write the code.
 
 ## What you need
 
-A Mac with Apple silicon and macOS 26, Xcode 26 with its Metal Toolchain (`xcodebuild -downloadComponent
+A Mac with Apple silicon and macOS 26, Xcode 26 or later with its Metal Toolchain (`xcodebuild -downloadComponent
 MetalToolchain`, once), and git. Docker is optional: it builds `drakkar-host` for servers. The first build fetches the
 pinned Zig and builds Ghostty's terminal library, so it takes a while.
 
