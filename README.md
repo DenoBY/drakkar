@@ -34,7 +34,7 @@ your agents from your phone.
 ## Install
 
 Download Drakkar from [drakkar.run](https://drakkar.run/download/). It needs macOS 26 or later and Claude Code, signed in
-with your own plan or API key. Builds are published only on drakkar.run, not in GitHub Releases.
+with your own plan or API key. Builds are published on drakkar.run; GitHub Releases carry only the notes.
 
 Or with [Homebrew](https://brew.sh):
 
@@ -67,7 +67,7 @@ How to build and run Drakkar Dev, check a change and send a pull request: [CONTR
 ## License
 
 [FSL-1.1-ALv2](LICENSE): use it, change it and build it yourself; you may not sell a competing product on it. Each
-version becomes Apache 2.0 two years after its release. Third-party licences are in [`Licenses/`](Licenses/).
+version becomes Apache 2.0 two years after its release. Third-party licenses are in [`Licenses/`](Licenses/).
 
 ## Feedback
 
