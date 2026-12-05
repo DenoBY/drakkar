@@ -10,6 +10,8 @@
 
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a></sub></p>
 
+<p align="center"><img src="assets/screenshot.png" width="880" alt="Drakkar: four agents, each in its own workspace; one waits for approval of an edit, a shell runs the tests beside it"></p>
+
 Run several coding agents at once, each in its own git worktree and branch, on your Mac or on your Linux servers.
 See who needs you, review every change like a pull request, and merge when you're happy.
 
