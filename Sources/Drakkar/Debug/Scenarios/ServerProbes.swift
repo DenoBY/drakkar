@@ -159,6 +159,13 @@ struct ScenarioServer {
         try await asRoot("apk add --no-cache --quiet " + packages.joined(separator: " "), timeout: .seconds(240))
     }
 
+    /// Makes `shell` the login shell of the server's user, as its admin does with `chsh`: the one its terminals run.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when Docker or the change fails.
+    func useLoginShell(_ shell: String) async throws {
+        try await asRoot("sed -i 's#^\\(drakkar:.*:\\)[^:]*$#\\1\(shell)#' /etc/passwd")
+    }
+
     /// Runs `command` as root in the server's container, past its ssh (`docker exec`).
     private func asRoot(_ command: String, timeout: Duration = .seconds(20)) async throws {
         let container = try String(contentsOf: folder.appending(path: "container"), encoding: .utf8)

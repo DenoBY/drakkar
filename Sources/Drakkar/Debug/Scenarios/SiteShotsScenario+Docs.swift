@@ -379,7 +379,6 @@ extension SiteShotsScenario {
     /// Sessions mode of bookmarks: today's sessions of the agents and yesterday's, one starred, one selected.
     static func showSessionsList(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
-        try await copySessions(s: s)
         try await s.prepare("bookmarks has three sessions from yesterday in the scenario's ~/.claude") {
             try SessionsScenario.write(yesterdaySessions(), of: projectFolder, home: s.root.home)
         }

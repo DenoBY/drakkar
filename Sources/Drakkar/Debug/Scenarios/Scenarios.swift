@@ -348,8 +348,8 @@ enum Scenarios {
 
     /// Runs that check nothing and go only by name.
     ///
-    /// Never in a full run, `--block` or `--changed`: they film or drive the real Claude Code, which costs the user's
-    /// account and minutes. Listed with ``manual`` in the fifth column.
+    /// Never in a full run, `--block` or `--changed`: they film the window for minutes, and site-shots needs Docker and
+    /// the network. Listed with ``manual`` in the fifth column.
     static let tools = ScenarioCatalog<Scenario>([
         ("site-shots", SiteShotsScenario.scenario),
         ("promo", PromoScenario.scenario),

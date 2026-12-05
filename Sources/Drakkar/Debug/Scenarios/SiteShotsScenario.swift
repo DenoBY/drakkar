@@ -7,22 +7,22 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// Pictures of the live app for the website and the docs, with the real Claude Code at work.
+/// Pictures of the live app for the website and the docs, with Claude Code at work.
 ///
 /// A tool, not a check (``Scenarios/tools``): `Scripts/site_shots.sh <folder>` runs it before a release and writes
 /// each picture as `<id>.png` there. The project is ``project``, a small JSON API in Python; the agent of main is the
 /// stand-in claude, which adds ``backlog`` with `backlog_add` and hands three of the tasks to workspaces of their own
-/// with `create_workspaces`. Those three run the real `claude` (`SITE_SHOTS_CLAUDE`, the user's own sign-in) through
-/// ``wrapper``: one may only edit and ends done, one asks before each edit and waits for the user, one runs a slow
-/// test suite and is still working. Every picture is of the window at ``size``.
+/// with `create_workspaces`. Every claude after it is ``ReplayClaude`` with `Scripts/replay/site.py`, a scripted session
+/// as clean and as short in every take: one may only edit and ends done, one asks before each edit and waits for the
+/// user, one runs a slow test suite and is still working. Every picture is of the window at ``size``.
 ///
-/// After them, the user's connections in Settings, a real claude in main that hands two tasks out with
-/// `create_workspaces` and is woken with their reports, and the notices of agents that need the user or finished.
+/// After them, the user's connections in Settings, a claude in main that hands two tasks out with `create_workspaces`
+/// and is woken with their reports, and the notices of agents that need the user or finished.
 ///
 /// The project also has a place on the run's Docker server (``ScenarioServer``, `dev-1`): the first launch connects
-/// the server, the second gives it Claude Code signed in with the access token in ``serverTokenVariable`` and makes
-/// everything else. There main serves the API in a shell, and the workspace ``serverWorkspace`` has a real claude with
-/// a shell below it with the git log of the server's copy and a shell tab that wrote to the API.
+/// the server, the second gives it the replayed claude in place of Claude Code's install and makes everything else.
+/// There main serves the API in a shell, and the workspace ``serverWorkspace`` has a claude that commits its work in the
+/// film of the workspaces.
 ///
 /// Each ``Shot`` gives `<id>.png`, the window before its motion and the poster of its film (or after it, for a
 /// motion that leads to what the shot is about), and `<id>.mp4`, a few seconds of the window while its motion plays.
@@ -158,7 +158,7 @@ enum SiteShotsScenario {
         let server: (place: ProjectStore, workspace: WorkspaceModel)
     }
 
-    /// The three real agents and what each is made to do.
+    /// The three agents and what each is made to do.
     enum Agent: String, CaseIterable {
         /// May edit without asking: ends done, its change waiting in Review.
         case health
@@ -193,36 +193,21 @@ enum SiteShotsScenario {
                     + "GET /bookmarks in bookmarks/app.py with tests, and run the suite again."
             }
         }
-
-        /// What the wrapper adds to the agent's command line: how much it may do without asking.
-        var options: [String] {
-            switch self {
-            case .health: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash"]
-            // Without Bash it edits with Edit, whose question shows the change, not an absolute path.
-            case .validation: ["--permission-mode", "default", "--disallowedTools", "Bash"]
-            case .pagination: ["--permission-mode", "acceptEdits", "--allowedTools", "Bash"]
-            }
-        }
     }
 
     /// The window of every picture, in points.
     static let size = NSSize(width: 1320, height: 860)
-    /// The model of the real agents: quick and cheap, the pictures need little of it.
+    /// The model the automations name.
     static let model = "sonnet"
     /// The note written in Review, on the line of the health answer's status, else the first line the agent added.
     static let note = "Return the app's version here too, so the deploy check can read it."
 
     /// The pictures, in the order they are taken.
     static let shots: [Shot] = [
-        Shot(id: "workspaces", seconds: 11) { site, s in
+        Shot(id: "workspaces", seconds: 5) { site, s in
             try await showTab(of: .validation, site, s: s)
-            try await runTests(beside: .validation, site, s: s)
-        } play: { site, s in
-            try await pause(1.5)
-            try await allowEdit(of: .validation, site, s: s)
-            try await pause(1.5)
-            try await typeInShell(of: .validation, testCommand, site, s: s)
-            try await pause(4)
+        } play: { _, _ in
+            try await pause(4.5)
         },
         Shot(id: "review", seconds: 8) { site, s in
             try await showReview(site, s: s)
@@ -235,7 +220,6 @@ enum SiteShotsScenario {
             try await s.prepare("The user clicks bookmarks of this Mac in the sidebar") {
                 site.project.showPlace(site.project)
             }
-            try await copySessions(s: s)
             try await s.step("Press ⌘2 (Sessions)", within: .seconds(30)) {
                 try s.user.press("2", .command, in: site.window)
             } expect: {
@@ -336,16 +320,23 @@ enum SiteShotsScenario {
             try await pause(5.5)
         }
         .uncoveredForPicture(),
-        Shot(id: "servers", seconds: 14) { site, s in
-            try await showServerAgent(site, s: s)
+        Shot(id: "servers", seconds: 20) { site, s in
             try await giveServerTask(site, s: s)
+            try await serveAPIInMain(site, s: s)
         } play: { site, s in
-            try await walkWorkspaces(site, s: s)
+            try await pause(3)
+            try await showWorkspace(of: .validation, site, s: s)
+            try await pause(2)
+            try await allowEdit(of: .validation, site, s: s)
+            try await pause(3.5)
+            try await letServerAgentGoOn(s: s)
+            try await showServerWorkspace(site, s: s)
+            try await waitForServerCommit(site, s: s)
+            try await pause(2.5)
         }
-        .filmFrom { site, s in
-            try await clickMain(site, s: s)
-            // The window draws main before the film's first frame.
-            try await pause(1)
+        .filmUntilPlayEnds()
+        .pictureAfterFilm { _, _ in
+            stopClient()
         },
         Shot(id: "scratch", seconds: 14, in: \.scratch) { site, s in
             try await openScratch(site, s: s)
@@ -415,7 +406,7 @@ enum SiteShotsScenario {
 
     static let scenario = Scenario(
         block: .workspaces,
-        covers: ScenarioPaths("Scripts/site_shots.sh"),
+        covers: ScenarioPaths("Scripts/site_shots.sh", "Scripts/replay-claude.py", "Scripts/replay/site.py"),
         summary: "Pictures and films for the website and the docs: three real Claude Code agents in workspaces, "
             + "Review with a note, Sessions, the Git log, Files, the Backlog, the Inbox, a server, Scratch, Settings › "
             + "Connections, a claude handing work out with create_workspaces and the notices of agents, each as "
@@ -436,17 +427,13 @@ enum SiteShotsScenario {
         }
         guard s.launch > 1 else {
             if !welcomeIds.filter(takes).isEmpty { try await welcomeShots(s: s) }
+            // Before its host starts: the host tells the shell of its user once, as it starts.
+            try await s.prepare("The admin of \(server.name) installs zsh and makes it the user's shell") {
+                try await server.addPackages(["zsh"])
+                try await server.useLoginShell("/bin/zsh")
+            }
             try await ServerConnectScenario.connect(server, s: s)
             return
-        }
-        let claude = try await s.prepare("Find the real claude in SITE_SHOTS_CLAUDE") {
-            let path = ProcessInfo.processInfo.environment["SITE_SHOTS_CLAUDE"] ?? ""
-            try s.check(
-                FileManager.default.isExecutableFile(atPath: path),
-                "the real claude in SITE_SHOTS_CLAUDE (Scripts/site_shots.sh sets it)",
-                got: path.isEmpty ? "nothing" : path
-            )
-            return path
         }
         let repo = try await s.prepare("Make bookmarks, a small JSON API, with a few commits") {
             try await makeProject(s: s)
@@ -469,10 +456,12 @@ enum SiteShotsScenario {
         }
         let onServer = try await addServerPlace(server, folder: serverFolder, repo: repo, project: project, s: s)
         // After the server's workspace: the Location is one for every machine, and the server has no ~/Projects.
-        try await s.prepare("The shells of the run: a plain prompt, no login line") {
-            // The prompt names no user or machine, and the login line of login(1) is cleared away.
-            let rc = "PROMPT='%1~ %# '\nprintf '\\033[2J\\033[3J\\033[H'\n"
-            try rc.write(to: s.root.home.appending(path: ".zshrc"), atomically: true, encoding: .utf8)
+        try await s.prepare("The shells of the run: the promo's zsh prompt, no login line") {
+            try PromoScenario.shellStartup.write(
+                to: s.root.home.appending(path: ".zshrc"),
+                atomically: true,
+                encoding: .utf8
+            )
         }
         try await s.prepare(
             "Settings: workspaces in ~/Projects/.worktrees, Scratch in ~/Projects/scratch, no limits, no notices in the window"
@@ -488,10 +477,11 @@ enum SiteShotsScenario {
         }
         let main = try await startMainAgent(project: project, window: window, s: s)
         try await addBacklog(project: project, pane: main, s: s)
-        try await s.prepare("New agents run the real claude through the wrapper") {
-            let wrapper = try writeWrapper(claude: claude, s: s)
+        try await s.prepare("New agents run the replayed claude") {
+            let config = s.root.home.appending(path: "claude", directoryHint: .isDirectory).path(percentEncoded: false)
+            let replay = try ReplayClaude.program(turns: "site", variables: ["CLAUDE_CONFIG_DIR": config], s: s)
             var settings = s.app.store.settings
-            settings.agentPaths[.claude] = wrapper.path(percentEncoded: false)
+            settings.agentPaths[.claude] = replay
             await s.app.store.saveSettings(settings)
         }
         try await startAutomations(s: s)
@@ -517,7 +507,6 @@ enum SiteShotsScenario {
         for agent in Agent.allCases { try await trustFolder(of: agent, site, s: s) }
         try await waitForAgents(site, s: s)
         try await startMainClaude(site, s: s)
-        try await splitWithShell(of: .validation, site, s: s)
         try await fillServer(site, s: s)
         for shot in allShots where takes(shot.id) {
             if shot.uncovered {
@@ -527,12 +516,7 @@ enum SiteShotsScenario {
             }
         }
         try await stopProxy(s: s)
-        try await s.prepare("Leave no sessions of the run in the user's ~/.claude") {
-            // Scratch and the automations run in the run's root, which claude names by its real path.
-            for folder in try ownSessionFolders(s: s, also: [s.root.url, realPath(of: s.root.url)]) {
-                try? FileManager.default.removeItem(at: folder)
-            }
-        }
+        stopClient()
     }
 
     /// The steps of `shot`, its picture and then its film.
@@ -637,86 +621,56 @@ enum SiteShotsScenario {
         return (onServer, try s.found(workspace, "the workspace on \(server.name)"))
     }
 
-    /// What the server needs for Claude Code (bash, curl, ripgrep, its libraries) and for the project (python3).
-    static let serverPackages = ["bash", "curl", "ripgrep", "libgcc", "libstdc++", "python3"]
-    /// The variable of the access token the server's Claude Code signs in with: Scripts/site_shots.sh takes it from
-    /// the Keychain for the run only; never shown or written.
-    static let serverTokenVariable = "SITE_SHOTS_SERVER_TOKEN"
-    /// The task of the claude on the server, small and read-only: the picture wants it at work, not its edits.
+    /// What the server needs for the hooks of its claude (curl) and for the claude and the project (python3).
+    static let serverPackages = ["curl", "python3"]
+    /// The task the user gives the claude on the server: small, ending in a commit.
     static let serverTask =
-        "Read bookmarks/store.py and list, in four short bullets, what moving Store to SQLite would take. "
-        + "Do not edit anything."
+        "Add a SQLite store in bookmarks/sqlite_store.py with the methods of Store and a test, and commit it."
 
-    /// Gives the server Claude Code, as Set up server does: what it needs, its install and the token sign-in.
+    /// Gives the server what Set up server gives it, with the replayed claude in place of Claude Code's install, and its
+    /// user's zsh the prompt of the Mac's shells.
     private static func setUpClaude(on server: ScenarioServer, s: ScenarioContext) async throws {
         let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
         let claude = HostClaudeSetup(client: client)
-        try await s.prepare("The admin of \(server.name) installs \(serverPackages.joined(separator: ", "))") {
+        try await s.prepare("The admin of \(server.name) installs \(serverPackages.joined(separator: " and "))") {
             try await server.addPackages(serverPackages)
-            // Its user has started Claude Code there before: no theme to pick at the first start, no notice of auto
-            // mode as the default, and the announcements seen as often as on this Mac, which shows them no more. The
-            // host's agents keep their Claude Code files in its own folder (CLAUDE_CONFIG_DIR).
-            var config: [String: Any] = [
-                "hasCompletedOnboarding": true,
-                "theme": "dark",
-                "hasSeenAutoDefaultNotice": true,
-            ]
-            let ownConfig = realHome.appending(path: ".claude.json", directoryHint: .notDirectory)
-            if let data = try? Data(contentsOf: ownConfig),
-                let own = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                let seen = own["announcementImpressions"]
-            {
-                config["announcementImpressions"] = seen
-            }
-            let bytes = try JSONSerialization.data(withJSONObject: config).base64EncodedString()
+            let startup = Data((PromoScenario.shellStartup + "export PAGER=cat GIT_PAGER=cat\n").utf8)
+            _ = try await server.run("echo '\(startup.base64EncodedString())' | base64 -d >~/.zshrc")
+        }
+        try await s.prepare("\(server.name)'s claude is the replayed one, where Set up server installs Claude Code") {
+            let scripts = try ReplayClaude.scripts(s: s)
+            let engine = try Data(contentsOf: scripts.appending(path: "replay-claude.py")).base64EncodedString()
+            let turns = try Data(contentsOf: scripts.appending(path: "replay/site.py")).base64EncodedString()
+            let arch = try await server.run("uname -m")
+            let platform = try s.found(
+                ClaudeReleaseManifest.linuxPlatform(arch: arch, musl: true),
+                "a build of Claude Code for \(arch)"
+            )
+            let folder = ".drakkar-host/claude/versions/\(ReplayClaude.version)/\(platform)"
+            let program = Data(
+                """
+                #!/bin/sh
+                export REPLAY_CLAUDE_TURNS="$HOME/.drakkar-host/replay/site.py" REPLAY_CLAUDE_HOME="$HOME"
+                export REPLAY_CLAUDE_CUES="$HOME/.drakkar-host/replay/cues"
+                exec python3 -I "$HOME/.drakkar-host/replay/replay-claude.py" "$@"
+
+                """.utf8
+            ).base64EncodedString()
             _ = try await server.run(
-                "mkdir -p ~/.drakkar-host/claude/config"
-                    + " && echo '\(bytes)' | base64 -d >~/.drakkar-host/claude/config/.claude.json"
-            )
-            // A short prompt with the machine's name and the folder's, and no pager to wait in.
-            _ = try await server.run(
-                #"printf '%s\n' "PS1='\h:\W \$ '" 'export PAGER=cat GIT_PAGER=cat' >~/.profile"#
+                "mkdir -p ~/.drakkar-host/replay/cues ~/\(folder)"
+                    + " && echo '\(engine)' | base64 -d >~/.drakkar-host/replay/replay-claude.py"
+                    + " && echo '\(turns)' | base64 -d >~/.drakkar-host/replay/site.py"
+                    + " && echo '\(program)' | base64 -d >~/\(folder)/claude && chmod 755 ~/\(folder)/claude"
             )
         }
-        // The run's Mac reads a settings file of its own: the server gets the proxy of the user's, as Same as this Mac
-        // gives it, before Claude Code's download and sign-in.
-        let settings = realHome.appending(path: ".claude/settings.json", directoryHint: .notDirectory)
-        if let data = try? Data(contentsOf: settings), let proxy = ClaudeSettingsProxy.proxy(fromSettings: data) {
-            try await s.prepare("\(server.name) goes out through this Mac's proxy, as Same as this Mac") {
-                try await claude.setProxy(proxy)
-            }
-        }
-        try await s.prepare("Install Claude Code on \(server.name), as Set up server does") {
-            var result = "no answer"
-            for await line in claude.install(nil) {
-                switch line {
-                case .downloading: continue
-                case .installed(let version): result = "installed \(version)"
-                case .failed(let failure): result = failure.words
-                }
-            }
-            try s.check(result.hasPrefix("installed"), "Claude Code installed", got: result)
-        }
-        try await s.prepare("Sign Claude Code on \(server.name) in with the token in \(serverTokenVariable)") {
-            let token = (ProcessInfo.processInfo.environment[serverTokenVariable] ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            try s.check(
-                !token.isEmpty,
-                "a token in \(serverTokenVariable) (Scripts/site_shots.sh sets it)",
-                got: "none"
-            )
-            try await claude.setToken(.oauthToken, token)
-            // The Mac's settings, as the setup carries them: the agents' model and their English.
-            var carried: [String: JSONValue] = ["model": .string(model)]
-            carried.merge(englishSettings) { _, setting in setting }
-            _ = try await claude.syncSettings(.object(carried))
+        try await s.prepare("Sign the claude on \(server.name) in with a token, as Set up server does") {
+            try await claude.setToken(.oauthToken, "sk-ant-oat01-site-shots")
             let status = try await claude.authStatus()
             try s.check(status.signedIn, "Claude Code signed in", got: "not signed in")
         }
     }
 
-    /// Gives the server's main a shell serving the API, its workspace a shell tab that calls it and a shell below claude
-    /// with the copy's git log: its lines are short enough for the site's crops of the shot to hold them whole.
+    /// Gives the server's main a shell serving the API, which a client there calls.
     private static func fillServer(_ site: Site, s: ScenarioContext) async throws {
         let place = site.server.place
         let agentTab = try s.found(place.tab(for: site.server.workspace), "the tab of \(serverWorkspace)")
@@ -728,48 +682,19 @@ enum SiteShotsScenario {
         }
         let serving = try await openServerShell("main", site, s: s) { place.newTab(.shell) }
         try await runInServerShell("python3 -m bookmarks.app", in: serving, s: s) { $0.contains("bookmarks.app") }
-        let calling = try await openServerShell(serverWorkspace, site, s: s) {
-            place.openShell(in: site.server.workspace)
-        }
-        let post =
-            "curl -s localhost:8000/bookmarks -d '{\"url\": \"https://sqlite.org\", \"title\": \"SQLite\"}' -w '\\n'"
-        try await runInServerShell(post, in: calling, s: s) { $0.contains("\"title\": \"SQLite\"") }
-        let reading = try await splitServerAgent(agentTab, site, s: s)
-        // Through cat: no pager, and no branch names that would make the first line long.
-        try await runInServerShell("git log --oneline | cat", in: reading, s: s) {
-            $0.contains("Initial bookmarks store")
+        try await s.prepare("A client on \(site.server.place.mainName) adds a bookmark") {
+            _ = try await ScenarioServer.ofThisRun().run(
+                "curl -s -o /dev/null localhost:8000/bookmarks -d '{\"url\": \"https://sqlite.org\", \"title\": \"SQLite\"}'"
+            )
         }
         try await s.step("Look at main's shell on \(site.server.place.mainName)") {
         } expect: {
             let screen = try s.ui.screen(of: serving)
             try s.check(screen.contains("POST /bookmarks"), "the API's log of the POST", got: s.tail(screen))
         }
-    }
-
-    /// Splits the claude tab of the server's workspace with a shell below, as the user does with ⇧⌘D.
-    private static func splitServerAgent(_ tab: TabModel, _ site: Site, s: ScenarioContext) async throws -> PaneModel {
-        let place = site.server.place
         try await s.prepare("The user clicks the claude of \(serverWorkspace)") {
-            site.project.show(.workspaces)
-            site.project.showPlace(place)
-            place.activate(tab)
+            place.activate(agentTab)
         }
-        try await s.step("Press ⇧⌘D (Split Down…)") {
-            try s.user.press("d", [.command, .shift], in: site.window)
-        } expect: {
-            _ = try s.ui.menuItem("Shell", in: site.window)
-        }
-        var made: PaneModel?
-        try await s.step("Click Shell", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("Shell", in: site.window))
-        } expect: {
-            let pane = try s.found(tab.orderedPanes.first { $0.kind == .shell }, "a shell below claude")
-            try s.check(pane.serverSession != nil, "a session on the server", got: "none yet")
-            let screen = try s.ui.screen(of: pane)
-            try s.check(screen.contains("$ "), "the shell's prompt", got: s.tail(screen))
-            made = pane
-        }
-        return try s.found(made, "the shell below claude")
     }
 
     /// Opens a shell tab on the server with `open`, as the user does, and waits for its prompt.
@@ -792,7 +717,7 @@ enum SiteShotsScenario {
             let pane = try s.found(tab.orderedPanes.first, "its shell")
             try s.check(pane.serverSession != nil, "a session on the server", got: "none yet")
             let screen = try s.ui.screen(of: pane)
-            try s.check(screen.contains("$ "), "the shell's prompt", got: s.tail(screen))
+            try s.check(screen.contains("➜"), "the shell's prompt", got: s.tail(screen))
             made = pane
         }
         return try s.found(made, "the shell of \(name)")
@@ -814,30 +739,28 @@ enum SiteShotsScenario {
         }
     }
 
-    /// The claude of the server's workspace in front, the Files panel hidden.
-    private static func showServerAgent(_ site: Site, s: ScenarioContext) async throws {
-        let place = site.server.place
-        let tab = try serverAgentTab(site, s: s)
-        try await s.prepare("The user clicks \(serverWorkspace) in the sidebar") {
-            if site.project.isInboxOpen { site.project.toggleInbox() }
-            site.project.show(.workspaces)
-            if site.project.isGitLogOpen { site.project.toggleGitLog() }
-            site.project.showPlace(place)
-            place.show(.workspaces)
-            place.activate(tab)
+    /// Clicks the workspace of `agent` in the sidebar, as the user does.
+    private static func showWorkspace(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+        let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
+        try await s.step("Click \(agent.name) in the sidebar") {
+            try s.user.press(try s.ui.workspaceRow(agent.name, in: site.window))
+        } expect: {
+            let tab = try s.found(site.project.activeTab, "an active tab")
+            try s.check(tab === site.project.tab(for: workspace), "\(agent.name) in front", got: "another tab")
         }
-        try await restartForQuietStart(tab, site, s: s)
-        try await s.step("Look at \(serverWorkspace)", within: .seconds(30)) {
+    }
+
+    /// Clicks the workspace on the server in the sidebar, as the user does.
+    private static func showServerWorkspace(_ site: Site, s: ScenarioContext) async throws {
+        let place = site.server.place
+        try await s.step("Click \(serverWorkspace) on \(place.mainName) in the sidebar") {
+            try s.user.press(try s.ui.workspaceRow(serverWorkspace, in: site.window))
         } expect: {
             try s.check(site.project.shownStore === place, "the place on the server shown", got: "this Mac's")
-            try s.check(!site.project.isInboxOpen, "the Inbox closed", got: "open")
-            let pane = try s.found(tab.agentPane, "its claude")
-            let screen = try s.ui.screen(of: pane)
-            let ready = screen.contains("? for shortcuts") || screen.contains("mode on")
-            try s.check(ready, "claude at its prompt", got: s.tail(screen))
+            let tab = try s.found(place.activeTab, "an active tab on the server")
+            let agent = place.tab(for: site.server.workspace)
+            try s.check(tab === agent, "the claude of \(serverWorkspace) in front", got: "another tab")
         }
-        // Files has a shot of its own: the terminals here take the width.
-        try await setFilesPanel(shown: false, site, s: s)
     }
 
     /// Shows or hides the Files panel with ⇧⌘E, as the user does; one for every place of the project's tab.
@@ -854,49 +777,38 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Restarts the claude of `tab` once, as the user does: `/exit`, then Restart on the pane's strip.
-    ///
-    /// Its first start told of what is news only once: the flow plugin that came after it ("restart to apply") and
-    /// Claude Code's announcement, which it marks as shown. The new start loads the plugin and says neither.
-    private static func restartForQuietStart(_ tab: TabModel, _ site: Site, s: ScenarioContext) async throws {
-        let pane = try s.found(tab.agentPane, "its claude")
-        let view = try s.found(
-            sequence(first: try s.ui.terminal(of: pane) as NSView, next: \.superview).first { $0 is PaneView },
-            "the pane of its claude"
-        )
-        try await s.step("Type /exit to the claude on the server", within: .seconds(30)) {
-            try s.ui.terminal(of: pane).sendText("/exit", submit: true)
-        } expect: {
-            _ = try s.ui.button("Restart", in: site.window, inside: view)
-        }
-        try await s.step("Click Restart", within: .seconds(60)) {
-            try s.user.press(try s.ui.button("Restart", in: site.window, inside: view))
-        } expect: {
-            let screen = try s.ui.screen(of: pane)
-            let ready = screen.contains("? for shortcuts") || screen.contains("mode on")
-            let quiet = !screen.contains("restart to apply")
-            try s.check(ready && quiet, "claude at its prompt again", got: s.tail(screen))
-        }
-    }
-
-    /// Gives the claude on the server ``serverTask`` and waits for its first output.
+    /// Gives the claude on the server ``serverTask``; it thinks until ``letServerAgentGoOn(s:)``.
     private static func giveServerTask(_ site: Site, s: ScenarioContext) async throws {
         let tab = try serverAgentTab(site, s: s)
         let pane = try s.found(tab.agentPane, "its claude")
+        try await s.prepare("The user clicks the claude of \(serverWorkspace)") {
+            site.project.showPlace(site.server.place)
+            site.project.show(.workspaces)
+            site.server.place.activate(tab)
+        }
         try await s.step("Give the claude on the server its task", within: .seconds(60)) {
             try s.ui.terminal(of: pane).sendText(serverTask, submit: true)
         } expect: {
             try s.check(tab.status == .working, "the claude on the server at work", got: "\(tab.status)")
-        }
-        try await s.step("Wait for its first output", within: .seconds(90)) {
-        } expect: {
+            // The window shows its screen as it last saw it when it comes back to the tab.
             let screen = try s.ui.screen(of: pane)
-            // Its answer comes after the task; the notices of its start above it carry the same dot.
-            let after = screen.components(separatedBy: "Do not edit anything.").last ?? ""
-            let failed = ["API error", "Failed to authenticate"].first { after.contains($0) }
-            try s.check(failed == nil, "claude at work on the server", got: "\(failed ?? ""): \(s.tail(screen))")
-            let output = after.contains("⏺") || after.contains("●")
-            try s.check(output && tab.status == .working, "its output while it works", got: s.tail(screen))
+            try s.check(screen.contains("Simmering"), "the claude thinking on its screen", got: s.tail(screen))
+        }
+    }
+
+    /// Lets the claude on the server go on past its cue: it writes the store, runs its test and commits.
+    private static func letServerAgentGoOn(s: ScenarioContext) async throws {
+        try await s.prepare("The claude on the server goes on with its task") {
+            _ = try await ScenarioServer.ofThisRun().run("touch ~/.drakkar-host/replay/cues/sqlite")
+        }
+    }
+
+    /// Waits until the claude on the server committed its work and ended its turn.
+    private static func waitForServerCommit(_ site: Site, s: ScenarioContext) async throws {
+        let tab = try serverAgentTab(site, s: s)
+        try await s.step("Wait for the claude on the server to commit", within: .seconds(20)) {
+        } expect: {
+            try s.check(tab.status == .done, "the claude on the server done", got: "\(tab.status)")
         }
     }
 
@@ -904,13 +816,6 @@ enum SiteShotsScenario {
     private static func serverAgentTab(_ site: Site, s: ScenarioContext) throws -> TabModel {
         let tabs = site.server.place.tabs(for: site.server.workspace)
         return try s.found(tabs.first { $0.agentPane != nil }, "the claude tab on the server")
-    }
-
-    /// `url` with its symbolic links resolved, as a process's working folder reads: `/private/tmp`, not `/tmp`.
-    private static func realPath(of url: URL) -> URL {
-        guard let resolved = realpath(url.path(percentEncoded: false), nil) else { return url }
-        defer { free(resolved) }
-        return URL(filePath: String(cString: resolved), directoryHint: .isDirectory)
     }
 
     // MARK: - The project
@@ -1087,8 +992,8 @@ enum SiteShotsScenario {
         }
     }
 
-    /// The agent of main hands the first three tasks out with `create_workspaces`; each workspace runs the real claude
-    /// with its prompt.
+    /// The agent of main hands the first three tasks out with `create_workspaces`; each workspace runs its claude with
+    /// its prompt.
     private static func handOut(project: ProjectStore, pane: PaneModel, s: ScenarioContext) async throws
         -> [Agent: WorkspaceModel]
     {
@@ -1144,7 +1049,8 @@ enum SiteShotsScenario {
             show()
         } expect: {
             let screen = try s.ui.screen(of: pane)
-            let started = screen.contains(question) || screen.contains("Claude Code v")
+            // A session far into its turn has its welcome lines above the screen; its prompt line stays.
+            let started = screen.contains(question) || screen.contains("Claude Code v") || screen.contains("❯")
             try s.check(started, "claude asking about the folder or at work", got: s.tail(screen))
         }
         guard try s.ui.screen(of: pane).contains(question) else { return }
@@ -1234,81 +1140,6 @@ enum SiteShotsScenario {
         }
     }
 
-    /// The wrapper new agents run: the real claude with the user's own sign-in, as each agent's role allows.
-    private static func writeWrapper(claude: String, s: ScenarioContext) throws -> URL {
-        let home = NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
-        let main = ("main", ["--permission-mode", "acceptEdits", "--allowedTools", "Bash"])
-        let pairs = Agent.allCases.map { ($0.branch, $0.options) } + [main]
-        let roles = try JSONEncoder().encode(Dictionary(uniqueKeysWithValues: pairs)).lossyUTF8
-        let handedOut = try JSONEncoder().encode(main.1).lossyUTF8
-        let settings = try JSONEncoder().encode(englishSettings).lossyUTF8
-        let script = """
-            #!/usr/bin/python3 -I
-            # The real claude for SiteShotsScenario. Claude Code finds the user's sign-in only in their own home;
-            # the pictures want its English, whatever language the user set.
-            import json, os, subprocess, sys
-            os.environ["HOME"] = \(pythonQuoted(home))
-            os.environ.pop("ZDOTDIR", None)
-            # The server's sign-in is the server's only.
-            os.environ.pop(\(pythonQuoted(serverTokenVariable)), None)
-            # The login shell's "Last login" line goes before Claude Code draws; never into a headless run's output.
-            if sys.stdout.isatty():
-                sys.stdout.write("\\033[2J\\033[3J\\033[H")
-                sys.stdout.flush()
-            args = sys.argv[1:]
-            # Without Drakkar's flow plugin: Claude Code would print its reload notice into the picture.
-            while "--plugin-dir" in args:
-                at = args.index("--plugin-dir")
-                del args[at:at + 2]
-            if "--settings" in args:
-                at = args.index("--settings") + 1
-                given = args[at]
-                # A file for a tab's agent, the JSON itself for an automation's run.
-                if given.lstrip().startswith("{"):
-                    settings = json.loads(given)
-                else:
-                    with open(given) as file:
-                        settings = json.load(file)
-                settings.update(json.loads(\(pythonQuoted(settings))))
-                if given.lstrip().startswith("{"):
-                    args[at] = json.dumps(settings)
-                else:
-                    merged = given + ".site.json"
-                    with open(merged, "w") as file:
-                        json.dump(settings, file)
-                    args[at] = merged
-            asked = ["git", "rev-parse", "--abbrev-ref", "HEAD"]
-            branch = subprocess.run(asked, capture_output=True, text=True).stdout.strip()
-            top = ["git", "rev-parse", "--show-toplevel"]
-            folder = os.path.basename(subprocess.run(top, capture_output=True, text=True).stdout.strip())
-            # The workspaces the lead of the delegate shot hands out edit without asking, as main does.
-            handed_out = json.loads(\(pythonQuoted(handedOut))) if "/" in branch else []
-            known = json.loads(\(pythonQuoted(roles)))
-            options = known.get(folder + ":" + branch, known.get(branch, handed_out))
-            claude = \(pythonQuoted(claude))
-            os.execv(claude, [claude, "--model", \(pythonQuoted(model))] + options + args)
-
-            """
-        let file = s.root.url.appending(path: "site-claude", directoryHint: .notDirectory)
-        try script.write(to: file, atomically: true, encoding: .utf8)
-        let path = file.path(percentEncoded: false)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
-        return file
-    }
-
-    /// Settings over the user's own for the agents: English answers and session titles, the plain output style, and
-    /// no suggested next prompt, whose grey text in the input reads as typed.
-    static let englishSettings: [String: JSONValue] = [
-        "language": .string("english"), "outputStyle": .string("default"), "promptSuggestionEnabled": .bool(false),
-    ]
-
-    /// `text` as a Python string literal.
-    private static func pythonQuoted(_ text: String) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .withoutEscapingSlashes
-        return (try? encoder.encode(text))?.lossyUTF8 ?? "\"\""
-    }
-
     // MARK: - Shots
 
     /// Files beside the editor: the tree with its folders open, store.py open.
@@ -1376,9 +1207,10 @@ enum SiteShotsScenario {
         }
     }
 
-    /// A real claude in a second tab of main, with a small task of its own: main works too.
+    /// A claude in a second tab of main, with a small task of its own: main works too.
     private static func startMainClaude(_ site: Site, s: ScenarioContext) async throws {
         let tab = try await openClaudeTabInMain(site, s: s)
+        mainClaude = tab
         let pane = try s.found(tab.agentPane, "its claude")
         try await s.step("Give main's claude its task", within: .seconds(60)) {
             try s.ui.terminal(of: pane).sendText(mainTask, submit: true)
@@ -1387,7 +1219,10 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Opens a new tab of the real claude in main, as the user does, and waits for its prompt.
+    /// The tab of main's claude once it is opened.
+    @MainActor private static var mainClaude: TabModel?
+
+    /// Opens a new claude tab in main, as the user does, and waits for its prompt.
     static func openClaudeTabInMain(_ site: Site, s: ScenarioContext) async throws -> TabModel {
         let project = site.project
         let main = try s.found(project.mainTabs.first, "the tab of main")
@@ -1423,7 +1258,7 @@ enum SiteShotsScenario {
 
     // MARK: - Scratch
 
-    /// What the user asks the real claude in Scratch: one for the picture, one in the film.
+    /// What the user asks the claude in Scratch: one for the picture, one in the film.
     static let scratchQuestions = [
         "What does HTTP 422 mean, in one sentence?",
         "Give me a one-line jq filter that prints the url of each object in a JSON array.",
@@ -1482,6 +1317,11 @@ enum SiteShotsScenario {
     static func splitWithShell(of agent: Agent, below: Bool = false, _ site: Site, s: ScenarioContext) async throws {
         try await showTab(of: agent, site, s: s)
         let tab = try s.found(site.project.activeTab, "the tab of \(agent.name)")
+        try await splitWithShell(tab, below: below, site, s: s)
+    }
+
+    /// Splits `tab`, the tab in front, with a shell on the right, or below it.
+    private static func splitWithShell(_ tab: TabModel, below: Bool, _ site: Site, s: ScenarioContext) async throws {
         try await s.step(below ? "Press ⇧⌘D (Split Down…)" : "Press ⌘D (Split Right…)") {
             try s.user.press("d", below ? [.command, .shift] : .command, in: site.window)
         } expect: {
@@ -1494,7 +1334,7 @@ enum SiteShotsScenario {
             let shell = try s.found(tab.orderedPanes.first { $0.kind == .shell }, "the shell")
             // The pool says .prompt for a pane with no terminal yet: the shell's prompt on its screen says it started.
             let screen = try s.ui.screen(of: shell)
-            try s.check(screen.contains("%"), "the shell at its prompt", got: "still starting: \(s.tail(screen))")
+            try s.check(screen.contains("➜"), "the shell at its prompt", got: "still starting: \(s.tail(screen))")
             try s.check(
                 s.app.pool.foregroundOfFocusedPane(in: site.project) == .prompt,
                 "the shell at its prompt",
@@ -1503,22 +1343,62 @@ enum SiteShotsScenario {
         }
     }
 
-    /// The tests of the store, one line each: what the shell beside an agent runs.
-    static let testCommand = "python3 -m unittest tests.test_store -v"
+    /// The command that serves the API, as the README gives it.
+    static let serveCommand = "python3 -m bookmarks.app"
+    /// A client of the API now and then, the requests the log beside main's claude shows: it lists the bookmarks and
+    /// adds one, for about a quarter of an hour at most.
+    static let client = #"""
+        for n in $(seq 1 400); do
+          curl -s -o /dev/null localhost:8000/bookmarks
+          sleep 1.2
+          [ $((n % 3)) = 0 ] && curl -s -o /dev/null localhost:8000/bookmarks \
+            -d "{\"url\": \"https://example.com/$n\", \"title\": \"Page $n\"}"
+          sleep 1
+        done
+        """#
+    /// The client while it runs.
+    @MainActor private static var clientProcess: Process?
 
-    /// Runs ``testCommand`` in the shell beside `agent` and waits for its verdict, so the picture shows the run.
-    private static func runTests(beside agent: Agent, _ site: Site, s: ScenarioContext) async throws {
-        let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-        let tab = try s.found(site.project.tab(for: workspace), "the tab of \(agent.name)")
-        let shell = try s.found(tab.orderedPanes.first { $0.kind == .shell }, "the shell of \(agent.name)")
-        try await typeInShell(of: agent, testCommand, site, s: s)
-        try await s.step("Wait for the tests in the shell of \(agent.name)", within: .seconds(30)) {
+    /// main's claude in front, split with a shell on the right that serves the API, as a developer keeps it there, and
+    /// a client sending it requests; the Inbox, the Git log and Files closed.
+    private static func serveAPIInMain(_ site: Site, s: ScenarioContext) async throws {
+        let tab = try s.found(mainClaude, "main's claude")
+        try await s.prepare("The user closes the Inbox and the Git log and clicks main's claude") {
+            if site.project.isInboxOpen { site.project.toggleInbox() }
+            if site.project.isGitLogOpen { site.project.toggleGitLog() }
+            site.project.showPlace(site.project)
+            site.project.show(.workspaces)
+            site.project.activate(tab)
+        }
+        // Files has a shot of its own: the terminals here take the width.
+        try await setFilesPanel(shown: false, site, s: s)
+        try await splitWithShell(tab, below: false, site, s: s)
+        let shell = try s.found(tab.orderedPanes.first { $0.kind == .shell }, "the shell beside main's claude")
+        let terminal = try s.ui.terminal(of: shell)
+        for character in serveCommand {
+            terminal.sendText(String(character))
+            try await pause(0.03)
+        }
+        terminal.sendText("", submit: true)
+        try await s.prepare("A client of the API lists and adds bookmarks now and then") {
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/sh")
+            process.arguments = ["-c", client]
+            try process.run()
+            clientProcess = process
+        }
+        try await s.step("Wait for the requests in the log beside main's claude", within: .seconds(30)) {
         } expect: {
             let screen = try s.ui.screen(of: shell)
-            let lines = screen.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            let verdict = lines.contains("OK") || lines.contains { $0.hasPrefix("FAILED (") }
-            try s.check(screen.contains("Ran ") && verdict, "the tests run", got: s.tail(screen))
+            let requests = screen.components(separatedBy: "GET /bookmarks").count - 1
+            try s.check(requests >= 3 && screen.contains("POST /bookmarks"), "a few requests", got: s.tail(screen))
         }
+    }
+
+    /// Stops the client of the API.
+    static func stopClient() {
+        clientProcess?.terminate()
+        clientProcess = nil
     }
 
     /// Types `line` into the shell beside `agent`, as the user does, and runs it.
@@ -1654,32 +1534,6 @@ enum SiteShotsScenario {
 
     // MARK: - Sessions
 
-    /// The agents' session folders in the user's `~/.claude/projects`.
-    ///
-    /// The real claude writes there, under the user's own home. Only folders whose sessions ran in the demo's folders.
-    private static func ownSessionFolders(s: ScenarioContext, also more: [URL] = []) throws -> [URL] {
-        let home = NSHomeDirectoryForUser(NSUserName()) ?? NSHomeDirectory()
-        let projects = URL(filePath: home).appending(path: ".claude/projects", directoryHint: .isDirectory)
-        let roots = ([projectFolder, worktreesFolder, scratchFolder] + more).map { folder in
-            let path = folder.path(percentEncoded: false)
-            return path.hasSuffix("/") ? String(path.dropLast()) : path
-        }
-        let folders =
-            (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
-        return folders.filter { folder in
-            let files =
-                (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-            return files.contains { file in
-                guard file.pathExtension == "jsonl", let handle = try? FileHandle(forReadingFrom: file) else {
-                    return false
-                }
-                defer { try? handle.close() }
-                let head = ((try? handle.read(upToCount: 16384)) ?? Data()).lossyUTF8
-                return roots.contains { head.contains("\"cwd\":\"\($0)/") || head.contains("\"cwd\":\"\($0)\"") }
-            }
-        }
-    }
-
     /// From the Sessions list, selects the session of `agent` with ↓, opens its transcript and scrolls down it.
     ///
     /// The session still runs in its tab, where ↵ would go: → opens the transcript of any session.
@@ -1747,21 +1601,6 @@ enum SiteShotsScenario {
             modifiedAt: .now
         )
         return try s.found(summary?.title, "the title of \(agent.name)'s session")
-    }
-
-    /// Copies the agents' sessions to the scenario's `~/.claude`, where Drakkar reads them.
-    static func copySessions(s: ScenarioContext) async throws {
-        try await s.prepare("Drakkar reads the agents' sessions from the scenario's home") {
-            let target = s.root.home.appending(path: "claude/projects", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-            let folders = try ownSessionFolders(s: s)
-            try s.check(!folders.isEmpty, "the agents' sessions in ~/.claude/projects", got: "none")
-            for folder in folders {
-                let copy = target.appending(path: folder.lastPathComponent, directoryHint: .isDirectory)
-                try? FileManager.default.removeItem(at: copy)
-                try FileManager.default.copyItem(at: folder, to: copy)
-            }
-        }
     }
 }
 
@@ -1848,6 +1687,9 @@ enum SiteSample {
                 self.send_header("Content-Length", str(len(payload)))
                 self.end_headers()
                 self.wfile.write(payload)
+
+            def log_date_time_string(self) -> str:
+                return super().log_date_time_string().split()[-1]
 
 
         def main(port: int = 8000) -> None:

@@ -6,52 +6,8 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The shots of the workspaces one by one, of Settings › Connections, of an agent handing work out and of the notices.
+/// The shots of Settings › Connections, of an agent handing work out and of the notices.
 extension SiteShotsScenario {
-    // MARK: - Workspaces one by one
-
-    /// Clicks main of this Mac in the sidebar, as the user does: the film of the servers starts there.
-    static func clickMain(_ site: Site, s: ScenarioContext) async throws {
-        let project = site.project
-        try await s.step("Click main of this Mac in the sidebar") {
-            // The server's main reads the same and sits lower: this Mac's group is the first.
-            let rows = s.ui.views(in: site.window).compactMap { $0 as? WorkspaceRowView }.filter { row in
-                UIProbe.subtree(row).contains { ($0 as? NSTextField)?.stringValue == "main" }
-            }
-            let top = rows.max { $0.convert($0.bounds, to: nil).maxY < $1.convert($1.bounds, to: nil).maxY }
-            try s.user.press(try s.found(top, "the row of main"))
-        } expect: {
-            try s.check(project.shownStore === project, "this Mac's place shown", got: "the server's")
-            let tab = try s.found(project.activeTab, "an active tab")
-            try s.check(project.mainTabs.contains { $0 === tab }, "a tab of main in front", got: "another tab")
-        }
-    }
-
-    /// Clicks the workspaces in the sidebar one after another, as the user does: two of this Mac's, then the server's.
-    static func walkWorkspaces(_ site: Site, s: ScenarioContext) async throws {
-        try await pause(2.5)
-        for agent in [Agent.health, .validation] {
-            let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
-            try await s.step("Click \(agent.name) in the sidebar") {
-                try s.user.press(try s.ui.workspaceRow(agent.name, in: site.window))
-            } expect: {
-                let tab = try s.found(site.project.activeTab, "an active tab")
-                try s.check(tab === site.project.tab(for: workspace), "\(agent.name) in front", got: "another tab")
-            }
-            try await pause(2.5)
-        }
-        let place = site.server.place
-        try await s.step("Click \(serverWorkspace) on \(place.mainName) in the sidebar") {
-            try s.user.press(try s.ui.workspaceRow(serverWorkspace, in: site.window))
-        } expect: {
-            try s.check(site.project.shownStore === place, "the place on the server shown", got: "this Mac's")
-            let tab = try s.found(place.activeTab, "an active tab on the server")
-            let shown = place.tabs(for: site.server.workspace).contains { $0 === tab }
-            try s.check(shown, "\(serverWorkspace) in front", got: "another tab")
-        }
-        try await pause(4)
-    }
-
     // MARK: - Connections
 
     /// The connections of the shot: none is ever reached, nothing tests them, and every value is a stand-in.
@@ -138,19 +94,11 @@ extension SiteShotsScenario {
     /// The workspaces the lead hands out, by name.
     static let handedOut = ["delete-endpoint", "port-option"]
 
-    /// What the user asks the lead, a real claude in a new tab of main: one table in all, once both reports came.
-    ///
-    /// The picture reads the request, the call and that answer. A turn with no text at all Claude Code asks to go on,
-    /// and the lead then fills it with a tool or excuses: between the reports it says one short line instead.
+    /// What the user asks the lead, a claude in a new tab of main: the picture reads the request, the call and the
+    /// table it answers both reports with.
     static let leadRequest =
-        "Hand two tasks to workspaces of their own with create_workspaces, in one call, both of type feature, "
-        + "without a word before it. "
-        + "delete-endpoint: add DELETE /bookmarks/<id> to bookmarks/app.py, with a test in tests/test_app.py. "
-        + "port-option: let python3 -m bookmarks.app take its port from a PORT variable, and say so in README.md. "
-        + "Tell each agent not to run anything and to end with one short sentence. After the call, reply only "
-        + "\"Waiting for both reports.\" After the first report, reply only \"Waiting for\" and the other "
-        + "workspace. Once both have reported, reply with only a Markdown table, no words around it: a row per "
-        + "workspace, columns Workspace, Branch and Result, the result in four words at most."
+        "Hand two tasks to workspaces of their own. delete-endpoint: add DELETE /bookmarks/<id> with a test. "
+        + "port-option: take the port from a PORT variable and note it in the README. Sum up both in a table."
 
     /// The tab of the lead once it is opened: a tab of main, which goes beside the tab in front, not last.
     @MainActor private static var lead: TabModel?
@@ -182,7 +130,7 @@ extension SiteShotsScenario {
             let screen = try s.ui.screen(of: pane)
             // The prompt wraps the request at the terminal's width: its words, one space apart.
             let words = screen.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            try s.check(words.contains("Tell each agent"), "the request typed", got: s.tail(screen))
+            try s.check(words.contains("Sum up both"), "the request typed", got: s.tail(screen))
         }
     }
 

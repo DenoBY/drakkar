@@ -11,10 +11,10 @@ import Foundation
 /// The promo film of Drakkar, and the README's cut from it: one take of a working session in the real app.
 ///
 /// A tool, not a check (``Scenarios/tools``): `Scripts/promo.sh <folder>` runs it and writes `promo.mp4` with
-/// `promo.timeline.json`, which the post-processing turns into the finished films. Every claude is
-/// `Scripts/promo-claude.py`, which replays a short Claude Code session and sends the hooks a real one sends, so each
-/// take is the same and takes a few minutes. The projects live in `~/Projects` (``SiteShotsScenario/realHome``) for
-/// paths that read as on any Mac, marked as the run's own as the site's shots mark theirs.
+/// `promo.timeline.json`, which the post-processing turns into the finished films. Every claude is ``ReplayClaude``
+/// with `Scripts/replay/promo.py`: a short Claude Code session replayed with the hooks a real one sends, so each take is
+/// the same and takes a few minutes. The projects live in `~/Projects` (``SiteShotsScenario/realHome``) for paths that
+/// read as on any Mac, marked as the run's own as the site's shots mark theirs.
 enum PromoScenario {
     /// The workspaces of bookmarks as the film opens, and what each claude was asked.
     enum Agent: CaseIterable {
@@ -54,7 +54,7 @@ enum PromoScenario {
         let apiTab: TabModel
         /// api's automation, whose run reports to the Inbox as the film ends.
         let automation: Automation
-        /// Where the film's cues go, `PROMO_CLAUDE_CUES` of every claude.
+        /// Where the film's cues go, `REPLAY_CLAUDE_CUES` of every claude.
         let cues: URL
     }
 
@@ -125,7 +125,7 @@ enum PromoScenario {
 
     static let scenario = Scenario(
         block: .workspaces,
-        covers: ScenarioPaths("Scripts/promo.sh", "Scripts/promo-claude.py"),
+        covers: ScenarioPaths("Scripts/promo.sh", "Scripts/replay-claude.py", "Scripts/replay/promo.py"),
         summary: "The promo film: bookmarks with three agents, a new workspace and its task, Review, Merge, the Git "
             + "log, api's claude asking and answered from its notice, Scratch, an automation's report opened from its "
             + "notice in the Inbox; replayed claudes (Scripts/promo.sh)",
@@ -262,32 +262,14 @@ enum PromoScenario {
         try await s.disk.commit("README", writing: ["README.md": PromoSample.apiReadme], in: apiFolder)
     }
 
-    /// The program every claude of the run is: `Scripts/promo-claude.py` beside the scenarios' fake claude.
+    /// The program every claude of the run is: `Scripts/replay-claude.py` with the promo's turns.
     private static func replay(cues: URL, s: ScenarioContext) throws -> String {
         let fakeClaude = ProcessInfo.processInfo.environment["DRAKKAR_FAKE_CLAUDE"] ?? ""
-        let script = URL(filePath: fakeClaude).deletingLastPathComponent().appending(path: "promo-claude.py")
-        try s.check(
-            FileManager.default.fileExists(atPath: script.path(percentEncoded: false)),
-            "Scripts/promo-claude.py beside \(fakeClaude)",
-            got: "no file"
+        return try ReplayClaude.program(
+            turns: "promo",
+            variables: ["REPLAY_CLAUDE_CUES": cues.path(percentEncoded: false), "REPLAY_CLAUDE_FALLBACK": fakeClaude],
+            s: s
         )
-        let quoted = { (word: String) in "'" + word.replacing("'", with: "'\\''") + "'" }
-        let home = SiteShotsScenario.realHome.path(percentEncoded: false)
-        let program = """
-            #!/bin/sh
-            export PROMO_CLAUDE_CUES=\(quoted(cues.path(percentEncoded: false)))
-            export PROMO_CLAUDE_HOME=\(quoted(home.hasSuffix("/") ? String(home.dropLast()) : home))
-            export PROMO_CLAUDE_FALLBACK=\(quoted(fakeClaude))
-            # login(1)'s "Last login" line goes before claude draws.
-            [ -t 1 ] && printf '\\033[2J\\033[3J\\033[H'
-            exec /usr/bin/python3 -I \(quoted(script.path(percentEncoded: false))) "$@"
-
-            """
-        let file = s.root.url.appending(path: "promo-claude", directoryHint: .notDirectory)
-        try Data(program.utf8).write(to: file)
-        let path = file.path(percentEncoded: false)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
-        return path
     }
 
     /// Starts each workspace with its task, as an agent's `create_workspaces` does; health-endpoint's change committed.

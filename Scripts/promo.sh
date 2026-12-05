@@ -6,9 +6,9 @@
 #   readme-full.mp4        promo-music with its sound at 128 kbps, to stay under 10 MB for the README
 # and promo-sheet.png, twelve frames of the film to look over.
 #
-# The shoot is the scenario promo: one take of the real app with replayed Claude Code sessions
-# (Scripts/promo-claude.py) into <folder>/take: promo.mp4, the window at twice its size, and promo.timeline.json, its
-# beats, clicks, keys and the README's cut. The edit is made by hand in Scripts/promo (cuts, holds, pauses, captions,
+# The shoot is the scenario promo: one take of the real app with replayed Claude Code sessions (Scripts/replay-claude.py
+# with Scripts/replay/promo.py) into <folder>/take: promo.mp4, the window at twice its size, and promo.timeline.json,
+# its beats, clicks, keys and the README's cut. The edit is made by hand in Scripts/promo (cuts, holds, pauses, captions,
 # the typing's frames) and carried onto the take by Scripts/promo/carry.py. A shoot takes a few minutes, the edit two.
 #
 # Usage: Scripts/promo.sh [--take <folder with promo.mp4 and promo.timeline.json>] <folder>

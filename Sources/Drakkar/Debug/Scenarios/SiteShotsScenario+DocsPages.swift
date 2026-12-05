@@ -262,7 +262,7 @@ extension SiteShotsScenario {
     // MARK: - Find in a terminal
 
     /// The tests the shell runs: the store's, verbose, without the slow large library.
-    static let findTestCommand = testCommand
+    static let findTestCommand = "python3 -m unittest tests.test_store -v"
     /// What the user looks for in the output, and the match made current with ↵: the second of the two tests' `ok`
     /// and the verdict's `OK`.
     static let terminalQuery = "ok"
