@@ -535,10 +535,10 @@ private final class SettingsNote: FlippedView, DialogBody {
         let width = lead.fittingWidth
         place(lead, x: Dims.noteIndent, height: Dims.lineHeight, width: width)
         let linkWidth = link.intrinsicContentSize.width
-        link.frame = NSRect(x: Dims.noteIndent + width, y: 0, width: linkWidth, height: Dims.lineHeight)
+        link.frame = NSRect(x: Dims.noteIndent + width + gap, y: 0, width: linkWidth, height: Dims.lineHeight)
         guard let tail else { return }
         if tailFits(width: bounds.width) {
-            let x = link.frame.maxX
+            let x = link.frame.maxX + gap
             place(tail, x: x, height: Dims.lineHeight, width: max(0, bounds.width - x))
         } else {
             let lineWidth = max(0, bounds.width - Dims.noteIndent)
@@ -548,8 +548,17 @@ private final class SettingsNote: FlippedView, DialogBody {
 
     private func tailFits(width: CGFloat) -> Bool {
         guard let tail else { return true }
-        let line = ProjectDialogMetrics.noteIndent + lead.fittingWidth + link.intrinsicContentSize.width
-        return line + tail.fittingWidth <= width
+        let line = ProjectDialogMetrics.noteIndent + lead.fittingWidth + gap + link.intrinsicContentSize.width
+        return line + gap + tail.fittingWidth <= width
+    }
+
+    /// Room to add between a label and the link for one space between their words: a label pads its text on both
+    /// sides, the link does not.
+    private var gap: CGFloat {
+        let font: [NSAttributedString.Key: Any] = [.font: DesignTokens.Text.small.nsFont]
+        let space = (" " as NSString).size(withAttributes: font).width
+        let padding = (lead.fittingWidth - (lead.stringValue as NSString).size(withAttributes: font).width) / 2
+        return max(0, space - padding)
     }
 }
 
