@@ -10,6 +10,8 @@
 
 <p align="center"><sub><a href="README.md">English</a> · <b>Русский</b></sub></p>
 
+<p align="center"><img src="assets/screenshot.png" width="880" alt="Drakkar: четыре агента, каждый в своём воркспейсе; один ждёт подтверждения правки, рядом shell гоняет тесты"></p>
+
 Запускайте несколько агентов одновременно, каждого в своём git worktree и своей ветке, на вашем Mac или на ваших
 Linux-серверах. Сразу видно, кому нужны вы; правки агента проверяются, как пул-реквест, а merge — когда всё устраивает.
 
@@ -32,7 +34,13 @@ Linux-серверах. Сразу видно, кому нужны вы; пра�
 ## Установка
 
 Скачайте Drakkar с [drakkar.run](https://drakkar.run/ru/download/). Нужны macOS 26 или новее и Claude Code с вашим
-входом — по подписке или с API-ключом. Сборки публикуются только на drakkar.run, не в GitHub Releases.
+входом — по подписке или с API-ключом. Сборки публикуются на drakkar.run; в GitHub Releases — только описание версий.
+
+Или через [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask denoby/tap/drakkar
+```
 
 ## Сборка из исходников
 

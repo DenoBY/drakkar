@@ -10,6 +10,8 @@
 
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a></sub></p>
 
+<p align="center"><img src="assets/screenshot.png" width="880" alt="Drakkar: four agents, each in its own workspace; one waits for approval of an edit, a shell runs the tests beside it"></p>
+
 Run several coding agents at once, each in its own git worktree and branch, on your Mac or on your Linux servers.
 See who needs you, review every change like a pull request, and merge when you're happy.
 
@@ -32,7 +34,13 @@ your agents from your phone.
 ## Install
 
 Download Drakkar from [drakkar.run](https://drakkar.run/download/). It needs macOS 26 or later and Claude Code, signed in
-with your own plan or API key. Builds are published only on drakkar.run, not in GitHub Releases.
+with your own plan or API key. Builds are published on drakkar.run; GitHub Releases carry only the notes.
+
+Or with [Homebrew](https://brew.sh):
+
+```sh
+brew install --cask denoby/tap/drakkar
+```
 
 ## Build from source
 
@@ -59,7 +67,7 @@ How to build and run Drakkar Dev, check a change and send a pull request: [CONTR
 ## License
 
 [FSL-1.1-ALv2](LICENSE): use it, change it and build it yourself; you may not sell a competing product on it. Each
-version becomes Apache 2.0 two years after its release. Third-party licences are in [`Licenses/`](Licenses/).
+version becomes Apache 2.0 two years after its release. Third-party licenses are in [`Licenses/`](Licenses/).
 
 ## Feedback
 
