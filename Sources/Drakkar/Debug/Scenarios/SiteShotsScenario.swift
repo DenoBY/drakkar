@@ -25,9 +25,11 @@ import Foundation
 /// a shell below it with the git log of the server's copy and a shell tab that wrote to the API.
 ///
 /// Each ``Shot`` gives `<id>.png`, the window before its motion and the poster of its film (or after it, for a
-/// motion that leads to what the shot is about), and `<id>.mp4`, a few seconds of the window while its motion plays. A new one is one more ``Shot`` in ``shots``: its id, the steps that
-/// bring the window to it and the steps filmed, as a user does them. The shots run in order on the same window, so a
-/// shot that changes the mode or the tab says what it wants.
+/// motion that leads to what the shot is about), and `<id>.mp4`, a few seconds of the window while its motion plays.
+/// A picture taken elsewhere than the film's start has `<id>-start.png` beside it, the window as the film starts: the
+/// film's poster. A new one is one more ``Shot`` in ``shots``: its id, the steps that bring the window to it and the
+/// steps filmed, as a user does them. The shots run in order on the same window, so a shot that changes the mode or
+/// the tab says what it wants.
 ///
 /// The docs' pictures come after them, in ``docShots``: stills without a film (``Shot/still(_:in:show:)``), some cut to
 /// a dialog or a corner of the window (``Shot/cropped(to:)``), the whole window kept beside the cut as `<id>-full.png`.
@@ -230,6 +232,9 @@ enum SiteShotsScenario {
             try await pause(1.5)
         },
         Shot(id: "sessions", seconds: 10) { site, s in
+            try await s.prepare("The user clicks bookmarks of this Mac in the sidebar") {
+                site.project.showPlace(site.project)
+            }
             try await copySessions(s: s)
             try await s.step("Press ⌘2 (Sessions)", within: .seconds(30)) {
                 try s.user.press("2", .command, in: site.window)
@@ -397,6 +402,9 @@ enum SiteShotsScenario {
     /// The ids of Welcome's pictures, taken in the first launch.
     static let welcomeIds: Set<String> = ["first-run", "welcome-list"]
 
+    /// Every shot in the order taken: the site's, then the docs'.
+    static var allShots: [Shot] { shots + docShots }
+
     /// True when the shot `id` is taken in this run.
     static func takes(_ id: String) -> Bool { only.isEmpty || only.contains(id) }
 
@@ -422,7 +430,7 @@ enum SiteShotsScenario {
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
         try await s.prepare("Every shot in SITE_SHOTS_ONLY is one of the run's") {
-            let known = Set((shots + docShots).map(\.id)).union(welcomeIds)
+            let known = Set(allShots.map(\.id)).union(welcomeIds)
             let unknown = only.subtracting(known).sorted()
             try s.check(unknown.isEmpty, "known shots", got: unknown.joined(separator: ", "))
         }
@@ -511,7 +519,7 @@ enum SiteShotsScenario {
         try await startMainClaude(site, s: s)
         try await splitWithShell(of: .validation, site, s: s)
         try await fillServer(site, s: s)
-        for shot in shots + docShots where takes(shot.id) {
+        for shot in allShots where takes(shot.id) {
             if shot.uncovered {
                 try await ScenarioWindowLevels.uncovered(window) { try await take(shot, site, s: s) }
             } else {
@@ -541,6 +549,7 @@ enum SiteShotsScenario {
             try await beforeFilm(site, s)
             if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
         }
+        if shot.afterFilm != nil || shot.beforeFilm != nil { await s.shot("\(shot.id)-start", of: window) }
         try await s.record(shot.id, of: window, seconds: shot.seconds, endsWithActions: shot.endsWithPlay) {
             try await shot.play(site, s)
         }
@@ -991,9 +1000,11 @@ enum SiteShotsScenario {
     /// The file that marks the run's folders as its own: only a marked folder is ever removed.
     static let marker = ".drakkar-site-shots"
 
-    /// The marker of `folder`: inside `.git` for the project, where git and the tree never show it.
+    /// The marker of `folder`: inside `.git` for a project, where git and the tree never show it.
     static func marker(of folder: URL) -> URL {
-        let inside = folder == projectFolder ? folder.appending(path: ".git", directoryHint: .isDirectory) : folder
+        let git = folder.appending(path: ".git", directoryHint: .isDirectory)
+        let isProject = FileManager.default.fileExists(atPath: git.path(percentEncoded: false))
+        let inside = isProject ? git : folder
         return inside.appending(path: marker, directoryHint: .notDirectory)
     }
 
@@ -1025,19 +1036,19 @@ enum SiteShotsScenario {
         _ = try await s.disk.git(["config", "user.email", "sam@example.com"], in: repo)
         try await s.disk.commit(
             "Initial bookmarks store",
-            writing: ["bookmarks/__init__.py": "", "bookmarks/store.py": Sample.store],
+            writing: ["bookmarks/__init__.py": "", "bookmarks/store.py": SiteSample.store],
             in: repo
         )
-        try await s.disk.commit("Add the JSON API", writing: ["bookmarks/app.py": Sample.app], in: repo)
+        try await s.disk.commit("Add the JSON API", writing: ["bookmarks/app.py": SiteSample.app], in: repo)
         try await s.disk.commit(
             "Test the store",
-            writing: ["tests/__init__.py": "", "tests/test_store.py": Sample.tests],
+            writing: ["tests/__init__.py": "", "tests/test_store.py": SiteSample.tests],
             in: repo
         )
-        try await s.disk.commit("README with curl examples", writing: ["README.md": Sample.readme], in: repo)
+        try await s.disk.commit("README with curl examples", writing: ["README.md": SiteSample.readme], in: repo)
         try await s.disk.commit(
             "Test a large library",
-            writing: ["tests/test_large.py": Sample.largeTest],
+            writing: ["tests/test_large.py": SiteSample.largeTest],
             in: repo
         )
         return repo
@@ -1268,9 +1279,12 @@ enum SiteShotsScenario {
                     args[at] = merged
             asked = ["git", "rev-parse", "--abbrev-ref", "HEAD"]
             branch = subprocess.run(asked, capture_output=True, text=True).stdout.strip()
+            top = ["git", "rev-parse", "--show-toplevel"]
+            folder = os.path.basename(subprocess.run(top, capture_output=True, text=True).stdout.strip())
             # The workspaces the lead of the delegate shot hands out edit without asking, as main does.
             handed_out = json.loads(\(pythonQuoted(handedOut))) if "/" in branch else []
-            options = json.loads(\(pythonQuoted(roles))).get(branch, handed_out)
+            known = json.loads(\(pythonQuoted(roles)))
+            options = known.get(folder + ":" + branch, known.get(branch, handed_out))
             claude = \(pythonQuoted(claude))
             os.execv(claude, [claude, "--model", \(pythonQuoted(model))] + options + args)
 
@@ -1521,7 +1535,7 @@ enum SiteShotsScenario {
     }
 
     /// Answers Yes to the edit `agent` asks for, with Return in its terminal, as the user does.
-    private static func allowEdit(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+    static func allowEdit(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
         let pane = try s.found(site.project.tab(for: workspace)?.agentPane, "the agent pane of \(agent.name)")
         try await s.step("Press Return in \(agent.name)'s terminal: Yes") {
@@ -1569,7 +1583,7 @@ enum SiteShotsScenario {
     }
 
     /// Review of the health agent's change in app.py.
-    private static func showReview(_ site: Site, s: ScenarioContext) async throws {
+    static func showReview(_ site: Site, s: ScenarioContext) async throws {
         let window = site.window
         try await showTab(of: .health, site, s: s)
         try await s.step("Choose View › Review", within: .seconds(30)) {
@@ -1751,8 +1765,8 @@ enum SiteShotsScenario {
     }
 }
 
-/// The files of the sample project.
-private enum Sample {
+/// The files of the demo project bookmarks; the promo film's (``PromoScenario``) too.
+enum SiteSample {
     static let store = """
         \"\"\"Bookmarks kept in memory, newest first.\"\"\"
         from dataclasses import dataclass, field

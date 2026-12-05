@@ -178,6 +178,13 @@ fi
 if [ "$shots" = 1 ] && { [ ! -x "$recording_tool" ] || [ Scripts/window_recording.swift -nt "$recording_tool" ]; }; then
     swiftc -O -target arm64-apple-macos26.0 Scripts/window_recording.swift -o "$recording_tool" || exit 2
 fi
+# Without Screen Recording for the app this script runs in, screencapture and a film would make macOS ask on the
+# user's screen: the pictures and films are skipped instead, the scenarios' own drawings of their windows kept.
+can_capture=no
+if [ "$shots" = 1 ]; then
+    can_capture=$("$recording_tool" --can-capture)
+    [ "$can_capture" = yes ] || echo "No Screen Recording for this terminal: pictures and films are skipped." >&2
+fi
 if [ "$("$windows_tool")" = 0 ]; then
     echo "No window is on screen: this looks like a sandbox, where the app's windows never appear." >&2
     echo "Run Scripts/scenarios.sh outside the sandbox." >&2
@@ -340,7 +347,9 @@ take_shots() {
             echo "Screenshot request $request is not a window number: $window" >"$stem.error"
             ;;
         *)
-            if screencapture -l "$window" -o -x -t png "$stem.partial.png" 2>"$stem.error"; then
+            if [ "$can_capture" != yes ]; then
+                echo "could not create image from window: no Screen Recording, skipped" >"$stem.error"
+            elif screencapture -l "$window" -o -x -t png "$stem.partial.png" 2>"$stem.error"; then
                 mv "$stem.partial.png" "$stem.png"
                 rm -f "$stem.error"
                 continue
@@ -353,14 +362,20 @@ take_shots() {
         # Renamed whole: the scenario must never read half a message.
         mv "$stem.error" "$stem.failed"
     done
-    # Films: <n>-<name>.record holds the window number and the seconds; Scripts/window_recording.swift films only
-    # that window, in the background while the scenario goes on, into <n>-<name>.mp4, makes
-    # <n>-<name>.recording once its first frames come and ends early when the scenario makes <n>-<name>.stop.
+    # Films: <n>-<name>.record holds the window number, the seconds and the numbers of windows shown over it, if
+    # any; Scripts/window_recording.swift films only those, in the background while the scenario goes on, into
+    # <n>-<name>.mp4, makes <n>-<name>.recording once its first frames come and ends early when the scenario makes
+    # <n>-<name>.stop.
     for request in "$root"/shots/*.record; do
         [ -e "$request" ] || continue
         stem=${request%.record}
-        read -r window seconds <"$request"
+        read -r window seconds also <"$request"
         rm -f "$request"
+        case $also in *[!0-9,]*) also= ;; esac
+        if [ "$can_capture" != yes ]; then
+            echo "no Screen Recording, not filmed" >"$stem.failed"
+            continue
+        fi
         case "$window:$seconds" in
         *[!0-9.:]* | :* | *:)
             echo "Recording request $request is not a window number and seconds" >"$stem.error"
@@ -370,8 +385,8 @@ take_shots() {
         esac
         (
             recorded=0
-            "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" "$stem.stop" 2>"$stem.error" && recorded=1
-            rm -f "$stem.stop"
+            "$recording_tool" "$window" "$seconds" "$stem.partial.mp4" "$stem.recording" "$stem.stop" "$also" "$stem.shown" 2>"$stem.error" && recorded=1
+            rm -f "$stem.stop" "$stem.shown"
             if [ "$recorded" = 1 ]; then
                 mv "$stem.partial.mp4" "$stem.mp4" && rm -f "$stem.error"
             else
@@ -459,7 +474,7 @@ for name in "$@"; do
     # Without a launch the root still holds the scenario before.
     if [ "$launch" -gt 0 ]; then
         cp "$root/report.json" "$out/" 2>/dev/null
-        for picture in "$root"/shots/*.png "$root"/shots/*.mp4; do
+        for picture in "$root"/shots/*.png "$root"/shots/*.mp4 "$root"/shots/*.timeline.json; do
             [ -e "$picture" ] && cp "$picture" "$out/"
         done
     fi

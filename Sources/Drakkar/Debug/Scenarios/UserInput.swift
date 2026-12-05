@@ -288,6 +288,17 @@ struct UserInput {
         view.mouseUp(with: try mouseEvent(.leftMouseUp, at: point, in: window, modifiers: modifiers))
     }
 
+    /// Clicks `point` of a text view in `window`, as the mouse does in a key window: the view under the point takes
+    /// the keyboard, and its own tracking of the press reads the release from the app's event queue.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.
+    func clickText(at point: NSPoint, in window: NSWindow) throws(ScenarioCheckFailure) {
+        let view = try viewAt(point, in: window)
+        window.makeFirstResponder(view)
+        NSApp.postEvent(try mouseEvent(.leftMouseUp, at: point, in: window), atStart: false)
+        view.mouseDown(with: try mouseEvent(.leftMouseDown, at: point, in: window))
+    }
+
     /// Clicks `point` of `window` with the left or the right button through the app's event queue, as the mouse does:
     /// the window finds the view under the point while the click is the current event, and SwiftUI sees it as its own.
     ///
@@ -374,6 +385,37 @@ struct UserInput {
             throw ScenarioCheckFailure(expected: "a scroll wheel event at \(NSStringFromPoint(point))", actual: "none")
         }
         view.scrollWheel(with: event)
+    }
+
+    /// Scrolls by `pixels`, down positive, over `point` of `window` with two fingers on a trackpad: one step of a
+    /// gesture in `phase`, through the window's own handling of the event, which finds what scrolls under the point.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the event can't be made.
+    func sendScroll(
+        at point: NSPoint,
+        by pixels: Int32,
+        phase: CGScrollPhase,
+        in window: NSWindow
+    ) throws(ScenarioCheckFailure) {
+        // A wheel turned away from the user moves the content down: deltas are the other way round.
+        guard
+            let wheel = CGEvent(
+                scrollWheelEvent2Source: nil,
+                units: .pixel,
+                wheelCount: 1,
+                wheel1: -pixels,
+                wheel2: 0,
+                wheel3: 0
+            )
+        else { throw ScenarioCheckFailure(expected: "a scroll wheel event", actual: "none") }
+        // An event without a window carries its location in screen points, which the window reads as its own.
+        wheel.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
+        wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        wheel.setIntegerValueField(.scrollWheelEventScrollPhase, value: Int64(phase.rawValue))
+        guard let event = NSEvent(cgEvent: wheel), event.locationInWindow == point else {
+            throw ScenarioCheckFailure(expected: "a scroll wheel event at \(NSStringFromPoint(point))", actual: "none")
+        }
+        window.sendEvent(event)
     }
 
     /// The view `window` finds at `point`, in window coordinates, as it does for a click.

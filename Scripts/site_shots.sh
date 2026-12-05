@@ -3,7 +3,8 @@
 # Claude Code agents work in a small sample project, and writes each picture as <id>.png into <folder>.
 # The ids and the steps to each picture are SiteShotsScenario.shots; a new picture is one more entry there.
 #
-# Usage: Scripts/site_shots.sh <folder>   <id>.png and <id>.mp4 of each shot
+# Usage: Scripts/site_shots.sh <folder>   <id>.png and <id>.mp4 of each shot, and <id>-start.png, the film's first
+#        frame, when the picture is not
 #        SITE_SHOTS_ONLY=<id>,<id> Scripts/site_shots.sh <folder>   only those shots, after the same setup: a shot that
 #        stands on an earlier one's steps (terminal-status-bar on workspace-settings) needs it named too
 # Needs Docker: the project also has a place on a Linux server, Scripts/scenario_server.sh's container, with a real
@@ -86,10 +87,11 @@ status=$?
 token=""
 
 # The second launch takes them: scenarios.sh names a picture <n>-launch-2-<id>.png and a film
-# <n>-launch-2-<id>.mp4; the first launch's pictures of Connect a server stay out, and so does the drawn stand-in
-# of a picture screencapture could not take.
+# <n>-launch-2-<id>.mp4, with <n>-launch-2-<id>.timeline.json beside a film that writes one; the first launch's
+# pictures of Connect a server stay out, and so does the drawn stand-in of a picture screencapture could not take.
 count=0
-for file in build/scenarios/site-shots/[0-9]*-launch-2-*.png build/scenarios/site-shots/[0-9]*-launch-2-*.mp4; do
+for file in build/scenarios/site-shots/[0-9]*-launch-2-*.png build/scenarios/site-shots/[0-9]*-launch-2-*.mp4 \
+    build/scenarios/site-shots/[0-9]*-launch-2-*.timeline.json; do
     [ -e "$file" ] || continue
     name=${file##*/}
     case $name in *-drawn.png) continue ;; esac

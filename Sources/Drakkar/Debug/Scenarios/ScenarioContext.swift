@@ -281,13 +281,16 @@ final class ScenarioContext {
     /// Only with `Scripts/scenarios.sh --shots`; without it only the actions run. A film that does not come is a note
     /// in the report, not a failure.
     ///
-    /// The request is `shots/<n>-<name>.record` holding the window number and the seconds; the script films only that
-    /// window (`Scripts/window_recording.swift`), makes `.recording` once the first frames come and `.failed` with the
-    /// error when it cannot. With `endsWithActions` the film ends as the actions end, `seconds` its longest: the
-    /// scenario then makes `.stop`.
+    /// The request is `shots/<n>-<name>.record` holding the window number, the seconds and the numbers of `others`;
+    /// the script films only that window and `others` where they show over it (`Scripts/window_recording.swift`),
+    /// makes `.recording` once the first frames come and `.failed` with the error when it cannot. With
+    /// `endsWithActions` the film ends as the actions end, `seconds` its longest: the scenario then makes `.stop`.
+    /// While it films, `.shown` names those of `others` on screen: the window server can tell an app kept behind the
+    /// user's windows as not on screen while it is.
     func record(
         _ name: String,
         of window: NSWindow,
+        alsoShowing others: [NSWindow] = [],
         seconds: Int,
         endsWithActions: Bool = false,
         while actions: () async throws -> Void
@@ -306,7 +309,8 @@ final class ScenarioContext {
             FileManager.default.fileExists(atPath: file(suffix).path(percentEncoded: false))
         }
         do {
-            try Data("\(window.windowNumber) \(seconds)\n".utf8).write(to: file("record.partial"))
+            let over = others.map { String($0.windowNumber) }.joined(separator: ",")
+            try Data("\(window.windowNumber) \(seconds) \(over)\n".utf8).write(to: file("record.partial"))
             try FileManager.default.moveItem(at: file("record.partial"), to: file("record"))
         } catch {
             recorder.miss(index, message: "request not written: \(ScenarioOutput.describe(error))")
@@ -316,7 +320,18 @@ final class ScenarioContext {
         _ = await ScenarioWait.until(within: .seconds(10), every: .milliseconds(50)) {
             try check(exists("recording") || exists("failed"), "the film started", got: "not yet")
         }
+        let shown =
+            others.isEmpty
+            ? nil
+            : Task { @MainActor in
+                while !Task.isCancelled {
+                    let numbers = others.filter(\.isVisible).map { String($0.windowNumber) }.joined(separator: ",")
+                    try? Data(numbers.utf8).write(to: file("shown"), options: .atomic)
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
         let stop = {
+            shown?.cancel()
             guard endsWithActions else { return }
             FileManager.default.createFile(atPath: file("stop").path(percentEncoded: false), contents: nil)
         }
