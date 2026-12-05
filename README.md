@@ -10,23 +10,22 @@
 
 <p align="center"><sub><b>English</b> · <a href="README.ru.md">Русский</a></sub></p>
 
-<p align="center"><img src="assets/screenshot.png" width="880" alt="Drakkar: four agents, each in its own workspace; one waits for approval of an edit, a shell runs the tests beside it"></p>
+<p align="center"><a href="https://drakkar.run/media/drakkar-demo.mp4"><img src="assets/demo-poster.png" width="880" alt="Drakkar: a one-minute tour of agents working side by side, review, merge and the backlog"></a></p>
 
 Run several coding agents at once, each in its own git worktree and branch, on your Mac or on your Linux servers.
 See who needs you, review every change like a pull request, and merge when you're happy.
 
-## What's inside
+## Highlights
 
 - **Workspaces**: a git worktree and branch per agent, so parallel agents never overwrite each other.
 - **Review**: the agent's whole diff in one place; notes on lines go back to the agent in one message; then merge or push.
 - **Terminal**: tabs and split panes on libghostty, with each agent's status, model and limits.
-- **Sessions**: read, resume or fork any agent session of the project.
-- **Git**: the log, branches and commit details under the terminals.
-- **Files and editor**: a tree in git colours, an editor with language servers, find in files.
 - **Backlog**: tasks for agents in Markdown; hand one to a workspace and see who works on it.
 - **Automations**: agents on a schedule; their reports and questions wait in the Inbox.
 - **Servers**: projects on your Linux machines over ssh; agents keep working while your Mac sleeps.
 - **Agent tools**: agents in Drakkar can open workspaces, merge them, keep the backlog and set up automations, connections and flows themselves.
+
+More features and how each one works are in the [docs](https://drakkar.run/docs/).
 
 Drakkar works with Claude Code today. OpenCode and Codex are next. An iPhone and iPad app is planned, to keep an eye on
 your agents from your phone.
