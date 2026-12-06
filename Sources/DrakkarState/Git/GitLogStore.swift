@@ -133,8 +133,6 @@ package final class GitLogStore {
     package private(set) var commits: [Commit] = []
     /// The graph cell of each shown commit; empty when the filters cut the history.
     package private(set) var graph: [GraphRow] = []
-    /// Commits in the whole log, for `3 of 9 commits`; `nil` until known.
-    package internal(set) var totalCount: Int?
     /// True when the log has more commits than were read.
     package internal(set) var isTruncated = false
     package private(set) var selectedHash: String?
@@ -287,10 +285,7 @@ package final class GitLogStore {
             self.merged = merged
             loaded = log
             isTruncated = log.count >= readLimit
-            if wanted == LogFilters() {
-                totalCount = log.count
-                authors = Self.authors(of: log)
-            }
+            if wanted == LogFilters() { authors = Self.authors(of: log) }
             error = nil
         } catch {
             guard current == generation else { return }

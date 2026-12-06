@@ -16,8 +16,8 @@ private enum LogPanelMetrics {
     /// The filter bar: 34 tall per line, `padding: 0 8px`, chips 4 apart both ways, text field 110 to 220 wide.
     static let filterBar = Scale.length(34)
     static let filterGap = Scale.length(4)
-    /// Least room between the last chip and the count of matching commits.
-    static let countGap = Scale.length(8)
+    /// Least room between the last chip and Fetch and refresh.
+    static let buttonGap = Scale.length(8)
     static let searchMinimum = Scale.length(110)
     static let searchMaximum = Scale.length(220)
     static let searchHeight = Scale.length(26)
@@ -60,7 +60,6 @@ final class GitLogPanel: FlippedView {
     private let userChip = FilterChip(name: "User")
     private let dateChip = FilterChip(name: "Date")
     private let pathsChip = FilterChip(name: "Paths")
-    private let count = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     /// Fetch and refresh, flush right on the bar's first line.
     private let fetchButton = FetchRefreshButton()
     /// Hide branches / Show branches, first in the bar: lit while the branches column shows.
@@ -202,7 +201,6 @@ final class GitLogPanel: FlippedView {
             project?.app?.hideGitTree(hidden)
         }
         bar.addSubview(search)
-        bar.addSubview(count)
         bar.addSubview(fetchButton)
         fetchButton.onPress = { [weak self] in
             guard let store = self?.store else { return }
@@ -414,8 +412,6 @@ final class GitLogPanel: FlippedView {
             isOpen: openChip === pathsChip
         )
         if search.field.stringValue != filters.text { search.field.stringValue = filters.text }
-        let total = store.totalCount.map { store.isTruncated ? "\($0)+" : "\($0)" } ?? "?"
-        count.stringValue = filters.isActive ? "\(store.commits.count) of \(total) commits" : ""
         fetchButton.isFetching = store.isFetching
         table.show(
             commits: store.commits,
@@ -1307,23 +1303,18 @@ final class GitLogPanel: FlippedView {
         max(0, width - 1)
     }
 
-    /// Places Hide branches, the search, the chips, the count and Fetch and refresh in the bar; returns the bar's
-    /// height.
+    /// Places Hide branches, the search, the chips and Fetch and refresh in the bar; returns the bar's height.
     private func layoutBar(width: CGFloat) -> CGFloat {
         let chips = (projectChip.isHidden ? [] : [projectChip]) + [branchChip, userChip, dateChip, pathsChip]
         let frames = Self.filterBar(
             width: width,
             chips: chips.map(\.fittingWidth),
-            count: count.stringValue.isEmpty ? nil : count.fittingWidth,
             toggle: TreeControlsMetrics.button,
             button: FetchRefreshButton.side
         )
         treeToggle.frame = frames.toggle ?? .zero
         search.frame = frames.search
         for (chip, frame) in zip(chips, frames.chips) { chip.frame = frame }
-        if let line = frames.count {
-            bar.place(count, x: line.minX, top: line.minY, height: line.height, width: line.width)
-        }
         fetchButton.frame = frames.button ?? .zero
         return frames.height
     }
@@ -1334,9 +1325,6 @@ final class GitLogPanel: FlippedView {
         var toggle: NSRect?
         var search: NSRect
         var chips: [NSRect]
-        /// The count of matching commits, flush right on its line, left of the button on the first; `nil` while no
-        /// filter is set.
-        var count: NSRect?
         /// Fetch and refresh, flush right on the first line; `nil` without one.
         var button: NSRect?
         var height: CGFloat
@@ -1344,21 +1332,19 @@ final class GitLogPanel: FlippedView {
 
     /// Lays out the filter bar as a wrapping row.
     ///
-    /// The search gives up room down to its least width, then the chips and the count that still do not fit move to
-    /// lines below, so none reaches the details. The toggle starts the first line, 4 before the search; the button
-    /// keeps its right end, 8 from what stands before it.
+    /// The search gives up room down to its least width, then the chips that still do not fit move to lines below,
+    /// so none reaches the details. The toggle starts the first line, 4 before the search; the button keeps its right
+    /// end, 8 from what stands before it.
     ///
     /// - Parameters:
     ///   - width: The log column's width.
     ///   - chips: The chips' fitting widths, in order.
-    ///   - count: The count's fitting width, `nil` without a count.
     ///   - toggle: The side of Hide branches, `0` without it.
     ///   - button: The side of Fetch and refresh, `0` without it.
     /// - Returns: Frames in the bar's flipped coordinates and its height, 34 per line.
     static func filterBar(
         width: CGFloat,
         chips: [CGFloat],
-        count: CGFloat?,
         toggle: CGFloat = 0,
         button: CGFloat = 0
     ) -> FilterBarFrames {
@@ -1367,27 +1353,26 @@ final class GitLogPanel: FlippedView {
         let inner = max(0, width - pad * 2)
         // The first line starts after the toggle and ends before the button, each with its gap; it never wraps.
         let lead = toggle > 0 ? min(toggle + Dims.filterGap, inner) : 0
-        let reserved = button > 0 ? min(button + Dims.countGap, max(0, inner - lead)) : 0
+        let reserved = button > 0 ? min(button + Dims.buttonGap, max(0, inner - lead)) : 0
         let firstInner = inner - lead - reserved
         let searchLeast = min(Dims.searchMinimum, firstInner)
-        // The line of each chip, then of the count, with the search at its least width on line 0.
-        let items =
-            chips.map { (width: min($0, inner), gap: Dims.filterGap) }
-            + (count.map { [(width: min($0, inner), gap: Dims.countGap)] } ?? [])
+        let gap = Dims.filterGap
+        let widths = chips.map { min($0, inner) }
+        // The line of each chip, with the search at its least width on line 0.
         var lineOf: [Int] = []
         var line = 0
         var used = searchLeast
-        for item in items {
-            if used + item.gap + item.width > (line == 0 ? firstInner : inner) {
+        for chip in widths {
+            if used + gap + chip > (line == 0 ? firstInner : inner) {
                 line += 1
-                used = item.width
+                used = chip
             } else {
-                used += item.gap + item.width
+                used += gap + chip
             }
             lineOf.append(line)
         }
         // The search takes back what its line has left, up to its widest.
-        let firstLine = zip(items, lineOf).filter { $0.1 == 0 }.reduce(searchLeast) { $0 + $1.0.gap + $1.0.width }
+        let firstLine = zip(widths, lineOf).filter { $0.1 == 0 }.reduce(searchLeast) { $0 + gap + $1.0 }
         let searchWidth = min(Dims.searchMaximum, searchLeast + max(0, firstInner - firstLine))
         let margin = (Dims.filterBar - Dims.chipHeight) / 2
         let pitch = Dims.chipHeight + Dims.filterGap
@@ -1396,24 +1381,18 @@ final class GitLogPanel: FlippedView {
                 ? NSRect(x: pad, y: (Dims.filterBar - toggle) / 2, width: toggle, height: toggle) : nil,
             search: NSRect(x: pad + lead, y: margin, width: searchWidth, height: Dims.searchHeight),
             chips: [],
-            count: nil,
             button: button > 0
                 ? NSRect(x: width - pad - button, y: (Dims.filterBar - button) / 2, width: button, height: button)
                 : nil,
             height: Dims.filterBar + CGFloat(line) * pitch
         )
         var x = pad + lead + searchWidth
-        for (index, item) in items.enumerated() {
+        for (index, chip) in widths.enumerated() {
             let isFirst = lineOf[index] > 0 && (index == 0 || lineOf[index - 1] != lineOf[index])
-            x = isFirst ? pad : x + item.gap
+            x = isFirst ? pad : x + gap
             let y = margin + CGFloat(lineOf[index]) * pitch
-            if index < chips.count {
-                frames.chips.append(NSRect(x: x, y: y, width: item.width, height: Dims.chipHeight))
-                x += item.width
-            } else {
-                let right = width - pad - (lineOf[index] == 0 ? reserved : 0)
-                frames.count = NSRect(x: right - item.width, y: y, width: item.width, height: Dims.chipHeight)
-            }
+            frames.chips.append(NSRect(x: x, y: y, width: chip, height: Dims.chipHeight))
+            x += chip
         }
         return frames
     }

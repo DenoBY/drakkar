@@ -126,10 +126,7 @@ extension GitLogStore {
         loaded = Self.merged(logs)
         projectCounts = Dictionary(zip(projects.map(\.name), logs.map(\.count))) { first, _ in first }
         isTruncated = logs.contains { $0.count >= limit }
-        if wanted == LogFilters() {
-            totalCount = loaded.count
-            authors = Self.authors(of: loaded)
-        }
+        if wanted == LogFilters() { authors = Self.authors(of: loaded) }
         error = failure
     }
 
