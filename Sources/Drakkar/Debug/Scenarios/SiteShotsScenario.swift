@@ -45,7 +45,7 @@ enum SiteShotsScenario {
         let show: @MainActor (Site, ScenarioContext) async throws -> Void
         /// The steps filmed.
         let play: @MainActor (Site, ScenarioContext) async throws -> Void
-        /// True when the window must be uncovered for its picture: a Markdown text draws nothing covered.
+        /// True when the window must be uncovered for its picture and its film: a Markdown text draws nothing covered.
         private(set) var uncovered: Bool
         /// The steps after the film that bring the window to the picture, for a picture of where the film leads
         /// rather than where it starts; `nil` for the window before the film.
@@ -62,6 +62,9 @@ enum SiteShotsScenario {
         ///
         /// Found once the shot's steps brought the window; the cut is `<id>.png`, the whole window `<id>-full.png`.
         private(set) var crop: (@MainActor (Site, ScenarioContext) throws -> NSRect)?
+        /// The steps once the shot is taken that take away what it left and later shots must not show, such as an
+        /// Inbox item its film brought; `nil` for none.
+        private(set) var tidyUp: (@MainActor (Site, ScenarioContext) async throws -> Void)?
 
         init(
             id: String,
@@ -82,6 +85,7 @@ enum SiteShotsScenario {
             isStill = false
             endsWithPlay = false
             crop = nil
+            tidyUp = nil
         }
 
         /// A picture without a film, of the window once `show` brought it.
@@ -141,6 +145,13 @@ enum SiteShotsScenario {
         func pictureAfterFilm(_ steps: @escaping @MainActor (Site, ScenarioContext) async throws -> Void) -> Shot {
             var shot = self
             shot.afterFilm = steps
+            return shot
+        }
+
+        /// This shot, `steps` run once its picture and its film are taken.
+        func tidyingUp(_ steps: @escaping @MainActor (Site, ScenarioContext) async throws -> Void) -> Shot {
+            var shot = self
+            shot.tidyUp = steps
             return shot
         }
     }
@@ -204,6 +215,29 @@ enum SiteShotsScenario {
         return try s.found(button, "the button \(name)")
     }
 
+    /// Clicks the commit `subject` in the Git log and waits for its file `path` on the right.
+    static func selectCommit(_ subject: String, showing path: String, _ site: Site, s: ScenarioContext) async throws {
+        try await s.step("Click the commit “\(subject)”") {
+            try s.user.press(try s.ui.drawnRow(subject, inListLabeled: "Commits", in: site.window))
+        } expect: {
+            _ = try commitFileRow(path, site, s: s)
+        }
+    }
+
+    /// The row of `path` in the files of the commit selected in the Git log.
+    static func commitFileRow(_ path: String, _ site: Site, s: ScenarioContext) throws -> AccessibleElement {
+        let tree = try s.found(
+            s.ui.views(in: site.window).first { $0 is ChangedFilesTree && UIProbe.isOnScreen($0) },
+            "the files of the selected commit"
+        )
+        let rows = s.ui.changedFileRows(in: site.window, inside: tree)
+        return try s.found(
+            rows.first { $0.name.hasPrefix("\(path) · ") },
+            "the row of \(path)",
+            got: rows.map(\.name).joined(separator: " | ")
+        )
+    }
+
     /// The window of every picture, in points.
     static let size = NSSize(width: 1320, height: 860)
     /// The model the automations name.
@@ -244,30 +278,49 @@ enum SiteShotsScenario {
         .pictureAfterFilm { site, s in
             try await scrollTranscriptToTop(site, s: s)
         },
-        Shot(id: "git-log", seconds: 10) { site, s in
+        Shot(id: "git-log", seconds: 11) { site, s in
             try await showTab(of: .health, site, s: s)
-            try await s.prepare("The user hid the Git log's branches some time ago: the log has the width") {
-                s.app.store.hideGitTree(true)
+            try await s.prepare("The Git log shows its branches, as it does at first") {
+                s.app.store.hideGitTree(false)
+            }
+            // As Review's shot leaves it: the question would come in the film once a file shows.
+            try await s.prepare("The user answered Not now to the language servers' question") {
+                site.project.postponeLanguageServers()
             }
             try await s.step("Press ⌘9 (Git Log)") {
                 try s.user.press("9", .command, in: site.window)
             } expect: {
                 _ = try s.ui.drawnRow(paginationCommit, inListLabeled: "Commits", in: site.window)
+                _ = try gitTreeToggle("Hide branches", in: site.window, s: s)
             }
             // The status bar shows the terminal's new size for a second after the log takes its room.
             try await pause(2)
         } play: { site, s in
+            // The log opens on HEAD, Add a CHANGELOG: a click there would change nothing.
+            try await pause(0.4)
+            try await selectCommit(paginationCommit, showing: "bookmarks/app.py", site, s: s)
             try await pause(1.5)
-            try await s.step("Click Show branches") {
-                try s.user.press(try gitTreeToggle("Show branches", in: site.window, s: s))
+            try await selectCommit("README with curl examples", showing: "README.md", site, s: s)
+            try await pause(1.5)
+            try await s.step("Click Hide branches") {
+                try s.user.press(try gitTreeToggle("Hide branches", in: site.window, s: s))
             } expect: {
-                _ = try gitTreeToggle("Hide branches", in: site.window, s: s)
+                _ = try gitTreeToggle("Show branches", in: site.window, s: s)
             }
-            for subject in ["Add a CHANGELOG", paginationCommit] {
-                try await pause(1.8)
-                try s.user.press(try s.ui.drawnRow(subject, inListLabeled: "Commits", in: site.window))
+            try await pause(1.5)
+            try await selectCommit(paginationCommit, showing: "bookmarks/app.py", site, s: s)
+            try await pause(1.3)
+            let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
+            try await s.step("Click bookmarks/app.py in the commit's files", within: .seconds(30)) {
+                try s.user.press(try commitFileRow("bookmarks/app.py", site, s: s))
+            } expect: {
+                try ScenarioCheckFailure.requireEqual(site.project.mode, .review, "the mode")
+                try ScenarioCheckFailure.requireEqual(review.shownCommit?.subject, paginationCommit, "the commit")
+                try ScenarioCheckFailure.requireEqual(review.selection?.file.path, "bookmarks/app.py", "the file shown")
+                let diff = try s.ui.diffView(in: site.window)
+                try s.check(diff.rows.contains { $0.line?.kind == .added }, "added lines in the diff", got: "none")
             }
-            try await pause(2)
+            try await pause(2.5)
         }
         .filmUntilPlayEnds()
         .pictureAfterFilm { _, _ in },
@@ -331,10 +384,19 @@ enum SiteShotsScenario {
             try await pause(2.5)
         }
         .uncoveredForPicture(),
-        Shot.still("inbox") { site, s in
+        Shot(id: "inbox", seconds: 7) { site, s in
             try await showMorningInbox(site, s: s)
+        } play: { site, s in
+            try await answerReadmeQuestion(site, s: s)
+            try await pause(3)
+            try await waitForReadmeAgent(s: s)
         }
-        .uncoveredForPicture(),
+        // The poster, `inbox-start.png`, is the window as the film starts.
+        .filmFrom { _, _ in }
+        .uncoveredForPicture()
+        .tidyingUp { site, s in
+            try await archiveReadmeResult(site, s: s)
+        },
         Shot(id: "servers", seconds: 20) { site, s in
             try await giveServerTask(site, s: s)
             try await serveAPIInMain(site, s: s)
@@ -536,6 +598,7 @@ enum SiteShotsScenario {
             } else {
                 try await take(shot, site, s: s)
             }
+            try await shot.tidyUp?(site, s)
         }
         try await stopProxy(s: s)
         stopClient()
@@ -556,6 +619,7 @@ enum SiteShotsScenario {
             if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
         }
         if shot.afterFilm != nil || shot.beforeFilm != nil { await s.shot("\(shot.id)-start", of: window) }
+        if shot.uncovered { try await waitForWindowOnScreen(window, s: s) }
         try await s.record(shot.id, of: window, seconds: shot.seconds, endsWithActions: shot.endsWithPlay) {
             try await shot.play(site, s)
         }
@@ -563,6 +627,15 @@ enum SiteShotsScenario {
             try await afterFilm(site, s)
             if !shot.keepsNotices { try await waitForQuiet(window, s: s) }
             await s.shot(shot.id, of: window)
+        }
+    }
+
+    /// Waits until macOS counts `window` as on screen: while it is covered, WebKit takes its pages for hidden and
+    /// drops what they drew, and a film shows a Markdown text as a dark band.
+    private static func waitForWindowOnScreen(_ window: NSWindow, s: ScenarioContext) async throws {
+        try await s.step("Wait for the window on screen, uncovered", within: .seconds(30)) {
+        } expect: {
+            try s.check(window.occlusionState.contains(.visible), "the window on screen", got: "covered")
         }
     }
 

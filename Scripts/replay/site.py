@@ -441,3 +441,9 @@ TURNS = {
 
 # How each folder's claude may edit: the line under the prompt.
 MODES = {"bookmarks:fix/validate-urls": "manual", "scratch": "manual"}
+
+# What the claude of an automation answers with `-p`, by words of its prompt: README check, answered in the Inbox's film.
+HEADLESS = {
+    "Add the API's errors to the README?": "Added an Errors section under the curl examples in README.md: the 400 for "
+                                           "a body without url and the 404 for any other path.",
+}

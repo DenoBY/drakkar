@@ -30,7 +30,8 @@ enum ScenarioWindowLevels {
     /// Brings the run's windows to their usual levels, `window` over the user's, while `body` runs, then puts them
     /// back behind; the app does not become active.
     ///
-    /// For a picture only: a page of a web view (a Markdown text) draws nothing while its window is covered.
+    /// For a picture or a film of a Markdown text: WebKit takes the page of a covered window for hidden and drops
+    /// what it drew.
     static func uncovered(_ window: NSWindow, _ body: () async throws -> Void) async rethrows {
         raised = true
         for shown in NSApp.windows where shown.level.rawValue < NSWindow.Level.normal.rawValue {

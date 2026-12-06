@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import DrakkarCore
 import DrakkarHost
 import DrakkarModel
 import DrakkarServices
@@ -8,10 +9,14 @@ import DrakkarUI
 import Foundation
 
 /// The Inbox of the site's tour: the morning's results of four automations of bookmarks, one of each kind the Inbox
-/// has, the report of Test flakes open.
+/// has, the report of Test flakes open; in the film the user answers README check's question, and its agent goes on.
 extension SiteShotsScenario {
     /// The report open in the picture.
     static let testFlakesTitle = "Test flakes: the suite takes 41 s, 2 tasks"
+    /// README check's question, which the film answers.
+    static let readmeQuestion = "Add the API's errors to the README?"
+    /// The answer picked in the film.
+    static let readmeAnswer = "Add them"
 
     /// The report of Test flakes: what it found in the tests of main, a fix and the tasks it suggests.
     static let testFlakesBody = #"""
@@ -78,13 +83,15 @@ extension SiteShotsScenario {
                 automationID: readme.id,
                 automationName: readme.name,
                 projectPath: project,
+                // The session its agent goes on in once answered: the replayed claude takes any.
+                sessionID: UUID().uuidString.lowercased(),
                 createdAt: minutesAgo(95),
-                title: "Add the API's errors to the README?",
+                title: readmeQuestion,
                 body: "The README shows `POST` and `GET /bookmarks`, but not the `400` for a body without `url` or "
                     + "the `404` for any other path.",
                 kind: .question(
                     options: [
-                        InboxOption(label: "Add them", outcome: "Write an Errors section under the curl examples"),
+                        InboxOption(label: readmeAnswer, outcome: "Write an Errors section under the curl examples"),
                         InboxOption(label: "Leave it", outcome: "Keep the README to the happy path"),
                     ],
                     answer: nil
@@ -137,13 +144,108 @@ extension SiteShotsScenario {
         try await s.step("Click “\(testFlakesTitle)”") {
             try s.user.press(try inboxRow(testFlakesTitle, in: window, s: s))
         } expect: {
-            let card = try s.found(s.ui.views(in: window).first { $0 is InboxCardView }, "the report's card")
-            let pages = UIProbe.subtree(try s.found(card.enclosingScrollView?.documentView, "its document"))
-                .compactMap { $0 as? MarkdownPreviewView }
-            try s.check(!pages.isEmpty && pages.allSatisfy(\.isLoaded), "the report's text loaded", got: "loading")
-            try s.check(card.enclosingScrollView?.documentView?.alphaValue == 1, "the card laid out", got: "fading in")
+            try requireCardDrawn(in: window, s: s)
         }
         try await showPages(in: window, s: s)
+    }
+
+    /// Opens README check's question and picks ``readmeAnswer``, as the user does: the answer goes to the background
+    /// program, which resumes the question's session.
+    static func answerReadmeQuestion(_ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let inbox = s.app.store.inbox
+        try await pause(0.5)
+        try await s.step("Click “\(readmeQuestion)”") {
+            try s.user.press(try inboxRow(readmeQuestion, in: window, s: s))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(inbox.selectedItem?.title, readmeQuestion, "the selection")
+            try requireCardDrawn(in: window, s: s)
+            _ = try answerRow(in: window, s: s)
+        }
+        try await pause(1.4)
+        try await s.step("Point at “\(readmeAnswer)”") {
+            try s.user.hover(try answerRow(in: window, s: s), entering: true)
+        } expect: {
+            let lit = UIProbe.subtree(try answerRow(in: window, s: s)).contains {
+                ($0 as? NSTextField)?.stringValue == "↵" && !$0.isHiddenOrHasHiddenAncestor
+            }
+            try s.check(lit, "the answer lit, with ↵", got: "not lit")
+        }
+        try await pause(0.6)
+        try await s.step("Click “\(readmeAnswer)”: the answer goes to the agent", within: .seconds(10)) {
+            try s.user.press(try answerRow(in: window, s: s))
+        } expect: {
+            let item = try s.found(inbox.selectedItem, "the question")
+            var sent = inbox.pendingAnswers[item.id]
+            if case .question(_, let answer?) = item.kind { sent = answer }
+            try ScenarioCheckFailure.requireEqual(sent, readmeAnswer, "the answer sent")
+            _ = try s.ui.label("Sent to the agent", in: window)
+            let word = (try inboxRow(readmeQuestion, in: window, s: s).accessibilityValue() as? String) ?? ""
+            try s.check(word.hasPrefix("answered · "), "the row answered", got: word)
+        }
+    }
+
+    /// Waits, once the film has ended, for the background program to take the answer and the agent of README check to
+    /// finish in the question's session.
+    static func waitForReadmeAgent(s: ScenarioContext) async throws {
+        let inbox = s.app.store.inbox
+        try await s.step("README check's agent goes on in its session and finishes", within: .seconds(90)) {
+        } expect: {
+            let item = try s.found(inbox.visibleItems.first { $0.title == readmeQuestion }, "the question")
+            guard case .question(_, let answer) = item.kind else {
+                throw ScenarioCheckFailure(expected: "the question", actual: "\(item.kind)")
+            }
+            try ScenarioCheckFailure.requireEqual(answer, readmeAnswer, "the answer the program took")
+            let runs = await s.app.store.automations.runs(of: item.automationID)
+            let resumed = runs.first { $0.sessionID == item.sessionID }
+            try ScenarioCheckFailure.requireEqual(resumed?.status, .done, "the run that went on with the session")
+        }
+    }
+
+    /// Archives the result README check's agent left once answered, from its row's menu as the user does: the Inbox
+    /// of the docs' pictures holds the morning's results alone.
+    static func archiveReadmeResult(_ site: Site, s: ScenarioContext) async throws {
+        let window = site.window
+        let inbox = s.app.store.inbox
+        var found: InboxItem?
+        try await s.step("Wait for the result of README check's answered run in the Inbox", within: .seconds(30)) {
+        } expect: {
+            let question = try s.found(inbox.visibleItems.first { $0.title == readmeQuestion }, "the question")
+            let runs = await s.app.store.automations.runs(of: question.automationID)
+            let run = try s.found(runs.first { $0.sessionID == question.sessionID }, "the run that went on")
+            let result = try s.found(inbox.result(ofRun: run.id), "its result")
+            _ = try inboxRow(result.title, in: window, s: s)
+            found = result
+        }
+        let result = try s.found(found, "README check's result")
+        try await s.step("Right-click “\(result.title)”") {
+            try s.user.rightClick(try inboxRow(result.title, in: window, s: s))
+        } expect: {
+            _ = try s.ui.menuItem("Archive", in: window)
+        }
+        try await s.step("Click Archive") {
+            try s.user.press(try s.ui.menuItem("Archive", in: window))
+        } expect: {
+            try s.check(inbox.item(result.id)?.archivedAt != nil, "the result in Archive", got: "in the Inbox")
+        }
+        try await waitForQuiet(window, s: s)
+    }
+
+    /// Throws unless the card on show is laid out and each page of its Markdown drawn.
+    private static func requireCardDrawn(in window: NSWindow, s: ScenarioContext) throws {
+        let card = try s.found(s.ui.views(in: window).first { $0 is InboxCardView }, "the item's card")
+        let pages = UIProbe.subtree(try s.found(card.enclosingScrollView?.documentView, "its document"))
+            .compactMap { $0 as? MarkdownPreviewView }
+        try s.check(!pages.isEmpty && pages.allSatisfy(\.isDrawn), "the card's text drawn", got: "loading")
+        try s.check(card.enclosingScrollView?.documentView?.alphaValue == 1, "the card laid out", got: "fading in")
+    }
+
+    /// The row of ``readmeAnswer`` among the question's answers.
+    private static func answerRow(in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let row = s.ui.views(in: window).first {
+            $0.accessibilityRole() == .button && $0.accessibilityLabel() == readmeAnswer && UIProbe.isOnScreen($0)
+        }
+        return try s.found(row, "the answer “\(readmeAnswer)”")
     }
 
     /// The row of the item titled `title` in the Inbox's list.

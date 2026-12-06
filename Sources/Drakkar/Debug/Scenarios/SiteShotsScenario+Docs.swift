@@ -668,6 +668,10 @@ extension SiteShotsScenario {
             try s.user.choose("View", "Review", in: window)
         } expect: {
             try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+        }
+        try await closeCommit(site, s: s)
+        try await s.step("Look at Merge into main…", within: .seconds(30)) {
+        } expect: {
             let merge = try s.ui.button("Merge into main…", in: window)
             try s.check(merge.isEnabled, "Merge into main… enabled", got: "disabled")
         }
@@ -693,6 +697,20 @@ extension SiteShotsScenario {
             let dialog = try s.ui.requireDialog("Merge into", in: window)
             let box = try s.ui.checkbox("Delete workspace after merge", in: window, inside: dialog)
             try s.check(box.isOn, "the box ticked", got: "clear")
+        }
+    }
+
+    /// Closes the commit the Git log's film opened in Review with the × of its chip: Review shows the copy's changes.
+    private static func closeCommit(_ site: Site, s: ScenarioContext) async throws {
+        let review = try s.found(s.app.store.reviews?.store(for: site.project), "the review")
+        guard review.shownCommit != nil else { return }
+        try await s.step("Press × on the commit chip") {
+            let close = s.ui.views(in: site.window).first {
+                $0.accessibilityLabel() == "Close commit" && UIProbe.isOnScreen($0)
+            }
+            try s.user.press(try s.found(close, "the × of the commit chip"))
+        } expect: {
+            try s.check(review.shownCommit == nil, "Review on the copy's changes", got: "a commit")
         }
     }
 
