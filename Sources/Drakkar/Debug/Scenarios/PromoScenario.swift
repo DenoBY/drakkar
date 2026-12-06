@@ -71,6 +71,9 @@ enum PromoScenario {
     static let backlogTitle = "Rate-limit the API"
     /// The command the shell beside the new workspace's claude runs.
     static let testCommand = "python3 -m unittest"
+    /// The line of health-endpoint's diff the film notes, and the note.
+    static let notedLine = #""bookmarks": len(store.all()),"#
+    static let note = "Add a Store.count(): all() copies the list"
     /// What the film types into the page's search box.
     static let placeholder = #" placeholder="Search bookmarks""#
     /// The tasks already on api's backlog, oldest first.
@@ -126,9 +129,9 @@ enum PromoScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths("Scripts/promo.sh", "Scripts/replay-claude.py", "Scripts/replay/promo.py"),
-        summary: "The promo film: bookmarks with three agents, a new workspace and its task, Review, Merge, the Git "
-            + "log, api's claude asking and answered from its notice, Scratch, an automation's report opened from its "
-            + "notice in the Inbox; replayed claudes (Scripts/promo.sh)",
+        summary: "The promo film: bookmarks with three agents, a new workspace and its task, Review, a note sent to "
+            + "the agent and its fix, Merge, the Git log, api's claude asking and answered from its notice, Scratch, "
+            + "an automation's report opened from its notice in the Inbox; replayed claudes (Scripts/promo.sh)",
         interfaceFontSize: 15,
         looksOfficial: true,
         timeLimit: .seconds(900)

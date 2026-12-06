@@ -17,6 +17,7 @@ extension PromoScenario {
         try await shellBeside(site, s: s, timeline: timeline)
         try await files(site, s: s, timeline: timeline)
         try await review(site, s: s, timeline: timeline)
+        try await reviewNote(site, s: s, timeline: timeline)
         try await merge(site, s: s, timeline: timeline)
         try await answerApi(site, s: s, timeline: timeline)
         try await backlog(site, s: s, timeline: timeline)
@@ -97,7 +98,7 @@ extension PromoScenario {
         } expect: {
             try s.check(status(.validation) == .done, "validate-urls done", got: words(.validation))
         }
-        try await pause(1.3)
+        try await pause(1.0)
     }
 
     // MARK: - New workspace
@@ -143,7 +144,7 @@ extension PromoScenario {
             let screen = try s.ui.screen(of: pane)
             try s.check(screen.contains("Update(web/index.html)"), "its first edit", got: s.tail(screen))
         }
-        try await pause(0.6)
+        try await pause(0.3)
     }
 
     // MARK: - A shell beside the agent
@@ -193,7 +194,7 @@ extension PromoScenario {
             let passed = screen.contains("Ran 2 tests") && screen.contains("OK")
             try s.check(passed, "the tests passed", got: s.tail(screen))
         }
-        try await pause(1.2)
+        try await pause(0.8)
     }
 
     // MARK: - Files
@@ -292,7 +293,7 @@ extension PromoScenario {
             let disk = try String(contentsOf: document.url, encoding: .utf8)
             try s.check(disk.contains(#"type="search"\#(placeholder)>"#), "the placeholder on disk", got: s.tail(disk))
         }
-        try await pause(1.0)
+        try await pause(0.6)
         caret.removeFromSuperview()
     }
 
@@ -339,7 +340,84 @@ extension PromoScenario {
         }
         let diff = frame(of: try s.ui.diffView(in: window))
         timeline.move(to: NSPoint(x: diff.minX + diff.width * 0.78, y: diff.maxY - diff.height * 0.4))
-        try await pause(1.8)
+        try await pause(1.2)
+    }
+
+    /// A note on a line of health-endpoint's diff, sent to its claude, which fixes the line and commits.
+    private static func reviewNote(_ site: Site, s: ScenarioContext, timeline: FilmTimeline) async throws {
+        let window = site.window
+        let project = site.project
+        let health = try s.found(site.workspaces[.health], "health-endpoint")
+        let tab = try s.found(project.tab(for: health), "the tab of health-endpoint")
+        let pane = try s.found(tab.agentPane, "its claude")
+        let review = try s.found(s.app.store.reviews?.store(for: project), "the review of bookmarks")
+        timeline.beat("note", caption: "Leave notes. They go straight to the agent", readme: true)
+        var field: NSTextView?
+        try await s.step("Click the line number of \(notedLine) in the diff", within: .seconds(10)) {
+            let diff = try s.ui.diffView(in: window)
+            let line = try s.found(
+                diff.rows.lazy.compactMap { $0.line?.text }.first { $0.contains(notedLine) },
+                "the line \(notedLine)"
+            )
+            let document = try s.found(try ReviewWideLineScenario.scrollView(of: diff).documentView, "the diff's rows")
+            let y = try ReviewWideLineScenario.middle(of: line, in: diff)
+            let point = document.convert(NSPoint(x: 40, y: y), to: nil)
+            let spot = NSPoint(x: point.x.rounded(), y: point.y.rounded())
+            timeline.click(at: spot)
+            try s.user.click(at: spot, in: window)
+        } expect: {
+            let editor = try s.found(
+                s.ui.views(in: window).lazy.compactMap { $0 as? NoteEditorView }.first,
+                "the note editor"
+            )
+            let text = try s.found(UIProbe.subtree(editor).lazy.compactMap { $0 as? NSTextView }.first, "its text")
+            try s.check(window.firstResponder === text, "the keyboard in the note", got: s.ui.focus(in: window))
+            field = text
+        }
+        let text = try s.found(field, "the note's text")
+        let caret = try showCaret(in: text, s: s)
+        try await pause(0.3)
+        try await s.step("Type “\(note)”", within: .seconds(20)) {
+            for character in note {
+                s.user.type(String(character), in: window)
+                try place(caret, in: text, s: s)
+                try await pause(character == " " ? 0.05 : 0.035)
+            }
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(text.string, note, "the note's text")
+        }
+        try await pause(0.4)
+        try await s.step("Press Return: the note saved", within: .seconds(10)) {
+            timeline.key("↩")
+            s.user.pressInFocus("\r", [], in: window)
+        } expect: {
+            let saved = review.notes.map(\.note.text)
+            try ScenarioCheckFailure.requireEqual(saved, [note], "the review's notes")
+            let shown = s.ui.views(in: window).contains { $0 is SavedNoteView && !$0.isHiddenOrHasHiddenAncestor }
+            try s.check(shown, "the saved note under its line", got: "none")
+        }
+        caret.removeFromSuperview()
+        try await pause(1.1)
+        try await s.step("Click Send to claude in health-endpoint", within: .seconds(20)) {
+            let send = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
+                .first { $0.title.hasPrefix("Send") && !$0.isHiddenOrHasHiddenAncestor }
+            let button = try s.found(send, "Send in Review's footer")
+            timeline.click(at: middle(of: button))
+            try s.user.press(button)
+        } expect: {
+            let inFront = project.mode == .workspaces && project.activeTab === tab
+            try s.check(inFront, "its claude in front", got: "\(project.mode)")
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("Review comments"), "the note at its claude", got: s.tail(screen))
+        }
+        timeline.move(to: try spot(in: pane, x: 0.72, y: 0.3, s: s))
+        try await s.step("Wait for its claude to fix the line and commit", within: .seconds(20)) {
+        } expect: {
+            try s.check(tab.status == .done, "health-endpoint's claude done", got: "\(tab.status)")
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("Brewed for 9s"), "the fix ended", got: s.tail(screen))
+        }
+        try await pause(0.5)
     }
 
     private static func merge(_ site: Site, s: ScenarioContext, timeline: FilmTimeline) async throws {
@@ -347,6 +425,19 @@ extension PromoScenario {
         let health = try s.found(site.workspaces[.health], "health-endpoint")
         timeline.beat("merge", caption: "Merge when ready", readme: true)
         try await pause(0.2)
+        try await s.step("Click +N of health-endpoint in the sidebar: Review of the fix", within: .seconds(30)) {
+            let row = try s.ui.workspaceRow(health.name, in: window)
+            let chip = try s.found(UIProbe.subtree(row).first { $0 is DiffStatChip }, "the +N of health-endpoint")
+            let point = middle(of: chip)
+            timeline.click(at: point)
+            try s.user.click(at: point, in: window)
+        } expect: {
+            try s.check(site.project.mode == .review, "the Review mode", got: "\(site.project.mode)")
+            let diff = try s.ui.diffView(in: window)
+            let fixed = diff.rows.contains { $0.line?.text.contains("store.count()") == true }
+            try s.check(fixed, "the fixed line in the diff", got: "the line before the fix")
+        }
+        try await pause(0.8)
         try await s.step("Click Merge into main…", within: .seconds(30)) {
             let button = try s.ui.button("Merge into main…", in: window)
             timeline.click(at: middle(of: button))
@@ -367,7 +458,7 @@ extension PromoScenario {
             try s.check(health.isMerged, "health-endpoint merged", got: "not merged")
             _ = try mergedNotice(in: window, s: s)
         }
-        try await pause(1.0)
+        try await pause(0.8)
         try await s.step("Click × on the notice of the merge", within: .seconds(30)) {
             let close = try s.noticeCloseButton(of: try mergedNotice(in: window, s: s))
             timeline.click(at: middle(of: close))
@@ -393,7 +484,7 @@ extension PromoScenario {
         try await pause(0.4)
         // Off the log, onto the empty bar above it.
         timeline.move(to: NSPoint(x: commits.midX + 120, y: commits.maxY + 80))
-        try await pause(1.0)
+        try await pause(0.8)
     }
 
     /// The notice of the merge in the window.
@@ -422,7 +513,7 @@ extension PromoScenario {
             _ = try s.found(goToTabNotice(in: window, s: s), "the notice of api's claude")
         }
         timeline.beat("asks", caption: "It asks. You answer.", readme: true)
-        try await pause(1.1)
+        try await pause(0.9)
         try await s.step("Click Go to tab on its notice", within: .seconds(30)) {
             let notice = try s.found(goToTabNotice(in: window, s: s), "the notice of api's claude")
             let button = try s.ui.button("Go to tab", in: window, inside: notice)
@@ -448,7 +539,7 @@ extension PromoScenario {
         } expect: {
             try s.check(site.apiTab.status == .done, "api's claude done", got: "\(site.apiTab.status)")
         }
-        try await pause(1.0)
+        try await pause(0.7)
     }
 
     /// The notice in `window` with Go to tab, of an agent that asks.
@@ -468,6 +559,8 @@ extension PromoScenario {
     }
 
     /// Scratch's claude puts a task on api's backlog; its notice's Show opens the Backlog on it.
+    ///
+    /// Show comes before Scratch hides: Scratch going away counts as its tab seen, which can take the notice with it.
     private static func backlog(_ site: Site, s: ScenarioContext, timeline: FilmTimeline) async throws {
         let window = site.window
         let scratch = s.app.store.scratch
@@ -515,18 +608,9 @@ extension PromoScenario {
             try s.check(titles.contains(backlogTitle), "“\(backlogTitle)” on the backlog", got: "\(titles)")
             _ = try s.found(backlogNotice(in: window, s: s), "the notice of the task added")
         }
-        try await pause(2.2)
-        try await s.step("Click Scratch in the rail to hide it") {
-            let rail = try s.ui.railButton("Scratch", in: window)
-            timeline.click(at: middle(of: rail))
-            try s.user.press(rail)
-        } expect: {
-            try s.check(!scratch.isShown, "Scratch hidden", got: "shown")
-            let seen = "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.isActive)"
-            try s.check(scratch.unseenEvent == nil, "no ring on the Scratch icon", got: seen)
-        }
+        try await pause(1.6)
         timeline.beat("backlog", caption: "Agents keep your backlog", keys: keys("backlog", s: s))
-        try await pause(0.9)
+        try await pause(0.2)
         let added = try s.found(site.api.rootBacklog?.tasks.first { $0.title == backlogTitle }, "the new task")
         var row: NSView?
         try await s.step("Click Show on the notice of the task added: the Backlog on it", within: .seconds(30)) {
@@ -537,11 +621,26 @@ extension PromoScenario {
         } expect: {
             try s.check(site.api.mode == .backlog, "the Backlog mode", got: "\(site.api.mode)")
             row = try BacklogScenario.row(added.number, in: window, s: s)
-            _ = try s.found(s.ui.views(in: window).first { $0 is MarkdownPreviewView }, "the task's description")
+        }
+        try await pause(0.9)
+        try await s.step("Click Scratch in the rail to hide it") {
+            let rail = try s.ui.railButton("Scratch", in: window)
+            timeline.click(at: middle(of: rail))
+            try s.user.press(rail)
+        } expect: {
+            try s.check(!scratch.isShown, "Scratch hidden", got: "shown")
+            let seen = "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.isActive)"
+            try s.check(scratch.unseenEvent == nil, "no ring on the Scratch icon", got: seen)
         }
         let line = frame(of: try s.found(row, "the row of the new task"))
         timeline.move(to: NSPoint(x: line.minX + line.width * 0.55, y: line.minY - 14))
-        try await pause(0.8)
+        // The page of a window out of sight draws late: the automation's notice waits for it.
+        try await s.step("Wait for the task's description", within: .seconds(10)) {
+        } expect: {
+            let preview = s.ui.views(in: window).lazy.compactMap { $0 as? MarkdownPreviewView }.first
+            try s.check(try s.found(preview, "the task's description").isDrawn, "the description drawn", got: "not yet")
+        }
+        try await pause(0.4)
     }
 
     // MARK: - An automation's report
@@ -573,7 +672,7 @@ extension PromoScenario {
         } expect: {
             _ = try s.found(reportNotice(in: window, s: s), "the notice of \(automationName)")
         }
-        try await pause(1.4)
+        try await pause(1.1)
         try await s.step("Click Show on the notice: the report in the Inbox", within: .seconds(30)) {
             let notice = try s.found(reportNotice(in: window, s: s), "the notice of \(automationName)")
             let show = try s.ui.button("Show", in: window, inside: notice)

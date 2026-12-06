@@ -3,7 +3,7 @@
 #   promo.mp4              the edited film, 1920×1200, with its end card, silent
 #   promo-music.mp4        with the music under the clicks and key taps
 #   promo-clicks-only.mp4  with the clicks and key taps alone
-#   readme-full.mp4        promo-music with its sound at 128 kbps, to stay under 10 MB for the README
+#   readme-full.mp4        promo-music with its sound at 128 kbps, to stay under 9.5 MB for the README and the site
 # and promo-sheet.png, twelve frames of the film to look over.
 #
 # The shoot is the scenario promo: one take of the real app with replayed Claude Code sessions (Scripts/replay-claude.py
@@ -68,7 +68,9 @@ work=$(mktemp -d) || exit 2
 trap 'rm -rf "$work"' EXIT
 
 python3 Scripts/promo/carry.py "$take/promo.timeline.json" "$work/edit.json" "$work/sync.json" || exit 1
-"$tools/polish" promo "$take/promo.mp4" "$work/edit.json" "$out/promo.mp4" "$out/promo-sheet.png" >"$work/polish.log"
+# 1.6 Mbps: readme-full stays under 9.5 MB, its text as sharp as at a higher rate.
+"$tools/polish" promo "$take/promo.mp4" "$work/edit.json" "$out/promo.mp4" "$out/promo-sheet.png" 1600000 \
+    >"$work/polish.log"
 status=$?
 cat "$work/polish.log"
 [ "$status" = 0 ] || exit 1

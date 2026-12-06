@@ -242,7 +242,10 @@ class Screen:
 
 
 def typed_lines(text, room):
-    """`text` as the prompt shows it while typed: broken after the last space that fits each line."""
+    """`text` as the prompt shows it while typed: broken after the last space that fits each line; a pasted text with
+    lines in it as Claude Code shows it."""
+    if "\n" in text:
+        return ["[Pasted text #1 +%d lines]" % text.count("\n")]
     parts = []
     while len(text) >= room:
         cut = text.rfind(" ", 0, room) + 1 or room
@@ -1071,7 +1074,8 @@ def main():
     if saved:
         tty.setraw(stdin)
     signal.signal(signal.SIGWINCH, lambda *_: screen.render())
-    os.write(sys.stdout.fileno(), b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07\x1b[2J\x1b[3J\x1b[H")
+    # Bracketed paste on, as Claude Code asks: a pasted text with lines in it is one prompt.
+    os.write(sys.stdout.fileno(), b"\x1b]0;\xe2\x9c\xb3 Claude Code\x07\x1b[?2004h\x1b[2J\x1b[3J\x1b[H")
     drakkar.hook("SessionStart", source="resume" if resumed else "startup")
     drakkar.status(0)
     screen.render()
@@ -1081,6 +1085,7 @@ def main():
         claude.prompts.put(("sent", prompt))
     threading.Thread(target=claude.work, daemon=True).start()
     pending = b""
+    pasting = False
     try:
         while True:
             ready, _, _ = select.select([stdin], [], [], 0.1)
@@ -1098,7 +1103,11 @@ def main():
                     claude.keys.put("down")
                     pending = pending[3:]
                 elif pending.startswith(b"\x1b[200~") or pending.startswith(b"\x1b[201~"):
+                    pasting = pending.startswith(b"\x1b[200~")
                     pending = pending[6:]
+                elif pasting and pending[:1] in (b"\r", b"\n"):
+                    pending = pending[2:] if pending.startswith(b"\r\n") else pending[1:]
+                    screen.input += "\n"
                 elif pending.startswith(b"\x1b"):
                     pending = pending[3:] if len(pending) >= 3 and pending[1:2] in (b"[", b"O") else pending[1:]
                 elif pending[:1] in (b"\r", b"\n"):
@@ -1110,7 +1119,7 @@ def main():
                         time.sleep(0.3)
                         return
                     elif screen.input.strip():
-                        text, screen.input = screen.input, ""
+                        text, screen.input = screen.input.strip("\n"), ""
                         if screen.busy:
                             claude.prompts.put(("queued", text))
                         else:

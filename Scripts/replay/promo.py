@@ -50,6 +50,17 @@ class PageTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 """
+COUNT_OLD = (
+    '    def all(self) -> list[Bookmark]:\n'
+    '        return list(self._items)\n'
+)
+COUNT_NEW = COUNT_OLD + (
+    '\n'
+    '    def count(self) -> int:\n'
+    '        return len(self._items)\n'
+)
+HEALTH_COUNT_OLD = '"bookmarks": len(store.all()),'
+HEALTH_COUNT_NEW = '"bookmarks": store.count(),'
 VERSION_OLD = 'ROUTES = {"/health": health}\n'
 VERSION_NEW = (
     'def version() -> dict:\n'
@@ -60,21 +71,31 @@ VERSION_NEW = (
 )
 
 TURNS = {
-    "bookmarks:feature/health-endpoint": [
-        ("think", 0.6, "Pondering"),
-        ("tool", "Read", "bookmarks/app.py", "Read 52 lines", 0.4),
-        ("edit", "bookmarks/app.py", "Updated bookmarks/app.py with 9 additions and 1 removal", [
-            (12, " ", "    def do_GET(self) -> None:"),
-            (13, "+", '        if self.path == "/health":'),
-            (14, "+", '            self.reply(200, {"status": "ok", ...})'),
-            (15, "+", '        elif self.path == "/bookmarks":'),
-        ], None),
-        ("tool", "Write", "tests/test_app.py", "Wrote 27 lines to tests/test_app.py", 0.4),
-        ("cue", "health-done", "Pondering"),
-        ("say", "Added GET /health: it answers the status, the uptime in seconds and the number of bookmarks, "
-                "with a test in tests/test_app.py."),
-        ("done", "Brewed for 48s"),
-    ],
+    "bookmarks:feature/health-endpoint": {
+        "# Review comments": [
+            ("think", 1.2, "Pondering"),
+            ("change", "bookmarks/store.py", COUNT_OLD, COUNT_NEW),
+            ("change", "bookmarks/app.py", HEALTH_COUNT_OLD, HEALTH_COUNT_NEW),
+            ("run", 'git commit -am "Count bookmarks without copying the list"', 1),
+            ("say", "Added Store.count(); /health uses it, so counting no longer copies the list."),
+            ("done", "Brewed for 9s"),
+        ],
+        "": [
+            ("think", 0.6, "Pondering"),
+            ("tool", "Read", "bookmarks/app.py", "Read 52 lines", 0.4),
+            ("edit", "bookmarks/app.py", "Updated bookmarks/app.py with 9 additions and 1 removal", [
+                (12, " ", "    def do_GET(self) -> None:"),
+                (13, "+", '        if self.path == "/health":'),
+                (14, "+", '            self.reply(200, {"status": "ok", ...})'),
+                (15, "+", '        elif self.path == "/bookmarks":'),
+            ], None),
+            ("tool", "Write", "tests/test_app.py", "Wrote 27 lines to tests/test_app.py", 0.4),
+            ("cue", "health-done", "Pondering"),
+            ("say", "Added GET /health: it answers the status, the uptime in seconds and the number of bookmarks, "
+                    "with a test in tests/test_app.py."),
+            ("done", "Brewed for 48s"),
+        ],
+    },
     "bookmarks:fix/validate-urls": [
         ("think", 0.6, "Noodling"),
         ("tool", "Read", "bookmarks/store.py", "Read 36 lines", 0.4),
@@ -105,9 +126,9 @@ TURNS = {
         ("bash", "python3 -m unittest -v", 3600),
     ],
     "bookmarks:*": [
-        ("think", 0.7, "Pondering"),
-        ("tool", "Read", "web/index.html", "Read 46 lines", 0.5),
         ("think", 0.5, "Pondering"),
+        ("tool", "Read", "web/index.html", "Read 46 lines", 0.4),
+        ("think", 0.3, "Pondering"),
         ("edit", "web/index.html", "Updated web/index.html with 1 addition", [
             (8, " ", "  <h1>Bookmarks</h1>"),
             (9, "+", '  <input type="search">'),
@@ -128,12 +149,12 @@ TURNS = {
             (13, "-", 'ROUTES = {"/health": health}'),
             (13, "+", 'ROUTES = {"/health": health, "/version": version}'),
         ], ("api/app.py", VERSION_OLD, VERSION_NEW)),
-        ("think", 0.7, "Simmering"),
+        ("think", 0.4, "Simmering"),
         ("say", 'Added GET /version: it answers {"version": "1.2.0"}.'),
         ("done", "Brewed for 14s"),
     ],
     "scratch": [
-        ("think", 1.1, "Pondering"),
+        ("think", 0.8, "Pondering"),
         ("mcp", "backlog_add",
          {"backlog_of": "api", "title": "Rate-limit the API", "label": "feature", "body": RATE_LIMIT},
          'backlog_of: "api", title: "Rate-limit the API"'),

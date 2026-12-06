@@ -14,6 +14,9 @@ struct Timeline: Decodable {
         let caption: String
         /// The shortcut of the beat's action, shown in the caption as a key cap.
         let keys: String?
+        /// How far above its usual place the caption stands, in the HUD's points: clear of a bar of buttons it would
+        /// cover.
+        let lift: Double?
         let start: Double
         let end: Double
     }
@@ -500,6 +503,7 @@ struct Caption {
     var start: Double
     var end: Double
     var chip: Chip
+    var lift: CGFloat = 0
 }
 var captions: [Caption] = []
 for beat in timeline.beats {
@@ -512,7 +516,8 @@ for beat in timeline.beats {
                 text: beat.caption,
                 start: beat.start + 0.35,
                 end: beat.end,
-                chip: pill(beat.caption, keys: beat.keys)
+                chip: pill(beat.caption, keys: beat.keys),
+                lift: CGFloat(beat.lift ?? 0) * hud
             )
         )
     } else {
@@ -645,22 +650,24 @@ func frame(_ film: CIImage, at t: Double) -> CIImage {
     let bottom: CGFloat = originY + 50 * hud
     var right = W / 2
     var captionHeight: CGFloat = 0
+    var captionLift: CGFloat = 0
     for caption in captions {
         let alpha = fade(t, caption.start, caption.end)
         guard alpha > 0 else { continue }
         let size = caption.chip.size
         let grown = CGFloat(smooth(min(1, (t - caption.start) / 0.35)))
-        let origin = CGPoint(x: ((W - size.width) / 2).rounded(), y: bottom)
+        let origin = CGPoint(x: ((W - size.width) / 2).rounded(), y: bottom + caption.lift)
         out = place(caption.chip, at: origin, alpha: alpha, scale: 0.96 + 0.04 * grown, over: out)
         right = (W + size.width) / 2
         captionHeight = size.height
+        captionLift = caption.lift
     }
     for key in timeline.keys {
         let alpha = fade(t, key.time - 0.08, key.time + 1.1, in: 0.12, out: 0.35)
         guard alpha > 0, let cap = keycaps[key.key] else { continue }
         let size = cap.size
         let x = right + 12 * hud
-        let y = bottom + max(0, (captionHeight - size.height) / 2) + (1 - alpha) * 6
+        let y = bottom + captionLift + max(0, (captionHeight - size.height) / 2) + (1 - alpha) * 6
         out = place(cap, at: CGPoint(x: x.rounded(), y: y.rounded()), alpha: alpha, over: out)
     }
     return out.cropped(to: CGRect(x: 0, y: 0, width: W, height: H))
