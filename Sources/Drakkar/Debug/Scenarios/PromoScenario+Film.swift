@@ -351,7 +351,7 @@ extension PromoScenario {
         let tab = try s.found(project.tab(for: health), "the tab of health-endpoint")
         let pane = try s.found(tab.agentPane, "its claude")
         let review = try s.found(s.app.store.reviews?.store(for: project), "the review of bookmarks")
-        timeline.beat("note", caption: "Leave notes. They go straight to the agent", readme: true)
+        timeline.beat("note", caption: "Leave notes on the diff", readme: true)
         var field: NSTextView?
         try await s.step("Click the line number of \(notedLine) in the diff", within: .seconds(10)) {
             let diff = try s.ui.diffView(in: window)
@@ -388,7 +388,6 @@ extension PromoScenario {
         }
         try await pause(0.4)
         try await s.step("Press Return: the note saved", within: .seconds(10)) {
-            timeline.key("↩")
             s.user.pressInFocus("\r", [], in: window)
         } expect: {
             let saved = review.notes.map(\.note.text)
@@ -402,6 +401,7 @@ extension PromoScenario {
             let send = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
                 .first { $0.title.hasPrefix("Send") && !$0.isHiddenOrHasHiddenAncestor }
             let button = try s.found(send, "Send in Review's footer")
+            timeline.beat("send", caption: "Send them to the agent at once", readme: true)
             timeline.click(at: middle(of: button))
             try s.user.press(button)
         } expect: {
@@ -558,9 +558,8 @@ extension PromoScenario {
         }
     }
 
-    /// Scratch's claude puts a task on api's backlog; its notice's Show opens the Backlog on it.
-    ///
-    /// Show comes before Scratch hides: Scratch going away counts as its tab seen, which can take the notice with it.
+    /// Scratch's claude puts a task on api's backlog; its red button hides Scratch, and the notice's Show opens the
+    /// Backlog on it.
     private static func backlog(_ site: Site, s: ScenarioContext, timeline: FilmTimeline) async throws {
         let window = site.window
         let scratch = s.app.store.scratch
@@ -612,6 +611,19 @@ extension PromoScenario {
         timeline.beat("backlog", caption: "Agents keep your backlog", keys: keys("backlog", s: s))
         try await pause(0.2)
         let added = try s.found(site.api.rootBacklog?.tasks.first { $0.title == backlogTitle }, "the new task")
+        try await s.step("Click Scratch's red button: Scratch hides, the notice of the task added stays") {
+            let red = try s.found(site.scratch.standardWindowButton(.closeButton), "Scratch's red button")
+            timeline.click(at: window.convertPoint(fromScreen: site.scratch.convertPoint(toScreen: middle(of: red))))
+            // AppKit's window buttons answer no accessibility press.
+            red.performClick(nil)
+        } expect: {
+            try s.check(!scratch.isShown && !site.scratch.isVisible, "Scratch hidden", got: "shown")
+            let seen = "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.isActive)"
+            try s.check(scratch.unseenEvent == nil, "no ring on the Scratch icon", got: seen)
+            _ = try s.found(backlogNotice(in: window, s: s), "the notice of the task added")
+        }
+        // The film's hand glides to a click for up to 1.25 s before it: it sets off for Show only once Scratch is gone.
+        try await pause(1.5)
         var row: NSView?
         try await s.step("Click Show on the notice of the task added: the Backlog on it", within: .seconds(30)) {
             let notice = try s.found(backlogNotice(in: window, s: s), "the notice of the task added")
@@ -622,16 +634,7 @@ extension PromoScenario {
             try s.check(site.api.mode == .backlog, "the Backlog mode", got: "\(site.api.mode)")
             row = try BacklogScenario.row(added.number, in: window, s: s)
         }
-        try await pause(0.9)
-        try await s.step("Click Scratch in the rail to hide it") {
-            let rail = try s.ui.railButton("Scratch", in: window)
-            timeline.click(at: middle(of: rail))
-            try s.user.press(rail)
-        } expect: {
-            try s.check(!scratch.isShown, "Scratch hidden", got: "shown")
-            let seen = "unseen \(scratch.unseenEvent.map { "\($0)" } ?? "none"), active \(s.app.store.isActive)"
-            try s.check(scratch.unseenEvent == nil, "no ring on the Scratch icon", got: seen)
-        }
+        try await pause(0.5)
         let line = frame(of: try s.found(row, "the row of the new task"))
         timeline.move(to: NSPoint(x: line.minX + line.width * 0.55, y: line.minY - 14))
         // The page of a window out of sight draws late: the automation's notice waits for it.

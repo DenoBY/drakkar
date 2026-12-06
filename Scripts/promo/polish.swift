@@ -152,13 +152,20 @@ let drifts = (timeline.moves ?? []).filter { move in
 }
 let targets = (timeline.clicks.map { ($0, true) } + drifts.map { ($0, false) })
     .sorted { $0.0.time < $1.0.time }
+/// The shortest glide to a click after a drift, with the rest between them.
+let clickApproach = 0.9
 for (index, (event, isClick)) in targets.enumerated() {
     let to = CGPoint(x: event.point[0], y: event.point[1])
     let distance = Double(hypot(to.x - pointerAt.x, to.y - pointerAt.y))
     let duration = isClick ? min(1.05, 0.55 + distance / 3800) : min(1.7, 0.9 + distance / 3000)
     let earliest = lastTime + (index == 0 ? 0 : 0.3)
     // The hand stays on a click until the screen has answered it; a drift that would leave sooner waits.
-    let end = isClick ? event.time - settle : max(event.time, earliest + duration)
+    var end = isClick ? event.time - settle : max(event.time, earliest + duration)
+    // A drift ends in time for the hand to reach the next click and settle on it; with no room, it is left out.
+    if !isClick, let next = clickTimes.first(where: { $0 > event.time }) {
+        end = min(end, next - settle - clickApproach)
+        if end - earliest < 0.5 { continue }
+    }
     let start = min(max(earliest, end - duration), end - 0.3)
     let side: CGFloat = index % 2 == 0 ? 1 : -1
     glides.append(Glide(start: start, end: end, from: pointerAt, to: to, bend: 0.11 * side))
@@ -481,20 +488,41 @@ func keycap(_ text: String) -> Chip {
     )
 }
 
-/// One ring of a click's wave: an accent stroke and a faint fill.
-func ripple(radius: CGFloat, alpha: CGFloat, fill: Bool) -> CIImage {
+/// One ring of a click's wave: an accent stroke and a faint fill, white on a light spot such as the accent Send
+/// button, where the accent vanishes.
+func ripple(radius: CGFloat, alpha: CGFloat, fill: Bool, onLight: Bool) -> CIImage {
     let side = Int(radius * 2 + 8)
+    let tint: UInt32 = onLight ? 0xFFFFFF : 0xCC7832
     let image = bitmap(side, side) { context in
         let circle = CGRect(x: 4, y: 4, width: radius * 2, height: radius * 2)
         if fill {
-            context.setFillColor(color(0xCC7832, alpha * 0.10))
+            context.setFillColor(color(tint, alpha * (onLight ? 0.2 : 0.10)))
             context.fillEllipse(in: circle)
         }
-        context.setStrokeColor(color(0xCC7832, alpha * 0.4))
-        context.setLineWidth(1.25)
+        context.setStrokeColor(color(tint, alpha * (onLight ? 0.85 : 0.4)))
+        context.setLineWidth(onLight ? 1.75 : 1.25)
         context.strokeEllipse(in: circle.insetBy(dx: 1, dy: 1))
     }
     return CIImage(cgImage: image)
+}
+
+let probe = CIContext(options: [.workingColorSpace: NSNull()])
+/// Whether the frame around `spot` is light or the accent itself, read once per click.
+var lightUnder: [Int: Bool] = [:]
+func isLight(_ frame: CIImage, at spot: CGPoint) -> Bool {
+    let area = CGRect(x: spot.x - 6, y: spot.y - 6, width: 12, height: 12)
+    let average = frame.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: area)])
+    var pixel = [UInt8](repeating: 0, count: 4)
+    probe.render(
+        average,
+        toBitmap: &pixel,
+        rowBytes: 4,
+        bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+        format: .RGBA8,
+        colorSpace: nil
+    )
+    let luma = 0.2126 * Double(pixel[0]) + 0.7152 * Double(pixel[1]) + 0.0722 * Double(pixel[2])
+    return luma > 110 || Int(pixel[0]) - Int(pixel[2]) > 70
 }
 
 // Captions: consecutive beats with the same caption make one.
@@ -617,17 +645,25 @@ func frame(_ film: CIImage, at t: Double) -> CIImage {
         let p = pointerPosition(t)
         let at = output(p.x, p.y, c)
         // Three rings from the click's spot, each a little later, growing and fading.
-        for click in timeline.clicks where t >= click.time && t < (click.ends ?? click.time + 0.4) {
+        for (index, click) in timeline.clicks.enumerated() where t >= click.time && t < (click.ends ?? click.time + 0.4)
+        {
             let cut = CGFloat(min(1, ((click.ends ?? .infinity) - t) / 0.06))
             let spot = output(CGFloat(click.point[0]), CGFloat(click.point[1]), c)
+            let light = lightUnder[index] ?? isLight(out, at: spot)
+            lightUnder[index] = light
             for ring in 0..<3 {
                 let u = (t - click.time - Double(ring) * 0.05) / 0.3
                 guard u > 0, u < 1 else { continue }
                 let grow = CGFloat(1 - pow(1 - u, 3))
                 let radius = (3 + 13 * grow) * hud
-                out = ripple(radius: radius, alpha: CGFloat(1 - u) * (ring == 0 ? 1 : 0.7) * cut, fill: ring == 0)
-                    .transformed(by: CGAffineTransform(translationX: spot.x - radius - 4, y: spot.y - radius - 4))
-                    .composited(over: out)
+                out = ripple(
+                    radius: radius,
+                    alpha: CGFloat(1 - u) * (ring == 0 ? 1 : 0.7) * cut,
+                    fill: ring == 0,
+                    onLight: light
+                )
+                .transformed(by: CGAffineTransform(translationX: spot.x - radius - 4, y: spot.y - radius - 4))
+                .composited(over: out)
             }
         }
         var press: CGFloat = 1

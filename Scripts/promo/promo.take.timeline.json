@@ -2,93 +2,100 @@
   "beats" : [
     {
       "caption" : "Your agents, side by side",
-      "end" : 4.366,
+      "end" : 4.354,
       "name" : "overview",
       "readme" : true,
-      "start" : 0.001
+      "start" : 0.049
     },
     {
       "caption" : "Start another task",
-      "end" : 10.238,
+      "end" : 10.154,
       "keys" : "⌘N",
       "name" : "new",
       "readme" : true,
-      "start" : 4.366
+      "start" : 4.354
     },
     {
       "caption" : "A real terminal, right beside it",
-      "end" : 14.606,
+      "end" : 14.51,
       "keys" : "⌘D",
       "name" : "shell",
       "readme" : false,
-      "start" : 10.238
+      "start" : 10.154
     },
     {
       "caption" : "Files and editor, built in",
-      "end" : 20.014,
+      "end" : 19.9,
       "keys" : "⇧⌘E",
       "name" : "files",
       "readme" : false,
-      "start" : 14.607
+      "start" : 14.51
     },
     {
       "caption" : "Review it like a PR",
-      "end" : 21.849,
+      "end" : 21.772,
       "name" : "review",
       "readme" : true,
-      "start" : 20.014
+      "start" : 19.9
     },
     {
-      "caption" : "Leave notes. They go straight to the agent",
-      "end" : 29.226,
+      "caption" : "Leave notes on the diff",
+      "end" : 25.625,
       "name" : "note",
       "readme" : true,
-      "start" : 21.849
+      "start" : 21.772
+    },
+    {
+      "caption" : "Send them to the agent at once",
+      "end" : 29.226,
+      "name" : "send",
+      "readme" : true,
+      "start" : 25.625
     },
     {
       "caption" : "Merge when ready",
-      "end" : 35.999,
+      "end" : 35.842,
       "name" : "merge",
       "readme" : true,
       "start" : 29.226
     },
     {
       "caption" : "It asks. You answer.",
-      "end" : 40.041,
+      "end" : 39.854,
       "name" : "asks",
       "readme" : true,
-      "start" : 35.999
+      "start" : 35.842
     },
     {
       "caption" : "Ask an agent anything",
-      "end" : 48.675,
+      "end" : 48.508,
       "keys" : "⌘J",
       "name" : "scratch",
       "readme" : false,
-      "start" : 40.041
+      "start" : 39.854
     },
     {
       "caption" : "Agents keep your backlog",
-      "end" : 50.571,
+      "end" : 51.647,
       "keys" : "⌘3",
       "name" : "backlog",
       "readme" : false,
-      "start" : 48.675
+      "start" : 48.508
     },
     {
       "caption" : "Automations report to your Inbox",
-      "end" : 54.183,
+      "end" : 55.297,
       "keys" : "⌘8",
       "name" : "automation",
       "readme" : false,
-      "start" : 50.571
+      "start" : 51.647
     },
     {
       "caption" : "",
-      "end" : 55.44,
+      "end" : 56.501,
       "name" : "end",
       "readme" : false,
-      "start" : 54.183
+      "start" : 55.297
     }
   ],
   "clicks" : [
@@ -97,168 +104,164 @@
         326,
         712
       ],
-      "time" : 4.77
+      "time" : 4.782
     },
     {
       "point" : [
         2655,
         133
       ],
-      "time" : 10.558
+      "time" : 10.469
     },
     {
       "point" : [
         2415,
         345
       ],
-      "time" : 11.275
+      "time" : 11.207
     },
     {
       "point" : [
         2834,
         133
       ],
-      "time" : 14.916
+      "time" : 14.833
     },
     {
       "point" : [
         2510,
         403
       ],
-      "time" : 15.641
+      "time" : 15.552
     },
     {
       "point" : [
         2510,
         467
       ],
-      "time" : 16.222
+      "time" : 16.123
     },
     {
       "point" : [
         1120,
         466
       ],
-      "time" : 17.342
+      "time" : 17.249
     },
     {
       "point" : [
         540,
         410
       ],
-      "time" : 20.521
+      "time" : 20.403
     },
     {
       "point" : [
         732,
         990
       ],
-      "time" : 21.852
+      "time" : 21.774
     },
     {
       "point" : [
         1204,
         1680
       ],
-      "time" : 25.672
+      "time" : 25.625
     },
     {
       "point" : [
         540,
         410
       ],
-      "time" : 29.438
+      "time" : 29.433
     },
     {
       "point" : [
         2541,
         1680
       ],
-      "time" : 30.455
+      "time" : 30.49
     },
     {
       "point" : [
         1952,
         1441
       ],
-      "time" : 31.603
+      "time" : 31.67
     },
     {
       "point" : [
         2804,
         1438
       ],
-      "time" : 32.759
+      "time" : 32.815
     },
     {
       "point" : [
         46,
         1680
       ],
-      "time" : 33.691
+      "time" : 33.768
     },
     {
       "point" : [
         2052,
         1659
       ],
-      "time" : 36.962
+      "time" : 36.77
     },
     {
       "point" : [
         46,
         1532
       ],
-      "time" : 40.655
+      "time" : 40.483
+    },
+    {
+      "point" : [
+        568,
+        352
+      ],
+      "time" : 48.721
     },
     {
       "point" : [
         2028,
         1659
       ],
-      "time" : 48.894
-    },
-    {
-      "point" : [
-        46,
-        1532
-      ],
-      "time" : 50.05
+      "time" : 50.444
     },
     {
       "point" : [
         2028,
         1659
       ],
-      "time" : 52.026
+      "time" : 53.125
     }
   ],
-  "duration" : 55.44,
+  "duration" : 56.502,
   "height" : 1800,
   "keys" : [
     {
       "key" : "↩",
-      "time" : 8.262
+      "time" : 8.252
     },
     {
       "key" : "↩",
-      "time" : 13.581
+      "time" : 13.483
     },
     {
       "key" : "⌘S",
-      "time" : 19.283
+      "time" : 19.183
     },
     {
       "key" : "↩",
-      "time" : 24.389
+      "time" : 37.973
     },
     {
       "key" : "↩",
-      "time" : 38.182
-    },
-    {
-      "key" : "↩",
-      "time" : 44.658
+      "time" : 44.506
     }
   ],
   "moves" : [
@@ -267,94 +270,94 @@
         1975.84,
         1137.1999999999998
       ],
-      "time" : 0.001
+      "time" : 0.049
     },
     {
       "point" : [
         1826.6000000000004,
         1317.44
       ],
-      "time" : 5.399
+      "time" : 5.409
     },
     {
       "point" : [
         2146.3999999999996,
         716.6399999999999
       ],
-      "time" : 8.364
+      "time" : 8.358
     },
     {
       "point" : [
         2307.65,
         1287.3999999999999
       ],
-      "time" : 11.491
+      "time" : 11.414
     },
     {
       "point" : [
         1440,
         1036
       ],
-      "time" : 16.4
+      "time" : 16.304
     },
     {
       "point" : [
         2318.08,
         753.5999999999999
       ],
-      "time" : 20.635
+      "time" : 20.515
     },
     {
       "point" : [
         1785.84,
         686.5999999999999
       ],
-      "time" : 25.797
+      "time" : 25.756
     },
     {
       "point" : [
         1700,
         1062
       ],
-      "time" : 34.324
+      "time" : 34.295
     },
     {
       "point" : [
         2402.24,
         1407.56
       ],
-      "time" : 36.964
+      "time" : 36.772
     },
     {
       "point" : [
         1800,
         1164.8000000000002
       ],
-      "time" : 41.278
+      "time" : 41.122
     },
     {
       "point" : [
         1224.8000000000002,
         358
       ],
-      "time" : 50.051
+      "time" : 51.121
     },
     {
       "point" : [
         2666,
         857
       ],
-      "time" : 52.644
+      "time" : 53.745
     }
   ],
   "readme" : [
     [
-      0.001,
-      10.238
+      0.049,
+      10.154
     ],
     [
-      20.014,
-      40.041
+      19.9,
+      39.854
     ]
   ],
   "width" : 2880
