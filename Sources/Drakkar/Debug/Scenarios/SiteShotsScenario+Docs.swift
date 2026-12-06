@@ -891,7 +891,7 @@ extension SiteShotsScenario {
     ///
     /// WebKit draws nothing for a window macOS counts as covered, as the run's window is while the screen is locked or
     /// asleep, though the picture takes it whole: a page made then shows as a black band.
-    private static func showPages(in window: NSWindow, s: ScenarioContext) async throws {
+    static func showPages(in window: NSWindow, s: ScenarioContext) async throws {
         var hidden: [MarkdownPreviewView] = []
         for page in cardPages(in: window, s: s) where await visibility(of: page) != "visible" { hidden.append(page) }
         guard !hidden.isEmpty else { return }

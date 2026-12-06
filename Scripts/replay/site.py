@@ -183,6 +183,59 @@ DELETE_ROUTE = '''    def do_DELETE(self) -> None:
 
     def reply(self, status: int, body: object) -> None:
 '''
+HTTP_IMPORT = "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+PAGES_IMPORT = (
+    "from http.server import BaseHTTPRequestHandler, HTTPServer\n"
+    "from urllib.parse import parse_qs, urlparse\n"
+)
+PAGES_ROUTE = '''        url = urlparse(self.path)
+        if url.path == "/bookmarks":
+            query = parse_qs(url.query)
+            limit = min(int(query.get("limit", ["50"])[0]), 200)
+            offset = int(query.get("offset", ["0"])[0])
+            self.reply(200, [b.to_dict() for b in store.all()[offset:offset + limit]])
+        else:
+'''
+PAGES_TEST = '''import json
+import threading
+import unittest
+from http.server import HTTPServer
+from urllib.request import urlopen
+
+from bookmarks import app
+
+
+class PaginationTest(unittest.TestCase):
+    def setUp(self) -> None:
+        app.store = app.Store()
+        for n in range(5):
+            app.store.add(f"https://example.com/{n}")
+        self.server = HTTPServer(("127.0.0.1", 0), app.Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.server.server_address[1]}/bookmarks"
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+    def urls(self, query: str) -> list[str]:
+        with urlopen(self.base + query) as answer:
+            return [b["url"] for b in json.load(answer)]
+
+    def test_limit(self) -> None:
+        self.assertEqual(len(self.urls("?limit=2")), 2)
+
+    def test_offset(self) -> None:
+        self.assertEqual(self.urls("?offset=4"), ["https://example.com/0"])
+
+    def test_limit_is_capped(self) -> None:
+        self.assertEqual(len(self.urls("?limit=5000")), 5)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
 ADD = '''    def add(self, url: str, title: str = "") -> Bookmark:
         bookmark = Bookmark(url=url, title=title)
 '''
@@ -259,8 +312,14 @@ TURNS = {
         "Run the test suite": [
             ("title", "Paginate GET /bookmarks"),
             ("think", 0.8, "Percolating"),
-            ("bash", "python3 -m unittest", 3600,
-             "Ran 3 tests in 41.873s\n\nOK"),
+            ("bash", "python3 -m unittest", 20, "Ran 3 tests in 41.873s\n\nOK"),
+            ("tool", "Read", "bookmarks/app.py", "Read 48 lines", 0.4),
+            ("change", "bookmarks/app.py", HTTP_IMPORT, PAGES_IMPORT),
+            ("change", "bookmarks/app.py", ROUTES, PAGES_ROUTE),
+            ("write", "tests/test_pagination.py", PAGES_TEST),
+            ("run", "git add -A && git commit -q -m 'Paginate GET /bookmarks' && git log --oneline -1", 1),
+            ("think", 0.8, "Percolating"),
+            ("bash", "python3 -m unittest", 3600, "Ran 6 tests in 42.310s\n\nOK"),
         ],
         "AskUserQuestion": [
             ("think", 1.2, "Percolating"),
@@ -276,8 +335,9 @@ TURNS = {
             ("think", 1.2, "Pondering"),
             ("tool", "Read", "README.md", "Read 12 lines", 0.4),
             ("write", "CHANGELOG.md", CHANGELOG),
-            ("say", "Added CHANGELOG.md with an Unreleased section: GET /health under Added, the http and https "
-                    "check under Fixed."),
+            ("run", "git add CHANGELOG.md && git commit -q -m 'Add a CHANGELOG' && git log --oneline -1", 1),
+            ("say", "Added and committed CHANGELOG.md with an Unreleased section: GET /health under Added, the "
+                    "http and https check under Fixed."),
             ("done", "Brewed for 18s"),
         ],
         "Hand two tasks": [
@@ -381,23 +441,3 @@ TURNS = {
 
 # How each folder's claude may edit: the line under the prompt.
 MODES = {"bookmarks:fix/validate-urls": "manual", "scratch": "manual"}
-
-# The answers of `claude -p`, the automations' runs, by words of their prompts.
-HEADLESS = {
-    "three risks": (
-        "**Three risks**, most important first:\n\n"
-        "1. **A bad body breaks POST /bookmarks** (`bookmarks/app.py`). The `Content-Length` read and `json.loads` "
-        "sit outside the `try`, so malformed JSON drops the connection instead of answering 400.\n"
-        "2. **Any string is stored as a URL** (`bookmarks/store.py`). `Store.add` takes `javascript:` links and "
-        "empty strings alike.\n"
-        "3. **The large-library test is slow** (`tests/test_large.py`). `insert(0, …)` shifts the whole list on "
-        "every add, so its 800,000 adds take minutes."
-    ),
-    "README.md": (
-        "What the README misses about the API in `bookmarks/app.py`:\n\n"
-        "- It never says the server listens on `127.0.0.1:8000` only.\n"
-        "- It doesn't show the fields of a bookmark (`id`, `url`, `title`, `created`) or that the list comes newest "
-        "first.\n"
-        "- It leaves out the errors: `400` for a body without `url`, `404` for any other path."
-    ),
-}

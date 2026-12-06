@@ -195,6 +195,15 @@ enum SiteShotsScenario {
         }
     }
 
+    /// The commit of pagination's claude, on a branch beside main in the Git log.
+    static let paginationCommit = "Paginate GET /bookmarks"
+
+    /// The button of the Git log's toolbar that shows or hides the branches, by what a press does.
+    static func gitTreeToggle(_ name: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        let button = s.ui.views(in: window).first { $0.accessibilityLabel() == name && UIProbe.isOnScreen($0) }
+        return try s.found(button, "the button \(name)")
+    }
+
     /// The window of every picture, in points.
     static let size = NSSize(width: 1320, height: 860)
     /// The model the automations name.
@@ -206,6 +215,7 @@ enum SiteShotsScenario {
     static let shots: [Shot] = [
         Shot(id: "workspaces", seconds: 5) { site, s in
             try await showTab(of: .validation, site, s: s)
+            try await waitForQuestion(of: .validation, site, s: s)
         } play: { _, _ in
             try await pause(4.5)
         },
@@ -234,20 +244,33 @@ enum SiteShotsScenario {
         .pictureAfterFilm { site, s in
             try await scrollTranscriptToTop(site, s: s)
         },
-        Shot(id: "git-log", seconds: 7) { site, s in
+        Shot(id: "git-log", seconds: 10) { site, s in
             try await showTab(of: .health, site, s: s)
+            try await s.prepare("The user hid the Git log's branches some time ago: the log has the width") {
+                s.app.store.hideGitTree(true)
+            }
             try await s.step("Press ⌘9 (Git Log)") {
                 try s.user.press("9", .command, in: site.window)
             } expect: {
-                _ = try s.ui.drawnRow("Add the JSON API", inListLabeled: "Commits", in: site.window)
+                _ = try s.ui.drawnRow(paginationCommit, inListLabeled: "Commits", in: site.window)
             }
+            // The status bar shows the terminal's new size for a second after the log takes its room.
+            try await pause(2)
         } play: { site, s in
-            for subject in ["README with curl examples", "Add the JSON API", "Initial bookmarks store"] {
-                try await pause(1.5)
+            try await pause(1.5)
+            try await s.step("Click Show branches") {
+                try s.user.press(try gitTreeToggle("Show branches", in: site.window, s: s))
+            } expect: {
+                _ = try gitTreeToggle("Hide branches", in: site.window, s: s)
+            }
+            for subject in ["Add a CHANGELOG", paginationCommit] {
+                try await pause(1.8)
                 try s.user.press(try s.ui.drawnRow(subject, inListLabeled: "Commits", in: site.window))
             }
-            try await pause(1.2)
-        },
+            try await pause(2)
+        }
+        .filmUntilPlayEnds()
+        .pictureAfterFilm { _, _ in },
         Shot(id: "files", seconds: 7) { site, s in
             try await showFiles(site, s: s)
         } play: { site, s in
@@ -308,21 +331,14 @@ enum SiteShotsScenario {
             try await pause(2.5)
         }
         .uncoveredForPicture(),
-        Shot(id: "inbox", seconds: 6) { site, s in
-            try await showTab(of: .health, site, s: s)
-            try await s.step("Press ⌘8 (Inbox)", within: .seconds(300)) {
-                try s.user.press("8", .command, in: site.window)
-            } expect: {
-                let items = s.app.store.inbox.visibleItems
-                try s.check(items.count >= automations.count, "the automations' reports", got: "\(items.count)")
-            }
-        } play: { _, _ in
-            try await pause(5.5)
+        Shot.still("inbox") { site, s in
+            try await showMorningInbox(site, s: s)
         }
         .uncoveredForPicture(),
         Shot(id: "servers", seconds: 20) { site, s in
             try await giveServerTask(site, s: s)
             try await serveAPIInMain(site, s: s)
+            try await showInWindow([.needsYou], s: s)
         } play: { site, s in
             try await pause(3)
             try await showWorkspace(of: .validation, site, s: s)
@@ -331,12 +347,14 @@ enum SiteShotsScenario {
             try await pause(3.5)
             try await letServerAgentGoOn(s: s)
             try await showServerWorkspace(site, s: s)
+            try await waitForAskNotice(of: .validation, site, s: s)
             try await waitForServerCommit(site, s: s)
             try await pause(2.5)
         }
         .filmUntilPlayEnds()
-        .pictureAfterFilm { _, _ in
+        .pictureAfterFilm { _, s in
             stopClient()
+            try await showInWindow([], s: s)
         },
         Shot(id: "scratch", seconds: 14, in: \.scratch) { site, s in
             try await openScratch(site, s: s)
@@ -453,6 +471,10 @@ enum SiteShotsScenario {
         try await s.prepare("The user makes the window \(Int(size.width))×\(Int(size.height))") {
             window.setFrame(NSRect(origin: window.frame.origin, size: size), display: true)
             window.contentView?.layoutSubtreeIfNeeded()
+        }
+        // Else the tab in front counts as unseen: a turn that ends there rings, as for a user away from Drakkar.
+        try await s.prepare("The user looks at the window: a scenario's app never becomes active by itself") {
+            AgentStatusScenario.look(at: project, s: s)
         }
         let onServer = try await addServerPlace(server, folder: serverFolder, repo: repo, project: project, s: s)
         // After the server's workspace: the Location is one for every machine, and the server has no ~/Projects.
@@ -739,6 +761,18 @@ enum SiteShotsScenario {
         }
     }
 
+    /// Waits until the claude of `agent` shows its question on the screen, drawn a moment after its tab comes in front.
+    private static func waitForQuestion(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+        let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
+        let pane = try s.found(site.project.tab(for: workspace)?.agentPane, "the claude of \(agent.name)")
+        try await s.step("Look at \(agent.name)'s question") {
+        } expect: {
+            let screen = try s.ui.screen(of: pane)
+            try s.check(screen.contains("Do you want to make this edit"), "its question", got: s.tail(screen))
+        }
+        try await pause(1.5)
+    }
+
     /// Clicks the workspace of `agent` in the sidebar, as the user does.
     private static func showWorkspace(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
         let workspace = try s.found(site.workspaces[agent], "the workspace of \(agent.name)")
@@ -803,12 +837,31 @@ enum SiteShotsScenario {
         }
     }
 
-    /// Waits until the claude on the server committed its work and ended its turn.
+    /// Waits until the claude on the server committed its work and ended its turn, seen in front.
     private static func waitForServerCommit(_ site: Site, s: ScenarioContext) async throws {
         let tab = try serverAgentTab(site, s: s)
         try await s.step("Wait for the claude on the server to commit", within: .seconds(20)) {
         } expect: {
             try s.check(tab.status == .done, "the claude on the server done", got: "\(tab.status)")
+            let unseen = site.server.place.unseenEvent(of: tab)
+            try ScenarioCheckFailure.requireEqual(unseen, nil, "the unseen event of its tab in front")
+        }
+    }
+
+    /// Waits for the notice in the window of `agent`, which asks the user again out of sight; it lasts eight seconds.
+    private static func waitForAskNotice(of agent: Agent, _ site: Site, s: ScenarioContext) async throws {
+        let center = s.app.store.noticeCenter
+        let place = try s.found(NoticeStack.of(site.window)?.place, "the notice stack of the window")
+        try await s.step("Wait for the notice of \(agent.name) asking", within: .seconds(20)) {
+        } expect: {
+            let asks = center.stack(in: place).filter {
+                if case .agent(let notice) = $0.content {
+                    notice.kind == .needsYou && notice.place.contains(agent.name)
+                } else {
+                    false
+                }
+            }
+            try s.check(!asks.isEmpty, "a notice of \(agent.name) that needs you", got: "none")
         }
     }
 
@@ -1191,7 +1244,7 @@ enum SiteShotsScenario {
     /// Makes ``automations`` as the form does and runs each now; their reports come to the Inbox.
     private static func startAutomations(s: ScenarioContext) async throws {
         let store = s.app.store.automations
-        try await s.prepare("Two automations of bookmarks, run now") {
+        try await s.prepare("Two automations of bookmarks") {
             for automation in automations {
                 let made = Automation(
                     id: UUID(),
@@ -1202,7 +1255,6 @@ enum SiteShotsScenario {
                 )
                 _ = try await store.create(made, prompt: automation.prompt)
                 await store.refresh()
-                try await store.runNow(made.id)
             }
         }
     }

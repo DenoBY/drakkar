@@ -200,11 +200,7 @@ extension SiteShotsScenario {
             site.project.show(.workspaces)
             site.project.activate(lead)
         }
-        try await s.prepare("Settings › Notifications: agents that need you or finish show in the window") {
-            var settings = s.app.store.settings
-            for category in [NoticeCategory.needsYou, .finished] { settings.notifications[category].inWindow = true }
-            await s.app.store.saveSettings(settings)
-        }
+        try await showInWindow([.needsYou, .finished], s: s)
         var asks: [(PaneModel, String)] = []
         for (name, ask) in attentionAsks {
             let workspace = try s.found(handedOutWorkspace(name, site), "the workspace \(name)")
@@ -216,6 +212,18 @@ extension SiteShotsScenario {
         // The user asked them before turning to the lead; their answers come while it is in front.
         try await s.prepare("Three agents behind the lead have a short ask each") {
             for (pane, ask) in asks { try s.ui.terminal(of: pane).sendText(ask, submit: true) }
+        }
+    }
+
+    /// Lets the notices of `categories` into the window, as Settings › Notifications does; the rest go to the history.
+    static func showInWindow(_ categories: [NoticeCategory], s: ScenarioContext) async throws {
+        let names = categories.isEmpty ? "none" : categories.map(\.rawValue).joined(separator: " and ")
+        try await s.prepare("Settings › Notifications: notices in the window — \(names)") {
+            var settings = s.app.store.settings
+            for category in NoticeCategory.allCases {
+                settings.notifications[category].inWindow = categories.contains(category)
+            }
+            await s.app.store.saveSettings(settings)
         }
     }
 
