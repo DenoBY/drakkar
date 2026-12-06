@@ -406,7 +406,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         order.append(Slot(row, row.height(forWidth: bounds.width), 0))
         let under = order.count
         appendAgentCopies(of: workspace, madeBy: nil, project: project, into: &order)
-        appendTabRows(of: workspace, project: project, into: &order, shown: &shown)
+        appendTabRows(of: workspace, project: project, activeTab: context.activeTab, into: &order, shown: &shown)
         for slot in order[under...] {
             (slot.view as? DepthIndented)?.depthIndent = indent
         }
@@ -438,20 +438,21 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// Lists the tabs of a workspace with several under its row, each with the copies its agent asked for.
     ///
-    /// A pane moved out to a tab of its own: the tabs are listed under the row, as under main, and
-    /// the row stays the one that is lit.
+    /// A pane moved out to a tab of its own: the tabs are listed under the row and, as under main,
+    /// the row of the tab in front is the one lit.
     ///
     /// A missing workspace's tabs are folded into its block: their status no longer means anything
     /// there.
     private func appendTabRows(
         of workspace: WorkspaceModel,
         project: ProjectStore,
+        activeTab: TabModel?,
         into order: inout [Slot],
         shown: inout Set<UUID>
     ) {
         guard project.listsTabRows(at: workspace.path) else { return }
         for tab in project.tabs(for: workspace) {
-            order.append(tabRow(tab, of: project, isCurrent: false))
+            order.append(tabRow(tab, of: project, isCurrent: activeTab === tab))
             shown.insert(tab.id)
             appendAgentCopies(of: workspace, madeBy: tab, project: project, into: &order)
         }
@@ -465,7 +466,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         activeTab: TabModel?
     ) -> WorkspaceRowContent {
         let tab = project.tab(for: workspace)
-        let isCurrent = tab != nil && activeTab === tab
+        let isCurrent = tab != nil && activeTab === tab && !project.listsTabRows(at: workspace.path)
         var content = WorkspaceRowContent(
             name: workspace.name,
             note: project.rowNote(for: workspace),
